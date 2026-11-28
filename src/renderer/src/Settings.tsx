@@ -1,7 +1,8 @@
 // Settings, laid out like macOS System Settings: grouped, inset rows.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { addAppAgent, isAiApp, type InstalledApp } from '@shared/aiApps'
-import type { AgentTarget, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
+import type { AgentTarget, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
+import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
 import { Check, Warning } from './components/Icons'
 import { Orb } from './components/Orb'
 
@@ -171,8 +172,30 @@ export function SettingsPage() {
       .sort((a, b) => rank[a.quality as keyof typeof rank] - rank[b.quality as keyof typeof rank] || a.name.localeCompare(b.name))
   }, [voices, lang, s?.voiceGender])
   const naturalMale = voices.some((v) => v.language.startsWith(lang) && v.gender === 'male' && ['siri', 'premium', 'enhanced'].includes(v.quality))
+  const [neural, setNeural] = useState<NeuralStatus | null>(null)
+  useEffect(() => {
+    void window.watson.neuralStatus().then(setNeural)
+    return window.watson.onNeuralStatus(setNeural)
+  }, [])
 
   if (!s || !secrets) return <div className="settings" />
+
+  // One voice picker: Watson's natural voices (English) first, then the Mac's voices.
+  const natural = s.voiceEngine === 'neural' && neuralSpeaks(s.speechLocale) && neural?.state !== 'off'
+  const naturalOptions = NEURAL_VOICES.filter((v) => s.voiceGender === 'any' || v.gender === s.voiceGender)
+  const pickedVoice = natural ? `n:${naturalOptions.some((v) => v.id === s.neuralVoice) ? s.neuralVoice : ''}` : `a:${voiceOptions.some((v) => v.id === s.voiceId) ? s.voiceId : ''}`
+  const pickVoice = (value: string) => {
+    const [kind, id] = [value.slice(0, 1), value.slice(2)]
+    void saveVoice(kind === 'n' ? { voiceEngine: 'neural', neuralVoice: id } : { voiceEngine: 'apple', voiceId: id })
+  }
+  const voiceHint =
+    natural && neural?.state === 'downloading'
+      ? `Getting Watson’s natural voice… ${neural.progress ?? 0}%. Until then Watson uses a Mac voice.`
+      : natural && neural?.state === 'error'
+        ? `${neural.error ?? 'Couldn’t get Watson’s natural voice.'} Watson uses a Mac voice for now.`
+        : !natural && s.voiceGender === 'male' && !naturalMale
+          ? 'Your Mac only has basic male voices. Get a natural one free with “Get more voices”.'
+          : undefined
 
   const foundAi = installed.filter((a) => isAiApp(a) && !s.agents.some((g) => g.bundleId === a.bundleId))
   const setAgent = (id: string, patch: Partial<AgentTarget>) => save({ agents: s.agents.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
@@ -218,7 +241,7 @@ export function SettingsPage() {
         title="Voice"
         footer={
           <>
-            The most human voices are Apple’s Siri voices, a free download in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.
+            Watson’s natural voices run on this Mac, free and offline. More Mac voices are a free download in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.
           </>
         }
       >
@@ -247,33 +270,56 @@ export function SettingsPage() {
         <Row label="Mute Watson" hint="Answers are shown instead of spoken. Your Mac’s sound isn’t changed.">
           <Toggle on={s.muted} onChange={(v) => { window.watson.setMuted(v); setS({ ...s, muted: v }) }} />
         </Row>
-        <Row label="Voice" hint={s.voiceGender === 'male' && !naturalMale ? 'Your Mac only has basic male voices. Get a natural one free with “Get more voices”.' : undefined}>
+        <Row label="Voice" hint={voiceHint}>
           <div className="segmented light">
             {(['male', 'female', 'any'] as const).map((g) => (
-              <button key={g} className={s.voiceGender === g ? 'on' : ''} onClick={() => saveVoice({ voiceGender: g, voiceId: '' })}>
+              <button key={g} className={s.voiceGender === g ? 'on' : ''} onClick={() => saveVoice({ voiceGender: g, voiceId: '', neuralVoice: '' })}>
                 {g === 'male' ? 'Male' : g === 'female' ? 'Female' : 'Any'}
               </button>
             ))}
           </div>
         </Row>
         <Row label="">
-          <select value={voiceOptions.some((v) => v.id === s.voiceId) ? s.voiceId : ''} onChange={(e) => saveVoice({ voiceId: e.target.value })}>
-            <option value="">Most natural</option>
-            {voiceOptions.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} ({v.language}){v.quality === 'premium' ? ' · Premium' : v.quality === 'enhanced' ? ' · Enhanced' : v.quality === 'siri' ? '' : ' · Basic'}
-              </option>
-            ))}
+          <select value={pickedVoice} onChange={(e) => pickVoice(e.target.value)}>
+            {neuralSpeaks(s.speechLocale) && neural?.state !== 'off' && (
+              <optgroup label="Watson’s natural voices">
+                <option value="n:">Most natural</option>
+                {naturalOptions.map((v) => (
+                  <option key={v.id} value={`n:${v.id}`}>
+                    {v.name} ({v.accent === 'UK' ? 'British' : 'American'})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="Mac voices">
+              <option value="a:">Most natural Mac voice</option>
+              {voiceOptions.map((v) => (
+                <option key={v.id} value={`a:${v.id}`}>
+                  {v.name} ({v.language}){v.quality === 'premium' ? ' · Premium' : v.quality === 'enhanced' ? ' · Enhanced' : v.quality === 'siri' ? '' : ' · Basic'}
+                </option>
+              ))}
+            </optgroup>
           </select>
           <button className="btn small" onClick={() => window.watson.testVoice()}>
             Test
           </button>
-          <button className="btn small" onClick={() => window.watson.openVoiceSettings()}>
-            Get more voices
-          </button>
+          {natural && neural?.state === 'error' && (
+            <button className="btn small" onClick={() => window.watson.downloadNeural()}>
+              Try again
+            </button>
+          )}
+          {!natural && (
+            <button className="btn small" onClick={() => window.watson.openVoiceSettings()}>
+              Get more voices
+            </button>
+          )}
         </Row>
         <Row label="Speaking rate">
-          <input type="range" min={0.4} max={0.62} step={0.01} value={s.speechRate} onChange={(e) => save({ speechRate: Number(e.target.value) })} />
+          {natural ? (
+            <input type="range" min={0.8} max={1.25} step={0.05} value={s.neuralSpeed} onChange={(e) => save({ neuralSpeed: Number(e.target.value) })} />
+          ) : (
+            <input type="range" min={0.4} max={0.62} step={0.01} value={s.speechRate} onChange={(e) => save({ speechRate: Number(e.target.value) })} />
+          )}
         </Row>
         <Row label="Language">
           <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value })}>

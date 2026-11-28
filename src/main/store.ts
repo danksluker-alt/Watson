@@ -33,6 +33,7 @@ export class Store extends EventEmitter {
     glance: {},
     arranging: false,
     tucked: false,
+    naturalVoice: { state: 'missing' },
   }
 
   set(patch: Partial<UIState>) {

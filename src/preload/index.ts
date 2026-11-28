@@ -58,6 +58,13 @@ const api: WatsonAPI = {
   requestPermissions: () => ipcRenderer.invoke('helper:requestPermissions'),
   openPrivacyPane: (pane) => ipcRenderer.send('helper:openPrivacy', pane),
   testVoice: (voiceId, gender) => ipcRenderer.send('ui:testVoice', voiceId, gender),
+  neuralStatus: () => ipcRenderer.invoke('tts:status'),
+  onNeuralStatus: (cb) => {
+    const h = (_: unknown, s: Parameters<typeof cb>[0]) => cb(s)
+    ipcRenderer.on('tts:status', h)
+    return () => ipcRenderer.removeListener('tts:status', h)
+  },
+  downloadNeural: () => ipcRenderer.send('tts:download'),
   installedApps: () => ipcRenderer.invoke('apps:installed'),
   openWindow: () => ipcRenderer.send('ui:openWindow'),
   getHistory: () => ipcRenderer.invoke('history:get'),

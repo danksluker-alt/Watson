@@ -41,6 +41,8 @@ const app = await _electron.launch({
     WATSON_USER_DATA: userData,
     WATSON_POLL_MS: '400',
     WATSON_INVISIBLE: '1',
+    // The natural voice uses a silent stand-in: no model, no download.
+    WATSON_TTS: 'fake',
     ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
   },
 })
@@ -127,6 +129,8 @@ const spokenText = async () => (await helper('/state')).spoken.join(' ')
 console.log('Watson end-to-end scenarios')
 // Most scenarios talk live; the dictation scenarios switch to the default (dictate, then send).
 await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))
+// Most scenarios check the Apple voice's speak commands; the natural voice has its own scenario.
+await overlay.evaluate(() => window.watson.setSettings({ voiceEngine: 'apple' }))
 const setMode = (m) => overlay.evaluate((mode) => window.watson.setSettings({ inputMode: mode }), m)
 
 await scenario('Pill at rest', async () => {
@@ -341,6 +345,28 @@ await scenario('Interrupting Watson while it talks (barge-in)', async () => {
   const reqs = await apiRequests()
   assert(reqs.some((r) => r.text.includes('Apple stock')), 'second question never reached the model')
   return 'speech stopped, the new question was answered'
+})
+
+await scenario('Natural voice: sentences go as audio, and stopping drops the rest', async () => {
+  await overlay.evaluate(() => window.watson.setSettings({ voiceEngine: 'neural', voiceGender: 'male', neuralVoice: '' }))
+  try {
+    await talk("What's the weather in Lisbon this weekend?")
+    await until(async () => (await helper('/state')).audioData.length > 0, 10_000, 30)
+    const st = await helper('/state')
+    assert(!st.commands.includes('speak'), 'used the Apple voice')
+    assert(st.audioData[0].bytes > 0 && !st.audioData[0].fallback, 'no audio in speak.audio.data')
+    assert(st.spoken.join(' ').length > 0, 'nothing reserved with speak.audio')
+    await overlay.evaluate(() => window.watson.cancel())
+    await until(async () => !(await helper('/state')).speaking, 4000, 30)
+    const after = (await helper('/state')).audioData.length
+    await sleep(600)
+    const end = await helper('/state')
+    assert(end.audioData.length === after, 'audio kept arriving for stopped speech')
+    assert(end.commands.includes('speak.stop'), 'speak.stop was not sent')
+    return `${end.audio.length} sentence(s) reserved, ${after} filled with audio before the stop, none after`
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ voiceEngine: 'apple' }))
+  }
 })
 
 await scenario('Stock chart, switching range', async () => {
