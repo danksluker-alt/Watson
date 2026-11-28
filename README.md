@@ -109,6 +109,12 @@ Settings): answers are shown instead of spoken. Your Mac's sound isn't touched.
 one on your Mac: Siri's voices first, then Premium and Enhanced ones; a change plays a sample right away. **Get more voices** opens System Settings →
 Accessibility → Spoken Content, where they're a free download.
 
+**Natural voice:** Watson speaks with a human-sounding voice (Kokoro, a small free voice model) that
+runs on your Mac, offline. It downloads once on first launch (about 90 MB, into
+`~/Library/Application Support/Watson/models/kokoro`); until then, and if anything goes wrong, Watson
+uses a Mac voice. It's male by default (Michael); Settings → Voice picks another one (natural voices
+first, then Mac voices) and shows the download progress, with **Try again** if it failed. English only.
+
 ## How it's built
 
 | Part | What it does |

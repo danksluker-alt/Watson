@@ -4,7 +4,8 @@
 // Apple voice. Until it's ready, or on any error, Watson uses the Apple voice.
 //
 // Test seam: WATSON_TTS=apple turns it off, WATSON_TTS=fake uses a silent generator (no model,
-// no download). Test runs (WATSON_FAKE_OS) default to "apple", so they never download anything.
+// no download), WATSON_TTS=kokoro forces the real one. Test runs (WATSON_FAKE_OS) default to
+// "apple", so they never download anything.
 import { app, net, utilityProcess, type UtilityProcess } from 'electron'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -41,6 +42,7 @@ export type TtsMode = 'kokoro' | 'fake' | 'off'
 export function ttsMode(env = process.env): TtsMode {
   const v = (env.WATSON_TTS ?? '').toLowerCase()
   if (v === 'fake') return 'fake'
+  if (v === 'kokoro') return 'kokoro'
   if (v === 'apple' || v === 'off') return 'off'
   return env.WATSON_FAKE_OS ? 'off' : 'kokoro'
 }
