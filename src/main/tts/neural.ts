@@ -47,7 +47,8 @@ export function ttsMode(env = process.env): TtsMode {
   return env.WATSON_FAKE_OS ? 'off' : 'kokoro'
 }
 
-const GEN_TIMEOUT_MS = 10_000
+// Under the helper's own 15 s wait, so the app decides first (a piece is at most ~220 characters).
+const genTimeoutMs = (text: string) => 8000 + text.length * 20
 const LOAD_TIMEOUT_MS = 30_000
 const IDLE_UNLOAD_MS = 10 * 60_000
 
@@ -161,7 +162,7 @@ export class NeuralVoice {
         reject(new Error('timed out'))
         // A stuck model is restarted next time rather than waited on.
         this.unload()
-      }, GEN_TIMEOUT_MS + text.length * 30)
+      }, genTimeoutMs(text))
       this.jobs.set(id, { resolve, reject, timer })
       this.post({ type: 'gen', id, text, voice, speed })
     })
