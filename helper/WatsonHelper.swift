@@ -5,6 +5,8 @@
 //   - on-device speech recognition (Speech framework), with live partials
 //   - the spoken voice (AVSpeechSynthesizer), played through the same audio
 //     engine as the microphone so Apple's echo cancellation can remove it
+//   - the natural (neural) voice: audio the app makes with Kokoro, played the
+//     same way (speak.audio holds a sentence's place, speak.audio.data fills it)
 //   - barge-in: if you talk over Watson, it stops speaking
 //   - Accessibility: typing a request into another app (Claude, ChatGPT, ...)
 //     and reading that app's window text back
@@ -116,7 +118,14 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     let synth = AVSpeechSynthesizer()
     var voiceId: String?
     var rate: Float = 0.52
-    var queue: [(id: String, text: String)] = []
+    /// Sentences waiting to be spoken. `neural`: audio made by the app (Kokoro), which arrives with
+    /// `speak.audio.data`; until it does, the item holds its place (and Watson counts as speaking).
+    var queue: [(id: String, text: String, neural: Bool)] = []
+    var audioReady: [String: AVAudioPCMBuffer] = [:]
+    /// Neural items the app couldn't make audio for: they're spoken with the Apple voice instead.
+    var audioFallback = Set<String>()
+    var audioWait: DispatchWorkItem?
+    var audioWaitId = ""
     var writingUtterance: AVSpeechUtterance?
     var pending = 0
     var generation = 0
@@ -587,22 +596,112 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func speak(id: String, text: String) {
-        queue.append((id, text))
+        queue.append((id, text, false))
         if writingUtterance == nil { writeNext() }
     }
 
+    /// A sentence the app is turning into audio with its neural voice: it keeps its place in the queue.
+    func speakAudio(id: String, text: String) {
+        queue.append((id, text, true))
+        if writingUtterance == nil { writeNext() }
+    }
+
+    /// The audio for a `speak.audio` item (16-bit mono PCM), or `fallback` to say it with the Apple voice.
+    /// Audio for an item that's gone (stopped) is dropped.
+    func audioData(id: String, pcm: Data?, sampleRate: Double, fallback: Bool) {
+        guard queue.contains(where: { $0.id == id && $0.neural }) else { return }
+        if !fallback, let pcm, let buf = pcmBuffer(pcm, sampleRate: sampleRate) {
+            audioReady[id] = buf
+        } else {
+            audioFallback.insert(id)
+        }
+        if writingUtterance == nil && queue.first?.id == id { writeNext() }
+    }
+
+    /// 16-bit little-endian mono PCM → a buffer in the voice engine's format.
+    func pcmBuffer(_ data: Data, sampleRate: Double) -> AVAudioPCMBuffer? {
+        let count = data.count / 2
+        guard count > 0, sampleRate >= 8000, sampleRate <= 96_000,
+              let src = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let buf = AVAudioPCMBuffer(pcmFormat: src, frameCapacity: AVAudioFrameCount(count)),
+              let out = buf.floatChannelData?[0] else { return nil }
+        buf.frameLength = AVAudioFrameCount(count)
+        data.withUnsafeBytes { raw in
+            for i in 0..<count { out[i] = Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32768 }
+        }
+        if sampleRate == playFormat.sampleRate { return buf }
+        guard let conv = AVAudioConverter(from: src, to: playFormat),
+              let res = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(Double(count) * playFormat.sampleRate / sampleRate) + 64) else { return nil }
+        var fed = false
+        var err: NSError?
+        conv.convert(to: res, error: &err) { _, status in
+            if fed { status.pointee = .endOfStream; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buf
+        }
+        return err == nil && res.frameLength > 0 ? res : nil
+    }
+
+    /// Couldn't start the voice engine: drop everything and still say we're done,
+    /// or the app waits for speech that will never finish.
+    func outputFailed(_ error: Error) {
+        emit(["ev": "error", "message": "Watson couldn't play its voice: \(error.localizedDescription)"])
+        queue.removeAll()
+        audioReady.removeAll()
+        audioFallback.removeAll()
+        audioWait?.cancel()
+        pending = 0
+        speakingNow.set(false)
+        emit(["ev": "speak.idle"])
+    }
+
     func writeNext() {
-        guard !queue.isEmpty else { checkIdle(); return }
-        let item = queue.removeFirst()
-        do { try ensureOutput() } catch {
-            emit(["ev": "error", "message": "Watson couldn't play its voice: \(error.localizedDescription)"])
-            queue.removeAll()
-            // Still say we're done, or the app waits for speech that will never finish.
-            pending = 0
-            speakingNow.set(false)
-            emit(["ev": "speak.idle"])
+        guard let head = queue.first else { checkIdle(); return }
+        if head.neural && !audioFallback.contains(head.id) {
+            guard let buf = audioReady.removeValue(forKey: head.id) else {
+                // Still being made. Never wait forever: after 15 s say it with the Apple voice.
+                if audioWaitId == head.id, let w = audioWait, !w.isCancelled { return }
+                audioWait?.cancel()
+                audioWaitId = head.id
+                let gen = generation
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, gen == self.generation, self.queue.first?.id == head.id, self.audioReady[head.id] == nil else { return }
+                    log("Neural audio didn't arrive in time; using the Apple voice for this sentence.")
+                    self.audioFallback.insert(head.id)
+                    if self.writingUtterance == nil { self.writeNext() }
+                }
+                audioWait = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
+                return
+            }
+            audioWait?.cancel()
+            queue.removeFirst()
+            do { try ensureOutput() } catch { return outputFailed(error) }
+            if outEngine.isRunning && !player.isPlaying { player.play() }
+            speakingNow.set(true)
+            spokenText += " " + head.text
+            if !announcedIds.contains(head.id) {
+                announcedIds.insert(head.id)
+                emit(["ev": "speak.start", "id": head.id])
+            }
+            pending += 1
+            let gen = generation
+            player.scheduleBuffer(buf) {
+                DispatchQueue.main.async {
+                    guard gen == self.generation else { return }
+                    self.pending -= 1
+                    self.checkIdle()
+                }
+            }
+            // The next sentence may be ready already: queue it right behind, with no gap.
+            writeNext()
             return
         }
+        audioWait?.cancel()
+        let item = queue.removeFirst()
+        audioFallback.remove(item.id)
+        do { try ensureOutput() } catch { return outputFailed(error) }
         if outEngine.isRunning && !player.isPlaying { player.play() }
         speakingNow.set(true)
         spokenText += " " + item.text
@@ -680,6 +779,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         let wasSpeaking = isSpeaking
         generation += 1
         queue.removeAll()
+        audioReady.removeAll()
+        audioFallback.removeAll()
+        audioWait?.cancel()
         writingUtterance = nil
         pending = 0
         synth.stopSpeaking(at: .immediate)
@@ -1855,6 +1957,14 @@ func handle(_ msg: [String: Any]) {
         reply(id)
     case "speak":
         voice.speak(id: msg["speakId"] as? String ?? UUID().uuidString, text: msg["text"] as? String ?? "")
+        reply(id)
+    case "speak.audio":
+        // Neural voice: the app makes the audio and sends it with speak.audio.data; this holds its place.
+        voice.speakAudio(id: msg["speakId"] as? String ?? UUID().uuidString, text: msg["text"] as? String ?? "")
+        reply(id)
+    case "speak.audio.data":
+        let pcm = (msg["pcm"] as? String).flatMap { Data(base64Encoded: $0) }
+        voice.audioData(id: msg["speakId"] as? String ?? "", pcm: pcm, sampleRate: msg["sampleRate"] as? Double ?? 24_000, fallback: msg["fallback"] as? Bool == true)
         reply(id)
     case "speak.stop":
         voice.stopSpeaking(reason: "stop")
