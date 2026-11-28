@@ -1,6 +1,6 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
-import type { Block, InputMode, MusicApp, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
+import type { Block, DelegationData, InputMode, MusicApp, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
@@ -25,6 +25,7 @@ import type { AutomationItem } from '@shared/types'
 import { timerName, timers as timerStore } from './timers'
 import type { TimerItem } from '@shared/types'
 import { paramsOf } from './widgets'
+import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -585,7 +586,7 @@ function syncWake() {
 function armCollapse() {
   clearTimer('collapse')
   timers.collapse = setTimeout(() => {
-    if (hovered || store.state.phase !== 'idle' || store.state.confirm || activeDraft()) return armCollapse()
+    if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft()) return armCollapse()
     store.set({ panel: null, reply: '', expanded: false, activity: [] })
   }, 90_000)
 }
@@ -719,6 +720,23 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return mode === 'voice' ? speakText("Okay, I won't send it.") : goIdle()
     }
   }
+  // "Which chat?" waiting: a number, "new chat" or a title picks; anything else moves on and the
+  // request waits in the pill.
+  const lastPick = [...chatPicks.values()].pop()
+  if (lastPick) {
+    const i = pickFromAnswer(text, lastPick.options)
+    // Heard without the key and not a pick (side talk): the card stays up.
+    if (i === null && unprompted && !NO.test(text)) {
+      console.log('[watson] ignored unprompted words while waiting for a chat pick')
+      return goIdle()
+    }
+    const said = i === null ? (NO.test(text) ? "Okay, I won't send it." : null) : i === 0 ? 'Okay, in a new chat.' : `Okay, ${lastPick.options[i].title.replace(/^Current chat: /, '')}.`
+    lastPick.resolve(i)
+    if (said) {
+      store.set({ phase: 'thinking', reply: said })
+      return mode === 'voice' ? speakText(said) : goIdle()
+    }
+  }
   if (mode === 'voice' && BYE.test(text)) {
     store.set({ reply: '' })
     return goIdle()
@@ -756,13 +774,16 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
     },
     activity: (t) => store.activity(t),
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
-    delegate: async (agent, prompt, sensitive, newChat, attachPrevious) => {
+    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
-      const { note, job } = await delegations.start(agent, prompt, sensitive, { newChat, attach })
+      // A picture of the screen goes to another AI only when the user's own words asked for it.
+      const screenshot = wantShot && asksForScreenshot(text) ? await captureUserWindow() : undefined
+      const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot })
       host.addBlocks([{ type: 'delegation', data: job }])
-      return note
+      return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
+    look: (app, wantShot) => lookAt(app, wantShot && asksToSee(text)),
     askSeveral: async (agents, prompt, sensitive, attachPrevious) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
@@ -787,6 +808,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
       signal: ac.signal,
       host,
       unprompted,
+      context: delegations.recentContext(),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -839,6 +861,73 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
   if (mode === 'voice') {
     if (!speakingActive) afterSpeech()
   } else goIdle()
+}
+
+// ---------------- Looking at the screen (read only) ----------------
+
+/** An app to look at; `match` picks the browser window whose title has that website's name. */
+type LookTarget = { bundleId: string; name: string; match?: string }
+
+/** The app the user was in before calling Watson (never Watson itself). */
+async function userApp(): Promise<LookTarget | null> {
+  if (store.state.insertTarget) return { bundleId: store.state.insertTarget, name: store.state.insertTargetName ?? store.state.insertTarget }
+  const f = await helper.request<{ bundleId?: string; name?: string }>('frontmost', {}, 3000).catch(() => ({}) as { bundleId?: string; name?: string })
+  return f.bundleId && !OWN_APP.test(f.bundleId) ? { bundleId: f.bundleId, name: f.name ?? f.bundleId } : null
+}
+
+/** A named open app, or a website of that name in the browser's front tab. */
+async function findOpenApp(name: string): Promise<LookTarget | null> {
+  const q = name.trim().toLowerCase()
+  const running = await helper.request<RunningApp[]>('apps.running').catch(() => [] as RunningApp[])
+  const own = running.filter((a) => !OWN_APP.test(a.bundleId))
+  const app = own.find((a) => a.name.toLowerCase() === q) ?? own.find((a) => a.name.toLowerCase().startsWith(q)) ?? own.find((a) => a.name.toLowerCase().includes(q))
+  if (app) return { bundleId: app.bundleId, name: app.name }
+  const browser = getSettings().browserBundleId || (await helper.request<{ bundleId: string }>('browser.default').then((r) => r.bundleId).catch(() => ''))
+  return browser && running.some((a) => a.bundleId === browser) ? { bundleId: browser, name: name.trim(), match: name.trim() } : null
+}
+
+/**
+ * Reads a window's text for the model. A screenshot is taken only when the user's words asked to
+ * look/see (`shotAsked`) or the window has too little text to answer from. Nothing is clicked.
+ */
+async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ text: string; image?: string }> {
+  if (!helper.ready) throw new Error('Reading the screen needs the voice helper running.')
+  const target = name ? await findOpenApp(name) : await userApp()
+  if (!target) throw new Error(name ? `I can't find ${name} open. Open it and ask again.` : "I don't know which app you're looking at. Click into it, then ask again.")
+  const act = store.activity(`Looking at ${target.name}`)
+  try {
+    const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match }, 12_000)
+    if (target.match && !r.matched) throw new Error(`I can't see ${target.name} in your browser. Bring its tab to the front and ask again.`)
+    const { text, clipped } = clipScreenText(r.lines ?? [])
+    let image: string | undefined
+    let shotNote = ''
+    if (shotAsked || textTooThin(text)) {
+      try {
+        image = (await helper.request<{ image: string }>('screen.capture', { bundleId: target.bundleId, match: target.match, maxSide: 1280, quality: 0.7 }, 20_000)).image
+      } catch (e) {
+        shotNote = `\n(No screenshot: ${e instanceof Error ? e.message : String(e)})`
+      }
+    }
+    store.finishActivity(act, 'done')
+    console.log(`[watson] looked at a window: ${text.length} characters${image ? ', with a screenshot' : ''}`)
+    const where = [`App: ${r.app || target.name}`, r.title ? `Window: ${r.title}` : '', r.url ? `Page: ${r.url}` : ''].filter(Boolean).join(' · ')
+    return {
+      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? '\nA screenshot of the window is attached.' : ''}${shotNote}\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
+      image,
+    }
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    throw e
+  }
+}
+
+/** A screenshot of the window the user was looking at, to paste into an AI's message box. */
+async function captureUserWindow(): Promise<{ image: string; of: string }> {
+  const target = await userApp()
+  if (!target) throw new Error("I don't know which window to take a picture of. Click into it, then ask again.")
+  const r = await helper.request<{ image: string; app?: string }>('screen.capture', { bundleId: target.bundleId, maxSide: 1280, quality: 0.7 }, 20_000)
+  console.log('[watson] took a screenshot to send along')
+  return { image: r.image, of: r.app || target.name }
 }
 
 function friendlyError(message: string): string {
@@ -911,6 +1000,8 @@ function dismiss() {
   for (const c of [...confirmQueue]) confirms.get(c.id)?.(false)
   const pending = store.state.confirm
   if (pending) confirms.get(pending.id)?.(false)
+  // A "which chat?" card dismissed: nothing is sent, the words wait in the pill.
+  for (const p of [...chatPicks.values()]) p.resolve(null)
   clearTimer('noSpeech')
   clearTimer('followUp')
   store.set({
@@ -958,8 +1049,9 @@ async function submitDraft(text: string, target: string) {
     return
   }
   try {
-    const { job } = await delegations.start(target, t, false, { reviewed: true, newChat: true })
-    store.set({ transcript: t, reply: '', panel: { title: `Sent to ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true, phase: 'idle' })
+    // The chat Watson just used with that agent if it's still open, else ask (when there's a choice), else new.
+    const { job } = await delegations.start(target, t, false, { reviewed: true, chat: 'auto' })
+    store.set({ transcript: t, reply: '', panel: { title: `To ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true, phase: 'idle' })
     syncWake()
     armCollapse()
   } catch (e) {
@@ -1095,6 +1187,35 @@ function onTimerFire(t: TimerItem) {
   ringTimeout = setTimeout(stopRinging, 60_000)
 }
 
+/** Hand-offs waiting for the user to pick a chat, by job id. */
+const chatPicks = new Map<string, { resolve: (i: number | null) => void; options: { title: string }[] }>()
+
+/** Shows the "which chat?" card under the hand-off; a tap, a spoken number or Esc answers it. */
+function chooseChat(job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean): Promise<number | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => done(null), 10 * 60_000)
+    function done(i: number | null) {
+      if (!chatPicks.has(job.jobId)) return
+      clearTimeout(timer)
+      chatPicks.delete(job.jobId)
+      // The card goes away once answered.
+      const panel = store.state.panel
+      if (panel?.blocks.some((b) => b.type === 'choices' && b.data.pickChat === job.jobId)) {
+        store.set({ panel: { ...panel, blocks: panel.blocks.filter((b) => !(b.type === 'choices' && b.data.pickChat === job.jobId)) } })
+      }
+      resolve(i)
+    }
+    chatPicks.set(job.jobId, { resolve: done, options })
+    const card: Block = { type: 'choices', data: { question, options, pickChat: job.jobId, agentId: job.agentId, agent: job.agent } }
+    const panel = store.state.panel
+    const here = panel?.blocks.some((b) => b.type === 'delegation' && b.data.jobId === job.jobId)
+    store.set({ panel: here && panel ? { ...panel, blocks: [...panel.blocks, card] } : { title: question, blocks: [{ type: 'delegation', data: job }, card] }, expanded: true, tucked: false })
+    clearTimer('collapse')
+    // Asked by voice: say it too (typed requests and the dictation box just show the card).
+    if (speak && inputMode === 'voice') announce(`Which ${job.agent} chat should I use? Tap one or say its number.`, null)
+  })
+}
+
 const delegations = new Delegations({
   helper,
   store,
@@ -1107,6 +1228,11 @@ const delegations = new Delegations({
     history.addTurn({ mode: 'voice', you: '', watson: `${agent} answered. ${spoken}`, title: panel?.title, blocks: panel?.blocks })
   },
   announce,
+  chooseChat,
+  keepUnsent: (text) => {
+    const t = text.trim()
+    if (t) store.set({ parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${t}` : t, at: Date.now() } })
+  },
 })
 
 /**
@@ -1221,7 +1347,7 @@ function registerIpc() {
     if (!t) return
     try {
       // Same conversation in that app: it's an answer to its question.
-      const { job } = await delegations.start(String(agentId), t, false, { newChat: false })
+      const { job } = await delegations.start(String(agentId), t, false, { chat: 'current' })
       history.addTurn({ mode: 'text', you: t, watson: `Sent to ${job.agent}.`, blocks: [{ type: 'delegation', data: job }] })
       brain.noteHandoff(job.agent, t, '(waiting for the answer)', `I sent your answer to ${job.agent}.`)
       store.set({ panel: { title: `Your answer to ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true })
@@ -1229,6 +1355,10 @@ function registerIpc() {
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true })
     }
+  })
+  ipcMain.on('agent:pickChat', (_e, jobId: string, index: number) => {
+    const i = Number(index)
+    chatPicks.get(String(jobId))?.resolve(Number.isInteger(i) && i >= 0 ? i : null)
   })
   ipcMain.on('pill:menu', () => {
     const s = getSettings()
@@ -1336,7 +1466,8 @@ function registerIpc() {
   ipcMain.handle('helper:apps', async () => (helper.ready ? helper.request<RunningApp[]>('apps.running') : []))
   ipcMain.handle('helper:permissions', async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null))
   ipcMain.handle('helper:requestPermissions', async () =>
-    helper.ready ? helper.request<PermissionStatus>('permissions.request', {}, 120_000) : null,
+    // Asked from Settings: Screen Recording is requested too (otherwise only when a screenshot is first taken).
+    helper.ready ? helper.request<PermissionStatus>('permissions.request', { screen: true }, 120_000) : null,
   )
   ipcMain.on('helper:openPrivacy', (_e, pane: string) => {
     const anchors: Record<string, string> = {
@@ -1346,6 +1477,7 @@ function registerIpc() {
       Automation: 'Privacy_Automation',
       Calendars: 'Privacy_Calendars',
       Reminders: 'Privacy_Reminders',
+      ScreenCapture: 'Privacy_ScreenCapture',
     }
     const anchor = anchors[pane]
     if (anchor) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)

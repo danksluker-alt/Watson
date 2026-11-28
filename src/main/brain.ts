@@ -44,7 +44,9 @@ export type ToolHost = {
   activity: (text: string) => string
   finishActivity: (id: string, ok: boolean, text?: string) => void
   /** Hand a request to another AI app. Resolves once it has been queued. */
-  delegate: (agentId: string, prompt: string, sensitive: boolean, newChat: boolean, attachPrevious: boolean) => Promise<string>
+  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean) => Promise<string>
+  /** Read an app's window (the one the user was in, or a named one); a screenshot only when allowed. */
+  look: (app: string | undefined, screenshot: boolean) => Promise<{ text: string; image?: string }>
   /** Ask several AIs the same thing; their answers are compared when all are in. */
   askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean) => Promise<string>
   /** Put a widget on a screen as a floating window. */
@@ -96,7 +98,17 @@ const MusicInput = z.object({
   app: z.enum(['spotify', 'apple_music']).optional(),
 })
 const OpenInput = z.object({ kind: z.enum(['app', 'url', 'file']), target: z.string().min(1) })
-const DelegateInput = z.object({ agent: z.string(), request: z.string().min(1), sensitive: z.boolean(), new_chat: z.boolean().optional(), include_previous_answer: z.boolean().optional() })
+const DelegateInput = z.object({
+  agent: z.string(),
+  request: z.string().min(1),
+  sensitive: z.boolean(),
+  chat: z.enum(['new', 'current', 'ask']).optional(),
+  /** Older form of chat: false = 'current'. */
+  new_chat: z.boolean().optional(),
+  include_previous_answer: z.boolean().optional(),
+  attach_screenshot: z.boolean().optional(),
+})
+const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional() })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
 const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional() })
 const CalendarInput = z.object({ range: z.string().optional() })
@@ -371,6 +383,18 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'look',
+      description:
+        'Read what is on the user\'s screen: the visible text of the app they were using before they called Watson (default), or of a named open app or website ("Robinhood", "Canvas" in the browser). Read only: Watson never clicks, types, trades or changes anything there. A screenshot is added only when the user asks you to look at, see or screenshot it, or when the window has no readable text (a chart or canvas). Answer from what it returns; draw numbers and lists with show_panel (stats, table, list, chart).',
+      input_schema: {
+        type: 'object',
+        properties: {
+          app: { type: 'string', description: 'An open app or website by name. Omit for the app the user was in.' },
+          screenshot: { type: 'boolean', description: 'true when the user asks you to look at, see or screenshot it, or asks about a chart or picture' },
+        },
+      },
+    },
+    {
       name: 'open',
       description: 'Open an app, a website or a file on this Mac.',
       input_schema: {
@@ -391,13 +415,22 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           agent: { type: 'string', enum: agents.map((a) => a.id) },
           request: { type: 'string', description: 'A clear, complete prompt written as the user, keeping every detail they gave.' },
           sensitive: { type: 'boolean', description: 'true if it would send, post, delete, buy or change something that cannot be undone' },
-          new_chat: { type: 'boolean', description: 'false only when this follows up on the previous request to the same agent' },
+          chat: {
+            type: 'string',
+            enum: ['new', 'current', 'ask'],
+            description:
+              'current: continues the previous topic with this agent, answers its question, or the user says "same chat"/"that chat". new: the user says "new chat", or a fresh standalone task with no recent hand-off to this agent. ask: unsure, e.g. a new request while there was a recent hand-off to this agent (Watson then shows the agent\'s chats to pick from).',
+          },
+          attach_screenshot: {
+            type: 'boolean',
+            description: 'true only when the user explicitly asks to send a screenshot or picture of their screen/window along ("send a screenshot of this to Claude"). Watson pastes it before the request.',
+          },
           include_previous_answer: {
             type: 'boolean',
             description: 'true when the user refers to an earlier AI answer ("send that to Claude", "ask Grok if this is right", "turn it into an email"): Watson pastes that full answer after the request, so do not copy it into request',
           },
         },
-        required: ['agent', 'request', 'sensitive'],
+        required: ['agent', 'request', 'sensitive', 'chat'],
       },
     })
   }
@@ -437,7 +470,8 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget.',
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
-    'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and new_chat false, spelling out the chosen option(s) in words.',
+    'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
+    'Questions about what is on the screen or in an open app ("what\'s on my screen", "look at Robinhood", "summarize this page") use look; then answer briefly. In finance apps only read and explain: never trade or move money.',
     'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer.',
     'Never claim you did something you did not do. If you are unsure, say so.',
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
@@ -496,7 +530,7 @@ export class Brain {
    * `unprompted`: heard without the hotkey (the seconds after an answer, or talking over Watson).
    * The model may then answer SILENT when it wasn't meant for Watson; nothing is spoken or kept.
    */
-  async respond(text: string, opts: { spoken: boolean; signal: AbortSignal; host: ToolHost; onText: (delta: string) => void; unprompted?: boolean }): Promise<string> {
+  async respond(text: string, opts: { spoken: boolean; signal: AbortSignal; host: ToolHost; onText: (delta: string) => void; unprompted?: boolean; context?: string }): Promise<string> {
     const started = Date.now()
     const settings = getSettings()
     this.checkBudget(settings)
@@ -516,7 +550,9 @@ export class Brain {
     const note = opts.unprompted
       ? `\n(Heard without the user pressing the talk key, right after your last reply. If it isn't clearly meant for you (talking to someone else, thinking aloud, a fragment, a comment about you), reply with exactly ${SILENT} and nothing else.)`
       : ''
-    const messages: Msg[] = [...this.history, { role: 'user', content: `${text}\n\n(Local time: ${now})${note}` }]
+    // Recent hand-offs (if any) help choose between the same chat and a new one; also on this message only.
+    const context = opts.context ? ` ${opts.context}` : ''
+    const messages: Msg[] = [...this.history, { role: 'user', content: `${text}\n\n(Local time: ${now}${context})${note}` }]
     const toolsUsed: string[] = []
     let finalText = ''
     let shown = ''
@@ -631,7 +667,7 @@ export class Brain {
     return message
   }
 
-  private async runTool(name: string, input: unknown, settings: Settings, host: ToolHost): Promise<string> {
+  private async runTool(name: string, input: unknown, settings: Settings, host: ToolHost): Promise<string | Anthropic.Beta.BetaToolResultBlockParam['content']> {
     switch (name) {
       case 'show_panel': {
         const p = ShowPanelInput.safeParse(input)
@@ -987,8 +1023,18 @@ export class Brain {
         }
       }
       case 'delegate': {
-        const { agent, request, sensitive, new_chat, include_previous_answer } = DelegateInput.parse(input)
-        return host.delegate(agent, request, sensitive, new_chat ?? true, include_previous_answer ?? false)
+        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot } = DelegateInput.parse(input)
+        return host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false)
+      }
+      case 'look': {
+        const { app, screenshot } = LookInput.parse(input)
+        const r = await host.look(app?.trim() || undefined, screenshot ?? false)
+        // The picture goes to the model in this turn only: the conversation memory keeps text alone.
+        if (!r.image) return r.text
+        return [
+          { type: 'text', text: r.text },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } },
+        ]
       }
       case 'ask_several': {
         const { agents, request, sensitive, include_previous_answer } = AskSeveralInput.parse(input)

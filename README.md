@@ -147,7 +147,8 @@ Accessibility → Spoken Content, where they're a free download.
 | Open apps, sites and files | macOS `open` | free |
 | `show_panel` | Cards, lists, tables, stats and charts | — |
 | `pin_widget` | Floating widget windows on any screen | — |
-| `delegate` | Hands a request to one of your AI agents | — |
+| `delegate` | Hands a request to one of your AI agents (optionally with a screenshot) | — |
+| `look` | Reads the window you were in, or a named app or website, as text (read only) | text only; a screenshot only when you ask Watson to look/see, or the window has no readable text |
 | Web search | Claude's web search tool | about $0.01 per search; can be turned off |
 
 ### Widgets
@@ -170,6 +171,12 @@ Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the
   phone or email only opens the Mac's own "Call?" prompt or an empty new email.
 - A shortcut runs only after you click **Run it**: shortcuts can send messages or delete things.
 - Keys are typed into Settings and encrypted with macOS Keychain.
+- **Looking at your screen is read only.** Watson reads the window's text through Accessibility and
+  never clicks, types, trades or changes anything there. A screenshot (one window, at most 1280 px,
+  JPEG) is taken only when you ask it to look/see/screenshot, or when the window has no readable text,
+  and it goes to the model in that turn only: the conversation memory keeps text alone, and pictures
+  are never logged. Screenshots need **Screen Recording** (System Settings → Privacy & Security →
+  Screen & System Audio Recording → Watson); macOS asks the first time one is taken.
 
 ## Developing on your Mac (Apple Silicon)
 
@@ -230,6 +237,9 @@ This builds `release/mac-arm64/Watson.app` with its icon, signed for your Mac on
 - "Send that to Claude and turn it into a short email" (passes the last answer along)
 - "Ask Claude to make the hero headline on my website shorter and open a PR"
 - "Have Claude draft an email to Sarah that the launch moved to Friday" (asks before sending)
+- "What's on my screen?" · "Look at Robinhood and summarize my portfolio" · "What does this Canvas page say is due?"
+- "Send a screenshot of this to Claude and ask what's wrong"
+- "Tell Claude, same chat: make it shorter" · "Ask Claude in a new chat…"
 
 ## How hand-offs work
 
@@ -238,8 +248,9 @@ This builds `release/mac-arm64/Watson.app` with its icon, signed for your Mac on
 3. The helper sends the text:
    - **App agents:** it brings the app forward, opens a new chat through the app's own menu
      ("New Chat"; for Claude it first picks Go → Claude, because ⌘N in Claude's Code view starts a
-     coding session), focuses the message box, pastes and presses Return. If it can't find the
-     message box it sends nothing and says so.
+     coding session) or the chat that was picked (see below), focuses the message box, pastes and
+     presses Return. If it can't find the message box, or can't open the picked chat and see its
+     title, it sends nothing and says so.
    - **Website agents:** it opens the chat URL in your default browser, waits for the message box, pastes and presses Return.
    - Then it puts your clipboard back and returns you to the app you were in.
 4. Watson reads the app's windows through Accessibility. It finds the window holding your prompt
@@ -261,6 +272,21 @@ sending; the passed-along answer doesn't.
 Tap one or several, add a note if you like, and **Send** puts your answer into the same chat in that
 app. You can also just say or type "the second one": Watson remembers what the AI asked.
 
+**Which chat.** The brain chooses: the *same chat* when you follow up on what you last asked that AI
+(or say "same chat"), a *new chat* for a fresh task, and *ask* when it isn't sure (a new request soon
+after a hand-off to that AI). Asking reads the app's sidebar (read only) and shows a card: New chat,
+Current chat: *title*, the chat Watson used last, and up to six recent chats. Tap one or say its
+number; nothing is typed before you pick, and Esc or **Don't send** leaves the request in the pill.
+Watson remembers each AI's last chat (its title, read after the answer) for this session. Text you
+send from the dictation box goes into the chat Watson used with that AI in the last 30 minutes if
+it's still the open one, else Watson asks (when there are chats to choose from), else a new chat.
+For website agents the chat list is best effort: only when that site's tab is in front.
+
+**Screenshots to an AI** ("send a screenshot of this to Claude…"): only when you say so. Watson
+captures the window you were in before anything comes forward, pastes the picture into the AI's
+message box, then the text, and puts your clipboard back. If the box doesn't take the picture, the
+text goes alone and Watson tells you.
+
 **The apps don't need to be open.** Watson opens a closed app first and waits for it to start. Leave it
 running while it answers; it can stay in the background.
 
@@ -277,17 +303,17 @@ npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
 `npm run e2e` runs the real app against two stand-ins:
 
 - `tests/e2e/fake-helper.mjs` speaks the native helper's exact protocol. It simulates speech,
-  the voice, barge-in, a Claude app and a browser running Grok that answer after a delay, and
-  Calendar, Reminders, Notes, Contacts, Mail, Shortcuts, Spotify and the battery.
+  the voice, barge-in, a Claude app (with a chat sidebar) and a browser running Grok that answer
+  after a delay, window text and screenshots for "look", and Calendar, Reminders, Notes, Contacts,
+  Mail, Shortcuts, Spotify and the battery.
 - `tests/e2e/mock-api.mjs` plays the Claude API (streaming and tool calls) and the weather and
-  stock services.
+  stock services, and counts the images in each request (only screenshot turns may carry one).
 
 It clicks through the everyday scenarios and saves screenshots to `screenshots/e2e/`. It does
 not cover the Swift layer or real model answers; try those on your Mac.
 
 ## Not built yet
 
-- **Screen reading** ("what's on my screen?"): one screenshot on request, sent to Sonnet.
 - **Grok as Watson's own brain** through the xAI API. Settings already has the key field. Grok as
   an agent you hand off to already works.
 - Using your Claude subscription as the brain: Pro/Max plans can't act as an API key for other

@@ -391,7 +391,7 @@ export function SettingsPage() {
 
       <Group
         title="Permissions"
-        footer="Microphone and Speech Recognition are for listening (recognition runs on this Mac). Accessibility lets Watson type into your AI apps and read their answers. Calendars and Reminders power those widgets. macOS asks about Automation the first time Watson uses Spotify, Music or Notes."
+        footer="Microphone and Speech Recognition are for listening (recognition runs on this Mac). Accessibility lets Watson type into your AI apps and read their answers. Calendars and Reminders power those widgets. Screen Recording is only for screenshots you ask for (“look at this”, “send a screenshot to Claude”); everything else is read as text. macOS asks about Automation the first time Watson uses Spotify, Music or Notes."
       >
         {perm ? (
           <>
@@ -400,6 +400,7 @@ export function SettingsPage() {
             <PermissionRow label="Accessibility" state={perm.accessibility} pane="Accessibility" />
             <PermissionRow label="Calendars" state={perm.calendar} pane="Calendars" />
             <PermissionRow label="Reminders" state={perm.reminders} pane="Reminders" />
+            <PermissionRow label="Screen Recording" state={perm.screenRecording} pane="ScreenCapture" />
             <Row label="Ask for missing permissions">
               <button className="btn small" onClick={() => void window.watson.requestPermissions().then(setPerm)}>
                 Request

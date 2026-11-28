@@ -77,6 +77,12 @@ async function reset() {
     window.watson.dismiss()
   })
   await until(async () => (await overlay.$('.pill')) !== null, 5000)
+  // Words a failed scenario left in the pill would open as a draft on the next click.
+  if ((await overlay.evaluate(() => window.watson.getState())).parked) {
+    await overlay.evaluate(() => window.watson.openDraft())
+    await sleep(150)
+    await overlay.evaluate(() => window.watson.cancelDraft())
+  }
   await helper('/reset', {})
   await sleep(250)
 }
@@ -433,7 +439,11 @@ await scenario('Dictate, edit, then send to Claude (review mode)', async () => {
   await overlay.click('.dest-opt:has-text("Claude")')
   await shot('09-review-edited')
   await overlay.press('.draft textarea', 'Enter')
-  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  // Claude was just used: the text goes into that same chat (run on its own, Watson asks which chat).
+  const sent = await until(async () => {
+    if (await overlay.$('.chat-pick .choice')) await overlay.click('.chat-pick .choice:has-text("New chat")').catch(() => {})
+    return (await helper('/state')).sent[0]
+  }, 10_000)
   assert(sent.text === 'Draft a short, upbeat tweet announcing that Watson launches this Friday.', `sent "${sent.text}"`)
   assert(!(await overlay.$('.confirm')), 'asked to confirm text the user already reviewed')
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
@@ -710,6 +720,120 @@ await scenario('Pass an earlier answer to another AI', async () => {
   assert(!(await overlay.$('.confirm')), 'the attached answer should not trigger a confirmation')
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   return 'both earlier answers went along with the request, no confirmation needed'
+})
+
+const USER_APP = 'com.apple.TextEdit'
+const apiSince = async (n) => (await apiRequests()).slice(n)
+
+await scenario('What’s on my screen: read as text, no screenshot', async () => {
+  const before = (await apiRequests()).length
+  await talk("What's on my screen?")
+  await until(async () => (await spokenText()).includes('meeting notes open in TextEdit'), 10_000)
+  const st = await helper('/state')
+  assert(st.screenReads.some((r) => r.bundleId === USER_APP), `read ${JSON.stringify(st.screenReads)}`)
+  assert(st.captures.length === 0, 'took a screenshot nobody asked for')
+  assert(!st.commands.some((c) => /^(ax\.send|ax\.insert)$/.test(c)), 'acted in the app it looked at')
+  const reqs = await apiSince(before)
+  assert(reqs.length && reqs.every((r) => r.images === 0), 'a picture went to the API')
+  return `read ${USER_APP}'s window as text; no screenshot, no image sent`
+})
+
+await scenario('Look at Robinhood: page text plus one screenshot, drawn as stats', async () => {
+  const before = (await apiRequests()).length
+  await talk('Look at Robinhood and summarize my portfolio')
+  await overlay.waitForSelector('.stats .stat', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('12,480'), 10_000)
+  const st = await helper('/state')
+  assert(st.screenReads.some((r) => r.bundleId === 'com.apple.Safari' && r.match === 'Robinhood'), `read ${JSON.stringify(st.screenReads)}`)
+  assert(st.captures.length === 1 && st.captures[0].bundleId === 'com.apple.Safari' && st.captures[0].maxSide === 1280, `captures ${JSON.stringify(st.captures)}`)
+  assert(!st.commands.some((c) => /^(ax\.send|ax\.insert)$/.test(c)), 'acted in the app it looked at')
+  const reqs = await apiSince(before)
+  assert(reqs.some((r) => r.images === 1), 'the screenshot never reached the model')
+  assert(reqs.every((r) => r.images <= 1), 'more than one picture in a request')
+  await shot('32-look-robinhood')
+  // The picture belongs to that turn only: the next request carries none.
+  const mid = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
+  const later = await until(async () => {
+    const r = await apiSince(mid)
+    return r.some((x) => x.text.includes('Eiffel')) ? r : null
+  }, 10_000)
+  assert(later.every((r) => r.images === 0), 'the screenshot was sent again in a later turn')
+  return 'Safari’s Robinhood tab read, one 1280px screenshot in that turn only, portfolio drawn as stats'
+})
+
+await scenario('Send a screenshot to Claude: pasted into its box, not sent to Watson’s model', async () => {
+  const before = (await apiRequests()).length
+  await talk('Send a screenshot of this to Claude and ask what is wrong')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  const st = await helper('/state')
+  assert(sent.image > 0, 'no picture was pasted')
+  assert(sent.newChat === true, 'should start a new chat')
+  assert(st.captures.length === 1 && st.captures[0].bundleId === USER_APP, `captured ${JSON.stringify(st.captures)}`)
+  await overlay.waitForSelector('.delegation-attached:has-text("screenshot of TextEdit")', { timeout: 5000 })
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  assert((await apiSince(before)).every((r) => r.images === 0), 'the screenshot also went to Watson’s model')
+  return `TextEdit's window captured before Claude came forward and pasted with the text (${sent.image} bytes of base64)`
+})
+
+await scenario('A follow-up goes into the same Claude chat', async () => {
+  await talk('Follow up with Claude: make it shorter')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.newChat === false, 'started a new chat for a follow-up')
+  assert(sent.openChat, 'did not name the chat it should go into')
+  assert(!(await overlay.$('.chat-pick')), 'asked which chat for a follow-up')
+  assert(!(await helper('/state')).sent[0].image, 'a screenshot went along unasked')
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  return `sent into “${sent.openChat}”, the chat Watson used last`
+})
+
+await scenario('A new request after a recent one asks which chat; sent only after the pick', async () => {
+  await talk('Ask Claude about weekend trip ideas for Lisbon')
+  await overlay.waitForSelector('.chat-pick .choice', { timeout: 10_000 })
+  const titles = await overlay.$$eval('.chat-pick .choice-title', (els) => els.map((e) => e.textContent))
+  assert(titles[0] === 'New chat', `first option ${titles[0]}`)
+  assert(titles.some((t) => t.startsWith('Current chat: ')), `no current chat in ${titles.join(' | ')}`)
+  const details = await overlay.$$eval('.chat-pick .choice-detail', (els) => els.map((e) => e.textContent))
+  assert(details.includes('Recent'), `no recent chats in ${titles.join(' | ')}`)
+  await sleep(600)
+  assert((await helper('/state')).sent.length === 0, 'sent before a chat was picked')
+  await shot('33-chat-pick')
+  const pick = titles[titles.length - 1]
+  await overlay.click(`.chat-pick .choice >> nth=${titles.length - 1}`)
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.openChat === pick && sent.newChat === false, `picked “${pick}”, sent to ${sent.openChat} (new: ${sent.newChat})`)
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  return `options: ${titles.join(' | ')}; sent into the picked chat`
+})
+
+await scenario('Saying a number picks the chat', async () => {
+  await talk('Ask Claude about a reading list for the holidays')
+  await overlay.waitForSelector('.chat-pick .choice', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('Which Claude chat'), 10_000)
+  await until(async () => (await helper('/state')).listening && !(await helper('/state')).speaking, 15_000)
+  await helper('/say', { text: 'Number two' })
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.newChat === false && sent.openChat, `sent to ${sent.openChat} (new: ${sent.newChat})`)
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  return `"number two" picked “${sent.openChat}”`
+})
+
+await scenario('Dismissing the chat picker sends nothing and keeps the words', async () => {
+  await talk('Ask Claude about a birthday gift for my sister')
+  await overlay.waitForSelector('.chat-pick .choice', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.dismiss())
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).parked, 5000)
+  await sleep(1500)
+  const st = await helper('/state')
+  assert(st.sent.length === 0 && st.failedSends.length === 0, 'something was typed into Claude')
+  const s = await overlay.evaluate(() => window.watson.getState())
+  assert(s.parked?.text.includes('birthday gift for my sister'), `kept: ${s.parked?.text}`)
+  assert(s.jobs.some((j) => j.status === 'failed' && /no chat was picked/.test(j.error ?? '')), 'the hand-off is not marked as not sent')
+  // Tidy up: the kept words would otherwise open on the next click of the pill.
+  await overlay.evaluate(() => window.watson.openDraft())
+  await overlay.waitForSelector('.draft textarea', { timeout: 5000 })
+  await overlay.evaluate(() => window.watson.cancelDraft())
+  return 'nothing was typed; the request waits in the pill'
 })
 
 await scenario('Automations: schedule one, see it in the dashboard', async () => {

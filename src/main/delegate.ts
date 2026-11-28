@@ -6,6 +6,7 @@
 //
 // Every hand-off starts with something you said. Watson never loops on its own.
 import type { AgentTarget, CompareData, DelegationData, Panel } from '@shared/types'
+import { chatOptions, currentChat, decideAuto, RECENT_CHAT_MS, type ChatMode, type ChatRead, type RememberedChat } from './chats'
 import { replyFromWindows, type WindowSnapshot } from './extract'
 import { joinNames, withAttachment, type Attachment } from './handoffText'
 
@@ -25,15 +26,34 @@ type Deps = {
   announce: (spoken: string, panel: Panel | null) => void
   /** An AI's answer came back: kept in the chat history and in Watson's short memory. */
   answered: (a: { agent: string; prompt: string; reply: string; spoken: string; panel: Panel | null }) => void
+  /** Shows the "which chat?" card; resolves with the option picked, or null when it was dismissed. */
+  chooseChat: (job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean) => Promise<number | null>
+  /** A request that wasn't sent stays in the pill as unsent words. */
+  keepUnsent: (text: string) => void
 }
 
 export type StartOptions = {
   /** The user read the exact text and pressed Send, so no second confirmation. */
   reviewed?: boolean
-  /** Start a new conversation instead of continuing the current one. */
+  /** Which chat: a new one, the current one, ask the user, or the dictation box's rule. */
+  chat?: ChatMode
+  /** Older callers: true = 'new', false = 'current'. */
   newChat?: boolean
   /** An earlier answer to pass along ("send that to Claude and…"). */
   attach?: Attachment
+  /** A screenshot (JPEG, base64) of the window the user was looking at, pasted before the text. */
+  screenshot?: { image: string; of: string }
+}
+
+/** Where the text goes: a new chat, or the chat with this title (checked before anything is pasted). */
+type ChatTarget = { newChat: boolean; openChat?: string }
+
+const hostOf = (url?: string) => {
+  try {
+    return url ? new URL(url).hostname.replace(/^www\./, '') : ''
+  } catch {
+    return ''
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -50,6 +70,10 @@ export class Delegations {
   private seq = 0
   /** Typing goes into one app at a time; waiting for answers happens side by side. */
   private sending: Promise<unknown> = Promise.resolve()
+  /** The chat Watson last used with each agent (title read after its answer), in memory only. */
+  private lastChat = new Map<string, RememberedChat>()
+  /** Screenshots waiting to be pasted, by job. Never in the store, history or log. */
+  private images = new Map<string, string>()
 
   constructor(private deps: Deps) {}
 
@@ -108,11 +132,19 @@ export class Delegations {
     const agent = this.preflight(agentId)
     // Only the user's own words decide whether to ask first, not the answer passed along.
     const needsConfirm = !opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs)
-    const [job] = this.newJobs([agent], prompt, needsConfirm, opts.attach ? { attachedFrom: opts.attach.from } : {})
-    void this.runOne(job.jobId, agent, withAttachment(prompt, opts.attach), needsConfirm, opts.newChat ?? true)
+    const chat: ChatMode = opts.chat ?? (opts.newChat === false ? 'current' : 'new')
+    const [job] = this.newJobs([agent], prompt, needsConfirm, {
+      ...(opts.attach ? { attachedFrom: opts.attach.from } : {}),
+      ...(opts.screenshot ? { screenshot: { of: opts.screenshot.of } } : {}),
+    })
+    if (opts.screenshot) this.images.set(job.jobId, opts.screenshot.image)
+    void this.runOne(job.jobId, agent, withAttachment(prompt, opts.attach), needsConfirm, chat, { shown: prompt, speakPick: !opts.reviewed })
+    const extra = [opts.attach ? `together with ${opts.attach.from}'s earlier answer` : '', opts.screenshot ? `with a screenshot of ${opts.screenshot.of}` : ''].filter(Boolean).join(' and ')
     const note = needsConfirm
       ? `Not sent yet: nothing has been typed into ${agent.name}. Watson is showing the request with a Send button in its own panel. Ask the user to say "send" or press Send there.`
-      : `Sent to ${agent.name}${opts.attach ? ` together with ${opts.attach.from}'s earlier answer` : ''}. Its answer will be summarized for the user when it arrives. Just tell them you've handed it to ${agent.name}.`
+      : chat === 'ask'
+        ? `Not typed yet: if ${agent.name} has chats to choose from, Watson shows them and asks the user which one (a new chat, the open one, or a recent one); nothing is sent until they pick. Just say you'll hand it to ${agent.name}${extra ? ` ${extra}` : ''}; Watson asks about the chat itself.`
+        : `Sent to ${agent.name}${extra ? ` ${extra}` : ''}${chat === 'current' ? ', in the same chat' : ''}. Its answer will be summarized for the user when it arrives. Just tell them you've handed it to ${agent.name}.`
     return { note, job }
   }
 
@@ -134,42 +166,115 @@ export class Delegations {
     return { note, jobs }
   }
 
+  /** Hand-offs in the last half hour, for the model to choose between the same chat and a new one. */
+  recentContext(now = Date.now()): string {
+    const seen = new Map<string, string>()
+    for (const j of [...this.deps.store.state.jobs].reverse()) {
+      if (j.status === 'failed' || !j.startedAt || now - j.startedAt > RECENT_CHAT_MS || seen.has(j.agentId) || j.groupId) continue
+      const mins = Math.max(1, Math.round((now - j.startedAt) / 60_000))
+      const title = this.lastChat.get(j.agentId)?.title
+      seen.set(j.agentId, `${j.agent} ${mins} min ago${title ? `, chat “${title.replace(/[()“”]/g, '').slice(0, 60)}”` : ''}`)
+    }
+    return seen.size ? `Recent hand-offs: ${[...seen.values()].join('; ')}.` : ''
+  }
+
+  /** The browser a web agent lives in. */
+  private async browser(): Promise<string> {
+    return getSettings().browserBundleId || (await this.deps.helper.request<{ bundleId: string }>('browser.default').then((r) => r.bundleId).catch(() => ''))
+  }
+
+  /** The agent's open chat and recent chats (read-only). For a website, only if its page is in front. */
+  private async readChats(agent: AgentTarget): Promise<ChatRead | null> {
+    const bundleId = agent.kind === 'web' ? await this.browser() : agent.bundleId
+    if (!bundleId) return null
+    const r = await this.deps.helper.request<{ current: string | null; chats?: { title: string; current?: boolean }[]; mode?: string | null; url?: string }>('ax.chats', { bundleId }, 12_000)
+    if (agent.kind === 'web') {
+      const host = hostOf(agent.url)
+      if (!host || !hostOf(r.url).endsWith(host)) return null
+    }
+    return { current: r.current ?? null, chats: r.chats ?? [], mode: r.mode ?? null }
+  }
+
+  /** Decides the chat, asking the user when needed. Null: nothing is to be sent. */
+  private async resolveChat(jobId: string, agent: AgentTarget, mode: ChatMode, shown: string, speakPick: boolean): Promise<ChatTarget | null> {
+    const remembered = this.lastChat.get(agent.id)
+    const chatMode = agent.chatMenu?.[agent.chatMenu.length - 1]
+    if (mode === 'new') return { newChat: true }
+    // The same conversation: the one Watson used last (opened again if the user moved on), else whatever is open.
+    if (mode === 'current') return { newChat: false, openChat: agent.kind === 'app' && remembered && Date.now() - remembered.at < 12 * 3600_000 ? remembered.title : undefined }
+    const read = await this.readChats(agent).catch(() => null)
+    if (mode === 'auto') {
+      const d = decideAuto(remembered, read, Date.now(), chatMode)
+      if (d === 'current' && remembered) return { newChat: false, openChat: remembered.title }
+      if (d === 'new') return { newChat: true }
+    }
+    // A website's remembered chat can only be opened while its page is in front.
+    const { options, picks } = chatOptions(read, { chatMode, remembered: agent.kind === 'web' && !read ? undefined : remembered?.title })
+    if (options.length < 2) return { newChat: true }
+    this.update(jobId, { status: 'choosing' })
+    const job = this.job(jobId)
+    const i = job ? await this.deps.chooseChat(job, `Which ${agent.name} chat?`, options, speakPick) : null
+    const pick = i === null ? undefined : picks[i]
+    if (!pick) {
+      this.update(jobId, { status: 'failed', error: 'Not sent: no chat was picked. Your words are kept in the pill.' })
+      this.deps.keepUnsent(shown)
+      return null
+    }
+    return pick.kind === 'new' ? { newChat: true } : { newChat: false, openChat: pick.title }
+  }
+
+  /** After an answer: remember which chat it was, so a follow-up can go back to it. */
+  private async noteChat(agent: AgentTarget, target: ChatTarget, at: number, retry = true) {
+    const read = await this.readChats(agent).catch(() => null)
+    const title = currentChat(read, agent.chatMenu?.[agent.chatMenu.length - 1]) ?? target.openChat
+    const newer = (this.lastChat.get(agent.id)?.at ?? 0) > at
+    if (newer) return // a later hand-off to this agent already noted its chat
+    if (title) return void this.lastChat.set(agent.id, { title, at })
+    // A new chat may get its title a moment after the answer; until then don't point at an older chat.
+    this.lastChat.delete(agent.id)
+    if (retry) setTimeout(() => void this.noteChat(agent, target, at, false), 3000)
+  }
+
   private async snapshot(bundleId: string): Promise<WindowSnapshot[]> {
     const r = await this.deps.helper.request<{ windows: WindowSnapshot[] }>('ax.snapshot', { bundleId }, 12_000)
     return r.windows ?? []
   }
 
   /** Types the request into the agent and waits for its whole answer. */
-  private async handOff(jobId: string, agent: AgentTarget, prompt: string, newChat: boolean): Promise<string> {
+  private async handOff(jobId: string, agent: AgentTarget, prompt: string, target: ChatTarget): Promise<string> {
     const { helper, store } = this.deps
+    const sentAt = Date.now()
     const { sentTo, before } = await this.oneAtATime(async () => {
       const settings = getSettings()
       this.update(jobId, { status: 'sending' })
       const act = store.activity(agent.kind === 'web' ? `Opening ${agent.name} in your browser` : `Opening ${agent.name} and typing your request`)
       try {
         // What was on screen before, so the reply can be told apart from old text.
-        let readFrom = agent.bundleId ?? ''
-        if (agent.kind === 'web') {
-          readFrom = settings.browserBundleId || (await helper.request<{ bundleId: string }>('browser.default').then((r) => r.bundleId).catch(() => ''))
-        }
+        const readFrom = agent.kind === 'web' ? await this.browser() : (agent.bundleId ?? '')
         const before = readFrom ? await this.snapshot(readFrom).catch(() => [] as WindowSnapshot[]) : []
         let sentTo: string
         try {
-          const r = await helper.request<{ bundleId: string }>(
+          const image = this.images.get(jobId)
+          const r = await helper.request<{ bundleId: string; imageAttached?: boolean }>(
             'ax.send',
             {
               bundleId: agent.kind === 'app' ? agent.bundleId : undefined,
               url: agent.kind === 'web' ? agent.url : undefined,
               browser: settings.browserBundleId,
-              newChat,
+              newChat: target.newChat,
+              openChat: target.newChat ? undefined : target.openChat,
               chatMenu: agent.kind === 'app' ? agent.chatMenu : undefined,
               text: prompt,
+              ...(image ? { image } : {}),
               submit: true,
               returnFocus: settings.returnFocusAfterHandoff,
             },
             90_000, // a closed app is launched first
           )
+          this.images.delete(jobId)
           sentTo = r.bundleId || readFrom
+          const shot = this.job(jobId)?.screenshot
+          this.update(jobId, { ...(target.openChat && !target.newChat ? { chat: target.openChat } : {}), ...(shot ? { screenshot: { ...shot, attached: r.imageAttached !== false } } : {}) })
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
           throw new Error(/front/i.test(msg) && agent.kind === 'app' ? `Couldn't open ${agent.name}. Is the app installed?` : msg)
@@ -184,21 +289,25 @@ export class Delegations {
     this.update(jobId, { status: 'waiting' })
     const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name)
     this.update(jobId, { status: 'reading', reply })
+    await this.noteChat(agent, target, sentAt)
     return reply
   }
 
-  private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, newChat: boolean) {
+  private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean }) {
     const { store } = this.deps
     let read: string | null = null
     try {
       if (needsConfirm) {
-        const ok = await this.deps.confirm(`Send this to ${agent.name}?`, prompt, 'Send')
+        const shot = this.job(jobId)?.screenshot
+        const ok = await this.deps.confirm(`Send this to ${agent.name}?`, shot ? `${prompt}\n\n(With a screenshot of ${shot.of}.)` : prompt, 'Send')
         if (!ok) {
           this.update(jobId, { status: 'failed', error: 'Cancelled' })
           return
         }
       }
-      const reply = await this.handOff(jobId, agent, prompt, newChat)
+      const target = await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick)
+      if (!target) return
+      const reply = await this.handOff(jobId, agent, prompt, target)
       read = store.activity(`Reading ${agent.name}'s answer`)
       const { spoken, panel } = await this.deps.summarize(agent.name, prompt, reply)
       store.finishActivity(read, 'done')
@@ -210,12 +319,15 @@ export class Delegations {
       const blocks = [...(job ? [{ type: 'delegation' as const, data: job }] : []), ...extra]
       const shown: Panel = { title: panel?.title ?? `From ${agent.name}`, subtitle: panel?.subtitle, blocks }
       this.deps.answered({ agent: agent.name, prompt, reply, spoken, panel: shown })
-      this.deps.announce(`${agent.name} answered. ${spoken}`, shown)
+      const noShot = job?.screenshot?.attached === false ? `I couldn't attach the screenshot, so ${agent.name} only got the text. ` : ''
+      this.deps.announce(`${noShot}${agent.name} answered. ${spoken}`, shown)
     } catch (e) {
       if (read) store.finishActivity(read, 'error')
       const message = e instanceof Error ? e.message : String(e)
       this.update(jobId, { status: 'failed', error: message })
       this.deps.announce(`The hand-off to ${agent.name} didn't work. ${message}`, null)
+    } finally {
+      this.images.delete(jobId)
     }
   }
 
@@ -231,7 +343,7 @@ export class Delegations {
     }
     const results = await Promise.all(
       jobs.map((j, i) =>
-        this.handOff(j.jobId, agents[i], prompt, true).then(
+        this.handOff(j.jobId, agents[i], prompt, { newChat: true }).then(
           (reply) => ({ agent: agents[i].name, jobId: j.jobId, reply }),
           (e: unknown) => {
             this.update(j.jobId, { status: 'failed', error: e instanceof Error ? e.message : String(e) })

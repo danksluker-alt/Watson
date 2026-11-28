@@ -6,8 +6,11 @@
 - The Swift helper only builds on macOS (`npm run helper`). On Linux you can typecheck, test,
   build the Electron side and render screenshots, but not run voice or hand-offs.
 - Models: `claude-haiku-5-5` by default, `claude-sonnet-5-5` for hard requests (`pickModel` in
-  `src/main/brain.ts`). The owner is on a tight budget: keep context short, keep widgets local,
-  never send screenshots unless asked.
+  `src/main/brain.ts`). The owner is on a tight budget: keep context short, keep widgets local.
+  Screenshots go to the model only from the `look` tool, only when the user's own words ask to
+  look/see/screenshot (`asksToSee` in `src/main/chats.ts`) or the window's text is too thin to answer
+  from (`textTooThin`); one window, ≤1280 px JPEG q0.7, as an image block in that turn's tool result
+  only (history keeps text), never logged. Screen text goes first and is clipped to ~7k chars.
 - Anything that sends, deletes, buys or publishes must go through `confirm()` in `src/main/index.ts`.
 - Keys only via `setSecret`/`getSecret` (safeStorage). Never in code, logs or settings.json.
 - Agents are `AgentTarget`s: `kind: 'app'` (bundle id) or `kind: 'web'` (chat URL opened in the
@@ -136,3 +139,21 @@
   `tools/appleParse.ts` (unit-tested). Mail reads dates of at most 60 messages and text of only the 8 shown.
   Brain tool `shortcuts` run: exact name via `matchShortcut` (ambiguous = ask), then `host.confirm`, never
   without a yes. Widget clicks open only `isAppLink` URLs (bare mailto, tel, message:). `mail` is pinnable.
+- Screen (`look` tool, read only): `lookAt` in index.ts → helper `screen.read` (AX text of the user's app, i.e.
+  `insertTarget`, or a named app; a website name matches the browser window's title) and, when allowed,
+  `screen.capture` (ScreenCaptureKit `SCScreenshotManager`, macOS 14+, Screen Recording; a missing
+  permission returns a plain error pointing to Screen & System Audio Recording). Never acts in the app.
+- Screenshot hand-offs: `delegate` `attach_screenshot` is honoured only if `asksForScreenshot(user text)`;
+  `captureUserWindow` runs before anything comes forward; the JPEG lives in `Delegations.images` (never in
+  the store/history) and `ax.send` `image` pastes it before the text (clipboard saved once, restored after).
+  `imageAttached: false` (no new picture/attachment near the box) → text only, and Watson says so.
+- Which chat: `delegate` `chat` = new | current | ask (old `new_chat` still parsed); the dictation box uses
+  `auto` (`decideAuto`). Pure rules in `src/main/chats.ts` (`sameChatTitle`, `chatOptions`, `pickFromAnswer`).
+  Helper `ax.chats` (read-only) = sidebar AXLinks inside a sidebar/navigation landmark, the open one by
+  `AXARIACurrent`, the Claude app's "Mode" radio (Code view sessions are not offered). `ax.send` `openChat`
+  = `ensureChat`: switch to the chat view via `chatMenu` if needed, press the sidebar entry, check the
+  title, re-check right before typing; on failure nothing is pasted. `Delegations.lastChat` (memory only)
+  is read after each answer. The card is a `choices` block with `pickChat` (`agent:pickChat`); a spoken
+  number picks; Esc/dismiss/"Don't send" sends nothing and parks the request (`keepUnsent`). The model
+  sees recent hand-offs on the user message (`recentContext`). Fixture: `tests/fixtures/claude-sidebar-code-view.json`
+  (real app, Code view; the chat view's sidebar wasn't probed).

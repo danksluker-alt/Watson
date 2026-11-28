@@ -5,6 +5,7 @@ import { Markdown } from '../components/Markdown'
 
 const STATUS: Record<DelegationData['status'], string> = {
   confirming: 'Waiting for your OK',
+  choosing: 'Pick a chat',
   sending: 'Typing your request',
   waiting: 'Working on it',
   reading: 'Reading the answer',
@@ -38,7 +39,9 @@ export function DelegationCard({ data }: { data: DelegationData }) {
       </div>
       <div className="delegation-prompt">
         “{data.prompt}”{data.attachedFrom && <span className="delegation-attached"> + {data.attachedFrom}’s answer</span>}
+        {data.screenshot && <span className="delegation-attached"> + {data.screenshot.attached === false ? 'screenshot (not taken)' : `screenshot of ${data.screenshot.of}`}</span>}
       </div>
+      {data.chat && <div className="delegation-chat">In “{data.chat}”</div>}
       {busy && data.status === 'waiting' && data.reply && <div className="delegation-live">{data.reply.trim().split('\n').filter(Boolean).pop()?.slice(-140)}</div>}
       {data.error && <div className="delegation-error">{data.error}</div>}
       {data.reply && data.status === 'done' && (

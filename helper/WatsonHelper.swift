@@ -17,6 +17,7 @@ import ApplicationServices
 import AVFoundation
 import EventKit
 import Foundation
+import ScreenCaptureKit
 import Speech
 
 // MARK: - Output
@@ -982,26 +983,243 @@ enum AX {
         }
     }
 
-    /// Paste through the clipboard, then put the user's clipboard back.
-    static func paste(_ text: String) {
-        let pb = NSPasteboard.general
+    /// A copy of everything on the clipboard, to put back after pasting.
+    static func savePasteboard() -> [NSPasteboardItem] {
         var saved: [NSPasteboardItem] = []
-        DispatchQueue.main.sync {
-            for item in pb.pasteboardItems ?? [] {
+        let read = {
+            for item in NSPasteboard.general.pasteboardItems ?? [] {
                 let copy = NSPasteboardItem()
                 for type in item.types { if let d = item.data(forType: type) { copy.setData(d, forType: type) } }
                 saved.append(copy)
             }
+        }
+        if Thread.isMainThread { read() } else { DispatchQueue.main.sync(execute: read) }
+        return saved
+    }
+
+    static func restorePasteboard(_ saved: [NSPasteboardItem]) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            if !saved.isEmpty { pb.writeObjects(saved) }
+        }
+    }
+
+    /// Paste through the clipboard; `restore` puts the user's clipboard back afterwards.
+    static func paste(_ text: String, restore: Bool = true) {
+        let saved = restore ? savePasteboard() : []
+        DispatchQueue.main.sync {
+            let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(text, forType: .string)
         }
         usleep(80_000)
         key(9, flags: .maskCommand) // Cmd+V
         usleep(450_000)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            pb.clearContents()
-            if !saved.isEmpty { pb.writeObjects(saved) }
+        if restore { restorePasteboard(saved) }
+    }
+
+    /// Pictures and attachment chips around a message box (its composer), to tell whether a pasted
+    /// image was taken.
+    static func attachmentCount(near input: AXUIElement) -> Int {
+        var box = input
+        for _ in 0..<5 {
+            guard let up = attr(box, kAXParentAttribute) else { break }
+            let parent = up as! AXUIElement
+            if string(parent, kAXRoleAttribute) == "AXWebArea" || string(parent, kAXRoleAttribute) == "AXWindow" { break }
+            box = parent
         }
+        var n = 0
+        var visited = 0
+        let deadline = Date().addingTimeInterval(1.2)
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if visited > 5000 || depth > 40 || Date() > deadline { return }
+            let role = string(el, kAXRoleAttribute) ?? ""
+            if role == "AXImage" { n += 1 }
+            else if role == "AXButton" || role == "AXGroup" {
+                let l = [string(el, kAXDescriptionAttribute), string(el, kAXTitleAttribute)].compactMap { $0 }.joined(separator: " ")
+                if l.range(of: #"\b(remove|delete) (image|file|attachment)|\battachment|\bpasted\b|\.(png|jpe?g|tiff?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { n += 1 }
+            }
+            for kid in children(el) { walk(kid, depth: depth + 1) }
+        }
+        walk(box, depth: 0)
+        return n
+    }
+
+    /// Pastes a picture into the focused message box (without restoring the clipboard; the caller
+    /// does). Returns whether the box seems to have taken it: a new picture or attachment showed up.
+    static func pasteImage(_ jpeg: Data, near input: AXUIElement?) -> Bool {
+        guard let rep = NSBitmapImageRep(data: jpeg), let png = rep.representation(using: .png, properties: [:]) else { return false }
+        let before = input.map { attachmentCount(near: $0) } ?? 0
+        DispatchQueue.main.sync {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            let item = NSPasteboardItem()
+            item.setData(png, forType: .png)
+            if let tiff = rep.tiffRepresentation { item.setData(tiff, forType: .tiff) }
+            pb.writeObjects([item])
+        }
+        usleep(80_000)
+        key(9, flags: .maskCommand)
+        let start = Date()
+        while Date().timeIntervalSince(start) < 4 {
+            usleep(400_000)
+            if let input, attachmentCount(near: input) > before {
+                usleep(500_000) // let the upload start before the text goes in
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: Chats in an agent's sidebar (read-only, except ensureChat)
+
+    /// The web pages inside a window (Chromium apps and browsers).
+    static func webAreas(_ window: AXUIElement) -> [AXUIElement] {
+        var out: [AXUIElement] = []
+        var visited = 0
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if visited > 6000 || depth > 30 || out.count >= 6 { return }
+            if string(el, kAXRoleAttribute) == "AXWebArea" { out.append(el) }
+            for kid in children(el) where string(kid, kAXRoleAttribute) != "AXStaticText" { walk(kid, depth: depth + 1) }
+        }
+        walk(window, depth: 0)
+        return out
+    }
+
+    static func url(_ el: AXUIElement) -> String? {
+        (attr(el, kAXURLAttribute) as? URL)?.absoluteString
+    }
+
+    /// The page that holds the content (not the app's own file:// shell).
+    static func contentArea(_ window: AXUIElement) -> AXUIElement? {
+        let areas = webAreas(window)
+        return areas.first { (url($0) ?? "").hasPrefix("http") } ?? areas.first { !(string($0, kAXTitleAttribute) ?? "").isEmpty }
+    }
+
+    /// The page's title without the app's name ("Plan the launch - Claude" → "Plan the launch").
+    static func pageTitle(_ window: AXUIElement) -> String? {
+        guard let area = contentArea(window), let t = string(area, kAXTitleAttribute), !t.isEmpty else { return nil }
+        return t.replacingOccurrences(of: #"\s+[-–—|]\s+(Claude( Code)?|ChatGPT|Grok|Gemini|Perplexity|Copilot)$"#, with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// Sidebar and navigation entries that aren't chats.
+    static let notAChat = #"^(new( chat| conversation| session| thread)?|chats|projects|artifacts|code|search|settings|recents|starred|pinned|scheduled|plugins|view all|see all|show more|all chats|library|explore( gpts)?|gpts|upgrade.*|help|home|discover|spaces|images|tasks)$"#
+
+    struct ChatEntry { let title: String; let current: Bool; let el: AXUIElement }
+
+    /// The chats listed in a window's sidebar (links inside a navigation or sidebar landmark), the open
+    /// one, and the app's mode switch if it has one (the Claude app: "Claude" or "Code").
+    static func readChats(_ window: AXUIElement) -> (current: String?, chats: [ChatEntry], mode: String?) {
+        var chats: [ChatEntry] = []
+        var mode: String?
+        var visited = 0
+        let deadline = Date().addingTimeInterval(2.5)
+        func firstText(_ el: AXUIElement, depth: Int) -> String? {
+            if depth > 4 { return nil }
+            for kid in children(el) {
+                if string(kid, kAXRoleAttribute) == "AXStaticText", let v = string(kid, kAXValueAttribute), !v.trimmingCharacters(in: .whitespaces).isEmpty { return v }
+                if let t = firstText(kid, depth: depth + 1) { return t }
+            }
+            return nil
+        }
+        func walk(_ el: AXUIElement, depth: Int, side: Bool) {
+            visited += 1
+            if visited > 30_000 || depth > 80 || chats.count >= 40 || Date() > deadline { return }
+            let role = string(el, kAXRoleAttribute) ?? ""
+            let sub = string(el, kAXSubroleAttribute) ?? ""
+            if sub == "AXLandmarkMain" && !side { return } // the conversation itself: not needed, and long
+            let inSide = side || sub == "AXLandmarkComplementary" || sub == "AXLandmarkNavigation"
+            if role == "AXRadioGroup", (string(el, kAXTitleAttribute) ?? string(el, kAXDescriptionAttribute) ?? "").lowercased() == "mode" {
+                for r in children(el) where (attr(r, kAXValueAttribute) as? Bool) == true {
+                    mode = string(r, kAXTitleAttribute) ?? string(r, kAXDescriptionAttribute)
+                }
+            }
+            if inSide && role == "AXLink" {
+                let title = (firstText(el, depth: 0) ?? string(el, kAXTitleAttribute) ?? string(el, kAXDescriptionAttribute) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let current = ["page", "true", "location"].contains((string(el, "AXARIACurrent") ?? "").lowercased())
+                if !title.isEmpty, title.count <= 160, title.range(of: notAChat, options: [.regularExpression, .caseInsensitive]) == nil,
+                   !chats.contains(where: { $0.title == title }) {
+                    chats.append(ChatEntry(title: title, current: current, el: el))
+                }
+                return
+            }
+            if role == "AXTextArea" || role == "AXTextField" { return }
+            for kid in children(el) { walk(kid, depth: depth + 1, side: inSide) }
+        }
+        walk(window, depth: 0, side: false)
+        return (chats.first(where: { $0.current })?.title ?? pageTitle(window), chats, mode)
+    }
+
+    static func normTitle(_ t: String) -> String {
+        var s = t.lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        if s.hasSuffix("…") { s.removeLast() } else if s.hasSuffix("...") { s.removeLast(3) }
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The same chat? Loose like sameChatTitle in src/main/chats.ts: case and spacing don't matter,
+    /// a title cut short with "…" matches its full version, "Title - Claude" matches "Title".
+    static func sameTitle(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b else { return false }
+        let x = normTitle(a), y = normTitle(b)
+        if x.isEmpty || y.isEmpty { return false }
+        if x == y { return true }
+        for (long, short, raw) in [(x, y, b), (y, x, a)] {
+            for sep in [" - ", " – ", " | "] where long.hasPrefix(short + sep) { return true }
+            let cut = raw.trimmingCharacters(in: .whitespaces).hasSuffix("…") || raw.trimmingCharacters(in: .whitespaces).hasSuffix("...")
+            if cut && short.count >= 8 && long.hasPrefix(short) { return true }
+        }
+        return false
+    }
+
+    static func fail(_ code: Int, _ message: String) -> NSError {
+        NSError(domain: "watson", code: code, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    /// Makes the chat titled `title` the open one, or throws (and nothing is pasted): if another chat
+    /// is open, its sidebar entry is pressed (after switching the app to its chat view if needed),
+    /// and the open chat's title is checked again.
+    static func ensureChat(_ bundleId: String, title: String, chatMenu: [String]?) throws {
+        func read() -> (current: String?, chats: [ChatEntry], mode: String?)? {
+            guard let pair = appElement(bundleId), let w = mainWindow(pair.1) else { return nil }
+            return readChats(w)
+        }
+        // Chromium apps fill their tree a moment after accessibility is switched on.
+        var r = read()
+        for _ in 0..<3 where r == nil || (r!.chats.isEmpty && r!.current == nil) {
+            usleep(600_000)
+            r = read()
+        }
+        if sameTitle(r?.current, title) { return }
+        if let chatMenu, let mode = r?.mode, let want = chatMenu.last, mode.caseInsensitiveCompare(want) != .orderedSame,
+           let pair = appElement(bundleId), pressMenu(pair.1, chatMenu) {
+            usleep(1_200_000)
+            r = read()
+            if sameTitle(r?.current, title) { return }
+        }
+        var entry = r?.chats.first { sameTitle($0.title, title) }
+        if entry == nil, let pair = appElement(bundleId), let item = findMenuItem(pair.1, matching: #"^show sidebar$"#) {
+            AXUIElementPerformAction(item, kAXPressAction as CFString)
+            usleep(800_000)
+            entry = read()?.chats.first { sameTitle($0.title, title) }
+        }
+        guard let entry else { throw fail(16, "I couldn't find the chat “\(title)” in the sidebar, so nothing was sent.") }
+        AXUIElementPerformAction(entry.el, kAXPressAction as CFString)
+        let start = Date()
+        while Date().timeIntervalSince(start) < 6 {
+            usleep(400_000)
+            if sameTitle(read()?.current, title) {
+                usleep(400_000)
+                return
+            }
+        }
+        throw fail(17, "I couldn't open the chat “\(title)”, so nothing was sent.")
     }
 
     static func requireTrust() throws {
@@ -1010,47 +1228,75 @@ enum AX {
         }
     }
 
-    /// Bring an app (or a chat website in the browser) forward, focus its message box,
-    /// paste the text and optionally press Return. Returns the bundle id that received it.
-    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, chatMenu: [String]?, text: String, submit: Bool, returnFocus: Bool) throws -> String {
+    /// Bring an app (or a chat website in the browser) forward, focus its message box, paste the
+    /// text (after a picture, if one is given) and optionally press Return. `openChat`: the message
+    /// must go into the chat with this title; if it can't be opened, nothing is pasted.
+    /// Returns the bundle id that received it and whether the picture was taken.
+    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, submit: Bool, returnFocus: Bool) throws -> (target: String, imageAttached: Bool?) {
         try requireTrust()
         let previous = frontmost()?.bundleId
-        var target: String
-        if let url, !url.isEmpty {
-            guard let b = (browser?.isEmpty == false ? browser : nil) ?? defaultBrowser() else {
-                throw NSError(domain: "watson", code: 12, userInfo: [NSLocalizedDescriptionKey: "Couldn't find your web browser."])
+        var target = ""
+        var box: AXUIElement?
+        let chat = (openChat?.isEmpty == false) ? openChat : nil
+        do {
+            if let url, !url.isEmpty {
+                guard let b = (browser?.isEmpty == false ? browser : nil) ?? defaultBrowser() else {
+                    throw fail(12, "Couldn't find your web browser.")
+                }
+                target = b
+                if newChat { run("/usr/bin/open", ["-b", b, url]) } else { run("/usr/bin/open", ["-b", b]) }
+                try waitFront(b, seconds: 12)
+                if let chat, !newChat { try ensureChat(b, title: chat, chatMenu: nil) }
+                // Wait for the page's message box to exist (the page may still be loading).
+                guard let input = waitForInput(b, seconds: newChat ? 15 : 5) else {
+                    throw fail(14, "I couldn't find the chat's message box in your browser, so nothing was sent. Is the page signed in?")
+                }
+                usleep(newChat ? 900_000 : 150_000) // let the page finish wiring up the box
+                _ = focus(input)
+                usleep(200_000)
+                box = input
+            } else if let bundleId, !bundleId.isEmpty {
+                target = bundleId
+                // A closed app is launched; it needs longer to show its window and message box.
+                let wasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty
+                if !wasRunning { log("Opening \(bundleId); it wasn't running.") }
+                run("/usr/bin/open", ["-b", bundleId])
+                try waitFront(bundleId, seconds: wasRunning ? 12 : 30)
+                usleep(wasRunning ? 700_000 : 2_500_000)
+                _ = waitForInput(bundleId, seconds: wasRunning ? 3 : 15) // wakes up the app's accessibility tree
+                if newChat, let pair = appElement(bundleId), startNewChat(pair.1, chatMenu: chatMenu) {
+                    usleep(900_000)
+                } else if let chat, !newChat {
+                    try ensureChat(bundleId, title: chat, chatMenu: chatMenu)
+                }
+                guard let input = waitForInput(bundleId, seconds: wasRunning ? 6 : 15) else {
+                    throw fail(15, "I couldn't find the app's message box, so nothing was sent.")
+                }
+                _ = focus(input)
+                box = input
+            } else {
+                throw fail(13, "That agent has no app or website set.")
             }
-            target = b
-            if newChat { run("/usr/bin/open", ["-b", b, url]) } else { run("/usr/bin/open", ["-b", b]) }
-            try waitFront(b, seconds: 12)
-            // Wait for the page's message box to exist (the page may still be loading).
-            guard let input = waitForInput(b, seconds: newChat ? 15 : 5) else {
-                throw NSError(domain: "watson", code: 14, userInfo: [NSLocalizedDescriptionKey: "I couldn't find the chat's message box in your browser, so nothing was sent. Is the page signed in?"])
+            // Last check right before typing: still the chat that was asked for.
+            if let chat, !newChat, let pair = appElement(target), let w = mainWindow(pair.1), !sameTitle(readChats(w).current, chat) {
+                throw fail(17, "The chat “\(chat)” wasn't the open one when it was time to type, so nothing was sent.")
             }
-            usleep(newChat ? 900_000 : 150_000) // let the page finish wiring up the box
-            _ = focus(input)
-            usleep(200_000)
-        } else if let bundleId, !bundleId.isEmpty {
-            target = bundleId
-            // A closed app is launched; it needs longer to show its window and message box.
-            let wasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty
-            if !wasRunning { log("Opening \(bundleId); it wasn't running.") }
-            run("/usr/bin/open", ["-b", bundleId])
-            try waitFront(bundleId, seconds: wasRunning ? 12 : 30)
-            usleep(wasRunning ? 700_000 : 2_500_000)
-            _ = waitForInput(bundleId, seconds: wasRunning ? 3 : 15) // wakes up the app's accessibility tree
-            if newChat, let pair = appElement(bundleId), startNewChat(pair.1, chatMenu: chatMenu) {
-                usleep(900_000)
-            }
-            guard let input = waitForInput(bundleId, seconds: wasRunning ? 6 : 15) else {
-                throw NSError(domain: "watson", code: 15, userInfo: [NSLocalizedDescriptionKey: "I couldn't find the app's message box, so nothing was sent."])
-            }
-            _ = focus(input)
-        } else {
-            throw NSError(domain: "watson", code: 13, userInfo: [NSLocalizedDescriptionKey: "That agent has no app or website set."])
+        } catch {
+            if returnFocus, let previous, previous != target { run("/usr/bin/open", ["-b", previous]) }
+            throw error
         }
 
-        paste(text)
+        var imageAttached: Bool?
+        if let image {
+            let saved = savePasteboard()
+            imageAttached = pasteImage(image, near: box)
+            if imageAttached == false { log("The message box didn't show the pasted picture; sending the text only.") }
+            if let box { _ = focus(box) }
+            paste(text, restore: false)
+            restorePasteboard(saved)
+        } else {
+            paste(text)
+        }
         if submit {
             key(36) // Return
             usleep(300_000)
@@ -1059,7 +1305,7 @@ enum AX {
             usleep(400_000)
             run("/usr/bin/open", ["-b", previous])
         }
-        return target
+        return (target, imageAttached)
     }
 
     /// Dictation: type text into the app the user was in (no Return).
@@ -1209,6 +1455,52 @@ enum Apple {
     }
 }
 
+// MARK: - Screenshots (ScreenCaptureKit)
+
+@available(macOS 14.0, *)
+enum Capture {
+    /// The app's front window as a JPEG whose long side is at most `maxSide` pixels.
+    static func window(bundleId: String, match: String, maxSide: Int, quality: Double, done: @escaping (Result<[String: Any], Error>) -> Void) {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else {
+            return done(.failure(AX.fail(20, "That app isn't open.")))
+        }
+        let name = app.localizedName ?? bundleId
+        // On-screen windows, front to back: the app's first normal window is the one in front.
+        let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let mine = info.filter { w in
+            guard (w[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier, (w[kCGWindowLayer as String] as? Int) == 0,
+                  let b = w[kCGWindowBounds as String] as? [String: Any], let bw = b["Width"] as? Double, let bh = b["Height"] as? Double else { return false }
+            return bw >= 120 && bh >= 120
+        }
+        let pick = (match.isEmpty ? nil : mine.first { (($0[kCGWindowName as String] as? String) ?? "").range(of: match, options: .caseInsensitive) != nil }) ?? mine.first
+        guard let pick, let number = pick[kCGWindowNumber as String] as? UInt32 else {
+            return done(.failure(AX.fail(21, "I couldn't find \(name)'s window on screen. Is it open and not minimized?")))
+        }
+        SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
+            guard let content, let w = content.windows.first(where: { $0.windowID == number }) else {
+                return done(.failure(AX.fail(22, error?.localizedDescription ?? "I couldn't capture \(name)'s window.")))
+            }
+            let filter = SCContentFilter(desktopIndependentWindow: w)
+            let px = Double(filter.pointPixelScale)
+            let pw = w.frame.width * px, ph = w.frame.height * px
+            let scale = min(1.0, Double(maxSide) / max(pw, ph, 1))
+            let config = SCStreamConfiguration()
+            config.width = max(1, Int(pw * scale))
+            config.height = max(1, Int(ph * scale))
+            config.showsCursor = false
+            config.ignoreShadowsSingleWindow = true
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
+                guard let image else { return done(.failure(AX.fail(23, error?.localizedDescription ?? "The screenshot didn't work."))) }
+                let rep = NSBitmapImageRep(cgImage: image)
+                guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+                    return done(.failure(AX.fail(24, "The screenshot couldn't be saved as a picture.")))
+                }
+                done(.success(["image": jpeg.base64EncodedString(), "width": image.width, "height": image.height, "title": w.title ?? "", "app": name]))
+            }
+        }
+    }
+}
+
 // MARK: - Command loop
 
 let voice = Voice()
@@ -1239,6 +1531,8 @@ func permissions() -> [String: Any] {
         "accessibility": AXIsProcessTrusted(),
         "calendar": Apple.status(.event),
         "reminders": Apple.status(.reminder),
+        // Only for screenshots, asked for the first time one is taken (or from Settings).
+        "screenRecording": CGPreflightScreenCaptureAccess() ? "granted" : "unknown",
     ]
 }
 
@@ -1419,6 +1713,7 @@ func handle(_ msg: [String: Any]) {
     case "permissions":
         reply(id, data: permissions())
     case "permissions.request":
+        if msg["screen"] as? Bool == true, !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         AVCaptureDevice.requestAccess(for: .audio) { _ in
@@ -1488,19 +1783,93 @@ func handle(_ msg: [String: Any]) {
         }
     case "ax.send":
         let text = msg["text"] as? String ?? ""
+        let image = (msg["image"] as? String).flatMap { Data(base64Encoded: $0) }
         axQueue.async {
             do {
-                let target = try AX.sendPrompt(
+                let r = try AX.sendPrompt(
                     bundleId: msg["bundleId"] as? String,
                     url: msg["url"] as? String,
                     browser: msg["browser"] as? String,
                     newChat: msg["newChat"] as? Bool ?? false,
+                    openChat: msg["openChat"] as? String,
                     chatMenu: msg["chatMenu"] as? [String],
                     text: text,
+                    image: image,
                     submit: msg["submit"] as? Bool ?? true,
                     returnFocus: msg["returnFocus"] as? Bool ?? true)
-                reply(id, data: ["bundleId": target])
+                var data: [String: Any] = ["bundleId": r.target]
+                if let a = r.imageAttached { data["imageAttached"] = a }
+                reply(id, data: data)
             } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "ax.chats":
+        // Read-only: the chats in an agent's sidebar and the open one. Nothing is clicked.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            guard let pair = AX.appElement(bundleId), let window = AX.mainWindow(pair.1) else { reply(id, ok: false, error: "That app isn't open."); return }
+            var r = AX.readChats(window)
+            // Chromium apps return an empty tree on the first read after accessibility is switched on.
+            if r.chats.isEmpty {
+                usleep(900_000)
+                r = AX.readChats(window)
+            }
+            reply(id, data: [
+                "current": r.current ?? NSNull(),
+                "chats": r.chats.prefix(12).map { ["title": $0.title, "current": $0.current] },
+                "mode": r.mode ?? NSNull(),
+                "url": AX.contentArea(window).flatMap { AX.url($0) } ?? "",
+            ] as [String: Any])
+        }
+    case "screen.read":
+        // Read-only: the visible text of an app's window (the one whose title matches, if asked).
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let match = (msg["match"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Watson needs Accessibility permission to read your screen. Turn it on in System Settings → Privacy & Security → Accessibility."); return }
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            usleep(150_000)
+            let wins = AX.windows(pair.1)
+            let hit = match.isEmpty ? nil : wins.first { w in
+                [AX.string(w, kAXTitleAttribute), AX.pageTitle(w)].compactMap { $0 }.contains { $0.range(of: match, options: .caseInsensitive) != nil }
+            }
+            guard let window = hit ?? AX.mainWindow(pair.1) ?? wins.first else { reply(id, ok: false, error: "That app has no open window."); return }
+            func read() -> [String] { AX.snapshot(window, deadline: Date().addingTimeInterval(3.5)).lines }
+            var lines = read()
+            if lines.isEmpty {
+                usleep(900_000)
+                lines = read()
+            }
+            let page = AX.contentArea(window).flatMap { AX.url($0) } ?? ""
+            reply(id, data: [
+                "app": pair.0.localizedName ?? bundleId,
+                "title": AX.string(window, kAXTitleAttribute) ?? "",
+                "url": page.hasPrefix("http") ? page : "",
+                "lines": Array(lines.prefix(3000)),
+                "matched": hit != nil,
+            ] as [String: Any])
+        }
+    case "screen.capture":
+        // A picture of one app's front window (never Watson's own), downscaled. Needs Screen Recording.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let match = (msg["match"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let maxSide = msg["maxSide"] as? Int ?? 1280
+        let quality = msg["quality"] as? Double ?? 0.7
+        guard CGPreflightScreenCaptureAccess() else {
+            // The first time, macOS asks and adds Watson to the list in System Settings.
+            _ = CGRequestScreenCaptureAccess()
+            reply(id, ok: false, error: "Watson needs Screen Recording permission to take a screenshot. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording → Watson, then ask again.")
+            return
+        }
+        if #available(macOS 14.0, *) {
+            Capture.window(bundleId: bundleId, match: match, maxSide: maxSide, quality: quality) { result in
+                switch result {
+                case .success(let data): reply(id, data: data)
+                case .failure(let error): reply(id, ok: false, error: error.localizedDescription)
+                }
+            }
+        } else {
+            reply(id, ok: false, error: "Screenshots need macOS 14 or later.")
         }
     case "ax.insert":
         let bundleId = msg["bundleId"] as? String ?? ""

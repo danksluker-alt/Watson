@@ -21,6 +21,19 @@ export function startMockApi(port) {
     const last = messages[messages.length - 1]
     return Array.isArray(last?.content) ? last.content.filter((b) => b.type === 'tool_result') : []
   }
+  /** Image blocks anywhere in the request (in user messages or inside tool results). */
+  const imageCount = (messages) => {
+    let n = 0
+    const walk = (blocks) => {
+      if (!Array.isArray(blocks)) return
+      for (const b of blocks) {
+        if (b?.type === 'image') n++
+        if (b?.type === 'tool_result') walk(b.content)
+      }
+    }
+    for (const m of messages) walk(m.content)
+    return n
+  }
   const tomorrowAt = (h) => {
     const d = new Date()
     d.setDate(d.getDate() + 1)
@@ -65,6 +78,11 @@ export function startMockApi(port) {
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sarah that the launch moved', sensitive: true } },
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sam that the launch moved', sensitive: true } },
     ] }
+    if (/what'?s on my screen/.test(t)) return { tools: [{ name: 'look', input: {} }] }
+    if (/^look at robinhood/.test(t)) return { tools: [{ name: 'look', input: { app: 'Robinhood', screenshot: true } }] }
+    if (/^send a screenshot of this to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: "What's wrong here? The screenshot shows it.", sensitive: false, chat: 'new', attach_screenshot: true } }] }
+    if (/^follow up with claude:/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: text.replace(/^follow up with claude:\s*/i, '').replace(/^./, (c) => c.toUpperCase()), sensitive: false, chat: 'current' } }] }
+    if (/^ask claude about/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: text.replace(/^ask claude about/i, 'Tell me about').trim(), sensitive: false, chat: 'ask' } }] }
     if (/^send that to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Turn it into a short summary', sensitive: false, include_previous_answer: true } }] }
     if (/^(ask|have|tell) grok/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'grok', request: text.replace(/^(ask|have|tell) grok( to)?/i, '').trim().replace(/^./, (c) => c.toUpperCase()), sensitive: false } }] }
     if (/^(ask|have|tell) claude/.test(t)) {
@@ -120,6 +138,10 @@ export function startMockApi(port) {
     if (t.startsWith('pin ') || /\btimer\b/.test(t) || t.startsWith('check off') || t.startsWith('remember') || t.includes('volume')) return r.split('. It ends')[0] + '.'
     if (/^ask (claude and grok|everyone)/.test(t)) return 'I’ve asked Claude and Grok. I’ll compare their answers when they’re in.'
     if (/^send that to claude/.test(t)) return 'I’ve passed it to Claude.'
+    if (/what'?s on my screen/.test(t)) return r.includes('Ship Watson on Friday') ? 'You have your meeting notes open in TextEdit: Watson ships on Friday, and pricing is still open.' : 'I could not read it.'
+    if (/^send a screenshot of this to claude/.test(t)) return r.includes('screenshot of') ? 'I’ve sent Claude the screenshot and asked what’s wrong.' : 'I sent it without a screenshot.'
+    if (/^follow up with claude:/.test(t)) return 'I’ve added that to the same Claude chat.'
+    if (/^ask claude about/.test(t)) return r.includes('Not typed yet') ? 'I’ll hand that to Claude once you pick a chat.' : 'I’ve handed that to Claude.'
     if (t.startsWith('email both')) return 'Both are waiting for your OK.'
     if (/^(ask|have|tell) (grok|claude)/.test(t)) return r.includes('confirm') ? 'I’ll hand that to Claude as soon as you confirm.' : `I’ve handed that to ${t.includes('grok') ? 'Grok' : 'Claude'}. I’ll tell you what comes back.`
     if (t.includes('weather')) {
@@ -145,6 +167,15 @@ export function startMockApi(port) {
     const text = lastUserText(messages)
     const results = toolResults(messages)
     const toolNames = new Set((body.tools ?? []).map((t) => t.name))
+    // The look tool's result for Robinhood: answer and draw the numbers.
+    if (results.length && /^look at robinhood/i.test(text) && results.some((x) => JSON.stringify(x.content).includes('<screen_text>'))) {
+      const r = JSON.stringify(results.map((x) => x.content))
+      if (!r.includes('12,480')) return { text: 'I could not read your portfolio.', tools: [] }
+      return {
+        text: 'Your portfolio is at $12,480.55, up 2.1% today. Apple is your biggest holding.',
+        tools: [{ name: 'show_panel', input: { title: 'Your portfolio', blocks: [{ type: 'stats', items: [{ label: 'Total', value: '$12,480.55', delta: '+2.10%', trend: 'up' }, { label: 'AAPL', value: '$2,940.00', delta: '+1.2%', trend: 'up' }, { label: 'TSLA', value: '$1,760.00', delta: '-0.8%', trend: 'down' }] }] } }],
+      }
+    }
     if (results.length) {
       try {
         return { text: afterTools(text, results), tools: [] }
@@ -263,7 +294,7 @@ export function startMockApi(port) {
         req.on('data', (c) => (b += c))
         req.on('end', () => r(b))
       }))
-      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null })
+      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
       const r = respond(body)
       if (body.stream) return stream(res, body, r)
       res.writeHead(200, { 'Content-Type': 'application/json' })

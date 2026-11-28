@@ -43,10 +43,12 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
     }
     const j = g[0]
     if (j.status === 'confirming') items.push({ key, text: `${j.agent} · needs your OK`, tone: 'attention' })
+    else if (j.status === 'choosing') items.push({ key, text: `${j.agent} · pick a chat`, tone: 'attention' })
     else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job' })
     else if (j.status === 'waiting') items.push({ key, text: `${j.agent} is ${j.reply ? 'writing' : 'thinking'} · ${since}`, tone: 'job' })
     else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job' })
-    else if (recent) items.push({ key, text: j.status === 'done' ? `${j.agent} answered` : `${j.agent} didn’t answer`, tone: j.status === 'done' ? 'done' : 'attention' })
+    // Called off before anything was typed (declined, or no chat picked): nothing to report.
+    else if (recent && !/^(Cancelled|Not sent)/.test(j.error ?? '')) items.push({ key, text: j.status === 'done' ? `${j.agent} answered` : `${j.agent} didn’t answer`, tone: j.status === 'done' ? 'done' : 'attention' })
   }
   return items
 }

@@ -1,0 +1,22 @@
+{
+  "note": "ax.chats on the real Claude desktop app (7.37095, macOS 27.0.1), read-only, while it was in its Code view. Chat titles are made up. Structure seen: the sidebar is an AXGroup with subrole AXLandmarkComplementary (title \"Sidebar\"); each entry is an AXLink whose first AXStaticText is its title (the link's AXTitle adds status words such as \"Running\"); the open entry has AXARIACurrent = \"page\"; the view switch is an AXRadioGroup \"Mode\" whose selected AXRadioButton (\"Claude\" or \"Code\") has AXValue = true; the page's AXWebArea title is \"<chat title> - Claude Code\" and its AXURL is https://claude.ai/…. The chat view (Go → Claude) was not opened for this probe.",
+  "read": {
+    "current": "Weekend trip planner",
+    "chats": [
+      { "title": "Photo album cleanup", "current": false },
+      { "title": "Weekend trip planner", "current": true },
+      { "title": "Garden watering schedule", "current": false },
+      { "title": "Recipe box app", "current": false },
+      { "title": "Bike repair notes", "current": false },
+      { "title": "Budget spreadsheet fixes", "current": false },
+      { "title": "Book club site", "current": false },
+      { "title": "Birthday party invites", "current": false },
+      { "title": "Moving checklist", "current": false },
+      { "title": "Podcast show notes", "current": false },
+      { "title": "Language flashcards", "current": false },
+      { "title": "Home network setup", "current": false }
+    ],
+    "mode": "Code",
+    "url": "https://claude.ai/epitaxy/local_example"
+  }
+}

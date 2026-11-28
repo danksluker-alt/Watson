@@ -143,6 +143,7 @@ const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents
 
 const STATUS: Record<string, string> = {
   confirming: 'Waiting for your OK',
+  choosing: 'Waiting for a chat pick',
   sending: 'Sending',
   waiting: 'Working',
   reading: 'Reading the answer',

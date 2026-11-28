@@ -16,7 +16,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [] }
+const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], failedSends: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -33,6 +33,26 @@ const apps = {
   'com.anthropic.claudefordesktop': { windows: [{ title: 'Claude', lines: ['Claude', 'Yesterday', 'Help me plan the launch', 'Sure, here is a plan.'], busy: false }] },
   [BROWSER]: { windows: [{ title: 'Inbox – Mail', lines: ['Inbox', 'Sam: lunch?'], busy: false }] },
 }
+
+// ---------------- Chats in the Claude app's sidebar (made-up titles) ----------------
+
+const CLAUDE = 'com.anthropic.claudefordesktop'
+const claudeChats = { current: 'Help me plan the launch', list: ['Help me plan the launch', 'Quarterly budget review', 'Recipe ideas for Sunday'] }
+const norm = (t) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+/** A new chat gets a title from its first message, like the real app does. */
+const autoTitle = (text) => text.split(/\s+/).slice(0, 5).join(' ').replace(/[.?!,:]+$/, '')
+
+// ---------------- What the user's screen shows (for look and screenshots) ----------------
+
+const screens = {
+  [USER_APP]: [{ title: 'Meeting notes.txt', url: '', lines: ['Meeting notes', 'Ship Watson on Friday, December 4', 'Owner: Dana. Press kit by Thursday.', 'Open question: pricing for the Pro plan', 'Follow up with Sam about the invoice'] }],
+  [BROWSER]: [
+    { title: 'Robinhood – Investing', url: 'https://robinhood.com/', lines: ['Investing', '$12,480.55', '+$256.10 (2.10%) Today', 'Stocks', 'AAPL', '12 shares', '$2,940.00', '+1.2%', 'TSLA', '5 shares', '$1,760.00', '-0.8%', 'Buy', 'Sell'] },
+    { title: 'Inbox – Mail', url: 'https://mail.example.com/', lines: ['Inbox', 'Sam: lunch?'] },
+  ],
+}
+/** A 1×1 JPEG standing in for a window capture. */
+const TINY_JPEG = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='
 
 const REPLIES = {
   grok: [
@@ -268,9 +288,9 @@ async function handle(msg) {
       return reply(id, [{ id: 'ava', name: 'Ava', language: 'en-US', quality: 'premium' }])
     case 'permissions':
     case 'permissions.request':
-      return reply(id, { microphone: 'granted', speech: 'granted', accessibility: true, calendar: 'granted', reminders: 'granted' })
+      return reply(id, { microphone: 'granted', speech: 'granted', accessibility: true, calendar: 'granted', reminders: 'granted', screenRecording: 'granted' })
     case 'apps.running':
-      return reply(id, [{ name: 'Claude', bundleId: 'com.anthropic.claudefordesktop' }, { name: 'TextEdit', bundleId: USER_APP }])
+      return reply(id, [{ name: 'Claude', bundleId: CLAUDE }, { name: 'TextEdit', bundleId: USER_APP }, { name: 'Safari', bundleId: BROWSER }])
     case 'frontmost':
       return reply(id, { bundleId: USER_APP, name: 'TextEdit' })
     case 'browser.default':
@@ -282,10 +302,42 @@ async function handle(msg) {
     }
     case 'ax.send': {
       const target = msg.url ? msg.browser || BROWSER : msg.bundleId
-      log.sent.push({ target, url: msg.url, bundleId: msg.bundleId, text: msg.text, newChat: msg.newChat })
+      if (target === CLAUDE && !msg.newChat && msg.openChat) {
+        // Opening a chat by name: if it isn't in the sidebar, nothing is pasted.
+        const found = claudeChats.list.find((t) => norm(t) === norm(msg.openChat))
+        if (!found) {
+          log.failedSends.push({ openChat: msg.openChat, text: msg.text })
+          return reply(id, undefined, false, `I couldn't find the chat “${msg.openChat}” in the sidebar, so nothing was sent.`)
+        }
+        claudeChats.current = found
+      }
+      if (target === CLAUDE && msg.newChat) {
+        const title = autoTitle(msg.text)
+        claudeChats.list = [title, ...claudeChats.list.filter((t) => t !== title)].slice(0, 8)
+        claudeChats.current = title
+      }
+      log.sent.push({ target, url: msg.url, bundleId: msg.bundleId, text: msg.text, newChat: msg.newChat, openChat: msg.openChat ?? null, image: msg.image ? msg.image.length : 0 })
       await sleep(300)
       simulateAnswer(target, msg.text, msg.url)
-      return reply(id, { bundleId: target })
+      return reply(id, { bundleId: target, ...(msg.image ? { imageAttached: true } : {}) })
+    }
+    case 'ax.chats': {
+      log.chatReads.push(msg.bundleId)
+      if (msg.bundleId === CLAUDE) return reply(id, { current: claudeChats.current, chats: claudeChats.list.map((title) => ({ title, current: title === claudeChats.current })), mode: 'Claude', url: 'https://claude.ai/chat/1' })
+      const win = screens[msg.bundleId]?.[0]
+      return reply(id, { current: win?.title ?? null, chats: [], mode: null, url: win?.url ?? '' })
+    }
+    case 'screen.read': {
+      const wins = screens[msg.bundleId]
+      if (!wins) return reply(id, undefined, false, "That app isn't open.")
+      const hit = msg.match ? wins.find((w) => w.title.toLowerCase().includes(String(msg.match).toLowerCase())) : undefined
+      const w = hit ?? wins[0]
+      log.screenReads.push({ bundleId: msg.bundleId, match: msg.match ?? null })
+      return reply(id, { app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit', title: w.title, url: w.url, lines: w.lines, matched: Boolean(hit) })
+    }
+    case 'screen.capture': {
+      log.captures.push({ bundleId: msg.bundleId, match: msg.match ?? null, maxSide: msg.maxSide })
+      return reply(id, { image: TINY_JPEG, width: 1, height: 1, title: screens[msg.bundleId]?.[0]?.title ?? '', app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit' })
     }
     case 'ax.insert':
       log.inserted.push({ bundleId: msg.bundleId, text: msg.text })

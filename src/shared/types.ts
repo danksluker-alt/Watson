@@ -39,7 +39,7 @@ export type NowPlayingData = {
   positionSec: number
 }
 
-export type DelegationStatus = 'confirming' | 'sending' | 'waiting' | 'reading' | 'done' | 'failed'
+export type DelegationStatus = 'confirming' | 'choosing' | 'sending' | 'waiting' | 'reading' | 'done' | 'failed'
 
 export type CalEvent = {
   title: string
@@ -159,6 +159,10 @@ export type DelegationData = {
   groupId?: string
   /** An earlier answer passed along with this request ("send that to Claude"). */
   attachedFrom?: string
+  /** A screenshot of this app's window goes along (the picture itself never enters the UI state). */
+  screenshot?: { of: string; attached?: boolean }
+  /** The chat it went into, when Watson opened one by name. */
+  chat?: string
   startedAt?: number
   endedAt?: number
 }
@@ -171,6 +175,8 @@ export type ChoicesData = {
   multiple?: boolean
   agentId?: string
   agent?: string
+  /** The "which chat?" card of a hand-off waiting to be sent (its job id): a tap picks the chat. */
+  pickChat?: string
 }
 
 /** Several AIs asked the same thing, side by side, with Watson's read on where they agree. */
@@ -356,6 +362,8 @@ export type PermissionStatus = {
   accessibility: boolean
   calendar?: string
   reminders?: string
+  /** Only needed for screenshots ("look at my screen", "send a screenshot to Claude"). */
+  screenRecording?: string
 }
 
 export type VoiceInfo = { id: string; name: string; language: string; quality: string; gender?: string }
@@ -377,6 +385,8 @@ export type WatsonAPI = {
   pillMenu: () => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
   replyToAgent: (agentId: string, text: string) => void
+  /** Answer the "which chat?" card of a hand-off: an option's index, or -1 to send nothing. */
+  pickChat: (jobId: string, index: number) => void
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
   ask: (text: string) => void
@@ -413,7 +423,7 @@ export type WatsonAPI = {
   runningApps: () => Promise<RunningApp[]>
   permissions: () => Promise<PermissionStatus | null>
   requestPermissions: () => Promise<PermissionStatus | null>
-  openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders') => void
+  openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture') => void
   testVoice: (voiceId?: string, gender?: string) => void
   installedApps: () => Promise<{ name: string; bundleId: string }[]>
   openWindow: () => void

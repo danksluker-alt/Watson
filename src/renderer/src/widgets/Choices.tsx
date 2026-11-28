@@ -4,7 +4,46 @@ import { useState } from 'react'
 import type { ChoicesData } from '@shared/types'
 import { ArrowUp, Check, Mic } from '../components/Icons'
 
+/** "Which chat?" before a hand-off: one tap picks the chat and sends; nothing goes out before. */
+function ChatPickCard({ data, jobId }: { data: ChoicesData; jobId: string }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const pick = (i: number) => {
+    if (picked !== null) return
+    setPicked(i)
+    window.watson.pickChat(jobId, i)
+  }
+  return (
+    <div className="card choices chat-pick">
+      {data.question && <div className="choices-q">{data.question}</div>}
+      <div className="choices-list" role="radiogroup">
+        {data.options.map((o, i) => (
+          <button key={i} className={picked === i ? 'choice on' : 'choice'} onClick={() => pick(i)} role="radio" aria-checked={picked === i} disabled={picked !== null && picked !== i}>
+            <span className="choice-mark">{picked === i ? <Check size={12} /> : i + 1}</span>
+            <span className="choice-text">
+              <span className="choice-title">{o.title}</span>
+              {o.detail && <span className="choice-detail">{o.detail}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {picked === null && (
+        <div className="choices-send">
+          <span className="choices-hint">Tap a chat or say its number. Nothing is sent until you pick.</span>
+          <button className="btn" onClick={() => pick(-1)}>
+            Don’t send
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ChoicesCard({ data }: { data: ChoicesData }) {
+  if (data.pickChat) return <ChatPickCard data={data} jobId={data.pickChat} />
+  return <AgentChoicesCard data={data} />
+}
+
+function AgentChoicesCard({ data }: { data: ChoicesData }) {
   const [picked, setPicked] = useState<number[]>([])
   const [note, setNote] = useState('')
   const [sent, setSent] = useState(false)
