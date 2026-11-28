@@ -79,6 +79,8 @@ export function startMockApi(port) {
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sam that the launch moved', sensitive: true } },
     ] }
     if (/what'?s on my screen/.test(t)) return { tools: [{ name: 'look', input: {} }] }
+    if (/homework on canvas/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
+    if (/due in canvas/.test(t)) return { tools: [{ name: 'look', input: { app: 'Canvas' } }] }
     if (/^look at robinhood/.test(t)) return { tools: [{ name: 'look', input: { app: 'Robinhood', screenshot: true } }] }
     if (/^send a screenshot of this to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: "What's wrong here? The screenshot shows it.", sensitive: false, chat: 'new', attach_screenshot: true } }] }
     if (/^follow up with claude:/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: text.replace(/^follow up with claude:\s*/i, '').replace(/^./, (c) => c.toUpperCase()), sensitive: false, chat: 'current' } }] }
@@ -174,6 +176,18 @@ export function startMockApi(port) {
       return {
         text: 'Your portfolio is at $12,480.55, up 2.1% today. Apple is your biggest holding.',
         tools: [{ name: 'show_panel', input: { title: 'Your portfolio', blocks: [{ type: 'stats', items: [{ label: 'Total', value: '$12,480.55', delta: '+2.10%', trend: 'up' }, { label: 'AAPL', value: '$2,940.00', delta: '+1.2%', trend: 'up' }, { label: 'TSLA', value: '$1,760.00', delta: '-0.8%', trend: 'down' }] }] } }],
+      }
+    }
+    // Desktop widgets (desktop_widgets, or look falling back to them): read the Canvas to-do, draw it as a list.
+    if (results.length && results.some((x) => JSON.stringify(x.content).includes('Desktop widgets ('))) {
+      const r = JSON.stringify(results.map((x) => x.content))
+      if (!r.includes('To-do')) return { text: 'I could not find your Canvas widget.', tools: [] }
+      return {
+        text: 'Two things are due in Canvas: ECON 210 class on Wednesday at 4 PM and the Clubs and Organizations homework on Friday at 11:59 PM.',
+        tools: [{ name: 'show_panel', input: { title: 'Canvas to-do', blocks: [{ type: 'list', items: [
+          { title: 'Class 10-28', detail: 'ECON 210-001', meta: 'Wed 4:00 PM' },
+          { title: 'HW - Clubs and Organizations', detail: 'ECON 210-001', meta: 'Fri 11:59 PM' },
+        ] }] } }],
       }
     }
     if (results.length) {

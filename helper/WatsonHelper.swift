@@ -1501,6 +1501,148 @@ enum Capture {
     }
 }
 
+// MARK: - Desktop widgets (read only)
+
+/// The widgets on the desktop (Calendar, Stocks, third-party iPhone widgets like Canvas). They are
+/// windows of Notification Center at the desktop-widget layer, listed even while app windows cover
+/// them. Their accessibility tree isn't readable, so they are only ever captured as a picture.
+/// Nothing here clicks or changes them.
+enum DesktopWidgets {
+    static let layer = -2147483601 // the window layer macOS puts desktop widgets on
+
+    struct Item { let id: UInt32; let name: String; let frame: CGRect }
+
+    /// In reading order (top to bottom, then left to right), so the numbers follow the desktop.
+    static func list() -> [Item] {
+        let nc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").map { $0.processIdentifier }
+        let info = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let items: [Item] = info.compactMap { w in
+            let pid = w[kCGWindowOwnerPID as String] as? Int32 ?? -1
+            guard nc.contains(pid) || (w[kCGWindowOwnerName as String] as? String) == "Notification Center",
+                  (w[kCGWindowLayer as String] as? Int) == layer,
+                  let n = w[kCGWindowNumber as String] as? UInt32,
+                  let b = w[kCGWindowBounds as String] as? [String: Any],
+                  let x = b["X"] as? Double, let y = b["Y"] as? Double, let bw = b["Width"] as? Double, let bh = b["Height"] as? Double,
+                  bw >= 60, bh >= 60, bw <= 1000, bh <= 1000 else { return nil }
+            return Item(id: n, name: w[kCGWindowName as String] as? String ?? "", frame: CGRect(x: x, y: y, width: bw, height: bh))
+        }
+        return items.sorted { a, b in a.frame.minY != b.frame.minY ? a.frame.minY < b.frame.minY : a.frame.minX < b.frame.minX }
+    }
+
+    /// Rows of tiles at their own point size, wrapped at a width that keeps the picture squarish.
+    static func grid(_ sizes: [CGSize], gap: CGFloat = 8) -> (frames: [CGRect], size: CGSize) {
+        guard !sizes.isEmpty else { return ([], .zero) }
+        let area = sizes.reduce(0) { $0 + ($1.width + gap) * ($1.height + gap) }
+        let widest = sizes.map(\.width).max() ?? 0
+        let rowWidth = max(widest, (area * 1.3).squareRoot())
+        var frames: [CGRect] = []
+        var x = gap, y = gap, rowH: CGFloat = 0, maxX: CGFloat = 0
+        for s in sizes {
+            if x > gap && x + s.width > rowWidth + gap {
+                x = gap; y += rowH + gap; rowH = 0
+            }
+            frames.append(CGRect(x: x, y: y, width: s.width, height: s.height))
+            x += s.width + gap
+            rowH = max(rowH, s.height)
+            maxX = max(maxX, x)
+        }
+        return (frames, CGSize(width: maxX, height: y + rowH + gap))
+    }
+
+    /// One window at 1× point size: ScreenCaptureKit first, then the screencapture tool.
+    @available(macOS 14.0, *)
+    static func capture(_ item: Item, _ sc: SCWindow?, done: @escaping (CGImage?, Bool) -> Void) {
+        guard let sc else { return done(fallback(item), true) }
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int(item.frame.width))
+        config.height = max(1, Int(item.frame.height))
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: sc), configuration: config) { image, _ in
+            if let image { done(image, false) } else { done(fallback(item), true) }
+        }
+    }
+
+    static func fallback(_ item: Item) -> CGImage? {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("watson-widget-\(item.id)-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l", String(item.id), file.path]
+        do { try p.run() } catch { return nil }
+        p.waitUntilExit()
+        // Read it into memory before the file is removed (images decode lazily).
+        guard p.terminationStatus == 0, let data = try? Data(contentsOf: file), let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+
+    /// The requested widgets (all by default) as one numbered JPEG, long side at most `maxSide`.
+    @available(macOS 14.0, *)
+    static func composite(ids: [UInt32]?, maxSide: Int, quality: Double, done: @escaping (Result<[String: Any], Error>) -> Void) {
+        let items = list().filter { ids == nil || ids!.contains($0.id) }
+        guard !items.isEmpty else { return done(.success(["names": [String](), "widgets": [[String: Any]]()])) }
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
+            let windows = content?.windows ?? []
+            var images = [CGImage?](repeating: nil, count: items.count)
+            var fallbacks = 0
+            let lock = NSLock()
+            let group = DispatchGroup()
+            for (i, item) in items.enumerated() {
+                group.enter()
+                capture(item, windows.first { $0.windowID == item.id }) { img, fell in
+                    lock.lock(); images[i] = img; if fell { fallbacks += 1 }; lock.unlock()
+                    group.leave()
+                }
+            }
+            group.notify(queue: .global(qos: .userInitiated)) {
+                let shown = items.indices.filter { images[$0] != nil }
+                guard !shown.isEmpty else { return done(.failure(AX.fail(30, "I couldn't take a picture of your desktop widgets."))) }
+                let layout = grid(shown.map { items[$0].frame.size })
+                let scale = min(1, CGFloat(maxSide) / max(layout.size.width, layout.size.height, 1))
+                let W = max(1, Int(layout.size.width * scale)), H = max(1, Int(layout.size.height * scale))
+                guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                    return done(.failure(AX.fail(31, "I couldn't put the widget pictures together.")))
+                }
+                ctx.setFillColor(CGColor(gray: 0.16, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+                ctx.interpolationQuality = .high
+                // Core Graphics counts from the bottom; the layout counts from the top.
+                ctx.translateBy(x: 0, y: CGFloat(H)); ctx.scaleBy(x: scale, y: -scale)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+                var listed: [[String: Any]] = []
+                for (n, i) in shown.enumerated() {
+                    let r = layout.frames[n]
+                    ctx.saveGState()
+                    ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
+                    ctx.draw(images[i]!, in: CGRect(origin: .zero, size: r.size))
+                    ctx.restoreGState()
+                    // A small number badge in the tile's top-left corner.
+                    let label = "\(n + 1)" as NSString
+                    let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 11), .foregroundColor: NSColor.white]
+                    let ts = label.size(withAttributes: attrs)
+                    let badge = CGRect(x: r.minX + 4, y: r.minY + 4, width: max(17, ts.width + 8), height: 17)
+                    NSColor(white: 0, alpha: 0.72).setFill()
+                    NSBezierPath(roundedRect: badge, xRadius: 8.5, yRadius: 8.5).fill()
+                    label.draw(at: CGPoint(x: badge.midX - ts.width / 2, y: badge.midY - ts.height / 2), withAttributes: attrs)
+                    listed.append(["index": n + 1, "id": Int(items[i].id), "name": items[i].name, "width": Int(r.width), "height": Int(r.height)])
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                guard let out = ctx.makeImage(),
+                      let jpeg = NSBitmapImageRep(cgImage: out).representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+                    return done(.failure(AX.fail(32, "The widget picture couldn't be saved.")))
+                }
+                done(.success([
+                    "image": jpeg.base64EncodedString(), "width": W, "height": H,
+                    "names": listed.map { $0["name"] as? String ?? "" }, "widgets": listed,
+                    "missing": items.count - shown.count, "fallbacks": fallbacks,
+                ]))
+            }
+        }
+    }
+}
+
 // MARK: - Command loop
 
 let voice = Voice()
@@ -1673,6 +1815,15 @@ final class EchoTest: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable
     }
 }
 var echoTest: EchoTest?
+
+/// Screenshots need Screen Recording. The first time, macOS asks and adds Watson to the list in
+/// System Settings; until it's on, the request fails with a plain explanation.
+func screenRecordingAllowed(_ id: String?) -> Bool {
+    if CGPreflightScreenCaptureAccess() { return true }
+    _ = CGRequestScreenCaptureAccess()
+    reply(id, ok: false, error: "Watson needs Screen Recording permission to take a screenshot. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording → Watson, then ask again.")
+    return false
+}
 
 func handle(_ msg: [String: Any]) {
     let id = msg["id"] as? String
@@ -1855,12 +2006,7 @@ func handle(_ msg: [String: Any]) {
         let match = (msg["match"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let maxSide = msg["maxSide"] as? Int ?? 1280
         let quality = msg["quality"] as? Double ?? 0.7
-        guard CGPreflightScreenCaptureAccess() else {
-            // The first time, macOS asks and adds Watson to the list in System Settings.
-            _ = CGRequestScreenCaptureAccess()
-            reply(id, ok: false, error: "Watson needs Screen Recording permission to take a screenshot. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording → Watson, then ask again.")
-            return
-        }
+        guard screenRecordingAllowed(id) else { return }
         if #available(macOS 14.0, *) {
             Capture.window(bundleId: bundleId, match: match, maxSide: maxSide, quality: quality) { result in
                 switch result {
@@ -1870,6 +2016,23 @@ func handle(_ msg: [String: Any]) {
             }
         } else {
             reply(id, ok: false, error: "Screenshots need macOS 14 or later.")
+        }
+    case "widgets.list":
+        // Read only: the desktop widgets (names are blank without Screen Recording permission).
+        reply(id, data: DesktopWidgets.list().map { ["id": Int($0.id), "name": $0.name, "width": Int($0.frame.width), "height": Int($0.frame.height)] as [String: Any] })
+    case "widgets.capture":
+        // One numbered picture of the desktop widgets (all, or the given ids). Needs Screen Recording.
+        let ids = (msg["ids"] as? [Any])?.compactMap { ($0 as? NSNumber)?.uint32Value }
+        guard screenRecordingAllowed(id) else { return }
+        if #available(macOS 14.0, *) {
+            DesktopWidgets.composite(ids: ids?.isEmpty == false ? ids : nil, maxSide: msg["maxSide"] as? Int ?? 1280, quality: msg["quality"] as? Double ?? 0.75) { result in
+                switch result {
+                case .success(let data): reply(id, data: data)
+                case .failure(let error): reply(id, ok: false, error: error.localizedDescription)
+                }
+            }
+        } else {
+            reply(id, ok: false, error: "Reading desktop widgets needs macOS 14 or later.")
         }
     case "ax.insert":
         let bundleId = msg["bundleId"] as? String ?? ""

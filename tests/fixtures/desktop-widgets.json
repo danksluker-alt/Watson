@@ -1,0 +1,7 @@
+[
+  { "id": 46, "name": "com.apple.stocks::com.apple.stocks.widget:detail", "width": 180, "height": 180 },
+  { "id": 47, "name": "com.apple.weather::com.apple.weather.widget:com.apple.weather", "width": 360, "height": 180 },
+  { "id": 48, "name": "Up Next", "width": 720, "height": 360 },
+  { "id": 49, "name": "To-do", "width": 360, "height": 180 },
+  { "id": 50, "name": "Announcements", "width": 180, "height": 180 }
+]

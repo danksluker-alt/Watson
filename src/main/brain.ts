@@ -47,6 +47,8 @@ export type ToolHost = {
   delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean) => Promise<string>
   /** Read an app's window (the one the user was in, or a named one); a screenshot only when allowed. */
   look: (app: string | undefined, screenshot: boolean) => Promise<{ text: string; image?: string }>
+  /** One numbered picture of the desktop widgets plus their names (read only). */
+  desktopWidgets: (app: string | undefined) => Promise<{ text: string; image?: string }>
   /** Ask several AIs the same thing; their answers are compared when all are in. */
   askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean) => Promise<string>
   /** Put a widget on a screen as a floating window. */
@@ -109,6 +111,7 @@ const DelegateInput = z.object({
   attach_screenshot: z.boolean().optional(),
 })
 const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional() })
+const DesktopWidgetsInput = z.object({ app: z.string().optional() })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
 const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional() })
 const CalendarInput = z.object({ range: z.string().optional() })
@@ -385,13 +388,22 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'look',
       description:
-        'Read what is on the user\'s screen: the visible text of the app they were using before they called Watson (default), or of a named open app or website ("Robinhood", "Canvas" in the browser). Read only: Watson never clicks, types, trades or changes anything there. A screenshot is added only when the user asks you to look at, see or screenshot it, or when the window has no readable text (a chart or canvas). Answer from what it returns; draw numbers and lists with show_panel (stats, table, list, chart).',
+        'Read what is on the user\'s screen: the visible text of the app they were using before they called Watson (default), or of a named open app or website ("Robinhood", "Canvas" in the browser); if the named one isn\'t open, its desktop widget is read instead. Read only: Watson never clicks, types, trades or changes anything there. A screenshot is added only when the user asks you to look at, see or screenshot it, or when the window has no readable text (a chart or canvas). Answer from what it returns; draw numbers and lists with show_panel (stats, table, list, chart).',
       input_schema: {
         type: 'object',
         properties: {
           app: { type: 'string', description: 'An open app or website by name. Omit for the app the user was in.' },
           screenshot: { type: 'boolean', description: 'true when the user asks you to look at, see or screenshot it, or asks about a chart or picture' },
         },
+      },
+    },
+    {
+      name: 'desktop_widgets',
+      description:
+        'Read the user\'s desktop widgets, including third-party apps like Canvas, Robinhood, banking and fitness (one numbered picture plus their names). Use it when they mention a widget, or an app Watson has no tool for that isn\'t open in a window ("my Canvas homework"). Read only. Answer from it and draw the items with show_panel.',
+      input_schema: {
+        type: 'object',
+        properties: { app: { type: 'string', description: 'The app or widget the user asked about, if any' } },
       },
     },
     {
@@ -471,6 +483,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
+    'Desktop widgets ("my Canvas homework", "what\'s on my widgets", "check my X widget") and apps you have no tool for that aren\'t open use desktop_widgets.',
     'Questions about what is on the screen or in an open app ("what\'s on my screen", "look at Robinhood", "summarize this page") use look; then answer briefly. In finance apps only read and explain: never trade or move money.',
     'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer.',
     'Never claim you did something you did not do. If you are unsure, say so.',
@@ -1030,6 +1043,16 @@ export class Brain {
         const { app, screenshot } = LookInput.parse(input)
         const r = await host.look(app?.trim() || undefined, screenshot ?? false)
         // The picture goes to the model in this turn only: the conversation memory keeps text alone.
+        if (!r.image) return r.text
+        return [
+          { type: 'text', text: r.text },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } },
+        ]
+      }
+      case 'desktop_widgets': {
+        const { app } = DesktopWidgetsInput.parse(input)
+        const r = await host.desktopWidgets(app?.trim() || undefined)
+        // Like look: the picture is for this turn only, never kept in the conversation memory.
         if (!r.image) return r.text
         return [
           { type: 'text', text: r.text },

@@ -7,6 +7,7 @@
 // Reminders, Notes, Contacts, Mail, Shortcuts, Spotify and the battery.
 import http from 'node:http'
 import readline from 'node:readline'
+import fs from 'node:fs'
 
 const PORT = Number(process.env.FAKE_HELPER_PORT || 47811)
 const BROWSER = 'com.apple.Safari'
@@ -16,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], failedSends: [] }
+const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], failedSends: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -51,6 +52,8 @@ const screens = {
     { title: 'Inbox – Mail', url: 'https://mail.example.com/', lines: ['Inbox', 'Sam: lunch?'] },
   ],
 }
+/** Desktop widgets (Notification Center windows), as the real helper lists them. */
+const DESKTOP_WIDGETS = JSON.parse(fs.readFileSync(new URL('../fixtures/desktop-widgets.json', import.meta.url), 'utf8'))
 /** A 1×1 JPEG standing in for a window capture. */
 const TINY_JPEG = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='
 
@@ -338,6 +341,14 @@ async function handle(msg) {
     case 'screen.capture': {
       log.captures.push({ bundleId: msg.bundleId, match: msg.match ?? null, maxSide: msg.maxSide })
       return reply(id, { image: TINY_JPEG, width: 1, height: 1, title: screens[msg.bundleId]?.[0]?.title ?? '', app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit' })
+    }
+    case 'widgets.list':
+      return reply(id, DESKTOP_WIDGETS)
+    case 'widgets.capture': {
+      const ids = Array.isArray(msg.ids) && msg.ids.length ? msg.ids : null
+      const shown = DESKTOP_WIDGETS.filter((w) => !ids || ids.includes(w.id))
+      log.widgetCaptures.push({ ids, maxSide: msg.maxSide })
+      return reply(id, { image: TINY_JPEG, width: 1, height: 1, names: shown.map((w) => w.name), widgets: shown.map((w, i) => ({ index: i + 1, ...w })), missing: 0, fallbacks: 0 })
     }
     case 'ax.insert':
       log.inserted.push({ bundleId: msg.bundleId, text: msg.text })

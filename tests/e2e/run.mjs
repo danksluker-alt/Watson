@@ -762,6 +762,46 @@ await scenario('Look at Robinhood: page text plus one screenshot, drawn as stats
   return 'Safari’s Robinhood tab read, one 1280px screenshot in that turn only, portfolio drawn as stats'
 })
 
+await scenario('Canvas homework from the desktop widgets: one picture, drawn as a list', async () => {
+  const before = (await apiRequests()).length
+  await talk('Check my homework on Canvas')
+  await overlay.waitForSelector('.list .list-title:has-text("HW - Clubs and Organizations")', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('Clubs and Organizations'), 10_000)
+  const st = await helper('/state')
+  assert(st.commands.includes('widgets.list') && st.widgetCaptures.length === 1 && st.widgetCaptures[0].maxSide === 1280, `widget captures ${JSON.stringify(st.widgetCaptures)}`)
+  assert(st.screenReads.length === 0 && st.captures.length === 0, 'read a window instead of the widgets')
+  assert(!st.commands.some((c) => /^(ax\.send|ax\.insert)$/.test(c)), 'acted on something')
+  const reqs = await apiSince(before)
+  assert(reqs.some((r) => r.images === 1), 'the widget picture never reached the model')
+  assert(reqs.every((r) => r.images <= 1), 'more than one picture in a request')
+  await shot('33-desktop-widgets-canvas')
+  // The picture belongs to that turn only.
+  const mid = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
+  const later = await until(async () => {
+    const r = await apiSince(mid)
+    return r.some((x) => x.text.includes('Eiffel')) ? r : null
+  }, 10_000)
+  assert(later.every((r) => r.images === 0), 'the widget picture was sent again in a later turn')
+  return 'desktop_widgets: one numbered picture in that turn only, Canvas to-do drawn as a list'
+})
+
+await scenario('Look at an app that isn’t open: falls back to the desktop widgets', async () => {
+  const before = (await apiRequests()).length
+  await talk("What's due in Canvas this week?")
+  await overlay.waitForSelector('.list .list-title:has-text("Class 10-28")', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('Clubs and Organizations'), 10_000)
+  const st = await helper('/state')
+  assert(st.screenReads.some((r) => r.bundleId === 'com.apple.Safari' && r.match === 'Canvas'), `read ${JSON.stringify(st.screenReads)}`)
+  assert(st.widgetCaptures.length === 1, `widget captures ${JSON.stringify(st.widgetCaptures)}`)
+  assert(st.captures.length === 0, 'took a window screenshot')
+  const reqs = await apiSince(before)
+  assert(reqs.some((r) => r.images === 1) && reqs.every((r) => r.images <= 1), `images per request: ${reqs.map((r) => r.images).join(',')}`)
+  const s = await spokenText()
+  assert(!/bring its tab/i.test(s), 'still said to bring the tab to the front')
+  return 'no Canvas tab in Safari, so look read the desktop widgets instead (one picture)'
+})
+
 await scenario('Send a screenshot to Claude: pasted into its box, not sent to Watson’s model', async () => {
   const before = (await apiRequests()).length
   await talk('Send a screenshot of this to Claude and ask what is wrong')

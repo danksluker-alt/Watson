@@ -157,3 +157,7 @@
   number picks; Esc/dismiss/"Don't send" sends nothing and parks the request (`keepUnsent`). The model
   sees recent hand-offs on the user message (`recentContext`). Fixture: `tests/fixtures/claude-sidebar-code-view.json`
   (real app, Code view; the chat view's sidebar wasn't probed).
+- Desktop widgets: helper `widgets.list` (Notification Center windows at layer -2147483601, named by widget
+  kind, e.g. "To-do"; AX can't read them) and `widgets.capture` (one numbered grid JPEG via ScreenCaptureKit,
+  `screencapture -l` fallback). Brain tool `desktop_widgets`; `look` falls back to it (`widgetsInstead`) when
+  the named app isn't open. Image for that turn only, like `look`. Names: `src/main/desktopWidgets.ts`.

@@ -177,6 +177,10 @@ Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the
   and it goes to the model in that turn only: the conversation memory keeps text alone, and pictures
   are never logged. Screenshots need **Screen Recording** (System Settings → Privacy & Security →
   Screen & System Audio Recording → Watson); macOS asks the first time one is taken.
+- **Desktop widgets** ("check my homework on Canvas", "what's on my widgets"): widgets aren't readable as
+  text, so Watson takes one numbered picture of them (about 180 px per small widget, at most 1280 px,
+  JPEG, Screen Recording needed) for that turn only, and draws the answer as a list or table. `look`
+  falls back to it when the named app isn't open. It never clicks a widget.
 
 ## Developing on your Mac (Apple Silicon)
 

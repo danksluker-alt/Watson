@@ -26,6 +26,7 @@ import { timerName, timers as timerStore } from './timers'
 import type { TimerItem } from '@shared/types'
 import { paramsOf } from './widgets'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
+import { type DesktopWidget, widgetsText } from './desktopWidgets'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -784,6 +785,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
       return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
     look: (app, wantShot) => lookAt(app, wantShot && asksToSee(text)),
+    desktopWidgets: async (app) => (await readDesktopWidgets(app)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' },
     askSeveral: async (agents, prompt, sensitive, attachPrevious) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
@@ -893,11 +895,15 @@ async function findOpenApp(name: string): Promise<LookTarget | null> {
 async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ text: string; image?: string }> {
   if (!helper.ready) throw new Error('Reading the screen needs the voice helper running.')
   const target = name ? await findOpenApp(name) : await userApp()
-  if (!target) throw new Error(name ? `I can't find ${name} open. Open it and ask again.` : "I don't know which app you're looking at. Click into it, then ask again.")
+  if (!target && name) return widgetsInstead(name)
+  if (!target) throw new Error("I don't know which app you're looking at. Click into it, then ask again.")
   const act = store.activity(`Looking at ${target.name}`)
   try {
     const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match }, 12_000)
-    if (target.match && !r.matched) throw new Error(`I can't see ${target.name} in your browser. Bring its tab to the front and ask again.`)
+    if (target.match && !r.matched) {
+      store.finishActivity(act, 'done')
+      return widgetsInstead(target.name)
+    }
     const { text, clipped } = clipScreenText(r.lines ?? [])
     let image: string | undefined
     let shotNote = ''
@@ -915,6 +921,34 @@ async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ t
       text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? '\nA screenshot of the window is attached.' : ''}${shotNote}\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
       image,
     }
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    throw e
+  }
+}
+
+/**
+ * The named app isn't open in a window or a browser tab: it may be one of the desktop widgets
+ * (Canvas "To-do", a bank's balance). The user asked about that app, so the picture is allowed.
+ */
+async function widgetsInstead(name: string): Promise<{ text: string; image?: string }> {
+  const r = await readDesktopWidgets(name)
+  if (!r) throw new Error(`I can't find ${name} open in an app, a browser tab or a desktop widget. Open it (or bring its browser tab to the front) and ask again.`)
+  return { ...r, text: `${name} isn't open in a window or a browser tab, so these are the desktop widgets (if none is ${name}, suggest opening it or bringing its tab to the front).\n${r.text}` }
+}
+
+/** One numbered picture of the desktop widgets (read only), or null when there are none. */
+async function readDesktopWidgets(app?: string): Promise<{ text: string; image?: string } | null> {
+  if (!helper.ready) throw new Error('Reading desktop widgets needs the voice helper running.')
+  const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
+  if (!list.length) return null
+  const act = store.activity('Reading your desktop widgets')
+  try {
+    const r = await helper.request<{ image?: string; names: string[] }>('widgets.capture', { maxSide: 1280, quality: 0.75 }, 15_000)
+    store.finishActivity(act, 'done')
+    if (!r.image || !r.names.length) return null
+    console.log(`[watson] read the desktop widgets: ${r.names.length} in one picture`)
+    return { text: widgetsText(r.names, app), image: r.image }
   } catch (e) {
     store.finishActivity(act, 'error')
     throw e
