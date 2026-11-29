@@ -5582,6 +5582,159 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Tables (Markdown.tsx MdTable): text wraps at words (never one word a line: each column has a
+   minimum), short values and link chips stay on one line, and sideways scrolling is the last resort. */
+.md-tbl {
+  margin: 0.2em 0 0.9em;
+  min-width: 0;
+}
+
+.md-tbl .md-table {
+  margin: 0;
+  scrollbar-width: thin;
+}
+
+.md-table table {
+  width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+  line-height: 1.42;
+}
+
+.md-table th,
+.md-table td {
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.md-table th {
+  color: var(--label-2);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.md-table td.short,
+.md-table td.link {
+  white-space: nowrap;
+}
+
+.md-table th.link,
+.md-table td.link {
+  width: 1%;
+}
+
+.md-table tbody tr {
+  transition: background 0.15s;
+}
+
+.md-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+/* An address as a chip: the site and ↗, the whole address on hover. */
+.md-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  height: 20px;
+  padding: 0 7px 0 8px;
+  margin: 0 1px;
+  vertical-align: 1px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  color: #8fdcff;
+  text-decoration: none;
+  background: rgba(100, 210, 255, 0.1);
+  box-shadow: inset 0 0 0 0.5px rgba(100, 210, 255, 0.28);
+  transition: background 0.15s, box-shadow 0.15s;
+  cursor: pointer;
+}
+
+.md-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 16px;
+  padding-bottom: 1px;
+}
+
+.md-chip svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+.md-chip:hover {
+  background: rgba(100, 210, 255, 0.18);
+  box-shadow: inset 0 0 0 0.5px rgba(100, 210, 255, 0.5);
+}
+
+/* Not enough room for the table: one card per row. */
+.md-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+}
+
+.md-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+
+.md-card-title {
+  font-weight: 650;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--label);
+}
+
+.md-card dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.md-card-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 32%) 1fr;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.md-card-row dt {
+  color: var(--label-3);
+  font-weight: 550;
+}
+
+.md-card-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+  color: var(--label-2);
+}
+
+.md-card-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.md-card-links .md-chip {
+  margin: 0;
+}
+
 .md-code-wrap {
   position: relative;
 }
@@ -9962,4 +10115,904 @@ html[data-view='webclip'] body {
 }
 .wt-time {
   white-space: nowrap;
+}
+
+/* ================= Dashboard: layout that fits the window ================= */
+
+/* The window is the page: nothing below the app to scroll into, at any size. Each tab scrolls in
+   its own area. */
+html[data-view='home'],
+html[data-view='home'] body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html[data-view='home'] #root,
+.home {
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+}
+
+.home-main {
+  min-height: 0;
+  overflow: hidden;
+  /* One column for the title, the page and the ask box. Its width grows with the window (cqw: the
+     main area's width) up to a comfortable measure per tab. */
+  container-type: inline-size;
+  --col: 1120px;
+  --gutter: max(28px, calc((100cqw - var(--col)) / 2));
+}
+
+.home-main[data-tab='chat'] {
+  --col: clamp(640px, 74cqw, 980px);
+}
+
+.home-main[data-tab='handoffs'] {
+  --col: clamp(640px, 78cqw, 1000px);
+}
+
+.home-main[data-tab='automations'] {
+  --col: 860px;
+}
+
+.home-side {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.home-head {
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+  gap: 10px;
+}
+
+.home-head h2 {
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.home-scroll {
+  min-height: 0;
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+  overscroll-behavior: contain;
+}
+
+.needs-you {
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
+}
+
+.home-ask {
+  margin: 8px var(--gutter) 18px;
+}
+
+/* Each page fills the column (the column is what limits the width now). */
+.home-scroll.chat > section,
+.home-scroll.chat > .turn,
+.earlier,
+.brain-page,
+.auto-page {
+  max-width: none;
+}
+
+/* Empty pages sit in the middle of what's left, not below a fixed 70%. */
+.home-empty {
+  height: auto;
+  min-height: 100%;
+  padding: 24px 0 40px;
+}
+
+/* ---- Conversation: bubbles and cards in proportion to the column ---- */
+
+.bubble {
+  max-width: min(78%, 680px);
+  font-size: 14px;
+}
+
+.bubble.watson:has(.md-tbl),
+.bubble.watson:has(.md-code-wrap),
+.bubble.watson:has(.md-chart) {
+  width: 100%;
+  max-width: 100%;
+}
+
+.turn-blocks {
+  max-width: min(100%, 640px);
+}
+
+@container (min-width: 1300px) {
+  .bubble {
+    font-size: 14.5px;
+    padding: 10px 15px;
+  }
+
+  .turn-blocks {
+    max-width: min(100%, 700px);
+  }
+}
+
+/* ================= One icon language: glassy rounded squares ================= */
+
+/* Every section icon (sidebar, page titles, section heads, empty states) is the same rounded square:
+   a soft gradient of its colour, an inner highlight on top, a faint glow, and a white line glyph. */
+.nav-icon,
+.w-section-icon,
+.empty-icon,
+.brain-tile-glyph,
+.brain-card-glyph {
+  --tone: #8e8e93;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #fff;
+  background:
+    radial-gradient(120% 80% at 30% 0%, rgba(255, 255, 255, 0.28), transparent 55%),
+    linear-gradient(160deg, color-mix(in srgb, var(--tone) 86%, #fff 14%) 0%, var(--tone) 45%, color-mix(in srgb, var(--tone) 62%, #000 38%) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.2),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.18),
+    0 3px 10px -3px color-mix(in srgb, var(--tone) 75%, transparent);
+}
+
+.nav-icon svg,
+.w-section-icon svg,
+.empty-icon svg,
+.brain-tile-glyph svg,
+.brain-card-glyph svg {
+  filter: drop-shadow(0 0.5px 0.6px rgba(0, 0, 0, 0.28));
+}
+
+.nav-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.nav-icon.lg {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.w-section-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  color: #fff;
+}
+
+.nav-icon.chat,
+.w-section-icon.chat {
+  --tone: #2f8cff;
+}
+
+.nav-icon.handoffs,
+.w-section-icon.handoffs,
+.w-section-icon.watson,
+.empty-icon.handoffs {
+  --tone: #a45cf0;
+}
+
+.nav-icon.files,
+.w-section-icon.files {
+  --tone: #2fa8e6;
+}
+
+.nav-icon.widgets,
+.w-section-icon.mac {
+  --tone: #f58a1f;
+}
+
+.nav-icon.automations,
+.w-section-icon.auto,
+.empty-icon.auto,
+.empty-icon:not(.handoffs):not(.search) {
+  --tone: #e8a50e;
+  color: #fff;
+}
+
+.w-section-icon.timer {
+  --tone: #f2564b;
+}
+
+.nav-icon.brain,
+.brain-tile-glyph,
+.brain-card-glyph {
+  --tone: #6d66ea;
+}
+
+.nav-icon.modes {
+  --tone: #22b394;
+  color: #fff;
+}
+
+.empty-icon.search {
+  --tone: #6e6e76;
+}
+
+/* Quiet in the sidebar until picked or hovered; the chosen one glows a little. */
+.home-side nav .nav-icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+
+.home-side nav button:hover .nav-icon,
+.home-side nav button.on .nav-icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.18),
+    0 2px 12px -2px color-mix(in srgb, var(--tone) 80%, transparent);
+}
+
+.home-side nav button {
+  min-height: 34px;
+}
+
+.home-side nav button.on {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+}
+
+/* Settings and Clear history: the same squares, in glass without a colour. */
+.home-side-foot {
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.foot-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--label-2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+}
+
+.foot-btn:hover {
+  color: var(--label);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 2px 10px -3px rgba(160, 170, 255, 0.45);
+}
+
+.foot-btn[aria-label='Clear history']:hover {
+  color: #ff8a80;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 0.5px rgba(255, 105, 97, 0.35),
+    0 2px 10px -3px rgba(255, 105, 97, 0.5);
+}
+
+/* ================= AI agents tab ================= */
+
+.agents-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 8px;
+}
+
+.agents-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.waiting-on-you {
+  margin-bottom: 0;
+}
+
+.agents-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 2px;
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--label-3);
+}
+
+.agents-title.attention {
+  color: #ffbf5c;
+}
+
+.agents-n {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10.5px;
+  letter-spacing: 0;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.agents-title.attention .agents-n {
+  color: #2a1a00;
+  background: #ffb340;
+}
+
+.agents-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffb340;
+  box-shadow: 0 0 8px rgba(255, 179, 64, 0.8);
+}
+
+.agents-dot.live {
+  background: var(--blue);
+  box-shadow: 0 0 8px rgba(10, 132, 255, 0.8);
+  animation: agents-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes agents-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.agents-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+
+.ag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ag-chip {
+  --chip: #a9b4ff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+}
+
+.ag-chip:has(.agent-mark) {
+  padding-left: 4px;
+}
+
+.ag-chip:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ag-chip.on {
+  color: #fff;
+  background: color-mix(in srgb, var(--chip) 22%, rgba(255, 255, 255, 0.04));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--chip) 65%, transparent),
+    0 0 14px -6px var(--chip);
+}
+
+.ag-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--chip);
+}
+
+.ag-chip .agent-mark.small {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.agents-page .job-card {
+  margin-bottom: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.035));
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 0.5px var(--hairline);
+  transition: box-shadow 0.2s, background 0.2s;
+}
+
+.agents-page .job-card:hover {
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+}
+
+.agents-page .job-card.failed {
+  box-shadow: inset 0 0 0 0.5px rgba(255, 105, 97, 0.35);
+}
+
+.agents-page .job-head {
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.agents-page .job-agent {
+  gap: 8px;
+  min-width: 0;
+}
+
+.job-name {
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* The status as a small pill. */
+.agents-page .job-status {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(10, 132, 255, 0.14);
+  color: #7cc0ff;
+}
+
+.agents-page .job-status.done {
+  background: rgba(48, 209, 88, 0.12);
+  color: #7ee29b;
+}
+
+.agents-page .job-status.done svg {
+  color: inherit;
+}
+
+.agents-page .job-status.failed {
+  background: rgba(255, 105, 97, 0.13);
+  color: #ff8a80;
+}
+
+.agents-page .job-status.confirming,
+.agents-page .job-status.choosing {
+  background: rgba(255, 179, 64, 0.14);
+  color: #ffc46b;
+}
+
+.agents-page .job-agent .stamp {
+  flex: none;
+}
+
+/* The request is the card's title: two lines at most. */
+.agents-page .job-prompt {
+  margin-top: 5px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--label);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.job-meta-item {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+
+.area-tag {
+  --area: #a9b4ff;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--area) 70%, #fff);
+  background: color-mix(in srgb, var(--area) 14%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--area) 40%, transparent);
+}
+
+.area-tag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--area);
+}
+
+.agents-page .job-summary {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--label-2);
+}
+
+.agents-page .file-chips {
+  margin-top: 8px;
+}
+
+.agents-page .job-reply,
+.agents-page .job-toggle {
+  margin-left: 42px;
+}
+
+.agents-page .job-reply {
+  max-height: 460px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+
+.agents-page .job-card.group .card.compare {
+  margin-top: 12px;
+}
+
+.agents-empty {
+  min-height: 260px;
+}
+
+.agents-empty small {
+  max-width: 340px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--label-3);
+}
+
+.agents-empty .btn {
+  margin-top: 8px;
+}
+
+/* ================= Brain: equal tiles, a sheet for the details ================= */
+
+.brain-hero {
+  margin-bottom: 20px;
+  gap: 2px;
+}
+
+.brain-hero-art {
+  width: min(600px, 100%);
+  height: 196px;
+}
+
+.brain-hero-orb {
+  margin-top: -14px;
+}
+
+.brain-hero-text h2 {
+  font-size: 19px;
+}
+
+.brain-switches {
+  margin-top: 10px;
+}
+
+.brain-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-auto-rows: 196px;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.brain-tile {
+  --area: #a9b4ff;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  height: 100%;
+  padding: 14px 14px 12px;
+  text-align: left;
+  color: var(--label);
+  cursor: pointer;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--area) 13%, transparent), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.035));
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 0.5px var(--hairline);
+  transition: box-shadow 0.25s;
+}
+
+.brain-tile:hover,
+.brain-tile:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--area) 55%, transparent),
+    0 8px 30px -14px color-mix(in srgb, var(--area) 70%, transparent);
+}
+
+.brain-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brain-tile-glyph {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.brain-tile.suggestions .brain-tile-glyph {
+  --tone: #e0a634;
+}
+
+.brain-tile-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brain-tile-title strong {
+  font: 650 14px var(--display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brain-tile-title small {
+  font-size: 11px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The first few things; the last one fades out, so the tiles all keep one height. */
+.brain-tile-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent);
+  mask-image: linear-gradient(180deg, #000 72%, transparent);
+}
+
+.brain-peek {
+  position: relative;
+  padding-left: 13px;
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brain-peek::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--area);
+  opacity: 0.75;
+}
+
+.brain-peek.people::before {
+  border-radius: 1.5px;
+}
+
+.brain-peek.none {
+  color: var(--label-3);
+}
+
+.brain-peek.none::before {
+  display: none;
+}
+
+.brain-tile-foot {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--area) 60%, var(--label-3));
+}
+
+/* The sheet: centred, scrolls inside; the page behind dims. */
+.brain-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 48px 24px 32px;
+  background: rgba(6, 6, 10, 0.66);
+}
+
+.brain-sheet {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(40, 40, 46, 0.98), rgba(24, 24, 28, 0.98));
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    0 40px 100px rgba(0, 0, 0, 0.55);
+  outline: none;
+}
+
+.brain-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.brain-sheet-body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.brain-sheet-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+
+.brain-sheet .brain-card {
+  padding: 20px 22px 18px;
+  border-radius: 0;
+  background: radial-gradient(110% 60% at 0% 0%, color-mix(in srgb, var(--area) 14%, transparent), transparent 60%);
+  box-shadow: none;
+  animation: none;
+}
+
+.brain-sheet .brain-card-head {
+  gap: 14px;
+  margin-bottom: 12px;
+  padding-right: 34px;
+}
+
+.brain-sheet .brain-card-title h3 {
+  font-size: 18px;
+}
+
+.brain-sheet .brain-card-title small {
+  font-size: 12px;
+}
+
+.brain-sheet .brain-card-glyph {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  font-size: 0;
+}
+
+.brain-sheet .brain-card.suggestions .brain-card-glyph {
+  --tone: #e0a634;
+}
+
+.brain-sheet .brain-text {
+  font-size: 13.5px;
+}
+
+.brain-sheet .brain-row {
+  min-height: 32px;
+}
+
+.brain-sheet .brain-suggestion {
+  font-size: 13px;
+  padding: 9px 10px;
+}
+
+.brain-none {
+  margin: 4px 2px;
+  font-size: 12.5px;
+  color: var(--label-3);
+}
+
+.brain-sheet-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  z-index: 1;
+}
+
+.brain-sheet-close:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Tiles arrive one after another (the old cards' stagger, now for tiles). */
+.brain-grid .brain-tile {
+  animation: brain-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.brain-grid .brain-tile:nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.brain-grid .brain-tile:nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.brain-grid .brain-tile:nth-child(n + 4) {
+  animation-delay: 0.12s;
+}
+
+/* ================= Reduced motion: the dashboard holds still ================= */
+@media (prefers-reduced-motion: reduce) {
+  .home-scroll,
+  .brain-grid .brain-tile,
+  .brain-card,
+  .mode-card,
+  .agents-dot.live,
+  .home-empty.new-conv {
+    animation: none !important;
+  }
+
+  .home-scroll.chat > *,
+  .nav-icon,
+  .brain-tile,
+  .ag-chip,
+  .agents-page .job-card {
+    transition: none !important;
+  }
+
+}
+
+.files-empty .w-section-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
 }
