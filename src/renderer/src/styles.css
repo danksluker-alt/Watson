@@ -5596,3 +5596,499 @@ kbd {
   background: var(--blue);
   transition: width 0.3s;
 }
+
+/* ================= Rich answers: math, tables, code copy, charts ================= */
+
+.md .md-math {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.35em 0 0.85em;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+}
+
+.md .md-math::-webkit-scrollbar {
+  height: 0;
+}
+
+.md .md-math .katex-display {
+  margin: 0;
+}
+
+.md .katex {
+  font-size: 1.07em;
+  line-height: 1.3;
+}
+
+.md .md-tex .katex {
+  white-space: nowrap;
+}
+
+.md blockquote {
+  margin: 0 0 0.7em;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid rgba(255, 255, 255, 0.18);
+  color: var(--label-2);
+}
+
+.md hr {
+  border: 0;
+  border-top: 0.5px solid var(--hairline);
+  margin: 0.9em 0;
+}
+
+.md strong {
+  font-weight: 650;
+}
+
+.md-table {
+  overflow-x: auto;
+  margin: 0.2em 0 0.9em;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.md-table table {
+  font-size: 12.5px;
+}
+
+.md-table th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11.5px;
+  padding: 8px 12px 7px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.md-table td {
+  padding: 7px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-code-wrap {
+  position: relative;
+}
+
+.md-code-wrap .md-code[data-lang]::before {
+  right: 40px;
+}
+
+.md-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+
+.md-code-wrap:hover .md-copy,
+.md-copy:focus-visible,
+.md-copy.done {
+  opacity: 1;
+}
+
+.md-copy:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--label);
+}
+
+.md-copy.done {
+  color: var(--green);
+}
+
+.md-chart {
+  margin: 0.3em 0 0.9em;
+  padding: 10px 12px 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+
+.md-chart figcaption {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  margin-bottom: 6px;
+}
+
+.md-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--label-2);
+}
+
+.md-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.md-chart-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+/* The main panel's "opened on the right" card. */
+.sheet-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  transition: background 0.15s;
+}
+
+.sheet-link:hover {
+  background: var(--card-strong);
+}
+
+.sheet-link-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sheet-link-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.sheet-link-sub {
+  font-size: 11.5px;
+  color: var(--label-2);
+}
+
+.sheet-link-icon {
+  color: var(--label-2);
+  flex: none;
+}
+
+/* ================= Side sheet (#sheet window) ================= */
+
+html[data-view='sheet'],
+html[data-view='sheet'] body {
+  background: transparent;
+  overflow: hidden;
+  color: var(--label);
+}
+
+.sheet-stage {
+  position: relative;
+  height: 100%;
+}
+
+.sheet {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: 420px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(34, 34, 38, 0.97) 0%, rgba(20, 20, 23, 0.97) 30%, rgba(14, 14, 16, 0.97) 100%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px var(--hairline),
+    0 24px 70px rgba(0, 0, 0, 0.45),
+    0 4px 14px rgba(0, 0, 0, 0.25);
+  will-change: transform;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 14px 4px 18px;
+}
+
+.sheet-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sheet-source .agent-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.sheet-provider {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sheet-free {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: rgba(48, 209, 88, 0.9);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(48, 209, 88, 0.12);
+}
+
+.sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sheet-nav {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-right: 2px;
+}
+
+.sheet-count {
+  font-size: 11px;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 26px;
+  text-align: center;
+}
+
+.sheet-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--label-2);
+  transition: background 0.15s, color 0.15s;
+}
+
+.sheet-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--label);
+}
+
+.sheet-icon:disabled {
+  opacity: 0.3;
+}
+
+.sheet-icon.close {
+  background: var(--card-strong);
+}
+
+.sheet-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px 0 9px;
+  border-radius: 13px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--label-2);
+  background: var(--card-strong);
+  transition: background 0.15s, color 0.15s;
+}
+
+.sheet-copy:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--label);
+}
+
+.sheet-copy.done {
+  color: var(--green);
+}
+
+.sheet-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-titles {
+  padding: 10px 22px 12px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.sheet-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.25px;
+  line-height: 1.28;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  user-select: text;
+}
+
+.sheet-meta {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+
+.sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 26px), transparent 100%);
+}
+
+.sheet-scroll::-webkit-scrollbar {
+  width: 0;
+}
+
+.sheet-body {
+  padding: 14px 22px 30px;
+  font-size: 14px;
+  line-height: 1.62;
+  user-select: text;
+}
+
+.sheet-body .md h2 {
+  font-size: 15.5px;
+}
+
+.sheet-body .md h3 {
+  font-size: 14.5px;
+}
+
+.sheet-body .md ol,
+.sheet-body .md ul {
+  padding-left: 1.4em;
+}
+
+.sheet-body .md li {
+  margin: 0.35em 0;
+}
+
+.sheet-body .md li::marker {
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The tab that peeks out of the right edge once the sheet is closed. */
+.sheet-peek {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 15px;
+  height: 104px;
+  margin-top: -52px;
+  border-radius: 11px 0 0 11px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, rgba(44, 44, 50, 0.97), rgba(20, 20, 24, 0.97));
+  box-shadow:
+    inset 0.5px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 0.5px var(--hairline),
+    0 0 18px rgba(120, 150, 255, 0.35),
+    0 0 42px rgba(190, 110, 255, 0.18);
+  transition: width 0.18s ease, box-shadow 0.25s ease;
+}
+
+.sheet-peek:hover {
+  width: 19px;
+  box-shadow:
+    inset 0.5px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 0.5px var(--hairline),
+    0 0 22px rgba(120, 150, 255, 0.55),
+    0 0 50px rgba(190, 110, 255, 0.28);
+}
+
+.sheet-peek-grip {
+  width: 3px;
+  height: 30px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-peek,
+  .md-copy {
+    transition: none;
+  }
+}
+
+/* Settings → Advanced: the free sites' order. */
+.free-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.free-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  font-size: 11.5px;
+  background: var(--s-fill, rgba(120, 120, 128, 0.16));
+}
+
+.free-chip.off {
+  opacity: 0.45;
+}
+
+.free-up {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-left: -3px;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+
+.free-up:hover {
+  opacity: 1;
+  background: rgba(120, 120, 128, 0.24);
+}
+
+/* Dragging the side sheet by its header. */
+.sheet-head {
+  cursor: grab;
+}
+
+.sheet-head button {
+  cursor: default;
+}
+
+.sheet.dragging,
+.sheet.dragging .sheet-head {
+  cursor: grabbing;
+}
+
+.sheet.dragging {
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 0.5px var(--hairline),
+    0 34px 90px rgba(0, 0, 0, 0.55),
+    0 8px 22px rgba(0, 0, 0, 0.3);
+}

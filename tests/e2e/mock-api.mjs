@@ -87,6 +87,7 @@ export function startMockApi(port) {
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sam that the launch moved', sensitive: true } },
     ] }
     if (/what'?s on my screen/.test(t)) return { tools: [{ name: 'look', input: {} }] }
+    if (/^give me the gist of/.test(t)) return { tools: [{ name: 'ask_free', input: { request: text.replace(/^give me the gist of/i, 'Explain').trim() } }] }
     if (/^what does (my .+|this desktop) widget show/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: /my (.+) widget/.exec(text)?.[1] } }] }
     if (/stop calling me sir/.test(t)) return { tools: [{ name: 'set_personality', input: { address: 'name', name: /call me (\w+)/i.exec(text)?.[1] ?? 'friend' } }] }
     if (/homework on canvas/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
@@ -155,6 +156,7 @@ export function startMockApi(port) {
     if (t.startsWith('pin ') || /\btimer\b/.test(t) || t.startsWith('check off') || t.startsWith('remember') || t.includes('volume')) return r.split('. It ends')[0] + '.'
     if (/^ask (claude and grok|everyone)/.test(t)) return 'I’ve asked Claude and Grok. I’ll compare their answers when they’re in.'
     if (/^send that to claude/.test(t)) return 'I’ve passed it to Claude.'
+    if (/^give me the gist of/.test(t)) return /Sent to (\w+)/.test(r) ? `Asking ${/Sent to (\w+)/.exec(r)[1]}.` : 'I could not ask a free site.'
     if (/what'?s on my screen/.test(t)) return r.includes('Ship Watson on Friday') ? 'You have your meeting notes open in TextEdit: Watson ships on Friday, and pricing is still open.' : 'I could not read it.'
     if (/^send a screenshot of this to claude/.test(t)) return r.includes('screenshot of') ? 'I’ve sent Claude the screenshot and asked what’s wrong.' : 'I sent it without a screenshot.'
     if (/^follow up with claude:/.test(t)) return 'I’ve added that to the same Claude chat.'

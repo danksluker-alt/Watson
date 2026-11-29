@@ -1412,6 +1412,84 @@ enum AX {
         return (target, imageAttached)
     }
 
+    /// Labels of the button that copies a whole chat message ("Copy", "Copy response"), never
+    /// "Copy code" or "Copy link".
+    static let copyLabel = #"^copy( (response|message|answer|reply|text|to clipboard))?$"#
+
+    /// The last message-copy button in a window (chat answers sit at the bottom). Read-only.
+    static func lastCopyButton(_ window: AXUIElement) -> (el: AXUIElement, label: String)? {
+        var found: (el: AXUIElement, label: String)?
+        var visited = 0
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if visited > 60_000 || depth > 120 { return }
+            let role = string(el, kAXRoleAttribute) ?? ""
+            if role == "AXToolbar" || role == "AXTabGroup" { return } // the browser's own buttons
+            if role == "AXButton" {
+                let label = [string(el, kAXDescriptionAttribute), string(el, kAXTitleAttribute), string(el, kAXHelpAttribute)]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+                if label.range(of: copyLabel, options: [.regularExpression, .caseInsensitive]) != nil, (attr(el, kAXEnabledAttribute) as? Bool) != false {
+                    found = (el, label)
+                }
+                return
+            }
+            for kid in children(el) { walk(kid, depth: depth + 1) }
+        }
+        walk(window, depth: 0)
+        return found
+    }
+
+    static func pasteboardCount() -> Int {
+        var n = 0
+        if Thread.isMainThread { n = NSPasteboard.general.changeCount } else { DispatchQueue.main.sync { n = NSPasteboard.general.changeCount } }
+        return n
+    }
+
+    /// Presses the last answer's Copy button and returns what it put on the clipboard; the user's own
+    /// clipboard is put back right after. Web pages may only write the clipboard while their window
+    /// is in front, so if nothing arrives the app is brought forward for a moment (when allowed) and
+    /// focus goes back to where it was. `dryRun` only reports which button it would press.
+    static func copyLast(bundleId: String, front: Bool, returnFocus: Bool, dryRun: Bool) throws -> [String: Any] {
+        try requireTrust()
+        guard let pair = appElement(bundleId), let window = mainWindow(pair.1) else { throw fail(20, "That app isn't open.") }
+        var button = lastCopyButton(window)
+        if button == nil {
+            usleep(700_000) // Chromium fills its tree lazily
+            button = lastCopyButton(window)
+        }
+        guard let hit = button else { throw fail(21, "No Copy button next to the answer.") }
+        if dryRun { return ["label": hit.label, "pressed": false] }
+        let saved = savePasteboard()
+        func read(after count: Int, seconds: Double) -> String? {
+            let start = Date()
+            while Date().timeIntervalSince(start) < seconds {
+                usleep(80_000)
+                if pasteboardCount() != count {
+                    var text: String?
+                    DispatchQueue.main.sync { text = NSPasteboard.general.string(forType: .string) }
+                    return text
+                }
+            }
+            return nil
+        }
+        var count = pasteboardCount()
+        AXUIElementPerformAction(hit.el, kAXPressAction as CFString)
+        var text = read(after: count, seconds: 1.0)
+        if text == nil && front {
+            let previous = frontmost()?.bundleId
+            run("/usr/bin/open", ["-b", bundleId])
+            try? waitFront(bundleId, seconds: 3)
+            usleep(250_000)
+            count = pasteboardCount()
+            let again = (appElement(bundleId).flatMap { mainWindow($0.1) }).flatMap { lastCopyButton($0) } ?? hit
+            AXUIElementPerformAction(again.el, kAXPressAction as CFString)
+            text = read(after: count, seconds: 1.5)
+            if returnFocus, let previous, previous != bundleId { run("/usr/bin/open", ["-b", previous]) }
+        }
+        restorePasteboard(saved)
+        return ["label": hit.label, "pressed": true, "text": text ?? NSNull()]
+    }
+
     /// Dictation: type text into the app the user was in (no Return).
     static func insert(bundleId: String, text: String) throws {
         try requireTrust()
@@ -2221,6 +2299,15 @@ func handle(_ msg: [String: Any]) {
                 var data: [String: Any] = ["bundleId": r.target]
                 if let a = r.imageAttached { data["imageAttached"] = a }
                 reply(id, data: data)
+            } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "ax.copyLast":
+        // Presses the Copy button of the newest answer, reads the clipboard, then puts the user's back.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            do {
+                let r = try AX.copyLast(bundleId: bundleId, front: msg["front"] as? Bool ?? true, returnFocus: msg["returnFocus"] as? Bool ?? true, dryRun: msg["dryRun"] as? Bool ?? false)
+                reply(id, data: r)
             } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "ax.chats":

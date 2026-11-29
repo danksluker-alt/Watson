@@ -1,4 +1,4 @@
-import { app, BrowserWindow, systemPreferences, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
 import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo, WatsonTile } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
@@ -34,6 +34,9 @@ import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
+import { FreeAnswers } from './freeAnswers'
+import { SideSheet } from './sheet'
+import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -358,6 +361,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
 }
 
 const pinned = new PinnedWidgets(helper, makeWindow)
+/** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
+const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
 
 /** A small ring-and-dot glyph for the menu bar, drawn in code so there's no image file to ship. */
 function trayIcon() {
@@ -884,10 +889,84 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     store.set({ reply: '' })
     return goIdle()
   }
+  if (!unprompted && !store.state.confirm && (await tryFreeAnswer(text, mode))) return
   await runTurn(text, mode, unprompted && !store.state.confirm)
 }
 
-async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false) {
+// ---------------- Free answers (freeAnswers.ts) ----------------
+
+/** The text of the user's window, for "summarize what's on my screen"; null when it's private or unreadable. */
+async function screenForFree(): Promise<{ text: string; of: string } | null> {
+  const target = await userApp()
+  if (!target) return null
+  const r = await helper.request<{ app: string; title: string; url: string; lines: string[] }>('screen.read', { bundleId: target.bundleId }, 12_000).catch(() => null)
+  if (!r) return null
+  // Mail, messages, banking, passwords: never sent to a website (Watson's own model reads it instead).
+  if (privateScreen({ bundleId: target.bundleId, app: r.app, title: r.title, url: r.url })) return null
+  const { text } = clipScreenText(r.lines ?? [])
+  if (textTooThin(text)) return null
+  return { text, of: [r.app || target.name, r.title].filter(Boolean).join(' · ') }
+}
+
+/** Sends an easy question off; Watson says which site it asked. The answer arrives on its own. */
+function startFreeAnswer(question: string, opts: { screen?: { text: string; of: string }; hint: 'side' | 'panel' | null }) {
+  const { provider, job } = free.ask({ question, screen: opts.screen, hint: opts.hint })
+  return { provider, job }
+}
+
+/**
+ * Easy, clearly non-personal questions (math homework, "define…", "explain…", summarizing the
+ * screen) go straight to a free AI website: no model call at all. Returns false to let Watson's
+ * model answer (free answers off, no site available, a private screen, or not that kind of request).
+ */
+async function tryFreeAnswer(text: string, mode: 'voice' | 'text'): Promise<boolean> {
+  const route = freeRoute(text)
+  if (!route || !free.available()) return false
+  try {
+    const screenText = route.kind === 'screen' ? await screenForFree() : undefined
+    if (route.kind === 'screen' && !screenText) return false
+    turnAbort?.abort()
+    if (speakingActive) stopSpeech()
+    const { provider, job } = startFreeAnswer(withoutHint(text), { screen: screenText ?? undefined, hint: placeHint(text) })
+    const said = `Asking ${provider.name}.`
+    store.set({ phase: 'thinking', reply: said, activity: [], panel: { title: `Asking ${provider.name}`, subtitle: 'Free answer', blocks: [{ type: 'delegation', data: job }] }, expanded: mode === 'text' || store.state.expanded })
+    console.log(`[watson] free answer: sent to ${provider.name} (${route.kind}), no API call`)
+    if (mode === 'voice') speakText(said)
+    else goIdle()
+    return true
+  } catch (e) {
+    console.warn('[watson] free answer not started:', e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+const free = new FreeAnswers({
+  get delegations() {
+    return delegations
+  },
+  helper,
+  announce: (spoken, panel) => announce(spoken, panel),
+  openSheet: (item) => sheet.show(item),
+  answered: ({ provider, question, markdown, spoken, panel }) => {
+    brain.noteHandoff(provider, question, markdown, spoken)
+    history.addTurn({ mode: 'voice', you: question, watson: spoken, title: panel.title, blocks: [{ type: 'text', markdown }] })
+  },
+  // No free site could answer: Watson's own model does (unless the user has moved on to something else).
+  fallback: (question, why) => {
+    console.log(`[watson] free answer fell back to Watson's model: ${why}`)
+    // Quietly waiting for a follow-up counts as free (as in announce).
+    if (store.state.phase === 'listening' && !store.state.transcript && !responding) {
+      clearTimer('followUp')
+      clearTimer('noSpeech')
+      if (listening) helper.send('listen.cancel')
+      listening = false
+    }
+    if (responding || listening || store.state.confirm || activeDraft()) return announce(`${why} Ask me again and I'll answer it myself.`, null)
+    void runTurn(question, inputMode, false, true)
+  },
+})
+
+async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false, noFree = false) {
   turnAbort?.abort()
   if (speakingActive) stopSpeech()
   speakingActive = false
@@ -950,6 +1029,18 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
     },
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
+    ...(noFree
+      ? {}
+      : {
+          askFree: async (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => {
+            if (!free.available()) throw new Error('No free AI website is available right now: answer it yourself.')
+            const screenText = includeScreen ? await screenForFree() : undefined
+            if (includeScreen && !screenText) throw new Error("The screen's text can't go to a website (it's private or unreadable): use look and answer it yourself.")
+            const { provider, job } = startFreeAnswer(request, { screen: screenText ?? undefined, hint: show ?? placeHint(text) })
+            host.addBlocks([{ type: 'delegation', data: job }])
+            return `Sent to ${provider.name} (a free AI website). Its answer is shown on its own when it arrives (long ones on the right side of the screen). Just say in a few words that you're asking ${provider.name}.`
+          },
+        }),
   }
   try {
     const answer = await brain.respond(text, {
@@ -957,6 +1048,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
       signal: ac.signal,
       host,
       unprompted,
+      noFree,
       context: delegations.recentContext(),
       onText: (d) => {
         if (ac.signal.aborted) return
@@ -1707,6 +1799,8 @@ function registerIpc() {
   ipcMain.on('ui:confirm', (_e, id: string, ok: boolean) => confirms.get(id)?.(Boolean(ok)))
   ipcMain.on('ui:openSettings', () => openSettings())
   // Accessibility → Spoken Content, where Siri and Premium voices are downloaded (free).
+  ipcMain.on('ui:copyText', (_e, text: string) => clipboard.writeText(String(text ?? '').slice(0, 200_000)))
+  sheet.registerIpc()
   ipcMain.on('ui:openVoiceSettings', () => void shell.openExternal('x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent'))
   ipcMain.on('ui:openExternal', (_e, url: string) => {
     if (typeof url !== 'string') return
@@ -1958,7 +2052,10 @@ app.whenReady().then(() => {
   const keys = secretStatus()
   store.set({ hasApiKey: keys.anthropic })
   if (!keys.anthropic && getSettings().onboarded) openSettings()
-  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed'] as const) screen.on(ev as 'display-added', () => placeOverlay())
+  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed'] as const) screen.on(ev as 'display-added', () => {
+      placeOverlay()
+      sheet.place()
+    })
 })
 
 app.on('second-instance', () => openSettings())

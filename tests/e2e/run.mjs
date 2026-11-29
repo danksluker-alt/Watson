@@ -1345,6 +1345,238 @@ await scenario('“Stop calling me sir, call me Dan” changes the personality f
   return 'set_personality saved address=name, userName=Dan; the next prompt uses it'
 })
 
+// ---------------- Free answers and the side sheet ----------------
+// ChatGPT and Gemini are turned on as websites; easy questions go to them (the fake helper plays
+// the sites), long answers open in the side sheet, and a site's free-limit wall moves on to the next.
+
+const enableFree = async (on) => {
+  const s = await overlay.evaluate(() => window.watson.getSettings())
+  const agents = s.agents.map((a) => (['chatgpt', 'gemini'].includes(a.id) ? { ...a, kind: 'web', bundleId: undefined, chatMenu: undefined, url: a.id === 'chatgpt' ? 'https://chatgpt.com/' : 'https://gemini.google.com/app', enabled: on } : a))
+  await overlay.evaluate((patch) => window.watson.setSettings(patch), { agents, freeAnswers: true, freeProviders: ['chatgpt', 'gemini', 'perplexity', 'copilot'] })
+}
+const sheetWin = () => until(async () => app.windows().find((w) => w.url().includes('#sheet')), 10_000)
+const sheetState = async () => (await sheetWin()).evaluate(() => window.watson.getSheet())
+/** Moves the (stubbed) pointer: Watson reads it with screen.getCursorScreenPoint. */
+const pointer = (where) =>
+  app.evaluate(({ screen }, w) => {
+    globalThis.__realCursor ??= screen.getCursorScreenPoint.bind(screen)
+    if (!w) {
+      screen.getCursorScreenPoint = globalThis.__realCursor
+      return null
+    }
+    const d = screen.getPrimaryDisplay()
+    const pt = typeof w === 'object' ? w : w === 'edge' ? { x: d.bounds.x + d.bounds.width - 1, y: d.workArea.y + Math.round(d.workArea.height / 2) } : { x: d.bounds.x + 200, y: d.workArea.y + 200 }
+    screen.getCursorScreenPoint = () => pt
+    return pt
+  }, where)
+
+await enableFree(true)
+
+await scenario('Free AI: math homework goes to ChatGPT; the steps open on the right with real math', async () => {
+  const before = (await apiRequests()).length
+  await talk('Solve x^2 - 5x + 6 = 0 step by step')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.url === 'https://chatgpt.com/?temporary-chat=true' && sent.newChat === true, `sent ${sent.url} new ${sent.newChat}`)
+  assert(sent.text.startsWith('Solve x^2 - 5x + 6 = 0 step by step\n\n(Answer in Markdown.') && sent.text.includes('```chart'), `typed: ${sent.text.slice(0, 120)}`)
+  await until(async () => (await spokenText()).includes('Asking ChatGPT'), 5000)
+  const win = await sheetWin()
+  await win.waitForSelector('.sheet .katex', { timeout: 20_000 })
+  await win.addStyleTag({ content: WALLPAPER.replace("html[data-view='overlay']", "html[data-view='sheet']") })
+  const st = await helper('/state')
+  assert(st.copies.length === 1, `copy button pressed ${st.copies.length} times`)
+  const sheet = await win.evaluate(() => ({
+    katex: document.querySelectorAll('.sheet .katex').length,
+    display: document.querySelectorAll('.sheet .md-math .katex-display').length,
+    frac: document.querySelectorAll('.sheet .katex .mfrac').length,
+    sqrt: document.querySelectorAll('.sheet .katex .sqrt').length,
+    sup: document.querySelectorAll('.sheet .katex .msupsub').length,
+    table: document.querySelectorAll('.sheet .md-table td').length,
+    chart: document.querySelectorAll('.sheet .md-chart svg').length,
+    title: document.querySelector('.sheet-title')?.textContent,
+    provider: document.querySelector('.sheet-provider')?.textContent,
+    // TeX left as text outside KaTeX (its MathML copy keeps the source on purpose).
+    raw: (() => {
+      const body = document.querySelector('.sheet-body')?.cloneNode(true)
+      body?.querySelectorAll('.katex').forEach((k) => k.remove())
+      return /\\frac|\$\$|\\\[/.test(body?.textContent ?? '')
+    })(),
+  }))
+  assert(sheet.katex >= 8 && sheet.display >= 2 && sheet.frac >= 1 && sheet.sqrt >= 1 && sheet.sup >= 1, `math ${JSON.stringify(sheet)}`)
+  assert(sheet.table === 4 && sheet.chart === 1 && !sheet.raw, `table/chart ${JSON.stringify(sheet)}`)
+  assert(sheet.title === 'Solve x^2 - 5x + 6 = 0 step by step' && sheet.provider === 'ChatGPT', `${sheet.title} / ${sheet.provider}`)
+  // The main panel shows a small card, and Watson says one sentence; no API call at all.
+  await overlay.waitForSelector('.sheet-link', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('is on the right'), 10_000)
+  assert((await overlay.textContent('.sheet-link')).includes('Step-by-step solution'), 'card text')
+  assert((await apiRequests()).length === before, `API calls: ${(await apiRequests()).length - before}`)
+  await sleep(500)
+  await win.screenshot({ path: path.join(shots, '40-free-sheet.png') })
+  await shot('40b-free-panel-card')
+  const said = (await helper('/state')).spoken.join(' ')
+  return `typed into ChatGPT's temporary chat; copied with its Copy button; ${sheet.katex} KaTeX formulas (${sheet.display} display, fractions, roots, exponents), table and chart on the right; said "${said.slice(-90)}"; 0 API calls`
+})
+
+await scenario('Side sheet: Copy, close, peek from the right edge, reopen', async () => {
+  const win = await sheetWin()
+  assert((await sheetState()).open, 'sheet not open')
+  await win.click('.sheet-copy')
+  await until(async () => (await app.evaluate(({ clipboard }) => clipboard.readText())).includes('$$x^2 - 5x + 6'), 3000)
+  await win.click('.sheet-head .close')
+  await until(async () => !(await sheetState()).open, 3000)
+  await win.waitForSelector('.sheet', { state: 'detached', timeout: 3000 })
+  assert(!(await win.$('.sheet-peek')), 'tab shown before the pointer reached the edge')
+  // The pointer reaches the far right edge: a tab peeks out; moving away hides it again.
+  await pointer('edge')
+  try {
+    await until(async () => (await sheetState()).peek, 3000)
+    await win.waitForSelector('.sheet-peek', { timeout: 3000 })
+    await sleep(400)
+    await win.screenshot({ path: path.join(shots, '41-sheet-peek.png') })
+    await pointer('away')
+    await until(async () => !(await sheetState()).peek, 3000)
+    await pointer('edge')
+    await until(async () => (await sheetState()).peek, 3000)
+    await win.click('.sheet-peek')
+    await until(async () => (await sheetState()).open, 3000)
+    await win.waitForSelector('.sheet .katex', { timeout: 3000 })
+  } finally {
+    await pointer(null)
+  }
+  // Esc closes it too.
+  await win.press('.sheet', 'Escape')
+  await until(async () => !(await sheetState()).open, 3000)
+  // The panel's card brings it back.
+  await overlay.evaluate(() => window.watson.openSheet())
+  await until(async () => (await sheetState()).open, 3000)
+  return 'copied the Markdown; closed; a tab peeked at the right edge and hid when the pointer left; a click on it, then the panel card, brought it back; Esc closed it'
+}, { keep: true }) // builds on the math answer before it
+
+await scenario('Side sheet: drag it by the header, dock again near the edge or with a double-click', async () => {
+  const win = await sheetWin()
+  if (!(await sheetState()).open) await overlay.evaluate(() => window.watson.openSheet())
+  await until(async () => (await sheetState()).open, 3000)
+  const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#sheet')).getBounds())
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const right = area.x + area.width
+  const docked0 = await bounds()
+  assert(docked0.x + docked0.width === right && docked0.height === area.height, `not docked: ${JSON.stringify(docked0)}`)
+  /** Holds the header at the pointer, moves the pointer by (dx, dy), lets go. */
+  const dragBy = async (dx, dy) => {
+    const b = await bounds()
+    const start = { x: b.x + 200, y: b.y + 30 }
+    await pointer(start)
+    await win.evaluate(() => window.watson.sheetDrag('start'))
+    for (let i = 1; i <= 5; i++) {
+      await pointer({ x: start.x + Math.round((dx * i) / 5), y: start.y + Math.round((dy * i) / 5) })
+      await sleep(40)
+    }
+    await sleep(80)
+    await win.evaluate(() => window.watson.sheetDrag('end'))
+    await sleep(150)
+    return bounds()
+  }
+  try {
+    const moved = await dragBy(-520, 80)
+    assert(Math.abs(moved.x - (docked0.x - 520)) <= 2 && moved.height < area.height, `moved to ${JSON.stringify(moved)}`)
+    assert(!(await sheetState()).docked, 'still docked after a drag')
+    const saved = JSON.parse(fs.readFileSync(path.join(userData, 'sheet.json'), 'utf8'))
+    assert(saved.docked === false && Object.keys(saved.places).length === 1, `saved ${JSON.stringify(saved)}`)
+    await win.screenshot({ path: path.join(shots, '43-sheet-floating.png') })
+    // Closed while floating: the right edge doesn't peek.
+    await win.click('.sheet-head .close')
+    await until(async () => !(await sheetState()).open, 3000)
+    await pointer('edge')
+    await sleep(500)
+    assert(!(await sheetState()).peek, 'a floating sheet peeked at the edge')
+    // Reopened: back where it was left.
+    await overlay.evaluate(() => window.watson.openSheet())
+    await until(async () => (await sheetState()).open, 3000)
+    const again = await bounds()
+    assert(Math.abs(again.x - moved.x) <= 2 && Math.abs(again.y - moved.y) <= 2, `reopened at ${JSON.stringify(again)} not ${JSON.stringify(moved)}`)
+    // Double-click on the header docks it.
+    await win.dblclick('.sheet-provider')
+    await until(async () => (await sheetState()).docked, 3000)
+    await until(async () => (await bounds()).x + (await bounds()).width === right, 3000)
+    // Dragged away and dropped within 40 px of the edge: it snaps back.
+    await dragBy(-400, 0)
+    assert(!(await sheetState()).docked, 'did not undock')
+    const snapped = await dragBy(375, 0)
+    assert((await sheetState()).docked && snapped.x + snapped.width === right && snapped.height === area.height, `dropped near the edge: ${JSON.stringify(snapped)}`)
+  } finally {
+    await pointer(null)
+  }
+  return 'dragged 520 px left (floating, shorter, saved per display); closed: no edge peek while floating; reopened in place; double-click docked it; a drop 25 px from the edge snapped back'
+})
+
+await scenario('Free AI: a short definition stays in the main panel', async () => {
+  const before = (await apiRequests()).length
+  const items = (await sheetState()).items.length
+  await talk('Define ubiquitous')
+  await until(async () => (await helper('/state')).sent[0], 10_000)
+  await overlay.waitForSelector('.panel .text-card:has-text("present, appearing, or found everywhere")', { timeout: 20_000 })
+  await until(async () => (await spokenText()).includes('Ubiquitous means present'), 10_000)
+  assert((await sheetState()).items.length === items, 'a short answer opened the side sheet')
+  assert((await overlay.$$eval('.panel .text-card strong', (els) => els.map((e) => e.textContent))).includes('Ubiquitous'), 'bold lost')
+  assert((await apiRequests()).length === before, 'called the API')
+  await shot('42-free-definition')
+  return 'answered by ChatGPT in the panel (bold kept), spoken by Watson itself; side sheet untouched; 0 API calls'
+})
+
+await scenario('Watson’s model can pass an easy question to a free site (ask_free)', async () => {
+  const before = (await apiRequests()).length
+  await talk('Give me the gist of photosynthesis')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.url.includes('chatgpt.com') && sent.text.startsWith('Explain photosynthesis'), `sent ${sent.url}: ${sent.text.slice(0, 40)}`)
+  await until(async () => (await spokenText()).includes('happy accident'), 20_000)
+  const reqs = await apiSince(before)
+  assert(reqs.length === 2 && reqs[0].tools.includes('ask_free'), `API calls: ${reqs.map((r) => r.tools.length).join(', ')}`)
+  return 'the model chose ask_free (one routing call plus its one-line reply); ChatGPT answered; no summary call'
+})
+
+await scenario('Free AI hits its limit: rotates to Gemini and sets ChatGPT aside', async () => {
+  const before = (await apiRequests()).length
+  await helper('/free', { limited: ['chatgpt.com'] })
+  await talk('Solve 2x + 3 = 11 step by step')
+  const sent = await until(async () => {
+    const s = (await helper('/state')).sent
+    return s.length >= 2 ? s : null
+  }, 20_000)
+  assert(sent[0].url.includes('chatgpt.com') && sent[1].url === 'https://gemini.google.com/app', `sent to ${sent.map((x) => x.url).join(', ')}`)
+  await until(async () => (await spokenText()).includes('ChatGPT hit its free limit, so I asked Gemini'), 20_000)
+  const s = await sheetState()
+  assert(s.open && s.items[s.index].provider === 'Gemini', `sheet ${s.items[s.index]?.provider}`)
+  const cool = JSON.parse(fs.readFileSync(path.join(userData, 'free-cooldowns.json'), 'utf8'))
+  assert(cool.chatgpt?.until > Date.now() + 2.5 * 3600_000 && cool.chatgpt.reason === 'hit its free limit', `cooldown ${JSON.stringify(cool)}`)
+  assert((await apiRequests()).length === before, 'called the API')
+  // The next easy question skips ChatGPT while it cools down.
+  await reset()
+  await talk('Define ubiquitous')
+  const next = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(next.url.includes('gemini'), `next went to ${next.url}`)
+  await until(async () => (await spokenText()).includes('Ubiquitous'), 20_000)
+  return `ChatGPT showed its limit → Gemini answered; ChatGPT set aside until ${new Date(cool.chatgpt.until).toLocaleTimeString()} (saved); the next question went straight to Gemini`
+})
+
+await scenario('All free AIs limited: Watson’s own model answers', async () => {
+  // ChatGPT is still cooling down from the scenario before; Gemini shows its wall now.
+  await helper('/free', { limited: ['gemini.google.com'] })
+  const before = (await apiRequests()).length
+  await talk('Define serendipity')
+  await until(async () => (await helper('/state')).sent[0], 10_000)
+  const req = await until(async () => (await apiSince(before)).find((r) => r.text.includes('Define serendipity')), 20_000)
+  assert(!req.tools.includes('ask_free'), 'the fallback could send it out again')
+  await until(async () => (await spokenText()).includes('Eiffel'), 10_000)
+  // With every site set aside, the next one goes to the model right away (nothing typed anywhere).
+  await reset()
+  const mid = (await apiRequests()).length
+  await talk('Define ubiquitous')
+  await until(async () => (await apiSince(mid)).some((r) => r.text.includes('Define ubiquitous')), 10_000)
+  assert((await helper('/state')).sent.length === 0, 'typed into a site that was set aside')
+  return 'Gemini limited and ChatGPT cooling → the question went to Watson’s model (without ask_free); later questions skip the free sites until they cool down'
+})
+
+await enableFree(false)
+
 await scenario('Settings window', async () => {
   const opened = app.waitForEvent('window', { timeout: 10_000 })
   await overlay.evaluate(() => window.watson.openSettings())

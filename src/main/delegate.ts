@@ -48,6 +48,19 @@ export type StartOptions = {
 /** Where the text goes: a new chat, or the chat with this title (checked before anything is pasted). */
 type ChatTarget = { newChat: boolean; openChat?: string }
 
+type HandOffOptions = {
+  /** Opens this page instead of the agent's own (a website agent only). */
+  url?: string
+  /** Remember the chat for a follow-up (default true). */
+  noteChat?: boolean
+  /** Give up after this long (default 20 minutes). */
+  timeoutMs?: number
+  /** Return as soon as the reply so far satisfies this (a wall to skip, not an answer to wait for). */
+  stopWhen?: (reply: string) => boolean
+  /** The app the text went into. */
+  sent?: (bundleId: string) => void
+}
+
 const hostOf = (url?: string) => {
   try {
     return url ? new URL(url).hostname.replace(/^www\./, '') : ''
@@ -267,7 +280,7 @@ export class Delegations {
   }
 
   /** Types the request into the agent and waits for its whole answer. */
-  private async handOff(jobId: string, agent: AgentTarget, prompt: string, target: ChatTarget, gen = this.gen): Promise<string> {
+  private async handOff(jobId: string, agent: AgentTarget, prompt: string, target: ChatTarget, opts: HandOffOptions = {}, gen = this.gen): Promise<string> {
     const { helper, store } = this.deps
     const sentAt = Date.now()
     const { sentTo, before } = await this.oneAtATime(async () => {
@@ -287,7 +300,7 @@ export class Delegations {
             'ax.send',
             {
               bundleId: agent.kind === 'app' ? agent.bundleId : undefined,
-              url: agent.kind === 'web' ? agent.url : undefined,
+              url: agent.kind === 'web' ? (opts.url ?? agent.url) : undefined,
               browser: settings.browserBundleId,
               newChat: target.newChat,
               openChat: target.newChat ? undefined : target.openChat,
@@ -316,10 +329,39 @@ export class Delegations {
     })
     if (this.stale(gen)) throw new Error('Cancelled')
     this.update(jobId, { status: 'waiting' })
-    const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, gen)
+    opts.sent?.(sentTo)
+    const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, opts, gen)
     this.update(jobId, { status: 'reading', reply })
-    await this.noteChat(agent, target, sentAt, true, gen)
+    if (opts.noteChat !== false) await this.noteChat(agent, target, sentAt, true, gen)
     return reply
+  }
+
+  // ---- Free answers (freeAnswers.ts): a simple question typed into a free AI website ----
+
+  /** A hand-off card for a free question (no confirmation: it only asks a public chat site something). */
+  freeJob(agent: AgentTarget, shown: string): DelegationData {
+    return this.newJobs([agent], shown, false, { free: true })[0]
+  }
+
+  /** The same job, now trying another site. */
+  retarget(jobId: string, agent: AgentTarget) {
+    this.update(jobId, { agentId: agent.id, agent: agent.name, status: 'sending', reply: undefined, error: undefined })
+  }
+
+  finishJob(jobId: string, patch: Partial<DelegationData>) {
+    this.update(jobId, patch)
+  }
+
+  jobById(jobId: string): DelegationData | undefined {
+    return this.job(jobId)
+  }
+
+  /** Types into a new chat and waits for the answer; also says which app it went to (for its Copy button). */
+  async askOnce(jobId: string, agent: AgentTarget, prompt: string, opts: Omit<HandOffOptions, 'sent' | 'noteChat'> = {}): Promise<{ reply: string; sentTo: string }> {
+    if (!this.deps.helper.ready) throw new Error('Free answers need the voice helper running.')
+    let sentTo = ''
+    const reply = await this.handOff(jobId, agent, prompt, { newChat: true }, { ...opts, noteChat: false, sent: (b) => (sentTo = b) })
+    return { reply, sentTo }
   }
 
   private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean }) {
@@ -337,7 +379,7 @@ export class Delegations {
       }
       const target = await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
       if (!target || this.stale(gen)) return
-      const reply = await this.handOff(jobId, agent, prompt, target, gen)
+      const reply = await this.handOff(jobId, agent, prompt, target, {}, gen)
       read = store.activity(`Reading ${agent.name}'s answer`)
       const { spoken, panel } = await this.deps.summarize(agent.name, prompt, reply)
       store.finishActivity(read, 'done')
@@ -376,7 +418,7 @@ export class Delegations {
     }
     const results = await Promise.all(
       jobs.map((j, i) =>
-        this.handOff(j.jobId, agents[i], prompt, { newChat: true }, gen).then(
+        this.handOff(j.jobId, agents[i], prompt, { newChat: true }, {}, gen).then(
           (reply) => ({ agent: agents[i].name, jobId: j.jobId, reply }),
           (e: unknown) => {
             this.update(j.jobId, { status: 'failed', error: e instanceof Error ? e.message : String(e) })
@@ -422,13 +464,14 @@ export class Delegations {
     }
   }
 
-  private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, gen = this.gen): Promise<string> {
+  private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, opts: HandOffOptions = {}, gen = this.gen): Promise<string> {
     const started = Date.now()
     let last = ''
     let stableSince = Date.now()
     let failures = 0
     const poll = Number(process.env.WATSON_POLL_MS) || 2000
-    while (Date.now() - started < 20 * 60_000) {
+    const limit = opts.timeoutMs ?? 20 * 60_000
+    while (Date.now() - started < limit) {
       await sleep(poll)
       if (this.stale(gen)) throw new Error('Cancelled')
       let windows: WindowSnapshot[]
@@ -440,6 +483,8 @@ export class Delegations {
         continue
       }
       const { reply, busy } = replyFromWindows(before, windows, prompt)
+      // A free site's "limit reached" or "sign in" wall: no need to wait for it to settle.
+      if (reply && !busy && opts.stopWhen?.(reply)) return reply
       if (reply !== last) {
         last = reply
         stableSince = Date.now()
@@ -451,6 +496,6 @@ export class Delegations {
       if (reply && stableFor >= 60_000) return reply // the "Stop" button never went away
     }
     if (last) return last
-    throw new Error(`${agentName} didn't answer within 20 minutes.`)
+    throw new Error(`${agentName} didn't answer within ${Math.round(limit / 60_000)} minutes.`)
   }
 }
