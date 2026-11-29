@@ -100,6 +100,9 @@ export type ToolHints = { readOnlyHint?: boolean; destructiveHint?: boolean }
 const RISKY_NAME = /(^|[_\-.\s])(send|reply|forward|post|publish|tweet|share|invite|delete|remove|trash|destroy|drop|purge|wipe|pay|purchase|buy|order|checkout|charge|refund|transfer|withdraw|deposit|trade|sell|create|add|update|edit|write|set|modify|move|rename|upload|push|merge|deploy|commit|submit|cancel|archive|close|run|exec|execute|shell)($|[_\-.\s])/i
 // The first sentence of its description: an imperative at the start, or a third-person verb anywhere.
 const RISKY_START = /^\s*(send|reply|forward|post|publish|delete|remove|trash|pay|purchase|buy|order|charge|refund|transfer|trade|sell|create|add|update|edit|write|modify|overwrite|move|upload|push|merge|deploy|commit|submit|cancel|execute|run|set)\b/i
+// Tools that only look: a read verb leading the name ("get_orders", "listPosts", "search") or the description.
+const READ_NAME = /^(get|list|read|search|query|fetch|find|lookup|look|show|view|describe|count|check|status|info|whoami|ping|browse|inspect|summari[sz]e|explain|preview|resolve|retrieve)($|[_\-.\s])/i
+const READ_START = /^\s*(gets?|lists?|reads?|searches|search|queries|query|fetch(es)?|finds?|looks? up|shows?|returns?|describes?|retrieves?|counts?|checks?|reports?|explains?|summari[sz]es?|tells?|provides?)\b/i
 const RISKY_WORDS = /\b(sends|replies to|forwards|publishes|deletes|removes|trashes|destroys|pays|purchases|buys|charges|refunds|transfers|trades|creates|writes|modifies|overwrites|moves|uploads|pushes|merges|deploys|commits|submits|cancels|executes|posts (a|an|the|to|on)|places (a|an) order|runs (a|an|the)? ?(command|script|shell|code))\b/i
 
 /**
@@ -113,7 +116,10 @@ export function needsConfirm(name: string, description = '', hints: ToolHints = 
   if (RISKY_NAME.test(spaced)) return true
   if (hints.readOnlyHint) return false
   const first = description.split(/(?<=[.!?])\s/)[0] ?? ''
-  return RISKY_START.test(first) || RISKY_WORDS.test(first)
+  if (RISKY_START.test(first) || RISKY_WORDS.test(first)) return true
+  // Anything else asks unless it plainly only reads (by its name or its description's first words):
+  // "kill_process", "click", "fill" or "Terminates…" must not run unasked.
+  return !(READ_NAME.test(spaced) || READ_START.test(first))
 }
 
 /** "npx -y @scope/server ~/Documents" → command + args (quotes respected, ~ left for the shell-less spawn to expand). */

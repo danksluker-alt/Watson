@@ -56,6 +56,8 @@ class ToolServers {
         })
         const live: Live = { client, tools, idle: null }
         transport.onclose = () => {
+          if (live.idle) clearTimeout(live.idle)
+          live.idle = null
           if (this.live.get(s.id) === live) this.live.delete(s.id)
         }
         this.live.set(s.id, live)
@@ -78,7 +80,10 @@ class ToolServers {
 
   private touch(id: string, l: Live) {
     if (l.idle) clearTimeout(l.idle)
-    l.idle = setTimeout(() => void this.stop(id), IDLE_MS)
+    // Only this instance: a server that crashed and was started again keeps its own timer.
+    l.idle = setTimeout(() => {
+      if (this.live.get(id) === l) void this.stop(id)
+    }, IDLE_MS)
   }
 
   async tools(s: ToolServer): Promise<RemoteTool[]> {
@@ -90,7 +95,7 @@ class ToolServers {
   async call(s: ToolServer, tool: string, args: Record<string, unknown>): Promise<string> {
     const l = await this.start(s)
     this.touch(s.id, l)
-    const res = await withTimeout(l.client.callTool({ name: tool, arguments: args }), 120_000, `${s.name} took too long to answer.`)
+    const res = await withTimeout(l.client.callTool({ name: tool, arguments: args }), 120_000, `${s.name} took too long to answer.`).finally(() => this.touch(s.id, l))
     const parts = Array.isArray(res.content) ? (res.content as { type: string; text?: string; resource?: { text?: string } }[]) : []
     const text = parts
       .map((p) => (p.type === 'text' ? (p.text ?? '') : p.type === 'resource' && p.resource?.text ? p.resource.text : p.type === 'image' ? '[an image, not shown]' : ''))

@@ -203,7 +203,9 @@ async function useServer(p: z.infer<typeof UseServerInput>, host: ToolHost): Pro
   const args = p.arguments ?? {}
   if (tool.risky) {
     const shown = JSON.stringify(args, null, 2)
-    const ok = await host.confirm(`Use “${tool.name}” in ${s.name}?`, `${tool.description.split(/(?<=[.!?])\s/)[0]?.slice(0, 160) ?? ''}\n\n${shown.length > 1500 ? `${shown.slice(0, 1500)}\n…` : shown}`.trim(), 'Run it')
+    // The OK must cover everything that runs: arguments too long to show in full aren't sent.
+    if (shown.length > 4000) throw new Error(`The arguments for ${tool.name} are too long to show for an OK (${shown.length} characters). Ask the user to do it in ${s.name} directly, or send less.`)
+    const ok = await host.confirm(`Use “${tool.name}” in ${s.name}?`, `${tool.description.split(/(?<=[.!?])\s/)[0]?.slice(0, 160) ?? ''}\n\n${shown}`.trim(), 'Run it')
     if (!ok) {
       console.log('[watson] tool server call declined by the user')
       return 'The user said no on the confirm card: nothing was done. Say so in a few words.'
@@ -365,14 +367,37 @@ async function addToClaude(): Promise<string> {
   const body = `${merged.replaced ? 'Updates' : 'Adds'} “watson” under mcpServers in ${where}:\n\n${JSON.stringify({ watson: entry }, null, 2)}\n\n${existing === null ? 'The file is new.' : 'Everything else stays as it is, and a backup is saved next to it first.'}`
   const ok = await deps.confirmWithin('Add Watson to Claude?', body, 'Add to Claude', 120_000)
   if (!ok) return 'Nothing was changed.'
-  fs.mkdirSync(path.dirname(file), { recursive: true })
+  // Claude may have rewritten its config while the card was up: merge into what's there now.
+  let now: string | null = null
+  try {
+    now = fs.readFileSync(file, 'utf8')
+  } catch {
+    /* still no file */
+  }
+  if (now !== existing) {
+    const again = mergeClaudeConfig(now, entry)
+    if (!again.changed) {
+      setServer(true)
+      return 'Watson is already in Claude.'
+    }
+    merged.text = again.text
+    existing = now
+  }
+  // Write through a symlinked config (dotfiles setups) instead of replacing the link.
+  let target = file
+  try {
+    target = fs.realpathSync(file)
+  } catch {
+    /* new file */
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true })
   if (existing !== null) {
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-')
     fs.copyFileSync(file, `${file}.watson-backup-${stamp}`)
   }
-  const tmp = `${file}.watson-tmp`
+  const tmp = `${target}.watson-tmp`
   fs.writeFileSync(tmp, merged.text, { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  fs.renameSync(tmp, target)
   setServer(true)
   console.log('[watson] added Watson to Claude desktop’s config')
   return 'Added. Quit and reopen Claude to use Watson there.'
@@ -439,11 +464,24 @@ async function checkUpdates(force: boolean) {
   const found = await checkForUpdate(force)
   if (!found || updateShown === found.version || force) return
   // Quiet: a card when Watson is idle, never spoken; tried again a few times if Watson is busy.
+  // One waiting loop at a time (launch and each wake both start a check).
+  if (updateWaiting) return
+  updateWaiting = true
+  try {
+    await showUpdateWhenIdle(found.version)
+  } finally {
+    updateWaiting = false
+  }
+}
+
+let updateWaiting = false
+
+async function showUpdateWhenIdle(version: string) {
   for (let i = 0; i < 10; i++) {
     const panel = updatePanel()
-    if (!panel) return
+    if (!panel || updateShown === version) return
     if (deps?.showQuiet(panel)) {
-      updateShown = found.version
+      updateShown = version
       console.log('[watson] update notice shown')
       return
     }

@@ -96,3 +96,10 @@ test('a Mail draft script never sends, whatever the email says', () => {
   assert.ok(s.includes('\\"Lunch\\"'), 'quotes are escaped')
   assert.deepEqual(sendLines(`${s}\n  send draftMsg`), ['  send draftMsg'])
 })
+
+test('other servers’ tools that act in ways the verb lists miss still ask; plain readers don’t', () => {
+  for (const [n, d] of [['kill_process', ''], ['start_process', 'Start a new terminal process.'], ['click', 'Clicks an element.'], ['fill', ''], ['navigate', 'Navigates the browser.'], ['terminate', 'Terminates a session.'], ['mark_read', '']])
+    assert.ok(needsConfirm(n, d), `${n} should ask`)
+  for (const [n, d] of [['weather', 'Gets the forecast for a city.'], ['forecast', 'Returns the forecast.'], ['get_page', ''], ['listPosts', '']])
+    assert.ok(!needsConfirm(n, d), `${n} should not ask`)
+})
