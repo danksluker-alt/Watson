@@ -41,6 +41,7 @@ import { gateReply, outcomeNote, QuestionLimiter, type Outcome } from '@shared/o
 import { modePromptLine } from '@shared/modes'
 import { modes } from './modes'
 import type { CapabilitiesData } from '@shared/types'
+import { CONNECT_NAMES, connectTools, runConnectTool } from './connect'
 
 export const HAIKU = 'claude-haiku-5-5'
 export const SONNET = 'claude-sonnet-5-5'
@@ -101,7 +102,7 @@ function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Tools that do something: their result is an outcome (done, unverified, failed). */
-const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several'])
+const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft'])
 
 export class BudgetError extends Error {}
 
@@ -342,7 +343,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'mail',
-      description: 'Apple Mail inbox (read-only): unread = unread count and the newest unread messages; search = newest messages whose subject or sender contains the query. Draws a mail widget. Cannot send, reply or delete (use delegate for that).',
+      description: 'Apple Mail inbox (read-only): unread = unread count and the newest unread messages; search = newest messages whose subject or sender contains the query. Draws a mail widget. Cannot send or delete; replies are drafts with mail_draft.',
       input_schema: {
         type: 'object',
         properties: { action: { type: 'string', enum: ['unread', 'search'] }, query: { type: 'string', description: 'For search: words in the subject or the sender' } },
@@ -579,6 +580,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
   }
   // Routines, the Mac check-up, tidying the Desktop, planning the week (src/main/chores.ts).
   tools.push(...CHORE_TOOLS)
+  // Inbox triage, Mail drafts, the user's local MCP servers (src/main/connect.ts).
+  tools.push(...connectTools())
   return tools
 }
 
@@ -600,6 +603,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget. "Add a weather/stock/clock… widget to my dashboard/widgets" and "remove the X widget from my dashboard" are pin_widget (pin/unpin) with screen "dashboard"; a website or web app ("add my Canvas widget", "a widget for GitHub notifications", "add tesla.com to my widgets") is pin_widget website; "add/pin my X widget" for another app\'s desktop widget is pin_widget desktop_widget.',
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
+    '"Triage my inbox" uses mail_triage and "draft a reply/email to X" uses mail_draft (Apple Mail, yourself, never delegate; it is only a draft).',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
     'Desktop widgets ("my Canvas homework", "what\'s on my widgets", "check my X widget") and apps you have no tool for that aren\'t open use desktop_widgets.',
     'Questions about what is on the screen or in an open app ("what\'s on my screen", "look at Robinhood", "summarize this page") use look; then answer briefly. In finance apps only read and explain: never trade or move money.',
@@ -1306,6 +1310,11 @@ export class Brain {
           const said = await host.chore(name, input)
           // A chore that says it couldn't do something didn't fully happen.
           return ACTING.has(name) ? outcome({ tool: name, status: /\b(couldn'?t|could not|failed|didn'?t)\b/i.test(said) ? 'unverified' : 'done', what: name }, said) : said
+        }
+        if (CONNECT_NAMES.has(name)) {
+          const said = await runConnectTool(name, input, host)
+          // A draft is "done" once Mail took the script; a failure throws and is recorded as failed.
+          return name === 'mail_draft' ? outcome({ tool: name, status: 'done', what: 'a Mail draft' }, said) : said
         }
         throw new Error(`Unknown tool ${name}`)
     }

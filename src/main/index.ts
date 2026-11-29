@@ -60,6 +60,7 @@ import { AwakeClock, PendingHandoffs } from './durableHandoffs'
 import { capabilities } from './capabilities'
 import { dialog } from 'electron'
 import fs from 'node:fs'
+import { startConnect, stopConnect } from './connect'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -2580,6 +2581,52 @@ function onResume() {
   delegations.markResumed()
 }
 
+// ---------------- Connections (connect.ts): MCP server and client, Mail drafts, updates ----------------
+
+/** A confirm card that answers "no" by itself (and goes away) after `ms`: other apps can't wait forever. */
+function confirmWithin(title: string, body: string, actionLabel: string, ms: number): Promise<boolean> {
+  const { id, done } = openConfirm(title, body, actionLabel)
+  let timer: NodeJS.Timeout | null = null
+  return Promise.race([done, new Promise<boolean>((r) => (timer = setTimeout(() => r(false), ms)))]).then((ok) => {
+    if (timer) clearTimeout(timer)
+    confirms.get(id)?.(ok)
+    return ok
+  })
+}
+
+/** Website widgets' text and the desktop widgets' names, for other AI apps (never pictures). */
+async function widgetsForApps(name?: string): Promise<string> {
+  const q = name?.trim().toLowerCase()
+  const webs = dashboard.layout().filter((x) => x.kind === 'web' && x.params.rect && (!q || clipName(x).toLowerCase().includes(q)))
+  const parts: string[] = []
+  for (const w of webs.slice(0, 6)) {
+    const { text, data } = await webclips.text(w)
+    parts.push(data.state === 'ok' ? `${data.name} (website widget):\n${text.slice(0, 2000) || '(no text)'}` : `${data.name} (website widget): ${data.state === 'signin' ? 'signed out' : 'couldn’t load'}`)
+  }
+  if (helper.ready && !q) {
+    const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000).catch(() => [] as DesktopWidget[])
+    if (list.length) parts.push(`Desktop widgets (pictures only, not readable as text): ${list.map((w) => widgetLabel(w.name)).join(', ')}`)
+  }
+  return parts.join('\n\n') || 'There are no widgets with text on Watson’s dashboard.'
+}
+
+function startConnections() {
+  startConnect({
+    helper,
+    confirmWithin,
+    announce,
+    openWindow: () => openWindow(),
+    showQuiet: (panel) => {
+      if (store.state.phase !== 'idle' || responding || store.state.confirm || store.state.panel || activeDraft() || setup.active) return false
+      store.set({ panel, expanded: true })
+      armCollapse()
+      return true
+    },
+    ask: async (system, user, maxTokens) => (await brain.oneShot(system, user, maxTokens)).text,
+    widgetsText: widgetsForApps,
+  })
+}
+
 // ---------------- Test seam ----------------
 
 // End-to-end tests (WATSON_FAKE_OS only) call this between scenarios through Playwright, so nothing a
@@ -2633,6 +2680,7 @@ app.whenReady().then(() => {
     ]),
   )
   registerIpc()
+  startConnections()
   createOverlay()
   restoreDraft()
   // A short draft left in the pill for more than 12 hours is let go; 20 words or more are kept.
@@ -2743,6 +2791,7 @@ app.on('will-quit', () => {
   timerStore.stop()
   pinned.stop()
   helper.stop()
+  stopConnect()
   neural.unload()
 })
 app.on('window-all-closed', () => {

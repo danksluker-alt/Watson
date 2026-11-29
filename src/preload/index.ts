@@ -161,6 +161,21 @@ const api: WatsonAPI = {
   },
   // ---- Rich answers and the side sheet ----
   copyText: (text) => ipcRenderer.send('ui:copyText', String(text)),
+  // Connections (src/main/connect.ts).
+  connect: {
+    status: () => ipcRenderer.invoke('connect:status'),
+    setMcpServer: (on) => ipcRenderer.invoke('connect:setMcpServer', on),
+    addToClaude: () => ipcRenderer.invoke('connect:addToClaude'),
+    copyEntry: () => ipcRenderer.send('connect:copyEntry'),
+    addToolServer: (name, line, secret) => ipcRenderer.invoke('connect:addToolServer', name, line, secret),
+    removeToolServer: (id) => ipcRenderer.invoke('connect:removeToolServer', id),
+    setToolServerEnabled: (id, enabled) => ipcRenderer.invoke('connect:setToolServerEnabled', id, enabled),
+    checkToolServer: (id) => ipcRenderer.invoke('connect:checkToolServer', id),
+    checkUpdates: () => ipcRenderer.invoke('connect:checkUpdates'),
+    downloadUpdate: () => ipcRenderer.send('connect:downloadUpdate'),
+    skipUpdate: () => ipcRenderer.send('connect:skipUpdate'),
+    openMail: () => ipcRenderer.send('connect:openMail'),
+  },
   openSheet: (id) => ipcRenderer.send('sheet:open', id ?? ''),
   getSheet: () => ipcRenderer.invoke('sheet:get'),
   onSheet: (cb) => {

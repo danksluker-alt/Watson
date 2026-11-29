@@ -236,6 +236,10 @@ export type Block =
   | { type: 'tidy'; data: TidyData }
   | { type: 'week'; data: WeekData }
   | { type: 'capabilities'; data: CapabilitiesData }
+  // Connections (shared/connect.ts): inbox triage, a Mail draft, an update notice.
+  | { type: 'mailTriage'; data: import('./connect').TriageData }
+  | { type: 'mailDraft'; data: import('./connect').MailDraftData }
+  | { type: 'update'; data: import('./connect').UpdateInfo }
 
 /**
  * A website widget's live picture: one area of a page the user signed in to in Watson's own browser
@@ -688,6 +692,8 @@ export type WatsonAPI = {
   onHomeFocus: (cb: (f: HomeFocus) => void) => () => void
   /** Puts text on the clipboard (code blocks, the side sheet's Copy). */
   copyText: (text: string) => void
+  /** Connections: MCP server and client, updates, Mail drafts (shared/connect.ts). */
+  connect: import('./connect').ConnectAPI
   /** The window was hidden (false) or shown again (true). */
   onWindowVisible: (cb: (visible: boolean) => void) => () => void
   /** Watson's Brain (the Brain tab): what Watson knows about the user, kept on this Mac. */

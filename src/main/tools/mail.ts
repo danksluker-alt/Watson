@@ -14,7 +14,7 @@ const EDGE = 30
  * One request to Mail. The filter only collects references (cheap); dates are read for at most
  * 2 × EDGE of them, and the slow parts (sender, subject, text) only for the newest few shown.
  */
-function script(filter: string) {
+function script(filter: string, shown = SHOWN) {
   return `
     set fs to character id 31
     set rs to character id 30
@@ -45,7 +45,7 @@ function script(filter: string) {
       end repeat
       set out to (total as string) & rs
       set picked to 0
-      repeat while picked < ${SHOWN}
+      repeat while picked < ${shown}
         set best to 0
         repeat with j from 1 to count of ds
           set d to item j of ds
@@ -101,6 +101,12 @@ export async function searchMail(query: string): Promise<MailData> {
   const s = asString(q)
   const out = await osascript(script(`messages of inbox whose subject contains ${s} or sender contains ${s}`), 20_000)
   return { query: q, ...parseMail(out, SHOWN) }
+}
+
+/** The newest unread messages for triage (more of them than the widget shows). */
+export async function unreadForTriage(n = 15): Promise<MailData> {
+  const out = await osascript(script('messages of inbox whose read status is false', n), 40_000)
+  return parseMail(out, n)
 }
 
 export function mailForModel(m: MailData) {
