@@ -40,7 +40,40 @@ function ChatPickCard({ data, jobId }: { data: ChoicesData; jobId: string }) {
 
 export function ChoicesCard({ data }: { data: ChoicesData }) {
   if (data.pickChat) return <ChatPickCard data={data} jobId={data.pickChat} />
+  if (!data.agentId && data.options.some((o) => o.say)) return <OfferCard data={data} />
   return <AgentChoicesCard data={data} />
+}
+
+/** Watson's own offer ("Add the Canvas website widget" / "Not now"): a tap asks Watson, or just closes it. */
+function OfferCard({ data }: { data: ChoicesData }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  return (
+    <div className="card choices offer" data-offer>
+      {data.question && <div className="choices-q">{data.question}</div>}
+      <div className="choices-list" role="radiogroup">
+        {data.options.map((o, i) => (
+          <button
+            key={i}
+            className={picked === i ? 'choice on' : 'choice'}
+            role="radio"
+            aria-checked={picked === i}
+            disabled={picked !== null && picked !== i}
+            onClick={() => {
+              if (picked !== null) return
+              setPicked(i)
+              if (o.say) window.watson.ask(o.say)
+            }}
+          >
+            <span className="choice-mark">{picked === i ? <Check size={12} /> : i + 1}</span>
+            <span className="choice-text">
+              <span className="choice-title">{o.title}</span>
+              {o.detail && <span className="choice-detail">{o.detail}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function AgentChoicesCard({ data }: { data: ChoicesData }) {

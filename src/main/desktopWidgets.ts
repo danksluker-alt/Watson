@@ -3,6 +3,8 @@
 // "To-do", "Up Next" or "com.apple.stocks::com.apple.stocks.widget:detail". Which app a widget
 // belongs to isn't available, so the model recognizes them from the picture (logos, content).
 
+import { DATE_RULES, nowLine } from '../shared/widgetDates.ts'
+
 export type DesktopWidget = { id: number; name: string; width: number; height: number }
 
 /** A readable name for a widget kind: "com.apple.stocks::…" → "Stocks", "" → "Widget". */
@@ -17,26 +19,33 @@ export function widgetLabel(name: string): string {
 }
 
 /** What the model reads next to the numbered picture. `wanted` is the app the user asked about. */
-export function widgetsText(names: string[], wanted?: string): string {
+export function widgetsText(names: string[], wanted?: string, now = new Date()): string {
   const list = names.map((n, i) => `${i + 1}. ${widgetLabel(n)}`).join('\n')
   return [
     `Desktop widgets (${names.length}), numbered as in the attached picture:`,
     list,
+    NAMES_ARE_KINDS,
     wanted
-      ? `The user asked about ${wanted}. Find its widget by its logo, name or content; if none of these is ${wanted}, say so.`
+      ? `The user asked about ${wanted}. Find its widget by its logo or content and answer from it directly ("Your ${wanted} To-do shows…"); never say you couldn't find a widget labelled ${wanted}. If none of these is ${wanted}, say so in a few words.`
       : 'Tell which app each widget belongs to from its logo and content (e.g. Canvas, a bank, a fitness app).',
-    'Read only: Watson cannot click or change widgets. Draw items, dates and numbers with show_panel (list, table or stats).',
+    `${nowLine(now)} ${DATE_RULES}`,
+    'Read only: Watson cannot click or change widgets. Draw items, dates and numbers with show_panel (list, table or stats), each item\'s date written as the widget shows it.',
   ].join('\n')
 }
 
 /** What the model reads next to the picture of the one widget the user picked in the dashboard. */
-export function widgetText(name: string): string {
+export function widgetText(name: string, now = new Date()): string {
   return [
     `Desktop widget: ${widgetLabel(name)} (the one the user picked; its picture is attached).`,
+    NAMES_ARE_KINDS,
     'Tell which app it belongs to from its logo and content, then answer from what it shows.',
-    'Read only: Watson cannot click or change widgets. Draw items, dates and numbers with show_panel (list, table or stats).',
+    `${nowLine(now)} ${DATE_RULES}`,
+    'Read only: Watson cannot click or change widgets. Draw items, dates and numbers with show_panel (list, table or stats), each item\'s date written as the widget shows it.',
   ].join('\n')
 }
+
+/** Widget windows are named by kind, never by app: the app is in the picture. */
+const NAMES_ARE_KINDS = 'These names are widget kinds ("To-do", "Announcements"), not app names: recognise the app by its logo and content.'
 
 /** The desktop widget the user means by an app or widget name ("Stocks", "Up Next"), if exactly one fits. */
 export function findMacWidget<T extends { name: string }>(list: T[], app: string): T | null {

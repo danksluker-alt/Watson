@@ -33,6 +33,8 @@ import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
 import { Dashboard } from './dashboard'
 import { clipName, WebClips } from './webclips'
+import { resolveSite } from '@shared/webclips'
+import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
@@ -1259,6 +1261,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   })
   // Hand-offs this turn started: stopping the turn ("stop", Esc) calls off any not typed yet.
   const started: string[] = []
+  /** Cards Watson offers itself (a live website widget), shown under the answer's own cards. */
+  const offers: Block[] = []
   ac.signal.addEventListener('abort', () => {
     for (const id of started) if (delegations.cancelJob(id)) console.log('[watson] a hand-off was called off before it was typed')
   })
@@ -1292,8 +1296,12 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host.addBlocks([{ type: 'delegation', data: job }])
       return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
-    look: (app, wantShot) => lookAt(app, wantShot && asksToSee(text)),
-    desktopWidgets: async (app) => (await readDesktopWidgets(app, focusWidget)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' },
+    look: async (app, wantShot) => {
+      const r = await lookAt(app, wantShot && asksToSee(text))
+      // Only when the app wasn't open and its desktop widget was read instead.
+      return 'desktop' in r ? withWebOffer(app, r, (b) => offers.push(...b)) : r
+    },
+    desktopWidgets: async (app) => withWebOffer(app, (await readDesktopWidgets(app, focusWidget)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' }, (b) => offers.push(...b)),
     askSeveral: async (agents, prompt, sensitive, attachPrevious) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
@@ -1373,6 +1381,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     }
     speaker.flush()
     store.removeActivity(thinking)
+    if (offers.length) host.addBlocks(offers)
     const shown = turnPanel as Panel | null // set by tools during the turn
     history.addTurn({ mode, you: text, watson: reply.trim(), title: shown?.title, blocks: shown?.blocks })
   } catch (e) {
@@ -1422,7 +1431,7 @@ async function findOpenApp(name: string): Promise<LookTarget | null> {
  * Reads a window's text for the model. A screenshot is taken only when the user's words asked to
  * look/see (`shotAsked`) or the window has too little text to answer from. Nothing is clicked.
  */
-async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ text: string; image?: string }> {
+async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ text: string; image?: string; desktop?: true }> {
   if (!helper.ready) throw new Error('Reading the screen needs the voice helper running.')
   const target = name ? await findOpenApp(name) : await userApp()
   if (!target && name) return widgetsInstead(name)
@@ -1448,7 +1457,7 @@ async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ t
     console.log(`[watson] looked at a window: ${text.length} characters${image ? ', with a screenshot' : ''}`)
     const where = [`App: ${r.app || target.name}`, r.title ? `Window: ${r.title}` : '', r.url ? `Page: ${r.url}` : ''].filter(Boolean).join(' · ')
     return {
-      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? '\nA screenshot of the window is attached.' : ''}${shotNote}\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
+      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? '\nA screenshot of the window is attached.' : ''}${shotNote}\n${nowLine(new Date())} Place any dates on it against today: earlier ones are past, not "tonight".\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
       image,
     }
   } catch (e) {
@@ -1461,10 +1470,10 @@ async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ t
  * The named app isn't open in a window or a browser tab: it may be one of the desktop widgets
  * (Canvas "To-do", a bank's balance). The user asked about that app, so the picture is allowed.
  */
-async function widgetsInstead(name: string): Promise<{ text: string; image?: string }> {
+async function widgetsInstead(name: string): Promise<{ text: string; image?: string; desktop?: true }> {
   const r = await readDesktopWidgets(name)
   if (!r) throw new Error(`I can't find ${name} open in an app, a browser tab or a desktop widget. Open it (or bring its browser tab to the front) and ask again.`)
-  return { ...r, text: `${name} isn't open in a window or a browser tab, so these are the desktop widgets (if none is ${name}, suggest opening it or bringing its tab to the front).\n${r.text}` }
+  return { ...r, desktop: true, text: `${name} isn't open in a window or a browser tab, so these are the desktop widgets (if none is ${name}, suggest opening it or bringing its tab to the front).\n${r.text}` }
 }
 
 /** One numbered picture of the desktop widgets (read only), or null when there are none. */
@@ -1490,8 +1499,28 @@ async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: 
   }
 }
 
+/** When an offer to add an app's website widget was last shown (at most one a day per app). */
+const webOffered = new Map<string, number>()
+
+/**
+ * Asked about an app that has a website widget preset (Canvas, Robinhood…) but none on the dashboard:
+ * the answer (from a desktop widget, which can lag, or nothing) comes with a card offering the live
+ * website widget. A tap asks Watson to add it (the usual voice flow: school, sign-in window).
+ */
+function withWebOffer<T extends { text: string; web?: boolean }>(app: string | undefined, r: T, addBlocks: (b: Block[]) => void): T {
+  const site = app?.trim() ? resolveSite(app.trim()) : null
+  if (!site || site.preset.id === 'any' || r.web) return r
+  const has = dashboard.layout().some((w) => w.kind === 'web' && w.params.preset === site.preset.id)
+  const last = webOffered.get(site.preset.id) ?? 0
+  if (has || Date.now() - last < 24 * 3600_000) return r
+  webOffered.set(site.preset.id, Date.now())
+  addBlocks([{ type: 'choices', data: { question: `Live ${site.name} on your dashboard?`, options: [{ title: `Add the ${site.name} website widget`, detail: 'Sign in once in Watson’s window; always up to date', say: `Add my ${site.name} website widget` }, { title: 'Not now' }] } }])
+  return { ...r, text: `${r.text}
+A card under your answer offers to add the live ${site.name} website widget (desktop widgets from an iPhone can lag): mention it in a few words only if the widget was missing or out of date.` }
+}
+
 /** A website widget on the dashboard named like the app ("Canvas"): its area's text only, never a picture. */
-async function readWebWidget(app: string): Promise<{ text: string } | null> {
+async function readWebWidget(app: string): Promise<{ text: string; web: true } | null> {
   const q = app.trim().toLowerCase()
   const w = dashboard
     .layout()
@@ -1502,10 +1531,10 @@ async function readWebWidget(app: string): Promise<{ text: string } | null> {
   const { text, data } = await webclips.text(w)
   store.finishActivity(act, data.state === 'ok' ? 'done' : 'error')
   console.log(`[watson] read a web widget: ${data.state}`)
-  if (data.state === 'signin') return { text: `The ${data.name} website widget is signed out. Tell the user to click it in the dashboard (Widgets tab) to sign in; Watson never signs in for them.` }
-  if (data.state !== 'ok') return { text: `The ${data.name} website widget couldn't be loaded just now.` }
+  if (data.state === 'signin') return { web: true, text: `The ${data.name} website widget is signed out. Tell the user to click it in the dashboard (Widgets tab) to sign in; Watson never signs in for them.` }
+  if (data.state !== 'ok') return { web: true, text: `The ${data.name} website widget couldn't be loaded just now.` }
   const age = Math.round((Date.now() - data.at) / 60_000)
-  return { text: `${data.name} website widget (${new URL(data.url).hostname}, ${age ? `${age} min ago` : 'just now'}), read only:\n${text || '(no text in that area)'}\nAnswer from it and draw the items with show_panel.` }
+  return { web: true, text: `${data.name} website widget (${new URL(data.url).hostname}, ${age ? `${age} min ago` : 'just now'}), read only:\n${text || '(no text in that area)'}\n${nowLine(new Date())} ${DATE_RULES}\nAnswer from it and draw the items with show_panel.` }
 }
 
 /** The one widget the user picked in the dashboard: only its picture goes to the model. */
@@ -2715,6 +2744,7 @@ if (process.env.WATSON_FAKE_OS) {
     dismiss()
     delegations.cancelAll(!keep)
     if (!keep) brain.resetConversation()
+    if (!keep) webOffered.clear()
     announceQueue.length = 0
     lastHotkeyAt = 0
     unpromptedRun = 0

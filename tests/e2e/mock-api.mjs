@@ -86,7 +86,7 @@ export function startMockApi(port) {
     if (/^put my desktop back/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'undo' } }] }
     if (/^add the stock market to my brief/.test(t)) return { tools: [{ name: 'routine', input: { action: 'update', name: 'Daily brief', enable_steps: ['stocks'] } }] }
     // Website widgets by voice: Canvas asks for the school first.
-    if (/^add my canvas widget/.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', screen: 'dashboard' } }] }
+    if (/^add my canvas (website )?widget/.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', screen: 'dashboard' } }] }
     if (/^my school is /.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', address: text.replace(/^my school is /i, '').trim(), screen: 'dashboard' } }] }
     // Watson's Brain by voice.
     if (/^what do you know about me/.test(t)) return { tools: [{ name: 'brain', input: { action: 'show' } }] }
@@ -131,6 +131,7 @@ export function startMockApi(port) {
     if (/^what does (my .+|this desktop) widget show/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: /my (.+) widget/.exec(text)?.[1] } }] }
     if (/stop calling me sir/.test(t)) return { tools: [{ name: 'set_personality', input: { address: 'name', name: /call me (\w+)/i.exec(text)?.[1] ?? 'friend' } }] }
     if (/homework on canvas/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
+    if (/canvas to do list/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
     if (/due in canvas/.test(t)) return { tools: [{ name: 'look', input: { app: 'Canvas' } }] }
     if (/^look at robinhood/.test(t)) return { tools: [{ name: 'look', input: { app: 'Robinhood', screenshot: true } }] }
     if (/^send a screenshot of this to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: "What's wrong here? The screenshot shows it.", sensitive: false, chat: 'new', attach_screenshot: true } }] }
@@ -198,7 +199,7 @@ export function startMockApi(port) {
     if (/my (computer|mac) is slow/.test(t)) return 'Chrome and Docker are using most of the processor. You can quit them or clear old caches on the card.'
     if (/^organi[sz]e my desktop|^put my desktop back/.test(t)) return r.split(' The user can')[0]
     if (/^add the stock market to my brief/.test(t)) return 'Done. Your Daily brief now includes the markets.'
-    if (/^add my canvas widget|^my school is /.test(t)) return r.includes('Ask in one short question') ? 'Which school is it? Say its name or its Canvas address.' : r.includes('Added') ? 'Sign in to Canvas in the window I opened, and I’ll take it from there.' : r
+    if (/^add my canvas (website )?widget|^my school is /.test(t)) return r.includes('Ask in one short question') ? 'Which school is it? Say its name or its Canvas address.' : r.includes('Added') ? 'Sign in to Canvas in the window I opened, and I’ll take it from there.' : r
     if (/^what do you know about me/.test(t)) return r.startsWith('Shown') ? 'I know about your school, the Bloom app and how you like answers.' : 'Nothing yet.'
     if (/^that'?s wrong|^forget that i /.test(t)) return r
     if (/turn off my mac at/.test(t)) return r.split(' Watson must')[0]
@@ -286,6 +287,23 @@ export function startMockApi(port) {
         tools: [{ name: 'show_panel', input: { title: 'Canvas to-do', blocks: [{ type: 'list', items: [
           { title: 'Lab 4 review', detail: 'BIO 101-002', meta: 'Wed 4:00 PM' },
           { title: 'Essay - Cell Structure', detail: 'BIO 101-002', meta: 'Fri 11:59 PM' },
+        ] }] } }],
+      }
+    }
+    // The owner's bug: an iPhone widget weeks out of date, read as if due "tonight" and "tomorrow".
+    if (results.length && /canvas to do list/i.test(text) && results.some((x) => JSON.stringify(x.content).includes('Desktop widgets ('))) {
+      const day = (back, h) => {
+        const d = new Date(Date.now() - back * 86_400_000)
+        return { d, meta: `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${d.getDate()}, ${h}` }
+      }
+      const a = day(26, '11:59 PM')
+      const b = day(25, '10:00 AM')
+      const md = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${String(d.getFullYear()).slice(2)}`
+      return {
+        text: 'Your Canvas To-do lists two attendance entries for MATH 112, one due tonight at 11:59 PM and one tomorrow at 10:00 AM. There is also a note about Exam 3.',
+        tools: [{ name: 'show_panel', input: { title: 'Canvas to-do', blocks: [{ type: 'list', items: [
+          { title: `Attendance - ${md(a.d)}`, detail: 'MATH 112', meta: a.meta },
+          { title: `Attendance - ${md(b.d)}`, detail: 'MATH 112', meta: b.meta },
         ] }] } }],
       }
     }
@@ -426,7 +444,7 @@ export function startMockApi(port) {
         req.on('data', (c) => (b += c))
         req.on('end', () => r(b))
       }))
-      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 12000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
+      requests.push({ bytes: JSON.stringify(body).length, model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 12000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
       const r = respond(body)
       if (body.stream) return stream(res, body, r)
       res.writeHead(200, { 'Content-Type': 'application/json' })

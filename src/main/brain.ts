@@ -38,6 +38,7 @@ import { describeSchedule } from '@shared/schedule'
 import { FREE_PROVIDERS } from '@shared/freeAnswer'
 import { CHORE_NAMES, CHORE_TOOLS } from './chores'
 import { gateReply, outcomeNote, QuestionLimiter, type Outcome } from '@shared/outcomes'
+import { holdWidgetDates, widgetDates } from '@shared/widgetDates'
 import { modePromptLine } from '@shared/modes'
 import { modes } from './modes'
 import type { CapabilitiesData } from '@shared/types'
@@ -494,7 +495,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'desktop_widgets',
       description:
-        'Read the user\'s desktop widgets, including third-party apps like Canvas, Robinhood, banking and fitness (one numbered picture plus their names); a website widget on the dashboard with that name (Canvas, Gmail…) is read as text instead. Use it when they mention a widget, or an app Watson has no tool for that isn\'t open in a window ("my Canvas homework"). Read only. Answer from it and draw the items with show_panel.',
+        'Read only: a website widget on the dashboard named like the app (as text), else the desktop widgets (Canvas, banks, fitness…: one numbered picture). For an app Watson has no tool for that isn\'t open in a window. Answer from it; draw the items with show_panel.',
       input_schema: {
         type: 'object',
         properties: { app: { type: 'string', description: 'The app or widget the user asked about, if any' } },
@@ -605,8 +606,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
     '"Triage my inbox" uses mail_triage and "draft a reply/email to X" uses mail_draft (Apple Mail, yourself, never delegate; it is only a draft).',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
-    'Desktop widgets ("my Canvas homework", "what\'s on my widgets", "check my X widget") and apps you have no tool for that aren\'t open use desktop_widgets.',
-    'Questions about what is on the screen or in an open app ("what\'s on my screen", "look at Robinhood", "summarize this page") use look; then answer briefly. In finance apps only read and explain: never trade or move money.',
+    'Another app\'s data ("my Canvas homework", "check my X widget", "what\'s on my widgets"): one desktop_widgets call (it reads a matching website widget as text first). The screen or an open window ("what\'s on my screen", "look at Robinhood", "summarize this page"): one look call. Never both, and not get_reminders or get_calendar for another app\'s items. In finance apps only read and explain: never trade or move money.',
     'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer.',
     freeSites(settings).length
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
@@ -718,6 +718,8 @@ export class Brain {
     const limiter = opts.spoken ? new QuestionLimiter() : null
     let gating = false
     let heldTail = ''
+    let widgetRead = false
+    let panelText = ''
     let said = ''
     const deliver = (d: string) => {
       if (!d) return
@@ -796,13 +798,25 @@ export class Brain {
       )
       messages.push({ role: 'user', content: results })
       if (outcomes.some((o) => o.status !== 'done')) gating = true
+      // A widget was read: what's said next is held until its dates can be checked (holdWidgetDates).
+      if (calls.some((c) => c.name === 'desktop_widgets' || c.name === 'look')) {
+        widgetRead = true
+        gating = true
+      }
+      for (const c of calls) if (c.name === 'show_panel') panelText += `\n${JSON.stringify(c.input)}`
     }
     // The rest of the stream, then the held part, checked against what really happened.
     if (limiter) deliver(limiter.flush())
     if (gating) {
       gating = false
-      const tail = gateReply(heldTail, outcomes)
+      let tail = gateReply(heldTail, outcomes)
       if (tail !== heldTail) console.log(`[watson] wording held to the outcome: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)
+      if (widgetRead) {
+        const now = new Date()
+        const checked = holdWidgetDates(tail, widgetDates(panelText, now), now)
+        if (checked !== tail) console.log('[watson] widget dates: "tonight/tomorrow" replaced by the dates shown')
+        tail = checked
+      }
       deliver(said && tail && !/\s$/.test(said) && !/^\s/.test(tail) ? ` ${tail}` : tail)
     }
     if (outcomes.length) console.log(`[watson] outcomes: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)

@@ -180,7 +180,8 @@ export type DelegationData = {
 /** A question one of your AIs asked, with options to tap; the pick goes back to that AI. */
 export type ChoicesData = {
   question?: string
-  options: { title: string; detail?: string }[]
+  /** `say`: tapping it asks Watson this (a card Watson offers itself, with no agent to answer). */
+  options: { title: string; detail?: string; say?: string }[]
   /** More than one may be picked. */
   multiple?: boolean
   agentId?: string

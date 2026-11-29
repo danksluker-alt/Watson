@@ -33,12 +33,16 @@ test('the model gets the names numbered like the picture', () => {
 test('asked about one app: told to find that widget, or say it is not there', () => {
   const t = widgetsText(['To-do'], 'Canvas')
   assert.match(t, /asked about Canvas/)
-  assert.match(t, /if none of these is Canvas, say so/)
+  assert.match(t, /If none of these is Canvas, say so/)
+  assert.match(t, /never say you couldn't find a widget labelled Canvas/)
+  assert.match(t, /widget kinds .* not app names/)
 })
 
 test('one widget picked in the dashboard: its name, read only', () => {
-  const t = widgetText('To-do')
+  const t = widgetText('To-do', new Date(2026, 10, 29, 15, 0))
   assert.match(t, /^Desktop widget: To-do/)
+  assert.match(t, /Right now it is Sunday, November 29, 2026/)
+  assert.match(t, /past due/)
   assert.match(t, /Read only/)
 })
 

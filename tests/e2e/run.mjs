@@ -987,6 +987,21 @@ await scenario('Canvas homework from the desktop widgets: one picture, drawn as 
   return 'desktop_widgets: one numbered picture in that turn only, Canvas to-do drawn as a list'
 })
 
+await scenario('A Canvas widget weeks out of date: its dates are placed against today, and the live website widget is offered', async () => {
+  await talk('What is on my Canvas to do list')
+  await overlay.waitForSelector('.list .list-title:has-text("Attendance")', { timeout: 10_000 })
+  await until(async () => /past due/.test(await spokenText()), 10_000)
+  const said = await spokenText()
+  assert(!/tonight|tomorrow/i.test(said), `said: ${said}`)
+  assert(/out of date/.test(said), `not told the widget is stale: ${said}`)
+  // No Canvas website widget yet: a card offers it; a tap starts the usual add (it asks for the school).
+  await overlay.waitForSelector('.choices.offer .choice-title:has-text("Add the Canvas website widget")', { timeout: 5000 })
+  await shot('33b-canvas-stale-offer')
+  await overlay.click('.choices.offer .choice:has-text("Add the Canvas website widget")')
+  await until(async () => /Which school/.test((await overlay.evaluate(() => window.watson.getState())).reply), 10_000)
+  return `said "${said.slice(-160)}"; offered the Canvas website widget; a tap asked for the school`
+})
+
 await scenario('Look at an app that isn’t open: falls back to the desktop widgets', async () => {
   const before = (await apiRequests()).length
   await talk("What's due in Canvas this week?")
@@ -2151,9 +2166,9 @@ await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes,
   await win.click(`${card} .brain-color:nth-child(2)`)
   await until(() => brainFile()?.areas.find((a) => a.name === 'School')?.shape === 'icosahedron', 3000)
   await win.click(`${card} .brain-card-orb`)
-  // The pill: still a 22 px orb.
+  // The pill: still a small orb (24 px as a circle, 4% more while the pointer lifts it).
   const pill = await overlay.$eval('.pill .porb', (e) => ({ w: e.getBoundingClientRect().width, c: e.querySelector('canvas')?.width }))
-  assert(pill.w >= 21 && pill.w <= 24 && pill.c >= 22, `pill orb ${JSON.stringify(pill)}`)
+  assert(pill.w >= 21 && pill.w <= 25.5 && pill.c >= 22, `pill orb ${JSON.stringify(pill)}`)
   // Drawing stops while the window is hidden and starts again when it is back.
   const frames = () => win.evaluate(() => window.__watsonOrbFrames ?? 0)
   const f0 = await frames()
@@ -2943,6 +2958,8 @@ await scenario('Updates: a newer GitHub release shows a quiet card once a day; S
 const reqs = await apiRequests()
 const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }), {})
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)
+const bytes = reqs.reduce((a, r) => a + (r.bytes ?? 0), 0)
+console.log(`Request size: ${Math.round(bytes / 1024)} KB in all, ${Math.round(bytes / Math.max(1, reqs.length) / 4)} tokens per call on average (≈ characters / 4)`)
 const failed = results.filter((r) => !r.ok)
 console.log(`${results.length - failed.length}/${results.length} scenarios passed. Screenshots: ${shots}`)
 fs.writeFileSync(path.join(shots, 'results.json'), JSON.stringify({ results, apiCalls: reqs.length, models }, null, 2))

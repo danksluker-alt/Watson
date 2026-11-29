@@ -331,3 +331,8 @@
   e2e "Motion: …" samples island close, Hide glide, sheet slide and orb morph per frame.
 - Spoken OK for a card is a whole plain yes (`isYes`), and No is checked first. `abortTurn()` clears
   `responding` at once; a cancelled listen ends typing into an app (`endAppDictation`).
+- Widget dates (src/shared/widgetDates.ts): every widget read (desktop_widgets, a website widget, look) carries
+  `nowLine` + `DATE_RULES`; widget window names are kinds ("To-do"), never app names. After a widget read the
+  reply is held and `holdWidgetDates` replaces "tonight/tomorrow" when the panel's dates aren't today or
+  tomorrow. `withWebOffer` (index.ts) adds a choices card (options with `say`, rendered by `OfferCard`)
+  offering an app's live website widget when there is none (once a day per app).
