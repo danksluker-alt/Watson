@@ -9,7 +9,7 @@ export type Outcome = { tool: string; status: OutcomeStatus; what: string; why?:
 
 export const HEDGE = "I've prepared it, but couldn't confirm it went through."
 /** Said instead of a success claim while the action waits for the user. */
-export const PENDING = "It's ready; nothing is sent until you OK it."
+export const PENDING = "It’s ready; nothing is sent until you OK it."
 
 
 /** Words that say an action happened. */
