@@ -56,7 +56,11 @@
   its assistant labels itself "Atlas". `extract.ts` drops sender labels (names seen in "<name>
   replied" or repeated), times and date separators. Fixture: `tests/fixtures/grok-bot-ready.json`.
 - e2e sets `WATSON_INVISIBLE=1`: test windows are transparent and unfocusable, so test runs don't
-  flash the purple test wallpaper on the owner's screen.
+  flash the purple test wallpaper on the owner's screen. They also ignore the real mouse (`makeWindow`),
+  and the run stubs `screen.getCursorScreenPoint` (`pointer()` moves the stand-in): the owner working
+  during a run once held the invisible pill into Move or reshape and broke every later scenario.
+- e2e checks of sizes or positions wait for animations to end (Brain tiles glide to a new size via
+  `layoutId` when areas are added).
 - Pill placement: `pillPlace` (display id + fractions of its work area) and `pillShape` in settings;
   `overlayPlacement()` keeps the 760×720 overlay on screen and tells the renderer the island's centre
   and whether the panel opens up or down (`UIState.layout`). Hold-to-move: renderer `useHoldToMove`
