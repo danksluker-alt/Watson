@@ -294,7 +294,8 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   for you to say "send" or click **Send**.
 - Text you dictated, edited and sent yourself in review mode doesn't ask again.
 - Watson only opens web links and documents. It refuses to open scripts or installers. It can't
-  delete events, reminders or notes, and Contacts and Mail are read-only. A click on a contact's
+  delete events, reminders or notes, and Contacts are read-only. Mail is read-only apart from drafts,
+  which Watson leaves open in Mail for you to send. A click on a contact's
   phone or email only opens the Mac's own "Call?" prompt or an empty new email.
 - A shortcut runs only after you click **Run it**: shortcuts can send messages or delete things.
 - Keys are typed into Settings and encrypted with macOS Keychain.
@@ -308,6 +309,30 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   text, so Watson takes one numbered picture of them (about 180 px per small widget, at most 1280 px,
   JPEG, Screen Recording needed) for that turn only, and draws the answer as a list or table. `look`
   falls back to it when the named app isn't open. It never clicks a widget.
+
+## Connecting other software
+
+- **Other AI apps use Watson (MCP server).** Settings → **Connect other AI apps**: turn on *Let other
+  AI apps use Watson*, then **Add to Claude** (Watson shows the exact change to Claude desktop's
+  `claude_desktop_config.json`, asks, keeps a backup, then writes it; restart Claude) or **Copy** the
+  JSON for another MCP app. Tools: `calendar`, `reminders`, `weather`, `about_me` (Brain notes, no
+  people; empty when sharing is off), `widgets` (website widgets' text, desktop widgets' names),
+  `notify` ("tell me when you're done"), `open_dashboard`, and `add_event` / `add_reminder`, which
+  wait for your OK on Watson's card. The entry (`out/main/mcp.js`, run by Watson's own binary with
+  `ELECTRON_RUN_AS_NODE=1`) talks to the running Watson over an owner-only socket in its data folder
+  with a random token rotated each launch. Off by default; local only.
+- **Watson uses other apps' tools (MCP client).** Settings → Advanced → **Tools from other apps**: add
+  a local server by name and command (`npx -y @org/server …`), with an optional secret env value kept
+  in the Keychain. The model only sees the server names plus one `use_tool_server` tool; a server's
+  tool list is loaded when it's needed. Tools that look like they send, delete, pay, post or change
+  something show their exact arguments on a confirm card first. Remote (HTTP/OAuth) servers aren't
+  supported.
+- **Mail.** "Triage my inbox" sorts the newest unread mail into Needs reply, FYI and Newsletters (one
+  Haiku call on clipped senders, subjects and snippets; never a free website). "Draft a reply to Ana
+  saying …" opens a draft in Mail and shows it on a card; Watson never sends mail.
+- **Updates.** Once a day (at launch and on wake) Watson asks GitHub for the latest release of
+  `danksluker-alt/Watson`; a newer one shows a quiet card with **Download** (the DMG in your browser)
+  and **Skip**. Settings → About has the version and **Check for updates**. Nothing installs itself.
 
 ## Developing on your Mac (Apple Silicon)
 
@@ -357,6 +382,10 @@ Settings → Accounts, with any Apple ID), so macOS keeps Watson's permissions a
 one the build is signed ad hoc and macOS asks for permissions again after each rebuild. Either way the
 app isn't notarized, so other people open it the first time with right-click → **Open** (see
 **Install**).
+
+To publish a release for the update check: bump `version` in `package.json`, `npm run dist`, then
+`npm run release` (or `npm run release -- notes.md`), which runs `gh release create v<version>` with the
+DMG on `danksluker-alt/Watson`.
 
 The GitHub Actions workflows in `.github/workflows` only run when started by hand
 (Actions → Run workflow); pushes don't trigger them.

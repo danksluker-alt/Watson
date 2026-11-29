@@ -299,4 +299,12 @@
   `src/shared/orbShapes.ts` (pure, tested). `UIState.turnArea` = the matched Brain area for the turn
   (cleared in goIdle). It draws only while visible (`window:visible` from makeWindow, document.hidden,
   IntersectionObserver), 30 fps at rest; `window.__watsonOrbFrames` counts frames for the e2e.
-
+- Connections (`src/main/connect.ts`, pure parts in `src/shared/connect.ts`): MCP server = `mcp.ts`
+  (stdio entry, plain Node, no Electron imports) → owner-only socket + per-launch token
+  (`mcpBridge.ts`, `mcpSocket.ts`) → `mcpCall`; off by default (`connect.json`); writes use
+  `confirmWithin` (auto-declines after 55 s). "Add to Claude" merges `claude_desktop_config.json`
+  (`mergeClaudeConfig`, confirm + timestamped backup). MCP client = `toolServers.ts` (SDK stdio, env from
+  Keychain via `connectStore`, in memory under `WATSON_FAKE_OS`), one brain tool `use_tool_server`;
+  `needsConfirm` decides the confirm card. `mail_triage` (one Haiku call) and `mail_draft` (`draftScript`:
+  visible draft, never `send`). Updates: `updates.ts`, daily, quiet `update` block; seams
+  `WATSON_UPDATES_URL`, `WATSON_CLAUDE_CONFIG`, `globalThis.__watsonConnect`. Release: `npm run release`.

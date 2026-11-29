@@ -13,6 +13,7 @@
     "helper": "bash scripts/build-helper.sh",
     "dist": "npm run helper && npm run build && electron-builder --mac --arm64 --dir && bash scripts/sign-adhoc.sh && bash scripts/make-dmg.sh",
     "dmg": "bash scripts/make-dmg.sh",
+    "release": "bash scripts/release.sh",
     "start": "electron-vite preview",
     "test": "node --test 'tests/*.test.ts'",
     "e2e": "npm run build && node tests/e2e/run.mjs",
