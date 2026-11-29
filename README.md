@@ -177,6 +177,33 @@ runs on your Mac, offline. It downloads once on first launch (about 90 MB, into
 uses a Mac voice. It's male by default (Michael); Settings → Voice picks another one (natural voices
 first, then Mac voices) and shows the download progress, with **Try again** if it failed. English only.
 
+**Hold to talk** (Settings → Talking, off until you pick a key: **Fn**, **Right ⌥** or **Right ⌘**). Hold
+the key and talk; let go and it's sent, the way your click does it (dictate or live). A quick double tap
+listens hands-free until the next tap. A single tap, or the key used in a shortcut (⌥E), does nothing. Fn
+needs **Input Monitoring** (Settings shows the switch); set Keyboard → "Press 🌐 key to" **Do Nothing** so
+macOS doesn't open its own picker.
+
+**Type into the app I'm in.** Set the held key to **Types into my app** (or right-click the pill → *Type
+into the app I'm in*, hands-free): your words are typed at the cursor of the app you're in, nothing goes
+to Watson's model. Say "comma", "period", "question mark", "colon", "new line", "new paragraph";
+**"scratch that"** removes the last thing you dictated, **"capitalize that"** and **"all caps that"** change
+it. Handled on this Mac, free.
+
+## Modes
+
+The dashboard's **Modes** tab has starters that give Watson a job for a while, each with the orb in its
+own shape and colour: **Study Buddy** (quizzes you one question at a time), **Language Tutor** (keeps you
+talking, corrects gently), **Pitch Practice**, **Hard Conversation** (Watson plays the other person),
+**Quiz Night** (six rounds), **On the Move** (everything spoken, short), **Inbox Zero** (works through your
+unread mail) and **Life Admin**. Tap **Start**, or say "start Study Buddy" / "stop the mode" (switched on
+this Mac, no API call). While one is on, the pill's orb takes its shape and colour. A live mode keeps
+listening after each answer (longer for quizzes) and treats what you say as your answer.
+
+**Your own**: name it and describe it in your words; it's kept on this Mac. **Share** saves a mode as a
+small `.watson-mode.json` file; **Add from file…** brings a friend's in (checked and clipped on the way).
+A mode adds one short paragraph (120 words at most) to the prompt only while it's on, so the prompt cache
+holds until you switch.
+
 ## How it's built
 
 | Part | What it does |
@@ -292,6 +319,20 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
 
 - Anything that sends, deletes, buys, posts, merges or deploys shows the full request and waits
   for you to say "send" or click **Send**.
+- **An OK is for exactly what's on the card.** Each card carries a hash of its payload (recipient,
+  text, date…). You can edit a hand-off's text on the card; Send then approves the text as it stands.
+  If the payload changes after you looked (an edit lands, a new version arrives), an OK for the old one
+  is refused and the card says *Changed · check it, then approve again*. What runs is the frozen copy you
+  approved, never a regenerated one.
+- **Watson only says "Done" when it checked.** Actions report done, unverified or failed: a calendar
+  event is read back by its id, a reminder looked for in its list (or gone, when checked off), a note
+  searched for, a hand-off's text looked for in the AI's window. If it can't confirm, Watson says "I've
+  prepared it, but couldn't confirm it went through", enforced in code on the reply, not only asked of
+  the model. At most one clarifying question per request.
+- **"Can you…?"** answers come from a check of this Mac (permissions, key, agents, hold key), shown as
+  a card with **Set up** next to anything missing.
+- **Stop means stop.** Esc or the hotkey stops the work, not just the voice: a tool still running is
+  no longer waited for, and a hand-off the stopped turn started is called off if it wasn't typed yet.
 - Text you dictated, edited and sent yourself in review mode doesn't ask again.
 - Watson only opens web links and documents. It refuses to open scripts or installers. It can't
   delete events, reminders or notes, and Contacts and Mail are read-only. A click on a contact's
@@ -448,6 +489,12 @@ text goes alone and Watson tells you.
 **The apps don't need to be open.** Watson opens a closed app first and waits for it to start. Leave it
 running while it answers; it can stay in the background.
 
+**Sleep and restarts.** A hand-off waiting for its answer survives the Mac sleeping: waiting counts awake
+time only, windows that are slow to answer just after waking don't count as failures, and the pill says
+"Waiting for Claude…" again. It's also written down (`handoffs.json`, until the answer is read), so after
+Watson restarts it goes back to reading that AI's window for up to 6 hours. It never types a request a
+second time on its own.
+
 Every hand-off starts with something you asked for. Watson never loops on its own.
 
 ## Free answers (no API key needed)
@@ -502,6 +549,9 @@ npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
   battery. `POST /screen {allowed:false}` turns Screen Recording off (`afterRestart: true`: on, but
   only after Watson restarts); `POST /location {unanswered:true, sticks:false}` makes the next location
   "Allow" not stick. Setup's **Open Settings** and **Restart Watson** are recorded, never real.
+  `POST /ptt {state:"down"|"up"}` presses the hold-to-talk key; `/field` sets the text box that
+  dictation types into (`ax.edit`); `POST /calendar {lose:true}` makes an add look saved but not read
+  back; `POST /sleep {on:true}` makes window reads fail as on a waking Mac.
   battery. `POST /screen {allowed:false}` turns Screen Recording off. It also plays ChatGPT and
   Gemini websites for free answers (a worked answer with LaTeX, a table and a chart, and their Copy
   button); `POST /free {limited:["chatgpt.com"]}` makes a site show its free-limit wall.

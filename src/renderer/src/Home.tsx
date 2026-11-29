@@ -13,8 +13,10 @@ import { Blocks } from './widgets/Blocks'
 import { CompareCard } from './widgets/Compare'
 import { AgentMark } from './widgets/Delegation'
 import { BrainGlyph, BrainPage } from './BrainPage'
+import { ModesPage } from './Modes'
+import { Play } from './components/Icons'
 
-type Tab = 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain'
+type Tab = 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain' | 'modes'
 type Job = DelegationData & { at: number }
 type Entry = { kind: 'job'; job: Job } | { kind: 'group'; key: string; jobs: Job[]; compare?: CompareData; at: number }
 
@@ -151,7 +153,7 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', widgets: 'Widgets', automations: 'Automations', brain: 'Brain' }
+const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
 const NAV: { tab: Tab; icon: React.ReactNode }[] = [
   { tab: 'chat', icon: <Bubble size={13} /> },
@@ -159,6 +161,7 @@ const NAV: { tab: Tab; icon: React.ReactNode }[] = [
   { tab: 'widgets', icon: <Grid size={12} /> },
   { tab: 'automations', icon: <Bolt size={13} /> },
   { tab: 'brain', icon: <BrainGlyph size={13} /> },
+  { tab: 'modes', icon: <Play size={12} /> },
 ]
 
 const STATUS: Record<string, string> = {
@@ -348,7 +351,7 @@ export function HomePage() {
               <button className="btn" onClick={() => window.watson.answerConfirm(s.confirm!.id, false)}>
                 Cancel
               </button>
-              <button className="btn primary" onClick={() => window.watson.answerConfirm(s.confirm!.id, true)}>
+              <button className="btn primary" onClick={() => window.watson.answerConfirm(s.confirm!.id, true, s.confirm!.hash)}>
                 {s.confirm.actionLabel}
               </button>
             </div>
@@ -364,7 +367,11 @@ export function HomePage() {
           )}
         </header>
 
-        {tab === 'brain' ? (
+        {tab === 'modes' ? (
+          <div className="home-scroll">
+            <ModesPage s={s} />
+          </div>
+        ) : tab === 'brain' ? (
           <div className="home-scroll">
             <BrainPage />
           </div>

@@ -8874,3 +8874,247 @@ html[data-view='webclip'] body {
     opacity: 0.7;
   }
 }
+
+/* ---------------- Approvals bound to the payload, capabilities, modes, typing into an app ---------------- */
+
+.confirm-body.editable {
+  cursor: text;
+  transition: box-shadow 0.2s;
+}
+
+.confirm-body.editable:hover {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.confirm-edit {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--label);
+  background: rgba(0, 0, 0, 0.34);
+  border: 0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  resize: none;
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.5);
+  user-select: text;
+}
+
+.confirm.changed {
+  box-shadow: inset 0 0 0 1px rgba(255, 159, 10, 0.55);
+}
+
+.confirm-changed {
+  font-size: 11.5px;
+  color: var(--orange);
+  margin-top: -4px;
+}
+
+.caps-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+}
+
+.caps-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.caps-row + .caps-row {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.caps-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px var(--label-3);
+}
+
+.caps-row.ok .caps-mark {
+  color: #000;
+  background: var(--green);
+  box-shadow: none;
+}
+
+.caps-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.caps-name {
+  font-weight: 600;
+}
+
+.caps-detail {
+  font-size: 11.5px;
+  color: var(--label-2);
+}
+
+.dictating-into {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--label-2);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.pill-label.live.mode .pill-text {
+  color: var(--label);
+}
+
+.modes {
+  padding: 4px 2px 24px;
+}
+
+.modes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 12px;
+}
+
+.mode-card {
+  --mode: #a9b4ff;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 178px;
+  border-radius: 16px;
+  padding: 14px 14px 12px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--mode) 13%, transparent), transparent 62%),
+    var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  transition: box-shadow 0.25s, transform 0.25s;
+  animation: brain-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.mode-card:hover {
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--mode) 50%, transparent);
+}
+
+.mode-card.on {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mode) 70%, transparent), 0 0 24px -8px color-mix(in srgb, var(--mode) 60%, transparent);
+}
+
+.mode-orb {
+  margin: 0 0 6px -4px;
+}
+
+.mode-name {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.mode-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--label-2);
+  flex: 1;
+}
+
+.mode-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  width: 100%;
+}
+
+.mode-remove {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.mode-card:hover .mode-remove {
+  opacity: 1;
+}
+
+.mode-card.new {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.mode-new {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  width: 100%;
+}
+
+.mode-new-icon {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--label-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.mode-new:hover .mode-new-icon {
+  color: var(--label);
+}
+
+.mode-import {
+  margin-top: 6px;
+}
+
+.mode-input {
+  width: 100%;
+  font: inherit;
+  color: var(--label);
+  background: rgba(0, 0, 0, 0.25);
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  outline: none;
+  resize: none;
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+
+.mode-input:focus {
+  box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.6);
+}
+
+.mode-card.editing {
+  gap: 8px;
+}
+
+.modes-note {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--label-2);
+}
+
+.segmented.hold-key button {
+  min-width: 0;
+}
+
+.nav-icon.modes {
+  background: linear-gradient(180deg, #7fe0c4, #2fb39a);
+  color: #053b31;
+}

@@ -370,7 +370,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Recognition
 
-    func startListening(silence: Double?, wake: Bool = false) throws {
+    func startListening(silence: Double?, wake: Bool = false, punctuation: Bool = true) throws {
         endRecognition(cancel: true)
         try checkPermissions()
         if let silence { silenceSeconds = silence }
@@ -383,7 +383,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-        if #available(macOS 13.0, *) { req.addsPunctuation = true }
+        // Typing into another app: only spoken punctuation ("comma", "period") counts, handled by the app.
+        if #available(macOS 13.0, *) { req.addsPunctuation = punctuation }
         let names = Array(Set(["Watson", "Claude", "ChatGPT", "Grok", "Gemini", "Spotify", "Cowork"] + vocabulary))
         // Whole phrases help more than single words ("and Grok" was once heard as nothing).
         let phrases = names.filter { $0 != "Watson" && $0 != "Spotify" }.flatMap { ["ask \($0)", "and \($0)"] }
@@ -1490,6 +1491,22 @@ enum AX {
         return ["label": hit.label, "pressed": true, "text": text ?? NSNull()]
     }
 
+    /// Typing into the app you're in: Backspace `deleteCount` times ("scratch that"), then paste the text.
+    /// The app is brought forward only if it isn't already in front. Never presses Return.
+    static func edit(bundleId: String, deleteCount: Int, text: String) throws {
+        try requireTrust()
+        if frontmost()?.bundleId != bundleId {
+            run("/usr/bin/open", ["-b", bundleId])
+            try waitFront(bundleId, seconds: 6)
+            usleep(250_000)
+        }
+        for _ in 0..<max(0, min(deleteCount, 4000)) {
+            key(51) // Backspace
+            usleep(5_000)
+        }
+        if !text.isEmpty { paste(text) }
+    }
+
     /// Dictation: type text into the app the user was in (no Return).
     static func insert(bundleId: String, text: String) throws {
         try requireTrust()
@@ -1577,6 +1594,12 @@ enum Apple {
         cal.source = source
         cal.cgColor = CGColor(red: 0.37, green: 0.36, blue: 0.9, alpha: 1)
         do { try eventStore.saveCalendar(cal, commit: true); return cal } catch { return eventStore.defaultCalendarForNewEvents }
+    }
+
+    /// One event by the id calendar.add returned (nil: not in the calendar), to check an add really happened.
+    static func event(id: String) -> [String: Any]? {
+        guard !id.isEmpty, let e = eventStore.event(withIdentifier: id) else { return nil }
+        return ["id": e.eventIdentifier ?? id, "title": e.title ?? "", "start": e.startDate.timeIntervalSince1970, "end": e.endDate.timeIntervalSince1970, "allDay": e.isAllDay, "calendar": e.calendar?.title ?? ""]
     }
 
     /// Removes events Watson added (by the ids calendar.add returned). Returns how many were removed.
@@ -2014,6 +2037,8 @@ func permissions() -> [String: Any] {
         // Only for screenshots, asked for the first time one is taken (or from Settings).
         "screenRecording": CGPreflightScreenCaptureAccess() ? "granted" : "unknown",
         "location": locator.status,
+        // Only for the Fn / Globe hold-to-talk key.
+        "inputMonitoring": CGPreflightListenEventAccess(),
     ]
 }
 
@@ -2155,6 +2180,104 @@ final class EchoTest: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable
 }
 var echoTest: EchoTest?
 
+// MARK: - Hold to talk
+
+/// Watches one modifier key (Fn/Globe, Right Option or Right Command) with a listen-only event tap:
+/// it never blocks or changes a key, it only reports down/up (and "other" when another key is
+/// pressed while it's held, i.e. a shortcut, not talking). Needs Input Monitoring; without it the tap
+/// can't be made, Watson is told once, and the helper tries again every few seconds.
+enum HoldKey {
+    static var key = ""
+    static var tap: CFMachPort?
+    static var source: CFRunLoopSource?
+    static var down = false
+    static var retry: Timer?
+    static var told = false
+
+    static var keyCode: Int64 { key == "fn" ? 63 : key == "rightOption" ? 61 : key == "rightCommand" ? 54 : -1 }
+
+    static func want(_ k: String) {
+        guard k != key || (tap == nil && !k.isEmpty) else { return }
+        stop()
+        key = ["fn", "rightOption", "rightCommand"].contains(k) ? k : ""
+        told = false
+        guard !key.isEmpty else { return }
+        if !start() {
+            retry = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { t in
+                if key.isEmpty || start() { t.invalidate(); retry = nil }
+            }
+        }
+    }
+
+    static func start() -> Bool {
+        let mask = CGEventMask((1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue))
+        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: holdKeyTap, userInfo: nil) else {
+            if !told {
+                told = true
+                _ = CGRequestListenEventAccess()
+                log("hold key: no event tap (Input Monitoring is off)")
+                emit(["ev": "ptt.unavailable", "reason": "inputMonitoring"])
+            }
+            return false
+        }
+        tap = t
+        source = CFMachPortCreateRunLoopSource(nil, t, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+        log("hold key: watching \(key)")
+        return true
+    }
+
+    static func stop() {
+        retry?.invalidate()
+        retry = nil
+        if let t = tap {
+            CGEvent.tapEnable(tap: t, enable: false)
+            if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
+            CFMachPortInvalidate(t)
+        }
+        tap = nil
+        source = nil
+        if down { emit(["ev": "ptt", "state": "up"]) }
+        down = false
+    }
+
+    static func handle(_ type: CGEventType, _ event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+            return
+        }
+        if type == .keyDown {
+            if down { emit(["ev": "ptt", "state": "other"]) }
+            return
+        }
+        guard type == .flagsChanged else { return }
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
+        guard code == keyCode else {
+            // Another modifier while the key is held (⌥⇧…): a shortcut, not talking.
+            if down { emit(["ev": "ptt", "state": "other"]) }
+            return
+        }
+        let raw = event.flags.rawValue
+        // The right-hand keys by their device bits, so the left one never counts.
+        let isDown: Bool
+        switch key {
+        case "fn": isDown = event.flags.contains(.maskSecondaryFn)
+        case "rightOption": isDown = raw & 0x40 != 0
+        case "rightCommand": isDown = raw & 0x10 != 0
+        default: return
+        }
+        guard isDown != down else { return }
+        down = isDown
+        emit(["ev": "ptt", "state": isDown ? "down" : "up"])
+    }
+}
+
+let holdKeyTap: CGEventTapCallBack = { _, type, event, _ in
+    HoldKey.handle(type, event)
+    return Unmanaged.passUnretained(event)
+}
+
 /// Screenshots need Screen Recording. The first time, macOS asks and adds Watson to the list in
 /// System Settings; until it's on, the request fails with a plain explanation.
 func screenRecordingAllowed(_ id: String?) -> Bool {
@@ -2177,7 +2300,7 @@ func handle(_ msg: [String: Any]) {
         if let g = msg["voiceGender"] as? String { voice.gender = g }
         reply(id)
     case "listen.start":
-        do { try voice.startListening(silence: msg["silence"] as? Double); reply(id) }
+        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id) }
         catch { reply(id, ok: false, error: error.localizedDescription); emit(["ev": "error", "message": error.localizedDescription]) }
     case "listen.stop":
         if voice.listening && !voice.lastText.isEmpty { voice.finish(voice.session) } else { voice.endRecognition(cancel: true) }
@@ -2452,6 +2575,25 @@ func handle(_ msg: [String: Any]) {
                 reply(id, data: try Apple.addEvent(title: msg["title"] as? String ?? "New event", start: start, end: end, allDay: msg["allDay"] as? Bool ?? false, location: msg["location"] as? String, notes: msg["notes"] as? String, calendar: msg["calendar"] as? String))
             } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
+    case "calendar.get":
+        Apple.access(.event) { granted in
+            guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
+            reply(id, data: Apple.event(id: msg["eventId"] as? String ?? "") ?? NSNull())
+        }
+    case "ax.edit":
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let text = msg["text"] as? String ?? ""
+        let count = msg["deleteCount"] as? Int ?? 0
+        axQueue.async {
+            do { try AX.edit(bundleId: bundleId, deleteCount: count, text: text); reply(id) }
+            catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "keys.watch":
+        HoldKey.want(msg["key"] as? String ?? "")
+        reply(id)
+    case "keys.unwatch":
+        HoldKey.want("")
+        reply(id)
     case "calendar.remove":
         Apple.access(.event) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }

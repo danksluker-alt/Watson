@@ -509,8 +509,13 @@ await scenario('Weather where the Mac is: real location in the note, time-zone g
 
 await scenario('Interrupting Watson while it talks (barge-in)', async () => {
   await talk("What's the weather in Lisbon this weekend?")
-  await until(async () => (await helper('/state')).speaking, 8000, 30)
-  await helper('/say', { text: 'How is Apple stock doing today?' })
+  // Speaking starts a moment before Watson opens the mic to listen over it: wait for both.
+  await until(async () => {
+    const st = await helper('/state')
+    return st.speaking && st.listening
+  }, 8000, 30)
+  const r = await helper('/say', { text: 'How is Apple stock doing today?' })
+  assert(r.ok, 'the mic was not open while Watson spoke')
   await overlay.waitForSelector('.stock', { timeout: 10_000 })
   const reqs = await apiRequests()
   assert(reqs.some((r) => r.text.includes('Apple stock')), 'second question never reached the model')
@@ -2275,6 +2280,229 @@ await scenario('Website widget by voice: Watson asks for the school, opens sign-
   await home.screenshot({ path: path.join(shots, '64c-website-voice-tile.png') })
   for (const cw of app.windows()) if (cw.url().includes('#webclip')) await cw.close()
   return `asked for the school, opened the centred sign-in window, picked the To Do card by itself (${ww}×${hh} at ${x},${y}), closed it and said so`
+})
+
+// ---------------- Hold to talk, typing into an app, approvals, outcomes, modes, durable hand-offs ----------------
+
+const uiState = () => overlay.evaluate(() => window.watson.getState())
+const ptt = (st) => helper('/ptt', { state: st })
+/** The next history turn (not one an earlier scenario left) whose request matches. */
+const nextTurn = async (re, ask) => {
+  const n = (await overlay.evaluate(() => window.watson.getHistory())).turns.length
+  await ask()
+  return until(async () => {
+    const turns = (await overlay.evaluate(() => window.watson.getHistory())).turns
+    const t = turns.slice(n).findLast((x) => re.test(x.you) && x.watson)
+    return t ?? null
+  }, 20_000)
+}
+
+await scenario('Hold to talk: hold and let go sends; a stray tap does nothing; double-tap is hands-free', async () => {
+  await overlay.evaluate(() => window.watson.setSettings({ holdKey: 'rightOption', holdTarget: 'watson', inputMode: 'live' }))
+  try {
+    await until(async () => (await helper('/state')).keyWatches.at(-1) === 'rightOption', 3000)
+    const before = (await apiRequests()).length
+    // A stray tap (⌥ used on its own): the mic opens for a moment and closes, nothing is asked.
+    await ptt('down')
+    await sleep(60)
+    await ptt('up')
+    await until(async () => !(await helper('/state')).listening && (await uiState()).phase === 'idle', 3000)
+    assert((await apiRequests()).length === before, 'a tap asked the model something')
+    // Hold, talk, let go: sent as soon as the key is released.
+    await ptt('down')
+    await until(async () => (await helper('/state')).listening, 3000)
+    assert((await helper('/state')).listens.at(-1).silence >= 20, 'a pause would end a held listen')
+    await helper('/partial', { text: 'How tall is the Eiffel Tower?' })
+    await sleep(400)
+    await ptt('up')
+    await until(async () => (await spokenText()).includes('330 meters'), 10_000)
+    await until(async () => (await uiState()).phase === 'idle', 8000)
+    await overlay.evaluate(() => window.watson.cancel())
+    // Double-tap: keeps listening without holding, until the next tap.
+    await ptt('down')
+    await sleep(40)
+    await ptt('up')
+    await sleep(80)
+    await ptt('down')
+    await sleep(40)
+    await ptt('up')
+    await sleep(900)
+    assert((await helper('/state')).listening, 'hands-free stopped listening')
+    await helper('/partial', { text: 'What is the weather in Tokyo?' })
+    await ptt('down')
+    await until(async () => (await apiRequests()).some((r) => r.text.includes('weather in Tokyo')), 8000)
+    await ptt('up')
+    return 'tap: nothing; hold + release: answered; double-tap: hands-free until the next tap'
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ holdKey: 'off', holdTarget: 'watson' }))
+  }
+})
+
+await scenario('Type into the app I’m in: spoken punctuation, scratch that, capitalize and all caps', async () => {
+  await overlay.evaluate(() => window.watson.setSettings({ holdKey: 'fn', holdTarget: 'app' }))
+  try {
+    await helper('/field', { text: '' })
+    const before = (await apiRequests()).length
+    const hold = async (words) => {
+      const n = (await helper('/state')).edits.length
+      await ptt('down')
+      await until(async () => (await helper('/state')).listening, 3000)
+      await helper('/partial', { text: words })
+      await sleep(350)
+      await ptt('up')
+      await until(async () => (await helper('/state')).edits.length > n, 5000)
+      await until(async () => (await uiState()).phase === 'idle', 3000)
+      return (await helper('/state')).fields['com.apple.TextEdit']
+    }
+    assert((await hold('hello there comma how are you question mark')) === 'Hello there, how are you?', 'punctuation')
+    assert(!(await helper('/state')).listens.at(-1).punctuation, 'the recognizer added its own punctuation')
+    assert((await hold('new line this is wrong')) === 'Hello there, how are you?\nThis is wrong', 'new line')
+    assert((await hold('scratch that')) === 'Hello there, how are you?', 'scratch that')
+    assert((await hold('meet at the grand hotel')) === 'Hello there, how are you? Meet at the grand hotel', 'next phrase')
+    assert((await hold('capitalize that')) === 'Hello there, how are you? Meet At The Grand Hotel', 'capitalize that')
+    const last = await hold('all caps that')
+    assert(last === 'Hello there, how are you? MEET AT THE GRAND HOTEL', `all caps: ${JSON.stringify(last)}`)
+    const ed = (await helper('/state')).edits
+    assert(ed.at(-1).deleteCount === ' Meet At The Grand Hotel'.length && ed.every((e) => e.bundleId === 'com.apple.TextEdit'), 'edits went elsewhere')
+    assert((await apiRequests()).length === before, 'dictation called the API')
+    return `typed into TextEdit with ${ed.length} edits, no API calls: ${JSON.stringify(last)}`
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ holdKey: 'off', holdTarget: 'watson' }))
+  }
+})
+
+await scenario('A confirmation is bound to its exact text: an edit needs a new OK, and the approved text is what’s sent', async () => {
+  await talk('Tell Claude to email Sarah that the launch moved to Friday')
+  await overlay.waitForSelector('.confirm', { timeout: 10_000 })
+  const c1 = (await uiState()).confirm
+  assert(c1?.hash && c1.editable, `card ${JSON.stringify(c1)}`)
+  const edited = 'Email Sarah that the launch moved to Monday, December 7'
+  await overlay.evaluate(([id, t]) => window.watson.editConfirm(id, t), [c1.id, edited])
+  const c2 = await until(async () => {
+    const c = (await uiState()).confirm
+    return c && c.hash !== c1.hash ? c : null
+  }, 3000)
+  assert(c2.changed && c2.body === edited, 'the card did not show the new version')
+  // An OK for the version first shown is refused: nothing is sent, the card stays.
+  await overlay.evaluate(([id, h]) => window.watson.answerConfirm(id, true, h), [c1.id, c1.hash])
+  await sleep(800)
+  assert((await helper('/state')).sent.length === 0, 'sent on a stale OK')
+  assert((await uiState()).confirm?.id === c1.id, 'the card went away on a stale OK')
+  await overlay.waitForSelector('.confirm.changed .confirm-changed', { timeout: 3000 })
+  await shot('70-confirm-changed')
+  await overlay.click('.confirm .btn.primary')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.text === edited, `typed ${JSON.stringify(sent.text)}`)
+  const job = (await uiState()).jobs.at(-1)
+  assert(job.prompt === edited, 'the card shows the old request')
+  return 'old OK refused after the edit; the new OK sent exactly the edited text'
+})
+
+await scenario('An unverified calendar add is worded honestly', async () => {
+  await helper('/calendar', { lose: true })
+  try {
+    const t = await nextTurn(/dentist/i, () => overlay.evaluate(() => window.watson.ask('Add the dentist to my calendar tomorrow at 3pm')))
+    assert(/couldn't confirm it went through/.test(t.watson) && !/\badded\b/i.test(t.watson), `said: ${t.watson}`)
+    const st = await helper('/state')
+    assert(st.calendarAdds.length === 1 && st.calendarGets.length === 1, `adds ${st.calendarAdds.length}, read back ${st.calendarGets.length}`)
+    await helper('/calendar', { lose: false })
+    await reset()
+    const ok = await nextTurn(/dentist/i, () => overlay.evaluate(() => window.watson.ask('Add the dentist to my calendar tomorrow at 3pm')))
+    assert(/Added "Dentist"/.test(ok.watson), `verified add: ${ok.watson}`)
+    return `not found when read back: "${t.watson}"; found: "${ok.watson.slice(0, 50)}…"`
+  } finally {
+    await helper('/calendar', { lose: false })
+  }
+})
+
+await scenario('“Can you…”: what Watson can do here, with a one-tap fix', async () => {
+  await helper('/location', { allowed: false })
+  try {
+    const t = await nextTurn(/where I am/, () => overlay.evaluate(() => window.watson.ask('Can you tell where I am?')))
+    await overlay.waitForSelector('.caps-card', { timeout: 10_000 })
+    assert(/needs setup/.test(t.watson), `said: ${t.watson}`)
+    await shot('71-capabilities')
+    await overlay.click('.caps-row[data-cap="location"] .caps-fix')
+    await until(async () => (await helper('/state')).privacyOpens.includes('LocationServices'), 3000)
+    return 'shown as a card; location needs setup; Set up opened its pane'
+  } finally {
+    await helper('/location', { allowed: true })
+  }
+})
+
+await scenario('Modes: switch by voice, the pill shows it, it shapes the prompt; tap a card; share and add one', async () => {
+  const before = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('Start Study Buddy'))
+  await until(async () => (await uiState()).mode?.id === 'study-buddy', 3000)
+  await until(async () => (await spokenText()).includes('Study Buddy is on'), 5000)
+  assert((await apiRequests()).length === before, 'switching called the API')
+  await overlay.evaluate(() => window.watson.cancel())
+  await overlay.evaluate(() => window.watson.dismiss())
+  await until(async () => (await overlay.$('.pill .porb[data-shape="icosahedron"]')) !== null, 5000)
+  await shot('72-mode-pill')
+  await overlay.evaluate(() => window.watson.ask('What is photosynthesis?'))
+  await until(async () => (await apiRequests()).some((r) => r.text.includes('photosynthesis')), 8000)
+  const req = (await apiRequests()).filter((r) => r.text.includes('photosynthesis')).at(-1)
+  assert(req.system.includes('Mode: Study Buddy.'), 'the mode is not in the prompt')
+  await overlay.evaluate(() => window.watson.ask('Stop the mode'))
+  await until(async () => !(await uiState()).mode, 3000)
+  // The dashboard's Modes tab: one card per mode, each orb in its own shape; a tap starts one.
+  const home = await openHome()
+  await home.click('nav button:has-text("Modes")')
+  await home.waitForSelector('.mode-card[data-mode-id="quiz-night"]', { timeout: 5000 })
+  const cards = await home.$$eval('.mode-card[data-mode-id]', (els) => els.map((e) => e.querySelector('.porb')?.getAttribute('data-shape')))
+  assert(cards.length >= 8 && new Set(cards).size >= 8, `cards ${JSON.stringify(cards)}`)
+  await home.click('.mode-card[data-mode-id="quiz-night"] .btn.primary')
+  await until(async () => (await uiState()).mode?.id === 'quiz-night', 3000)
+  await home.waitForSelector('.mode-card.on[data-mode-id="quiz-night"]', { timeout: 3000 })
+  await home.screenshot({ path: path.join(shots, '73-modes-tab.png') })
+  await overlay.evaluate(() => window.watson.stopMode())
+  await until(async () => !(await uiState()).mode, 3000)
+  // Your own, then shared as a file and added back (as a friend would).
+  const saved = await overlay.evaluate(() => window.watson.saveMode('Chef', 'Help me cook dinner step by step, one instruction at a time, and wait for me to say next.'))
+  assert(saved.ok, JSON.stringify(saved))
+  const json = await overlay.evaluate(() => window.watson.exportModeText('my-chef'))
+  assert(JSON.parse(json).kind === 'watson-mode' && !json.includes('my-chef'), 'export')
+  const added = await overlay.evaluate((t) => window.watson.importModeText(t), json)
+  assert(added.ok && added.name === 'Chef', JSON.stringify(added))
+  const all = (await overlay.evaluate(() => window.watson.modes())).modes.filter((m) => m.name === 'Chef')
+  assert(all.length === 2 && all.every((m) => m.custom), 'import')
+  for (const m of all) await overlay.evaluate((id) => window.watson.removeMode(id), m.id)
+  return `voice switch with no API call; icosahedron orb in the pill; "Mode: Study Buddy." in the prompt; ${cards.length} cards; exported and imported`
+})
+
+await scenario('A hand-off waiting for its answer survives the Mac sleeping and Watson restarting', async () => {
+  await helper('/slow', { scale: 8 })
+  await overlay.evaluate(() => window.watson.ask('Ask Claude to review the launch checklist'))
+  await until(async () => (await uiState()).jobs.some((j) => j.status === 'waiting'), 10_000)
+  const file = path.join(userData, 'handoffs.json')
+  await until(() => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).length === 1, 3000)
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))[0]
+  assert(saved.promptHash && saved.bundleId === 'com.anthropic.claudefordesktop', JSON.stringify(saved))
+  // Asleep, then waking: reading the window fails for a while (it used to fail the hand-off after 5 tries).
+  await app.evaluate(() => globalThis.__watsonPower('suspend'))
+  await helper('/sleep', { on: true })
+  await sleep(3500)
+  await app.evaluate(() => globalThis.__watsonPower('resume'))
+  await sleep(1500)
+  await helper('/sleep', { on: false })
+  let job = (await uiState()).jobs.at(-1)
+  assert(job.status === 'waiting' && job.resumed, `after waking: ${job.status}`)
+  // The panel put away: the resting pill says what it's waiting for.
+  await overlay.evaluate(() => window.watson.dismiss())
+  await until(async () => /Waiting for Claude/.test((await overlay.$eval('.pill', (e) => e.textContent).catch(() => '')) ?? ''), 6000)
+  await shot('74-waiting-after-wake')
+  // Watson restarts: everything in memory is gone; the hand-off is picked up from disk and only read.
+  const n = await app.evaluate(() => globalThis.__watsonRestartHandoffs())
+  assert(n === 1, `picked up ${n}`)
+  job = (await uiState()).jobs.at(-1)
+  assert(job.status === 'waiting' && job.resumed && job.jobId === saved.jobId, 'not picked up')
+  await until(async () => (await spokenText()).includes('Claude answered'), 40_000)
+  const st = await helper('/state')
+  assert(st.sent.length === 1, `typed ${st.sent.length} times`)
+  await until(() => JSON.parse(fs.readFileSync(file, 'utf8')).length === 0, 3000)
+  await helper('/slow', { scale: 1 })
+  return 'kept waiting through a sleep (failed reads forgiven), "Waiting for Claude…" in the pill, picked up after a restart, typed once, answer read'
 })
 
 const reqs = await apiRequests()

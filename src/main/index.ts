@@ -50,6 +50,16 @@ import { routines } from './routines'
 import { runRoutineSteps } from './brief'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
 import { applyFixes, healthBlock } from './tuneup'
+// ---- Reliability and interaction: approvals, outcomes, modes, hold to talk, durable hand-offs ----
+import { Approvals } from './approval'
+import { modes } from './modes'
+import { exportMode, matchModeCommand } from '@shared/modes'
+import { pttIdle, pttStep, type PttEvent } from '@shared/holdToTalk'
+import { applyDictation, emptyDictation, type DictationState } from '@shared/dictation'
+import { AwakeClock, PendingHandoffs } from './durableHandoffs'
+import { capabilities } from './capabilities'
+import { dialog } from 'electron'
+import fs from 'node:fs'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -58,6 +68,11 @@ if (!app.requestSingleInstanceLock()) app.quit()
 const store = new Store()
 const helper = new Helper()
 const brain = new Brain()
+/** Time that stops while the Mac sleeps (hand-offs wait in awake time). */
+const awake = new AwakeClock()
+let pendingFile: PendingHandoffs | null = null
+/** Hand-offs typed but not answered yet, on disk (handoffs.json) so they survive a restart. */
+const pendingHandoffs = () => (pendingFile ??= new PendingHandoffs(path.join(app.getPath('userData'), 'handoffs.json')))
 /** Watson's natural voice (Kokoro): downloaded once, runs on this Mac; the Apple voice until it's ready. */
 const neural = neuralVoice()
 const neuralSpeech = new NeuralSpeech(neural, (cmd, args) => helper.send(cmd, args))
@@ -461,6 +476,7 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
   const items: Electron.MenuItemConstructorOptions[] = [
     { label: 'Dictate', accelerator: s.inputMode === 'review' ? s.hotkey : s.reviewHotkey, registerAccelerator: false, click: () => onHotkey('review') },
     { label: 'Talk live', accelerator: s.inputMode === 'live' ? s.hotkey : s.reviewHotkey, registerAccelerator: false, click: () => onHotkey('live') },
+    { label: 'Type into the app I’m in', click: () => startAppDictation(true) },
     { type: 'separator' },
     { label: 'Dashboard', click: () => openWindow() },
     { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
@@ -693,7 +709,7 @@ function neuralVoiceNow(): string | null {
 
 function speakSentence(sentence: string) {
   const voice = neuralVoiceNow()
-  if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed)
+  if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed * (modes.active()?.pace ?? 1))
   else helper.send('speak', { speakId: `s${++speakSeq}`, text: sentence })
 }
 
@@ -744,7 +760,7 @@ function takeOver(current: string) {
   liveOverlay()?.focus()
 }
 
-function startListening(kind: 'fresh' | 'watch') {
+function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean } = {}) {
   listenKind = kind
   if (!helper.ready) {
     store.set({ error: "Voice is off: the helper isn't running. You can still type.", expanded: true })
@@ -754,7 +770,9 @@ function startListening(kind: 'fresh' | 'watch') {
   // An answer usually follows: have the natural voice loaded by then.
   if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
-  helper.request('listen.start', { silence: store.state.capture === 'review' ? 1.8 : 1.1 }).catch((e: Error) => {
+  // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
+  const silence = opts.hold ? 30 : store.state.capture === 'review' ? 1.8 : 1.1
+  helper.request('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).catch((e: Error) => {
     console.error('[watson] listen.start failed:', e.message)
     listening = false
     store.set({ phase: 'idle', error: e.message, expanded: true })
@@ -833,7 +851,7 @@ function afterSpeech() {
   if (!listening) startListening('watch')
   store.set({ phase: 'listening', transcript: '' })
   clearTimer('followUp')
-  const seconds = store.state.confirm ? 20 : getSettings().followUpSeconds
+  const seconds = store.state.confirm ? 20 : (modes.active()?.followUp ?? getSettings().followUpSeconds)
   timers.followUp = setTimeout(() => {
     if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
   }, seconds * 1000)
@@ -880,14 +898,22 @@ function onHelperEvent(e: HelperEvent) {
     case 'final':
       // Words from a listen that was already cancelled (you took over by typing) are dropped.
       if (!listening) break
-      console.log(`[watson] heard ${e.text.split(/\s+/).filter(Boolean).length} words (${store.state.capture})`)
+      console.log(`[watson] heard ${e.text.split(/\s+/).filter(Boolean).length} words (${dictateApp ? 'into app' : store.state.capture})`)
       listening = false
+      if (dictateApp) {
+        void typeIntoApp(e.text)
+        break
+      }
+      if (pttListen && ptt.kind !== 'idle') ptt = pttIdle()
+      pttListen = false
       if (store.state.capture === 'review') appendDraft(e.text)
-      else void handleUtterance(e.text, 'voice', listenKind === 'watch')
+      // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
+      else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !modes.active()?.live)
       break
     case 'nospeech':
       console.log('[watson] no speech')
       listening = false
+      if (dictateApp) endAppDictation()
       if (store.state.phase === 'listening') goIdle()
       break
     case 'bargein':
@@ -912,6 +938,14 @@ function onHelperEvent(e: HelperEvent) {
       if (e.stopped) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
+      break
+    case 'ptt':
+      onPtt(e.state === 'down' ? 'down' : e.state === 'up' ? 'up' : 'other')
+      break
+    case 'ptt.unavailable':
+      // The hold key can't be watched (Input Monitoring is off): say so once, with the fix in Settings.
+      console.warn('[watson] hold-to-talk key unavailable')
+      store.set({ notice: 'Hold to talk needs Input Monitoring: System Settings → Privacy & Security → Input Monitoring → Watson.' })
       break
     case 'error':
       console.error('[helper] error:', e.message)
@@ -943,7 +977,9 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   if (pending) {
     const resolve = confirms.get(pending.id)
     if (YES.test(text)) {
-      resolve?.(true)
+      // "Yes" approves the version on screen now (its hash), like the button.
+      answerConfirm(pending.id, true, store.state.confirm?.hash)
+      if (store.state.confirm?.id === pending.id) return goIdle()
       store.set({ phase: 'thinking', reply: 'Sending.' })
       return mode === 'voice' ? speakText('Sending.') : goIdle()
     }
@@ -973,6 +1009,11 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   if (mode === 'voice' && BYE.test(text)) {
     store.set({ reply: '' })
     return goIdle()
+  }
+  // "Start Study Buddy", "stop the mode": switched here, no API call.
+  if (!store.state.confirm) {
+    const mc = matchModeCommand(text, modes.list())
+    if (mc && (!unprompted || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
   }
   // A routine's key phrase on its own ("Good morning, Watson", "Brief me") runs it here: no API call to decide.
   if (!unprompted && !store.state.confirm) {
@@ -1147,8 +1188,14 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   const speaker = new Speaker((s) => {
     if (mode === 'voice' && !ac.signal.aborted) say(s)
   })
+  // Hand-offs this turn started: stopping the turn ("stop", Esc) calls off any not typed yet.
+  const started: string[] = []
+  ac.signal.addEventListener('abort', () => {
+    for (const id of started) if (delegations.cancelJob(id)) console.log('[watson] a hand-off was called off before it was typed')
+  })
   const host: ToolHost = {
     helper,
+    capabilities: async () => capabilities({ settings: getSettings(), permissions: helper.ready ? await helper.request<PermissionStatus>('permissions', {}, 5000).catch(() => null) : null, helperReady: helper.ready, hasKey: secretStatus().anthropic }),
     addBlocks: (blocks: Block[], meta) => {
       if (ac.signal.aborted) return
       turnPanel = {
@@ -1168,6 +1215,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
       const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context })
+      started.push(job.jobId)
       host.addBlocks([{ type: 'delegation', data: job }])
       return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
@@ -1178,6 +1226,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
       const context = handoffContext(agents, prompt) || undefined
       const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context })
+      started.push(...jobs.map((j) => j.jobId))
       host.addBlocks(jobs.map((job) => ({ type: 'delegation' as const, data: job })))
       return note
     },
@@ -1526,6 +1575,8 @@ function onHotkey(mode: InputMode) {
       liveTalk = store.state.capture === 'live'
       return startListening('fresh')
     case 'listening':
+      // Typing into an app hands-free: the hotkey ends it (what was heard is still typed).
+      if (dictateApp) dictateApp.handsFree = false
       return store.state.transcript ? stopListening(false) : stopListening(true)
     case 'thinking':
       // A second press right after the one that sent the request is almost always a double
@@ -1547,6 +1598,12 @@ function onHotkey(mode: InputMode) {
 
 function dismiss() {
   setup.close()
+  ptt = pttIdle()
+  pttListen = false
+  if (dictateApp) {
+    dictateApp = null
+    store.set({ dictating: null })
+  }
   // Dictated words heard so far are kept like a draft; a listen with no words leaves nothing.
   const heard = listening && store.state.capture === 'review' ? store.state.transcript.trim() : ''
   turnAbort?.abort()
@@ -1665,15 +1722,82 @@ async function runAutomation(a: AutomationItem) {
   }
 }
 
-function confirm(title: string, body: string, actionLabel: string): Promise<boolean> {
+/** Every card is bound to a hash of its exact payload: an OK counts only for what was on screen. */
+const approvals = new Approvals()
+/** Approved, frozen payloads, handed to the code that runs them (approve()). */
+const approvedPayloads = new Map<string, unknown>()
+
+function confirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean } = {}): Promise<boolean> {
+  return openConfirm(title, body, actionLabel, opts).done
+}
+
+/**
+ * An OK for exactly this payload; resolves with the approved, frozen copy (null: declined). The card
+ * shows `body` (the payload's text, editable): an edit becomes the new payload, which is what runs.
+ */
+async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T): Promise<T | null> {
+  const { id, done } = openConfirm(title, body, actionLabel, { payload, editable: true })
+  const ok = await done
+  const approved = approvedPayloads.get(id) as T | undefined
+  approvedPayloads.delete(id)
+  return ok && approved ? approved : null
+}
+
+/**
+ * The user answered a card. A No always counts. An OK counts only for the hash on screen: if the
+ * payload changed since (an edit landed, the model sent a new version), the card stays up, marked
+ * as changed, to be approved again. `edited`: the text as the user left it on the card, approved
+ * together with the click (the user approves what they see).
+ */
+function answerConfirm(id: string, ok: boolean, hash?: string, edited?: string) {
+  const resolve = confirms.get(id)
+  if (!resolve) return
+  if (!ok) return resolve(false)
+  const c = [store.state.confirm, ...confirmQueue].find((x) => x?.id === id)
+  if (c?.editable && typeof edited === 'string' && edited.trim() && edited.trim() !== c.body.trim()) {
+    if (hash !== approvals.hash(id)) return markChanged(id)
+    hash = editConfirm(id, edited) ?? undefined
+  }
+  const r = approvals.answer(id, true, hash)
+  if (!r.ok) {
+    if (r.reason === 'stale') markChanged(id)
+    console.log(`[watson] approval refused (${r.reason})`)
+    return
+  }
+  approvedPayloads.set(id, r.payload)
+  resolve(true)
+}
+
+function markChanged(id: string) {
+  const c = store.state.confirm
+  if (c?.id === id) store.set({ confirm: { ...c, changed: true, hash: approvals.hash(id) ?? c.hash }, expanded: true })
+}
+
+/** The card's text was edited: the new payload needs its own OK. Returns the new hash. */
+function editConfirm(id: string, text: string): string | null {
+  const c = store.state.confirm
+  const t = String(text ?? '').slice(0, 8000)
+  if (!c || c.id !== id || !c.editable || !t.trim()) return null
+  const payload = approvals.payload<Record<string, unknown>>(id)
+  if (!payload || t === payload.text) return c.hash
+  const hash = approvals.update(id, { ...payload, text: t })
+  if (!hash) return null
+  store.set({ confirm: { ...c, body: t, hash, changed: true } })
+  console.log('[watson] a confirmation was edited: it needs a new OK')
+  return hash
+}
+
+function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean } = {}): { id: string; done: Promise<boolean> } {
   const id = `c${++confirmSeq}`
-  const item: PendingConfirm = { id, title, body, actionLabel }
+  const hash = approvals.bind(id, opts.payload ?? { title, body, actionLabel })
+  const item: PendingConfirm = { id, title, body, actionLabel, hash, ...(opts.editable ? { editable: true } : {}) }
   if (store.state.confirm) confirmQueue.push(item)
   else store.set({ confirm: item, expanded: true })
   if (getSettings().openWindowOnConfirm) openWindow({ quiet: true })
-  return new Promise((resolve) => {
+  const done = new Promise<boolean>((resolve) => {
     confirms.set(id, (ok) => {
       confirms.delete(id)
+      approvals.drop(id)
       const queued = confirmQueue.findIndex((c) => c.id === id)
       if (queued >= 0) confirmQueue.splice(queued, 1)
       if (store.state.confirm?.id === id) {
@@ -1684,6 +1808,7 @@ function confirm(title: string, body: string, actionLabel: string): Promise<bool
       if (!store.state.confirm) setTimeout(syncWake, 0)
     })
   })
+  return { id, done }
 }
 
 function announce(spoken: string, panel: Panel | null) {
@@ -1795,6 +1920,11 @@ const delegations = new Delegations({
     const t = text.trim()
     if (t) store.set({ parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${t}` : t, at: Date.now() } })
   },
+  approve: (title, body, actionLabel, payload) => approve(title, body, actionLabel, payload),
+  get pending() {
+    return pendingHandoffs()
+  },
+  clock: awake,
 })
 
 /**
@@ -1814,7 +1944,10 @@ function previousAnswer(): { from: string; text: string } | undefined {
 
 function configureHelper(s: Settings) {
   const vocabulary = [...new Set(s.agents.filter((a) => a.enabled).flatMap((a) => [a.name, a.name.split(/[\s(]/)[0]]))]
-  helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate, echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
+  helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
+  // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
+  if (s.holdKey === 'off') helper.send('keys.unwatch')
+  else helper.send('keys.watch', { key: s.holdKey })
 }
 
 /** Microphone and speech never answered (e.g. reset in System Settings): asked again. Before setup, setup asks. */
@@ -1995,7 +2128,8 @@ function registerIpc() {
   })
   ipcMain.on('timer:cancel', (_e, id: string) => timerStore.cancel(String(id)))
   ipcMain.on('timer:stopRinging', () => stopRinging())
-  ipcMain.on('ui:confirm', (_e, id: string, ok: boolean) => confirms.get(id)?.(Boolean(ok)))
+  ipcMain.on('ui:confirm', (_e, id: string, ok: boolean, hash?: string, edited?: string) => answerConfirm(String(id), Boolean(ok), typeof hash === 'string' ? hash : undefined, typeof edited === 'string' ? edited : undefined))
+  ipcMain.on('ui:confirmEdit', (_e, id: string, text: string) => void editConfirm(String(id), String(text ?? '')))
   ipcMain.on('ui:openSettings', () => openSettings())
   // Accessibility → Spoken Content, where Siri and Premium voices are downloaded (free).
   ipcMain.on('ui:copyText', (_e, text: string) => clipboard.writeText(String(text ?? '').slice(0, 200_000)))
@@ -2139,6 +2273,54 @@ function registerIpc() {
     store.set({ notice: said })
   })
   ipcMain.on('ui:setMuted', (_e, muted: boolean) => setMuted(Boolean(muted)))
+  // Modes (the dashboard's Modes tab).
+  ipcMain.handle('modes:list', () => ({ modes: modes.list(), active: modes.active()?.id ?? null }))
+  ipcMain.on('modes:start', (_e, id: string) => startMode(String(id)))
+  ipcMain.on('modes:stop', () => stopMode())
+  ipcMain.handle('modes:save', (_e, name: string, description: string) => {
+    try {
+      modes.addCustom(String(name ?? ''), String(description ?? '').slice(0, 4000))
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.on('modes:remove', (_e, id: string) => {
+    const wasOn = modes.active()?.id === id
+    modes.remove(String(id))
+    if (wasOn) syncMode()
+  })
+  ipcMain.handle('modes:exportText', (_e, id: string) => {
+    const m = modes.get(String(id))
+    return m ? exportMode(m) : null
+  })
+  ipcMain.handle('modes:export', async (_e, id: string) => {
+    const m = modes.get(String(id))
+    if (!m) return false
+    const r = await dialog.showSaveDialog({ title: `Share ${m.name}`, defaultPath: `${m.name.replace(/[^\w -]+/g, '')}.watson-mode.json`, filters: [{ name: 'Watson mode', extensions: ['json'] }] })
+    if (r.canceled || !r.filePath) return false
+    fs.writeFileSync(r.filePath, exportMode(m))
+    return true
+  })
+  const importText = (text: string) => {
+    try {
+      const m = modes.importText(String(text ?? '').slice(0, 20_000))
+      return { ok: true, name: m.name }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  }
+  ipcMain.handle('modes:importText', (_e, text: string) => importText(text))
+  ipcMain.handle('modes:import', async () => {
+    const r = await dialog.showOpenDialog({ title: 'Add a mode', properties: ['openFile'], filters: [{ name: 'Watson mode', extensions: ['json'] }] })
+    if (r.canceled || !r.filePaths[0]) return { ok: false }
+    try {
+      if (fs.statSync(r.filePaths[0]).size > 64_000) return { ok: false, error: 'That file is too big to be a Watson mode.' }
+      return importText(fs.readFileSync(r.filePaths[0], 'utf8'))
+    } catch {
+      return { ok: false, error: 'That file couldn’t be read.' }
+    }
+  })
   ipcMain.on('ui:takeOver', (_e, text: string) => takeOver(String(text ?? '').slice(0, 8000)))
 
   // The overlay asks once on load, so it never misses the first state push.
@@ -2208,9 +2390,194 @@ function openPrivacy(pane: string) {
     Reminders: 'Privacy_Reminders',
     ScreenCapture: 'Privacy_ScreenCapture',
     LocationServices: 'Privacy_LocationServices',
+    InputMonitoring: 'Privacy_ListenEvent',
   }
   const anchor = anchors[pane]
   if (anchor) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
+}
+
+// ---------------- Modes (modes.ts, shared/modes.ts) ----------------
+
+/** When the mode on now was switched on (the pill mentions it for a moment). */
+let modeStartedAt = 0
+
+function syncMode() {
+  const m = modes.active()
+  store.set({ mode: m ? { id: m.id, name: m.name, shape: m.shape, color: m.color, startedAt: modeStartedAt || Date.now() } : null })
+  configureHelper(getSettings())
+}
+
+/** Switches a mode on: a fresh short conversation, its opener said locally (no API call); a live mode then listens. */
+function startMode(id: string, how: 'voice' | 'text' = 'voice') {
+  let m
+  try {
+    m = modes.start(id)
+  } catch (e) {
+    store.set({ error: e instanceof Error ? e.message : String(e) })
+    return goIdle()
+  }
+  modeStartedAt = Date.now()
+  console.log(`[watson] mode on: ${m.custom ? 'custom' : m.id}`)
+  brain.resetConversation()
+  syncMode()
+  turnAbort?.abort()
+  responding = false
+  if (speakingActive) stopSpeech()
+  speakingActive = false
+  inputMode = (how === 'text' && !m.live) || !helper.ready ? 'text' : 'voice'
+  liveTalk = m.live
+  store.set({ phase: 'thinking', reply: m.opener, transcript: '', capture: m.live ? 'live' : store.state.capture, panel: null, error: null, tucked: false })
+  history.addTurn({ mode: how, you: '', watson: m.opener, title: m.name })
+  if (inputMode === 'voice') speakText(m.opener)
+  else goIdle()
+}
+
+function stopMode(how: 'voice' | 'text' = 'voice') {
+  const was = modes.stop()
+  modeStartedAt = 0
+  syncMode()
+  if (was) console.log('[watson] mode off')
+  const said = was ? `${was.name} is off.` : 'No mode is on.'
+  liveTalk = false
+  inputMode = helper.ready ? how : 'text'
+  store.set({ phase: 'thinking', reply: said, transcript: '' })
+  if (inputMode === 'voice') speakText(said)
+  else goIdle()
+}
+
+// ---------------- Hold to talk, and typing into the app you're in ----------------
+
+let ptt = pttIdle()
+let pttTick: NodeJS.Timeout | null = null
+/** The listen going on was started with the hold key. */
+let pttListen = false
+/** Dictating into the app you're in: each utterance is typed there (shared/dictation.ts). */
+let dictateApp: { handsFree: boolean } | null = null
+/** What this dictation typed, per app, so "scratch that" removes the right words. */
+let dictation: { target: string; state: DictationState; at: number } | null = null
+
+function onPtt(type: PttEvent['type']) {
+  const r = pttStep(ptt, { type, at: Date.now() })
+  ptt = r.state
+  // A single tap waits a moment for a second one.
+  if (ptt.kind === 'tapped' && !pttTick) pttTick = setInterval(() => onPtt('tick'), 80)
+  if (ptt.kind !== 'tapped' && pttTick) {
+    clearInterval(pttTick)
+    pttTick = null
+  }
+  if (r.action) console.log(`[watson] hold key: ${r.action}`)
+  switch (r.action) {
+    case 'start':
+      return pttStart()
+    case 'send':
+      if (dictateApp) dictateApp.handsFree = false
+      if (!listening) return
+      return store.state.transcript ? stopListening(false) : stopListening(true)
+    case 'cancel':
+      // A stray tap (or the key used in a shortcut): stop quietly if nothing was said yet.
+      if (!pttListen || !listening) return
+      if (store.state.transcript) return stopListening(false)
+      if (dictateApp) endAppDictation()
+      return stopListening(true)
+    case 'handsFree':
+      if (dictateApp) {
+        dictateApp.handsFree = true
+        if (store.state.dictating) store.set({ dictating: { ...store.state.dictating, handsFree: true } })
+      }
+      return
+  }
+}
+
+function pttStart() {
+  if (store.state.ringing) stopRinging()
+  if (store.state.confirm || setup.active) return void (ptt = pttIdle())
+  if (getSettings().holdTarget === 'app') return startAppDictation(false)
+  pttListen = true
+  if (store.state.phase === 'listening' && listening) return // already listening: the key just takes over
+  if (store.state.phase === 'thinking' || store.state.phase === 'speaking') {
+    turnAbort?.abort()
+    responding = false
+    stopSpeech()
+  }
+  void rememberInsertTarget()
+  store.set({ tucked: false, capture: activeDraft() ? 'review' : getSettings().inputMode })
+  liveTalk = store.state.capture === 'live'
+  startListening('fresh', { hold: true })
+}
+
+/** Words go into the app you're in, at the cursor (never to Watson); spoken punctuation and edits are handled here. */
+function startAppDictation(handsFree: boolean) {
+  if (!helper.ready) return store.set({ error: "Voice is off: the helper isn't running.", expanded: true })
+  if (store.state.phase !== 'idle') {
+    turnAbort?.abort()
+    responding = false
+    stopSpeech()
+  }
+  pttListen = !handsFree
+  dictateApp = { handsFree }
+  liveTalk = false
+  store.set({ tucked: false, capture: 'review', dictating: { app: store.state.insertTargetName ?? 'your app', handsFree } })
+  void rememberInsertTarget().then(() => {
+    if (dictateApp) store.set({ dictating: { app: store.state.insertTargetName ?? 'your app', handsFree: dictateApp.handsFree } })
+  })
+  startListening('fresh', { hold: true, punctuation: false })
+}
+
+function endAppDictation() {
+  dictateApp = null
+  pttListen = false
+  if (ptt.kind !== 'idle') ptt = pttIdle()
+  store.set({ dictating: null, transcript: '' })
+}
+
+/** Types one utterance into the app (one edit: backspaces, then text). Hands-free keeps listening. */
+async function typeIntoApp(text: string) {
+  const to = store.state.insertTarget
+  const now = Date.now()
+  if (!to) {
+    endAppDictation()
+    store.set({ error: "I don't know which app you're in. Click into it and try again.", expanded: true })
+    return goIdle()
+  }
+  // A new app, or a long pause: a new session ("scratch that" never reaches into older text).
+  if (!dictation || dictation.target !== to || now - dictation.at > 120_000) dictation = { target: to, state: emptyDictation(), at: now }
+  const { state, edit } = applyDictation(dictation.state, text)
+  try {
+    if (edit.deleteCount || edit.text) await helper.request('ax.edit', { bundleId: to, deleteCount: edit.deleteCount, text: edit.text }, 20_000)
+    dictation = { target: to, state, at: Date.now() }
+    console.log(`[watson] typed into an app: ${edit.text.length} characters, ${edit.deleteCount} removed`)
+  } catch (e) {
+    endAppDictation()
+    store.set({ error: e instanceof Error ? e.message : String(e), expanded: true })
+    return goIdle()
+  }
+  if (dictateApp?.handsFree) {
+    store.set({ transcript: '' })
+    return startListening('fresh', { hold: true, punctuation: false })
+  }
+  endAppDictation()
+  store.set({ expanded: false, panel: null, reply: '' })
+  goIdle()
+}
+
+// ---------------- Durable hand-offs (durableHandoffs.ts) ----------------
+
+/** After a restart: hand-offs typed in the last hours whose answers weren't read are waited for again. */
+function restorePendingHandoffs() {
+  const list = pendingHandoffs().list()
+  for (const r of list) delegations.resume(r)
+  if (list.length) console.log(`[watson] picked up ${list.length} hand-off${list.length === 1 ? '' : 's'} still waiting for an answer`)
+}
+
+function onSuspend() {
+  awake.suspend()
+  console.log('[watson] the Mac is going to sleep')
+}
+
+function onResume() {
+  awake.resume()
+  // Waiting hand-offs carry on: the pill says "Waiting for …" again.
+  delegations.markResumed()
 }
 
 // ---------------- Test seam ----------------
@@ -2230,7 +2597,25 @@ if (process.env.WATSON_FAKE_OS) {
     liveTalk = false
     clearTimer('collapse')
     store.set({ draft: null, parked: null, capture: getSettings().inputMode })
+    ptt = pttIdle()
+    dictation = null
+    if (modes.active()) {
+      modes.stop()
+      syncMode()
+    }
   }
+  // The Mac sleeping and waking, and Watson restarting with hand-offs still waiting (only reads them again).
+  Object.assign(globalThis, {
+    __watsonPower: (what: 'suspend' | 'resume') => (what === 'suspend' ? onSuspend() : onResume()),
+    __watsonRestartHandoffs: () => {
+      // As if Watson quit: everything in memory stops and is gone; only handoffs.json is left.
+      delegations.cancelAll(true, { keepPending: true })
+      const ids = new Set(pendingHandoffs().list().map((r) => r.jobId))
+      store.set({ jobs: store.state.jobs.filter((j) => !ids.has(j.jobId)), panel: null })
+      restorePendingHandoffs()
+      return ids.size
+    },
+  })
 }
 
 // ---------------- App lifecycle ----------------
@@ -2305,7 +2690,9 @@ app.whenReady().then(() => {
       .catch((e) => console.error('[watson] scheduled routine failed:', e instanceof Error ? e.message.slice(0, 200) : e)),
   )
   routines.restore()
+  powerMonitor.on('suspend', onSuspend)
   powerMonitor.on('resume', () => {
+    onResume()
     automations.resume()
     routines.rearm()
     // The Mac may have travelled: look again once the network is back.
@@ -2317,6 +2704,15 @@ app.whenReady().then(() => {
   timerStore.restore()
   store.set({ timers: timerStore.list() })
   pinned.restore()
+  syncMode()
+  modes.on('change', () => {
+    if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('modes:changed')
+  })
+  // Hand-offs that were waiting when Watson quit: read again once the helper is up (never resent).
+  void (async () => {
+    for (let i = 0; i < 50 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))
+    if (helper.ready) restorePendingHandoffs()
+  })()
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))

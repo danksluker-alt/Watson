@@ -22,7 +22,7 @@ import { regionName } from '@shared/place'
 import { getStock, stockForModel } from './tools/stocks'
 import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
-import { addEvent, addReminder, calendarForModel, completeReminder, getCalendar, getReminders, remindersForModel } from './tools/calendar'
+import { addEvent, addReminder, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
 import { profile } from './profile'
@@ -37,6 +37,10 @@ import { automations } from './automations'
 import { describeSchedule } from '@shared/schedule'
 import { FREE_PROVIDERS } from '@shared/freeAnswer'
 import { CHORE_NAMES, CHORE_TOOLS } from './chores'
+import { gateReply, outcomeNote, QuestionLimiter, type Outcome } from '@shared/outcomes'
+import { modePromptLine } from '@shared/modes'
+import { modes } from './modes'
+import type { CapabilitiesData } from '@shared/types'
 
 export const HAIKU = 'claude-haiku-5-5'
 export const SONNET = 'claude-sonnet-5-5'
@@ -72,8 +76,32 @@ export type ToolHost = {
   askFree?: (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => Promise<string>
   /** Routines, the Mac check-up, Desktop tidy and week planning (chores.ts). */
   chore?: (name: string, input: unknown) => Promise<string>
+  /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
+  capabilities?: () => Promise<{ text: string; data: CapabilitiesData }>
   helper: Helper
 }
+
+/** Stops waiting for a tool when the turn is stopped ("stop", Esc): the answer moves on, nothing more is said. */
+function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error('Stopped'))
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Error('Stopped'))
+    signal.addEventListener('abort', stop, { once: true })
+    p.then(
+      (v) => {
+        signal.removeEventListener('abort', stop)
+        resolve(v)
+      },
+      (e) => {
+        signal.removeEventListener('abort', stop)
+        reject(e)
+      },
+    )
+  })
+}
+
+/** Tools that do something: their result is an outcome (done, unverified, failed). */
+const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several'])
 
 export class BudgetError extends Error {}
 
@@ -480,6 +508,11 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         required: ['kind', 'target'],
       },
     },
+    {
+      name: 'capabilities',
+      description: 'What Watson can and can\'t do on this Mac right now: permissions, the voice, AI agents, hold-to-talk. Use it for "can you…" questions about Watson itself before answering; anything that needs setup is shown with a one-tap fix.',
+      input_schema: { type: 'object', properties: {} },
+    },
   ]
   if (agents.length) {
     tools.push({
@@ -574,7 +607,9 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     freeSites(settings).length
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
       : '',
-    'Never claim you did something you did not do. If you are unsure, say so.',
+    'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
+    'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it.',
+    '"Can you…" questions about what Watson itself can do on this Mac use capabilities first.',
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
     'Say each thing once: after a tool runs, do not add a closing line like "Done." or repeat what the widget shows.',
     'If the user only says your name or "hey", reply with two or three words ("Yes?", "I\'m here."). Facts from the clock or a tool stand: if the user disputes one, restate it kindly instead of agreeing.',
@@ -582,6 +617,8 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     `Today is ${today}. Units: °${settings.units}.`,
     // Rebuilt only when the Brain changes (daily digest or an edit), so the cache holds all day.
     profile.promptLines(),
+    // Last, and only while a mode is on: switching modes is the only thing that changes it.
+    modePromptLine(modes.active()),
   ]
     .filter(Boolean)
     .join('\n')
@@ -670,6 +707,23 @@ export class Brain {
     const toolsUsed: string[] = []
     let finalText = ''
     let shown = ''
+    /** What acting tools came to this turn; the wording that follows is held to it. */
+    const outcomes: Outcome[] = []
+    // Spoken: at most one question per reply. Once an action is unverified or failed, the rest of
+    // the reply is held and checked before it's said.
+    const limiter = opts.spoken ? new QuestionLimiter() : null
+    let gating = false
+    let heldTail = ''
+    let said = ''
+    const deliver = (d: string) => {
+      if (!d) return
+      if (gating) heldTail += d
+      else {
+        said += d
+        opts.onText(d)
+      }
+    }
+    const out = (d: string) => deliver(limiter ? limiter.push(d) : d)
 
     for (let round = 0; round < 6; round++) {
       let message: Anthropic.Beta.BetaMessage
@@ -683,7 +737,7 @@ export class Brain {
         if (firstOfRound && shown && !/\s$/.test(shown) && !/^\s/.test(d)) d = ` ${d}`
         firstOfRound = false
         shown += d
-        opts.onText(d)
+        out(d)
       }
       const onText = (d: string) => {
         if (passing) return emit(d)
@@ -726,23 +780,36 @@ export class Brain {
           toolsUsed.push(call.name)
           const t0 = Date.now()
           try {
-            const out = await this.runTool(call.name, call.input, settings, opts.host)
+            const result = await abortable(this.runTool(call.name, call.input, settings, opts.host, outcomes), opts.signal)
             if (Date.now() - t0 > 3000) console.log(`[watson] tool ${call.name} took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
-            return { type: 'tool_result', tool_use_id: call.id, content: out }
+            return { type: 'tool_result', tool_use_id: call.id, content: result }
           } catch (e) {
             console.warn(`[watson] tool ${call.name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
+            if (ACTING.has(call.name)) outcomes.push({ tool: call.name, status: 'failed', what: call.name, why: e instanceof Error ? e.message.slice(0, 160) : String(e) })
             return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: e instanceof Error ? e.message : String(e) }
           }
         }),
       )
       messages.push({ role: 'user', content: results })
+      if (outcomes.some((o) => o.status !== 'done')) gating = true
     }
+    // The rest of the stream, then the held part, checked against what really happened.
+    if (limiter) deliver(limiter.flush())
+    if (gating) {
+      gating = false
+      const tail = gateReply(heldTail, outcomes)
+      if (tail !== heldTail) console.log(`[watson] wording held to the outcome: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)
+      deliver(said && tail && !/\s$/.test(said) && !/^\s/.test(tail) ? ` ${tail}` : tail)
+    }
+    if (outcomes.length) console.log(`[watson] outcomes: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)
 
     console.log(`[watson] answered (${model === SONNET ? 'Sonnet' : 'Haiku'}, ${mode(opts.spoken)}) in ${((Date.now() - started) / 1000).toFixed(1)} s, tools: ${toolsUsed.join(', ') || 'none'}`)
     if (isSilent(finalText)) {
       console.log('[watson] stayed quiet: not meant for Watson')
       return SILENT
     }
+    // What was actually said (held to the outcomes, one question at most) is what's kept.
+    if (said.trim() && said.trim() !== shown.trim()) finalText = said.trim()
     // Keep only plain text in memory: small, cheap context next time.
     const remembered = finalText.trim() || (toolsUsed.length ? `(used ${[...new Set(toolsUsed)].join(', ')})` : '(no answer)')
     this.history.push({ role: 'user', content: text }, { role: 'assistant', content: remembered })
@@ -781,7 +848,12 @@ export class Brain {
     return message
   }
 
-  private async runTool(name: string, input: unknown, settings: Settings, host: ToolHost): Promise<string | Anthropic.Beta.BetaToolResultBlockParam['content']> {
+  private async runTool(name: string, input: unknown, settings: Settings, host: ToolHost, outcomes: Outcome[] = []): Promise<string | Anthropic.Beta.BetaToolResultBlockParam['content']> {
+    /** Records what an acting tool came to, and words its result for the model accordingly. */
+    const outcome = (o: Outcome, text: string) => {
+      outcomes.push(o)
+      return outcomeNote(o, text)
+    }
     switch (name) {
       case 'show_panel': {
         const p = ShowPanelInput.safeParse(input)
@@ -861,15 +933,19 @@ export class Brain {
         if (!list.length) throw new Error('An event needs a title and a start time.')
         const a = host.activity(list.length === 1 ? `Adding “${list[0].title}” to your calendar` : `Adding ${list.length} events to your calendar`)
         try {
-          const done: { date: string; summary: string }[] = []
+          const done: Awaited<ReturnType<typeof addEvent>>[] = []
           for (const e of list) done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location }))
           // One widget: the day, or the week when they're on different days.
           const days = new Set(done.map((d) => d.date))
           const c = await getCalendar(host.helper, days.size === 1 ? done[0].date : 'week', list[list.length - 1].title)
           host.addBlocks([{ type: 'calendar', data: c }])
-          host.finishActivity(a, true)
+          // Read back: each event by its id (or in the calendar just read), before saying it's added.
+          const missing: string[] = []
+          for (const d of done) if (!(await eventSaved(host.helper, d, c))) missing.push(d.title)
+          host.finishActivity(a, !missing.length)
           // "Added "Meeting" on … and "Lunch" on …": one line for all of them.
-          return done.length === 1 ? done[0].summary : `Added ${done.map((d) => d.summary.replace(/^Added /, '').replace(/\.$/, '')).join(' and ')}.`
+          const said = done.length === 1 ? done[0].summary : `Added ${done.map((d) => d.summary.replace(/^Added /, '').replace(/\.$/, '')).join(' and ')}.`
+          return outcome({ tool: name, status: missing.length ? 'unverified' : 'done', what: done.map((d) => d.title).join(', '), ...(missing.length ? { why: `${missing.join(', ')} wasn't found when the calendar was read back` } : {}) }, said)
         } catch (err) {
           host.finishActivity(a, false)
           throw err
@@ -895,8 +971,9 @@ export class Brain {
           const msg = await addReminder(host.helper, r)
           const list = await getReminders(host.helper, r.list, r.title)
           host.addBlocks([{ type: 'reminders', data: list }])
-          host.finishActivity(a, true)
-          return msg
+          const there = list.items.some((i) => i.title.trim().toLowerCase() === r.title.trim().toLowerCase())
+          host.finishActivity(a, there)
+          return outcome({ tool: name, status: there ? 'done' : 'unverified', what: r.title, ...(there ? {} : { why: 'it wasn\'t in the list when read back' }) }, msg)
         } catch (e) {
           host.finishActivity(a, false)
           throw e
@@ -916,7 +993,11 @@ export class Brain {
                   : await createNote(n.title ?? 'New note', n.body ?? '')
           host.addBlocks([{ type: 'notes', data }])
           host.finishActivity(a, true)
-          return n.action === 'create' ? `Created the note “${n.title ?? 'New note'}”.` : JSON.stringify(notesForModel(data))
+          if (n.action !== 'create') return JSON.stringify(notesForModel(data))
+          // Read back: a search for its title finds it.
+          const title = n.title ?? 'New note'
+          const found = await searchNotes(title).then((r) => r.notes.some((x) => x.title.trim() === title.trim())).catch(() => false)
+          return outcome({ tool: name, status: found ? 'done' : 'unverified', what: title, ...(found ? {} : { why: 'a search for it found nothing' }) }, `Created the note “${title}”.`)
         } catch (e) {
           host.finishActivity(a, false)
           throw new Error(`Notes: ${e instanceof Error ? e.message : e}`)
@@ -978,7 +1059,8 @@ export class Brain {
           const output = await runShortcut(name)
           host.addBlocks([{ type: 'shortcuts', data: { shortcuts: [], ran: { name, output } } }])
           host.finishActivity(a, true)
-          return output ? `Ran "${name}". Its output: ${output.slice(0, 600)}` : `Ran "${name}". It had no text output.`
+          // Shortcuts reports it finished without an error: that is as far as Watson can check.
+          return outcome({ tool: name, status: 'done', what: name }, output ? `Ran "${name}". Its output: ${output.slice(0, 600)}` : `Ran "${name}". It had no text output.`)
         } catch (e) {
           host.finishActivity(a, false)
           throw new Error(`Shortcuts: ${e instanceof Error ? e.message : e}`)
@@ -1000,9 +1082,12 @@ export class Brain {
         const a = host.activity(`Checking off “${title}”`)
         try {
           const msg = await completeReminder(host.helper, title)
-          host.addBlocks([{ type: 'reminders', data: await getReminders(host.helper) }])
-          host.finishActivity(a, true)
-          return msg
+          const left = await getReminders(host.helper)
+          host.addBlocks([{ type: 'reminders', data: left }])
+          const done = /^Checked off "(.*)" in /.exec(msg)?.[1] ?? title
+          const gone = !left.items.some((i) => i.title === done)
+          host.finishActivity(a, gone)
+          return outcome({ tool: name, status: gone ? 'done' : 'unverified', what: done, ...(gone ? {} : { why: 'it was still open when read back' }) }, msg)
         } catch (e) {
           host.finishActivity(a, false)
           throw e
@@ -1088,7 +1173,8 @@ export class Brain {
           }
           const item = automations.add({ action: a.do, value: a.value, time: a.time, date: a.date, repeat: a.repeat ?? 'once', label: a.label })
           show()
-          return `Created "${item.label}": ${describeSchedule(item.time, item.repeat, item.nextAt)}. Watson must be running for it to happen.`
+          const kept = automations.list().some((x) => x.id === item.id && x.enabled)
+          return outcome({ tool: name, status: kept ? 'done' : 'unverified', what: item.label }, `Created "${item.label}": ${describeSchedule(item.time, item.repeat, item.nextAt)}. Watson must be running for it to happen.`)
         }
         if (a.action === 'delete') {
           const matches = automations.match(a.target ?? '')
@@ -1209,8 +1295,18 @@ export class Brain {
         const { agents, request, sensitive, include_previous_answer } = AskSeveralInput.parse(input)
         return host.askSeveral(agents, request, sensitive, include_previous_answer ?? false)
       }
+      case 'capabilities': {
+        if (!host.capabilities) return 'Watson can answer, show widgets and hand requests to the user\'s AI apps.'
+        const c = await host.capabilities()
+        host.addBlocks([{ type: 'capabilities', data: c.data }], { title: 'What I can do here' })
+        return c.text
+      }
       default:
-        if (CHORE_NAMES.has(name) && host.chore) return host.chore(name, input)
+        if (CHORE_NAMES.has(name) && host.chore) {
+          const said = await host.chore(name, input)
+          // A chore that says it couldn't do something didn't fully happen.
+          return ACTING.has(name) ? outcome({ tool: name, status: /\b(couldn'?t|could not|failed|didn'?t)\b/i.test(said) ? 'unverified' : 'done', what: name }, said) : said
+        }
         throw new Error(`Unknown tool ${name}`)
     }
   }

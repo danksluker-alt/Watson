@@ -15,6 +15,7 @@ import { StockWidget } from './Stock'
 import { TimersWidget } from './Timers'
 import { WeatherWidget } from './Weather'
 import { BriefCard, HealthCard, TidyCard, WeekCard } from './Chores'
+import { CapabilitiesCard } from './Capabilities'
 
 export function BlockView({ block }: { block: Block }) {
   switch (block.type) {
@@ -143,6 +144,8 @@ export function BlockView({ block }: { block: Block }) {
       return <TidyCard data={block.data} />
     case 'week':
       return <WeekCard data={block.data} />
+    case 'capabilities':
+      return <CapabilitiesCard data={block.data} />
   }
 }
 

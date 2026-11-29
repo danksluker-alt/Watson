@@ -79,6 +79,8 @@ export function startMockApi(port) {
       return { tools: [{ name: 'add_calendar_event', input: { events: [{ title: 'Meeting', start: tomorrowAt(14).replace('14:00', '14:30') }, { title: 'Lunch with Sam', start: `${fri.getFullYear()}-${p(fri.getMonth() + 1)}-${p(fri.getDate())}T12:00` }] } }] }
     }
     if (/my (computer|mac) is slow/.test(t)) return { tools: [{ name: 'mac_tuneup', input: { action: 'diagnose' } }] }
+    // "Can you…" about Watson itself: what it can do here, with fixes.
+    if (/^can you (see|check|read|tell|know)/.test(t)) return { tools: [{ name: 'capabilities', input: {} }] }
     if (/^organi[sz]e my desktop/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'plan' } }] }
     if (/^put my desktop back/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'undo' } }] }
     if (/^add the stock market to my brief/.test(t)) return { tools: [{ name: 'routine', input: { action: 'update', name: 'Daily brief', enable_steps: ['stocks'] } }] }
@@ -189,6 +191,9 @@ export function startMockApi(port) {
     const t = text.toLowerCase()
     if (/^plan my week|^move the gym/.test(t)) return `I suggest ${JSON.parse(r.split(' Not changed')[0]).proposed.length} blocks this week. Pick the ones you want, or add them all.`
     if (/^add a meeting tomorrow/.test(t)) return r
+    // A careless model claims success whatever the tool said; Watson's own check must catch it.
+    if (r.startsWith('UNVERIFIED')) return 'Added "Dentist" tomorrow at 3 PM. You\'re free then.'
+    if (/^can you /.test(t)) return r.includes('Where you are: Location Services are off') ? 'Not right now: location needs setup, and the card has the fix.' : 'Yes, I can.'
     if (/my (computer|mac) is slow/.test(t)) return 'Chrome and Docker are using most of the processor. You can quit them or clear old caches on the card.'
     if (/^organi[sz]e my desktop|^put my desktop back/.test(t)) return r.split(' The user can')[0]
     if (/^add the stock market to my brief/.test(t)) return 'Done. Your Daily brief now includes the markets.'

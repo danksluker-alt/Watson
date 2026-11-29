@@ -24,7 +24,22 @@ const api: WatsonAPI = {
   ask: (text) => ipcRenderer.send('ui:ask', text),
   cancel: () => ipcRenderer.send('ui:cancel'),
   dismiss: () => ipcRenderer.send('ui:dismiss'),
-  answerConfirm: (id, ok) => ipcRenderer.send('ui:confirm', id, ok),
+  answerConfirm: (id, ok, hash, edited?: string) => ipcRenderer.send('ui:confirm', id, ok, hash, edited),
+  editConfirm: (id, text) => ipcRenderer.send('ui:confirmEdit', id, text),
+  modes: () => ipcRenderer.invoke('modes:list'),
+  onModes: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('modes:changed', h)
+    return () => ipcRenderer.removeListener('modes:changed', h)
+  },
+  startMode: (id) => ipcRenderer.send('modes:start', id),
+  stopMode: () => ipcRenderer.send('modes:stop'),
+  saveMode: (name, description) => ipcRenderer.invoke('modes:save', name, description),
+  removeMode: (id) => ipcRenderer.send('modes:remove', id),
+  exportMode: (id) => ipcRenderer.invoke('modes:export', id),
+  exportModeText: (id) => ipcRenderer.invoke('modes:exportText', id),
+  importMode: () => ipcRenderer.invoke('modes:import'),
+  importModeText: (text) => ipcRenderer.invoke('modes:importText', text),
   stockRange: (symbol, range) => ipcRenderer.send('widget:stockRange', symbol, range),
   music: (app, action) => ipcRenderer.send('widget:music', app, action),
   setCapture: (mode) => ipcRenderer.send('ui:setCapture', mode),
