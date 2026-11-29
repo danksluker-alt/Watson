@@ -1769,7 +1769,7 @@ function answerConfirm(id: string, ok: boolean, hash?: string, edited?: string) 
 
 function markChanged(id: string) {
   const c = store.state.confirm
-  if (c?.id === id) store.set({ confirm: { ...c, changed: true, hash: approvals.hash(id) ?? c.hash }, expanded: true, notice: 'That changed after you looked. Check it, then approve again.' })
+  if (c?.id === id) store.set({ confirm: { ...c, changed: true, hash: approvals.hash(id) ?? c.hash }, expanded: true })
 }
 
 /** The card's text was edited: the new payload needs its own OK. Returns the new hash. */

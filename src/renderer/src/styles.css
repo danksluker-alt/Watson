@@ -9060,3 +9060,8 @@ html[data-view='webclip'] body {
 .segmented.hold-key button {
   min-width: 0;
 }
+
+.nav-icon.modes {
+  background: linear-gradient(180deg, #7fe0c4, #2fb39a);
+  color: #053b31;
+}

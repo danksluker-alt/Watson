@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -27,6 +27,14 @@ let speaking = false
 let speakGen = 0
 /** How slowly the simulated AIs answer (1 = about 2.4 s); POST /slow sets it, /reset restores it. */
 let answerScale = 1
+/** The words heard so far in this listen: like the real helper, listen.stop finishes with them. */
+let lastPartial = ''
+/** What the user's text field holds (typing into an app: ax.edit), by app. */
+const fields = {}
+/** POST /calendar { lose: true }: an add reports success but the event isn't really saved. */
+let calendarLoses = false
+/** POST /sleep { on: true }: the Mac is asleep or just waking, so reading windows fails. */
+let asleep = false
 
 // ---------------- Simulated apps ----------------
 
@@ -274,7 +282,11 @@ function execFake(cmd, args) {
   if (script.includes('get volume settings')) return '60,false'
   if (cmd.endsWith('pmset')) return "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t76%; discharging; 4:21 remaining present: true"
   if (script.includes('application "Notes"')) {
-    if (script.includes('make new note')) return ''
+    if (script.includes('make new note')) {
+      const title = /<h1>(.*?)<\/h1>/.exec(script)?.[1] ?? 'New note'
+      notes.unshift([`n${notes.length + 1}`, title, new Date().toISOString().replace(/\.\d+Z$/, 'Z'), 'Notes', title])
+      return ''
+    }
     if (script.includes('set ids to id of notes')) return notes.map((n) => [n[0], n[2]].join(FS)).join(RS) + RS
     if (script.includes('plaintext of x) & fs') || script.includes('return (name of x) & fs')) {
       const n = notes[0]
@@ -348,11 +360,13 @@ async function say(text) {
     if (sid !== session || !listening) return true
     out({ ev: 'level', value: 0.4 + Math.random() * 0.4 })
     out({ ev: 'partial', text: words.slice(0, i).join(' '), session: sid })
+    lastPartial = words.slice(0, i).join(' ')
     await sleep(35)
   }
   await sleep(150)
   if (sid !== session || !listening) return true
   listening = false
+  lastPartial = ''
   out({ ev: 'final', text, session: sid })
   return true
 }
@@ -375,13 +389,37 @@ async function handle(msg) {
       session++
       waking = false
       listening = true
+      lastPartial = ''
+      log.listens.push({ silence: msg.silence, punctuation: msg.punctuation !== false })
       out({ ev: 'listening', session })
       return reply(id)
     case 'listen.stop':
-    case 'listen.cancel':
+      // Like the real helper: stopping with words heard finishes with them.
+      if (listening && lastPartial) out({ ev: 'final', text: lastPartial, session })
       listening = false
+      lastPartial = ''
       session++
       return reply(id)
+    case 'listen.cancel':
+      listening = false
+      lastPartial = ''
+      session++
+      return reply(id)
+    case 'keys.watch':
+    case 'keys.unwatch':
+      log.keyWatches.push(cmd === 'keys.watch' ? msg.key : 'off')
+      return reply(id)
+    case 'ax.edit': {
+      const f = fields[msg.bundleId] ?? ''
+      const chars = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(f)].map((x) => x.segment)
+      fields[msg.bundleId] = chars.slice(0, Math.max(0, chars.length - (msg.deleteCount ?? 0))).join('') + (msg.text ?? '')
+      log.edits.push({ bundleId: msg.bundleId, deleteCount: msg.deleteCount ?? 0, text: msg.text ?? '' })
+      return reply(id)
+    }
+    case 'calendar.get': {
+      log.calendarGets.push(msg.id)
+      return reply(id, events.find((e) => e.id === msg.id) ?? null)
+    }
     case 'speak':
       log.spoken.push(msg.text)
       speakQueue.push({ id: msg.speakId, text: msg.text })
@@ -441,6 +479,7 @@ async function handle(msg) {
     case 'browser.default':
       return reply(id, { bundleId: BROWSER })
     case 'ax.snapshot': {
+      if (asleep) return reply(id, undefined, false, 'Accessibility is not responding.')
       const app = apps[msg.bundleId]
       if (!app) return reply(id, undefined, false, "That app isn't open.")
       return reply(id, { windows: app.windows.map((w) => ({ title: w.title, lines: [...w.lines], busy: w.busy })) })
@@ -512,7 +551,7 @@ async function handle(msg) {
       return reply(id, events.filter((e) => e.start < msg.to && e.end > msg.from))
     case 'calendar.add': {
       const e = { id: `ev${events.length + 1}`, title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: msg.calendar || 'Home', color: '#BF5AF2', location: msg.location }
-      events.push(e)
+      if (!calendarLoses) events.push(e)
       log.calendarAdds.push(e)
       return reply(id, e)
     }
@@ -575,6 +614,7 @@ http
     if (req.url === '/partial') {
       // Words heard so far, with no end yet (the user is still talking).
       if (!listening) return res.end(JSON.stringify({ ok: false }))
+      lastPartial = body.text
       out({ ev: 'partial', text: body.text, session })
       return res.end(JSON.stringify({ ok: true }))
     }
@@ -583,7 +623,24 @@ http
       res.statusCode = ok ? 200 : 409
       return res.end(JSON.stringify({ ok }))
     }
-    if (req.url === '/state') return res.end(JSON.stringify({ listening, waking, speaking: speaking || speakQueue.length > 0, ...log }))
+    if (req.url === '/state') return res.end(JSON.stringify({ listening, waking, speaking: speaking || speakQueue.length > 0, fields, ...log }))
+    if (req.url === '/ptt') {
+      // The hold-to-talk key went down or up (or another key was pressed while it was held).
+      out({ ev: 'ptt', state: body.state })
+      return res.end('{}')
+    }
+    if (req.url === '/calendar') {
+      calendarLoses = Boolean(body.lose)
+      return res.end('{}')
+    }
+    if (req.url === '/sleep') {
+      asleep = Boolean(body.on)
+      return res.end('{}')
+    }
+    if (req.url === '/field') {
+      fields[body.bundleId ?? USER_APP] = body.text ?? ''
+      return res.end('{}')
+    }
     if (req.url === '/wake') {
       if (!waking) return res.end(JSON.stringify({ ok: false }))
       waking = false
@@ -597,6 +654,8 @@ http
       screenAfterRestart = false
       locationSticks = true
       limitedSites = []
+      calendarLoses = false
+      asleep = false
       return res.end('{}')
     }
     if (req.url === '/free') {
