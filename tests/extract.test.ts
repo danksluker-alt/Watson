@@ -106,3 +106,11 @@ test('a short follow-up ("2") is found as its own line, not inside the earlier a
   assert.equal(r.found, true)
   assert.equal(r.reply, 'Option 2 it is: keeping it as is.')
 })
+
+test('newText: only what a watched chat added', async () => {
+  const { newText } = await import('../src/main/extract.ts')
+  assert.equal(newText('Which one?\n1. A\n2. B', 'Which one?\n1. A\n2. B'), '')
+  assert.equal(newText('Working on it.', 'Working on it.\nDone: applied to Contoso Labs.'), 'Done: applied to Contoso Labs.')
+  assert.equal(newText('Step one.\nAllow Claude to use Chrome?', 'Step one.\nApplied to the first role.'), 'Applied to the first role.')
+  assert.equal(newText('', 'Hello'), 'Hello')
+})

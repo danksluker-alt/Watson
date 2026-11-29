@@ -14,6 +14,7 @@ test('category from the name first, then the folder', () => {
   assert.equal(suggestCategory('Essay draft.pages', '/Users/test/Documents/Essay draft.pages'), 'School')
   assert.equal(suggestCategory('notes.txt', '/Users/test/Documents/Bloom/notes.txt'), 'Bloom app')
   assert.equal(suggestCategory('Invoice 0042.pdf', '/Users/test/Downloads/Invoice 0042.pdf'), 'Work')
+  assert.equal(suggestCategory('Bloom roadmap.md', '/Users/test/Documents/Bloom roadmap.md'), 'Bloom app')
   assert.equal(suggestCategory('IMG_0042.heic', '/Users/test/Downloads/IMG_0042.heic'), '')
   assert.equal(suggestCategory('Recipe.pdf', '/Users/test/Documents/Cooking/Recipe.pdf', ['Cooking', 'Work']), 'Cooking')
 })

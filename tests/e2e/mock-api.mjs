@@ -103,6 +103,11 @@ export function startMockApi(port) {
         }),
       }
     }
+    if (t.includes('<answer>') && t.includes("won't use the browser")) return { text: 'Claude didn’t use the browser and saved the Contoso Labs application as a draft for you.' }
+    // Files to an AI app: the request names them, Watson finds them.
+    if (/^send my resume to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Use my attached resume to apply for some product design jobs for me.', sensitive: false, chat: 'new', attach_files: ['my resume'] } }] }
+    if (/^send my cover letter to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Proofread my attached cover letter.', sensitive: false, chat: 'new', attach_files: ['my cover letter'] } }] }
+    if (/^add this file to my school files/.test(t)) return { tools: [{ name: 'files_library', input: { action: 'add', category: 'School' } }] }
     if (t.includes('<answer>') && t.includes('which kind do you want')) {
       return {
         text: 'Claude needs one choice first: which kind of marketing agent you want. Tap an option or say it.',
@@ -217,6 +222,8 @@ export function startMockApi(port) {
     if (t.startsWith('pin ') || /\btimer\b/.test(t) || t.startsWith('check off') || t.startsWith('remember') || t.includes('volume')) return r.split('. It ends')[0] + '.'
     if (/^ask (claude and grok|everyone)/.test(t)) return 'I’ve asked Claude and Grok. I’ll compare their answers when they’re in.'
     if (/^send that to claude/.test(t)) return 'I’ve passed it to Claude.'
+    if (/^send my (resume|cover letter) to claude/.test(t)) return r.includes('Not sent yet') ? 'It’s ready: check the file and press Send.' : r
+    if (/^add this file to my school files/.test(t)) return r
     if (/^give me the gist of/.test(t)) return /Sent to (\w+)/.test(r) ? `Asking ${/Sent to (\w+)/.exec(r)[1]}.` : 'I could not ask a free site.'
     if (/what'?s on my screen/.test(t)) return r.includes('Ship Watson on Friday') ? 'You have your meeting notes open in TextEdit: Watson ships on Friday, and pricing is still open.' : 'I could not read it.'
     if (/^send a screenshot of this to claude/.test(t)) return r.includes('screenshot of') ? 'I’ve sent Claude the screenshot and asked what’s wrong.' : 'I sent it without a screenshot.'

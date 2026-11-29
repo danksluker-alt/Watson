@@ -576,18 +576,202 @@ await scenario('Hand-off to Claude app with code in the answer', async () => {
 })
 
 await scenario('An AI asks a question: tap options, they go back to it', async () => {
+  const calls = (await apiRequests()).length
   await talk('Ask Claude to create a new marketing agent for my apps')
-  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
-  await overlay.waitForSelector('.choices .choice', { timeout: 5000 })
-  await overlay.click('.choice:has-text("Claude Code subagent")')
-  await overlay.click('.choice:has-text("Scheduled marketing task")')
+  // A numbered question is read on this Mac: its card, one spoken line, no summary call.
+  await until(async () => (await spokenText()).includes('Claude asks'), 20_000)
+  await overlay.waitForSelector('.agent-ask.options .choice', { timeout: 5000 })
+  assert(!(await overlay.$('.agent-ask .choice.on')), 'an option was picked in advance')
+  assert(await overlay.isDisabled('.agent-ask .ask-send'), 'Send works with nothing picked')
+  assert((await apiRequests()).length - calls === 2, `${(await apiRequests()).length - calls} API calls (the request and its reply only)`)
+  await overlay.click('.agent-ask .choice:has-text("Claude Code subagent")')
+  await overlay.click('.agent-ask .choice:has-text("scheduled weekly marketing task")')
   await shot('31-choices')
-  await overlay.click('.choices-send .btn.primary')
+  await overlay.click('.agent-ask .ask-send')
   const sent = await until(async () => (await helper('/state')).sent[1], 10_000)
-  assert(sent.text === 'I choose these: 2. Claude Code subagent; 4. Scheduled marketing task.', `sent "${sent.text}"`)
+  assert(sent.text === 'I choose these: 2. A Claude Code subagent for a coding project; 4. A scheduled weekly marketing task.', `sent "${sent.text}"`)
   assert(sent.newChat === false, 'the answer should go to the same conversation')
-  await until(async () => (await spokenText()).match(/Claude answered/g)?.length === 2, 20_000)
-  return 'two options tapped and sent to the same Claude chat; its next answer came back'
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  return 'numbered question read locally (no summary call), two options tapped and sent to the same Claude chat; its next answer came back'
+})
+
+// ---------------- Files to your AIs, their questions, the Files tab ----------------
+
+const docs = path.join(userData, 'Docs')
+fs.mkdirSync(docs, { recursive: true })
+/** A small stand-in document (made-up content). */
+const makeFile = (name, text = 'Test document for Watson end-to-end tests.') => {
+  const p = path.join(docs, name)
+  fs.writeFileSync(p, `%PDF-1.4\n${text}\n`)
+  return p
+}
+const notes = () => app.evaluate(() => globalThis.__watsonNotes ?? [])
+const pickNext = (paths) => app.evaluate((_e, q) => {
+  globalThis.__watsonPickQueue = q
+  globalThis.__watsonPicks = []
+}, paths)
+const picks = () => app.evaluate(() => globalThis.__watsonPicks ?? [])
+const askState = () => overlay.evaluate(() => window.watson.getState())
+
+await scenario('Send my resume to Claude: from the Files library, a question answered by voice, an approval denied', async () => {
+  const resume = makeFile('Alex Doe Resume.pdf')
+  const lib = await overlay.evaluate((p) => window.watson.files.add([p], ''), resume)
+  const entry = lib.files.find((f) => f.path === resume)
+  assert(entry?.category === 'Resume & CV', `category ${entry?.category}`)
+  await talk('Send my resume to Claude and ask it to apply for some product design jobs for me')
+  // Personal files are always shown first: the chip, and nothing typed yet.
+  await overlay.waitForSelector('.confirm .file-chip:has-text("Alex Doe Resume.pdf")', { timeout: 10_000 })
+  assert((await overlay.textContent('.confirm-title')).includes('with Alex Doe Resume.pdf'), 'title names the file')
+  assert((await helper('/state')).sent.length === 0, 'sent before the OK')
+  assert(!(await picks()).length, 'the picker opened for a file the library knew')
+  await shot('80-files-confirm')
+  await overlay.click('.confirm .btn.primary')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.files.length === 1 && sent.files[0] === resume && sent.newChat === true, `sent ${JSON.stringify(sent)}`)
+  // Claude asks which role: its options, nothing picked; an alert went out.
+  await overlay.waitForSelector('.agent-ask.options .choice', { timeout: 20_000 })
+  assert(!(await overlay.$('.agent-ask .choice.on')), 'an option was picked in advance')
+  await overlay.waitForSelector('.delegation .file-chip.ok', { timeout: 3000 })
+  await shot('81-agent-question')
+  const n1 = await notes()
+  assert(n1.some((n) => n.title === 'Claude has a question for you' && n.body === 'Which one should I apply to first?'), `notes ${JSON.stringify(n1)}`)
+  assert((await spokenText()).includes('Claude asks: Which one should I apply to first?'), 'one short spoken line')
+  // Put away: the pill turns to the attention tone with a count; a click brings the card back.
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.waitForSelector('.island[data-attention] .pill-badge:has-text("1")', { timeout: 5000 })
+  assert((await overlay.textContent('.pill')).includes('Claude · has a question'), `pill: ${await overlay.textContent('.pill')}`)
+  await sleep(1000) // the island folds back into the pill
+  await shot('82-pill-waiting')
+  // One reminder after 10 minutes at most.
+  await app.evaluate(() => globalThis.__watsonAsks.remindNow())
+  await app.evaluate(() => globalThis.__watsonAsks.remindNow())
+  const reminders = (await notes()).filter((n) => n.title === 'Claude is still waiting on you')
+  assert(reminders.length === 1, `${reminders.length} reminders`)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.waitForSelector('.island[data-mode="pill"][data-attention]', { timeout: 5000 })
+  // A click on the pill (the same call it makes) brings the card back.
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await overlay.waitForSelector('.agent-ask.options', { timeout: 5000 })
+  await until(async () => !(await overlay.$('.pill')), 3000)
+  // Answered by voice: "the second one" goes into the same chat.
+  await talk('the second one')
+  const answer = await until(async () => (await helper('/state')).sent[1], 10_000)
+  assert(answer.text === 'I choose: 2. UX Designer.' && answer.newChat === false, `answer ${JSON.stringify(answer)}`)
+  assert(answer.openChat === 'Use my attached resume to', `chat ${answer.openChat}`)
+  // Claude stops at its browser permission prompt: its own buttons, none picked.
+  await until(async () => (await askState()).asks.some((a) => a.kind === 'approval' && a.state === 'open'), 15_000)
+  const ap = (await askState()).asks.find((a) => a.kind === 'approval')
+  assert(JSON.stringify(ap.buttons) === JSON.stringify(['Allow once', 'Always allow', 'Deny']), `buttons ${ap.buttons}`)
+  assert((await notes()).some((n) => n.title === 'Claude needs your approval'), 'no approval alert')
+  if (!(await overlay.$('.agent-ask.approval'))) await overlay.evaluate((id) => window.watson.showAsk(id), ap.id)
+  await overlay.waitForSelector('.agent-ask.approval .ask-btn', { timeout: 5000 })
+  assert(!(await overlay.$('.agent-ask .ask-btn.on')) && !(await overlay.$('.ask-press-btn')), 'a button was picked in advance')
+  await overlay.click('.agent-ask .ask-btn:has-text("Deny")')
+  assert((await overlay.textContent('.ask-press')).includes('Watson presses “Deny” in Claude.'), 'which button is pressed')
+  await shot('83-approval')
+  assert(!(await helper('/state')).presses.length, 'pressed before the confirm')
+  await overlay.click('.ask-press-btn')
+  const press = await until(async () => (await helper('/state')).presses[0], 5000)
+  assert(press.label === 'Deny' && press.bundleId === 'com.anthropic.claudefordesktop', `pressed ${JSON.stringify(press)}`)
+  await overlay.waitForSelector('.ask-note:has-text("Pressed “Deny” in Claude.")', { timeout: 5000 })
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  assert((await helper('/state')).presses.length === 1, 'pressed more than once')
+  return `resume from the Files library (chip on the confirm, pasted as a file); "Which one…" card + notification + one reminder; "the second one" → same chat; Allow/Deny prompt → Deny pressed only after its confirm`
+})
+
+await scenario('An unclear file: the picker opens; nothing picked, nothing sent', async () => {
+  const a = makeFile('Cover letter 2026.pdf')
+  const b = makeFile('Cover letter (design).pdf')
+  await helper('/spotlight', { paths: [a, b] })
+  await pickNext([[b]])
+  await talk('Send my cover letter to Claude to proofread')
+  await overlay.waitForSelector('.confirm .file-chip:has-text("Cover letter (design).pdf")', { timeout: 10_000 })
+  const p = await picks()
+  assert(p.length === 1 && /cover letter/i.test(p[0].title) && p[0].defaultPath === docs && p[0].filters?.[0]?.extensions.includes('pdf'), `picker ${JSON.stringify(p)}`)
+  await overlay.click('.confirm .btn:not(.primary)')
+  await sleep(600)
+  assert((await helper('/state')).sent.length === 0, 'sent after Cancel')
+  // The picked file is kept in the library for next time.
+  const lib = await overlay.evaluate(() => window.watson.files.list())
+  assert(lib.files.some((f) => f.path === b && f.category === 'Resume & CV'), 'not added to the library')
+  // The picker cancelled: nothing is sent, and Watson says so.
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.evaluate((id) => window.watson.files.remove(id), lib.files.find((f) => f.path === b).id)
+  await helper('/spotlight', { paths: [makeFile('Cover note A.pdf'), makeFile('Cover note B.pdf')] })
+  await pickNext([null])
+  const before = (await helper('/state')).spoken.length
+  await talk('Send my cover letter to Claude to proofread it again')
+  await until(async () => (await helper('/state')).spoken.length > before, 10_000)
+  await sleep(500)
+  assert((await helper('/state')).sent.length === 0 && !(await overlay.$('.confirm')), 'something was sent or confirmed without a file')
+  return 'two close matches → the picker (Documents filter, their folder); the picked file on the confirm; Cancel sent nothing; a cancelled picker sends nothing'
+})
+
+await scenario('Files tab: add, categorize, open, send to an AI, remove, re-link a moved file', async () => {
+  for (const w of app.windows()) if (w.url().includes('#home')) await w.close().catch(() => {})
+  const essay = makeFile('Biology essay.pages')
+  const roadmap = makeFile('Bloom roadmap.md')
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openWindow('files'))
+  const win = await opened
+  await win.waitForSelector('.files-page', { timeout: 10_000 })
+  await win.setViewportSize({ width: 980, height: 720 }).catch(() => {})
+  await pickNext([[essay, roadmap]])
+  await win.click('.files-add')
+  await win.waitForSelector('.file-tile[data-file="Bloom roadmap.md"]', { timeout: 5000 })
+  const cat = (name) => win.$eval(`.file-tile[data-file="${name}"] .file-cat`, (el) => el.value)
+  assert((await cat('Biology essay.pages')) === 'School' && (await cat('Bloom roadmap.md')) === 'Bloom app', 'suggested categories')
+  await win.selectOption('.file-tile[data-file="Bloom roadmap.md"] .file-cat', 'Work')
+  await until(async () => (await cat('Bloom roadmap.md')) === 'Work', 3000)
+  await win.click('.files-cat:has-text("School")')
+  assert((await win.$$('.file-tile')).length === 1, 'the School filter')
+  await win.click('.files-cat:has-text("All")')
+  await win.hover('.file-tile[data-file="Biology essay.pages"]')
+  await win.click('.file-tile[data-file="Biology essay.pages"] .file-act:has-text("Open")')
+  await win.click('.file-tile[data-file="Biology essay.pages"] .file-act:has-text("Reveal")')
+  const acts = await app.evaluate(() => globalThis.__watsonFileActions ?? [])
+  assert(acts.some((x) => x.action === 'open' && x.path === essay) && acts.some((x) => x.action === 'reveal' && x.path === essay), `actions ${JSON.stringify(acts)}`)
+  await win.screenshot({ path: path.join(shots, '84-files-tab.png') })
+  // Send to… an AI: the confirmation shows the file first.
+  await win.click('.file-tile[data-file="Biology essay.pages"] .send-to')
+  await win.click('.file-send-agent:has-text("Claude")')
+  await win.fill('.file-send-note input', 'Check my essay for grammar')
+  await win.press('.file-send-note input', 'Enter')
+  await overlay.waitForSelector('.confirm .file-chip:has-text("Biology essay.pages")', { timeout: 5000 })
+  await overlay.click('.confirm .btn:not(.primary)')
+  // Remove: out of the library, the file stays on disk.
+  await win.hover('.file-tile[data-file="Bloom roadmap.md"]')
+  await win.click('.file-tile[data-file="Bloom roadmap.md"] .file-remove')
+  await until(async () => !(await win.$('.file-tile[data-file="Bloom roadmap.md"]')), 3000)
+  assert(fs.existsSync(roadmap), 'Remove deleted the file')
+  // Moved: shown missing; Spotlight found it with the same name and size, one click re-links it.
+  const moved = path.join(docs, 'School')
+  fs.mkdirSync(moved, { recursive: true })
+  fs.renameSync(essay, path.join(moved, 'Biology essay.pages'))
+  await helper('/spotlight', { paths: [path.join(moved, 'Biology essay.pages')] })
+  await win.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await win.waitForSelector('.file-tile.missing[data-file="Biology essay.pages"]', { timeout: 5000 })
+  await win.waitForSelector('.file-tile.missing .file-act.primary', { timeout: 5000 })
+  await win.screenshot({ path: path.join(shots, '85-files-missing.png') })
+  await win.click('.file-tile.missing .file-act.primary')
+  await until(async () => !(await win.$('.file-tile.missing')), 3000)
+  // Gone with nothing found: Re-link… opens the picker.
+  const resume = (await overlay.evaluate(() => window.watson.files.list())).files.find((f) => f.name === 'Alex Doe Resume.pdf')
+  const elsewhere = path.join(docs, 'Alex Doe Resume (2).pdf')
+  fs.renameSync(resume.path, elsewhere)
+  await helper('/spotlight', { paths: [] })
+  await win.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await win.waitForSelector('.file-tile.missing .file-act.relink', { timeout: 5000 })
+  await pickNext([[elsewhere]])
+  await win.click('.file-tile.missing .file-act.relink')
+  await win.waitForSelector('.file-tile[data-file="Alex Doe Resume (2).pdf"]:not(.missing)', { timeout: 5000 })
+  // By voice: "add this file to my School files" opens the picker for that category.
+  const syllabus = makeFile('Syllabus.pdf')
+  await pickNext([[syllabus]])
+  await talk('Add this file to my School files')
+  await until(async () => (await overlay.evaluate(() => window.watson.files.list())).files.some((f) => f.path === syllabus && f.category === 'School'), 10_000)
+  await win.close()
+  return 'picker add with suggested categories (School, Bloom app), moved to Work, School filter, Open / Reveal, Send to Claude (confirm with chip), Remove kept the file, moved file re-linked from Spotlight and by the picker; "add this file to my School files" by voice'
 })
 
 await scenario('Dashboard in front: the panel folds into the pill', async () => {

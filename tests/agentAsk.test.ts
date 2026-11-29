@@ -12,7 +12,7 @@ test("Claude's Allow/Deny prompt: its own buttons, in order, nothing else", () =
   const a = classifyAsk({ lines: reply.split('\n'), buttons: f.window.buttons })
   assert.equal(a?.kind, 'approval')
   assert.deepEqual(a?.buttons, ['Allow once', 'Always allow', 'Deny'])
-  assert.match(a!.question, /Allow Claude to use Chrome|wants to fill in/)
+  assert.equal(a!.question, 'Allow Claude to use Chrome from Claude in Chrome?')
 })
 
 test('approval needs both an allow and a deny button', () => {

@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -106,10 +106,29 @@ const REPLIES = {
     'Pick one or several.',
   ],
   chose: ['Great, I will set up the subagent and the weekly task now.'],
+  // Job applications with a resume (made-up roles and companies).
+  jobs: ['I read your resume and found three openings that fit.', 'Which one should I apply to first?', '1. Product Designer — Northwind Health, remote', '2. UX Designer — Contoso Labs, Austin', '3. Design Intern — Fabrikam, Provo'],
   email: ['Here is the draft to Sarah:', 'Subject: Launch moved to Friday', 'Hi Sarah, quick update: the launch is now on Friday, December 4. Thanks!', 'I saved it as a draft in Gmail. Say the word and I will send it.'],
 }
 
 // ---------------- Free AI websites (ChatGPT, Gemini…) for simple questions ----------------
+
+/** Spotlight results for mdfind (POST /spotlight sets them; /reset clears). */
+let spotlight = []
+/** The message box doesn't take pasted files (POST /attach { fail: true }). */
+let attachFails = false
+
+/**
+ * "I choose: 2. UX Designer": Claude starts applying and stops at its browser permission prompt (its
+ * own Allow once / Always allow / Deny buttons) until one is pressed.
+ */
+function simulateApproval(win) {
+  setTimeout(() => {
+    win.busy = true
+    win.lines.push("I'll open the posting and fill in the application.", 'Allow Claude to use Chrome from Claude in Chrome?', 'Claude wants to fill in the form on careers.example.com')
+    win.buttons = ['Stop response', 'Allow once', 'Always allow', 'Deny']
+  }, 900 * answerScale)
+}
 
 /** Sites that show their free-limit wall instead of answering (POST /free sets them; /reset clears). */
 let limitedSites = []
@@ -182,7 +201,7 @@ function simulateFree(target, text, url) {
 function simulateAnswer(target, text, url) {
   if (url && FREE_HOSTS.some((h) => new URL(url).hostname.endsWith(h))) return simulateFree(target, text, url)
   const app = (apps[target] ??= { windows: [] })
-  const agent = url?.includes('grok') ? 'grok' : /marketing agent/i.test(text) ? 'agentq' : /^I choose/.test(text) ? 'chose' : /email|sarah/i.test(text) ? 'email' : 'claude'
+  const agent = url?.includes('grok') ? 'grok' : /marketing agent/i.test(text) ? 'agentq' : /^I choose: \d\. (UX Designer|Product Designer|Design Intern)/.test(text) ? 'apply' : /^I choose/.test(text) ? 'chose' : /apply (for|to)/i.test(text) ? 'jobs' : /email|sarah/i.test(text) ? 'email' : 'claude'
   let win
   if (url) {
     win = { title: new URL(url).hostname, lines: [new URL(url).hostname.replace(/\..*/, '').toUpperCase(), 'New chat'], busy: false }
@@ -191,6 +210,7 @@ function simulateAnswer(target, text, url) {
     win = app.windows[0]
   }
   win.lines.push(text)
+  if (agent === 'apply') return simulateApproval(win)
   const lines = REPLIES[agent]
   setTimeout(() => {
     win.busy = true
@@ -270,6 +290,11 @@ const shortcutNames = ['Morning', 'Log Water', 'Text Mom I’m on my way', 'Focu
 function execFake(cmd, args) {
   const script = args.join(' ')
   log.exec.push({ cmd, script: script.slice(0, 400) })
+  // Spotlight: the results the test set, matching the name asked for.
+  if (cmd === '/usr/bin/mdfind') {
+    const q = (args[args.indexOf('-name') + 1] ?? args[args.length - 1] ?? '').toLowerCase()
+    return spotlight.filter((p) => !args.includes('-name') || p.toLowerCase().split('/').pop().includes(q.split(' ')[0])).join('\n')
+  }
   // The Mac check-up reads these (fixture outputs); a graceful quit takes the app out of ps.
   const tune = (n) => fs.readFileSync(new URL(`../fixtures/tuneup/${n}`, import.meta.url), 'utf8')
   if (cmd === '/bin/ps') return tune('ps.txt').split('\n').filter((l) => !log.quits.some((q) => l.includes(`/${q}.app/`))).join('\n')
@@ -486,7 +511,7 @@ async function handle(msg) {
       if (asleep) return reply(id, undefined, false, 'Accessibility is not responding.')
       const app = apps[msg.bundleId]
       if (!app) return reply(id, undefined, false, "That app isn't open.")
-      return reply(id, { windows: app.windows.map((w) => ({ title: w.title, lines: [...w.lines], busy: w.busy })) })
+      return reply(id, { windows: app.windows.map((w) => ({ title: w.title, lines: [...w.lines], busy: w.busy, buttons: [...(w.buttons ?? []), 'Copy'] })) })
     }
     case 'ax.send': {
       const target = msg.url ? msg.browser || BROWSER : msg.bundleId
@@ -504,11 +529,35 @@ async function handle(msg) {
         claudeChats.list = [title, ...claudeChats.list.filter((t) => t !== title)].slice(0, 8)
         claudeChats.current = title
       }
-      log.sent.push({ target, url: msg.url, bundleId: msg.bundleId, text: msg.text, newChat: msg.newChat, openChat: msg.openChat ?? null, image: msg.image ? msg.image.length : 0 })
+      const files = Array.isArray(msg.files) ? msg.files : []
+      if (files.length && attachFails) {
+        log.failedSends.push({ files, text: msg.text })
+        return reply(id, undefined, false, "The app didn't take the file, so nothing was sent.")
+      }
+      log.sent.push({ target, url: msg.url, bundleId: msg.bundleId, text: msg.text, newChat: msg.newChat, openChat: msg.openChat ?? null, image: msg.image ? msg.image.length : 0, files })
+      // The chip shows the file's name above the message, like the real app.
+      if (files.length && target === CLAUDE) apps[CLAUDE].windows[0].lines.push(...files.map((f) => f.split('/').pop()))
       await sleep(300)
       simulateAnswer(target, msg.text, msg.url)
-      return reply(id, { bundleId: target, ...(msg.image ? { imageAttached: true } : {}) })
+      return reply(id, { bundleId: target, ...(msg.image ? { imageAttached: true } : {}), ...(files.length ? { filesAttached: files.length } : {}) })
     }
+    case 'ax.press': {
+      // One of the agent's own buttons, by its exact label.
+      const win = apps[msg.bundleId]?.windows.find((w) => (w.buttons ?? []).includes(msg.label))
+      log.presses.push({ bundleId: msg.bundleId, label: msg.label })
+      if (!win) return reply(id, undefined, false, `The “${msg.label}” button isn't on screen any more, so nothing was pressed.`)
+      win.buttons = []
+      const denied = /deny/i.test(msg.label)
+      setTimeout(() => win.lines.push(denied ? "Okay, I won't use the browser. I saved the Contoso Labs application as a draft for you instead." : 'Done. I applied to the UX Designer role at Contoso Labs.'), 500 * answerScale)
+      setTimeout(() => {
+        win.busy = false
+        win.lines.push('Copy', 'Retry')
+      }, 1100 * answerScale)
+      return reply(id, { pressed: true, gone: true })
+    }
+    case 'ax.fileDialog':
+      log.fileDialogs.push({ bundleId: msg.bundleId, path: msg.path })
+      return reply(id, { done: true })
     case 'ax.copyLast': {
       log.copies.push(msg.bundleId)
       if (!copyText[msg.bundleId]) return reply(id, undefined, false, 'No Copy button next to the answer.')
@@ -653,13 +702,25 @@ http
     }
     if (req.url === '/reset') {
       for (const k of Object.keys(log)) log[k] = []
+      // A prompt left waiting for approval doesn't carry over.
+      for (const a of Object.values(apps)) for (const w of a.windows) if (w.buttons?.length) Object.assign(w, { buttons: [], busy: false })
       answerScale = 1
       screenAllowed = true
       screenAfterRestart = false
       locationSticks = true
       limitedSites = []
+      spotlight = []
+      attachFails = false
       calendarLoses = false
       asleep = false
+      return res.end('{}')
+    }
+    if (req.url === '/spotlight') {
+      spotlight = body.paths ?? []
+      return res.end('{}')
+    }
+    if (req.url === '/attach') {
+      attachFails = Boolean(body.fail)
       return res.end('{}')
     }
     if (req.url === '/free') {
