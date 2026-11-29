@@ -73,11 +73,16 @@ await overlay.waitForSelector('.island', { timeout: 60_000, state: 'attached' })
 const WALLPAPER = `html[data-view='overlay'] body { background: radial-gradient(1200px 700px at 20% 10%, #6b5bd6 0%, transparent 60%), radial-gradient(1000px 800px at 90% 30%, #e0607e 0%, transparent 55%), linear-gradient(160deg, #1f3b73 0%, #3b2a66 45%, #b4577a 100%) !important; }`
 await overlay.addStyleTag({ content: WALLPAPER })
 
-async function reset() {
+// Between scenarios: nothing one started may reach into the next. The app's test seam stops running
+// hand-offs (nothing more is typed or announced), drops queued answers and unsent words, puts the
+// talking mode back to the setting and, unless the scenario builds on the one before (`keep`),
+// forgets the remembered chats and the short conversation.
+async function reset(keep = false) {
   await overlay.evaluate(() => {
     window.watson.cancelDraft()
     window.watson.dismiss()
   })
+  await app.evaluate((_electron, k) => globalThis.__watsonTestReset?.(k), keep)
   await until(async () => (await overlay.$('.pill')) !== null, 5000)
   // Words a failed scenario left in the pill would open as a draft on the next click.
   if ((await overlay.evaluate(() => window.watson.getState())).parked) {
@@ -102,11 +107,11 @@ async function shot(name) {
   await overlay.screenshot({ path: path.join(shots, `${name}.png`) })
 }
 
-async function scenario(name, fn) {
+async function scenario(name, fn, { keep = false } = {}) {
   if (process.env.ONLY && !process.env.ONLY.toLowerCase().split('|').some((o) => name.toLowerCase().includes(o))) return
   const started = Date.now()
   try {
-    await reset()
+    await reset(keep)
     const detail = await Promise.race([fn(), sleep(75_000).then(() => Promise.reject(new Error('scenario took over 75s')))])
     results.push({ name, ok: true, ms: Date.now() - started, detail: detail ?? '' })
     console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ''}`)
@@ -117,10 +122,11 @@ async function scenario(name, fn) {
       .evaluate(async () => {
         const s = await window.watson.getState()
         const set = await window.watson.getSettings()
-        return `${document.querySelector('.island')?.getAttribute('data-mode')}/${document.querySelector('.island')?.getAttribute('data-phase')}${s.draft ? ` draft "${s.draft.text.slice(0, 40)}"` : ''} capture ${s.capture} mode ${set.inputMode}`
+        const jobs = s.jobs.map((j) => `${j.agent}:${j.status}`).join(' ')
+        return `${document.querySelector('.island')?.getAttribute('data-mode')}/${document.querySelector('.island')?.getAttribute('data-phase')}${s.draft ? ` draft "${s.draft.text.slice(0, 40)}"` : ''}${s.parked ? ` parked "${s.parked.text.slice(0, 40)}"` : ''} capture ${s.capture} mode ${set.inputMode} tucked ${s.tucked} jobs [${jobs}]`
       })
       .catch(() => '?')
-    e.message += ` [said: ${st.spoken?.slice(-2).join(' ').slice(0, 160)}] [ui ${ui}; helper cmds: ${st.commands.slice(-8).join(',')}; last API: ${reqs.slice(-2).map((r) => r.text.slice(0, 40)).join(' | ')}]`
+    e.message += ` [said: ${st.spoken?.slice(-2).join(' ').slice(0, 160)}] [ui ${ui}; helper cmds: ${st.commands.slice(-14).join(',')}; last API: ${reqs.slice(-2).map((r) => r.text.slice(0, 40)).join(' | ')}]`
     results.push({ name, ok: false, ms: Date.now() - started, detail: e.message })
     console.log(`  ✗ ${name} — ${e.message}`)
     await overlay.screenshot({ path: path.join(shots, `FAILED-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {})
@@ -191,6 +197,54 @@ await scenario('First run: setup in chat', async () => {
   assert(st.permAsks.join(',') === 'calendar,location', `asked for ${st.permAsks.join(',')}`)
   assert((await apiRequests()).length === before, 'setup called the API')
   return 'greeted on a fresh profile; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); address, name, talking, AI apps, calendar and location set by taps; no API calls'
+})
+await scenario('Setup checks each permission: Open Settings, carries on by itself, resumes after a restart', async () => {
+  // Like the real Mac: "Allow" on the location prompt didn't stick, and Screen Recording is off.
+  await helper('/location', { unanswered: true, sticks: false })
+  await helper('/screen', { allowed: false })
+  await overlay.evaluate(() => window.watson.startSetup())
+  await tapSetup('address', 'By my name')
+  await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
+  await overlay.press('.setup-card[data-step="name"] input', 'Enter')
+  await tapSetup('talk', 'Answer as soon as you stop')
+  await tapSetup('wake', 'No, I’ll click')
+  await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
+  for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
+  await tapSetup('apps', 'Continue')
+  // Calendars are on from the first run, so they aren't asked again (run alone, they are).
+  const calendarAsked = await overlay.waitForSelector('.setup-card[data-step="perm-calendar"]', { timeout: 1200 }).then(() => true, () => false)
+  if (calendarAsked) await tapSetup('perm-calendar', 'Allow')
+  await tapSetup('perm-location', 'Allow')
+  // macOS kept nothing: the step stays open with a one-tap way to the exact switch.
+  await overlay.waitForSelector('.setup-card[data-step="perm-location"] .setup-note', { timeout: 5000 })
+  assert(!(await overlay.$('.setup-card[data-step="perm-location"] button:has-text("Allow")')), 'still offers Allow after it did not stick')
+  assert(await overlay.$('.setup-card[data-step="perm-location"] button:has-text("Not now")'), 'no Not now for an optional permission')
+  await shot('00e-setup-open-settings')
+  await tapSetup('perm-location', 'Open Settings')
+  await until(async () => (await helper('/state')).privacyOpens.includes('LocationServices'), 4000)
+  // Switched on in System Settings: setup notices by itself and moves on.
+  await helper('/location', { allowed: true })
+  await overlay.waitForSelector('.setup-card[data-step="perm-screen"]', { timeout: 8000 })
+  await tapSetup('perm-screen', 'Allow')
+  await overlay.waitForSelector('.setup-card[data-step="perm-screen"] .setup-note', { timeout: 5000 })
+  // Switched on, but macOS applies it only after Watson reopens: the step waits and offers a restart.
+  await helper('/screen', { allowed: true, afterRestart: true })
+  await sleep(2000)
+  assert(await overlay.$('.setup-card[data-step="perm-screen"] button:has-text("Restart Watson")'), 'no Restart Watson')
+  const saved = (await overlay.evaluate(() => window.watson.getSettings())).setupAt
+  assert(saved === 'perm-screen', `saved step ${saved}`)
+  await shot('00f-setup-restart')
+  await tapSetup('perm-screen', 'Restart Watson')
+  await until(async () => (await helper('/state')).commands.includes('fake.relaunch'), 4000)
+  // After the restart setup carries on at the saved step; Screen Recording is on now, so it's done.
+  await overlay.waitForSelector('.setup-done:has-text("All set, Dana")', { timeout: 8000 })
+  assert(!(await overlay.$('.setup-card[data-step="address"]')), 'started over after the restart')
+  await shot('00g-setup-done-after-restart')
+  const s = await overlay.evaluate(() => window.watson.getSettings())
+  assert(s.onboarded && !s.setupAt, `onboarded ${s.onboarded}, setupAt ${s.setupAt}`)
+  const st = await helper('/state')
+  assert(st.permAsks.join(',') === (calendarAsked ? 'calendar,location,screen' : 'location,screen'), `asked for ${st.permAsks.join(',')}`)
+  return 'location that did not stick → Open Settings (Location Services) → on → moved on by itself; Screen Recording → Restart Watson → resumed and finished; granted ones not asked'
 })
 // Most scenarios talk live; the dictation scenarios switch to the default (dictate, then send).
 await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))
@@ -862,7 +916,7 @@ await scenario('Pass an earlier answer to another AI', async () => {
   assert(!(await overlay.$('.confirm')), 'the attached answer should not trigger a confirmation')
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   return 'both earlier answers went along with the request, no confirmation needed'
-})
+}, { keep: true }) // builds on the hand-offs before it
 
 const USER_APP = 'com.apple.TextEdit'
 const apiSince = async (n) => (await apiRequests()).slice(n)
@@ -967,7 +1021,7 @@ await scenario('A follow-up goes into the same Claude chat', async () => {
   assert(!(await helper('/state')).sent[0].image, 'a screenshot went along unasked')
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   return `sent into “${sent.openChat}”, the chat Watson used last`
-})
+}, { keep: true }) // builds on the hand-offs before it
 
 await scenario('A new request after a recent one asks which chat; sent only after the pick', async () => {
   await talk('Ask Claude about weekend trip ideas for Lisbon')
@@ -986,7 +1040,7 @@ await scenario('A new request after a recent one asks which chat; sent only afte
   assert(sent.openChat === pick && sent.newChat === false, `picked “${pick}”, sent to ${sent.openChat} (new: ${sent.newChat})`)
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   return `options: ${titles.join(' | ')}; sent into the picked chat`
-})
+}, { keep: true }) // builds on the hand-offs before it
 
 await scenario('Saying a number picks the chat', async () => {
   await talk('Ask Claude about a reading list for the holidays')
@@ -998,7 +1052,7 @@ await scenario('Saying a number picks the chat', async () => {
   assert(sent.newChat === false && sent.openChat, `sent to ${sent.openChat} (new: ${sent.newChat})`)
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   return `"number two" picked “${sent.openChat}”`
-})
+}, { keep: true }) // builds on the hand-offs before it
 
 await scenario('Dismissing the chat picker sends nothing and keeps the words', async () => {
   await talk('Ask Claude about a birthday gift for my sister')
@@ -1016,7 +1070,7 @@ await scenario('Dismissing the chat picker sends nothing and keeps the words', a
   await overlay.waitForSelector('.draft textarea', { timeout: 5000 })
   await overlay.evaluate(() => window.watson.cancelDraft())
   return 'nothing was typed; the request waits in the pill'
-})
+}, { keep: true }) // builds on the hand-offs before it
 
 await scenario('Automations: schedule one, see it in the dashboard', async () => {
   await overlay.evaluate(() => window.watson.ask('Turn off my Mac at 11 every night'))

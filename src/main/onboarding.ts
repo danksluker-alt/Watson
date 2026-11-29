@@ -1,12 +1,19 @@
 // First-run setup, as a short chat in Watson's panel: one question at a time with taps. It is
-// scripted here (no API calls). Permissions are asked one by one, right where they are needed.
-// Only what can't be a sensible default is asked (voice, personality and widgets have defaults and
-// live in Settings). Nothing is pre-selected and every step needs a tap to move on; closing the panel
-// ends setup. Finishing (or closing) sets `onboarded`.
+// scripted here (no API calls). Only what can't be a sensible default is asked (voice, personality
+// and widgets have defaults and live in Settings). Nothing is pre-selected and every step needs a
+// tap to move on; closing the panel ends setup. Finishing (or closing) sets `onboarded`.
+//
+// Permissions are asked one step at a time and then checked: macOS doesn't always keep an answer
+// (a location "Allow" that stays undetermined, Screen Recording that needs a reopen, Accessibility
+// that is only ever a switch in System Settings). A step that isn't on afterwards shows "Open
+// Settings" for its exact pane and checks again every 1.5 s (for 2 minutes) and whenever Watson
+// comes to the front, moving on by itself once it is on. The current step is saved, so a restart
+// (Restart Watson, or macOS's own "Quit & Reopen") picks up where it was.
 import type { AgentTarget, PermissionStatus, SetupStep, Settings } from '@shared/types'
 import { assistantOf, chooseAssistant } from '@shared/aiApps'
+import { granted, isPermStep, missingFor, PERM_STEPS, planSetup, stepAfter, stepFrom, type PermKey, type PermStepId, type StepId } from './setupPlan'
 
-export type PermKey = 'microphone' | 'speech' | 'accessibility' | 'calendar' | 'screen' | 'location'
+export type { PermKey }
 
 export type SetupDeps = {
   settings: () => Settings
@@ -19,195 +26,342 @@ export type SetupDeps = {
   installedAssistants: () => Promise<string[] | null>
   addApp: (agents: AgentTarget[], app: { name: string; bundleId: string }) => AgentTarget[]
   permissions: () => Promise<PermissionStatus | null>
-  /** Ask macOS for one permission (its own prompt, or System Settings if it was answered before). */
-  askPermission: (which: PermKey) => Promise<void>
+  /** Ask macOS for one permission (its own prompt, or nothing if it was answered before). */
+  askPermission: (which: PermKey) => Promise<PermissionStatus | null>
+  /** Opens System Settings at this Privacy & Security pane. */
+  openSettings: (pane: string) => void
+  /** A permission step finished with everything on (e.g. location: look up where the Mac is). */
+  granted?: (step: PermStepId) => void
+  /** Quits and reopens Watson; setup carries on at the saved step. */
+  relaunch: () => void
   show: (step: SetupStep) => void
   finish: (text: string) => void
 }
 
-type Step = Omit<SetupStep, 'index' | 'total'> & { apply?: (values: string[], text: string) => Promise<void> | void }
+type Step = { question: string; options: SetupStep['options']; multiple?: boolean; input?: SetupStep['input']; link?: SetupStep['link']; visual?: SetupStep['visual']; note?: string; waiting?: boolean }
 
-const granted = (v: string | boolean | undefined) => v === true || v === 'granted'
+const QUESTIONS: Record<PermStepId, string> = {
+  'perm-voice': 'To hear and understand you, I’ll need your microphone and speech recognition. Both stay on this Mac.',
+  'perm-accessibility': 'To pass requests to your AI apps and read their answers, I’ll need Accessibility.',
+  'perm-calendar': 'Shall I keep an eye on your calendar and reminders?',
+  'perm-location': 'Shall I use your location for weather and local answers?',
+  'perm-screen': 'Shall I read your desktop widgets and look at your screen when you ask? That’s Screen Recording.',
+}
 
-// `essential`: Watson can't do its job without it, so the only way on is Allow.
-const PERMS: { key: PermKey; question: string; field: keyof PermissionStatus; essential?: boolean }[] = [
-  { key: 'microphone', question: 'To hear you, I’ll need your microphone.', field: 'microphone', essential: true },
-  { key: 'speech', question: 'And speech recognition, so I understand you. It stays on this Mac.', field: 'speech', essential: true },
-  { key: 'accessibility', question: 'To pass requests to your AI apps and read their answers, I’ll need Accessibility.', field: 'accessibility' },
-  { key: 'calendar', question: 'Shall I keep an eye on your calendar and reminders?', field: 'calendar' },
-  { key: 'location', question: 'Shall I use your location for weather and local answers?', field: 'location' },
-]
+/** The status fields one macOS request answers. */
+const ASKS: Record<PermKey, (keyof PermissionStatus)[]> = {
+  microphone: ['microphone'],
+  speech: ['speech'],
+  accessibility: ['accessibility'],
+  calendar: ['calendar', 'reminders'],
+  location: ['location'],
+  screen: ['screenRecording'],
+}
+
+const POLL_MS = 1500
+const POLL_FOR_MS = 120_000
 
 export class Setup {
   active = false
-  private steps: Step[] = []
-  private at = 0
+  private at: StepId = 'address'
+  private plan: StepId[] = []
   private name = ''
+  private wantsName = false
+  private agentsPicked = false
+  private perms: PermissionStatus | null = null
+  private appOptions: SetupStep['options'] = []
+  private found: { name: string; bundleId: string }[] = []
+  private installed: string[] | null = null
+  /** The permission step asked macOS and is now waiting for the switch in System Settings. */
+  private waiting = false
+  private poll: ReturnType<typeof setInterval> | null = null
+  private pollUntil = 0
+  private checking = false
+  private busy = false
 
   constructor(private deps: SetupDeps) {}
 
   current(): SetupStep | null {
-    const s = this.active ? this.steps[this.at] : undefined
-    return s ? this.view(s) : null
+    return this.active ? this.view() : null
   }
 
-  private view(s: Step): SetupStep {
-    const { apply: _apply, ...step } = s
-    return { ...step, index: this.at, total: this.steps.length }
-  }
-
-  async start() {
+  /** `resume`: carry on at the step saved before a restart (Watson's own start-up). */
+  async start(opts: { resume?: boolean } = {}) {
     const d = this.deps
+    this.stopPolling()
     const s = d.settings()
-    const perms = await d.permissions().catch(() => null)
-    const found = await d.foundApps().catch(() => [])
-    const installed = await d.installedAssistants().catch(() => null)
-    const perm = (key: PermKey): Step[] => {
-      const p = PERMS.find((x) => x.key === key)!
-      if (!perms || granted(perms[p.field])) return []
-      return [
-        {
-          id: `perm-${key}`,
-          question: p.question,
-          visual: 'permission',
-          options: [{ value: 'allow', label: 'Allow' }, ...(p.essential ? [] : [{ value: 'later', label: 'Not now' }])],
-          apply: async (v) => void (v[0] === 'allow' && (await d.askPermission(key))),
-        },
-      ]
-    }
-    const agents = s.agents
-    const nameStep: Step = {
-      id: 'name',
-      question: 'Very good. And what is your name?',
-      input: { placeholder: 'Your name' },
-      options: [{ value: 'ok', label: 'Continue' }],
-      apply: (_v, text) => {
-        const n = text.trim().slice(0, 40)
-        if (!n) return d.save({ address: 'none' })
-        this.name = n
-        d.save({ userName: n, address: 'name' })
-      },
-    }
-    // Hand-offs need Accessibility, so it is asked right after the apps, and only if some were chosen.
-    const accessStep = perm('accessibility')
+    const resumeAt = opts.resume ? s.setupAt : undefined
+    this.perms = await d.permissions().catch(() => null)
+    this.found = await d.foundApps().catch(() => [])
+    this.installed = await d.installedAssistants().catch(() => null)
+    const hasApp = (a: AgentTarget) => Boolean(this.installed && assistantOf(a)?.bundleIds.some((b) => this.installed!.includes(b)))
     // One chip per assistant (its Mac app if installed, else its website); installed apps first.
-    const hasApp = (a: AgentTarget) => Boolean(installed && assistantOf(a)?.bundleIds.some((b) => installed.includes(b)))
-    const ordered = [...agents.filter(hasApp), ...agents.filter((a) => !hasApp(a))]
-    const appOptions = [
+    const ordered = [...s.agents.filter(hasApp), ...s.agents.filter((a) => !hasApp(a))]
+    this.appOptions = [
       ...ordered.map((a) => ({ value: `agent:${a.id}`, label: assistantOf(a)?.label ?? a.name, ...(hasApp(a) ? { hint: 'app' as const } : {}) })),
-      ...found.map((a) => ({ value: `app:${a.bundleId}`, label: a.name, hint: 'app' as const })),
+      ...this.found.map((a) => ({ value: `app:${a.bundleId}`, label: a.name, hint: 'app' as const })),
     ]
-    this.steps = [
-      {
-        id: 'address',
-        question: 'Good day. I’m Watson, at your service. How shall I address you?',
-        options: [
-          { value: 'sir', label: 'Sir' },
-          { value: 'maam', label: 'Ma’am' },
-          { value: 'name', label: 'By my name' },
-          { value: 'none', label: 'Neither' },
-        ],
-        apply: (v) => {
-          const address = (['sir', 'maam', 'name', 'none'] as const).find((a) => a === v[0]) ?? 'none'
-          d.save({ address })
-          if (address === 'name') this.insertNext(nameStep)
-        },
-      },
-      ...(d.hasApiKey()
-        ? []
-        : [
-            {
-              id: 'key',
-              question: 'To think, I use Claude. Paste your Anthropic API key; it stays in your Mac’s Keychain.',
-              input: { placeholder: 'sk-ant-…', secret: true },
-              link: { label: 'Get a key', url: 'https://console.anthropic.com/settings/keys' },
-              options: [{ value: 'ok', label: 'Save' }],
-              apply: (_v: string[], text: string) => void (text.trim() && d.saveApiKey(text.trim())),
-            } satisfies Step,
-          ]),
-      ...perm('microphone'),
-      ...perm('speech'),
-      {
-        id: 'talk',
-        question: 'When you click me and speak, shall I…',
-        options: [
-          { value: 'review', label: 'Show your words, then you send' },
-          { value: 'live', label: 'Answer as soon as you stop' },
-        ],
-        apply: (v) => d.save({ inputMode: v[0] === 'live' ? 'live' : 'review' }),
-      },
-      {
-        id: 'wake',
-        question: 'Shall I listen for “Hey Watson” so you can call me hands-free?',
-        options: [
-          { value: 'on', label: 'Yes, listen for it' },
-          { value: 'off', label: 'No, I’ll click' },
-        ],
-        apply: (v) => d.save({ wakeWord: v[0] === 'on' }),
-      },
-      ...(appOptions.length
-        ? [
-            {
-              id: 'apps',
-              question: 'Which AI assistants do you use? I can pass requests to them for you.',
-              multiple: true,
-              options: [...appOptions, { value: 'none', label: 'None of these' }],
-              apply: (v: string[]) => {
-                let next = agents.map((a) => (v.includes(`agent:${a.id}`) ? chooseAssistant(a, installed) : { ...a, enabled: false }))
-                for (const a of found) if (v.includes(`app:${a.bundleId}`)) next = d.addApp(next, a)
-                const enabled = next.filter((a) => a.enabled)
-                const patch: Partial<Settings> = { agents: next }
-                if (enabled.length && !enabled.some((a) => a.id === s.defaultAgent)) patch.defaultAgent = enabled[0].id
-                d.save(patch)
-                if (enabled.length && accessStep.length) this.insertNext(accessStep[0])
-              },
-            } satisfies Step,
-          ]
-        : accessStep),
-      ...perm('calendar'),
-      ...perm('location'),
-    ]
-    this.at = 0
+    this.name = resumeAt && s.address === 'name' ? s.userName : ''
+    this.wantsName = Boolean(resumeAt) && s.address === 'name'
+    // Before the assistants are picked, Accessibility isn't planned (unless there is nothing to pick).
+    this.agentsPicked = (Boolean(resumeAt) || !this.appOptions.length) && s.agents.some((a) => a.enabled)
+    this.waiting = false
+    this.replan()
+    const first = stepFrom(this.plan, resumeAt)
     this.active = true
-    d.show(this.view(this.steps[0]))
+    if (!first) return this.done()
+    if (resumeAt) console.log(`[watson] setup resumed at ${first}`)
+    this.go(first)
+  }
+
+  private replan() {
+    this.plan = planSetup({
+      hasApiKey: this.deps.hasApiKey(),
+      perms: this.perms,
+      hasAppChoices: this.appOptions.length > 0,
+      wantsName: this.wantsName,
+      agentsPicked: this.agentsPicked,
+    })
+  }
+
+  private go(id: StepId) {
+    this.at = id
+    this.waiting = false
+    this.stopPolling()
+    // Saved with the step: a restart (or quitting) in the middle carries on here next time.
+    this.deps.save({ setupAt: id, onboarded: false })
+    this.deps.show(this.view())
+  }
+
+  private step(id: StepId): Step {
+    if (isPermStep(id)) {
+      const p = PERM_STEPS[id]
+      const later = p.essential ? [] : [{ value: 'later', label: 'Not now' }]
+      if (!this.waiting) return { question: QUESTIONS[id], visual: 'permission', options: [{ value: 'allow', label: 'Allow' }, ...later] }
+      const off = missingFor(id, this.perms)
+      const names = (off.length ? off : p.fields).map((f) => f.name).join(' and ')
+      const note = p.restart
+        ? `macOS hasn’t turned on ${names} for me yet. Open Settings and switch Watson on. If macOS asks, choose Quit & Reopen, or tap Restart Watson; I’ll carry on right here.`
+        : `macOS hasn’t turned on ${names} for me yet. Open Settings and switch Watson on; I’ll carry on by myself.`
+      return {
+        question: QUESTIONS[id],
+        visual: 'permission',
+        waiting: true,
+        note,
+        options: [{ value: 'open', label: 'Open Settings' }, ...(p.restart ? [{ value: 'restart', label: 'Restart Watson' }] : []), ...later],
+      }
+    }
+    switch (id) {
+      case 'address':
+        return {
+          question: 'Good day. I’m Watson, at your service. How shall I address you?',
+          options: [
+            { value: 'sir', label: 'Sir' },
+            { value: 'maam', label: 'Ma’am' },
+            { value: 'name', label: 'By my name' },
+            { value: 'none', label: 'Neither' },
+          ],
+        }
+      case 'name':
+        return { question: 'Very good. And what is your name?', input: { placeholder: 'Your name' }, options: [{ value: 'ok', label: 'Continue' }] }
+      case 'key':
+        return {
+          question: 'To think, I use Claude. Paste your Anthropic API key; it stays in your Mac’s Keychain.',
+          input: { placeholder: 'sk-ant-…', secret: true },
+          link: { label: 'Get a key', url: 'https://console.anthropic.com/settings/keys' },
+          options: [{ value: 'ok', label: 'Save' }],
+        }
+      case 'talk':
+        return {
+          question: 'When you click me and speak, shall I…',
+          options: [
+            { value: 'review', label: 'Show your words, then you send' },
+            { value: 'live', label: 'Answer as soon as you stop' },
+          ],
+        }
+      case 'wake':
+        return {
+          question: 'Shall I listen for “Hey Watson” so you can call me hands-free?',
+          options: [
+            { value: 'on', label: 'Yes, listen for it' },
+            { value: 'off', label: 'No, I’ll click' },
+          ],
+        }
+      case 'apps':
+        return {
+          question: 'Which AI assistants do you use? I can pass requests to them for you.',
+          multiple: true,
+          options: [...this.appOptions, { value: 'none', label: 'None of these' }],
+        }
+    }
+  }
+
+  private view(): SetupStep {
+    const st = this.step(this.at)
+    const index = Math.max(0, this.plan.indexOf(this.at))
+    return { id: this.at, index, total: Math.max(this.plan.length, index + 1), ...st }
   }
 
   /** A tap on the card. A step needs a real answer: an empty pick, or an empty box, keeps it open. */
   async answer(stepId: string, values: string[], text = '') {
-    const step = this.steps[this.at]
-    if (!this.active || !step || step.id !== stepId) return
+    // A check that is moving the step on finishes first; a tap meant for the old step is then dropped.
+    for (let i = 0; this.checking && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
+    if (!this.active || this.busy || stepId !== this.at) return
+    const step = this.step(this.at)
     const valid = step.input ? text.trim().length > 0 : values.length > 0 && values.every((v) => step.options.some((o) => o.value === v))
     if (!valid) return
+    this.busy = true
     try {
-      await step.apply?.(values, text)
+      const stay = await this.apply(this.at, values, text)
+      if (stay || !this.active) return
+      await this.advance()
     } catch (e) {
-      console.warn(`[watson] setup step ${step.id}:`, e instanceof Error ? e.message : e)
+      console.warn(`[watson] setup step ${stepId}:`, e instanceof Error ? e.message : e)
+      await this.advance()
+    } finally {
+      this.busy = false
     }
-    this.at++
-    if (this.at >= this.steps.length) return this.done()
-    this.deps.show(this.view(this.steps[this.at]))
   }
 
-  /** A follow-up question right after the current one (e.g. the name after "By name"). */
-  private insertNext(step: Step) {
-    if (this.steps[this.at + 1]?.id !== step.id) this.steps.splice(this.at + 1, 0, step)
+  /** Returns true when the step stays open (a permission that isn't on yet). */
+  private async apply(id: StepId, values: string[], text: string): Promise<boolean> {
+    const d = this.deps
+    const v = values[0]
+    if (isPermStep(id)) {
+      if (v === 'later') return false
+      if (v === 'restart') {
+        console.log('[watson] setup: restarting to apply a permission')
+        d.relaunch()
+        return true
+      }
+      if (v === 'open') {
+        const off = missingFor(id, this.perms)
+        d.openSettings((off[0] ?? PERM_STEPS[id].fields[0]).pane)
+        this.startPolling()
+        return true
+      }
+      // Allow: macOS's own prompts, one after the other, then a check.
+      for (const key of PERM_STEPS[id].asks) {
+        // Already on (e.g. the microphone, with only speech recognition missing): not asked again.
+        const fields = ASKS[key]
+        if (this.perms && fields.every((f) => granted(this.perms![f]))) continue
+        const p = await d.askPermission(key).catch(() => null)
+        if (p) this.perms = p
+      }
+      if (!missingFor(id, this.perms).length) {
+        d.granted?.(id)
+        return false
+      }
+      console.log(`[watson] setup: ${id} not on after asking`)
+      this.waiting = true
+      d.show(this.view())
+      this.startPolling()
+      return true
+    }
+    switch (id) {
+      case 'address': {
+        const address = (['sir', 'maam', 'name', 'none'] as const).find((a) => a === v) ?? 'none'
+        d.save({ address })
+        this.wantsName = address === 'name'
+        return false
+      }
+      case 'name': {
+        const n = text.trim().slice(0, 40)
+        if (!n) d.save({ address: 'none' })
+        else {
+          this.name = n
+          d.save({ userName: n, address: 'name' })
+        }
+        return false
+      }
+      case 'key':
+        if (text.trim()) d.saveApiKey(text.trim())
+        return false
+      case 'talk':
+        d.save({ inputMode: v === 'live' ? 'live' : 'review' })
+        return false
+      case 'wake':
+        d.save({ wakeWord: v === 'on' })
+        return false
+      case 'apps': {
+        const s = d.settings()
+        let next = s.agents.map((a) => (values.includes(`agent:${a.id}`) ? chooseAssistant(a, this.installed) : { ...a, enabled: false }))
+        for (const a of this.found) if (values.includes(`app:${a.bundleId}`)) next = d.addApp(next, a)
+        const enabled = next.filter((a) => a.enabled)
+        const patch: Partial<Settings> = { agents: next }
+        if (enabled.length && !enabled.some((a) => a.id === s.defaultAgent)) patch.defaultAgent = enabled[0].id
+        d.save(patch)
+        this.agentsPicked = enabled.length > 0
+        return false
+      }
+    }
+    return false
+  }
+
+  private async advance() {
+    if (!this.active) return
+    this.perms = (await this.deps.permissions().catch(() => null)) ?? this.perms
+    this.replan()
+    const next = stepAfter(this.plan, this.at)
+    if (!next) return this.done()
+    this.go(next)
+  }
+
+  private startPolling() {
+    this.pollUntil = Date.now() + POLL_FOR_MS
+    if (this.poll) return
+    this.poll = setInterval(() => {
+      if (Date.now() > this.pollUntil) return this.stopPolling()
+      void this.recheck()
+    }, POLL_MS)
+  }
+
+  private stopPolling() {
+    if (this.poll) clearInterval(this.poll)
+    this.poll = null
+  }
+
+  /** Looks again at a permission step waiting for System Settings (also when Watson comes to the front). */
+  async recheck() {
+    if (!this.active || !this.waiting || this.checking || this.busy || !isPermStep(this.at)) return
+    const id = this.at
+    this.checking = true
+    try {
+      const p = await this.deps.permissions().catch(() => null)
+      if (!this.active || this.at !== id || !this.waiting || this.busy || !p) return
+      this.perms = p
+      if (missingFor(id, p).length) {
+        if (!this.poll) this.startPolling()
+        return
+      }
+      console.log(`[watson] setup: ${id} is on now`)
+      this.deps.granted?.(id)
+      this.waiting = false
+      this.stopPolling()
+      await this.advance()
+    } finally {
+      this.checking = false
+    }
   }
 
   /** Another request took over the panel: setup carries on next time Watson starts. */
   pause() {
     this.active = false
+    this.stopPolling()
   }
 
   /** Closed (Esc or ×): that skips the rest; Settings → Set up again brings it back. */
   close() {
     if (!this.active) return
     this.active = false
-    this.deps.save({ onboarded: true })
+    this.stopPolling()
+    this.deps.save({ onboarded: true, setupAt: undefined })
   }
 
   private done() {
     this.active = false
-    this.deps.save({ onboarded: true })
+    this.stopPolling()
+    this.deps.save({ onboarded: true, setupAt: undefined })
     const s = this.deps.settings()
     const key = s.hotkey.replace('Alt', '⌥').replace('Shift', '⇧').replace('Command', '⌘').replace(/\+/g, ' ')
     const who = this.name || (s.address === 'sir' ? 'sir' : s.address === 'maam' ? 'ma’am' : '')

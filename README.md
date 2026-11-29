@@ -36,26 +36,57 @@ Watson does the running around for you:
 
 ## Install
 
-Watson is built and tested locally on the Mac (see **Build the app** below): `npm run dist`
-makes `release/mac-arm64/Watson.app`, which goes in **Applications**. Its icon lives in the menu
-bar; the pill sits at the top of your screen. The first launch sets Watson up in a short chat (see
-**First run**).
+You need a Mac with Apple Silicon (M1 or newer) and an Anthropic API key
+([console.anthropic.com](https://console.anthropic.com/settings/keys) → API keys).
 
-Builds are signed with your free **Apple Development** certificate when you have one (Xcode →
-Settings → Accounts, with any Apple ID), so macOS keeps Watson's permissions across rebuilds.
-Without one the build is signed ad hoc and macOS asks for permissions again after each rebuild.
+1. **Download** `Watson-0.1.0-arm64.dmg` and double-click it. A window opens with Watson and an
+   Applications folder.
+2. **Drag Watson onto Applications.** Then eject the disk image (the ⏏ button next to "Watson" in
+   Finder's sidebar).
+3. **Open Watson** from Applications (or Spotlight: ⌘ Space, type "Watson").
+
+   The first time, macOS may say *"Watson" can't be opened because Apple cannot check it for
+   malicious software*. That's because Watson isn't notarized by Apple (that needs a paid developer
+   account), not because anything is wrong. To open it anyway:
+   - **Right-click** (or Control-click) Watson in Applications and choose **Open**, then click
+     **Open** in the message that appears. You only do this once.
+   - If there's no **Open** button: open **System Settings → Privacy & Security**, scroll down to the
+     message about Watson, click **Open Anyway**, enter your Mac password, and click **Open**.
+4. **Answer a few questions.** Watson appears as a small circle at the top of your screen and asks,
+   one tap at a time, what it needs: how to address you, your API key, and the permissions below. It
+   checks each permission after you allow it; if macOS didn't turn it on, **Open Settings** takes you
+   straight to the right switch, and Watson carries on by itself as soon as it's on.
+
+That's it. Press **⌥ Space** or click the circle and talk. Watson's icon is also in the menu bar.
+
+While you answer, Watson downloads its natural voice in the background (about 90 MB, once); the last
+setup card shows how far along it is, and offers **Try again** if the download failed. Until it's done
+Watson speaks with the Mac's own voice.
+
+Your desktop widgets show up in Watson's dashboard by themselves once Screen Recording is on; there's
+nothing to add.
 
 Watson writes a log to `~/Library/Logs/Watson/watson.log` (no keys or conversation text).
 
-The GitHub Actions workflows in `.github/workflows` only run when started by hand
-(Actions → Run workflow); pushes don't trigger them.
-
 ## First run
 
-The first time Watson opens, it greets you in its panel and sets itself up in a short chat, one tap per
-question, asking only what can't be a sensible default: how to address you (sir, ma'am, your name or
-neither), your API key if none is saved, the microphone and speech permissions, how a click talks,
-"Hey Watson", which AI assistants you use (then Accessibility, if you picked any) and your calendar.
+Setup is a short chat in Watson's panel, one tap per question, asking only what can't be a sensible
+default, in this order: how to address you (sir, ma'am, your name or neither), your API key if none
+is saved, the **microphone and speech recognition** (needed, so Allow is the only way on), how a click
+talks, "Hey Watson", which AI assistants you use, then **Accessibility** (only if you picked an
+assistant: it's always a switch in System Settings), **Calendars and Reminders** (one question),
+**Location** ("for weather and local answers") and **Screen Recording** ("so I can read your widgets
+and look at your screen when you ask"). Permissions already on are never asked; the optional ones have
+**Not now**.
+
+macOS doesn't always keep an answer: a location "Allow" can stay undecided, Screen Recording often
+applies only after the app reopens, and Accessibility is never a prompt. So after each permission
+Watson checks. If it isn't on, the card shows **Open Settings** (the exact Privacy & Security pane) and
+checks again every couple of seconds, and whenever Watson comes back to the front, moving on by itself
+once it's on. For Screen Recording it also offers **Restart Watson**; after a restart (or macOS's own
+"Quit & Reopen"), setup picks up at the same step. Mail, Notes and Contacts are asked by macOS the
+first time you use them.
+
 Nothing is chosen for you and each question needs an answer to move on; closing the panel ends setup.
 The male natural voice, the butler manner and widgets are defaults you can change in Settings. No API
 calls. **Settings → Set up again** runs it again.
@@ -263,8 +294,20 @@ The first run sets Watson up in a short chat; everything can also be done in Set
 npm run dist
 ```
 
-This builds `release/mac-arm64/Watson.app` with its icon, signed for your Mac only
-(`scripts/sign-identity.sh` picks the certificate). Drag it to Applications.
+This builds `release/mac-arm64/Watson.app` with its icon, signs it (`scripts/sign-identity.sh` picks
+the certificate) and packs it into the installer `release/Watson-<version>-arm64.dmg` (Watson plus an
+Applications shortcut). `npm run dmg` repacks an app that's already built. The script then mounts the
+disk image read-only and checks the copy inside: signature valid, helper present, and no Kokoro voice
+model (it downloads on first launch).
+
+Builds are signed with your free **Apple Development** certificate when you have one (Xcode →
+Settings → Accounts, with any Apple ID), so macOS keeps Watson's permissions across rebuilds. Without
+one the build is signed ad hoc and macOS asks for permissions again after each rebuild. Either way the
+app isn't notarized, so other people open it the first time with right-click → **Open** (see
+**Install**).
+
+The GitHub Actions workflows in `.github/workflows` only run when started by hand
+(Actions → Run workflow); pushes don't trigger them.
 
 ## Things to say
 
@@ -358,11 +401,15 @@ npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
   the voice, barge-in, a Claude app (with a chat sidebar) and a browser running Grok that answer
   after a delay, window text and screenshots for "look", desktop widgets (a picture per widget from
   `tests/fixtures/widgets/`), and Calendar, Reminders, Notes, Contacts, Mail, Shortcuts, Spotify and the
-  battery. `POST /screen {allowed:false}` turns Screen Recording off.
+  battery. `POST /screen {allowed:false}` turns Screen Recording off (`afterRestart: true`: on, but
+  only after Watson restarts); `POST /location {unanswered:true, sticks:false}` makes the next location
+  "Allow" not stick. Setup's **Open Settings** and **Restart Watson** are recorded, never real.
 - `tests/e2e/mock-api.mjs` plays the Claude API (streaming and tool calls) and the weather and
   stock services, and counts the images in each request (only screenshot turns may carry one).
 
-It clicks through the everyday scenarios and saves screenshots to `screenshots/e2e/`. It does
+It clicks through the everyday scenarios and saves screenshots to `screenshots/e2e/`. Between
+scenarios the app's test seam stops running hand-offs and forgets remembered chats, so one scenario
+can't reach into the next (scenarios that build on the one before say so with `keep`). It does
 not cover the Swift layer or real model answers; try those on your Mac.
 
 ## Not built yet

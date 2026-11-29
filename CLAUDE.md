@@ -213,3 +213,24 @@
   male too). `WATSON_TTS=apple|fake|kokoro` (e2e uses `fake`; `WATSON_FAKE_OS` alone means off). Check a
   build with `scripts/tts-smoke.mjs`. electron-builder unpacks `onnxruntime-node/bin` and drops its
   Windows/Linux binaries.
+- First-run setup: `planSetup` (`src/main/setupPlan.ts`, pure, unit-tested) decides the steps, re-planned
+  after every answer: address → name → key → `perm-voice` (mic + speech, Allow only) → talk → wake → apps →
+  `perm-accessibility` (only if assistants picked) → `perm-calendar` (+ reminders) → `perm-location` →
+  `perm-screen`. Granted permissions are never asked. After Allow the step checks; if macOS didn't keep it
+  (seen: location Allow stayed undetermined) it shows Open Settings (exact pane via `openPrivacy`), polls
+  `permissions` every 1.5 s for 2 min and on app focus, and moves on by itself. Screen adds Restart Watson
+  (`relaunchWatson`); `setupAt` (with `onboarded: false`) is saved per step so a restart resumes there.
+  The last card (`id: 'done'`, `SetupDone`) shows the natural voice download / Try again. On helper ready,
+  mic/speech are asked only once onboarded (setup asks otherwise).
+- Installer: `npm run dist` = helper + build + `--dir` + `sign-adhoc.sh` + `scripts/make-dmg.sh` →
+  `release/Watson-<version>-arm64.dmg` (electron-builder `--prepackaged`, so the DMG holds the signed app;
+  the script mounts it and checks signature, helper, no Kokoro model). `npm run dmg` repacks only. Not
+  notarized (free cert): README says right-click → Open.
+- e2e isolation: `reset()` calls the main-process seam `globalThis.__watsonTestReset(keep)` (WATSON_FAKE_OS
+  only): `delegations.cancelAll` (bumps a generation: queued hand-offs are never typed, waiting ones stop,
+  nothing late is announced or noted), clears announceQueue/draft/parked, capture = setting, and unless
+  `keep` forgets remembered chats + brain conversation. Chained scenarios pass `{ keep: true }`. Fake
+  helper: `privacy.open` and `fake.relaunch` are recorded (tests never open System Settings or relaunch).
+- Esc/dismiss sets `liveTalk = false`: a speech end (`speak.idle`, not stopped) arriving just after Esc used
+  to start a follow-up listen; in e2e that listen opened under the next scenario's pill click, which hit the
+  "click your words to type" area (`takeOver('')` → empty draft, ui `dictate/idle`) and the hand-off never went.

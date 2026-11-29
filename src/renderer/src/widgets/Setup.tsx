@@ -1,15 +1,56 @@
 // A step of the first-run setup: one question, a tap to answer. Nothing is chosen in advance and
 // there is no skipping: the way on is to pick (or type) an answer.
-import { useState } from 'react'
-import type { SetupStep } from '@shared/types'
-import { Calendar, Check, Hand, Location, Mic, Monitor, Wave } from '../components/Icons'
+import { useEffect, useState } from 'react'
+import type { NeuralStatus, SetupStep } from '@shared/types'
+import { Calendar, Check, Hand, Location, Mic, Monitor } from '../components/Icons'
 
 const PERM_ICON: Record<string, React.ReactNode> = {
-  'perm-microphone': <Mic size={20} />,
-  'perm-speech': <Wave size={20} />,
+  'perm-voice': <Mic size={20} />,
   'perm-accessibility': <Hand size={20} />,
   'perm-calendar': <Calendar size={20} />,
   'perm-location': <Location size={19} />,
+  'perm-screen': <Monitor size={19} />,
+}
+
+/** The last card: "All set", plus the natural voice's download while it is still coming (or Try again). */
+export function SetupDone({ text }: { text: string }) {
+  const [voice, setVoice] = useState<NeuralStatus | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.watson.neuralStatus().then((s) => live && setVoice(s))
+    const off = window.watson.onNeuralStatus((s) => setVoice(s))
+    return () => {
+      live = false
+      off()
+    }
+  }, [])
+  const pct = Math.round(voice?.progress ?? 0)
+  return (
+    <div className="card setup-card setup-done" data-step="done">
+      <div className="setup-main">
+        <span className="setup-perm">
+          <Check size={20} />
+        </span>
+        <div className="setup-q">{text}</div>
+      </div>
+      {(voice?.state === 'downloading' || voice?.state === 'missing') && (
+        <div className="setup-voice" data-voice="downloading">
+          <span>Getting my natural voice ready{voice.state === 'downloading' && pct > 0 ? ` · ${pct}%` : '…'}</span>
+          <span className="setup-bar">
+            <i style={{ width: `${Math.max(4, pct)}%` }} />
+          </span>
+        </div>
+      )}
+      {voice?.state === 'error' && (
+        <div className="setup-voice" data-voice="error">
+          <span>My natural voice didn’t download. I’ll use the Mac’s voice until it does.</span>
+          <button className="setup-link" onClick={() => window.watson.downloadNeural()}>
+            Try again
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function SetupCard({ data }: { data: SetupStep }) {
@@ -18,7 +59,8 @@ export function SetupCard({ data }: { data: SetupStep }) {
   const [sent, setSent] = useState(false)
   const send = (values: string[]) => {
     if (sent) return
-    setSent(true)
+    // "Open Settings" can be tapped again (the step stays open until the switch is on).
+    if (values[0] !== 'open') setSent(true)
     window.watson.answerSetup(data.id, values, text)
   }
   // "None of these" stands alone: picking it clears the others, picking another clears it.
@@ -39,6 +81,12 @@ export function SetupCard({ data }: { data: SetupStep }) {
         {data.visual === 'permission' && <span className="setup-perm">{PERM_ICON[data.id]}</span>}
         <div className="setup-q">{data.question}</div>
       </div>
+      {data.note && (
+        <div className="setup-note" role="status">
+          {data.waiting && <span className="setup-wait" aria-hidden />}
+          {data.note}
+        </div>
+      )}
       {data.input && (
         <input
           className="setup-input"

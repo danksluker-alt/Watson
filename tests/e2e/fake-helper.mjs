@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { privacyOpens: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -58,10 +58,14 @@ const DESKTOP_WIDGETS = JSON.parse(fs.readFileSync(new URL('../fixtures/desktop-
 const WIDGET_PNGS = Object.fromEntries(DESKTOP_WIDGETS.map((w) => [w.id, fs.readFileSync(new URL(`../fixtures/widgets/${w.id}.png`, import.meta.url)).toString('base64')]))
 /** Screen Recording (POST /screen turns it off for a test). */
 let screenAllowed = true
+/** Switched on in System Settings, but (like macOS) only reported after Watson restarts. */
+let screenAfterRestart = false
 /** Calendars and Reminders start unanswered, so first-run setup has a permission to ask for. */
 let calendarAsked = false
 /** Location Services: unanswered until setup asks; POST /location turns it on or off (a denied Mac). */
 let location = 'unknown'
+/** false: "Allow" on the location prompt doesn't stick (seen on a real Mac): it stays unanswered. */
+let locationSticks = true
 /** Where the Mac is (made up: Provo, Utah). */
 const LOCATION = JSON.parse(fs.readFileSync(new URL('../fixtures/location-provo.json', import.meta.url), 'utf8'))
 /** The assistants' Mac apps installed here: only Claude (the others open their websites). */
@@ -326,10 +330,19 @@ async function handle(msg) {
     case 'permissions.request':
       if (cmd === 'permissions.request') calendarAsked = true
       return reply(id, permissionState())
+    case 'privacy.open':
+      // The app opened System Settings at this pane (tests never open the real one).
+      log.privacyOpens.push(msg.pane)
+      return reply(id)
+    case 'fake.relaunch':
+      // Watson "restarted": a Screen Recording switch made earlier now counts.
+      if (screenAfterRestart) screenAllowed = true
+      screenAfterRestart = false
+      return reply(id)
     case 'permissions.ask':
       log.permAsks.push(msg.which)
       if (msg.which === 'calendar') calendarAsked = true
-      if (msg.which === 'location' && location === 'unknown') location = 'granted'
+      if (msg.which === 'location' && location === 'unknown' && locationSticks) location = 'granted'
       return reply(id, permissionState())
     case 'location.get':
       log.locationGets.push(location)
@@ -479,15 +492,21 @@ http
       for (const k of Object.keys(log)) log[k] = []
       answerScale = 1
       screenAllowed = true
+      screenAfterRestart = false
+      locationSticks = true
       return res.end('{}')
     }
     if (req.url === '/screen') {
-      screenAllowed = Boolean(body.allowed)
+      // afterRestart: the switch is on, but macOS applies it only once Watson is reopened.
+      if (body.afterRestart) screenAfterRestart = Boolean(body.allowed)
+      else screenAllowed = Boolean(body.allowed)
       return res.end('{}')
     }
     if (req.url === '/location') {
       // Location Services turned on or off for Watson (in System Settings): the helper says so.
-      location = body.allowed ? 'granted' : 'denied'
+      // { unanswered: true, sticks: false }: never answered, and the next "Allow" won't stick.
+      if ('sticks' in body) locationSticks = Boolean(body.sticks)
+      location = body.unanswered ? 'unknown' : body.allowed ? 'granted' : 'denied'
       out({ ev: 'location', status: location })
       return res.end('{}')
     }

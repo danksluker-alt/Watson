@@ -237,6 +237,10 @@ export type SetupStep = {
   visual?: 'widgets' | 'permission'
   /** A link shown with the step (e.g. where to get an API key). */
   link?: { label: string; url: string }
+  /** A permission step that asked macOS and now waits for the switch in System Settings. */
+  waiting?: boolean
+  /** A line under the question (what to do in System Settings). */
+  note?: string
 }
 
 /**
@@ -398,6 +402,8 @@ export type Settings = {
   pillPlace: PillPlace | null
   /** The first-run setup was finished or skipped (Settings → Set up again runs it again). */
   onboarded: boolean
+  /** The setup step on screen, so a restart (e.g. for Screen Recording) carries on there. */
+  setupAt?: string
   /** Watson's manner: a refined butler (default), friendly, straight to the point, or the user's own words. */
   personality: 'butler' | 'friendly' | 'direct' | 'custom'
   customPersonality: string

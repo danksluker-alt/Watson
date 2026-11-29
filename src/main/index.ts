@@ -30,7 +30,7 @@ import { buildWidget, macWidgetParams, paramsOf, REFRESH } from './widgets'
 import { locator } from './location'
 import { pickTiles } from '@shared/tiles'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
-import { Setup, type PermKey } from './onboarding'
+import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
@@ -1122,8 +1122,6 @@ async function readOneWidget(id: number): Promise<{ text: string; image?: string
 
 // ---------------- First-run setup ----------------
 
-const PANES: Record<PermKey, string> = { microphone: 'Microphone', speech: 'SpeechRecognition', accessibility: 'Accessibility', calendar: 'Calendars', screen: 'ScreenCapture', location: 'LocationServices' }
-
 /** Which of the known assistants' Mac apps are installed (null when that can't be checked). */
 async function installedAssistants(): Promise<string[] | null> {
   if (!helper.ready) return null
@@ -1132,7 +1130,8 @@ async function installedAssistants(): Promise<string[] | null> {
 
 const setup = new Setup({
   settings: () => getSettings(),
-  save: (patch) => void setSettings(patch),
+  // Only the step marker: no need to reconfigure the helper for that.
+  save: (patch) => void (Object.keys(patch).every((k) => k === 'setupAt' || k === 'onboarded') ? updateSettings(patch) : setSettings(patch)),
   hasApiKey: () => secretStatus().anthropic,
   saveApiKey: (key) => {
     setSecret('anthropic', key)
@@ -1147,25 +1146,22 @@ const setup = new Setup({
   installedAssistants,
   addApp: (agents, a) => addAppAgent(agents, a),
   permissions: async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null),
-  askPermission: async (which) => {
-    if (!helper.ready) return
-    const p = await helper.request<PermissionStatus>('permissions.ask', { which }, 120_000).catch(() => null)
-    const field = which === 'screen' ? 'screenRecording' : which
-    const v = p?.[field as keyof PermissionStatus]
-    // Answered "Don't allow" before: macOS won't ask again, so open the switch in System Settings.
-    if (v !== true && v !== 'granted') openPrivacy(PANES[which])
-    else if (which === 'location') {
-      locator.invalidate()
-      void locator.refresh()
-    }
+  askPermission: async (which) => (helper.ready ? helper.request<PermissionStatus>('permissions.ask', { which }, 120_000).catch(() => null) : null),
+  openSettings: (pane) => openPrivacy(pane),
+  granted: (step) => {
+    if (step !== 'perm-location') return
+    locator.invalidate()
+    void locator.refresh()
   },
+  relaunch: () => relaunchWatson(),
   // The same sample as Settings' Test button (whatever voice code plays it).
   show: (step) => {
     clearTimer('collapse')
     store.set({ panel: { title: 'Setup', blocks: [{ type: 'setup', data: step }] }, expanded: true, error: null })
   },
+  // The last card also shows the natural voice's download (and Try again if it failed).
   finish: (text) => {
-    store.set({ panel: { title: 'Setup', blocks: [{ type: 'text', markdown: text }] }, expanded: true })
+    store.set({ panel: { title: 'Setup', blocks: [{ type: 'setup', data: { id: 'done', index: 0, total: 0, question: text, options: [] } }] }, expanded: true })
     history.addTurn({ mode: 'text', you: '', watson: text })
     armCollapse()
   },
@@ -1276,6 +1272,8 @@ function dismiss() {
   stopSpeech()
   if (listening) helper.send('listen.cancel')
   listening = false
+  // Esc ends a live conversation: speech that finishes a moment later must not open the mic again.
+  liveTalk = false
   announceQueue.length = 0
   // Esc declines everything waiting for an OK, not just the one on screen.
   for (const c of [...confirmQueue]) confirms.get(c.id)?.(false)
@@ -1538,13 +1536,34 @@ function configureHelper(s: Settings) {
   helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate, echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
 }
 
+/** Microphone and speech never answered (e.g. reset in System Settings): asked again. Before setup, setup asks. */
 async function maybeRequestPermissions() {
+  if (!getSettings().onboarded) return
   try {
     const p = await helper.request<PermissionStatus>('permissions')
-    if (p.microphone === 'unknown' || p.speech === 'unknown') await helper.request('permissions.request', {}, 120_000)
+    if (p.microphone === 'unknown') await helper.request('permissions.ask', { which: 'microphone' }, 120_000)
+    if (p.speech === 'unknown') await helper.request('permissions.ask', { which: 'speech' }, 120_000)
   } catch {
     /* shown in Settings */
   }
+}
+
+/** Quits and reopens Watson (a permission like Screen Recording applies only then). Setup resumes at its saved step. */
+function relaunchWatson() {
+  if (process.env.WATSON_FAKE_OS) {
+    // Tests: the same path a fresh start takes, without ending the test's app.
+    console.log('[watson] restart (simulated)')
+    setup.pause()
+    store.set({ panel: null, expanded: false })
+    helper.send('fake.relaunch')
+    setTimeout(() => {
+      if (!getSettings().onboarded) void setup.start({ resume: true })
+    }, 600)
+    return
+  }
+  console.log('[watson] restarting')
+  app.relaunch()
+  app.quit()
 }
 
 // ---------------- Widgets ----------------
@@ -1825,6 +1844,8 @@ function registerIpc() {
 }
 
 function openPrivacy(pane: string) {
+  // Tests never open the real System Settings.
+  if (process.env.WATSON_FAKE_OS) return void helper.request('privacy.open', { pane }).catch(() => {})
   const anchors: Record<string, string> = {
     Microphone: 'Privacy_Microphone',
     SpeechRecognition: 'Privacy_SpeechRecognition',
@@ -1837,6 +1858,26 @@ function openPrivacy(pane: string) {
   }
   const anchor = anchors[pane]
   if (anchor) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
+}
+
+// ---------------- Test seam ----------------
+
+// End-to-end tests (WATSON_FAKE_OS only) call this between scenarios through Playwright, so nothing a
+// scenario started can reach into the next one: running hand-offs stop (nothing more is typed or
+// announced), queued answers and unsent words go, the talking mode is back to the setting, and
+// (unless `keep`, for scenarios that build on the one before) the remembered chats and hand-offs too.
+if (process.env.WATSON_FAKE_OS) {
+  ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
+    dismiss()
+    delegations.cancelAll(!keep)
+    if (!keep) brain.resetConversation()
+    announceQueue.length = 0
+    lastHotkeyAt = 0
+    unpromptedRun = 0
+    liveTalk = false
+    clearTimer('collapse')
+    store.set({ draft: null, parked: null, capture: getSettings().inputMode })
+  }
 }
 
 // ---------------- App lifecycle ----------------
@@ -1907,8 +1948,11 @@ app.whenReady().then(() => {
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))
     await new Promise((r) => setTimeout(r, 1200))
-    if (!getSettings().onboarded && !setup.active) void setup.start()
+    if (!getSettings().onboarded && !setup.active) void setup.start({ resume: true })
   })()
+  // Back from System Settings: a setup step waiting for a switch looks again right away.
+  app.on('did-become-active', () => void setup.recheck())
+  app.on('browser-window-focus', () => void setup.recheck())
   setTimeout(() => void refreshGlance(), 4000)
   setInterval(() => void refreshGlance(), 60_000)
   const keys = secretStatus()

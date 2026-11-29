@@ -31,3 +31,19 @@ mac:
     NSRemindersUsageDescription: Watson shows and adds reminders when you ask.
     NSLocationUsageDescription: Watson uses your location for the weather and local answers. It stays on this Mac.
     NSLocationWhenInUseUsageDescription: Watson uses your location for the weather and local answers. It stays on this Mac.
+# The installer: a disk image with Watson and an Applications shortcut to drag it onto. Built from the
+# app signed by scripts/sign-adhoc.sh (scripts/make-dmg.sh), so the copy inside is the signed one.
+dmg:
+  title: Watson
+  artifactName: Watson-${version}-arm64.${ext}
+  icon: resources/icon.png
+  window:
+    width: 540
+    height: 380
+  contents:
+    - x: 140
+      y: 180
+    - x: 400
+      y: 180
+      type: link
+      path: /Applications

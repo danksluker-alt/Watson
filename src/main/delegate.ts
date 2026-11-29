@@ -75,7 +75,28 @@ export class Delegations {
   /** Screenshots waiting to be pasted, by job. Never in the store, history or log. */
   private images = new Map<string, string>()
 
+  /** Bumped by `cancelAll`: work started before it stops quietly (nothing more is typed or announced). */
+  private gen = 0
+
   constructor(private deps: Deps) {}
+
+  /**
+   * Stops every hand-off still running: queued ones are never typed, waiting ones stop reading and
+   * nothing more is announced. `forget` also drops the remembered chats (finished jobs stay listed).
+   * (Used between end-to-end scenarios.)
+   */
+  cancelAll(forget: boolean) {
+    this.gen++
+    this.sending = Promise.resolve()
+    this.images.clear()
+    const jobs = this.deps.store.state.jobs.map((j) => (j.status === 'done' || j.status === 'failed' ? j : { ...j, status: 'failed' as const, error: 'Cancelled', endedAt: Date.now() }))
+    this.deps.store.set({ jobs })
+    if (forget) this.lastChat.clear()
+  }
+
+  private stale(gen: number) {
+    return gen !== this.gen
+  }
 
   private oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.sending.then(fn, fn)
@@ -196,13 +217,15 @@ export class Delegations {
   }
 
   /** Decides the chat, asking the user when needed. Null: nothing is to be sent. */
-  private async resolveChat(jobId: string, agent: AgentTarget, mode: ChatMode, shown: string, speakPick: boolean): Promise<ChatTarget | null> {
+  private async resolveChat(jobId: string, agent: AgentTarget, mode: ChatMode, shown: string, speakPick: boolean, gen = this.gen): Promise<ChatTarget | null> {
     const remembered = this.lastChat.get(agent.id)
     const chatMode = agent.chatMenu?.[agent.chatMenu.length - 1]
     if (mode === 'new') return { newChat: true }
     // The same conversation: the one Watson used last (opened again if the user moved on), else whatever is open.
     if (mode === 'current') return { newChat: false, openChat: agent.kind === 'app' && remembered && Date.now() - remembered.at < 12 * 3600_000 ? remembered.title : undefined }
     const read = await this.readChats(agent).catch(() => null)
+    // Cancelled while reading the chats: no picker, nothing kept or sent.
+    if (this.stale(gen)) return null
     if (mode === 'auto') {
       const d = decideAuto(remembered, read, Date.now(), chatMode)
       if (d === 'current' && remembered) return { newChat: false, openChat: remembered.title }
@@ -214,6 +237,7 @@ export class Delegations {
     this.update(jobId, { status: 'choosing' })
     const job = this.job(jobId)
     const i = job ? await this.deps.chooseChat(job, `Which ${agent.name} chat?`, options, speakPick) : null
+    if (this.stale(gen)) return null
     const pick = i === null ? undefined : picks[i]
     if (!pick) {
       this.update(jobId, { status: 'failed', error: 'Not sent: no chat was picked. Your words are kept in the pill.' })
@@ -224,15 +248,17 @@ export class Delegations {
   }
 
   /** After an answer: remember which chat it was, so a follow-up can go back to it. */
-  private async noteChat(agent: AgentTarget, target: ChatTarget, at: number, retry = true) {
+  private async noteChat(agent: AgentTarget, target: ChatTarget, at: number, retry = true, gen = this.gen) {
+    if (this.stale(gen)) return
     const read = await this.readChats(agent).catch(() => null)
+    if (this.stale(gen)) return
     const title = currentChat(read, agent.chatMenu?.[agent.chatMenu.length - 1]) ?? target.openChat
     const newer = (this.lastChat.get(agent.id)?.at ?? 0) > at
     if (newer) return // a later hand-off to this agent already noted its chat
     if (title) return void this.lastChat.set(agent.id, { title, at })
     // A new chat may get its title a moment after the answer; until then don't point at an older chat.
     this.lastChat.delete(agent.id)
-    if (retry) setTimeout(() => void this.noteChat(agent, target, at, false), 3000)
+    if (retry) setTimeout(() => void this.noteChat(agent, target, at, false, gen), 3000)
   }
 
   private async snapshot(bundleId: string): Promise<WindowSnapshot[]> {
@@ -241,10 +267,12 @@ export class Delegations {
   }
 
   /** Types the request into the agent and waits for its whole answer. */
-  private async handOff(jobId: string, agent: AgentTarget, prompt: string, target: ChatTarget): Promise<string> {
+  private async handOff(jobId: string, agent: AgentTarget, prompt: string, target: ChatTarget, gen = this.gen): Promise<string> {
     const { helper, store } = this.deps
     const sentAt = Date.now()
     const { sentTo, before } = await this.oneAtATime(async () => {
+      // Cancelled while waiting its turn: never typed.
+      if (this.stale(gen)) throw new Error('Cancelled')
       const settings = getSettings()
       this.update(jobId, { status: 'sending' })
       const act = store.activity(agent.kind === 'web' ? `Opening ${agent.name} in your browser` : `Opening ${agent.name} and typing your request`)
@@ -286,15 +314,17 @@ export class Delegations {
         throw e
       }
     })
+    if (this.stale(gen)) throw new Error('Cancelled')
     this.update(jobId, { status: 'waiting' })
-    const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name)
+    const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, gen)
     this.update(jobId, { status: 'reading', reply })
-    await this.noteChat(agent, target, sentAt)
+    await this.noteChat(agent, target, sentAt, true, gen)
     return reply
   }
 
   private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean }) {
     const { store } = this.deps
+    const gen = this.gen
     let read: string | null = null
     try {
       if (needsConfirm) {
@@ -305,13 +335,14 @@ export class Delegations {
           return
         }
       }
-      const target = await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick)
-      if (!target) return
-      const reply = await this.handOff(jobId, agent, prompt, target)
+      const target = await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
+      if (!target || this.stale(gen)) return
+      const reply = await this.handOff(jobId, agent, prompt, target, gen)
       read = store.activity(`Reading ${agent.name}'s answer`)
       const { spoken, panel } = await this.deps.summarize(agent.name, prompt, reply)
       store.finishActivity(read, 'done')
       read = null
+      if (this.stale(gen)) return
       this.update(jobId, { status: 'done', summary: spoken })
       const job = this.job(jobId)
       // Options to tap go back to this agent, in the same conversation.
@@ -323,6 +354,7 @@ export class Delegations {
       this.deps.announce(`${noShot}${agent.name} answered. ${spoken}`, shown)
     } catch (e) {
       if (read) store.finishActivity(read, 'error')
+      if (this.stale(gen)) return
       const message = e instanceof Error ? e.message : String(e)
       this.update(jobId, { status: 'failed', error: message })
       this.deps.announce(`The hand-off to ${agent.name} didn't work. ${message}`, null)
@@ -333,6 +365,7 @@ export class Delegations {
 
   private async runGroup(groupId: string, jobs: DelegationData[], agents: AgentTarget[], shownPrompt: string, prompt: string, needsConfirm: boolean) {
     const { store } = this.deps
+    const gen = this.gen
     const names = joinNames(agents.map((a) => a.name))
     if (needsConfirm) {
       const ok = await this.deps.confirm(`Send this to ${names}?`, prompt, 'Send to all')
@@ -343,7 +376,7 @@ export class Delegations {
     }
     const results = await Promise.all(
       jobs.map((j, i) =>
-        this.handOff(j.jobId, agents[i], prompt, { newChat: true }).then(
+        this.handOff(j.jobId, agents[i], prompt, { newChat: true }, gen).then(
           (reply) => ({ agent: agents[i].name, jobId: j.jobId, reply }),
           (e: unknown) => {
             this.update(j.jobId, { status: 'failed', error: e instanceof Error ? e.message : String(e) })
@@ -352,6 +385,7 @@ export class Delegations {
         ),
       ),
     )
+    if (this.stale(gen)) return
     const answered = results.filter((r): r is NonNullable<typeof r> => Boolean(r?.reply.trim()))
     const failed = agents.filter((a) => !answered.some((r) => r.agent === a.name)).map((a) => a.name)
     const missing = failed.length ? ` ${joinNames(failed)} didn't answer.` : ''
@@ -388,7 +422,7 @@ export class Delegations {
     }
   }
 
-  private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string): Promise<string> {
+  private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, gen = this.gen): Promise<string> {
     const started = Date.now()
     let last = ''
     let stableSince = Date.now()
@@ -396,6 +430,7 @@ export class Delegations {
     const poll = Number(process.env.WATSON_POLL_MS) || 2000
     while (Date.now() - started < 20 * 60_000) {
       await sleep(poll)
+      if (this.stale(gen)) throw new Error('Cancelled')
       let windows: WindowSnapshot[]
       try {
         windows = await this.snapshot(bundleId)

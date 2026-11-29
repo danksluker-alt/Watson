@@ -5520,3 +5520,79 @@ kbd {
 .setup-choice:disabled {
   opacity: 0.5;
 }
+
+/* Setup: what to do in System Settings while a permission step waits for its switch. */
+.setup-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--label-2);
+}
+
+.setup-wait {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-top-color: var(--blue);
+  animation: setup-spin 0.9s linear infinite;
+}
+
+@keyframes setup-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-wait {
+    animation: none;
+  }
+}
+
+.setup-card[data-step='perm-screen'] .setup-perm {
+  background: linear-gradient(180deg, #8e8cff, #5e5ce6);
+}
+
+.setup-card[data-step='perm-location'] .setup-perm {
+  background: linear-gradient(180deg, #5ce08a, #30b158);
+}
+
+.setup-done .setup-perm {
+  background: linear-gradient(180deg, #5ce08a, #30b158);
+}
+
+/* The natural voice still downloading on the last card. */
+.setup-voice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--label-2);
+}
+
+.setup-voice[data-voice='error'] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.setup-bar {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.setup-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--blue);
+  transition: width 0.3s;
+}
