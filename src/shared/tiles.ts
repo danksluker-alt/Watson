@@ -142,7 +142,7 @@ export function normalizeLayout(raw: unknown): DashWidget[] {
     const w = r as Partial<DashWidget>
     if (!isDashKind(w.kind)) continue
     const params: Record<string, string> = {}
-    for (const [k, v] of Object.entries(w.params ?? {})) if (typeof v === 'string' && v.trim()) params[k] = v.trim().slice(0, 120)
+    for (const [k, v] of Object.entries(w.params ?? {})) if (typeof v === 'string' && v.trim()) params[k] = v.trim().slice(0, k === 'url' ? 2048 : 120) // a page after sign-in often has a long address
     let id = typeof w.id === 'string' && w.id ? w.id.slice(0, 40) : newWidgetId()
     if (ids.has(id)) id = newWidgetId()
     ids.add(id)

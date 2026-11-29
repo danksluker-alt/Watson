@@ -116,19 +116,34 @@ export function planForModel(p: Plan): string {
 export async function addBlocks(helper: Helper, ids: string[] | 'all'): Promise<{ added: WeekBlock[]; calendar: string }> {
   const p = current
   if (!p) throw new Error('There is no week plan yet.')
-  const picked = p.blocks.filter((b) => ids === 'all' || ids.includes(b.id))
+  // A block already in the calendar isn't added twice ("add all" again, a second tap).
+  const already = new Set(p.data.added ?? [])
+  const picked = p.blocks.filter((b) => (ids === 'all' || ids.includes(b.id)) && !already.has(b.id))
   const added: WeekBlock[] = []
-  const eventIds: string[] = []
-  let calendar = WATSON_CALENDAR
-  for (const b of picked) {
-    const r = await helper.request<{ id?: string; calendar?: string }>('calendar.add', { title: b.title, start: b.start / 1000, end: b.end / 1000, allDay: false, calendar: WATSON_CALENDAR, notes: b.why ? `Planned by Watson: ${b.why}` : 'Planned by Watson' }, 60_000)
-    if (r?.id) eventIds.push(r.id)
-    if (r?.calendar) calendar = r.calendar
-    added.push(b)
+  // Undo covers every add of this plan, and whatever was added before a failure part-way.
+  let prior: string[] = []
+  try {
+    const saved = JSON.parse(fs.readFileSync(undoFile(), 'utf8')) as { planId?: string; ids?: string[] }
+    if (saved.planId === p.data.id && Array.isArray(saved.ids)) prior = saved.ids
+  } catch {
+    /* none yet */
   }
-  fs.mkdirSync(path.dirname(undoFile()), { recursive: true })
-  fs.writeFileSync(undoFile(), JSON.stringify({ planId: p.data.id, ids: eventIds, at: Date.now() }))
-  p.data = { ...p.data, state: 'added', added: added.map((b) => b.id), calendar }
+  const eventIds: string[] = [...prior]
+  let calendar = p.data.calendar ?? WATSON_CALENDAR
+  try {
+    for (const b of picked) {
+      const r = await helper.request<{ id?: string; calendar?: string }>('calendar.add', { title: b.title, start: b.start / 1000, end: b.end / 1000, allDay: false, calendar: WATSON_CALENDAR, notes: b.why ? `Planned by Watson: ${b.why}` : 'Planned by Watson' }, 60_000)
+      if (r?.id) eventIds.push(r.id)
+      if (r?.calendar) calendar = r.calendar
+      added.push(b)
+    }
+  } finally {
+    if (eventIds.length) {
+      fs.mkdirSync(path.dirname(undoFile()), { recursive: true })
+      fs.writeFileSync(undoFile(), JSON.stringify({ planId: p.data.id, ids: eventIds, at: Date.now() }))
+    }
+    if (added.length) p.data = { ...p.data, state: 'added', added: [...already, ...added.map((b) => b.id)], calendar }
+  }
   return { added, calendar }
 }
 
@@ -143,6 +158,6 @@ export async function undoAdded(helper: Helper): Promise<number> {
   if (!saved?.ids?.length) return 0
   const r = await helper.request<{ removed: number }>('calendar.remove', { ids: saved.ids }, 60_000)
   fs.rmSync(undoFile(), { force: true })
-  if (current && current.data.id === saved.planId) current.data = { ...current.data, state: 'undone' }
+  if (current && current.data.id === saved.planId) current.data = { ...current.data, state: 'undone', added: [] }
   return r?.removed ?? 0
 }

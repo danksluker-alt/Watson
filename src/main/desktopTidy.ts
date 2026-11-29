@@ -115,6 +115,17 @@ export function scanDesktop(dir: string): DeskEntry[] {
 /** Does the plan: moves (never copies or deletes), returns the undo log (also saved to `logFile`). */
 export function applyTidy(dir: string, plan: TidyPlan, logFile: string, id: string): UndoLog {
   const log: UndoLog = { id, at: Date.now(), dir, moves: [], created: [] }
+  try {
+    moveAll(dir, plan, log)
+  } finally {
+    // Whatever moved before a failure can still be undone.
+    fs.mkdirSync(path.dirname(logFile), { recursive: true })
+    fs.writeFileSync(logFile, JSON.stringify(log))
+  }
+  return log
+}
+
+function moveAll(dir: string, plan: TidyPlan, log: UndoLog) {
   for (const m of plan.moves) {
     const from = path.join(dir, m.name)
     if (!fs.existsSync(from)) continue
@@ -136,9 +147,6 @@ export function applyTidy(dir: string, plan: TidyPlan, logFile: string, id: stri
       /* in use or not allowed: it stays */
     }
   }
-  fs.mkdirSync(path.dirname(logFile), { recursive: true })
-  fs.writeFileSync(logFile, JSON.stringify(log))
-  return log
 }
 
 export function readUndo(logFile: string): UndoLog | null {

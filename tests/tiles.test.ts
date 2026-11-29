@@ -126,3 +126,10 @@ test('a saved layout is checked: unknown kinds, bad sizes and repeated ids are f
   assert.notEqual(l[1].id, 'x')
   assert.deepEqual(normalizeLayout(undefined), [])
 })
+
+test('a website widget keeps a long address (after sign-in pages have long query strings)', () => {
+  const url = `https://school.example.com/courses/123/assignments?filter=todo&session=${'x'.repeat(300)}`
+  const [w] = normalizeLayout([{ id: 'w1', kind: 'web', params: { url, name: 'n'.repeat(200) } }])
+  assert.equal(w.params.url, url)
+  assert.equal(w.params.name.length, 120)
+})

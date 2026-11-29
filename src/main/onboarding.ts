@@ -78,6 +78,8 @@ export class Setup {
   private pollUntil = 0
   private checking = false
   private busy = false
+  /** Saving the key failed (no Keychain access): the key step stays open and says why. */
+  private keyError = ''
 
   constructor(private deps: SetupDeps) {}
 
@@ -169,6 +171,7 @@ export class Setup {
           question: 'To think, I use Claude. Paste your Anthropic API key; it stays in your Mac’s Keychain.',
           input: { placeholder: 'sk-ant-…', secret: true },
           link: { label: 'Get a key', url: 'https://console.anthropic.com/settings/keys' },
+          ...(this.keyError ? { note: this.keyError } : {}),
           options: [{ value: 'ok', label: 'Save' }],
         }
       case 'talk':
@@ -275,7 +278,17 @@ export class Setup {
         return false
       }
       case 'key':
-        if (text.trim()) d.saveApiKey(text.trim())
+        if (text.trim()) {
+          try {
+            d.saveApiKey(text.trim())
+            this.keyError = ''
+          } catch (e) {
+            console.warn('[watson] setup: the API key could not be saved:', e instanceof Error ? e.message : e)
+            this.keyError = 'I couldn’t save the key in the Keychain. Try again, or add it later in Settings.'
+            d.show(this.view())
+            return true
+          }
+        }
         return false
       case 'talk':
         d.save({ inputMode: v === 'live' ? 'live' : 'review' })

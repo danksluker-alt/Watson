@@ -46,7 +46,8 @@ export class Automations extends EventEmitter {
   /** Anything whose time passed while Watson was closed or the Mac slept moves on without running. */
   catchUp() {
     for (const a of this.items) {
-      if (a.enabled && a.nextAt <= Date.now()) {
+      // Up to 2 minutes late still runs (the timer takes it); only later ones move on.
+      if (a.enabled && Date.now() - a.nextAt > 120_000) {
         const n = a.repeat === 'once' ? null : nextRun(a.time, a.repeat, Date.now())
         if (n) a.nextAt = n
         else a.enabled = false

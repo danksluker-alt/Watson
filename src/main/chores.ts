@@ -172,9 +172,11 @@ export function tidyBlock(d: TidyData): Block {
 }
 
 /** Puts the Desktop back (Undo button or "undo that"). */
-export function undoDesktop(host: Pick<ChoreHost, 'replace'>): string {
+export function undoDesktop(host: Pick<ChoreHost, 'replace'>, cardId?: string): string {
   const log = readUndo(undoLog())
   if (!log) return 'There is no desktop tidy to undo.'
+  // Undo on an older card must not put back a newer tidy.
+  if (cardId && cardId !== log.id) return 'Only the latest desktop tidy can be undone.'
   const r = undoTidy(undoLog())
   if (!r) return 'There is no desktop tidy to undo.'
   host.replace((b) => b.type === 'tidy' && b.data.id === log.id, { type: 'tidy', data: { id: log.id, state: 'undone', groups: [], total: r.restored, left: 0, summary: `Put ${r.restored} file${r.restored === 1 ? '' : 's'} back${r.renamed ? ` (${r.renamed} renamed, a new file had its name)` : ''}${r.missing ? `; ${r.missing} had moved` : ''}.` } })
@@ -183,11 +185,14 @@ export function undoDesktop(host: Pick<ChoreHost, 'replace'>): string {
 }
 
 /** The week card's "Add" (or the model's add): one confirmation, then into the Watson calendar. */
-export async function addWeek(ids: string[] | 'all', host: Pick<ChoreHost, 'helper' | 'confirm' | 'replace'>): Promise<string> {
+export async function addWeek(ids: string[] | 'all', host: Pick<ChoreHost, 'helper' | 'confirm' | 'replace'>, planId?: string): Promise<string> {
   const p = currentPlan()
   if (!p) return 'There is no week plan yet.'
-  const picked = p.blocks.filter((b) => ids === 'all' || ids.includes(b.id) || ids.includes('all'))
-  if (!picked.length) return 'None of those blocks is in the plan. Nothing was added.'
+  // An older card's Add: its block ids would match the newer plan's.
+  if (planId && planId !== p.data.id) return 'That plan was replaced by a newer one. Use the newest week card.'
+  const done = new Set(p.data.added ?? [])
+  const picked = p.blocks.filter((b) => (ids === 'all' || ids.includes(b.id) || ids.includes('all')) && !done.has(b.id))
+  if (!picked.length) return done.size ? 'Those blocks are already in your calendar. Nothing more was added.' : 'None of those blocks is in the plan. Nothing was added.'
   const day = (ms: number) => new Date(ms).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
   const ok = await host.confirm(`Add ${picked.length} event${picked.length === 1 ? '' : 's'} to your calendar?`, `${picked.map((b) => `• ${b.title}, ${day(b.start)}`).join('\n')}\nThey go in a “Watson” calendar, easy to remove.`, 'Add')
   if (!ok) return 'The user said no; nothing was added.'

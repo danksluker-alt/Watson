@@ -19,6 +19,8 @@ export class PinnedWidgets {
   private entries = new Map<string, Entry>()
   private seq = 0
   private timer: NodeJS.Timeout | null = null
+  /** Quitting: windows closing now must not be taken as the user removing them. */
+  private stopped = false
 
   constructor(
     private helper: Helper,
@@ -110,7 +112,7 @@ export class PinnedWidgets {
     win.on('closed', () => {
       if (this.entries.get(widget.id)?.win === win) {
         this.entries.delete(widget.id)
-        this.persist()
+        if (!this.stopped) this.persist()
       }
     })
     void this.refresh(entry)
@@ -192,6 +194,8 @@ export class PinnedWidgets {
   }
 
   stop() {
+    this.stopped = true
     if (this.timer) clearInterval(this.timer)
+    this.timer = null
   }
 }
