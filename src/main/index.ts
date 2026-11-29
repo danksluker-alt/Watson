@@ -65,8 +65,8 @@ import fs from 'node:fs'
 import { startConnect, stopConnect } from './connect'
 import { FileLibrary, openFile, pickFiles, revealFile } from './library'
 import { resolveAttachments } from './attachFiles'
-import { AgentAsks, type AskReply } from './agentAsks'
-import { parseAskAnswer } from '@shared/agentAsk'
+import { AgentAsks } from './agentAsks'
+import { cleanAnswer, parseAskAnswer } from '@shared/agentAsk'
 import { kindOf as kindOfName, OTHER, type AttachedFile } from '@shared/files'
 import type { CategoryEdit } from '@shared/types'
 import os from 'node:os'
@@ -2476,10 +2476,11 @@ function registerIpc() {
     }
   })
   ipcMain.on('agentAsk:answer', (_e, id: unknown, hash: unknown, answer: unknown) => {
-    const a = answer as AskReply | null
-    if (!a || typeof a !== 'object' || typeof (a as { type?: unknown }).type !== 'string') return
+    const ask = agentAsks.get(String(id))
+    const a = ask ? cleanAnswer(answer, ask) : null
+    if (!a) return
     // What happened shows on the card itself (its note).
-    void agentAsks.respond(String(id), String(hash ?? ''), a)
+    agentAsks.respond(String(id), String(hash ?? ''), a).catch((e) => console.warn('[watson] an answer to an agent failed:', e instanceof Error ? e.message.slice(0, 160) : e))
   })
   ipcMain.on('agentAsk:show', (_e, id: unknown) => agentAsks.showAsk(String(id)))
   // ---- Files library ----

@@ -6,7 +6,7 @@
 // own: an app's button is pressed only after you picked exactly that button in Watson, and only for
 // the version of the card you saw (its hash).
 import type { DelegationData, Panel } from '@shared/types'
-import { answerText, askHeadline, askKey, classifyAsk, needsReminder, REMIND_AFTER_MS, type AgentAsk, type AskAnswer, type AskRead } from '@shared/agentAsk'
+import { answerText, approvalStillShown, askHeadline, askKey, classifyAsk, needsReminder, REMIND_AFTER_MS, type AgentAsk, type AskAnswer, type AskRead } from '@shared/agentAsk'
 import { payloadHash } from './approval'
 import { askLine, type AskHooks } from './delegate'
 import type { Helper } from './helper'
@@ -46,6 +46,7 @@ export class AgentAsks implements AskHooks {
   /** Questions already raised per job (so the same prompt isn't raised twice). */
   private raised = new Map<string, Set<string>>()
   private timers = new Map<string, NodeJS.Timeout>()
+  private picking = new Set<string>()
 
   constructor(private deps: Deps) {}
 
@@ -112,6 +113,16 @@ export class AgentAsks implements AskHooks {
       kept.splice(i >= 0 ? i : 0, 1)
     }
     this.deps.store.set({ asks: kept })
+    // What belonged to asks that made room (and to jobs no longer listed) goes too.
+    const ids = new Set(kept.map((x) => x.id))
+    for (const m of [this.bundles, this.misses]) for (const k of m.keys()) if (!ids.has(k)) m.delete(k)
+    for (const [k, t] of this.timers) {
+      if (ids.has(k)) continue
+      clearTimeout(t)
+      this.timers.delete(k)
+    }
+    const jobs = new Set(this.deps.store.state.jobs.map((j) => j.jobId))
+    for (const k of this.raised.keys()) if (!jobs.has(k) && k !== job.jobId) this.raised.delete(k)
     console.log(`[watson] ${job.agent} is waiting on the user (${read.kind})`)
     const shown: Panel = { ...panel, blocks: [...panel.blocks.filter((b) => b.type !== 'choices'), { type: 'agentAsk', data: ask }] }
     this.alert(ask, spoken, shown)
@@ -217,6 +228,14 @@ export class AgentAsks implements AskHooks {
       if (a.kind !== 'approval' || !a.buttons?.includes(answer.label) || !bundleId) return ''
       this.set(id, { state: 'sending', note: `Pressing “${answer.label}” in ${a.agent}…` })
       try {
+        // The prompt on screen must still be this one: a newer approval with the same buttons is not approved by this pick.
+        const seen = await this.deps.helper.request<{ windows: { lines: string[]; buttons?: string[] }[] }>('ax.snapshot', { bundleId }, 12_000)
+        if (!approvalStillShown(seen.windows ?? [], a, answer.label)) {
+          const note = `${a.agent}'s approval isn't on screen as it was, so nothing was pressed. Answer it in ${a.agent}.`
+          this.set(id, { state: 'failed', note })
+          console.log('[watson] an approval button was not pressed: the prompt had changed')
+          return note
+        }
         const r = await this.deps.helper.request<{ pressed: boolean; gone: boolean }>('ax.press', { bundleId, label: answer.label }, 15_000)
         const note = r.gone ? `Pressed “${answer.label}” in ${a.agent}.` : `Pressed “${answer.label}” in ${a.agent}, but couldn't confirm it took.`
         this.set(id, { state: 'done', note })
@@ -229,9 +248,12 @@ export class AgentAsks implements AskHooks {
       }
     }
     if (answer.type === 'file') {
-      if (a.kind !== 'file' || !bundleId) return ''
-      const [p] = await this.deps.pick({ title: `Choose the file for ${a.agent}` })
-      if (!p) return ''
+      if (a.kind !== 'file' || !bundleId || this.picking.has(id)) return ''
+      // One picker per card (a second click while it's open does nothing).
+      this.picking.add(id)
+      const [p] = await this.deps.pick({ title: `Choose the file for ${a.agent}` }).finally(() => this.picking.delete(id))
+      // Answered in the app (or dismissed) while the picker was open: nothing is put in.
+      if (!p || this.get(id)?.state !== 'open') return ''
       this.set(id, { state: 'sending', note: `Putting it into ${a.agent}'s dialog…` })
       try {
         const r = await this.deps.helper.request<{ done: boolean }>('ax.fileDialog', { bundleId, path: p }, 30_000)

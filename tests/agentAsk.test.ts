@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import fs from 'node:fs'
-import { answerText, approvalButtons, askHeadline, askKey, classifyAsk, needsReminder, parseAskAnswer, REMIND_AFTER_MS } from '../src/shared/agentAsk.ts'
+import { answerText, approvalButtons, approvalStillShown, cleanAnswer, askHeadline, askKey, classifyAsk, needsReminder, parseAskAnswer, REMIND_AFTER_MS } from '../src/shared/agentAsk.ts'
 import { findReply } from '../src/main/extract.ts'
 
 const fixture = (name: string) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
@@ -102,4 +102,29 @@ test('headlines and one reminder after 10 minutes', () => {
   assert.equal(needsReminder({ at, state: 'open' }, at + REMIND_AFTER_MS), true)
   assert.equal(needsReminder({ at, state: 'open', reminded: true }, at + 2 * REMIND_AFTER_MS), false)
   assert.equal(needsReminder({ at, state: 'done' }, at + REMIND_AFTER_MS), false)
+})
+
+test('answers from the renderer are checked against the card they are for', () => {
+  const ask = { options: [{ title: 'A' }, { title: 'B' }], multiple: false }
+  assert.deepEqual(cleanAnswer({ type: 'options', picks: [1, 1, 7, -1, 0.5, '0'] }, ask), { type: 'options', picks: [1] })
+  assert.deepEqual(cleanAnswer({ type: 'options', picks: [0, 1] }, { ...ask, multiple: true }), { type: 'options', picks: [0, 1] })
+  assert.equal(cleanAnswer({ type: 'options', picks: [5] }, ask), null)
+  assert.equal(cleanAnswer({ type: 'options', picks: 'nope' }, ask), null)
+  assert.equal(cleanAnswer({ type: 'button', label: 42 }, ask), null)
+  assert.deepEqual(cleanAnswer({ type: 'button', label: 'Deny' }, ask), { type: 'button', label: 'Deny' })
+  assert.equal(cleanAnswer({ type: 'text', text: '   ' }, ask), null)
+  assert.equal((cleanAnswer({ type: 'text', text: 'x'.repeat(9000) }, ask) as { text: string }).text.length, 4000)
+  assert.equal(cleanAnswer({ type: 'eval' }, ask), null)
+  assert.equal(cleanAnswer(null, ask), null)
+})
+
+test('an approval button is pressed only while that same prompt is on screen', () => {
+  const ask = { question: 'Allow Claude to use Chrome from Claude in Chrome?', buttons: ['Allow once', 'Always allow', 'Deny'] }
+  const win = { lines: ['Working on it', 'Allow Claude to use Chrome from Claude in Chrome?'], buttons: ['Allow once', 'Always allow', 'Deny', 'Copy'] }
+  assert.equal(approvalStillShown([win], ask, 'Allow once'), true)
+  // Another prompt with the same buttons took its place: not this one.
+  assert.equal(approvalStillShown([{ ...win, lines: ['Allow Claude to delete 40 files?'] }], ask, 'Allow once'), false)
+  // The buttons are gone (answered in the app).
+  assert.equal(approvalStillShown([{ ...win, buttons: ['Copy'] }], ask, 'Allow once'), false)
+  assert.equal(approvalStillShown([], ask, 'Deny'), false)
 })

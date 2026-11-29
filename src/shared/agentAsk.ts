@@ -185,6 +185,51 @@ export function parseAskAnswer(text: string, ask: Pick<AgentAsk, 'kind' | 'optio
 }
 
 /** The words that go back into the agent's chat for an answer. */
+/**
+ * An answer as it came over IPC, checked against the ask it is for: option numbers that exist (one
+ * unless several may be chosen), a string label, text of a sane length. null: not an answer.
+ */
+export function cleanAnswer(raw: unknown, ask: Pick<AgentAsk, 'options' | 'multiple'>): AskAnswer | { type: 'file' } | { type: 'dismiss' } | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  switch (r.type) {
+    case 'options': {
+      const n = ask.options?.length ?? 0
+      const picks = [...new Set(Array.isArray(r.picks) ? r.picks.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < n) : [])]
+      return picks.length ? { type: 'options', picks: ask.multiple ? picks : picks.slice(0, 1) } : null
+    }
+    case 'button':
+      return typeof r.label === 'string' && r.label ? { type: 'button', label: r.label } : null
+    case 'text': {
+      const t = typeof r.text === 'string' ? r.text.trim().slice(0, 4000) : ''
+      return t ? { type: 'text', text: t } : null
+    }
+    case 'yes':
+    case 'no':
+    case 'file':
+    case 'dismiss':
+      return { type: r.type }
+    default:
+      return null
+  }
+}
+
+const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/**
+ * Right before one of an app's approval buttons is pressed: the same prompt is still on screen (its
+ * question and every one of its buttons in one window). Another approval with the same "Allow"
+ * button that took its place is never approved by a pick made for the first one.
+ */
+export function approvalStillShown(windows: { lines: string[]; buttons?: string[] }[], ask: Pick<AgentAsk, 'question' | 'buttons'>, label: string): boolean {
+  const q = norm(ask.question).slice(0, 160)
+  return windows.some((w) => {
+    const buttons = w.buttons ?? []
+    if (!buttons.includes(label) || !(ask.buttons ?? []).every((b) => buttons.includes(b))) return false
+    return !q || norm(w.lines.join(' ')).includes(q)
+  })
+}
+
 export function answerText(ask: Pick<AgentAsk, 'options'>, a: AskAnswer): string {
   if (a.type === 'options') {
     const chosen = a.picks.map((i) => `${i + 1}. ${ask.options?.[i]?.title ?? ''}`)

@@ -1296,12 +1296,17 @@ enum AX {
         run("/usr/bin/open", ["-b", bundleId])
         try waitFront(bundleId, seconds: 6)
         usleep(400_000)
+        // Checked again right before each key: if the dialog went away, ⇧⌘G, the path and Return
+        // would land in the app itself (its message box), and Return could send the path as a message.
+        guard hasPanel() else { throw fail(34, "The app's file dialog closed, so nothing was typed.") }
         key(5, flags: [.maskCommand, .maskShift]) // ⇧⌘G
         usleep(700_000)
         paste(path)
         usleep(300_000)
+        guard hasPanel() else { throw fail(34, "The app's file dialog closed, so Return wasn't pressed.") }
         key(36) // Return: go to the file
         usleep(900_000)
+        guard hasPanel() else { return ["done": true] } // Return already chose it
         key(36) // Return: Open
         let start = Date()
         while Date().timeIntervalSince(start) < 4 {

@@ -65,6 +65,8 @@ export class FileLibrary extends EventEmitter {
   private data: Data = { categories: [...DEFAULT_CATEGORIES], files: [] }
   private thumbs = new Map<string, string | null>()
   private looking = new Set<string>()
+  /** When Spotlight last looked for each missing file: not again for a while if it found nothing. */
+  private lookedAt = new Map<string, number>()
 
   constructor(private file = () => path.join(app.getPath('userData'), 'files.json')) {
     super()
@@ -121,8 +123,9 @@ export class FileLibrary extends EventEmitter {
 
   /** Spotlight, for a missing file: the same name (and size, when there are several). */
   private async lookFor(f: LibraryFile) {
-    if (this.looking.has(f.id)) return
+    if (this.looking.has(f.id) || Date.now() - (this.lookedAt.get(f.id) ?? 0) < 10 * 60_000) return
     this.looking.add(f.id)
+    this.lookedAt.set(f.id, Date.now())
     try {
       const found = (await findFiles(f.name.replace(/\.[^.]+$/, ''), 12).catch(() => [])).filter((x) => x.name === f.name && x.path !== f.path)
       const best = found.find((x) => {
@@ -204,7 +207,7 @@ export class FileLibrary extends EventEmitter {
   }
 
   editCategories(e: CategoryEdit) {
-    const clean = (n: string) => n.replace(/\s+/g, ' ').trim().slice(0, 40)
+    const clean = (n: unknown) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
     const cats = this.data.categories
     if (e.type === 'add') {
       const n = clean(e.name)
