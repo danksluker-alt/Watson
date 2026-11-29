@@ -2423,7 +2423,7 @@ function startMode(id: string, how: 'voice' | 'text' = 'voice') {
   responding = false
   if (speakingActive) stopSpeech()
   speakingActive = false
-  inputMode = how === 'text' && !m.live ? 'text' : 'voice'
+  inputMode = (how === 'text' && !m.live) || !helper.ready ? 'text' : 'voice'
   liveTalk = m.live
   store.set({ phase: 'thinking', reply: m.opener, transcript: '', capture: m.live ? 'live' : store.state.capture, panel: null, error: null, tucked: false })
   history.addTurn({ mode: how, you: '', watson: m.opener, title: m.name })
@@ -2438,9 +2438,9 @@ function stopMode(how: 'voice' | 'text' = 'voice') {
   if (was) console.log('[watson] mode off')
   const said = was ? `${was.name} is off.` : 'No mode is on.'
   liveTalk = false
-  inputMode = how
+  inputMode = helper.ready ? how : 'text'
   store.set({ phase: 'thinking', reply: said, transcript: '' })
-  if (how === 'voice') speakText(said)
+  if (inputMode === 'voice') speakText(said)
   else goIdle()
 }
 
