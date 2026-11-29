@@ -26,7 +26,9 @@ const islandTransition = (growing: boolean) =>
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 const contentMotion = {
   initial: { opacity: 0, scale: 0.97, filter: 'blur(6px)' },
-  animate: { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT } },
+  // pointerEvents comes back at once: a view that re-enters while still fading out (Esc, then a click
+  // within 140 ms) would otherwise keep the exit's "none", and clicks would fall through to the island.
+  animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
 const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680 }

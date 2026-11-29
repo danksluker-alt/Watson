@@ -227,10 +227,13 @@ const nowSec = Date.now() / 1000
 const events = rawEvents.map((e) =>
   !e.allDay && e.start < nowSec + 40 * 60 && e.end > nowSec - 60 ? { ...e, start: nowSec + 3600, end: nowSec + 3600 + (e.end - e.start) } : e
 )
+let reminderSeq = 100
 const reminders = [
   { id: 'r1', title: 'Renew passport', list: 'Personal', color: '#FF9F0A', priority: 1, due: at(-1, 17) },
   { id: 'r2', title: 'Send invoice to Acme', list: 'Work', color: '#0A84FF', priority: 0, due: at(0, 16) },
   { id: 'r3', title: 'Buy oat milk', list: 'Groceries', color: '#30D158', priority: 0 },
+  // Overdue whatever the time of day, and never checked off by a scenario (the daily brief shows it).
+  { id: 'r4', title: 'Return library books', list: 'Personal', color: '#FF9F0A', priority: 0, due: at(-2, 12) },
 ]
 
 const FS = '\u001f'
@@ -572,7 +575,7 @@ async function handle(msg) {
     case 'reminders.list':
       return reply(id, msg.list ? reminders.filter((r) => r.list.toLowerCase().includes(String(msg.list).toLowerCase())) : reminders)
     case 'reminders.add': {
-      const r = { id: `r${reminders.length + 1}`, title: msg.title, list: msg.list || 'Reminders', color: '#0A84FF', priority: 0, due: msg.due }
+      const r = { id: `r${++reminderSeq}`, title: msg.title, list: msg.list || 'Reminders', color: '#0A84FF', priority: 0, due: msg.due }
       reminders.unshift(r)
       log.reminderAdds.push(r)
       return reply(id, { title: msg.title, list: r.list })

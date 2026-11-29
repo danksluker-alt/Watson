@@ -1467,6 +1467,23 @@ await scenario('Esc closes a listen right away, even from another app; Esc is fr
     await clearParked()
     await until(async () => !(await escHeld()), 3000)
   }
+  // The pill coming back while the editor is still fading out takes clicks again (it used to keep the
+  // exit's pointer-events: none, so a quick click hit the island behind it).
+  // (The old flake: the pill's exit set pointer-events: none on its last frame just as it came back.)
+  for (const gap of [110, 125, 135, 140, 145, 150, 155, 160, 170, 185]) {
+    await overlay.evaluate(() => window.watson.takeOver('quick words'))
+    await sleep(gap)
+    await overlay.evaluate(() => window.watson.cancelDraft())
+    await until(async () => (await island()).mode === 'pill', 3000, 25)
+    await sleep(700)
+    const hit = await overlay.evaluate(() => {
+      const p = document.querySelector('.pill')
+      const r = p.getBoundingClientRect()
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return { pe: getComputedStyle(p).pointerEvents, inside: Boolean(at && p.contains(at)) }
+    })
+    assert(hit.pe !== 'none' && hit.inside, `pill after a quick close: ${JSON.stringify(hit)}`)
+  }
   // An empty listen leaves nothing behind.
   await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => (await helper('/state')).listening, 4000)
