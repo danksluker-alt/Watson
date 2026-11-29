@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { DelegationData } from '@shared/types'
 import { Check, Chevron, Warning } from '../components/Icons'
 import { Markdown } from '../components/Markdown'
+import { FileChip } from '../components/FileChip'
 
 const STATUS: Record<DelegationData['status'], string> = {
   confirming: 'Waiting for your OK',
@@ -47,8 +48,16 @@ export function DelegationCard({ data }: { data: DelegationData }) {
           </button>
         )}
       </div>
+      {data.files && data.files.length > 0 && (
+        <div className="file-chips">
+          {data.files.map((f) => (
+            <FileChip key={f.path} name={f.name} kind={f.kind} size={f.size} state={f.attached === true ? 'ok' : f.attached === false ? 'failed' : undefined} />
+          ))}
+        </div>
+      )}
       {data.context && ctx && <div className="delegation-context-text">{data.context}</div>}
       {data.chat && <div className="delegation-chat">In “{data.chat}”</div>}
+      {data.status === 'done' && data.watchingUntil && data.watchingUntil > Date.now() && <div className="delegation-watch">Watching for new messages</div>}
       {busy && data.status === 'waiting' && data.reply && <div className="delegation-live">{data.reply.trim().split('\n').filter(Boolean).pop()?.slice(-140)}</div>}
       {data.error && <div className="delegation-error">{data.error}</div>}
       {data.reply && data.status === 'done' && (

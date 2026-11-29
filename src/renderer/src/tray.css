@@ -359,3 +359,69 @@ html[data-view='tray'] #root {
   letter-spacing: 0.04em;
   color: var(--t-label-3);
 }
+
+/* ---- Waiting on you: what your AIs asked ---- */
+
+.tray-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 12px 8px;
+}
+
+.tray-waiting-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--t-label-2, rgba(235, 235, 245, 0.6));
+  padding: 0 2px 2px;
+}
+
+.tray-wait {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 159, 10, 0.1);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 159, 10, 0.35);
+  text-align: left;
+  outline: none;
+  transition: background 140ms ease;
+}
+
+.tray-wait:hover,
+.tray-wait:focus-visible {
+  background: rgba(255, 159, 10, 0.17);
+}
+
+.tray-wait-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: #d97757;
+}
+
+.tray-wait-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tray-wait-agent {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tray-wait-q {
+  font-size: 11.5px;
+  color: var(--t-label-2, rgba(235, 235, 245, 0.6));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

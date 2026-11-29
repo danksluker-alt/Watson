@@ -112,6 +112,7 @@ export function TrayPage() {
   const phase = s?.phase ?? 'idle'
   const listening = phase === 'listening'
   const status = trayStatus({ phase, muted, hidden, live: live?.text, helperReady: s?.helperReady })
+  const waiting = (s?.asks ?? []).filter((a) => a.state === 'open').slice(-3)
   const chips = s ? trayChips({ parked: s.draft ? null : s.parked?.text, nextEvent: s.glance.nextEvent, now: Date.now() }) : []
   const dictateKeys = prettyAccel(info?.dictateKey)
   const liveKeys = prettyAccel(info?.liveKey)
@@ -193,6 +194,31 @@ export function TrayPage() {
           </button>
         )}
       </form>
+
+      {waiting.length > 0 && (
+        <div className="tray-waiting" data-nav-group="waiting">
+          <div className="tray-waiting-title">Waiting on you</div>
+          {waiting.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              className="tray-wait"
+              data-nav
+              data-ask={a.id}
+              onClick={() => {
+                window.watson.showAsk(a.id)
+                window.watson.trayAction('close')
+              }}
+            >
+              <span className="tray-wait-mark">{a.agent.slice(0, 1)}</span>
+              <span className="tray-wait-text">
+                <span className="tray-wait-agent">{a.agent}</span>
+                <span className="tray-wait-q">{a.question}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {chips.length > 0 && (
         <div className="tray-chips" data-nav-group="chips">

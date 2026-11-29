@@ -89,7 +89,13 @@ export function useLive(s: UIState | null): LiveItem | null {
   const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: 'draft', text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
   // A mode just switched on says so for a moment (after that the orb's shape and colour show it).
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
+  // Your AIs waiting on you come first: the attention tone, with how many are waiting.
+  const waiting = (s.asks ?? []).filter((a) => a.state === 'open')
+  const ask = waiting.length
+    ? [{ key: `ask-${waiting[waiting.length - 1].id}`, text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} · ${waiting[0].kind === 'approval' ? 'needs approval' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`, tone: 'attention' as const }]
+    : []
   const items = [
+    ...ask,
     ...mode,
     ...draft,
     ...jobItems(s.jobs, now),

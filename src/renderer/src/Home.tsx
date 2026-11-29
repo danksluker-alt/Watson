@@ -14,9 +14,12 @@ import { CompareCard } from './widgets/Compare'
 import { AgentMark } from './widgets/Delegation'
 import { BrainGlyph, BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
-import { Play } from './components/Icons'
+import { Folder, Play } from './components/Icons'
+import { FilesPage } from './Files'
+import { AgentAskCard } from './widgets/AgentAsk'
+import { FileChip } from './components/FileChip'
 
-type Tab = 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain' | 'modes'
+type Tab = 'chat' | 'handoffs' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
 type Job = DelegationData & { at: number }
 type Entry = { kind: 'job'; job: Job } | { kind: 'group'; key: string; jobs: Job[]; compare?: CompareData; at: number }
 
@@ -153,11 +156,12 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
+const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
 const NAV: { tab: Tab; icon: React.ReactNode }[] = [
   { tab: 'chat', icon: <Bubble size={13} /> },
   { tab: 'handoffs', icon: <Sparkle size={12} /> },
+  { tab: 'files', icon: <Folder size={13} /> },
   { tab: 'widgets', icon: <Grid size={12} /> },
   { tab: 'automations', icon: <Bolt size={13} /> },
   { tab: 'brain', icon: <BrainGlyph size={13} /> },
@@ -216,6 +220,7 @@ export function HomePage() {
   }, [h.turns, query])
   const jobs = useMemo(() => [...h.jobs].reverse().filter((j) => !query || `${j.agent} ${j.prompt} ${j.summary ?? ''}`.toLowerCase().includes(query.toLowerCase())), [h.jobs, query])
   const activeJobs = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status))
+  const waiting = (s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending')
   // Questions asked to several AIs at once show as one comparison.
   const entries = useMemo(() => {
     const out: Entry[] = []
@@ -318,7 +323,8 @@ export function HomePage() {
             <button key={n.tab} className={tab === n.tab ? 'on' : ''} onClick={() => setTab(n.tab)}>
               <span className={`nav-icon ${n.tab}`}>{n.icon}</span>
               <span className="nav-label">{TITLES[n.tab]}</span>
-              {n.tab === 'handoffs' && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
+              {n.tab === 'handoffs' && waiting.length > 0 && <span className="count attention">{waiting.length}</span>}
+              {n.tab === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
               {n.tab === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
             </button>
           ))}
@@ -347,6 +353,13 @@ export function HomePage() {
               <Warning size={14} /> Needs your OK · {s.confirm.title}
             </div>
             <div className="needs-body">{s.confirm.body}</div>
+            {s.confirm.files && s.confirm.files.length > 0 && (
+              <div className="file-chips">
+                {s.confirm.files.map((f) => (
+                  <FileChip key={f.name} name={f.name} kind={f.kind} size={f.size} />
+                ))}
+              </div>
+            )}
             <div className="needs-actions">
               <button className="btn" onClick={() => window.watson.answerConfirm(s.confirm!.id, false)}>
                 Cancel
@@ -422,6 +435,10 @@ export function HomePage() {
             )}
             <div ref={bottom} />
           </div>
+        ) : tab === 'files' ? (
+          <div key={tab} className="home-scroll">
+            <FilesPage query={query} agents={s?.agents ?? []} />
+          </div>
         ) : tab === 'widgets' ? (
           <div key={tab} className="home-scroll">
             <WatsonTilesSection query={query} version={h.turns.length} />
@@ -429,7 +446,15 @@ export function HomePage() {
           </div>
         ) : (
           <div key={tab} className="home-scroll">
-            {jobs.length === 0 && (query ? <Empty icon={<Search size={20} />} tone="search" text="No matches" /> : <Empty icon={<Sparkle size={20} />} tone="handoffs" text="No hand-offs yet" />)}
+            {waiting.length > 0 && (
+              <section className="waiting-on-you">
+                <h3 className="waiting-title">Waiting on you</h3>
+                {waiting.map((a) => (
+                  <AgentAskCard key={a.id} data={a} />
+                ))}
+              </section>
+            )}
+            {jobs.length === 0 && !waiting.length && (query ? <Empty icon={<Search size={20} />} tone="search" text="No matches" /> : <Empty icon={<Sparkle size={20} />} tone="handoffs" text="No hand-offs yet" />)}
             {entries.map((e) => {
               if (e.kind === 'group') {
                 const live = e.jobs.some((j) => !['done', 'failed'].includes(j.status))

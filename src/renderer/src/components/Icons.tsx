@@ -386,3 +386,15 @@ export const Expand = ({ size, ...p }: P) => (
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
   </svg>
 )
+
+export const Folder = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+  </svg>
+)
+
+export const List = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round">
+    <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
+  </svg>
+)

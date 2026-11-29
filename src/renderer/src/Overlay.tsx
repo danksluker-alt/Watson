@@ -11,6 +11,7 @@ import { play } from './sounds'
 import { Blocks } from './widgets/Blocks'
 import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
+import { FileChip } from './components/FileChip'
 import { pillWidth, useHoldToMove, useLive } from './pill'
 
 const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9 }
@@ -121,6 +122,14 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
           {text}
         </div>
       )}
+      {c.files && c.files.length > 0 && (
+        <div className="file-chips">
+          {c.files.map((f) => (
+            <FileChip key={f.name} name={f.name} kind={f.kind} size={f.size} />
+          ))}
+        </div>
+      )}
+      {c.warning && <div className="confirm-warning">{c.warning}</div>}
       {c.changed && <div className="confirm-changed">Changed · check it, then approve again</div>}
       <div className="confirm-actions">
         <button className="btn" onClick={() => window.watson.answerConfirm(c.id, false)}>
@@ -427,13 +436,15 @@ export function Overlay() {
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
+  const waitingCount = (s.asks ?? []).filter((a) => a.state === 'open').length
   // At rest it's a circle (unless the user chose the pill); it grows to say what's going on.
   const shown = s.arranging ? null : live
   // Hovering the pill shows two small shortcuts beside it: the dashboard and live talk.
   const quick = mode === 'pill' && hoverLong && !s.arranging && !hold.holding
   const circle = mode === 'pill' && s.pillShape === 'circle' && !shown
   const pillText = shown?.text ?? 'Watson'
-  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText)) + (quick ? 64 : 0) : WIDTH[mode]
+  // The count badge beside the words takes its own room (16 + gap).
+  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0)) + (quick ? 64 : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -481,6 +492,7 @@ export function Overlay() {
         data-mode={mode}
         data-phase={s.phase}
         data-capture={s.capture}
+        data-attention={waitingCount > 0 && mode === 'pill' ? '' : undefined}
         onMouseEnter={enter}
         onMouseLeave={leave}
         initial={false}
@@ -537,6 +549,11 @@ export function Overlay() {
                     <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 24 : 22} area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null} hold={Boolean(s.mode)} />
                   </span>
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
+                  {waitingCount > 0 && (
+                    <span className="pill-badge" aria-label={`${waitingCount} waiting on you`}>
+                      {waitingCount}
+                    </span>
+                  )}
                   {!circle && (
                     <AnimatePresence mode="popLayout" initial={false}>
                       <motion.span

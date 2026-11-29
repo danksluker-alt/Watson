@@ -1,3 +1,4 @@
+import { AgentAskCard } from './AgentAsk'
 import { motion } from 'motion/react'
 import { PINNABLE, type Block } from '@shared/types'
 import { INSET, MacMirror } from './MacMirror'
@@ -116,6 +117,8 @@ export function BlockView({ block }: { block: Block }) {
       return <AskCard data={block.data} />
     case 'choices':
       return <ChoicesCard data={block.data} />
+    case 'agentAsk':
+      return <AgentAskCard data={block.data} />
     case 'calendar':
       return <CalendarWidget data={block.data} />
     case 'reminders':
