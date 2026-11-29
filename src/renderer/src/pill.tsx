@@ -16,7 +16,7 @@ const elapsed = (ms: number) => {
 }
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent'
+export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode'
 export type LiveItem = { key: string; text: string; tone: LiveTone }
 
 const RECENT_MS = 12_000
@@ -45,6 +45,8 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
     if (j.status === 'confirming') items.push({ key, text: `${j.agent} · needs your OK`, tone: 'attention' })
     else if (j.status === 'choosing') items.push({ key, text: `${j.agent} · pick a chat`, tone: 'attention' })
     else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job' })
+    // Picked up again after the Mac slept or Watson restarted: still waiting, nothing was sent twice.
+    else if (j.status === 'waiting' && j.resumed && !j.reply) items.push({ key, text: `Waiting for ${j.agent}…`, tone: 'job' })
     else if (j.status === 'waiting') items.push({ key, text: `${j.agent} is ${j.reply ? 'writing' : 'thinking'} · ${since}`, tone: 'job' })
     else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job' })
     // Called off before anything was typed (declined, or no chat picked): nothing to report.
@@ -74,7 +76,7 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 export function useLive(s: UIState | null): LiveItem | null {
   const [now, setNow] = useState(() => Date.now())
   const [turn, setTurn] = useState(0)
-  const busy = Boolean(s && (s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length))
+  const busy = Boolean(s && (s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), busy ? 1000 : 15_000)
     return () => clearInterval(t)
@@ -85,7 +87,10 @@ export function useLive(s: UIState | null): LiveItem | null {
   }, [])
   if (!s) return null
   const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: 'draft', text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
+  // A mode just switched on says so for a moment (after that the orb's shape and colour show it).
+  const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
   const items = [
+    ...mode,
     ...draft,
     ...jobItems(s.jobs, now),
     ...timerItems(s.timers, now),

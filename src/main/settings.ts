@@ -71,6 +71,9 @@ export const DEFAULT_SETTINGS: Settings = {
   workdayEnd: 18,
   learnAboutMe: true,
   shareContext: true,
+  // Hold-to-talk is off until chosen (a held key that suddenly listens would be a surprise).
+  holdKey: 'off',
+  holdTarget: 'watson',
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']

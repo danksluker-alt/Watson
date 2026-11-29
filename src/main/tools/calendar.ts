@@ -53,11 +53,11 @@ export async function getCalendar(helper: Helper, range: string, highlight?: str
 export async function addEvent(
   helper: Helper,
   e: { title: string; start: string; end?: string; allDay?: boolean; location?: string },
-): Promise<{ date: string; summary: string }> {
+): Promise<{ date: string; summary: string; id: string; title: string; start: number }> {
   const start = parseLocal(e.start)
   const end = e.end ? parseLocal(e.end) : new Date(start.getTime() + (e.allDay ? DAY : 3_600_000))
   if (end <= start) throw new Error('The event ends before it starts.')
-  await helper.request('calendar.add', {
+  const saved = await helper.request<{ id?: string }>('calendar.add', {
     title: e.title,
     start: start.getTime() / 1000,
     end: end.getTime() / 1000,
@@ -67,7 +67,20 @@ export async function addEvent(
   const when = e.allDay
     ? start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
     : `${start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} at ${start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
-  return { date: ymd(start), summary: `Added "${e.title}" on ${when}.` }
+  return { date: ymd(start), summary: `Added "${e.title}" on ${when}.`, id: saved?.id ?? '', title: e.title, start: start.getTime() }
+}
+
+/**
+ * Was the event really saved? Read back by its id (calendar.get), else looked for in the calendar
+ * read for the widget (same title, same start). False when neither finds it.
+ */
+export async function eventSaved(helper: Helper, added: { id: string; title: string; start: number }, shown?: CalendarData): Promise<boolean> {
+  if (added.id) {
+    const got = await helper.request<{ id?: string; title?: string } | null>('calendar.get', { id: added.id }, 15_000).catch(() => undefined)
+    if (got !== undefined) return Boolean(got?.id)
+  }
+  const near = (e: CalEvent) => e.title === added.title && Math.abs(e.start - added.start) < 60_000
+  return Boolean(shown?.days.some((d) => d.events.some(near)))
 }
 
 export function calendarForModel(c: CalendarData) {

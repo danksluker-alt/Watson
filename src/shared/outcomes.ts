@@ -39,6 +39,39 @@ export function gateReply(reply: string, outcomes: Outcome[]): string {
 }
 
 /**
+ * The same rule while the reply streams (it's spoken sentence by sentence): statements pass, the
+ * first question passes, later questions are dropped.
+ */
+export class QuestionLimiter {
+  private buf = ''
+  private asked = false
+
+  push(d: string): string {
+    this.buf += d
+    let out = ''
+    for (let m = /[.!?]+["'”’)]*\s+/.exec(this.buf); m; m = /[.!?]+["'”’)]*\s+/.exec(this.buf)) {
+      const end = m.index + m[0].length
+      out += this.keep(this.buf.slice(0, end))
+      this.buf = this.buf.slice(end)
+    }
+    return out
+  }
+
+  flush(): string {
+    const out = this.keep(this.buf)
+    this.buf = ''
+    return out
+  }
+
+  private keep(s: string): string {
+    if (!/\?["'”’)]*\s*$/.test(s)) return s
+    if (this.asked) return ''
+    this.asked = true
+    return s
+  }
+}
+
+/**
  * At most one question per request: when a reply asks several things, only the first question is
  * kept (statements around it stay).
  */

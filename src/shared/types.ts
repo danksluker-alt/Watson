@@ -169,6 +169,10 @@ export type DelegationData = {
   free?: boolean
   /** The "Context about me" paragraph from Watson's Brain added after the request. */
   context?: string
+  /** Picked up again after the Mac slept or Watson restarted: still waiting, never sent twice. */
+  resumed?: boolean
+  /** The request was seen in the agent's window after it was typed (false: typed, but not seen). */
+  verified?: boolean
   startedAt?: number
   endedAt?: number
 }
@@ -231,6 +235,7 @@ export type Block =
   | { type: 'health'; data: HealthData }
   | { type: 'tidy'; data: TidyData }
   | { type: 'week'; data: WeekData }
+  | { type: 'capabilities'; data: CapabilitiesData }
 
 /**
  * A website widget's live picture: one area of a page the user signed in to in Watson's own browser
@@ -280,7 +285,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain'; widget?: number }
+export type HomeFocus = { tab: 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -310,7 +315,25 @@ export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking'
 
 export type Activity = { id: string; text: string; status: 'running' | 'done' | 'error' }
 
-export type PendingConfirm = { id: string; title: string; body: string; actionLabel: string }
+export type PendingConfirm = {
+  id: string
+  title: string
+  body: string
+  actionLabel: string
+  /** Hash of the exact payload on screen: an OK counts only for this one (approval.ts). */
+  hash: string
+  /** The body is the payload's text and can be edited on the card (an edit needs a new OK). */
+  editable?: boolean
+  /** It changed since it was first shown: check it again before approving. */
+  changed?: boolean
+}
+
+/** What Watson can do on this Mac right now (the capabilities tool and its card). */
+export type CapabilityItem = { id: string; name: string; ok: boolean; detail: string; fix?: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture' | 'LocationServices' | 'InputMonitoring' | 'settings' }
+export type CapabilitiesData = { items: CapabilityItem[] }
+
+/** A mode that is on (shared/modes.ts): the pill's orb takes its shape and colour. */
+export type ActiveMode = { id: string; name: string; shape: import('./orbShapes').OrbShape; color: string; startedAt: number }
 
 export type InputMode = 'live' | 'review'
 
@@ -375,6 +398,10 @@ export type UIState = {
   veiled: boolean
   /** Watson's natural voice: downloading (with percent), ready, or failed (the Apple voice speaks meanwhile). */
   naturalVoice: NeuralStatus
+  /** The mode that is on, if any. */
+  mode?: ActiveMode | null
+  /** Dictating straight into another app (its name): words are typed there, not sent to Watson. */
+  dictating?: { app: string; handsFree: boolean } | null
 }
 
 // ---------- Settings ----------
@@ -458,6 +485,10 @@ export type Settings = {
   learnAboutMe: boolean
   /** Add a short "Context about me" paragraph to requests handed to the user's AI apps (never free sites). */
   shareContext: boolean
+  /** Hold this key to talk (off unless chosen; Fn needs Input Monitoring). */
+  holdKey: import('./holdToTalk').HoldKey
+  /** What holding the key does: talk to Watson, or type the words into the app you're in. */
+  holdTarget: 'watson' | 'app'
 }
 
 /** A change made on the Brain page. */
@@ -485,6 +516,8 @@ export type PermissionStatus = {
   screenRecording?: string
   /** Location Services, for weather and local answers. */
   location?: string
+  /** Input Monitoring: needed for the Fn / Globe hold-to-talk key. */
+  inputMonitoring?: boolean
 }
 
 /** Where Watson thinks the user is, for Settings ("Automatic · Provo, Utah"). */
@@ -528,7 +561,24 @@ export type WatsonAPI = {
   ask: (text: string) => void
   cancel: () => void
   dismiss: () => void
-  answerConfirm: (id: string, accepted: boolean) => void
+  /** `hash`: the payload hash shown on the card (an OK for an older version is refused); `edited`: the card's text as approved. */
+  answerConfirm: (id: string, accepted: boolean, hash?: string, edited?: string) => void
+  /** The card's text was edited: it becomes the new payload, to be approved again. */
+  editConfirm: (id: string, text: string) => void
+  /** Modes: the starters and your own, which is on, and switching. */
+  modes: () => Promise<{ modes: import('./modes').Mode[]; active: string | null }>
+  onModes: (cb: () => void) => () => void
+  startMode: (id: string) => void
+  stopMode: () => void
+  /** "Your own": a mode described in your words (kept on this Mac). */
+  saveMode: (name: string, description: string) => Promise<{ ok: boolean; error?: string }>
+  removeMode: (id: string) => void
+  /** Saves a mode as a small JSON file (a save dialog); the text variant returns it. */
+  exportMode: (id: string) => Promise<boolean>
+  exportModeText: (id: string) => Promise<string | null>
+  /** Adds a shared mode from a file (an open dialog) or from its text. */
+  importMode: () => Promise<{ ok: boolean; name?: string; error?: string }>
+  importModeText: (text: string) => Promise<{ ok: boolean; name?: string; error?: string }>
   stockRange: (symbol: string, range: StockRange) => void
   music: (app: MusicApp, action: 'playpause' | 'next' | 'previous') => void
   setCapture: (mode: InputMode) => void
@@ -570,7 +620,7 @@ export type WatsonAPI = {
   runningApps: () => Promise<RunningApp[]>
   permissions: () => Promise<PermissionStatus | null>
   requestPermissions: () => Promise<PermissionStatus | null>
-  openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture' | 'LocationServices') => void
+  openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture' | 'LocationServices' | 'InputMonitoring') => void
   /** Where Watson thinks the user is (no coordinates). */
   location: () => Promise<LocationInfo>
   /** Bundle ids of the known assistants' Mac apps that are installed (null if that couldn't be checked). */

@@ -14,6 +14,7 @@ export { joinNames }
 import type { Helper } from './helper'
 import { getSettings } from './settings'
 import type { Store } from './store'
+import { AwakeClock, type PendingHandoff, type PendingHandoffs } from './durableHandoffs'
 
 type Deps = {
   helper: Helper
@@ -30,6 +31,15 @@ type Deps = {
   chooseChat: (job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean) => Promise<number | null>
   /** A request that wasn't sent stays in the pill as unsent words. */
   keepUnsent: (text: string) => void
+  /**
+   * An OK bound to the exact payload: resolves with the approved, frozen copy (an edit on the card
+   * needs a new OK), or null. What is typed is that copy, never the text from before the edit.
+   */
+  approve?: <T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T) => Promise<T | null>
+  /** Hand-offs waiting for an answer, written down so they survive a restart (durableHandoffs.ts). */
+  pending?: PendingHandoffs
+  /** Time that stops while the Mac sleeps. */
+  clock?: AwakeClock
 }
 
 export type StartOptions = {
@@ -95,21 +105,45 @@ export class Delegations {
 
   /** Bumped by `cancelAll`: work started before it stops quietly (nothing more is typed or announced). */
   private gen = 0
+  /** Jobs called off before they were typed ("stop", Esc during the turn that started them). */
+  private called = new Set<string>()
+  private clock: AwakeClock
 
-  constructor(private deps: Deps) {}
+  constructor(private deps: Deps) {
+    this.clock = deps.clock ?? new AwakeClock()
+  }
+
+  /** An OK for exactly this text; without `approve` (older callers), the plain confirm. */
+  private async approveText<T extends { text: string }>(title: string, body: string, label: string, payload: T): Promise<T | null> {
+    if (this.deps.approve) return this.deps.approve(title, body, label, payload)
+    return (await this.deps.confirm(title, body, label)) ? payload : null
+  }
+
+  /**
+   * Calls off a hand-off that hasn't been typed yet (the turn that started it was stopped). One
+   * that is already in the agent's window keeps going: its answer is still read.
+   */
+  cancelJob(jobId: string): boolean {
+    const j = this.job(jobId)
+    if (!j || !['confirming', 'choosing', 'sending'].includes(j.status)) return false
+    this.called.add(jobId)
+    this.update(jobId, { status: 'failed', error: 'Cancelled' })
+    return true
+  }
 
   /**
    * Stops every hand-off still running: queued ones are never typed, waiting ones stop reading and
    * nothing more is announced. `forget` also drops the remembered chats (finished jobs stay listed).
    * (Used between end-to-end scenarios.)
    */
-  cancelAll(forget: boolean) {
+  cancelAll(forget: boolean, opts: { keepPending?: boolean } = {}) {
     this.gen++
     this.sending = Promise.resolve()
     this.images.clear()
     const jobs = this.deps.store.state.jobs.map((j) => (j.status === 'done' || j.status === 'failed' ? j : { ...j, status: 'failed' as const, error: 'Cancelled', endedAt: Date.now() }))
     this.deps.store.set({ jobs })
     if (forget) this.lastChat.clear()
+    if (!opts.keepPending) this.deps.pending?.clear()
   }
 
   private stale(gen: number) {
@@ -124,7 +158,10 @@ export class Delegations {
 
   private update(jobId: string, patch: Partial<DelegationData>) {
     const { store } = this.deps
-    if (patch.status === 'done' || patch.status === 'failed') patch = { endedAt: Date.now(), ...patch }
+    if (patch.status === 'done' || patch.status === 'failed') {
+      patch = { endedAt: Date.now(), ...patch }
+      this.deps.pending?.remove(jobId)
+    }
     store.set({ jobs: store.state.jobs.map((j) => (j.jobId === jobId ? { ...j, ...patch } : j)) })
     // Keep a delegation card in the panel in sync too.
     const panel = store.state.panel
@@ -291,7 +328,7 @@ export class Delegations {
     const sentAt = Date.now()
     const { sentTo, before } = await this.oneAtATime(async () => {
       // Cancelled while waiting its turn: never typed.
-      if (this.stale(gen)) throw new Error('Cancelled')
+      if (this.stale(gen) || this.called.has(jobId)) throw new Error('Cancelled')
       const settings = getSettings()
       this.update(jobId, { status: 'sending' })
       const act = store.activity(agent.kind === 'web' ? `Opening ${agent.name} in your browser` : `Opening ${agent.name} and typing your request`)
@@ -335,6 +372,9 @@ export class Delegations {
     })
     if (this.stale(gen)) throw new Error('Cancelled')
     this.update(jobId, { status: 'waiting' })
+    // Written down until the answer is read, so it survives the Mac sleeping or Watson restarting.
+    const j = this.job(jobId)
+    if (j && !j.free && opts.noteChat !== false) this.deps.pending?.add({ jobId, agentId: agent.id, agent: agent.name, prompt: j.prompt, typed: prompt, bundleId: sentTo, sentAt, ...(j.chat ? { chat: j.chat } : {}) })
     opts.sent?.(sentTo)
     const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, opts, gen)
     this.update(jobId, { status: 'reading', reply })
@@ -371,22 +411,72 @@ export class Delegations {
   }
 
   private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean }) {
-    const { store } = this.deps
     const gen = this.gen
-    let read: string | null = null
     try {
       if (needsConfirm) {
         const shot = this.job(jobId)?.screenshot
-        const ok = await this.deps.confirm(`Send this to ${agent.name}?`, shot ? `${prompt}\n\n(With a screenshot of ${shot.of}.)` : prompt, 'Send')
-        if (!ok) {
+        // The OK is for exactly this text; an edit on the card needs a new OK, and the edited text is what's typed.
+        const approved = await this.approveText(shot ? `Send this to ${agent.name} with a screenshot of ${shot.of}?` : `Send this to ${agent.name}?`, prompt, 'Send', { agent: agent.id, text: prompt })
+        if (!approved || this.called.has(jobId)) {
           this.update(jobId, { status: 'failed', error: 'Cancelled' })
           return
         }
+        if (approved.text !== prompt) this.update(jobId, { prompt: approved.text })
+        prompt = approved.text
       }
       const target = await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
-      if (!target || this.stale(gen)) return
+      if (!target || this.stale(gen) || this.called.has(jobId)) return
       const reply = await this.handOff(jobId, agent, prompt, target, {}, gen)
-      read = store.activity(`Reading ${agent.name}'s answer`)
+      await this.finish(jobId, agent, prompt, reply, gen)
+    } catch (e) {
+      if (this.stale(gen)) return
+      const message = e instanceof Error ? e.message : String(e)
+      if (message === 'Cancelled' && this.called.has(jobId)) return
+      this.update(jobId, { status: 'failed', error: message })
+      this.deps.announce(`The hand-off to ${agent.name} didn't work. ${message}`, null)
+    } finally {
+      this.images.delete(jobId)
+      this.called.delete(jobId)
+    }
+  }
+
+  /**
+   * After a restart: a hand-off that was typed but not yet answered. Watson only reads the agent's
+   * window again (the answer may already be there); it never types the request a second time.
+   */
+  resume(r: PendingHandoff) {
+    const agent = findAgent(r.agentId)
+    if (!agent || this.job(r.jobId)) return
+    const job: DelegationData = { jobId: r.jobId, agentId: r.agentId, agent: r.agent, prompt: r.prompt, status: 'waiting', startedAt: r.sentAt, resumed: true, ...(r.chat ? { chat: r.chat } : {}) }
+    this.deps.store.set({ jobs: [...this.deps.store.state.jobs, job].slice(-Math.max(5, this.deps.store.state.jobs.length + 1)) })
+    const gen = this.gen
+    void (async () => {
+      try {
+        const reply = await this.waitForReply(r.jobId, r.bundleId, [], r.typed, r.agent, { requireFound: true }, gen)
+        if (this.stale(gen)) return
+        this.update(r.jobId, { status: 'reading', reply })
+        await this.finish(r.jobId, agent, r.typed, reply, gen)
+      } catch (e) {
+        if (this.stale(gen)) return
+        const message = e instanceof Error ? e.message : String(e)
+        this.update(r.jobId, { status: 'failed', error: message })
+        this.deps.announce(`I couldn't read ${r.agent}'s answer after the restart. Open ${r.agent} to see it.`, null)
+      }
+    })()
+  }
+
+  /** Marks a job resumed (shown again as "Waiting for …" after the Mac woke up). */
+  markResumed() {
+    const { store } = this.deps
+    if (!store.state.jobs.some((j) => j.status === 'waiting')) return
+    store.set({ jobs: store.state.jobs.map((j) => (j.status === 'waiting' ? { ...j, resumed: true } : j)) })
+  }
+
+  /** The answer is in: summarize it, show it and say it. */
+  private async finish(jobId: string, agent: AgentTarget, prompt: string, reply: string, gen: number) {
+    const { store } = this.deps
+    let read: string | null = store.activity(`Reading ${agent.name}'s answer`)
+    try {
       const { spoken, panel } = await this.deps.summarize(agent.name, prompt, reply)
       store.finishActivity(read, 'done')
       read = null
@@ -402,12 +492,7 @@ export class Delegations {
       this.deps.announce(`${noShot}${agent.name} answered. ${spoken}`, shown)
     } catch (e) {
       if (read) store.finishActivity(read, 'error')
-      if (this.stale(gen)) return
-      const message = e instanceof Error ? e.message : String(e)
-      this.update(jobId, { status: 'failed', error: message })
-      this.deps.announce(`The hand-off to ${agent.name} didn't work. ${message}`, null)
-    } finally {
-      this.images.delete(jobId)
+      throw e
     }
   }
 
@@ -416,11 +501,12 @@ export class Delegations {
     const gen = this.gen
     const names = joinNames(agents.map((a) => a.name))
     if (needsConfirm) {
-      const ok = await this.deps.confirm(`Send this to ${names}?`, prompt, 'Send to all')
-      if (!ok) {
+      const approved = await this.approveText(`Send this to ${names}?`, prompt, 'Send to all', { agents: agents.map((a) => a.id), text: prompt })
+      if (!approved || jobs.some((j) => this.called.has(j.jobId))) {
         for (const j of jobs) this.update(j.jobId, { status: 'failed', error: 'Cancelled' })
         return
       }
+      prompt = approved.text
     }
     const results = await Promise.all(
       jobs.map((j, i) =>
@@ -470,38 +556,54 @@ export class Delegations {
     }
   }
 
-  private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, opts: HandOffOptions = {}, gen = this.gen): Promise<string> {
-    const started = Date.now()
+  private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, opts: HandOffOptions & { requireFound?: boolean } = {}, gen = this.gen): Promise<string> {
+    const clock = this.clock
+    // Awake time: a night's sleep doesn't use up the 20 minutes.
+    const started = clock.now()
     let last = ''
-    let stableSince = Date.now()
+    let stableSince = clock.now()
     let failures = 0
+    let polls = 0
+    let seen = false
     const poll = Number(process.env.WATSON_POLL_MS) || 2000
     const limit = opts.timeoutMs ?? 20 * 60_000
-    while (Date.now() - started < limit) {
+    while (clock.now() - started < limit) {
       await sleep(poll)
       if (this.stale(gen)) throw new Error('Cancelled')
+      // Asleep: nothing to read. Just after waking, windows can be slow to answer: don't count that.
+      if (clock.asleep) continue
       let windows: WindowSnapshot[]
       try {
         windows = await this.snapshot(bundleId)
         failures = 0
       } catch (e) {
-        if (++failures > 5) throw e
+        if (!clock.waking() && ++failures > 5) throw e
         continue
       }
-      const { reply, busy } = replyFromWindows(before, windows, prompt)
+      polls++
+      const { reply, busy, found } = replyFromWindows(before, windows, prompt)
+      // Verified: the request itself is on screen in the agent's window.
+      if (found && !seen) {
+        seen = true
+        this.update(jobId, { verified: true })
+      } else if (!seen && polls === 6) this.update(jobId, { verified: false })
+      // After a restart only a reply under our own request counts (the window has other chats too).
+      if (opts.requireFound && !found) continue
       // A free site's "limit reached" or "sign in" wall: no need to wait for it to settle.
       if (reply && !busy && opts.stopWhen?.(reply)) return reply
       if (reply !== last) {
         last = reply
-        stableSince = Date.now()
+        stableSince = clock.now()
         if (reply) this.update(jobId, { status: 'waiting', reply: reply.slice(-600) })
         continue
       }
-      const stableFor = Date.now() - stableSince
+      const stableFor = clock.now() - stableSince
       if (reply && !busy && stableFor >= Math.max(2.5 * poll, 4000)) return reply
       if (reply && stableFor >= 60_000) return reply // the "Stop" button never went away
     }
     if (last) return last
+    // Never seen in the window and no answer: say so honestly instead of "it didn't answer".
+    if (!seen) throw new Error(`I typed it into ${agentName}, but couldn't confirm it went through, and no answer came.`)
     throw new Error(`${agentName} didn't answer within ${Math.round(limit / 60_000)} minutes.`)
   }
 }

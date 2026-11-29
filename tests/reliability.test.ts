@@ -3,6 +3,38 @@ import { test } from 'node:test'
 import { Approvals, payloadHash, stableJson } from '../src/main/approval.ts'
 import { gateReply, HEDGE, oneQuestion, outcomeNote, type Outcome } from '../src/shared/outcomes.ts'
 import { DOUBLE_MS, HOLD_MS, pttIdle, pttStep, type PttAction, type PttEvent } from '../src/shared/holdToTalk.ts'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { AwakeClock, MAX_AGE_MS, PendingHandoffs } from '../src/main/durableHandoffs.ts'
+
+// ---------------- Durable hand-offs ----------------
+
+test('a pending hand-off is written down until it is answered, and old ones are let go', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'watson-handoffs-')), 'handoffs.json')
+  const p = new PendingHandoffs(file)
+  const now = Date.now()
+  p.add({ jobId: 'j1', agentId: 'claude', agent: 'Claude', prompt: 'Fix the bug', typed: 'Fix the bug', bundleId: 'com.anthropic.claudefordesktop', sentAt: now - 1000 })
+  p.add({ jobId: 'j2', agentId: 'grok', agent: 'Grok', prompt: 'Old', typed: 'Old', bundleId: 'com.apple.Safari', sentAt: now - MAX_AGE_MS - 1 })
+  const again = new PendingHandoffs(file).list(now)
+  assert.deepEqual(again.map((r) => r.jobId), ['j1'])
+  assert.equal(again[0].promptHash, payloadHash('Fix the bug'))
+  p.remove('j1')
+  assert.deepEqual(new PendingHandoffs(file).list(now), [])
+  assert.deepEqual(new PendingHandoffs(path.join(os.tmpdir(), 'nope', 'x.json')).list(), [])
+})
+
+test('waiting counts awake time only; just after waking, failures are forgiven', () => {
+  const c = new AwakeClock()
+  assert.equal(c.now(1000), 1000)
+  c.suspend(2000)
+  assert.ok(c.asleep && c.waking(2500))
+  assert.equal(c.now(2000 + 8 * 3600_000), 2000)
+  c.resume(2000 + 8 * 3600_000)
+  assert.equal(c.now(3000 + 8 * 3600_000), 3000)
+  assert.ok(c.waking(3000 + 8 * 3600_000))
+  assert.ok(!c.waking(2000 + 8 * 3600_000 + 61_000))
+})
 
 // ---------------- Approval bound to the payload ----------------
 
@@ -122,4 +154,11 @@ test('the key used in a shortcut (⌥E) cancels instead of talking', () => {
 
 test('listening that ended elsewhere (Esc) resets the key', () => {
   assert.deepEqual(run([['down', 0], ['up', 80], ['down', 200], ['reset', 300], ['down', 5000], ['up', 6000]]), ['start', 'handsFree', 'start', 'send'])
+})
+
+test('while streaming, only the first question is let through', async () => {
+  const { QuestionLimiter } = await import('../src/shared/outcomes.ts')
+  const q = new QuestionLimiter()
+  const said = ['Sure. Whi', 'ch day? I can do 3.5 hours. And wh', 'at time? Thanks.'].map((d) => q.push(d)).join('') + q.flush()
+  assert.equal(said, 'Sure. Which day? I can do 3.5 hours. Thanks.')
 })

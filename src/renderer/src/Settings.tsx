@@ -6,6 +6,7 @@ import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, 
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
 import { Orb } from './components/Orb'
 import { FreeAnswersRow, FreeOrderRow } from './FreeSettings'
+import { HOLD_KEYS } from '@shared/holdToTalk'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
   const [name, setName] = useState('')
@@ -327,6 +328,31 @@ export function SettingsPage() {
         <Row label="Listen for “Hey Watson”" hint="Say it to start a live conversation. Listens on this Mac only, so the orange microphone dot stays on while Watson is idle.">
           <Toggle on={s.wakeWord} onChange={(v) => save({ wakeWord: v })} />
         </Row>
+        <Row label="Hold to talk" hint="Hold the key and talk; let go to send. Double-tap for hands-free, tap again to finish. For Fn, set Keyboard → “Press 🌐 key to” Do Nothing.">
+          <div className="segmented light hold-key">
+            <button className={s.holdKey === 'off' ? 'on' : ''} onClick={() => save({ holdKey: 'off' })}>
+              Off
+            </button>
+            {HOLD_KEYS.map((k) => (
+              <button key={k.id} className={s.holdKey === k.id ? 'on' : ''} onClick={() => save({ holdKey: k.id })}>
+                {k.id === 'fn' ? 'Fn' : k.id === 'rightOption' ? 'Right ⌥' : 'Right ⌘'}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {s.holdKey !== 'off' && (
+          <Row label="Holding it" hint="Type into my app: your words go where the cursor is. Say “comma”, “new line”, “scratch that”, “capitalize that”.">
+            <div className="segmented light">
+              <button className={s.holdTarget === 'watson' ? 'on' : ''} onClick={() => save({ holdTarget: 'watson' })}>
+                Talks to Watson
+              </button>
+              <button className={s.holdTarget === 'app' ? 'on' : ''} onClick={() => save({ holdTarget: 'app' })}>
+                Types into my app
+              </button>
+            </div>
+          </Row>
+        )}
+        {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}
       </Group>
 
       <Group title="Voice" icon={<Speaker size={12} />} tone="pink">

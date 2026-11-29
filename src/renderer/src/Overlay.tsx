@@ -98,6 +98,39 @@ function useSounds(s: UIState | null) {
  * When you stop: the text is editable, with Send and Discard. Where it goes and the
  * other ways of talking are one click further, under the destination button.
  */
+/**
+ * A card waiting for an OK. Its OK is bound to the exact payload (the hash on the card). An editable
+ * card (a hand-off's text) can be changed in place; Send then approves the text as it stands.
+ */
+function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
+  const [text, setText] = useState(c.body)
+  const [editing, setEditing] = useState(false)
+  // The payload changed under the card (a new version arrived): show the new text.
+  useEffect(() => setText(c.body), [c.hash]) // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = () => window.watson.answerConfirm(c.id, true, c.hash, c.editable && text !== c.body ? text : undefined)
+  return (
+    <motion.div className={`card confirm${c.changed ? ' changed' : ''}`} data-hash={c.hash} initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
+      <div className="confirm-title">{c.title}</div>
+      {c.editable && editing ? (
+        <textarea className="confirm-edit" value={text} rows={Math.min(8, Math.max(2, text.split('\n').length + 1))} autoFocus onFocus={() => window.watson.focus()} onChange={(e) => setText(e.target.value)} onBlur={() => text !== c.body && window.watson.editConfirm(c.id, text)} />
+      ) : (
+        <div className={`confirm-body${c.editable ? ' editable' : ''}`} onClick={() => c.editable && setEditing(true)} title={c.editable ? 'Click to edit' : undefined}>
+          {text}
+        </div>
+      )}
+      {c.changed && <div className="confirm-changed">Changed · check it, then approve again</div>}
+      <div className="confirm-actions">
+        <button className="btn" onClick={() => window.watson.answerConfirm(c.id, false)}>
+          Cancel
+        </button>
+        <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={ok}>
+          {c.actionLabel}
+        </button>
+      </div>
+    </motion.div>
+  )
+}
+
 /** Sends the open draft's newest text right away (Esc must not lose the last keystrokes). */
 let flushOpenDraft: (() => void) | null = null
 
@@ -193,7 +226,7 @@ function DraftEditor({ s }: { s: UIState }) {
           <span className="caret" />
         </div>
         <Bars />
-        <LiveSwitch s={s} text={text} />
+        {s.dictating ? <span className="dictating-into" title="Typing at the cursor">{s.dictating.app}</span> : <LiveSwitch s={s} text={text} />}
       </div>
     )
   }
@@ -489,7 +522,7 @@ export function Overlay() {
                   )}
                 </AnimatePresence>
                 <span className="pill-core">
-                  <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 22 : 18} />
+                  <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 22 : 18} area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null} hold={Boolean(s.mode)} />
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
                   {!circle && (
                     <AnimatePresence mode="popLayout" initial={false}>
@@ -543,7 +576,7 @@ export function Overlay() {
                 onClick={() => window.watson.toggleListen()}
                 {...contentMotion}
               >
-                <Orb phase={s.phase} size={34} area={s.turnArea} />
+                <Orb phase={s.phase} size={34} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                 <div
                   className={s.phase === 'listening' ? 'compact-text typeable' : 'compact-text'}
                   onClick={(e) => {
@@ -596,7 +629,7 @@ export function Overlay() {
               >
                 <header className="panel-head">
                   <button className="orb-btn" onClick={() => window.watson.toggleListen()} aria-label="Talk">
-                    <Orb phase={s.phase} size={30} area={s.turnArea} />
+                    <Orb phase={s.phase} size={30} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                   </button>
                   <div className="panel-titles">
                     <div className={s.phase === 'thinking' ? 'panel-title shimmer' : 'panel-title'}>{statusText(s)}</div>
@@ -658,20 +691,7 @@ export function Overlay() {
                         </div>
                       )}
 
-                      {s.confirm && (
-                        <motion.div className="card confirm" initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
-                          <div className="confirm-title">{s.confirm.title}</div>
-                          <div className="confirm-body">{s.confirm.body}</div>
-                          <div className="confirm-actions">
-                            <button className="btn" onClick={() => window.watson.answerConfirm(s.confirm!.id, false)}>
-                              Cancel
-                            </button>
-                            <button className="btn primary" onClick={() => window.watson.answerConfirm(s.confirm!.id, true)}>
-                              {s.confirm.actionLabel}
-                            </button>
-                          </div>
-                        </motion.div>
-                      )}
+                      {s.confirm && <ConfirmCard key={s.confirm.id} c={s.confirm} />}
 
                       {s.ringing && <RingingCard t={s.ringing} />}
                       {s.error && <ErrorCard message={s.error} />}
