@@ -207,7 +207,9 @@ export function HomePage() {
   const waiting = (s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending')
 
   useEffect(() => {
-    if (tab === 'chat') bottom.current?.scrollIntoView({ block: 'end' })
+    // Scroll the chat itself (scrollIntoView would also scroll the window if anything let it).
+    const area = bottom.current?.closest<HTMLElement>('.home-scroll')
+    if (tab === 'chat' && area) area.scrollTop = area.scrollHeight
   }, [turns.length, tab])
 
   const send = () => {

@@ -10129,9 +10129,21 @@ html[data-view='home'] body {
 
 html[data-view='home'] #root,
 .home {
+  position: relative;
   height: 100vh;
   max-height: 100vh;
   overflow: hidden;
+}
+
+/* Absolutely placed bits deep inside a page (KaTeX's hidden MathML copy, copy buttons, hints) are
+   held by their scroll area. Without a positioned ancestor they were placed against the document,
+   made it thousands of pixels tall, and "scroll to the newest message" then scrolled the whole
+   window down into blank space. */
+.home-main,
+.home-scroll,
+.home-side,
+.md {
+  position: relative;
 }
 
 .home-main {
