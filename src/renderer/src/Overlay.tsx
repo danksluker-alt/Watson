@@ -683,7 +683,8 @@ export function Overlay() {
                 <>
                     {s.activity.length > 0 && (
                       <div className="steps">
-                        <AnimatePresence initial={false}>
+                        {/* popLayout: a finished step that fades out no longer holds its place (the next one used to sit indented). */}
+                        <AnimatePresence initial={false} mode="popLayout">
                           {s.activity.map((a) => (
                             <motion.span
                               key={a.id}

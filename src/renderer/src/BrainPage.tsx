@@ -147,7 +147,7 @@ function AreaCard({ a, all, active, onHover }: { a: BrainArea; all: BrainArea[];
             />
           ) : (
             <h3 onClick={() => setNaming(true)} title="Click to rename">
-              <span className="brain-emoji">{a.icon}</span> {a.name}
+              {a.name}
             </h3>
           )}
           <small>

@@ -63,10 +63,13 @@ function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode;
   return (
     <div className="row">
       {icon && <span className="row-lead">{icon}</span>}
-      <div className="row-label" title={typeof hint === 'string' ? hint : undefined}>
-        <span>{label}</span>
-      </div>
-      <div className="row-control">{children}</div>
+      {label ? (
+        <div className="row-label" title={typeof hint === 'string' ? hint : undefined}>
+          <span>{label}</span>
+        </div>
+      ) : null}
+      {/* A row without a label (a follow-on control) gets the whole width. */}
+      <div className={label ? 'row-control' : 'row-control wide'}>{children}</div>
     </div>
   )
 }

@@ -1611,6 +1611,21 @@ html[data-view='settings'] body {
   max-width: 62%;
 }
 
+.row-control.wide {
+  flex: 1;
+  max-width: none;
+  justify-content: flex-end;
+}
+
+.row-control .btn {
+  white-space: nowrap;
+  flex: none;
+}
+
+.row-control.wide select {
+  flex: 0 1 auto;
+}
+
 .settings input.text,
 .settings input[type='password'],
 .settings input[type='number'],
@@ -6204,14 +6219,15 @@ html[data-view='sheet'] body {
   text-align: right;
 }
 
-.wt-track {
+/* The day's temperature range (its own class: .wt-track is the music tile's song title). */
+.wt-range {
   position: relative;
   height: 0.3em;
   border-radius: 1em;
   background: rgba(0, 0, 0, 0.18);
 }
 
-.wt-track i {
+.wt-range i {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -7824,6 +7840,11 @@ html[data-view='webclip'] body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Suggested blocks show a range: one column width, so their titles line up. */
+.week-row.block .week-time {
+  min-width: 118px;
+}
+
 .week-main {
   flex: 1;
   min-width: 0;
@@ -9125,6 +9146,17 @@ html[data-view='webclip'] body {
   margin-top: 8px;
 }
 
+.triage-card .mail-head + .triage-group {
+  margin-top: 14px;
+}
+
+/* Hover gets a little room on both sides instead of the text touching its edge. */
+.triage-row {
+  padding-left: 8px;
+  margin-left: -8px;
+  width: calc(100% + 8px);
+}
+
 .triage-group h4 {
   margin: 0 0 2px;
   font-size: 11px;
@@ -9778,11 +9810,18 @@ html[data-view='webclip'] body {
   font-size: 11px;
   padding: 0 6px;
   max-width: 92px;
+  field-sizing: content;
+  flex: none;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 .file-cat:hover { background: rgba(255, 255, 255, 0.12); color: var(--label); }
-.file-size { white-space: nowrap; }
+.file-size {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 
 .file-remove {
   position: absolute;
@@ -9894,4 +9933,33 @@ html[data-view='webclip'] body {
   font-size: 12px;
   font-weight: 600;
   pointer-events: none;
+}
+
+/* Dashboard scroll areas: a thin, quiet scrollbar that matches the window (the default one drew a
+   dark slab along the right edge). */
+.home-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+.home-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.home-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+.home-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+.wt-time .wt-ampm {
+  font-size: 0.42em;
+  font-weight: 600;
+  margin-left: 0.18em;
+  opacity: 0.8;
+  letter-spacing: 0;
+}
+.wt-time {
+  white-space: nowrap;
 }

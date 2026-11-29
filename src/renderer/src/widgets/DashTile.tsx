@@ -143,7 +143,7 @@ function Weather({ d, size, k }: { d: WeatherData; size: TileSize; k: number }) 
               <span className="wt-dayname">{x.day}</span>
               <WeatherIcon code={x.code} size={Math.round(15 * k)} />
               <span className="wt-lo">{x.low}°</span>
-              <span className="wt-track">
+              <span className="wt-range">
                 <i style={{ left: `${((x.low - lo) / span) * 100}%`, right: `${100 - ((x.high - lo) / span) * 100}%` }} />
               </span>
               <span>{x.high}°</span>
@@ -381,7 +381,7 @@ export function TileBody({ kind, b, size, k, onSignIn }: Props) {
         return (
           <div className="wt wt-clock">
             <div className="wt-label">{local?.name === 'Local' ? 'Here' : local?.name}</div>
-            <div className="wt-time">{local ? at(local.timeZone) : hm(now)}</div>
+            <div className="wt-time">{dayPart(local ? at(local.timeZone) : hm(now))}</div>
             <div className="wt-grow" />
             {others.slice(0, 2).map((c) => (
               <div key={c.name} className="wt-city">
@@ -652,4 +652,17 @@ export function TileBody({ kind, b, size, k, onSignIn }: Props) {
         </div>
       )
   }
+}
+
+/** "11:36 AM" with the AM/PM small beside the digits, so the time stays on one line in a small tile. */
+function dayPart(t: string) {
+  const m = /^(.*?)\s*([AP]\.?M\.?)$/i.exec(t)
+  return m ? (
+    <>
+      {m[1]}
+      <small className="wt-ampm">{m[2]}</small>
+    </>
+  ) : (
+    t
+  )
 }
