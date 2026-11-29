@@ -45,19 +45,24 @@ export function saveConnect(patch: Partial<ConnectData>): ConnectData {
 /** Keychain names for a tool server's env values (outside the fixed SecretName list on purpose). */
 const secretName = (serverId: string, key: string) => `toolEnv.${serverId}.${key}` as SecretName
 
+// Tests (WATSON_FAKE_OS) keep these in memory: the dev Electron would otherwise ask for Watson's Keychain item.
+const testSecrets = process.env.WATSON_FAKE_OS ? new Map<string, string>() : null
+const put = (name: SecretName, value: string) => (testSecrets ? void (value ? testSecrets.set(name, value) : testSecrets.delete(name)) : void setSecret(name, value))
+const read = (name: SecretName) => (testSecrets ? (testSecrets.get(name) ?? null) : getSecret(name))
+
 export function setServerSecret(serverId: string, key: string, value: string) {
-  setSecret(secretName(serverId, key), value)
+  put(secretName(serverId, key), value)
 }
 
 export function serverEnv(s: ToolServer): Record<string, string> {
   const env: Record<string, string> = {}
   for (const k of s.envKeys) {
-    const v = getSecret(secretName(s.id, k))
+    const v = read(secretName(s.id, k))
     if (v) env[k] = v
   }
   return env
 }
 
 export function clearServerSecrets(s: ToolServer) {
-  for (const k of s.envKeys) setSecret(secretName(s.id, k), '')
+  for (const k of s.envKeys) put(secretName(s.id, k), '')
 }

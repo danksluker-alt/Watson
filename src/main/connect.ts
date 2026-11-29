@@ -382,7 +382,8 @@ async function addToClaude(): Promise<string> {
 
 function status(): ConnectStatus {
   const d = connectData()
-  const latest = d.latest && d.latest.version !== d.skipped ? d.latest : null
+  // Skip only hides the notice: About still offers the newer version.
+  const latest = d.latest
   return {
     mcpServer: d.mcpServer,
     entry: mcpEntry(),
@@ -494,11 +495,21 @@ export function startConnect(d: ConnectDeps) {
   ipcMain.handle('connect:checkUpdates', wrap(() => checkUpdates(true)))
   ipcMain.on('connect:downloadUpdate', () => {
     const u = connectData().latest
-    if (u && /^https:\/\//.test(u.url)) void shell.openExternal(u.url)
+    if (!u || !/^https:\/\//.test(u.url)) return
+    // Tests never open the real browser.
+    if (process.env.WATSON_FAKE_OS) return void (testHooks.opened as string[]).push(u.url)
+    void shell.openExternal(u.url)
   })
   ipcMain.on('connect:skipUpdate', () => skipUpdate())
   ipcMain.on('connect:openMail', () => void openMail().catch((e) => console.warn('[watson] open Mail:', e instanceof Error ? e.message.slice(0, 120) : e)))
   console.log(`[watson] connections ready (other AI apps ${connectData().mcpServer ? 'on' : 'off'}, ${connectData().toolServers.length} tool servers)`)
+}
+
+/** Tests (WATSON_FAKE_OS only): run the background update check now, see what Download opened. */
+const testHooks: { opened: string[]; checkUpdates?: (force: boolean) => Promise<void> } = { opened: [] }
+if (process.env.WATSON_FAKE_OS) {
+  testHooks.checkUpdates = (force) => checkUpdates(force)
+  ;(globalThis as { __watsonConnect?: typeof testHooks }).__watsonConnect = testHooks
 }
 
 export function stopConnect() {

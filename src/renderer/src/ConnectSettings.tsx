@@ -102,7 +102,7 @@ export function ToolServersGroup({ ui }: { ui: UI }) {
                 <Warning size={12} /> Didn’t start
               </span>
             ) : t.tools !== undefined ? (
-              <span className="muted small">{t.tools} tools</span>
+              <span className="connect-dim">{t.tools} tools</span>
             ) : null}
             <button
               className="link"
@@ -166,7 +166,7 @@ export function AboutGroup({ ui }: { ui: UI }) {
   return (
     <Group title="About">
       <Row label="Version">
-        <span className="muted about-version">{st.version}</span>
+        <span className="connect-dim about-version">{st.version}</span>
       </Row>
       <Row label="Updates">
         <span className="connect-actions">
@@ -179,7 +179,7 @@ export function AboutGroup({ ui }: { ui: UI }) {
               <Warning size={12} /> {error}
             </span>
           ) : st.lastCheck ? (
-            <span className="muted small about-uptodate">Up to date</span>
+            <span className="connect-dim about-uptodate">Up to date</span>
           ) : null}
           <button
             className="btn small about-check"

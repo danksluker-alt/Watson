@@ -2277,6 +2277,238 @@ await scenario('Website widget by voice: Watson asks for the school, opens sign-
   return `asked for the school, opened the centred sign-in window, picked the To Do card by itself (${ww}×${hh} at ${x},${y}), closed it and said so`
 })
 
+// ---------------- Connections: MCP server and client, Mail triage and drafts, updates ----------------
+
+const { Client: McpClient } = require('@modelcontextprotocol/sdk/client/index.js')
+const { StdioClientTransport: McpStdio } = require('@modelcontextprotocol/sdk/client/stdio.js')
+const net = await import('node:net')
+const http = await import('node:http')
+const connectStatus = () => overlay.evaluate(() => window.watson.connect.status())
+const tomorrowIso = (h) => {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  const p = (x) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:00`
+}
+const confirmCard = async (title) => {
+  await overlay.waitForSelector(`.card.confirm .confirm-title:has-text("${title}")`, { timeout: 10_000 })
+  return overlay.$eval('.card.confirm .confirm-body', (el) => el.textContent)
+}
+const answerCard = (ok) => overlay.click(ok ? '.card.confirm .confirm-actions .btn.primary' : '.card.confirm .confirm-actions .btn:not(.primary)')
+async function openSettingsWin() {
+  const existing = app.windows().find((w) => w.url().includes('#settings'))
+  const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openSettings())
+  const win = existing ?? (await opened)
+  await win.waitForSelector('.settings-hero', { timeout: 10_000 })
+  await win.setViewportSize({ width: 640, height: 1400 }).catch(() => {})
+  return win
+}
+
+await scenario('MCP server: a fake client lists Watson’s tools, reads the calendar; writes ask on the confirm card', async () => {
+  await overlay.evaluate(() => window.watson.connect.setMcpServer(true))
+  const transport = new McpStdio({ command: require('electron'), args: [path.join(root, 'out/main/mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WATSON_MCP_DIR: userData, PATH: process.env.PATH ?? '' }, stderr: 'ignore' })
+  const client = new McpClient({ name: 'claude-ai', version: '1.0.0' })
+  await client.connect(transport)
+  try {
+    const tools = (await client.listTools()).tools
+    const names = tools.map((t) => t.name)
+    for (const n of ['calendar', 'reminders', 'add_event', 'add_reminder', 'weather', 'about_me', 'widgets', 'notify', 'open_dashboard']) assert(names.includes(n), `tools: ${names.join(', ')}`)
+    assert(tools.find((t) => t.name === 'calendar').annotations?.readOnlyHint === true && !tools.find((t) => t.name === 'add_event').annotations?.readOnlyHint, 'read-only hints')
+    const cal = await client.callTool({ name: 'calendar', arguments: { range: 'today' } })
+    assert(!cal.isError && cal.content[0].text.includes('Team standup'), `calendar: ${JSON.stringify(cal).slice(0, 200)}`)
+    // A write: nothing happens until the user OKs Watson's card.
+    const adds = (await helper('/state')).calendarAdds.length
+    const pending = client.callTool({ name: 'add_event', arguments: { title: 'Dentist', start: tomorrowIso(15), location: 'Main St' } })
+    const body = await confirmCard('Claude wants to add an event')
+    assert(body.includes('Dentist') && body.includes('Main St'), `card: ${body}`)
+    assert((await helper('/state')).calendarAdds.length === adds, 'added before the OK')
+    await shot('70-mcp-confirm')
+    await answerCard(true)
+    const done = await pending
+    assert(!done.isError && /Added "Dentist"/.test(done.content[0].text), `add: ${done.content[0].text}`)
+    assert((await helper('/state')).calendarAdds.length === adds + 1, 'not added after the OK')
+    // Declined: nothing added, and the client is told so.
+    const declined = client.callTool({ name: 'add_reminder', arguments: { title: 'Buy stamps' } })
+    await confirmCard('Claude wants to add a reminder')
+    await answerCard(false)
+    const no = await declined
+    assert(/nothing was added/.test(no.content[0].text) && !(await helper('/state')).reminderAdds.some((r) => r.title === 'Buy stamps'), `declined: ${no.content[0].text}`)
+    // A request with the wrong token is refused.
+    const sock = path.join(userData, 'mcp.sock')
+    const refused = await new Promise((resolve) => {
+      const c = net.createConnection(sock, () => c.write(`${JSON.stringify({ token: 'nope', id: 1, tool: 'calendar', args: {} })}\n`))
+      c.on('data', (d) => (resolve(JSON.parse(String(d))), c.end()))
+      c.on('error', (e) => resolve({ ok: false, error: e.message }))
+    })
+    assert(refused.ok === false && /refused/.test(refused.error), `wrong token: ${JSON.stringify(refused)}`)
+    // Turned off: the tools say so.
+    await overlay.evaluate(() => window.watson.connect.setMcpServer(false))
+    const off = await client.callTool({ name: 'calendar', arguments: {} })
+    assert(off.isError && /is off|isn’t open/.test(off.content[0].text), `off: ${off.content[0].text}`)
+    return `9 tools; calendar read; add_event waited for the card (${body.split('\n')[1]}), then added; a declined reminder wasn't; wrong token refused; off = tools say so`
+  } finally {
+    await client.close().catch(() => {})
+    await overlay.evaluate(() => window.watson.connect.setMcpServer(false))
+  }
+})
+
+await scenario('Add to Claude: shows the exact change, asks, backs up and merges Claude’s config', async () => {
+  const dir = path.join(userData, 'claude')
+  fs.mkdirSync(dir, { recursive: true })
+  const cfg = path.join(dir, 'claude_desktop_config.json')
+  const original = `${JSON.stringify({ theme: 'dark', mcpServers: { files: { command: 'npx', args: ['-y', 'fs'] } } }, null, 2)}\n`
+  fs.writeFileSync(cfg, original)
+  await app.evaluate((_e, p) => {
+    process.env.WATSON_CLAUDE_CONFIG = p
+  }, cfg)
+  const win = await openSettingsWin()
+  try {
+    await win.waitForSelector('.group:has(h2:text-is("Connect other AI apps")) .connect-add-claude', { timeout: 5000 })
+    await win.click('.connect-add-claude')
+    const body = await confirmCard('Add Watson to Claude?')
+    assert(body.includes('mcpServers') && body.includes('ELECTRON_RUN_AS_NODE') && body.includes('mcp.js') && /backup/.test(body), `card: ${body}`)
+    assert(fs.readFileSync(cfg, 'utf8') === original, 'changed before the OK')
+    await shot('71-add-to-claude-confirm')
+    await answerCard(true)
+    await win.waitForSelector('.connect-added', { timeout: 5000 })
+    const merged = JSON.parse(fs.readFileSync(cfg, 'utf8'))
+    assert(merged.theme === 'dark' && merged.mcpServers.files.command === 'npx' && merged.mcpServers.watson.args[0].endsWith(path.join('out', 'main', 'mcp.js')) && merged.mcpServers.watson.env.ELECTRON_RUN_AS_NODE === '1', `merged: ${JSON.stringify(merged)}`)
+    const backups = fs.readdirSync(dir).filter((f) => f.includes('.watson-backup-'))
+    assert(backups.length === 1 && fs.readFileSync(path.join(dir, backups[0]), 'utf8') === original, `backups: ${backups.join(', ')}`)
+    assert((await connectStatus()).mcpServer, 'not turned on')
+    await sleep(300)
+    await win.screenshot({ path: path.join(shots, '72-settings-connect.png'), fullPage: true })
+    return `card showed the entry; ${path.basename(cfg)} kept "theme" and "files", gained "watson"; backup ${backups[0].split('.json.')[1]}`
+  } finally {
+    await overlay.evaluate(() => window.watson.connect.setMcpServer(false))
+    await win.close().catch(() => {})
+  }
+})
+
+await scenario('Tools from other apps: use_tool_server loads a local server’s tools on demand; a send asks first', async () => {
+  const mcpLog = path.join(userData, 'fake-mcp.log')
+  const script = path.join(here, 'fake-mcp-server.mjs')
+  let st = await overlay.evaluate((a) => window.watson.connect.addToolServer('Test notes', `node "${a[0]}" "${a[1]}"`, { key: 'NOTES_TOKEN', value: 'nt-123' }), [script, mcpLog])
+  const srv = st.toolServers.find((s) => s.name === 'Test notes')
+  assert(srv && srv.command === 'node' && srv.envKeys.join() === 'NOTES_TOKEN' && !JSON.stringify(st).includes('nt-123'), `server: ${JSON.stringify(srv)}`)
+  const calls = () => (fs.existsSync(mcpLog) ? fs.readFileSync(mcpLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  try {
+    const before = (await apiRequests()).length
+    await overlay.evaluate(() => window.watson.ask('Find parking with my notes tool'))
+    const t = await lastTurn(/^Find parking/)
+    assert(t.watson.includes('level 3, spot 42') && t.watson.includes('token ok'), `answer: ${t.watson}`)
+    const first = (await apiRequests()).slice(before).find((r) => r.text.startsWith('Find parking'))
+    assert(first.tools.includes('use_tool_server') && !first.tools.some((n) => /search_notes|send_message/.test(n)), `first call's tools: ${first.tools.join(', ')}`)
+    // A tool that sends: the card shows the exact arguments; No = nothing runs.
+    await overlay.evaluate(() => window.watson.ask('Send Sam a hello with my notes tool'))
+    const body = await confirmCard('Use “send_message” in Test notes?')
+    assert(body.includes('"to": "Sam"') && body.includes('"text": "Hello!"'), `card: ${body}`)
+    assert(!calls().some((c) => c.name === 'send_message'), 'sent before the OK')
+    await shot('73-tool-server-confirm')
+    await answerCard(false)
+    const no = await lastTurn(/^Send Sam/)
+    assert(/didn't send/.test(no.watson) && !calls().some((c) => c.name === 'send_message'), `declined: ${no.watson}`)
+    await reset(true)
+    await overlay.evaluate(() => window.watson.ask('Send Sam a hello with my notes tool'))
+    await confirmCard('Use “send_message” in Test notes?')
+    await answerCard(true)
+    await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.at(-1)?.watson?.includes('Sent to Sam'), 20_000)
+    assert(calls().filter((c) => c.name === 'send_message').length === 1, `calls: ${JSON.stringify(calls())}`)
+    st = await connectStatus()
+    assert(st.toolServers.find((s) => s.name === 'Test notes').tools === 2, 'tool count not kept')
+    const win = await openSettingsWin()
+    await win.click('.advanced > summary')
+    await win.waitForSelector('.group:has(h2:text-is("Tools from other apps")) .row:has-text("Test notes") :text("2 tools")', { timeout: 5000 })
+    await win.setViewportSize({ width: 640, height: 3400 }).catch(() => {})
+    await sleep(300)
+    await win.screenshot({ path: path.join(shots, '74-settings-tool-servers.png'), fullPage: true })
+    await win.close()
+    return `the first request offered use_tool_server only; search_notes answered with the Keychain env; send_message: declined = not run, OK = ran once`
+  } finally {
+    const id = (await connectStatus()).toolServers.find((s) => s.name === 'Test notes')?.id
+    if (id) await overlay.evaluate((x) => window.watson.connect.removeToolServer(x), id)
+  }
+})
+
+await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
+  const before = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('Triage my inbox'))
+  const t = await lastTurn(/^Triage my inbox/)
+  assert(/Ana wants to move lunch/.test(t.watson), `said: ${t.watson}`)
+  await overlay.waitForSelector('.triage-card [data-group="reply"] :text("Ana Lima")', { timeout: 5000 })
+  const groups = await overlay.$$eval('.triage-card .triage-group', (els) => els.map((e) => `${e.dataset.group}:${e.querySelectorAll('.triage-row').length}`))
+  assert(groups.join() === 'reply:1,fyi:1,newsletter:1', `groups: ${groups.join()}`)
+  const sorting = (await apiRequests()).slice(before).filter((r) => r.system.startsWith("You sort a person's unread email"))
+  assert(sorting.length === 1 && sorting[0].model === 'claude-haiku-5-5' && !sorting[0].stream, `triage calls: ${JSON.stringify(sorting.map((r) => r.model))}`)
+  await shot('75-mail-triage')
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('Draft a reply to Ana saying 1:30 works for me'))
+  const d = await lastTurn(/^Draft a reply to Ana/)
+  assert(/ready in Mail/.test(d.watson), `said: ${d.watson}`)
+  await overlay.waitForSelector('.draft-card :text("ana@studionorte.com")', { timeout: 5000 })
+  const subject = await overlay.$eval('.draft-card .draft-fields', (el) => el.textContent)
+  assert(subject.includes('Re: Lunch moved to 1:30'), `fields: ${subject}`)
+  const st = await helper('/state')
+  const mail = st.exec.filter((x) => x.script.includes('application "Mail"'))
+  const drafts = mail.filter((x) => x.script.includes('make new outgoing message'))
+  assert(drafts.length === 1 && drafts[0].script.includes('visible:true') && drafts[0].script.includes('ana@studionorte.com'), `drafts: ${drafts.length}`)
+  // No Mail script sends (the body's own words "send the notes" are inside quotes).
+  const sends = mail.filter((x) => x.script.replace(/"(?:[^"\\]|\\.)*"/g, '""').split(/\n| -e /).some((l) => /\bsend\b/i.test(l)))
+  assert(!sends.length && st.sent.length === 0, `a script sends: ${sends.map((x) => x.script.slice(0, 80)).join(' | ')}`)
+  await overlay.click('.draft-card .draft-open')
+  await until(async () => (await helper('/state')).exec.some((x) => /tell application "Mail" to activate/.test(x.script)), 5000)
+  await shot('76-mail-draft')
+  return `${groups.join(', ')}; draft to Ana with “Re: Lunch moved to 1:30”, visible in Mail; ${mail.length} Mail scripts, none sends; Open in Mail brings Mail forward`
+})
+
+await scenario('Updates: a newer GitHub release shows a quiet card once a day; Skip, About and Download', async () => {
+  let release = { tag_name: 'v9.1.0', html_url: 'https://github.com/danksluker-alt/Watson/releases/tag/v9.1.0', body: '## Faster answers and MCP\n- more', draft: false, prerelease: false, assets: [{ name: 'Watson-9.1.0-arm64.dmg', browser_download_url: 'https://github.com/danksluker-alt/Watson/releases/download/v9.1.0/Watson-9.1.0-arm64.dmg' }] }
+  let hits = 0
+  const gh = http.createServer((req, res) => {
+    if (req.url !== '/repos/danksluker-alt/Watson/releases/latest') return res.writeHead(404).end('{}')
+    hits++
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(release))
+  })
+  await new Promise((r) => gh.listen(0, '127.0.0.1', r))
+  await app.evaluate((_e, url) => {
+    process.env.WATSON_UPDATES_URL = url
+  }, `http://127.0.0.1:${gh.address().port}`)
+  try {
+    const spoken = (await helper('/state')).spoken.length
+    await app.evaluate(() => globalThis.__watsonConnect.checkUpdates(false))
+    await overlay.waitForSelector('.update-card .update-title:has-text("Watson 9.1 is available")', { timeout: 5000 })
+    assert((await overlay.$eval('.update-card', (el) => el.textContent)).includes('Faster answers and MCP'), 'notes')
+    assert((await helper('/state')).spoken.length === spoken, 'the notice was spoken')
+    await shot('77-update-card')
+    await app.evaluate(() => globalThis.__watsonConnect.checkUpdates(false))
+    assert(hits === 1, `checked ${hits} times in a day`)
+    await overlay.click('.update-card .update-skip')
+    await until(async () => !(await overlay.$('.update-card')), 3000)
+    // About: the version, a manual check, and Download opens the DMG (recorded, no browser in tests).
+    const win = await openSettingsWin()
+    await win.click('.about-check')
+    await win.waitForSelector('.about-download:has-text("Get Watson 9.1")', { timeout: 5000 })
+    assert(hits === 2, `manual check: ${hits}`)
+    await win.click('.about-download')
+    const opened = await until(() => app.evaluate(() => globalThis.__watsonConnect.opened.at(-1)), 3000)
+    assert(opened.endsWith('Watson-9.1.0-arm64.dmg'), `opened ${opened}`)
+    await win.screenshot({ path: path.join(shots, '78-settings-about.png'), fullPage: true })
+    release = { ...release, tag_name: 'v0.0.1' }
+    await win.click('.about-check')
+    await win.waitForSelector('.about-uptodate', { timeout: 5000 })
+    const version = await win.$eval('.about-version', (el) => el.textContent)
+    await win.close()
+    return `card shown quietly (nothing spoken), one request a day; Skip hid it; About ${version}: Check found 9.1, Download opened the DMG; an older release = Up to date`
+  } finally {
+    await app.evaluate(() => {
+      delete process.env.WATSON_UPDATES_URL
+    })
+    gh.close()
+  }
+})
+
 const reqs = await apiRequests()
 const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }), {})
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)

@@ -28,7 +28,7 @@ export function TriageCard({ data }: { data: TriageData }) {
         <span className="mail-count">{data.unread}</span>
       </div>
       {ORDER.filter((g) => data.groups[g].length).map((g) => (
-        <section key={g} className={`triage-group ${g}`} data-group={g}>
+        <section key={g} className={`triage-group g-${g}`} data-group={g}>
           <h4>
             {TRIAGE_LABELS[g]} <span>{data.groups[g].length}</span>
           </h4>

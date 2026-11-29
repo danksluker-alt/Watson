@@ -3,6 +3,7 @@
 // model's part with simple rules so the real app's tool loop, streaming,
 // panels, speech and hand-offs can be exercised without a key or network.
 import http from 'node:http'
+import { connectReply } from './mock-connect.mjs'
 
 export function startMockApi(port) {
   const requests = []
@@ -259,6 +260,9 @@ export function startMockApi(port) {
     const text = lastUserText(messages)
     const results = toolResults(messages)
     const toolNames = new Set((body.tools ?? []).map((t) => t.name))
+    // Connections (mock-connect.mjs): triage, Mail drafts, use_tool_server.
+    const connected = connectReply(body, text, results)
+    if (connected) return connected
     // The look tool's result for Robinhood: answer and draw the numbers.
     if (results.length && /^look at robinhood/i.test(text) && results.some((x) => JSON.stringify(x.content).includes('<screen_text>'))) {
       const r = JSON.stringify(results.map((x) => x.content))
