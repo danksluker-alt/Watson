@@ -74,6 +74,8 @@ export type ToolHost = {
   confirm: (title: string, body: string, actionLabel: string) => Promise<boolean>
   /** Add a website widget to the dashboard (or pick its area again); opens Watson's sign-in window when needed. */
   websiteWidget: (site: string, address: string | undefined, size: TileSize | undefined, changeArea: boolean) => Promise<string>
+  /** Shows a box for one value; when the user fills it in, `then` (with {value}) runs as their next request. */
+  askInput?: (label: string, placeholder: string | undefined, kind: 'text' | 'url', then: string) => string
   /** Ask a free AI website a simple question (freeAnswers.ts); resolves once it has been sent off. */
   askFree?: (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => Promise<string>
   /** Routines, the Mac check-up, Desktop tidy and week planning (chores.ts). */
@@ -162,6 +164,7 @@ const AskFreeInput = z.object({ request: z.string().min(1), include_screen: z.bo
 /** Free AI websites the user has turned on (ChatGPT, Gemini, Perplexity, Copilot), when free answers are on. */
 const freeSites = (settings: Settings) => (settings.freeAnswers ? settings.agents.filter((a) => a.enabled && (FREE_PROVIDERS as readonly string[]).includes(a.id)) : [])
 const DesktopWidgetsInput = z.object({ app: z.string().optional() })
+const AskInputInput = z.object({ label: z.string().min(1).max(80), placeholder: z.string().max(60).optional(), kind: z.enum(['text', 'url']).optional(), then: z.string().min(3).max(200) })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
 const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional() })
 const CalendarInput = z.object({ range: z.string().optional() })
@@ -493,6 +496,20 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'ask_input',
+      description: 'When a setup needs one value from the user (a city, a stock symbol, a shortcut\'s name, a web address), show a box for it instead of asking in words. `then` is their next request with {value} where the answer goes, e.g. "Add a weather widget for {value} to my dashboard". Then say in a few words what to type.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          label: { type: 'string', description: 'What to type, e.g. "Which city?"' },
+          placeholder: { type: 'string' },
+          kind: { type: 'string', enum: ['text', 'url'] },
+          then: { type: 'string', description: 'The request to run with {value}' },
+        },
+        required: ['label', 'then'],
+      },
+    },
+    {
       name: 'desktop_widgets',
       description:
         'Read only: a website widget on the dashboard named like the app (as text), else the desktop widgets (Canvas, banks, fitness…: one numbered picture). For an app Watson has no tool for that isn\'t open in a window. Answer from it; draw the items with show_panel.',
@@ -612,7 +629,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
       : '',
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
-    'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it.',
+    'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
     '"Can you…" questions about what Watson itself can do on this Mac use capabilities first.',
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
     'Say each thing once: after a tool runs, do not add a closing line like "Done." or repeat what the widget shows.',
@@ -1314,6 +1331,11 @@ export class Brain {
       case 'ask_several': {
         const { agents, request, sensitive, include_previous_answer } = AskSeveralInput.parse(input)
         return host.askSeveral(agents, request, sensitive, include_previous_answer ?? false)
+      }
+      case 'ask_input': {
+        const a = AskInputInput.parse(input)
+        if (!host.askInput) return 'Ask the user in one short question instead.'
+        return host.askInput(a.label, a.placeholder, a.kind ?? 'text', a.then.includes('{value}') ? a.then : `${a.then} {value}`)
       }
       case 'capabilities': {
         if (!host.capabilities) return 'Watson can answer, show widgets and hand requests to the user\'s AI apps.'

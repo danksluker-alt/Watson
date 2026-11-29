@@ -16,6 +16,7 @@ import { TimersWidget } from './Timers'
 import { WeatherWidget } from './Weather'
 import { BriefCard, HealthCard, TidyCard, WeekCard } from './Chores'
 import { CapabilitiesCard } from './Capabilities'
+import { AskCard } from './Ask'
 import { MailDraftCard, TriageCard, UpdateCard } from './Connect'
 
 export function BlockView({ block }: { block: Block }) {
@@ -111,6 +112,8 @@ export function BlockView({ block }: { block: Block }) {
       return <DelegationCard data={block.data} />
     case 'compare':
       return <CompareCard data={block.data} />
+    case 'ask':
+      return <AskCard data={block.data} />
     case 'choices':
       return <ChoicesCard data={block.data} />
     case 'calendar':

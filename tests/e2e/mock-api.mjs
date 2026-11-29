@@ -199,7 +199,7 @@ export function startMockApi(port) {
     if (/my (computer|mac) is slow/.test(t)) return 'Chrome and Docker are using most of the processor. You can quit them or clear old caches on the card.'
     if (/^organi[sz]e my desktop|^put my desktop back/.test(t)) return r.split(' The user can')[0]
     if (/^add the stock market to my brief/.test(t)) return 'Done. Your Daily brief now includes the markets.'
-    if (/^add my canvas (website )?widget|^my school is /.test(t)) return r.includes('Ask in one short question') ? 'Which school is it? Say its name or its Canvas address.' : r.includes('Added') ? 'Sign in to Canvas in the window I opened, and I’ll take it from there.' : r
+    if (/^add my canvas (website )?widget|^my school is /.test(t)) return r.includes('Ask in one short question') ? 'Which school is it? Say its name or its Canvas address.' : r.includes('A box for the school') ? 'Type your school in the box below, or just say it.' : r.includes('Added') ? 'Sign in to Canvas in the window I opened, and I’ll take it from there.' : r
     if (/^what do you know about me/.test(t)) return r.startsWith('Shown') ? 'I know about your school, the Bloom app and how you like answers.' : 'Nothing yet.'
     if (/^that'?s wrong|^forget that i /.test(t)) return r
     if (/turn off my mac at/.test(t)) return r.split(' Watson must')[0]

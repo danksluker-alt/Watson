@@ -178,6 +178,13 @@ export type DelegationData = {
 }
 
 /** A question one of your AIs asked, with options to tap; the pick goes back to that AI. */
+/**
+ * One value Watson needs to finish a setup (a school's Canvas address, a city, a key): a labelled box
+ * and a button in the panel. `state`: open, done (with `note`), or cancelled. Secret values are
+ * masked and never shown again.
+ */
+export type AskData = { id: string; label: string; placeholder?: string; kind: 'text' | 'url' | 'secret'; button?: string; state?: 'open' | 'done' | 'cancelled'; note?: string; error?: string }
+
 export type ChoicesData = {
   question?: string
   /** `say`: tapping it asks Watson this (a card Watson offers itself, with no agent to answer). */
@@ -219,6 +226,7 @@ export type Block =
   | { type: 'delegation'; data: DelegationData }
   | { type: 'compare'; data: CompareData }
   | { type: 'choices'; data: ChoicesData }
+  | { type: 'ask'; data: AskData }
   | { type: 'calendar'; data: CalendarData }
   | { type: 'reminders'; data: RemindersData }
   | { type: 'notes'; data: NotesData }
@@ -559,6 +567,8 @@ export type WatsonAPI = {
   pillMenu: () => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
   replyToAgent: (agentId: string, text: string) => void
+  /** The answer typed into an ask card (null: cancelled with Esc). */
+  answerAsk: (id: string, value: string | null) => void
   /** Answer the "which chat?" card of a hand-off: an option's index, or -1 to send nothing. */
   pickChat: (jobId: string, index: number) => void
   /** Opens System Settings where natural voices are downloaded. */

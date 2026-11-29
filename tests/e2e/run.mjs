@@ -998,7 +998,7 @@ await scenario('A Canvas widget weeks out of date: its dates are placed against 
   await overlay.waitForSelector('.choices.offer .choice-title:has-text("Add the Canvas website widget")', { timeout: 5000 })
   await shot('33b-canvas-stale-offer')
   await overlay.click('.choices.offer .choice:has-text("Add the Canvas website widget")')
-  await until(async () => /Which school/.test((await overlay.evaluate(() => window.watson.getState())).reply), 10_000)
+  await until(async () => /school/i.test((await overlay.evaluate(() => window.watson.getState())).reply ?? ''), 10_000)
   return `said "${said.slice(-160)}"; offered the Canvas website widget; a tap asked for the school`
 })
 
@@ -2335,15 +2335,20 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
   assert(path > 0.05 && Math.max(...steps) < path * 0.12, `orb morph: path ${path.toFixed(3)}, biggest step ${Math.max(...steps).toFixed(3)}`)
   out.push(`orb morph: dot moved over ${steps.filter((x) => x > 1e-4).length} frames, biggest step ${Math.round((Math.max(...steps) / path) * 100)}% of its path, median frame ${frameGaps[frameGaps.length >> 1].toFixed(1)} ms`)
   await win.click(`${card} .brain-card-orb`)
-  // The pill's orb changes size mid-life while it holds a mode's shape (the mode's name shows for 6 s
-  // in a 22 px pill orb, then the 24 px circle): the dots stay where they were, no restart from a sphere.
+  // The pill's orb changes size mid-life while it holds a mode's shape: the dots stay where they were,
+  // no restart from a sphere.
   await overlay.evaluate(() => window.watson.ask('Start Study Buddy'))
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).mode?.id === 'study-buddy', 3000)
   await overlay.evaluate(() => window.watson.cancel())
   await overlay.evaluate(() => window.watson.dismiss())
-  await overlay.evaluate(() => (window.__watsonOrbTrace = []))
+  // Once the mode's name has gone, the circle; then the pill shape and back (22 px ↔ 24 px orb).
   await until(async () => (await overlay.$('.island.circle')) !== null, 12_000, 50)
-  await sleep(600)
+  await sleep(400)
+  await overlay.evaluate(() => (window.__watsonOrbTrace = []))
+  await overlay.evaluate(() => window.watson.setPillShape('pill'))
+  await sleep(700)
+  await overlay.evaluate(() => window.watson.setPillShape('circle'))
+  await sleep(700)
   const pt = await overlay.evaluate(() => {
     const t = window.__watsonOrbTrace
     window.__watsonOrbTrace = undefined
@@ -2429,6 +2434,56 @@ await scenario('Brain by voice: what do you know about me, that’s wrong, forge
   return 'shown as cards; BYU corrected to Utah State; the parking spot forgotten'
 })
 
+await scenario('Canvas school typed into a box in the panel: checked, then straight on to the sign-in window', async () => {
+  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets ?? []
+  const askState = async () => (await overlay.evaluate(() => window.watson.getState())).panel?.blocks.find((x) => x.type === 'ask')?.data
+  const dropCanvas = () =>
+    overlay.evaluate(async () => {
+      const s = await window.watson.getSettings()
+      await window.watson.setDashboard((s.dashboardWidgets ?? []).filter((w) => !(w.kind === 'web' && w.params.preset === 'canvas')))
+    })
+  // A Canvas tile from an earlier scenario would make this "already on the dashboard".
+  await dropCanvas()
+  // The dashboard from the scenario before (in front, it folds the panel into the pill) goes away.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.hide())
+  await sleep(300)
+  // Esc in the box cancels just that box; the panel stays.
+  await overlay.evaluate(() => window.watson.ask('Add my Canvas widget'))
+  await overlay.waitForSelector('.card.ask:not([data-state]) input', { timeout: 10_000 })
+  await overlay.press('.card.ask input', 'Escape')
+  await overlay.waitForSelector('.card.ask[data-state="cancelled"]', { timeout: 3000 })
+  assert((await overlay.$eval('.island', (e) => e.getAttribute('data-mode'))) === 'panel', 'Esc closed the whole panel')
+  // Asked again: a labelled box, focused.
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.evaluate(() => window.watson.ask('Add my Canvas widget'))
+  await overlay.waitForSelector('.card.ask:not([data-state]) input', { timeout: 10_000 })
+  await sleep(200)
+  const box = await overlay.$eval('.card.ask input', (e) => ({ type: e.type, focused: document.activeElement === e, label: document.querySelector('.ask-label')?.textContent }))
+  assert(box.type === 'text' && box.focused && /Canvas address/.test(box.label), `box ${JSON.stringify(box)}`)
+  const calls = (await apiRequests()).length
+  // Not an address: said so on the card, nothing opened.
+  await overlay.fill('.card.ask input', 'not a site!')
+  await overlay.press('.card.ask input', 'Enter')
+  await overlay.waitForSelector('.ask-error', { timeout: 3000 })
+  await shot('64a-canvas-ask-card')
+  // The school's address: Enter continues by itself (no model call) and the sign-in window opens.
+  await overlay.fill('.card.ask input', `127.0.0.1:${API_PORT}/site/todo`)
+  await overlay.press('.card.ask input', 'Enter')
+  const clipWin = await until(async () => app.windows().find((w) => w.url().includes('#webclip')), 10_000)
+  await clipWin.waitForSelector('.clipbar-headline:has-text("Sign in to Canvas")', { timeout: 15_000 })
+  await until(async () => (await askState())?.state === 'done', 5000)
+  assert((await apiRequests()).length === calls, 'the typed school went through the model')
+  assert((await layout()).some((w) => w.kind === 'web' && w.params.preset === 'canvas'), 'no Canvas widget on the dashboard')
+  // Clean up for the next scenario (it adds Canvas by voice).
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#webclip'))?.close())
+  await overlay.evaluate(async () => {
+    const s = await window.watson.getSettings()
+    await window.watson.setDashboard((s.dashboardWidgets ?? []).filter((w) => !(w.kind === 'web' && w.params.preset === 'canvas')))
+  })
+  await until(async () => !(await layout()).some((w) => w.kind === 'web' && w.params.preset === 'canvas'), 3000)
+  return 'Esc cancelled only the box; a labelled, focused box; a bad address refused on the card; the school typed → Canvas sign-in window, no model call'
+})
+
 await scenario('Website widget by voice: Watson asks for the school, opens sign-in, picks the To Do area itself', async () => {
   const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets ?? []
   const webCount = async () => (await layout()).filter((w) => w.kind === 'web').length
@@ -2436,7 +2491,7 @@ await scenario('Website widget by voice: Watson asks for the school, opens sign-
   await app.evaluate(async ({ session }) => session.fromPartition('persist:webclips').clearStorageData({ storages: ['cookies'] }))
   await overlay.evaluate(() => window.watson.ask('Add my Canvas widget'))
   const asked = await lastTurn(/canvas widget/i)
-  assert(/which school/i.test(asked.watson) && (await webCount()) === before, `asked: ${asked.watson}`)
+  assert(/school/i.test(asked.watson) && (await webCount()) === before, `asked: ${asked.watson}`)
   await overlay.evaluate((a) => window.watson.ask(`My school is ${a}`), `127.0.0.1:${API_PORT}/site/todo`)
   const clipWin = await until(async () => app.windows().find((w) => w.url().includes('#webclip')), 10_000)
   await clipWin.waitForSelector('.clipbar-headline:has-text("Sign in to Canvas")', { timeout: 15_000 })

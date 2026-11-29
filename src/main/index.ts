@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
-import type { Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
+import type { AskData, Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
@@ -1324,7 +1324,20 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return n
     },
     dashboard: (action, kind, params, size) => dashboardTool(action, kind, params, size),
-    websiteWidget: (site, address, size, changeArea) => websiteWidget({ dashboard, webclips, changed: dashboardChanged, openWindow }, site, address, size, changeArea),
+    websiteWidget: async (site, address, size, changeArea) => {
+      const said = await websiteWidget(webDeps(), site, address, size, changeArea)
+      // Canvas needs the school's address: a box for it in the panel (saying it still works too).
+      if (!/needs the school's Canvas address/.test(said)) return said
+      host.addBlocks([canvasAsk()])
+      return 'A box for the school\'s Canvas address is shown in the panel. Say in one short sentence to type the school there (like "byu" or canvas.school.edu), or to say it.'
+    },
+    askInput: (label, placeholder, kind, then) => {
+      host.addBlocks([openAsk({ label, placeholder, kind, button: 'Continue' }, async (v) => {
+        void handleUtterance(then.split('{value}').join(v), 'text')
+        return { note: v }
+      })])
+      return 'The box is shown. Say in a few words what to type there; nothing else yet.'
+    },
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
@@ -1391,6 +1404,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     console.error('[watson] answer failed:', message.slice(0, 300))
     store.finishActivity(thinking, 'error', 'Something went wrong')
     store.set({ error: friendlyError(message), reply: '' })
+    // No key, or a rejected one: a box for it right here (masked, straight to the Keychain).
+    if (/Add your Anthropic API key|401|authentication/i.test(message)) store.set({ panel: { title: 'Anthropic API key', blocks: [keyAsk()] }, expanded: true })
     history.addTurn({ mode, you: text, watson: `⚠︎ ${friendlyError(message)}` })
     if (mode === 'voice') speakText(e instanceof BudgetError ? message : 'Sorry, something went wrong. The details are on screen.')
   } finally {
@@ -1498,6 +1513,80 @@ async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: 
     store.finishActivity(act, 'error')
     throw e
   }
+}
+
+// ---------------- Ask cards: one value typed into the panel ----------------
+
+const webDeps = () => ({ dashboard, webclips, changed: dashboardChanged, openWindow })
+
+type AskRun = (value: string) => Promise<{ note?: string; error?: string }>
+const asks = new Map<string, { data: AskData; run: AskRun }>()
+let askSeq = 0
+
+/** A box in the panel for one value; `run` gets the answer (an error keeps the box open). */
+function openAsk(def: Omit<AskData, 'id' | 'state'>, run: AskRun): Block {
+  const data: AskData = { ...def, id: `a${++askSeq}`, state: 'open' }
+  asks.set(data.id, { data, run })
+  // The box must be reachable: the panel doesn't fold into the pill behind the dashboard.
+  store.set({ tucked: false })
+  if (asks.size > 20) asks.delete(asks.keys().next().value as string)
+  return { type: 'ask', data }
+}
+
+function setAsk(id: string, patch: Partial<AskData>) {
+  const a = asks.get(id)
+  if (!a) return
+  a.data = { ...a.data, ...patch }
+  replaceEverywhere((b) => b.type === 'ask' && b.data.id === id, { type: 'ask', data: a.data })
+}
+
+async function answerAsk(id: string, value: string | null) {
+  const a = asks.get(id)
+  if (!a || a.data.state !== 'open') return
+  if (value === null) {
+    setAsk(id, { state: 'cancelled', note: 'Cancelled' })
+    return asks.delete(id)
+  }
+  const v = value.trim().slice(0, 400)
+  if (!v) return
+  try {
+    const r = await a.run(v)
+    if (r.error) return setAsk(id, { error: r.error })
+    setAsk(id, { state: 'done', note: a.data.kind === 'secret' ? 'Saved in your Keychain' : (r.note ?? v), error: undefined })
+    asks.delete(id)
+  } catch (e) {
+    console.warn('[watson] ask card failed:', e instanceof Error ? e.message : e)
+    setAsk(id, { error: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+/** The Anthropic API key, masked; saved with setSecret, never shown or logged. */
+function keyAsk(): Block {
+  return openAsk({ label: 'Paste your Anthropic API key', placeholder: 'sk-ant-…', kind: 'secret', button: 'Save' }, async (v) => {
+    if (!/^sk-[\w-]{10,}$/.test(v)) return { error: 'That doesn’t look like an Anthropic key (it starts with sk-ant-).' }
+    setSecret('anthropic', v)
+    store.set({ hasApiKey: secretStatus().anthropic, error: null })
+    console.log('[watson] API key saved from the ask card')
+    return {}
+  })
+}
+
+/** The school's Canvas address, then straight on to the sign-in window (no model call). */
+function canvasAsk(): Block {
+  return openAsk({ label: 'Your school’s Canvas address', placeholder: 'byu or canvas.school.edu', kind: 'url', button: 'Continue' }, async (v) => {
+    const said = await websiteWidget(webDeps(), 'canvas', v, undefined, false)
+    if (/^Added|already on the dashboard/.test(said)) {
+      const msg = /already/.test(said) ? 'Your Canvas widget is already on the dashboard.' : 'Opened Canvas in Watson’s window: sign in there and I’ll pick your To Do list.'
+      store.set({ reply: msg, expanded: true })
+      if (inputMode === 'voice' && store.state.phase === 'idle' && helper.ready) {
+        store.set({ phase: 'thinking' })
+        speakText(msg)
+      }
+      console.log('[watson] Canvas school typed into the ask card')
+      return { note: v }
+    }
+    return { error: 'That didn’t work as a Canvas address. Try your school’s Canvas address, like canvas.school.edu.' }
+  })
 }
 
 /** When an offer to add an app's website widget was last shown (at most one a day per app). */
@@ -2210,6 +2299,7 @@ function registerIpc() {
     if (text) return void handleUtterance(text, 'voice')
     startListening('fresh')
   })
+  ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
   ipcMain.on('agent:reply', async (_e, agentId: string, text: string) => {
     const t = String(text ?? '').trim().slice(0, 4000)
     if (!t) return

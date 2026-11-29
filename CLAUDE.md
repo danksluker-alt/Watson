@@ -336,3 +336,7 @@
   reply is held and `holdWidgetDates` replaces "tonight/tomorrow" when the panel's dates aren't today or
   tomorrow. `withWebOffer` (index.ts) adds a choices card (options with `say`, rendered by `OfferCard`)
   offering an app's live website widget when there is none (once a day per app).
+- Ask cards (`ask` block, widgets/Ask.tsx; `openAsk`/`answerAsk` in index.ts, IPC `ask:answer`): one labelled box
+  for a value a setup needs (Enter sends, Esc cancels only the box, addresses checked, secrets masked → setSecret).
+  Canvas without a school shows one (`canvasAsk`, continues to the sign-in window with no model call); a missing or
+  rejected API key shows `keyAsk`; the model's `ask_input` tool shows one whose answer runs `then` as the next request.
