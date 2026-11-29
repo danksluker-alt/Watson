@@ -194,6 +194,14 @@
   overlay (same path as its Esc). e2e calls `globalThis.__watsonEscape` (set when `WATSON_INVISIBLE`).
   Esc during a listen: mic off, island back to its resting size. Dictated (review) words so far become
   `parked` with `quiet: true` (a small dot on the circle, no wide unsent pill); live words are dropped.
+- Menu bar icon: template PNGs in `resources/tray` (drawn by `scripts/make-tray-icons.mjs`, `npm run tray-icons`;
+  packaged via `extraResources` → `Resources/tray`). `syncTrayIcon` picks idle/listening/muted/hidden
+  (`trayIconState` in `src/shared/tray.ts`). Left click → `TrayPopover` (`src/main/trayPopover.ts`): a
+  non-activating `panel` window with `vibrancy: 'popover'` loading `#tray` (`Tray.tsx` + `tray.css`), sized by the
+  page (`tray:size`), closed on blur/Esc. Buttons go through `tray:action` → `trayAction` (same functions as
+  the menu); the box sends `tray:ask` → `askTyped` (same path as `ui:ask`). Right/Control-click pops the
+  native `watsonMenu('tray')`. Tests (`WATSON_INVISIBLE`) have no icon: `window.watson.openTray()` opens the
+  popover with a drawn background (`#tray=solid`). e2e ports can be moved with `E2E_API_PORT`/`E2E_HELPER_PORT`.
 - Menus: `watsonMenu('tray' | 'pill')` is the one short menu. Settings: a few plain groups; everything
   technical in the collapsed Advanced `<details>`. Row hints are tooltips, not text.
 - Hide Watson: setting `hidden`; `syncVeil` (index.ts, run after each store change via setImmediate so a
