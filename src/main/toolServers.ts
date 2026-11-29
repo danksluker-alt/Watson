@@ -4,8 +4,7 @@
 // Remote (HTTP/OAuth) servers aren't supported.
 import { app } from 'electron'
 import os from 'node:os'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { ToolHints, ToolServer } from '@shared/connect'
 import { needsConfirm } from '@shared/connect'
 import { connectData, saveConnect, serverEnv } from './connectStore'
@@ -18,8 +17,7 @@ const IDLE_MS = 5 * 60_000
 const RESULT_CHARS = 6000
 
 /** Apps opened from the Finder get a bare PATH; npx, node and uvx usually live in these. */
-function spawnEnv(s: ToolServer): Record<string, string> {
-  const base = getDefaultEnvironment()
+function spawnEnv(s: ToolServer, base: Record<string, string>): Record<string, string> {
   const extra = ['/opt/homebrew/bin', '/usr/local/bin', `${os.homedir()}/.local/bin`, `${os.homedir()}/.cargo/bin`]
   const path = [...(base.PATH ?? '').split(':').filter(Boolean), ...extra.filter((p) => !(base.PATH ?? '').split(':').includes(p))].join(':')
   return { ...base, PATH: path, ...serverEnv(s) }
@@ -45,7 +43,9 @@ class ToolServers {
     const pending = this.starting.get(s.id)
     if (pending) return pending
     const p = (async () => {
-      const transport = new StdioClientTransport({ command: s.command, args: s.args, env: spawnEnv(s), stderr: 'ignore', cwd: os.homedir() })
+      // The MCP client library loads only when a tool server is first used (it's slow to load at startup).
+      const [{ Client }, { getDefaultEnvironment, StdioClientTransport }] = await Promise.all([import('@modelcontextprotocol/sdk/client/index.js'), import('@modelcontextprotocol/sdk/client/stdio.js')])
+      const transport = new StdioClientTransport({ command: s.command, args: s.args, env: spawnEnv(s, getDefaultEnvironment()), stderr: 'ignore', cwd: os.homedir() })
       const client = new Client({ name: 'watson', version: app.getVersion() })
       try {
         await withTimeout(client.connect(transport), 30_000, `${s.name} didn’t start. Check its command in Settings → Advanced → Tools from other apps.`)

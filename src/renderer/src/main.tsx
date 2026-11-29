@@ -1,18 +1,46 @@
 import { MotionConfig } from 'motion/react'
+import type { ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HomePage } from './Home'
-import { Overlay } from './Overlay'
-import { SettingsPage } from './Settings'
-import { SheetView } from './Sheet'
-import { TrayPage } from './Tray'
-import { WebClipBar } from './WebClipBar'
-import { WidgetWindow } from './WidgetWindow'
 import './styles.css'
 
 const hash = location.hash.replace('#', '')
 const widgetId = hash.startsWith('widget=') ? hash.slice('widget='.length) : null
 const view = hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : widgetId ? 'widget' : 'overlay'
 document.documentElement.dataset.view = view
-const page = view === 'settings' ? <SettingsPage /> : view === 'home' ? <HomePage /> : view === 'sheet' ? <SheetView /> : view === 'tray' ? <TrayPage /> : view === 'webclip' ? <WebClipBar /> : widgetId ? <WidgetWindow id={widgetId} /> : <Overlay />
+
+/** Each window loads only its own page's code (the pill starts faster; Settings' code stays out of it). */
+async function page(): Promise<ReactElement> {
+  switch (view) {
+    case 'settings': {
+      const { SettingsPage } = await import('./Settings')
+      return <SettingsPage />
+    }
+    case 'home': {
+      const { HomePage } = await import('./Home')
+      return <HomePage />
+    }
+    case 'sheet': {
+      const { SheetView } = await import('./Sheet')
+      return <SheetView />
+    }
+    case 'tray': {
+      const { TrayPage } = await import('./Tray')
+      return <TrayPage />
+    }
+    case 'webclip': {
+      const { WebClipBar } = await import('./WebClipBar')
+      return <WebClipBar />
+    }
+    case 'widget': {
+      const { WidgetWindow } = await import('./WidgetWindow')
+      return <WidgetWindow id={widgetId!} />
+    }
+    default: {
+      const { Overlay } = await import('./Overlay')
+      return <Overlay />
+    }
+  }
+}
+
 // Reduce Motion: motion/react skips transform and layout movement (fades stay), like the CSS does.
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{page}</MotionConfig>)
+void page().then((p) => createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{p}</MotionConfig>))

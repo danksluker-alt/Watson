@@ -2,6 +2,7 @@
 // the free data sources Watson uses (Open-Meteo, Yahoo Finance). It plays the
 // model's part with simple rules so the real app's tool loop, streaming,
 // panels, speech and hand-offs can be exercised without a key or network.
+import fs from 'node:fs'
 import http from 'node:http'
 import { connectReply } from './mock-connect.mjs'
 
@@ -451,7 +452,8 @@ export function startMockApi(port) {
         req.on('data', (c) => (b += c))
         req.on('end', () => r(b))
       }))
-      requests.push({ bytes: JSON.stringify(body).length, model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 12000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
+      if (process.env.E2E_DUMP_TOOLS && (body.tools ?? []).length > 3) fs.writeFileSync(process.env.E2E_DUMP_TOOLS, JSON.stringify({ tools: body.tools, system: body.system }, null, 1))
+      requests.push({ bytes: JSON.stringify(body).length, toolsBytes: JSON.stringify((body.tools ?? []).filter((t) => !t.defer_loading)).length, deferred: (body.tools ?? []).filter((t) => t.defer_loading).length, deferredBytes: JSON.stringify((body.tools ?? []).filter((t) => t.defer_loading)).length, systemBytes: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).length, model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 12000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
       const r = respond(body)
       if (body.stream) return stream(res, body, r)
       res.writeHead(200, { 'Content-Type': 'application/json' })

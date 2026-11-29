@@ -77,15 +77,28 @@ export function useLive(s: UIState | null): LiveItem | null {
   const [now, setNow] = useState(() => Date.now())
   const [turn, setTurn] = useState(0)
   const busy = Boolean(s && (s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
+  // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
+  const tick = busy ? 1000 : s?.glance.nextEvent ? 15_000 : 0
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), busy ? 1000 : 15_000)
+    if (!tick) return
+    setNow(Date.now()) // after a quiet spell, start from the real time
+    const t = setInterval(() => setNow(Date.now()), tick)
     return () => clearInterval(t)
-  }, [busy])
+  }, [tick])
+  const items = s ? liveItems(s, now) : []
+  const attention = items.find((i) => i.tone === 'attention')
+  // Several things take turns every 4 s; one (or one that needs the user) stays put.
+  const rotate = items.length > 1 && !attention
   useEffect(() => {
+    if (!rotate) return
     const r = setInterval(() => setTurn((n) => n + 1), 4000)
     return () => clearInterval(r)
-  }, [])
-  if (!s) return null
+  }, [rotate])
+  if (!items.length) return null
+  return attention ?? items[turn % items.length]
+}
+
+function liveItems(s: UIState, now: number): LiveItem[] {
   const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: 'draft', text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
   // A mode just switched on says so for a moment (after that the orb's shape and colour show it).
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
@@ -94,7 +107,7 @@ export function useLive(s: UIState | null): LiveItem | null {
   const ask = waiting.length
     ? [{ key: `ask-${waiting[waiting.length - 1].id}`, text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} · ${waiting[0].kind === 'approval' ? 'needs approval' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`, tone: 'attention' as const }]
     : []
-  const items = [
+  return [
     ...ask,
     ...mode,
     ...draft,
@@ -102,9 +115,6 @@ export function useLive(s: UIState | null): LiveItem | null {
     ...timerItems(s.timers, now),
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
-  if (!items.length) return null
-  // Something that needs the user stays put instead of taking turns.
-  return items.find((i) => i.tone === 'attention') ?? items[turn % items.length]
 }
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */

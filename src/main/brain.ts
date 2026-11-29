@@ -616,7 +616,33 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
   tools.push(...CHORE_TOOLS)
   // Inbox triage, Mail drafts, the user's local MCP servers (src/main/connect.ts).
   tools.push(...connectTools())
-  return tools
+  return withToolSearch(tools)
+}
+
+/**
+ * Tools most turns never use. They are still sent, but kept out of the model's context (and out of
+ * the cached prefix) until it finds them with the tool search tool, so a typical turn reads ~40%
+ * fewer tokens. The everyday ones (widgets, hand-offs, panels, timers, look) stay loaded.
+ */
+export const DEFERRED_TOOLS = new Set([
+  'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
+  'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
+  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget',
+])
+export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
+
+function withToolSearch(tools: Anthropic.Beta.BetaToolUnion[]): Anthropic.Beta.BetaToolUnion[] {
+  const out = tools.map((t) => ('name' in t && DEFERRED_TOOLS.has(t.name) && !('type' in t && t.type) ? { ...t, defer_loading: true } : t))
+  return out.some((t) => 'defer_loading' in t) ? [...out, TOOL_SEARCH] : out
+}
+
+/** Without tool search (an API or proxy that refuses it): every tool loaded, as before. */
+function withoutToolSearch(tools: Anthropic.Beta.BetaToolUnion[]): Anthropic.Beta.BetaToolUnion[] {
+  return tools.filter((t) => toolName(t) !== TOOL_SEARCH.name).map((t) => {
+    if (!('defer_loading' in t)) return t
+    const { defer_loading: _d, ...rest } = t as Anthropic.Beta.BetaTool
+    return rest as Anthropic.Beta.BetaToolUnion
+  })
 }
 
 function systemPrompt(settings: Settings, spoken: boolean): string {
@@ -644,6 +670,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     freeSites(settings).length
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
       : '',
+    'Less common tools load on demand: search for them (tool_search_tool_bm25) for routines and the daily brief, automations, Mac health, tidying the desktop, planning the week, Mail triage and drafts, the Files library and finding files, contacts, notes, shortcuts, world clock, battery, the clipboard, your personality, pinning widgets, what Watson can do, a box to type a value, and the user\'s own tool servers.',
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
     'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
     '"Can you…" questions about what Watson itself can do on this Mac use capabilities first.',
@@ -684,6 +711,8 @@ export class Brain {
   private clientKey: string | null = null
   private history: Msg[] = []
   private webSearchBroken = new Set<string>()
+  /** Set when the API refuses tool search: every tool is loaded up front from then on. */
+  private toolSearchBroken = false
 
   private getClient(): Anthropic {
     const key = getSecret('anthropic')
@@ -716,7 +745,8 @@ export class Brain {
     const client = this.getClient()
     const model = pickModel(text, settings)
     // A question the free sites couldn't answer comes back here: answer it, don't send it out again.
-    const tools = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree)))
+    const all = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree)))
+    const tools = this.toolSearchBroken ? withoutToolSearch(all) : all
     const place = locator.known()
     if (settings.webSearch && !this.webSearchBroken.has(model)) {
       // "Near me" searches: an approximate location (city level), only when it is real.
@@ -791,6 +821,13 @@ export class Brain {
         message = await this.stream(client, model, settings, opts.spoken, tools, messages, { signal: opts.signal, onText })
         if (held.trim() && !FILLER.test(held.trim())) emit(held.trimStart())
       } catch (err) {
+        if (err instanceof Anthropic.BadRequestError && /tool_search|defer_loading/i.test(err.message) && tools.some((t) => toolName(t) === TOOL_SEARCH.name)) {
+          console.warn('[watson] tool search was refused; loading every tool up front')
+          this.toolSearchBroken = true
+          tools.splice(0, tools.length, ...withoutToolSearch(tools))
+          round--
+          continue
+        }
         if (err instanceof Anthropic.BadRequestError && /web_search/i.test(err.message) && tools.some((t) => toolName(t) === 'web_search')) {
           this.webSearchBroken.add(model)
           tools.splice(tools.findIndex((t) => toolName(t) === 'web_search'), 1)

@@ -27,6 +27,7 @@ const results = []
 const { server } = await startMockApi(API_PORT)
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'watson-e2e-'))
 
+const launchedAt = Date.now()
 const app = await _electron.launch({
   executablePath: require('electron'),
   args: ['--no-sandbox', '--disable-gpu', root],
@@ -70,6 +71,7 @@ app.process().stderr?.pipe(appLog)
 // The overlay is the window without a #hash (settings and widgets have one).
 const overlay = await until(async () => app.windows().find((w) => !w.url().includes('#settings') && !w.url().includes('#widget')), 60_000, 250)
 await overlay.waitForSelector('.island', { timeout: 60_000, state: 'attached' })
+const startupMs = Date.now() - launchedAt
 const WALLPAPER = `html[data-view='overlay'] body { background: radial-gradient(1200px 700px at 20% 10%, #6b5bd6 0%, transparent 60%), radial-gradient(1000px 800px at 90% 30%, #e0607e 0%, transparent 55%), linear-gradient(160deg, #1f3b73 0%, #3b2a66 45%, #b4577a 100%) !important; }`
 await overlay.addStyleTag({ content: WALLPAPER })
 
@@ -2393,11 +2395,19 @@ await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes,
     await sleep(ms)
     return app.evaluate(({ app, webContents }) => {
       const pid = webContents.getAllWebContents().find((w) => !/#/.test(w.getURL()) && w.getURL().startsWith('file'))?.getOSProcessId()
-      return app.getAppMetrics().find((m) => m.pid === pid)?.cpu.percentCPUUsage ?? -1
+      const m = app.getAppMetrics()
+      return { overlay: m.find((x) => x.pid === pid)?.cpu.percentCPUUsage ?? -1, main: m.find((x) => x.type === 'Browser')?.cpu.percentCPUUsage ?? -1 }
     })
   }
-  const idle = await cpu(3000)
-  return `9 shapes and a morph captured; pill orb 22 px; ${f1 - f0} frames in 0.6 s visible, ${h1 - h0} while hidden; overlay renderer CPU idle ${idle.toFixed(1)} %`
+  // The dashboard hidden, as when Watson sits idle: only the pill is on screen.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.hide())
+  await sleep(500)
+  const { overlay: idle, main } = await cpu(4000)
+  const pillFrames = await overlay.evaluate(() => window.__watsonOrbFrames ?? 0)
+  await sleep(2000)
+  const pillFps = ((await overlay.evaluate(() => window.__watsonOrbFrames ?? 0)) - pillFrames) / 2
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.showInactive())
+  return `9 shapes and a morph captured; pill orb 22 px; ${f1 - f0} frames in 0.6 s visible, ${h1 - h0} while hidden; idle: overlay renderer CPU ${idle.toFixed(1)} %, main ${main.toFixed(1)} %, pill orb ${pillFps.toFixed(1)} fps`
 })
 
 // ---------------- Motion: sampled frame by frame ----------------
@@ -3217,11 +3227,16 @@ const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)
 const bytes = reqs.reduce((a, r) => a + (r.bytes ?? 0), 0)
 console.log(`Request size: ${Math.round(bytes / 1024)} KB in all, ${Math.round(bytes / Math.max(1, reqs.length) / 4)} tokens per call on average (≈ characters / 4)`)
+// A typical turn: the main conversation calls (they carry the tools).
+const turns = reqs.filter((r) => (r.tools ?? []).length > 3)
+const avg = (f) => Math.round(turns.reduce((a, r) => a + (f(r) ?? 0), 0) / Math.max(1, turns.length) / 4)
+if (turns.length) console.log(`Conversation calls: ${turns.length}; in context per call ≈ ${avg((r) => r.bytes - (r.deferredBytes ?? 0))} tokens (system ≈ ${avg((r) => r.systemBytes)}, tools in context ≈ ${avg((r) => r.toolsBytes)} for ${Math.round(turns.reduce((a, r) => a + r.tools.length - (r.deferred ?? 0), 0) / turns.length)} tools; ${Math.round(turns.reduce((a, r) => a + (r.deferred ?? 0), 0) / turns.length)} more load on demand)`)
 // Errors nobody caught in the main process are bugs even when every scenario passed.
 await sleep(300)
 const crashes = fs.readFileSync(path.join(shots, 'app.log'), 'utf8').split('\n').filter((l) => /\[watson\] (uncaught exception|unhandled rejection)/i.test(l))
 if (crashes.length) results.push({ name: 'No uncaught errors in the main process', ok: false, detail: crashes.slice(0, 3).join(' | ') })
 console.log(crashes.length ? `  ✗ ${crashes.length} uncaught error(s) in the main process: ${crashes[0].slice(0, 300)}` : '  ✓ No uncaught errors or unhandled rejections in the main process')
+console.log(`Startup: ${startupMs} ms from launch to the pill on screen`)
 const failed = results.filter((r) => !r.ok)
 console.log(`${results.length - failed.length}/${results.length} scenarios passed. Screenshots: ${shots}`)
 fs.writeFileSync(path.join(shots, 'results.json'), JSON.stringify({ results, apiCalls: reqs.length, models }, null, 2))

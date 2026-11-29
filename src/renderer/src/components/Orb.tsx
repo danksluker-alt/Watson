@@ -2,8 +2,8 @@
 // breathes; listening, it swells with your voice; thinking, the dots drift and morph through shapes;
 // once Watson knows what a request is about, it becomes that area's shape and colour (Brain tab);
 // speaking, it pulses. Every change eases each dot to its new place with a little stagger.
-// It only draws while visible (paused in hidden windows and off screen), at 30 fps when nothing
-// moves much and 60 while it changes; with reduced motion it stays a still sphere. A new size carries
+// It only draws while visible (paused in hidden windows and off screen), at 8-15 fps at rest
+// (the dots barely move) and 60 while it changes; with reduced motion it stays a still sphere. A new size carries
 // on from where the dots were (no restart, no flash).
 import { useEffect, useRef } from 'react'
 import type { Phase } from '@shared/types'
@@ -251,7 +251,9 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       const busy = live.current.phase !== 'idle'
       // 60 fps while something changes, 30 at rest (and for the little pill dots).
       // 60 fps while the dots travel, at every size (a morph at half rate looks steppy even when small).
-      const gap = busy || now - morphAt < MORPH_MS + STAGGER_MS || now - colorAt < COLOR_MS ? 16 : 32
+      // At rest the dots barely move (a slow turn, a gentle breath): a small orb needs ~8 frames a
+      // second for that to look smooth, a big one ~15. Most of an idle Watson's CPU was this loop.
+      const gap = busy || now - morphAt < MORPH_MS + STAGGER_MS || now - colorAt < COLOR_MS ? 16 : size <= 48 ? 120 : 66
       if (now - last >= gap - 1) {
         const more = draw(now)
         last = now
