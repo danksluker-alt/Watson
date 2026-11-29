@@ -1,6 +1,6 @@
 import { app, BrowserWindow, systemPreferences, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
-import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
+import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo, WatsonTile } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
@@ -26,11 +26,13 @@ import { osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
 import { timerName, timers as timerStore } from './timers'
 import type { TimerItem } from '@shared/types'
-import { macWidgetParams, paramsOf } from './widgets'
+import { buildWidget, macWidgetParams, paramsOf, REFRESH } from './widgets'
+import { locator } from './location'
+import { pickTiles } from '@shared/tiles'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
 import { Setup, type PermKey } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, isAiApp } from '@shared/aiApps'
+import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 
 // Tests run against a throwaway profile.
@@ -399,6 +401,8 @@ function buildTrayMenu() {
 }
 
 function createTray() {
+  // A test run is a second copy of Watson: it must not add a second icon to the user's menu bar.
+  if (INVISIBLE) return
   try {
     tray = new Tray(trayIcon())
     tray.setToolTip('Watson')
@@ -761,6 +765,12 @@ function onHelperEvent(e: HelperEvent) {
       configureHelper(getSettings())
       void maybeRequestPermissions()
       setTimeout(syncWake, 1500)
+      void locator.refresh()
+      break
+    case 'location':
+      // Location Services were turned on or off for Watson: look again.
+      locator.invalidate()
+      void locator.refresh()
       break
     case 'wake':
       console.log('[watson] heard “Hey Watson”')
@@ -1112,7 +1122,13 @@ async function readOneWidget(id: number): Promise<{ text: string; image?: string
 
 // ---------------- First-run setup ----------------
 
-const PANES: Record<PermKey, string> = { microphone: 'Microphone', speech: 'SpeechRecognition', accessibility: 'Accessibility', calendar: 'Calendars', screen: 'ScreenCapture' }
+const PANES: Record<PermKey, string> = { microphone: 'Microphone', speech: 'SpeechRecognition', accessibility: 'Accessibility', calendar: 'Calendars', screen: 'ScreenCapture', location: 'LocationServices' }
+
+/** Which of the known assistants' Mac apps are installed (null when that can't be checked). */
+async function installedAssistants(): Promise<string[] | null> {
+  if (!helper.ready) return null
+  return helper.request<string[]>('apps.installed', { bundleIds: ASSISTANT_BUNDLE_IDS }, 5000).catch(() => null)
+}
 
 const setup = new Setup({
   settings: () => getSettings(),
@@ -1122,10 +1138,13 @@ const setup = new Setup({
     setSecret('anthropic', key)
     store.set({ hasApiKey: secretStatus().anthropic })
   },
+  // Other AI apps (Codex, Cursor…): the known assistants already have a chip each.
   foundApps: async () => {
     const agents = getSettings().agents
-    return (await installedApps()).filter((a) => isAiApp(a) && !agents.some((g) => g.bundleId === a.bundleId))
+    const named = new Set(ASSISTANTS.map((x) => x.name.toLowerCase()))
+    return (await installedApps()).filter((a) => isAiApp(a) && !ASSISTANT_BUNDLE_IDS.includes(a.bundleId) && !named.has(agentName(a).toLowerCase()) && !agents.some((g) => g.bundleId === a.bundleId))
   },
+  installedAssistants,
   addApp: (agents, a) => addAppAgent(agents, a),
   permissions: async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null),
   askPermission: async (which) => {
@@ -1135,6 +1154,10 @@ const setup = new Setup({
     const v = p?.[field as keyof PermissionStatus]
     // Answered "Don't allow" before: macOS won't ask again, so open the switch in System Settings.
     if (v !== true && v !== 'granted') openPrivacy(PANES[which])
+    else if (which === 'location') {
+      locator.invalidate()
+      void locator.refresh()
+    }
   },
   // The same sample as Settings' Test button (whatever voice code plays it).
   show: (step) => {
@@ -1542,6 +1565,36 @@ setInterval(() => {
   if (np?.type === 'nowPlaying') void refreshNowPlaying(np.data.app)
 }, 5000)
 
+// ---------------- Dashboard: Watson's widgets ----------------
+
+/** Live copies of the dashboard tiles, rebuilt no more often than a pinned widget would be. */
+const tileCache = new Map<string, { at: number; block: Block }>()
+
+async function watsonTiles(): Promise<WatsonTile[]> {
+  const picks = pickTiles(history.get().turns, getSettings().hiddenTiles)
+  const tiles = await Promise.all(
+    picks.map(async (t): Promise<WatsonTile> => {
+      const p = paramsOf(t.block)
+      if (!p) return t
+      const id = `${p.kind}:${JSON.stringify(p.params)}`
+      const hit = tileCache.get(id)
+      if (hit && Date.now() - hit.at < REFRESH[p.kind] * 1000) return { key: t.key, block: hit.block }
+      try {
+        const block = await Promise.race([buildWidget(helper, p.kind, p.params), new Promise<null>((r) => setTimeout(() => r(null), 8000))])
+        if (!block) return hit ? { key: t.key, block: hit.block } : t
+        tileCache.set(id, { at: Date.now(), block })
+        return { key: t.key, block }
+      } catch {
+        return hit ? { key: t.key, block: hit.block } : t
+      }
+    }),
+  )
+  // A city asked about by name that is where the Mac is now shows once (as "here").
+  const here = tiles.find((t) => t.key === 'weather:here')
+  const herePlace = here?.block.type === 'weather' ? here.block.data.place.toLowerCase() : ''
+  return tiles.filter((t) => !(herePlace && t.key === `weather:${herePlace}`))
+}
+
 // ---------------- IPC ----------------
 
 function registerIpc() {
@@ -1759,6 +1812,9 @@ function registerIpc() {
   })
   ipcMain.handle('helper:voices', async () => (helper.ready ? helper.request<VoiceInfo[]>('voices') : []))
   ipcMain.handle('apps:installed', () => installedApps().catch(() => []))
+  ipcMain.handle('apps:assistants', () => installedAssistants())
+  ipcMain.handle('location:get', () => locator.info())
+  ipcMain.handle('tiles:get', () => watsonTiles())
   ipcMain.handle('helper:apps', async () => (helper.ready ? helper.request<RunningApp[]>('apps.running') : []))
   ipcMain.handle('helper:permissions', async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null))
   ipcMain.handle('helper:requestPermissions', async () =>
@@ -1777,6 +1833,7 @@ function openPrivacy(pane: string) {
     Calendars: 'Privacy_Calendars',
     Reminders: 'Privacy_Reminders',
     ScreenCapture: 'Privacy_ScreenCapture',
+    LocationServices: 'Privacy_LocationServices',
   }
   const anchor = anchors[pane]
   if (anchor) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
@@ -1813,6 +1870,7 @@ app.whenReady().then(() => {
     onNeuralStatus(st, before)
   }
   syncNeural(getSettings())
+  locator.attach(helper)
   helper.on('event', onHelperEvent)
   helper.on('exit', (code) => {
     if (quitting) return
@@ -1834,7 +1892,12 @@ app.whenReady().then(() => {
   automations.on('change', (list: AutomationItem[]) => store.set({ automations: list }))
   automations.on('run', (a: AutomationItem) => void runAutomation(a))
   automations.restore()
-  powerMonitor.on('resume', () => automations.resume())
+  powerMonitor.on('resume', () => {
+    automations.resume()
+    // The Mac may have travelled: look again once the network is back.
+    locator.invalidate()
+    setTimeout(() => void locator.refresh(), 8000)
+  })
   timerStore.on('change', (list: TimerItem[]) => store.set({ timers: list }))
   timerStore.on('fire', onTimerFire)
   timerStore.restore()

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addAppAgent, agentName, isAiApp } from '../src/shared/aiApps.ts'
+import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp } from '../src/shared/aiApps.ts'
 import type { AgentTarget } from '../src/shared/types.ts'
 
 const presets: AgentTarget[] = [
@@ -17,16 +17,71 @@ test('recognizes AI apps by bundle id or name', () => {
   assert.equal(agentName({ name: 'Notion AI Desktop', bundleId: 'x' }), 'Notion AI')
 })
 
-test('an app takes over the name of a website agent, which is switched off', () => {
+test("an assistant's app becomes that assistant's way in: no \"(web)\" twin", () => {
   const out = addAppAgent(presets, { name: 'Grok Bot', bundleId: 'com.anysphere.sand' })
-  const app = out.find((a) => a.bundleId === 'com.anysphere.sand')!
-  const web = out.find((a) => a.kind === 'web')!
-  assert.equal(app.id, 'grok')
-  assert.equal(app.name, 'Grok')
+  const grok = out.filter((a) => assistantOf(a)?.id === 'grok')
+  assert.equal(grok.length, 1)
+  assert.equal(grok[0].id, 'grok')
+  assert.equal(grok[0].name, 'Grok')
+  assert.equal(grok[0].kind, 'app')
+  assert.equal(grok[0].bundleId, 'com.anysphere.sand')
+  assert.equal(grok[0].enabled, true)
+})
+
+test('other apps still take over a website agent with their name', () => {
+  const out = addAppAgent([{ id: 'poe', name: 'Poe', kind: 'web', url: 'https://poe.com/', enabled: true }], { name: 'Poe', bundleId: 'com.quora.poe' })
+  assert.deepEqual(out.map((a) => [a.id, a.name, a.enabled]), [['poe-web', 'Poe (web)', false], ['poe', 'Poe', true]])
+})
+
+test('old "Claude" + "Claude (web)" fold into one agent, keeping the app, enabled flags and the default', () => {
+  const old: AgentTarget[] = [
+    { id: 'claude', name: 'Claude', kind: 'app', bundleId: 'com.anthropic.claudefordesktop', enabled: true },
+    { id: 'grok', name: 'Grok', kind: 'web', url: 'https://grok.com/', enabled: true },
+    { id: 'chatgpt', name: 'ChatGPT', kind: 'app', bundleId: 'com.openai.chat', enabled: false },
+    { id: 'claude-web', name: 'Claude (web)', kind: 'web', url: 'https://claude.ai/new', enabled: false },
+    { id: 'chatgpt-web', name: 'ChatGPT (web)', kind: 'web', url: 'https://chatgpt.com/', enabled: true },
+    { id: 'codex', name: 'Codex', kind: 'app', bundleId: 'com.openai.codex', enabled: true },
+    { id: 'notes-web', name: 'Notes AI', kind: 'web', url: 'https://notes.example.com/', enabled: false },
+  ]
+  const { agents, defaultAgent } = foldAgents(old, 'chatgpt-web')
+  // One row per assistant, in the catalog's order, then the user's other agents.
+  assert.deepEqual(agents.map((a) => a.id), [...ASSISTANTS.map((x) => x.id), 'codex', 'notes-web'])
+  assert.ok(!agents.some((a) => /\(web\)/.test(a.name)))
+  const by = Object.fromEntries(agents.map((a) => [a.id, a]))
+  assert.equal(by.claude.kind, 'app')
+  assert.equal(by.claude.enabled, true)
+  assert.deepEqual(by.claude.chatMenu, ['Go', 'Claude'])
+  // Only the website was switched on: that one is kept (on).
+  assert.equal(by.chatgpt.kind, 'web')
+  assert.equal(by.chatgpt.url, 'https://chatgpt.com/')
+  assert.equal(by.chatgpt.enabled, true)
+  assert.equal(by.grok.enabled, true)
+  assert.equal(by.copilot.kind, 'web')
+  assert.equal(by.copilot.enabled, false)
+  assert.equal(by.codex.enabled, true)
+  assert.equal(defaultAgent, 'chatgpt')
+  // Folding again changes nothing.
+  assert.deepEqual(foldAgents(agents, defaultAgent).agents, agents)
+})
+
+test('picking an assistant: its Mac app if installed, else its website', () => {
+  const grok: AgentTarget = { id: 'grok', name: 'Grok', kind: 'web', url: 'https://grok.com/', enabled: false }
+  const app = chooseAssistant(grok, ['com.anysphere.sand'])
+  assert.equal(app.kind, 'app')
+  assert.equal(app.bundleId, 'com.anysphere.sand')
   assert.equal(app.enabled, true)
-  assert.equal(web.id, 'grok-web')
-  assert.equal(web.name, 'Grok (web)')
-  assert.equal(web.enabled, false)
+  const claude: AgentTarget = { id: 'claude', name: 'Claude', kind: 'app', bundleId: 'com.anthropic.claudefordesktop', enabled: false }
+  const web = chooseAssistant(claude, [])
+  assert.equal(web.kind, 'web')
+  assert.equal(web.url, 'https://claude.ai/new')
+  assert.equal(web.bundleId, undefined)
+  // Couldn't check: switched on as it is.
+  assert.equal(chooseAssistant(claude, null).kind, 'app')
+  // Every assistant has an accurate website.
+  assert.deepEqual(
+    Object.fromEntries(ASSISTANTS.map((x) => [x.id, new URL(x.url).hostname])),
+    { chatgpt: 'chatgpt.com', claude: 'claude.ai', gemini: 'gemini.google.com', grok: 'grok.com', perplexity: 'www.perplexity.ai', copilot: 'copilot.microsoft.com', deepseek: 'chat.deepseek.com', 'meta-ai': 'www.meta.ai', 'le-chat': 'chat.mistral.ai' },
+  )
 })
 
 test('adding the same app twice changes nothing; known apps get their chat menu', () => {

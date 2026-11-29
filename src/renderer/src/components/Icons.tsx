@@ -150,6 +150,13 @@ export const Pin = ({ size, ...p }: P) => (
   </svg>
 )
 
+/** The location arrow (as next to a city in the Weather app). */
+export const Location = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} fill="currentColor">
+    <path d="M20.6 3.4a.8.8 0 0 0-.9-.2L3.9 9.9c-.7.3-.6 1.3.1 1.5l6.6 1.9 1.9 6.6c.2.7 1.2.8 1.5.1l6.7-15.8a.8.8 0 0 0-.1-.8z" />
+  </svg>
+)
+
 export const Pencil = ({ size, ...p }: P) => (
   <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
     <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" />

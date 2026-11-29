@@ -4,6 +4,8 @@
 
 export type WeatherData = {
   place: string
+  /** For where the user is now (no city asked for): a pinned copy follows the Mac's location. */
+  here?: boolean
   unit: 'C' | 'F'
   now: { temp: number; feelsLike: number; code: number; isDay: boolean; humidity: number; wind: number }
   today: { high: number; low: number; rainChance: number }
@@ -227,7 +229,7 @@ export type SetupStep = {
   index: number
   total: number
   question: string
-  options: { value: string; label: string; on?: boolean }[]
+  options: { value: string; label: string; on?: boolean; hint?: 'app' }[]
   multiple?: boolean
   /** A text box (name, API key) instead of, or with, the options. */
   input?: { placeholder: string; secret?: boolean }
@@ -368,6 +370,7 @@ export type Settings = {
   musicApp: MusicApp
   browserBundleId: string
   pinned: PinnedWidget[]
+  /** A city that overrides the Mac's location for weather and local answers ('' = automatic). */
   homeCity: string
   units: 'C' | 'F'
   speechLocale: string
@@ -403,6 +406,8 @@ export type Settings = {
   userName: string
   /** "Hide Watson": at rest the island hides at the top of the screen; it comes down when needed. */
   hidden: boolean
+  /** Dashboard Widgets tab: tiles the user removed (keys like "weather:Lisbon"). */
+  hiddenTiles: string[]
 }
 
 export type SecretName = 'anthropic' | 'xai' | 'spotifyClientId' | 'spotifyClientSecret'
@@ -417,7 +422,15 @@ export type PermissionStatus = {
   reminders?: string
   /** Only needed for screenshots ("look at my screen", "send a screenshot to Claude"). */
   screenRecording?: string
+  /** Location Services, for weather and local answers. */
+  location?: string
 }
+
+/** Where Watson thinks the user is, for Settings ("Automatic · Provo, Utah"). */
+export type LocationInfo = { label: string; source: 'device' | 'override' | 'timezone'; status: 'ready' | 'denied' | 'unavailable' | 'unknown' }
+
+/** A tile in the dashboard's Watson widgets: the newest of one kind (weather per city, stock per symbol). */
+export type WatsonTile = { key: string; block: Block }
 
 export type VoiceInfo = { id: string; name: string; language: string; quality: string; gender?: string }
 
@@ -479,7 +492,13 @@ export type WatsonAPI = {
   runningApps: () => Promise<RunningApp[]>
   permissions: () => Promise<PermissionStatus | null>
   requestPermissions: () => Promise<PermissionStatus | null>
-  openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture') => void
+  openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture' | 'LocationServices') => void
+  /** Where Watson thinks the user is (no coordinates). */
+  location: () => Promise<LocationInfo>
+  /** Bundle ids of the known assistants' Mac apps that are installed (null if that couldn't be checked). */
+  installedAssistants: () => Promise<string[] | null>
+  /** The dashboard's Watson tiles, refreshed with live data. */
+  watsonTiles: () => Promise<WatsonTile[]>
   testVoice: (voiceId?: string, gender?: string) => void
   neuralStatus: () => Promise<NeuralStatus>
   onNeuralStatus: (cb: (s: NeuralStatus) => void) => () => void

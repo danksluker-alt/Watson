@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -60,7 +60,13 @@ const WIDGET_PNGS = Object.fromEntries(DESKTOP_WIDGETS.map((w) => [w.id, fs.read
 let screenAllowed = true
 /** Calendars and Reminders start unanswered, so first-run setup has a permission to ask for. */
 let calendarAsked = false
-const permissionState = () => ({ microphone: 'granted', speech: 'granted', accessibility: true, calendar: calendarAsked ? 'granted' : 'notDetermined', reminders: calendarAsked ? 'granted' : 'notDetermined', screenRecording: screenAllowed ? 'granted' : 'unknown' })
+/** Location Services: unanswered until setup asks; POST /location turns it on or off (a denied Mac). */
+let location = 'unknown'
+/** Where the Mac is (made up: Provo, Utah). */
+const LOCATION = JSON.parse(fs.readFileSync(new URL('../fixtures/location-provo.json', import.meta.url), 'utf8'))
+/** The assistants' Mac apps installed here: only Claude (the others open their websites). */
+const INSTALLED = [CLAUDE]
+const permissionState = () => ({ microphone: 'granted', speech: 'granted', accessibility: true, calendar: calendarAsked ? 'granted' : 'notDetermined', reminders: calendarAsked ? 'granted' : 'notDetermined', screenRecording: screenAllowed ? 'granted' : 'unknown', location })
 /** A 1×1 JPEG standing in for a window capture. */
 const TINY_JPEG = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='
 
@@ -323,7 +329,14 @@ async function handle(msg) {
     case 'permissions.ask':
       log.permAsks.push(msg.which)
       if (msg.which === 'calendar') calendarAsked = true
+      if (msg.which === 'location' && location === 'unknown') location = 'granted'
       return reply(id, permissionState())
+    case 'location.get':
+      log.locationGets.push(location)
+      if (location !== 'granted') return reply(id, undefined, false, location === 'denied' ? 'denied' : 'not allowed')
+      return reply(id, LOCATION)
+    case 'apps.installed':
+      return reply(id, (msg.bundleIds ?? []).filter((b) => INSTALLED.includes(b)))
     case 'apps.running':
       return reply(id, [{ name: 'Claude', bundleId: CLAUDE }, { name: 'TextEdit', bundleId: USER_APP }, { name: 'Safari', bundleId: BROWSER }])
     case 'frontmost':
@@ -470,6 +483,12 @@ http
     }
     if (req.url === '/screen') {
       screenAllowed = Boolean(body.allowed)
+      return res.end('{}')
+    }
+    if (req.url === '/location') {
+      // Location Services turned on or off for Watson (in System Settings): the helper says so.
+      location = body.allowed ? 'granted' : 'denied'
+      out({ ev: 'location', status: location })
       return res.end('{}')
     }
     if (req.url === '/slow') {

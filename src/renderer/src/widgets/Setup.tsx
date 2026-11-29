@@ -2,13 +2,14 @@
 // there is no skipping: the way on is to pick (or type) an answer.
 import { useState } from 'react'
 import type { SetupStep } from '@shared/types'
-import { Calendar, Check, Hand, Mic, Wave } from '../components/Icons'
+import { Calendar, Check, Hand, Location, Mic, Monitor, Wave } from '../components/Icons'
 
 const PERM_ICON: Record<string, React.ReactNode> = {
   'perm-microphone': <Mic size={20} />,
   'perm-speech': <Wave size={20} />,
   'perm-accessibility': <Hand size={20} />,
   'perm-calendar': <Calendar size={20} />,
+  'perm-location': <Location size={19} />,
 }
 
 export function SetupCard({ data }: { data: SetupStep }) {
@@ -60,6 +61,11 @@ export function SetupCard({ data }: { data: SetupStep }) {
               <button key={o.value} className={on ? 'setup-chip on' : 'setup-chip'} role="checkbox" aria-checked={on} onClick={() => toggle(o.value)}>
                 {on && <Check size={11} />}
                 {o.label}
+                {o.hint === 'app' && (
+                  <span className="setup-chip-app" title="Mac app on this Mac" aria-label="Mac app">
+                    <Monitor size={10} />
+                  </span>
+                )}
               </button>
             )
           })}

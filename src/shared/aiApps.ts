@@ -1,24 +1,45 @@
-// AI apps Watson recognizes on a Mac, so they can be added as agents with one click.
-// Shared by the main process (scanning /Applications) and Settings (the "Found on this Mac" list).
+// AI assistants Watson knows: one entry per assistant (its Mac app if installed, else its chat
+// website), plus other AI apps it recognizes on a Mac so they can be added with one click.
+// Shared by the main process (settings, setup) and Settings.
 import type { AgentTarget } from './types'
+
+/** An assistant people use, reachable through its Mac app or its chat website. */
+export type Assistant = {
+  /** The agent id ("claude"); older ids like "claude-web" fold into it. */
+  id: string
+  /** What people say: "ask Copilot". */
+  name: string
+  /** Shown in setup and Settings when it differs from the name. */
+  label?: string
+  url: string
+  /** Its Mac apps (any of them counts as installed). */
+  bundleIds: string[]
+  chatMenu?: string[]
+}
+
+export const ASSISTANTS: Assistant[] = [
+  { id: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com/', bundleIds: ['com.openai.chat'] },
+  // Claude's app also has a Code view where ⌘N starts a coding session: switch to chat first.
+  { id: 'claude', name: 'Claude', url: 'https://claude.ai/new', bundleIds: ['com.anthropic.claudefordesktop'], chatMenu: ['Go', 'Claude'] },
+  { id: 'gemini', name: 'Gemini', url: 'https://gemini.google.com/app', bundleIds: ['com.google.GeminiMacOS'] },
+  // com.anysphere.sand is the "Grok Bot" desktop app.
+  { id: 'grok', name: 'Grok', url: 'https://grok.com/', bundleIds: ['ai.x.grok', 'com.anysphere.sand'] },
+  { id: 'perplexity', name: 'Perplexity', url: 'https://www.perplexity.ai/', bundleIds: ['ai.perplexity.mac', 'ai.perplexity.app'] },
+  { id: 'copilot', name: 'Copilot', label: 'Microsoft Copilot', url: 'https://copilot.microsoft.com/', bundleIds: ['com.microsoft.copilot-mac', 'com.microsoft.Copilot'] },
+  { id: 'deepseek', name: 'DeepSeek', url: 'https://chat.deepseek.com/', bundleIds: ['com.deepseek.chat'] },
+  { id: 'meta-ai', name: 'Meta AI', url: 'https://www.meta.ai/', bundleIds: [] },
+  { id: 'le-chat', name: 'Le Chat', url: 'https://chat.mistral.ai/chat', bundleIds: ['ai.mistral.lechat'] },
+]
+
+export const ASSISTANT_BUNDLE_IDS = ASSISTANTS.flatMap((a) => a.bundleIds)
 
 export type KnownApp = { name: string; chatMenu?: string[] }
 
 /** Bundle id → the name people say ("ask Grok") and how to reach a plain chat. */
 export const KNOWN_AI_APPS: Record<string, KnownApp> = {
-  'com.anthropic.claudefordesktop': { name: 'Claude', chatMenu: ['Go', 'Claude'] },
-  'com.openai.chat': { name: 'ChatGPT' },
+  ...Object.fromEntries(ASSISTANTS.flatMap((a) => a.bundleIds.map((b) => [b, { name: a.name, chatMenu: a.chatMenu }]))),
   'com.openai.codex': { name: 'Codex' },
-  'com.anysphere.sand': { name: 'Grok' }, // the "Grok Bot" desktop app
-  'ai.x.grok': { name: 'Grok' },
-  'ai.perplexity.mac': { name: 'Perplexity' },
-  'ai.perplexity.app': { name: 'Perplexity' },
-  'com.google.GeminiMacOS': { name: 'Gemini' },
-  'com.microsoft.copilot-mac': { name: 'Copilot' },
-  'com.microsoft.Copilot': { name: 'Copilot' },
   'com.todesktop.230313mzl4w4u92': { name: 'Cursor' },
-  'com.deepseek.chat': { name: 'DeepSeek' },
-  'ai.mistral.lechat': { name: 'Le Chat' },
 }
 
 /** Names that suggest an AI app we don't know by bundle id yet. */
@@ -35,13 +56,88 @@ export function agentName(app: InstalledApp): string {
   return KNOWN_AI_APPS[app.bundleId]?.name ?? app.name.replace(/\s+(bot|app|desktop|for mac)$/i, '')
 }
 
+const hostOf = (u?: string) => {
+  try {
+    return u ? new URL(u).hostname.replace(/^www\./, '') : ''
+  } catch {
+    return ''
+  }
+}
+
+/** The assistant an agent belongs to: by id (also "claude-web", "grok-app"), app, or website. */
+export function assistantOf(a: Pick<AgentTarget, 'id' | 'kind' | 'bundleId' | 'url'>): Assistant | undefined {
+  return ASSISTANTS.find(
+    (x) =>
+      a.id === x.id ||
+      a.id === `${x.id}-web` ||
+      a.id === `${x.id}-app` ||
+      (a.kind === 'app' && Boolean(a.bundleId) && x.bundleIds.includes(a.bundleId!)) ||
+      (a.kind === 'web' && Boolean(a.url) && hostOf(a.url) === hostOf(x.url)),
+  )
+}
+
+/** A new, switched-off agent for an assistant: its app when it is installed, else its website. */
+export function assistantAgent(x: Assistant, installed: string[] = [], enabled = false): AgentTarget {
+  const bundleId = x.bundleIds.find((b) => installed.includes(b))
+  return bundleId
+    ? { id: x.id, name: x.name, kind: 'app', bundleId, url: x.url, chatMenu: x.chatMenu, enabled }
+    : { id: x.id, name: x.name, kind: 'web', url: x.url, enabled }
+}
+
 /**
- * Adds an app as an agent. If a website agent already has that name (Grok on grok.com), the app
- * takes over the name and the website is turned off, so "ask Grok" goes to the app.
+ * Picking an assistant (setup or Settings): its Mac app if one is installed, otherwise its chat website.
+ * `installed` is null when that couldn't be checked: the agent is then only switched on, as are
+ * agents that aren't one of the known assistants.
+ */
+export function chooseAssistant(a: AgentTarget, installed: string[] | null): AgentTarget {
+  const x = assistantOf(a)
+  if (!x || !installed) return { ...a, enabled: true }
+  const bundleId = x.bundleIds.find((b) => installed.includes(b))
+  if (bundleId) return { ...a, kind: 'app', bundleId, url: x.url, chatMenu: x.chatMenu, enabled: true }
+  return { ...a, kind: 'web', url: x.url, bundleId: undefined, chatMenu: undefined, enabled: true }
+}
+
+/**
+ * One agent per assistant. Older settings had both "Claude" (app) and "Claude (web)": they fold into
+ * one, keeping the one that was switched on (the app when both or neither were), and on if either was.
+ * Other agents (Codex, a website the user added) stay as they are. Every assistant gets a row.
+ */
+export function foldAgents(agents: AgentTarget[], defaultAgent: string): { agents: AgentTarget[]; defaultAgent: string } {
+  const out: AgentTarget[] = []
+  let def = defaultAgent
+  for (const x of ASSISTANTS) {
+    const group = agents.filter((a) => assistantOf(a) === x)
+    if (!group.length) {
+      out.push(assistantAgent(x))
+      continue
+    }
+    const on = group.filter((a) => a.enabled)
+    const pick = on.length === 1 ? on[0] : (group.find((a) => a.kind === 'app') ?? group[0])
+    const merged: AgentTarget = { ...pick, id: x.id, name: x.name, enabled: on.length > 0 }
+    if (merged.kind === 'web') merged.url = pick.url || x.url
+    else merged.chatMenu = pick.chatMenu ?? x.chatMenu
+    out.push(merged)
+    if (group.some((a) => a.id === defaultAgent)) def = x.id
+  }
+  for (const a of agents) if (!assistantOf(a)) out.push(a)
+  return { agents: out, defaultAgent: def }
+}
+
+/**
+ * Adds an app as an agent. One of the known assistants' apps becomes that assistant's way in (switched
+ * on). Any other app gets its own agent; if a website agent already has its name, the app takes the
+ * name and the website is turned off, so "ask X" goes to the app.
  */
 export function addAppAgent(agents: AgentTarget[], app: InstalledApp): AgentTarget[] {
-  const name = agentName(app)
+  if (agents.some((a) => a.kind === 'app' && a.bundleId === app.bundleId && a.enabled)) return agents
+  const x = ASSISTANTS.find((a) => a.bundleIds.includes(app.bundleId))
+  if (x) {
+    const existing = agents.find((a) => assistantOf(a) === x)
+    const next: AgentTarget = { ...(existing ?? assistantAgent(x)), id: x.id, name: x.name, kind: 'app', bundleId: app.bundleId, url: x.url, chatMenu: x.chatMenu, enabled: true }
+    return existing ? agents.map((a) => (a === existing ? next : a)) : [...agents, next]
+  }
   if (agents.some((a) => a.bundleId === app.bundleId)) return agents
+  const name = agentName(app)
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'app'
   const clash = agents.find((a) => a.id === base || a.name.toLowerCase() === name.toLowerCase())
   const rest = agents.map((a) => (a === clash && a.kind === 'web' ? { ...a, id: a.id === base ? `${base}-web` : a.id, name: `${a.name} (web)`, enabled: false } : a))

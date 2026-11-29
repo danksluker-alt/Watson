@@ -1,8 +1,8 @@
 import type { WeatherData } from '@shared/types'
 import { skyLabel, skyOf } from '@shared/weather'
-import { WeatherIcon } from '../components/Icons'
+import { Location, WeatherIcon } from '../components/Icons'
 
-function background(code: number, isDay: boolean): string {
+export function background(code: number, isDay: boolean): string {
   const sky = skyOf(code)
   if (!isDay) return 'linear-gradient(180deg, #0B1430 0%, #1C2B5A 60%, #2B3A6B 100%)'
   switch (sky) {
@@ -29,7 +29,10 @@ export function WeatherWidget({ data }: { data: WeatherData }) {
     <div className="weather" style={{ background: background(data.now.code, data.now.isDay) }}>
       <div className="weather-head">
         <div>
-          <div className="weather-place">{data.place}</div>
+          <div className="weather-place">
+            {data.place}
+            {data.here && <Location size={13} className="weather-here" />}
+          </div>
           <div className="weather-temp">{data.now.temp}°</div>
         </div>
         <div className="weather-summary">

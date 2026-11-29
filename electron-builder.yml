@@ -29,3 +29,5 @@ mac:
     NSCalendarsUsageDescription: Watson shows your schedule and adds events when you ask.
     NSRemindersFullAccessUsageDescription: Watson shows and adds reminders when you ask.
     NSRemindersUsageDescription: Watson shows and adds reminders when you ask.
+    NSLocationUsageDescription: Watson uses your location for the weather and local answers. It stays on this Mac.
+    NSLocationWhenInUseUsageDescription: Watson uses your location for the weather and local answers. It stays on this Mac.

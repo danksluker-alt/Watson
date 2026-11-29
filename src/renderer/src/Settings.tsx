@@ -1,8 +1,8 @@
 // Settings, kept simple: a few plain groups, everything technical folded into Advanced.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { addAppAgent, isAiApp, type InstalledApp } from '@shared/aiApps'
-import type { AgentTarget, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
-import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
+import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, type InstalledApp } from '@shared/aiApps'
+import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
+import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
 import { Orb } from './components/Orb'
 
@@ -143,6 +143,7 @@ const PERMS: { key: keyof PermissionStatus; label: string; pane: Pane; icon: Rea
   { key: 'calendar', label: 'Calendars', pane: 'Calendars', icon: <Calendar size={14} /> },
   { key: 'reminders', label: 'Reminders', pane: 'Reminders', icon: <Checklist size={14} /> },
   { key: 'screenRecording', label: 'Screen Recording', pane: 'ScreenCapture', icon: <Monitor size={14} /> },
+  { key: 'location', label: 'Location', pane: 'LocationServices', icon: <Location size={13} /> },
 ]
 
 const allowed = (v: string | boolean | undefined) => v === true || v === 'granted'
@@ -170,12 +171,16 @@ export function SettingsPage() {
   const [voices, setVoices] = useState<VoiceInfo[]>([])
   const [installed, setInstalled] = useState<InstalledApp[]>([])
   const [perm, setPerm] = useState<PermissionStatus | null>(null)
+  const [assistantApps, setAssistantApps] = useState<string[] | null>(null)
+  const [where, setWhere] = useState<LocationInfo | null>(null)
 
   useEffect(() => {
     void window.watson.getSettings().then(setS)
     void window.watson.secretStatus().then(setSecrets)
     void window.watson.voices().then(setVoices)
     void window.watson.installedApps().then(setInstalled)
+    void window.watson.installedAssistants().then(setAssistantApps)
+    void window.watson.location().then(setWhere)
     const poll = () => void window.watson.permissions().then(setPerm)
     poll()
     const t = setInterval(poll, 3000)
@@ -236,8 +241,13 @@ export function SettingsPage() {
           ? 'Your Mac only has basic male voices.'
           : undefined
 
-  const foundAi = installed.filter((a) => isAiApp(a) && !s.agents.some((g) => g.bundleId === a.bundleId))
-  const setAgent = (id: string, patch: Partial<AgentTarget>) => save({ agents: s.agents.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
+  // The known assistants each have a row already; this is for other AI apps (Codex, Cursor…).
+  const assistantNames = new Set(ASSISTANTS.map((x) => x.name.toLowerCase()))
+  const foundAi = installed.filter((a) => isAiApp(a) && !ASSISTANT_BUNDLE_IDS.includes(a.bundleId) && !assistantNames.has(agentName(a).toLowerCase()) && !s.agents.some((g) => g.bundleId === a.bundleId))
+  // Turning an assistant on uses its Mac app if installed, else its website.
+  const setEnabled = (id: string, on: boolean) => save({ agents: s.agents.map((a) => (a.id !== id ? a : on ? chooseAssistant(a, assistantApps) : { ...a, enabled: false })) })
+  const hasApp = (a: AgentTarget) => Boolean(assistantApps && assistantOf(a)?.bundleIds.some((b) => assistantApps.includes(b)))
+  const agentRows = [...s.agents.filter(hasApp), ...s.agents.filter((a) => !hasApp(a))]
 
   const missing = perm ? PERMS.filter((p) => !allowed(perm[p.key])) : []
   const keys = s.hotkey.replace('Alt', '⌥').replace('Shift', '⇧').replace('Command', '⌘').split('+')
@@ -383,8 +393,8 @@ export function SettingsPage() {
       </Group>
 
       <Group title="AI apps" icon={<Sparkle size={11} />} tone="purple">
-        {s.agents.map((a) => (
-          <Row key={a.id} label={a.name} hint={a.kind === 'web' ? host(a.url) : a.bundleId} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
+        {agentRows.map((a) => (
+          <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
             {s.defaultAgent === a.id ? (
               <span className="tag">Default</span>
             ) : (
@@ -394,7 +404,7 @@ export function SettingsPage() {
                 </button>
               )
             )}
-            <Toggle on={a.enabled} onChange={(v) => setAgent(a.id, { enabled: v })} />
+            <Toggle on={a.enabled} onChange={(v) => setEnabled(a.id, v)} />
           </Row>
         ))}
         {foundAi.map((a) => (
@@ -407,8 +417,17 @@ export function SettingsPage() {
       </Group>
 
       <Group title="Widgets" icon={<Grid size={11} />} tone="orange">
-        <Row label="Home city">
-          <input className="text" defaultValue={s.homeCity} onBlur={(e) => e.target.value.trim() && save({ homeCity: e.target.value.trim() })} />
+        <Row label="Home city" hint="Empty: wherever your Mac is (Location Services). A city here is used instead.">
+          <input
+            key={s.homeCity}
+            className="text"
+            defaultValue={s.homeCity}
+            placeholder={where?.label && where.source === 'device' ? `Automatic · ${where.label}` : 'Automatic'}
+            onBlur={(e) => {
+              const v = e.target.value.trim()
+              if (v !== s.homeCity) void save({ homeCity: v }).then(() => window.watson.location().then(setWhere))
+            }}
+          />
         </Row>
         <Row label="Units">
           <div className="segmented light">

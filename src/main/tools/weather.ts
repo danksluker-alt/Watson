@@ -19,15 +19,21 @@ export async function geocode(place: string): Promise<Geo> {
   return hit
 }
 
-export async function getWeather(place: string, unit: 'C' | 'F'): Promise<WeatherData> {
-  // "Lisbon, Portugal" geocodes badly; the first part is usually enough.
-  let geo: Geo
-  try {
-    geo = await geocode(place)
-  } catch (e) {
-    const head = place.split(',')[0].trim()
-    if (head === place) throw e
-    geo = await geocode(head)
+/** Where the Mac is: no geocoding needed, and the city name comes with it. */
+export type Spot = { name: string; latitude: number; longitude: number }
+
+export async function getWeather(place: string | Spot, unit: 'C' | 'F'): Promise<WeatherData> {
+  let geo: Pick<Geo, 'name' | 'latitude' | 'longitude'>
+  if (typeof place !== 'string') geo = place
+  else {
+    // "Lisbon, Portugal" geocodes badly; the first part is usually enough.
+    try {
+      geo = await geocode(place)
+    } catch (e) {
+      const head = place.split(',')[0].trim()
+      if (head === place) throw e
+      geo = await geocode(head)
+    }
   }
   const params = new URLSearchParams({
     latitude: String(geo.latitude),

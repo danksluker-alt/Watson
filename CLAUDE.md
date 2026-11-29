@@ -47,8 +47,11 @@
   `findInput` would pick (both read-only). `findInput` only accepts a text area or a field labelled
   like a chat box, never form fields (name, age, email, password, search): grok.com once showed an
   age form whose "Age" field would otherwise have received the prompt.
-- Agent discovery: `src/shared/aiApps.ts` (catalog of AI app bundle ids, `addAppAgent`) and
-  `installedApps()` in `src/main/tools/apps.ts`. Grok Bot (`com.anysphere.sand`) has no New Chat menu;
+- Agents: one per assistant (`ASSISTANTS` in `src/shared/aiApps.ts`: ChatGPT, Claude, Gemini, Grok,
+  Perplexity, Copilot, DeepSeek, Meta AI, Le Chat). Picking one (`chooseAssistant`, setup or Settings) uses its
+  Mac app if installed (helper `apps.installed`), else its website. `foldAgents` (on load) merges old
+  "X" + "X (web)" pairs into the `X` id (the enabled one wins, app on ties; default kept). Other AI apps:
+  `addAppAgent`, `installedApps()` in `src/main/tools/apps.ts`. Grok Bot (`com.anysphere.sand`) has no New Chat menu;
   its assistant labels itself "Atlas". `extract.ts` drops sender labels (names seen in "<name>
   replied" or repeated), times and date separators. Fixture: `tests/fixtures/grok-bot-ready.json`.
 - e2e sets `WATSON_INVISIBLE=1`: test windows are transparent and unfocusable, so test runs don't
@@ -67,6 +70,16 @@
   index.ts); `RISKY` checks only the user's request, never the attached answer.
 - Watson window (`#home`, `Home.tsx`): history from `src/main/history.ts` (history.json, capped),
   live state, hand-offs, and the pending confirmation. Opens on confirmations if `openWindowOnConfirm`.
+- Location: helper `location.get` (CoreLocation, one fix, ~1 km, 10 s; city via CLGeocoder; never asks
+  by itself) → `locator` in `src/main/location.ts` (30 min cache, refreshed on wake and on the helper's
+  `{ev:"location"}`). Order: `homeCity` override ('' = automatic) > device > `cityFromTimeZone()` (the old
+  default; a saved homeCity equal to it migrates to ''). The fallback is mentioned once per run (weather
+  tool `note`). "user is in Provo, Utah" goes on the per-turn note, never the cached system prompt; web
+  search gets `user_location`. Log states only. Info.plist keys: helper/Info.plist, electron-builder.yml,
+  patch-electron-plist.sh. Fake helper: `tests/fixtures/location-provo.json`, POST `/location` turns it on/off.
+- Dashboard Widgets tab "Watson" tiles: `pickTiles` (`src/shared/tiles.ts`: widget kinds only, newest per
+  city/symbol, max 8, minus `hiddenTiles`) → `tiles:get` rebuilds them live with `paramsOf`/`buildWidget`
+  (cached per `REFRESH`). `WatsonTiles.tsx` draws 1×1 squares on the Mac widgets' grid.
 - Free data services (weather, stocks) go through `fetchRetry` (`src/main/tools/net.ts`): 7 s limit, one
   retry, and a plain "can't reach the internet" message. A second hotkey press within 1.5 s of the one
   that sent a request is ignored (double press), not treated as cancel.

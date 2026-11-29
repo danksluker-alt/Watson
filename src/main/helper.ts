@@ -14,6 +14,8 @@ export type HelperEvent =
   | { ev: 'level'; value: number }
   | { ev: 'bargein' }
   | { ev: 'wake' }
+  /** Location Services were turned on or off for Watson. */
+  | { ev: 'location'; status: string }
   | { ev: 'speak.start'; id: string }
   | { ev: 'speak.idle'; stopped?: boolean }
   | { ev: 'error'; message: string }

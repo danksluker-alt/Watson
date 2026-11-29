@@ -81,7 +81,8 @@ types into your other AIs (that stays in your own words).
 - **The dashboard** (right-click the circle → Dashboard, the ⤢ button in the panel, or the
   menu-bar icon) has your recent requests as a chat (✎ starts a new conversation), **AI agents** (what
   Claude and Grok are working on and every answer and comparison), **Widgets** (your Mac's desktop widgets,
-  live, plus the latest weather, stocks, calendar and other things you asked to see), **Automations**, and
+  live, plus small live **Watson** tiles for the weather, stocks, calendar and the like you asked about;
+  hover one to pin it or × to remove it for good), **Automations**, and
   anything waiting for your OK. It comes forward on its own when something needs confirming. History stays
   on this Mac (`history.json`); the trash button clears it.
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
@@ -243,13 +244,16 @@ npm run dev        # runs Watson in development
 The first run sets Watson up in a short chat; everything can also be done in Settings:
 
 1. Paste your **Anthropic API key** (console.anthropic.com → API keys).
-2. Allow **Microphone**, **Speech Recognition**, **Calendars** and **Reminders** when macOS asks.
+2. Allow **Microphone**, **Speech Recognition**, **Calendars**, **Reminders** and **Location** when macOS asks.
+   Location is for the weather and "near me" answers: Watson asks the Mac where it is (city level, kept
+   30 minutes, looked up again after sleep), and only the city goes to Claude ("user is in Provo, Utah").
+   Without it, Settings → Widgets → **Home city** (empty = Automatic) or a guess from the time zone is used.
 3. Turn on **Accessibility** for hand-offs and dictation: System Settings → Privacy & Security →
    Accessibility. In development the entry is "Electron"; in the built app it's "Watson".
-4. Under **Agents**, turn on the AIs you use. Watson lists the AI apps it finds on your Mac
-   (Claude, ChatGPT, Codex, Grok, Perplexity, Gemini, Copilot…) with an **Add** button; any other app
-   can be picked from a list, and any chat website added by URL. An app takes over the name of a
-   website agent ("ask Grok" goes to the Grok app once it's added).
+4. Under **AI apps**, turn on the assistants you use: ChatGPT, Claude, Gemini, Grok, Perplexity, Microsoft
+   Copilot, DeepSeek, Meta AI and Le Chat, one row each. Each uses its Mac app if it's installed, else its
+   chat website. Other AI apps found on your Mac (Codex, Cursor…) get an **Add** button; any app can be
+   picked from a list, and any chat website added by URL.
 5. Optional: download a **Premium voice** (System Settings → Accessibility → Spoken Content →
    System Voice → Manage Voices) and pick it under Voice.
 

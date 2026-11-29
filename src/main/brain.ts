@@ -17,6 +17,8 @@ import { describePersonality, personalityLine, personalityPatch } from './person
 import { parseComparison } from './handoffText'
 import { record, spentToday } from './usage'
 import { getWeather, weatherForModel } from './tools/weather'
+import { locator, weatherHere } from './location'
+import { regionName } from '@shared/place'
 import { getStock, stockForModel } from './tools/stocks'
 import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
@@ -205,7 +207,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'get_weather',
-      description: `Current weather and forecast. Draws a weather widget for the user. Omit location for the user's home (${settings.homeCity}).`,
+      // Fixed text (no city in it) so the cached tools don't change when the user moves.
+      description: "Current weather and forecast. Draws a weather widget for the user. Omit location for where the user is now.",
       input_schema: { type: 'object', properties: { location: { type: 'string', description: 'City, e.g. "Lisbon"' } } },
     },
     {
@@ -518,7 +521,8 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
     'Say each thing once: after a tool runs, do not add a closing line like "Done." or repeat what the widget shows.',
     'If the user only says your name or "hey", reply with two or three words ("Yes?", "I\'m here."). Facts from the clock or a tool stand: if the user disputes one, restate it kindly instead of agreeing.',
-    `Today is ${today}. Home city: ${settings.homeCity}. Units: °${settings.units}.`,
+    // Where the user is goes on each message (it can change), not here: this prompt stays cached.
+    `Today is ${today}. Units: °${settings.units}.`,
     memoryPrompt(),
   ]
     .filter(Boolean)
@@ -578,14 +582,22 @@ export class Brain {
     const client = this.getClient()
     const model = pickModel(text, settings)
     const tools = toolDefs(settings)
+    const place = locator.known()
     if (settings.webSearch && !this.webSearchBroken.has(model)) {
+      // "Near me" searches: an approximate location (city level), only when it is real.
+      const user_location =
+        place.source === 'timezone'
+          ? undefined
+          : { type: 'approximate' as const, city: place.city, ...(place.region ? { region: regionName(place) } : {}), ...(place.countryCode ? { country: place.countryCode.toUpperCase() } : {}), ...(place.timeZone ? { timezone: place.timeZone } : {}) }
       tools.push(
         model === SONNET
-          ? { type: 'web_search_20260209', name: 'web_search', max_uses: 3 }
-          : { type: 'web_search_20250305', name: 'web_search', max_uses: 2 },
+          ? { type: 'web_search_20260209', name: 'web_search', max_uses: 3, ...(user_location ? { user_location } : {}) }
+          : { type: 'web_search_20250305', name: 'web_search', max_uses: 2, ...(user_location ? { user_location } : {}) },
       )
     }
-    const now = new Date().toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    const now = new Date().toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+    // Where the user is, in a few words ("user is in Provo, Utah"); left out when it would be a guess.
+    const where = locator.noteFor(place)
     // The time goes on this message only, so the cached system prompt stays the same all day.
     // The unprompted note also goes on this message, not the system prompt, to keep the cache.
     const note = opts.unprompted
@@ -593,7 +605,7 @@ export class Brain {
       : ''
     // Recent hand-offs (if any) help choose between the same chat and a new one; also on this message only.
     const context = opts.context ? ` ${opts.context}` : ''
-    const messages: Msg[] = [...this.history, { role: 'user', content: `${text}\n\n(Local time: ${now}${context})${note}` }]
+    const messages: Msg[] = [...this.history, { role: 'user', content: `${text}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${note}` }]
     const toolsUsed: string[] = []
     let finalText = ''
     let shown = ''
@@ -718,13 +730,16 @@ export class Brain {
       }
       case 'get_weather': {
         const { location } = WeatherInput.parse(input)
-        const place = location?.trim() || settings.homeCity
-        const a = host.activity(`Checking the weather in ${place}`)
+        const asked = location?.trim()
+        const a = host.activity(asked ? `Checking the weather in ${asked}` : 'Checking the weather')
         try {
-          const w = await getWeather(place, settings.units)
+          // No city asked for: where the Mac is (or the Settings override, or a time-zone guess, said once).
+          const here = asked ? null : await weatherHere(settings.units)
+          const w = here ? here.data : await getWeather(asked!, settings.units)
           host.addBlocks([{ type: 'weather', data: w }])
           host.finishActivity(a, true)
-          return JSON.stringify(weatherForModel(w))
+          const note = here ? locator.fallbackNote(here.place) : undefined
+          return JSON.stringify({ ...weatherForModel(w), ...(note ? { note } : {}) })
         } catch (e) {
           host.finishActivity(a, false)
           throw e

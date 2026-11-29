@@ -5,24 +5,15 @@ import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentTarget, SecretName, SecretStatus, Settings } from '@shared/types'
+import { ASSISTANTS, assistantAgent, foldAgents } from '@shared/aiApps'
+import { migrateHomeCity } from '@shared/place'
 
-export const AGENT_PRESETS: AgentTarget[] = [
-  // Claude's app also has a Code view where ⌘N starts a coding session: switch to chat first.
-  { id: 'claude', name: 'Claude', kind: 'app', bundleId: 'com.anthropic.claudefordesktop', chatMenu: ['Go', 'Claude'], enabled: true },
-  { id: 'grok', name: 'Grok', kind: 'web', url: 'https://grok.com/', enabled: true },
-  { id: 'chatgpt', name: 'ChatGPT', kind: 'app', bundleId: 'com.openai.chat', enabled: false },
-  { id: 'gemini', name: 'Gemini', kind: 'web', url: 'https://gemini.google.com/app', enabled: false },
-  { id: 'claude-web', name: 'Claude (web)', kind: 'web', url: 'https://claude.ai/new', enabled: false },
-  { id: 'chatgpt-web', name: 'ChatGPT (web)', kind: 'web', url: 'https://chatgpt.com/', enabled: false },
-  { id: 'perplexity', name: 'Perplexity', kind: 'web', url: 'https://www.perplexity.ai/', enabled: false },
-]
-
-/** A sensible home city before the user picks one: the city in the Mac's time zone ("America/Denver" → "Denver"). */
-function cityFromTimeZone(): string {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
-  const city = tz.includes('/') ? tz.split('/').pop()!.replace(/_/g, ' ') : ''
-  return city && !/^(UTC|GMT)/i.test(city) ? city : 'New York'
-}
+// One agent per assistant (shared/aiApps.ts). New installs start with Claude's app and Grok's website on;
+// setup picks the app or the website for whatever the user chooses.
+export const AGENT_PRESETS: AgentTarget[] = ASSISTANTS.map((x) => {
+  const a = assistantAgent(x, x.id === 'claude' || x.id === 'chatgpt' ? x.bundleIds : [])
+  return { ...a, enabled: x.id === 'claude' || x.id === 'grok' }
+})
 
 /** Celsius everywhere except the few places that use Fahrenheit. */
 function unitsFromLocale(): 'C' | 'F' {
@@ -43,7 +34,8 @@ export const DEFAULT_SETTINGS: Settings = {
   musicApp: 'spotify',
   browserBundleId: '',
   pinned: [],
-  homeCity: cityFromTimeZone(),
+  // Empty = wherever the Mac is (Location Services); a city here overrides it.
+  homeCity: '',
   units: unitsFromLocale(),
   speechLocale: 'en-US',
   voiceId: '',
@@ -70,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   address: 'sir',
   userName: '',
   hidden: false,
+  hiddenTiles: [],
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']
@@ -95,14 +88,14 @@ export function getSettings(): Settings {
   if (!cached) {
     const saved = readJson<Partial<Settings>>('settings.json', {})
     cached = { ...DEFAULT_SETTINGS, ...saved }
-    // Older settings files have agents without a kind; newer presets may be missing.
-    // Saved presets pick up new preset fields (like chatMenu) without losing the user's choices.
-    const agents = (saved.agents ?? AGENT_PRESETS).map((a) => {
-      const preset = AGENT_PRESETS.find((p) => p.id === a.id)
-      return { ...(preset ? { chatMenu: preset.chatMenu } : {}), ...a, kind: a.kind ?? 'app' } as AgentTarget
-    })
-    for (const preset of AGENT_PRESETS) if (!agents.some((a) => a.id === preset.id)) agents.push({ ...preset, enabled: false })
-    cached.agents = agents
+    // The old default filled in the time-zone guess ("Denver" for Utah): that means automatic.
+    cached.homeCity = migrateHomeCity(saved.homeCity)
+    // Older settings files have agents without a kind. "Claude" and "Claude (web)" fold into one
+    // agent per assistant (enabled flags and the default kept); every assistant gets a row.
+    const agents = (saved.agents ?? AGENT_PRESETS).map((a) => ({ ...a, kind: a.kind ?? 'app' }) as AgentTarget)
+    const folded = foldAgents(agents, cached.defaultAgent)
+    cached.agents = folded.agents
+    cached.defaultAgent = folded.defaultAgent
   }
   return cached
 }

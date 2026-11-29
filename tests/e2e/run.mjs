@@ -163,20 +163,34 @@ await scenario('First run: setup in chat', async () => {
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
   assert(!(await overlay.$('.setup-card[data-step="apps"] .setup-chip.on')), 'apps are pre-selected')
   assert(await overlay.isDisabled('.setup-card[data-step="apps"] .btn.primary'), 'Continue works with nothing picked')
+  // One chip per assistant (no "(web)" twins); the installed app (Claude) first, marked as a Mac app.
+  const chips = await overlay.$$eval('.setup-card[data-step="apps"] .setup-chip', (els) => els.map((e) => ({ text: e.textContent.trim(), app: Boolean(e.querySelector('.setup-chip-app')) })))
+  const names = chips.map((c) => c.text)
+  assert(!names.some((n) => /\(web\)/i.test(n)), `chips: ${names.join(', ')}`)
+  for (const want of ['ChatGPT', 'Claude', 'Gemini', 'Grok', 'Perplexity', 'Microsoft Copilot', 'DeepSeek', 'Meta AI', 'Le Chat']) assert(names.filter((n) => n === want).length === 1, `chip ${want}: ${names.join(', ')}`)
+  assert(names[0] === 'Claude' && chips[0].app && chips.filter((c) => c.app).length === 1, `installed first: ${JSON.stringify(chips.slice(0, 3))}`)
   for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
   await shot('00b-setup-apps')
   await tapSetup('apps', 'Continue')
   // Calendars weren't answered yet: asked right here, Allow or Not now.
   await tapSetup('perm-calendar', 'Allow')
+  // Location too: the same plain question, nothing chosen in advance.
+  await overlay.waitForSelector('.setup-card[data-step="perm-location"]', { timeout: 5000 })
+  assert(!(await overlay.$('.setup-card[data-step="perm-location"] .setup-skip, .setup-card[data-step="perm-location"] .btn.primary')), 'location step has a default')
+  await shot('00c-setup-location')
+  await tapSetup('perm-location', 'Allow')
   await overlay.waitForSelector('.panel :text("All set, Dana")', { timeout: 5000 })
   await shot('00d-setup-done')
   const s = await overlay.evaluate(() => window.watson.getSettings())
   assert(s.onboarded && s.address === 'name' && s.userName === 'Dana' && s.inputMode === 'live' && s.voiceGender === 'male' && s.personality === 'butler' && !s.wakeWord, `settings ${JSON.stringify({ o: s.onboarded, a: s.address, n: s.userName, m: s.inputMode, v: s.voiceGender })}`)
   assert(s.agents.filter((a) => a.enabled).map((a) => a.id).join(',') === 'claude,grok', 'agents changed')
+  // Claude's app is installed, Grok's isn't: its website.
+  const kinds = Object.fromEntries(s.agents.map((a) => [a.id, a.kind]))
+  assert(kinds.claude === 'app' && kinds.grok === 'web' && !s.agents.some((a) => /-web$/.test(a.id)), `kinds ${JSON.stringify(kinds)}`)
   const st = await helper('/state')
-  assert(st.permAsks.join(',') === 'calendar', `asked for ${st.permAsks.join(',')}`)
+  assert(st.permAsks.join(',') === 'calendar,location', `asked for ${st.permAsks.join(',')}`)
   assert((await apiRequests()).length === before, 'setup called the API')
-  return 'greeted on a fresh profile; nothing pre-selected, no Skip; address, name, talking, AI apps and one permission set by taps; male voice and butler by default; no API calls'
+  return 'greeted on a fresh profile; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); address, name, talking, AI apps, calendar and location set by taps; no API calls'
 })
 // Most scenarios talk live; the dictation scenarios switch to the default (dictate, then send).
 await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))
@@ -386,6 +400,57 @@ await scenario('Live voice: weather with widget and spoken answer', async () => 
   // After speaking, Watson keeps listening for a follow-up.
   await until(async () => (await helper('/state')).listening, 5000)
   return `spoke: "${(await spokenText()).slice(0, 70)}…", model ${reqs[0].model}, then listened for a follow-up`
+})
+
+/** The time-zone guess Watson falls back to (same rule as src/shared/place.ts). */
+const tzCity = (() => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+  const c = tz.includes('/') ? tz.split('/').pop().replace(/_/g, ' ') : ''
+  return c && !/^(UTC|GMT)/i.test(c) ? c : 'New York'
+})()
+const dataRequests = async () => (await fetch(`http://127.0.0.1:${API_PORT}/__data`)).json()
+/** Watson's newest answer in the history. */
+const lastAnswer = async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.at(-1)?.watson ?? ''
+
+await scenario('Weather where the Mac is: real location in the note, time-zone guess only when denied', async () => {
+  try {
+    // Location Services allowed: the helper says so and Watson looks again.
+    const gets = (await helper('/state')).locationGets.length
+    await helper('/location', { allowed: true })
+    await until(async () => (await helper('/state')).locationGets.length > gets, 5000)
+    await sleep(200)
+    let before = (await apiRequests()).length
+    let data = (await dataRequests()).length
+    await overlay.evaluate(() => window.watson.ask("What's the weather?"))
+    await overlay.waitForSelector('.weather .weather-place:text-is("Provo")', { timeout: 10_000 })
+    await shot('02c-weather-here')
+    let reqs = (await apiRequests()).slice(before)
+    const first = reqs.find((r) => r.text.includes('weather'))
+    assert(first?.note.includes('user is in Provo, Utah') && /\d:\d\d [AP]M [A-Z]/.test(first.note), `note: ${first?.note}`)
+    assert(!first.system.includes('Provo') && !first.system.includes(tzCity) && !first.system.includes('Home city'), 'the place went into the cached system prompt')
+    assert(first.userLocation?.city === 'Provo' && first.userLocation?.region === 'Utah' && first.userLocation?.country === 'US', `web search location ${JSON.stringify(first.userLocation)}`)
+    const fc = (await dataRequests()).slice(data)
+    assert(fc.some((d) => d.path === '/v1/forecast' && d.lat === '40.2338') && !fc.some((d) => d.path === '/v1/search'), `data requests ${JSON.stringify(fc)}`)
+    await until(async () => (await lastAnswer()).includes('in Provo right now'), 8000)
+    // Turned off: the time-zone guess, said once, and no "user is in" line.
+    await helper('/location', { allowed: false })
+    await until(async () => (await overlay.evaluate(() => window.watson.location())).status === 'denied', 5000)
+    await overlay.evaluate(() => window.watson.dismiss())
+    before = (await apiRequests()).length
+    await overlay.evaluate(() => window.watson.ask("What's the weather?"))
+    await overlay.waitForSelector(`.weather .weather-place:text-is("${tzCity}")`, { timeout: 10_000 })
+    await until(async () => (await lastAnswer()).includes("can't see where your Mac is"), 8000)
+    reqs = (await apiRequests()).slice(before)
+    assert(reqs.every((r) => !r.note.includes('user is in') && !r.userLocation), `notes: ${reqs.map((r) => r.note).join(' | ')}`)
+    await overlay.evaluate(() => window.watson.dismiss())
+    const turns = (await overlay.evaluate(() => window.watson.getHistory())).turns.length
+    await overlay.evaluate(() => window.watson.ask("What's the weather?"))
+    await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.length > turns && (await lastAnswer()).includes(`in ${tzCity} right now`), 10_000)
+    assert(!(await lastAnswer()).includes("can't see"), 'the fallback was mentioned twice')
+    return `Provo, Utah in the per-turn note and web search; forecast by coordinates; denied → ${tzCity}, said once`
+  } finally {
+    await helper('/location', { allowed: true })
+  }
 })
 
 await scenario('Interrupting Watson while it talks (barge-in)', async () => {
@@ -842,8 +907,8 @@ await scenario('Look at Robinhood: page text plus one screenshot, drawn as stats
 await scenario('Canvas homework from the desktop widgets: one picture, drawn as a list', async () => {
   const before = (await apiRequests()).length
   await talk('Check my homework on Canvas')
-  await overlay.waitForSelector('.list .list-title:has-text("HW - Clubs and Organizations")', { timeout: 10_000 })
-  await until(async () => (await spokenText()).includes('Clubs and Organizations'), 10_000)
+  await overlay.waitForSelector('.list .list-title:has-text("Essay - Cell Structure")', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('Cell Structure'), 10_000)
   const st = await helper('/state')
   assert(st.commands.includes('widgets.list') && st.widgetCaptures.length === 1 && st.widgetCaptures[0].maxSide === 1280, `widget captures ${JSON.stringify(st.widgetCaptures)}`)
   assert(st.screenReads.length === 0 && st.captures.length === 0, 'read a window instead of the widgets')
@@ -866,8 +931,8 @@ await scenario('Canvas homework from the desktop widgets: one picture, drawn as 
 await scenario('Look at an app that isn’t open: falls back to the desktop widgets', async () => {
   const before = (await apiRequests()).length
   await talk("What's due in Canvas this week?")
-  await overlay.waitForSelector('.list .list-title:has-text("Class 10-28")', { timeout: 10_000 })
-  await until(async () => (await spokenText()).includes('Clubs and Organizations'), 10_000)
+  await overlay.waitForSelector('.list .list-title:has-text("Lab 4 review")', { timeout: 10_000 })
+  await until(async () => (await spokenText()).includes('Cell Structure'), 10_000)
   const st = await helper('/state')
   assert(st.screenReads.some((r) => r.bundleId === 'com.apple.Safari' && r.match === 'Canvas'), `read ${JSON.stringify(st.screenReads)}`)
   assert(st.widgetCaptures.length === 1, `widget captures ${JSON.stringify(st.widgetCaptures)}`)
@@ -994,11 +1059,33 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27-window-chat.png') })
   await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector('.widget-tile', { timeout: 5000 })
-  const tiles = await win.$$eval('.widget-tile', (els) => els.length)
-  assert(tiles >= 4, `only ${tiles} recent widgets`)
-  await sleep(400)
+  await win.waitForSelector('.wt-tile', { timeout: 10_000 })
+  // Watson's widgets: small live tiles, only widget kinds, no questions or times, at most eight.
+  const tileInfo = async () => win.$$eval('.wt-tile', (els) => els.map((e) => ({ key: e.getAttribute('data-key'), type: e.getAttribute('data-type') })))
+  let tiles = await tileInfo()
+  const allowedTypes = ['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail']
+  assert(tiles.length >= 4 && tiles.length <= 8, `${tiles.length} tiles`)
+  assert(tiles.every((t) => allowedTypes.includes(t.type)), `tile kinds: ${tiles.map((t) => t.type).join(',')}`)
+  assert(new Set(tiles.map((t) => t.key)).size === tiles.length, 'a tile shows twice')
+  assert(!(await win.$('.wt-section .stamp, .wt-section .widget-tile-title, .wt-section .list, .wt-section .table, .wt-section .choices')), 'history-like content in the Watson widgets')
+  assert((await win.textContent('.wt-section h3')) === 'Watson', 'section title')
+  const sizes = await win.$$eval('.wt-tile', (els) => [...new Set(els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`))])
+  assert(sizes.length === 1, `tile sizes ${sizes.join(', ')}`)
+  await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
+  await sleep(500)
   await win.screenshot({ path: path.join(shots, '27b-window-widgets.png') })
+  // Remove one: gone now and after the dashboard reloads.
+  const gone = tiles[0].key
+  await win.hover(`.wt-tile[data-key="${gone}"]`)
+  await win.click(`.wt-tile[data-key="${gone}"] .wt-remove`)
+  await until(async () => !(await tileInfo()).some((t) => t.key === gone), 3000)
+  assert((await overlay.evaluate(() => window.watson.getSettings())).hiddenTiles.includes(gone), 'removed tile not saved')
+  await win.reload()
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector('.wt-tile', { timeout: 10_000 })
+  tiles = await tileInfo()
+  assert(!tiles.some((t) => t.key === gone), `${gone} came back`)
   await win.click('nav button:has-text("AI agents")')
   await win.waitForSelector('.job-card', { timeout: 5000 })
   const agents = await win.$$eval('.job-agent', (els) => els.map((e) => e.textContent))
@@ -1014,7 +1101,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await win.press('.home-ask input', 'Enter')
   await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
   await win.close()
-  return `${you} requests as chat bubbles; ${agents.length} hand-offs with full answers; typed question answered`
+  return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed for good; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
 async function openHome() {
@@ -1044,7 +1131,7 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
   await win.click('.mw-add')
   // Clicking the Canvas to-do asks about it: only its picture goes to the model.
   await win.$eval('.mw-tile[data-id="49"]', (el) => el.click())
-  await win.waitForSelector('.mw-sheet .list-title:has-text("HW - Clubs and Organizations")', { timeout: 10_000 })
+  await win.waitForSelector('.mw-sheet .list-title:has-text("Essay - Cell Structure")', { timeout: 10_000 })
   const reqs = await apiSince(before)
   assert(reqs.length >= 2 && reqs[0].text.includes('To-do widget'), `requests: ${reqs.map((r) => r.text.slice(0, 40)).join(' | ')}`)
   // One picture (that widget's), carried through the turn's tool loop: never two in a request.
@@ -1213,7 +1300,11 @@ await scenario('Settings window', async () => {
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '20-settings.png'), fullPage: true })
   const agents = await win.$$eval('.group:has(h2:text-is("AI apps")) .row-label span', (els) => els.map((e) => e.textContent))
-  assert(agents.includes('Grok') && agents.includes('Claude'), `agents: ${agents.join(', ')}`)
+  assert(agents.includes('Grok') && agents.includes('Claude') && agents.includes('Microsoft Copilot'), `agents: ${agents.join(', ')}`)
+  assert(!agents.some((a) => /\(web\)/.test(a)) && new Set(agents).size === agents.length, `duplicate agents: ${agents.join(', ')}`)
+  // Home city is an optional override: empty means wherever the Mac is.
+  const city = win.locator('.group:has(h2:text-is("Widgets")) .row:has-text("Home city") input')
+  assert((await city.inputValue()) === '' && (await city.getAttribute('placeholder')).startsWith('Automatic'), `home city: ${await city.inputValue()} / ${await city.getAttribute('placeholder')}`)
   // The name set by voice shows under Personality.
   const call = await win.$$eval('.group:has(h2:text-is("Personality")) .segmented button.on', (els) => els.map((e) => e.textContent))
   const name = await win.inputValue('.group:has(h2:text-is("Personality")) input.text')

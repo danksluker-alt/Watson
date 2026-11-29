@@ -4,16 +4,19 @@
 // live in Settings). Nothing is pre-selected and every step needs a tap to move on; closing the panel
 // ends setup. Finishing (or closing) sets `onboarded`.
 import type { AgentTarget, PermissionStatus, SetupStep, Settings } from '@shared/types'
+import { assistantOf, chooseAssistant } from '@shared/aiApps'
 
-export type PermKey = 'microphone' | 'speech' | 'accessibility' | 'calendar' | 'screen'
+export type PermKey = 'microphone' | 'speech' | 'accessibility' | 'calendar' | 'screen' | 'location'
 
 export type SetupDeps = {
   settings: () => Settings
   save: (patch: Partial<Settings>) => void
   hasApiKey: () => boolean
   saveApiKey: (key: string) => void
-  /** AI apps found on this Mac that aren't agents yet. */
+  /** Other AI apps found on this Mac (not one of the known assistants) that aren't agents yet. */
   foundApps: () => Promise<{ name: string; bundleId: string }[]>
+  /** Bundle ids of the known assistants' Mac apps that are installed (null: couldn't check). */
+  installedAssistants: () => Promise<string[] | null>
   addApp: (agents: AgentTarget[], app: { name: string; bundleId: string }) => AgentTarget[]
   permissions: () => Promise<PermissionStatus | null>
   /** Ask macOS for one permission (its own prompt, or System Settings if it was answered before). */
@@ -32,6 +35,7 @@ const PERMS: { key: PermKey; question: string; field: keyof PermissionStatus; es
   { key: 'speech', question: 'And speech recognition, so I understand you. It stays on this Mac.', field: 'speech', essential: true },
   { key: 'accessibility', question: 'To pass requests to your AI apps and read their answers, I’ll need Accessibility.', field: 'accessibility' },
   { key: 'calendar', question: 'Shall I keep an eye on your calendar and reminders?', field: 'calendar' },
+  { key: 'location', question: 'Shall I use your location for weather and local answers?', field: 'location' },
 ]
 
 export class Setup {
@@ -57,6 +61,7 @@ export class Setup {
     const s = d.settings()
     const perms = await d.permissions().catch(() => null)
     const found = await d.foundApps().catch(() => [])
+    const installed = await d.installedAssistants().catch(() => null)
     const perm = (key: PermKey): Step[] => {
       const p = PERMS.find((x) => x.key === key)!
       if (!perms || granted(perms[p.field])) return []
@@ -85,9 +90,12 @@ export class Setup {
     }
     // Hand-offs need Accessibility, so it is asked right after the apps, and only if some were chosen.
     const accessStep = perm('accessibility')
+    // One chip per assistant (its Mac app if installed, else its website); installed apps first.
+    const hasApp = (a: AgentTarget) => Boolean(installed && assistantOf(a)?.bundleIds.some((b) => installed.includes(b)))
+    const ordered = [...agents.filter(hasApp), ...agents.filter((a) => !hasApp(a))]
     const appOptions = [
-      ...agents.map((a) => ({ value: `agent:${a.id}`, label: a.name })),
-      ...found.map((a) => ({ value: `app:${a.bundleId}`, label: a.name })),
+      ...ordered.map((a) => ({ value: `agent:${a.id}`, label: assistantOf(a)?.label ?? a.name, ...(hasApp(a) ? { hint: 'app' as const } : {}) })),
+      ...found.map((a) => ({ value: `app:${a.bundleId}`, label: a.name, hint: 'app' as const })),
     ]
     this.steps = [
       {
@@ -145,7 +153,7 @@ export class Setup {
               multiple: true,
               options: [...appOptions, { value: 'none', label: 'None of these' }],
               apply: (v: string[]) => {
-                let next = agents.map((a) => ({ ...a, enabled: v.includes(`agent:${a.id}`) }))
+                let next = agents.map((a) => (v.includes(`agent:${a.id}`) ? chooseAssistant(a, installed) : { ...a, enabled: false }))
                 for (const a of found) if (v.includes(`app:${a.bundleId}`)) next = d.addApp(next, a)
                 const enabled = next.filter((a) => a.enabled)
                 const patch: Partial<Settings> = { agents: next }
@@ -157,6 +165,7 @@ export class Setup {
           ]
         : accessStep),
       ...perm('calendar'),
+      ...perm('location'),
     ]
     this.at = 0
     this.active = true

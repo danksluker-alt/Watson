@@ -8,8 +8,8 @@ import { Markdown } from './components/Markdown'
 import { Blocks } from './widgets/Blocks'
 import { INSET, MacMirror, WidgetSteps } from './widgets/MacMirror'
 
-const CELL = 150
-const GAP = 14
+export const CELL = 150
+export const GAP = 14
 const REFRESH_MS = 90_000
 
 /** Grid cells a widget covers, like the desktop's own grid (small 1×1, medium 2×1, large 2×2, extra large 4×2). */
@@ -46,7 +46,7 @@ function useMacWidgets(active: boolean) {
 }
 
 /** Columns of the widget grid: at least four (so an extra-large widget fits), cells shrink in a narrow window. */
-function useGrid() {
+export function useGrid() {
   const [width, setWidth] = useState(0)
   const ro = useRef<ResizeObserver | null>(null)
   const ref = useCallback((el: HTMLDivElement | null) => {

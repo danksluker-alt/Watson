@@ -6,14 +6,22 @@ import http from 'node:http'
 
 export function startMockApi(port) {
   const requests = []
+  /** Free data requests (geocoding, forecasts), to check which place the weather was for. */
+  const dataRequests = []
+  /** The per-turn note on the newest user message: "(Local time: …; user is in …)". */
+  const lastNote = (messages) => {
+    const m = [...messages].reverse().find((x) => x.role === 'user' && (typeof x.content === 'string' || x.content.some((b) => b.type === 'text')))
+    const text = !m ? '' : typeof m.content === 'string' ? m.content : m.content.find((b) => b.type === 'text').text
+    return /\(Local time:([^)]*)\)/.exec(text)?.[1]?.trim() ?? ''
+  }
 
   const lastUserText = (messages) => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]
       if (m.role !== 'user') continue
-      if (typeof m.content === 'string') return m.content.replace(/\n\n\(Local time:[^)]*\)$/, '')
+      if (typeof m.content === 'string') return m.content.replace(/\n\n\(Local time:[^)]*\)/, '')
       const t = m.content.find((b) => b.type === 'text')
-      if (t) return t.text.replace(/\n\n\(Local time:[^)]*\)$/, '')
+      if (t) return t.text.replace(/\n\n\(Local time:[^)]*\)/, '')
     }
     return ''
   }
@@ -105,7 +113,11 @@ export function startMockApi(port) {
       const widget = ['weather', 'calendar', 'clock', 'battery', 'reminders', 'stock'].find((w) => t.includes(w)) ?? 'weather'
       return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget, ...(widget === 'clock' ? { cities: ['Tokyo', 'London'] } : {}), screen: t.includes('other') ? 'other' : 'this' } }] }
     }
-    if (t.includes('weather')) return { tools: [{ name: 'get_weather', input: { location: /in ([a-z ]+?)( this| today|\?|$)/.exec(t)?.[1]?.replace(/\b\w/g, (c) => c.toUpperCase()) ?? 'Lisbon' } }] }
+    if (t.includes('weather')) {
+      // No city named: no location (Watson uses where the Mac is).
+      const city = /in ([a-z ]+?)( this| today|\?|$)/.exec(t)?.[1]?.replace(/\b\w/g, (c) => c.toUpperCase())
+      return { tools: [{ name: 'get_weather', input: city ? { location: city } : {} }] }
+    }
     if (t.includes('stock')) return { tools: [{ name: 'get_stock', input: { symbol: t.includes('tesla') ? 'TSLA' : 'AAPL', range: '1D' } }] }
     if (t.startsWith('play ')) return { tools: [{ name: 'music', input: { action: 'play', query: text.slice(5).replace(/[.?!]$/, ''), kind: 'track' } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
@@ -151,7 +163,8 @@ export function startMockApi(port) {
     if (/^(ask|have|tell) (grok|claude)/.test(t)) return r.includes('confirm') ? 'I’ll hand that to Claude as soon as you confirm.' : `I’ve handed that to ${t.includes('grok') ? 'Grok' : 'Claude'}. I’ll tell you what comes back.`
     if (t.includes('weather')) {
       const j = JSON.parse(r)
-      return `It's ${j.now.split(',')[0]} and mostly sunny in ${j.place} right now. Rain moves in over the weekend, so bring an umbrella.`
+      const why = j.note ? `I can't see where your Mac is, so this is for ${j.place}. ` : ''
+      return `${why}It's ${j.now.split(',')[0]} and mostly sunny in ${j.place} right now. Rain moves in over the weekend, so bring an umbrella.`
     }
     if (t.includes('stock')) {
       const j = JSON.parse(r)
@@ -186,10 +199,10 @@ export function startMockApi(port) {
       const r = JSON.stringify(results.map((x) => x.content))
       if (!r.includes('To-do')) return { text: 'That widget shows nothing I can read.', tools: [] }
       return {
-        text: 'This is your Canvas to-do: the Clubs and Organizations homework is due Friday at 11:59 PM.',
+        text: 'This is your Canvas to-do: the Cell Structure essay is due Friday at 11:59 PM.',
         tools: [{ name: 'show_panel', input: { title: 'Canvas to-do', blocks: [{ type: 'list', items: [
-          { title: 'Class 10-28', detail: 'ECON 210-001', meta: 'Wed 4:00 PM' },
-          { title: 'HW - Clubs and Organizations', detail: 'ECON 210-001', meta: 'Fri 11:59 PM' },
+          { title: 'Lab 4 review', detail: 'BIO 101-002', meta: 'Wed 4:00 PM' },
+          { title: 'Essay - Cell Structure', detail: 'BIO 101-002', meta: 'Fri 11:59 PM' },
         ] }] } }],
       }
     }
@@ -198,10 +211,10 @@ export function startMockApi(port) {
       const r = JSON.stringify(results.map((x) => x.content))
       if (!r.includes('To-do')) return { text: 'I could not find your Canvas widget.', tools: [] }
       return {
-        text: 'Two things are due in Canvas: ECON 210 class on Wednesday at 4 PM and the Clubs and Organizations homework on Friday at 11:59 PM.',
+        text: 'Two things are due in Canvas: BIO 101 lab on Wednesday at 4 PM and the Cell Structure essay on Friday at 11:59 PM.',
         tools: [{ name: 'show_panel', input: { title: 'Canvas to-do', blocks: [{ type: 'list', items: [
-          { title: 'Class 10-28', detail: 'ECON 210-001', meta: 'Wed 4:00 PM' },
-          { title: 'HW - Clubs and Organizations', detail: 'ECON 210-001', meta: 'Fri 11:59 PM' },
+          { title: 'Lab 4 review', detail: 'BIO 101-002', meta: 'Wed 4:00 PM' },
+          { title: 'Essay - Cell Structure', detail: 'BIO 101-002', meta: 'Fri 11:59 PM' },
         ] }] } }],
       }
     }
@@ -323,11 +336,16 @@ export function startMockApi(port) {
         req.on('data', (c) => (b += c))
         req.on('end', () => r(b))
       }))
-      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 4000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
+      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 4000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
       const r = respond(body)
       if (body.stream) return stream(res, body, r)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(message(body, r)))
+    }
+    if (url.pathname === '/v1/search' || url.pathname === '/v1/forecast') dataRequests.push({ path: url.pathname, name: url.searchParams.get('name'), lat: url.searchParams.get('latitude'), lon: url.searchParams.get('longitude') })
+    if (url.pathname === '/__data') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify(dataRequests))
     }
     if (url.pathname === '/v1/search') {
       const hit = PLACES[(url.searchParams.get('name') ?? '').toLowerCase()] ?? { ...PLACES.lisbon, name: url.searchParams.get('name') }

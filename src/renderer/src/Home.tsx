@@ -5,6 +5,7 @@ import type { AutomationItem, Block, CompareData, DelegationData, HistoryData, H
 import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Bubble, Check, Clock, Close, Gear, Grid, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, Trash, Warning } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
+import { WatsonTilesSection } from './WatsonTiles'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
 import { Blocks } from './widgets/Blocks'
@@ -25,31 +26,6 @@ function dayLabel(ms: number): string {
   if (d.toDateString() === today.toDateString()) return 'Today'
   if (d.toDateString() === y.toDateString()) return 'Yesterday'
   return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
-}
-
-/** One card per thing you looked at: the newest weather per place, stock per symbol, and so on. */
-function widgetKey(b: Block, title?: string): string {
-  if (b.type === 'weather') return `weather:${b.data.place}`
-  if (b.type === 'stock') return `stock:${b.data.symbol}`
-  if (b.type === 'compare') return `compare:${b.data.groupId}`
-  return `${b.type}:${title ?? ''}`
-}
-
-type WidgetEntry = { key: string; at: number; title?: string; you: string; block: Block }
-
-function recentWidgets(turns: HistoryTurn[]): WidgetEntry[] {
-  const seen = new Set<string>()
-  const out: WidgetEntry[] = []
-  for (const t of [...turns].reverse()) {
-    for (const b of t.blocks ?? []) {
-      if (b.type === 'text' || b.type === 'delegation') continue
-      const key = widgetKey(b, t.title)
-      if (seen.has(key)) continue
-      seen.add(key)
-      out.push({ key, at: t.at, title: t.title, you: t.you, block: b })
-    }
-  }
-  return out
 }
 
 /** An icon and one short line. */
@@ -209,11 +185,6 @@ export function HomePage() {
   }, [h.turns, query])
   const jobs = useMemo(() => [...h.jobs].reverse().filter((j) => !query || `${j.agent} ${j.prompt} ${j.summary ?? ''}`.toLowerCase().includes(query.toLowerCase())), [h.jobs, query])
   const activeJobs = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status))
-  const widgets = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const all = recentWidgets(h.turns)
-    return q ? all.filter((w) => `${w.title ?? ''} ${w.you} ${w.block.type}`.toLowerCase().includes(q)) : all
-  }, [h.turns, query])
   // Questions asked to several AIs at once show as one comparison.
   const entries = useMemo(() => {
     const out: Entry[] = []
@@ -388,29 +359,7 @@ export function HomePage() {
         ) : tab === 'widgets' ? (
           <div className="home-scroll">
             <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
-            <section className="w-section">
-              <SectionHead icon={<Sparkle size={11} />} tone="watson" title="From Watson" />
-              {widgets.length === 0 ? (
-                <div className="w-none">
-                  <Grid size={16} />
-                  <span>{query ? 'No matches' : 'Nothing yet'}</span>
-                </div>
-              ) : (
-                <div className="widget-grid">
-                  {widgets.map((w) => (
-                    <div key={w.key} className="widget-tile">
-                      <div className="widget-tile-head">
-                        <span className="widget-tile-title">{w.title ?? w.you}</span>
-                        <span className="stamp">
-                          {dayLabel(w.at)} · {time(w.at)}
-                        </span>
-                      </div>
-                      <Blocks blocks={[w.block]} />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <WatsonTilesSection query={query} version={h.turns.length} />
           </div>
         ) : (
           <div className="home-scroll">

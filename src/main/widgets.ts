@@ -11,6 +11,7 @@ import { recentNotes, searchNotes } from './tools/notes'
 import { searchMail, unreadMail } from './tools/mail'
 import { getStock } from './tools/stocks'
 import { getWeather } from './tools/weather'
+import { weatherHere } from './location'
 import { timers } from './timers'
 import { macWidget } from './desktopWidgets'
 
@@ -20,7 +21,8 @@ export async function buildWidget(helper: Helper, kind: WidgetKind, params: Widg
   const settings = getSettings()
   switch (kind) {
     case 'weather':
-      return { type: 'weather', data: await getWeather(params.location || settings.homeCity, settings.units) }
+      // No city: wherever the Mac is (a pinned "here" widget follows it).
+      return { type: 'weather', data: params.location ? await getWeather(params.location, settings.units) : (await weatherHere(settings.units)).data }
     case 'stock':
       return { type: 'stock', data: await getStock(params.symbol || 'AAPL', (params.range as StockRange) || '1D') }
     case 'calendar':
@@ -54,7 +56,7 @@ export async function buildWidget(helper: Helper, kind: WidgetKind, params: Widg
 export function paramsOf(block: Block): { kind: WidgetKind; params: WidgetParams } | null {
   switch (block.type) {
     case 'weather':
-      return { kind: 'weather', params: { location: block.data.place } }
+      return { kind: 'weather', params: block.data.here ? {} : { location: block.data.place } }
     case 'stock':
       return { kind: 'stock', params: { symbol: block.data.symbol, range: block.data.range } }
     case 'calendar':

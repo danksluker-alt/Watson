@@ -10,6 +10,7 @@
 //   - barge-in: if you talk over Watson, it stops speaking
 //   - Accessibility: typing a request into another app (Claude, ChatGPT, ...)
 //     and reading that app's window text back
+//   - where the Mac is (Location Services, one fix at a time, city by Apple's geocoder)
 //
 // Commands in:  {"id":"r1","cmd":"listen.start"}
 // Events out:   {"ev":"partial","text":"..."}  or  {"ev":"result","id":"r1","ok":true,"data":{...}}
@@ -17,6 +18,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import CoreLocation
 import EventKit
 import Foundation
 import ScreenCaptureKit
@@ -1797,6 +1799,108 @@ func speechStatus() -> String {
     }
 }
 
+// MARK: - Location
+
+/// Where the Mac is, for weather and local answers: one fix at kilometre accuracy, then the city from
+/// Apple's reverse geocoder. Never asks on its own (setup and Settings do); never logs coordinates.
+final class Locator: NSObject, CLLocationManagerDelegate {
+    let manager = CLLocationManager()
+    private let geocoder = CLGeocoder()
+    private var waiters: [([String: Any]?, String?) -> Void] = []
+    private var authWaiters: [() -> Void] = []
+    private var timer: DispatchWorkItem?
+    private var lastStatus: String?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    }
+
+    var status: String {
+        switch manager.authorizationStatus {
+        case .authorizedAlways: return "granted"
+        case .denied: return "denied"
+        case .restricted: return "restricted"
+        default: return "unknown"
+        }
+    }
+
+    /// macOS's own prompt (only when it was never answered); calls back once it is answered.
+    func ask(_ done: @escaping () -> Void) {
+        guard manager.authorizationStatus == .notDetermined else { done(); return }
+        authWaiters.append(done)
+        manager.requestWhenInUseAuthorization()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in self?.flushAuth() }
+    }
+
+    private func flushAuth() {
+        let w = authWaiters
+        authWaiters = []
+        w.forEach { $0() }
+    }
+
+    func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        let s = status
+        if lastStatus != nil && lastStatus != s { emit(["ev": "location", "status": s]); log("location \(s)") }
+        lastStatus = s
+        if m.authorizationStatus != .notDetermined { flushAuth() }
+    }
+
+    func get(timeout: Double, _ done: @escaping ([String: Any]?, String?) -> Void) {
+        switch manager.authorizationStatus {
+        case .denied, .restricted: done(nil, "denied"); return
+        case .notDetermined: done(nil, "not allowed"); return
+        default: break
+        }
+        waiters.append(done)
+        if waiters.count > 1 { return }
+        let t = DispatchWorkItem { [weak self] in
+            self?.manager.stopUpdatingLocation()
+            self?.finish(nil, "timeout")
+        }
+        timer = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: t)
+        manager.requestLocation()
+    }
+
+    private func finish(_ data: [String: Any]?, _ error: String?) {
+        timer?.cancel()
+        timer = nil
+        let w = waiters
+        waiters = []
+        w.forEach { $0(data, error) }
+    }
+
+    func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let loc = locations.last, !waiters.isEmpty else { return }
+        timer?.cancel()
+        var data: [String: Any] = ["lat": loc.coordinate.latitude, "lon": loc.coordinate.longitude, "city": ""]
+        // The city comes from Apple's geocoder (a network call); without it, the coordinates still work.
+        let fallback = DispatchWorkItem { [weak self] in self?.finish(data, nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: fallback)
+        geocoder.reverseGeocodeLocation(loc) { marks, _ in
+            DispatchQueue.main.async {
+                fallback.cancel()
+                if let p = marks?.first {
+                    data["city"] = p.locality ?? p.subAdministrativeArea ?? p.name ?? ""
+                    data["region"] = p.administrativeArea ?? ""
+                    data["country"] = p.country ?? ""
+                    data["countryCode"] = p.isoCountryCode ?? ""
+                    if let tz = p.timeZone?.identifier { data["timeZone"] = tz }
+                }
+                self.finish(data, nil)
+            }
+        }
+    }
+
+    func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
+        let code = (error as NSError).code
+        finish(nil, code == CLError.denied.rawValue ? "denied" : "unavailable")
+    }
+}
+let locator = Locator()
+
 func permissions() -> [String: Any] {
     [
         "microphone": micStatus(),
@@ -1806,6 +1910,7 @@ func permissions() -> [String: Any] {
         "reminders": Apple.status(.reminder),
         // Only for screenshots, asked for the first time one is taken (or from Settings).
         "screenRecording": CGPreflightScreenCaptureAccess() ? "granted" : "unknown",
+        "location": locator.status,
     ]
 }
 
@@ -2010,7 +2115,9 @@ func handle(_ msg: [String: Any]) {
             SFSpeechRecognizer.requestAuthorization { _ in
                 DispatchQueue.main.async {
                     Apple.access(.event) { _ in
-                        Apple.access(.reminder) { _ in reply(id, data: permissions()) }
+                        Apple.access(.reminder) { _ in
+                            DispatchQueue.main.async { locator.ask { reply(id, data: permissions()) } }
+                        }
                     }
                 }
             }
@@ -2029,7 +2136,13 @@ func handle(_ msg: [String: Any]) {
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
             finish()
         case "calendar": Apple.access(.event) { _ in Apple.access(.reminder) { _ in finish() } }
+        case "location": locator.ask { finish() }
         default: finish()
+        }
+    case "location.get":
+        // City, region, country, time zone and coordinates; only for the app, never logged.
+        locator.get(timeout: msg["timeout"] as? Double ?? 10) { data, error in
+            if let data { reply(id, data: data) } else { reply(id, ok: false, error: error ?? "unavailable") }
         }
     case "apps.running":
         let apps = NSWorkspace.shared.runningApplications
