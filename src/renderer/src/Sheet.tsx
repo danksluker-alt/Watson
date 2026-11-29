@@ -2,7 +2,7 @@
 // tables, code, charts). Copy puts the answer's Markdown on the clipboard; Close (or Esc) slides it
 // away, leaving a small tab that peeks out when the pointer reaches the screen's right edge.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { SheetState } from '@shared/types'
 import { Close } from './components/Icons'
 import { Markdown } from './components/Markdown'
@@ -12,12 +12,57 @@ import { AgentMark } from './widgets/Delegation'
 const SLIDE = { type: 'spring' as const, stiffness: 340, damping: 34, mass: 0.9 }
 const FADE = { duration: 0.18 }
 
+/** The pointer moves this far with the button down before the header starts dragging (a click stays a click). */
+const DRAG_SLOP = 4
+
+/**
+ * Dragging by the header: after a few pixels the main process follows the pointer (so the window
+ * moves smoothly even outside it); the release anywhere on the page ends it.
+ */
+function useHeaderDrag() {
+  const [dragging, setDragging] = useState(false)
+  const down = useRef<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = down.current
+      if (!d || dragging || !(e.buttons & 1)) return
+      if (Math.hypot(e.screenX - d.x, e.screenY - d.y) < DRAG_SLOP) return
+      setDragging(true)
+      window.watson.sheetDrag('start')
+    }
+    const up = () => {
+      down.current = null
+      if (dragging) {
+        setDragging(false)
+        window.watson.sheetDrag('end')
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('blur', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('blur', up)
+    }
+  }, [dragging])
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return
+    down.current = { x: e.screenX, y: e.screenY }
+  }
+  const onDoubleClick = (e: ReactMouseEvent) => {
+    if (!(e.target as HTMLElement).closest('button')) window.watson.sheetDock()
+  }
+  return { dragging, handlers: { onPointerDown, onDoubleClick } }
+}
+
 const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 export function SheetView() {
   const [s, setS] = useState<SheetState | null>(null)
   const [copied, setCopied] = useState(false)
   const reduce = useReducedMotion()
+  const drag = useHeaderDrag()
 
   useEffect(() => {
     const off = window.watson.onSheet(setS)
@@ -60,7 +105,8 @@ export function SheetView() {
         {s.open && item && (
           <motion.aside
             key="sheet"
-            className="sheet"
+            className={`sheet${drag.dragging ? ' dragging' : ''}`}
+            data-docked={s.docked ? 'yes' : 'no'}
             role="complementary"
             aria-label="Answer"
             initial={reduce ? { opacity: 0 } : { x: 480, opacity: 1 }}
@@ -69,7 +115,7 @@ export function SheetView() {
             transition={reduce ? FADE : SLIDE}
             {...hover}
           >
-            <header className="sheet-head">
+            <header className="sheet-head" title={s.docked ? 'Drag to move' : 'Drag to move · double-click to dock'} {...drag.handlers}>
               <div className="sheet-source">
                 <AgentMark name={item.provider} small />
                 <span className="sheet-provider">{item.provider}</span>

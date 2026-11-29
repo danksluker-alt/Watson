@@ -1,13 +1,16 @@
 // The side sheet: a tall card docked to the right edge of the screen the pill is on, for answers
 // too long or too rich for the pill's panel (step-by-step math, tables, code, charts). It appears
-// without taking focus and stays until closed. Once closed, moving the pointer to the far right
-// edge peeks a small tab; clicking it slides the last answer back. Only the card and the tab take
-// clicks: the rest of its window lets them through.
-import { BrowserWindow, ipcMain, screen, type Display } from 'electron'
+// without taking focus and stays until closed. Its header drags it anywhere (dropped within ~40 px
+// of the right edge it docks again; a double-click on the header docks it too); the last undocked
+// spot is remembered per display. Once a docked sheet is closed, moving the pointer to the far
+// right edge peeks a small tab; clicking it slides the last answer back. Only the card and the tab
+// take clicks: the rest of its window lets them through.
+import { app, BrowserWindow, ipcMain, screen, type Display } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { SheetItem, SheetState } from '@shared/types'
+import { dockedBounds, dropDocks, floatingBounds, SHEET_WINDOW_W, type Place, type Rect } from '@shared/sheetPlace'
 
-/** The window: the card (about 420 px) plus room for its shadow; the renderer adds the margins. */
-const WIDTH = 452
 /** The last few answers, in memory (each is also a turn in history.json). */
 const KEEP = 8
 /** How close to the right edge counts as "at the edge", and how far away the tab goes again. */
@@ -15,22 +18,35 @@ const EDGE_PX = 2
 const AWAY_PX = 70
 /** The slide-out runs this long before the window is hidden. */
 const HIDE_AFTER_MS = 480
+/** A drag whose release was lost stops following the pointer after this long. */
+const DRAG_MAX_MS = 30_000
 
 type MakeWindow = (hash: string, opts: Electron.BrowserWindowConstructorOptions) => BrowserWindow
+type Saved = { docked: boolean; places: Record<string, Place> }
 
 export class SideSheet {
   private win: BrowserWindow | null = null
-  private state: SheetState = { items: [], index: -1, open: false, peek: false }
+  private state: SheetState = { items: [], index: -1, open: false, peek: false, docked: true }
+  private places: Record<string, Place> = {}
   private seq = 0
   private poll: NodeJS.Timeout | null = null
   private hideTimer: NodeJS.Timeout | null = null
   private awaySince = 0
+  private drag: { cursor0: Electron.Point; win0: Rect; timer: NodeJS.Timeout; startedAt: number } | null = null
 
   constructor(
     private make: MakeWindow,
     /** The display the pill is on. */
     private display: () => Display,
-  ) {}
+  ) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.file(), 'utf8')) as Saved
+      this.state.docked = saved.docked !== false
+      this.places = saved.places ?? {}
+    } catch {
+      /* first run: docked */
+    }
+  }
 
   /** IPC for the sheet's renderer (and the main panel's "opened on the right" card). */
   registerIpc() {
@@ -38,7 +54,11 @@ export class SideSheet {
     ipcMain.on('sheet:open', (_e, id: string) => this.reopen(String(id || '') || undefined))
     ipcMain.on('sheet:close', () => this.close())
     ipcMain.on('sheet:nav', (_e, delta: number) => this.nav(Number(delta) || 0))
-    ipcMain.on('sheet:interactive', (_e, on: boolean) => this.alive()?.setIgnoreMouseEvents(!on, { forward: true }))
+    ipcMain.on('sheet:interactive', (_e, on: boolean) => {
+      if (!this.drag) this.alive()?.setIgnoreMouseEvents(!on, { forward: true })
+    })
+    ipcMain.on('sheet:drag', (_e, phase: string) => (phase === 'end' ? this.endDrag() : this.startDrag()))
+    ipcMain.on('sheet:dock', () => this.dock())
   }
 
   get snapshot(): SheetState {
@@ -64,6 +84,7 @@ export class SideSheet {
 
   close() {
     if (!this.state.open && !this.state.peek) return
+    this.endDrag(false)
     this.set({ open: false, peek: false })
     this.alive()?.setIgnoreMouseEvents(true, { forward: true })
     this.hideSoon()
@@ -75,16 +96,95 @@ export class SideSheet {
     if (index !== this.state.index) this.set({ index })
   }
 
-  /** The display changed (pill moved, screens rearranged): keep the sheet on the right edge. */
-  place() {
+  /** Back on the right edge of the pill's display. */
+  dock() {
+    this.endDrag(false)
+    if (this.state.docked) return
+    this.set({ docked: true })
+    this.save()
+    this.place(true)
+  }
+
+  /** The display changed (pill moved, screens rearranged): keep the sheet where it belongs. */
+  place(animate = false) {
     const win = this.alive()
-    if (win) win.setBounds(this.bounds())
+    if (win && !this.drag) win.setBounds(this.bounds(), animate && process.platform === 'darwin')
   }
 
   destroy() {
     this.stopWatching()
+    this.endDrag(false)
     this.win?.destroy()
     this.win = null
+  }
+
+  // ---- Dragging by the header ----
+
+  private startDrag() {
+    const win = this.alive()
+    if (!win || !this.state.open) return
+    this.endDrag(false)
+    const cursor0 = screen.getCursorScreenPoint()
+    let win0 = win.getBounds()
+    if (this.state.docked) {
+      // Leaving the edge: the card becomes a floating one under the pointer, as tall as a floating sheet.
+      const d = screen.getDisplayNearestPoint(cursor0)
+      const f = floatingBounds(d.workArea, undefined)
+      win0 = { x: win0.x, y: Math.max(d.workArea.y, Math.min(cursor0.y - 30, d.workArea.y + d.workArea.height - f.height)), width: f.width, height: f.height }
+      win.setBounds(win0)
+      this.set({ docked: false })
+    }
+    win.setIgnoreMouseEvents(false)
+    const timer = setInterval(() => this.followDrag(), 16)
+    this.drag = { cursor0, win0, timer, startedAt: Date.now() }
+  }
+
+  private followDrag() {
+    const win = this.alive()
+    const d = this.drag
+    if (!win || !d) return this.endDrag(false)
+    if (Date.now() - d.startedAt > DRAG_MAX_MS) return this.endDrag()
+    const p = screen.getCursorScreenPoint()
+    win.setBounds({ x: Math.round(d.win0.x + p.x - d.cursor0.x), y: Math.round(d.win0.y + p.y - d.cursor0.y), width: d.win0.width, height: d.win0.height })
+  }
+
+  /** Released: docks when dropped near the right edge, else remembers the spot for that display. */
+  private endDrag(settle = true) {
+    const d = this.drag
+    if (!d) return
+    clearInterval(d.timer)
+    this.drag = null
+    const win = this.alive()
+    if (!win || !settle) return
+    const b = win.getBounds()
+    const display = screen.getDisplayMatching(b)
+    const wa = display.workArea
+    if (dropDocks(b, wa)) {
+      this.set({ docked: true })
+      this.save()
+      win.setBounds(dockedBounds(this.display().workArea), process.platform === 'darwin')
+      return
+    }
+    // Kept on screen: at least the header stays reachable.
+    const x = Math.max(wa.x - b.width + 120, Math.min(b.x, wa.x + wa.width - 120))
+    const y = Math.max(wa.y, Math.min(b.y, wa.y + wa.height - 80))
+    if (x !== b.x || y !== b.y) win.setBounds({ ...b, x, y }, process.platform === 'darwin')
+    this.places[String(display.id)] = { fx: (x - wa.x) / wa.width, fy: (y - wa.y) / wa.height }
+    this.save()
+  }
+
+  // ---- State and window ----
+
+  private file() {
+    return path.join(app.getPath('userData'), 'sheet.json')
+  }
+
+  private save() {
+    try {
+      fs.writeFileSync(this.file(), JSON.stringify({ docked: this.state.docked, places: this.places } satisfies Saved))
+    } catch {
+      /* not worth bothering the user */
+    }
   }
 
   private set(patch: Partial<SheetState>) {
@@ -96,9 +196,12 @@ export class SideSheet {
     return this.win && !this.win.isDestroyed() && !this.win.webContents.isDestroyed() ? this.win : null
   }
 
+  /** Docked on the right edge of the pill's display, or where it was last left on that display. */
   private bounds(): Electron.Rectangle {
-    const wa = this.display().workArea
-    return { x: wa.x + wa.width - WIDTH, y: wa.y, width: WIDTH, height: wa.height }
+    const d = this.display()
+    if (this.state.docked) return dockedBounds(d.workArea)
+    const place = this.places[String(d.id)]
+    return place ? floatingBounds(d.workArea, place) : dockedBounds(d.workArea)
   }
 
   private ensure(): BrowserWindow {
@@ -106,6 +209,7 @@ export class SideSheet {
     if (live) return live
     const win = this.make('sheet', {
       ...this.bounds(),
+      width: SHEET_WINDOW_W,
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
@@ -137,7 +241,8 @@ export class SideSheet {
     if (this.hideTimer) clearTimeout(this.hideTimer)
     this.hideTimer = null
     const win = this.ensure()
-    win.setBounds(this.bounds())
+    // A peeking tab always sits on the right edge, wherever the sheet was left.
+    win.setBounds(this.state.peek ? dockedBounds(this.display().workArea) : this.bounds())
     if (!win.isVisible()) win.showInactive()
     if (this.state.open) this.stopWatching()
   }
@@ -150,9 +255,9 @@ export class SideSheet {
     }, HIDE_AFTER_MS)
   }
 
-  /** While a closed sheet has something to bring back, the right edge is watched (10 times a second). */
+  /** While a closed, docked sheet has something to bring back, the right edge is watched (10 times a second). */
   private watchEdge() {
-    if (this.poll || !this.state.items.length) return
+    if (this.poll || !this.state.items.length || !this.state.docked) return
     this.poll = setInterval(() => this.tick(), 100)
   }
 
@@ -163,7 +268,7 @@ export class SideSheet {
   }
 
   private tick() {
-    if (this.state.open || !this.state.items.length) return this.stopWatching()
+    if (this.state.open || !this.state.items.length || !this.state.docked) return this.stopWatching()
     const p = screen.getCursorScreenPoint()
     const d = this.display()
     const right = d.bounds.x + d.bounds.width

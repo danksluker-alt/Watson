@@ -232,7 +232,7 @@ export type SheetLink = { id: string; title: string; provider: string; kind: str
 export type SheetItem = { id: string; at: number; title: string; provider: string; markdown: string; kind: string }
 
 /** The side sheet: its last few answers, which one shows, and whether it is open or peeking from the edge. */
-export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean }
+export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean; docked: boolean }
 
 /** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
 export type SetupStep = {
@@ -562,4 +562,8 @@ export type WatsonAPI = {
   sheetNav: (delta: number) => void
   /** The pointer is over the sheet's body or tab (so it takes clicks there and nowhere else). */
   sheetInteractive: (on: boolean) => void
+  /** Dragging the sheet by its header: main follows the pointer between start and end. */
+  sheetDrag: (phase: 'start' | 'end') => void
+  /** Puts the sheet back on the right edge (double-click on its header). */
+  sheetDock: () => void
 }

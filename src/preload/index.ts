@@ -113,6 +113,8 @@ const api: WatsonAPI = {
   closeSheet: () => ipcRenderer.send('sheet:close'),
   sheetNav: (delta) => ipcRenderer.send('sheet:nav', delta),
   sheetInteractive: (on) => ipcRenderer.send('sheet:interactive', Boolean(on)),
+  sheetDrag: (phase) => ipcRenderer.send('sheet:drag', phase === 'end' ? 'end' : 'start'),
+  sheetDock: () => ipcRenderer.send('sheet:dock'),
 }
 
 contextBridge.exposeInMainWorld('watson', api)

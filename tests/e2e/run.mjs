@@ -1311,7 +1311,7 @@ const pointer = (where) =>
       return null
     }
     const d = screen.getPrimaryDisplay()
-    const pt = w === 'edge' ? { x: d.bounds.x + d.bounds.width - 1, y: d.workArea.y + Math.round(d.workArea.height / 2) } : { x: d.bounds.x + 200, y: d.workArea.y + 200 }
+    const pt = typeof w === 'object' ? w : w === 'edge' ? { x: d.bounds.x + d.bounds.width - 1, y: d.workArea.y + Math.round(d.workArea.height / 2) } : { x: d.bounds.x + 200, y: d.workArea.y + 200 }
     screen.getCursorScreenPoint = () => pt
     return pt
   }, where)
@@ -1395,6 +1395,63 @@ await scenario('Side sheet: Copy, close, peek from the right edge, reopen', asyn
   await overlay.evaluate(() => window.watson.openSheet())
   await until(async () => (await sheetState()).open, 3000)
   return 'copied the Markdown; closed; a tab peeked at the right edge and hid when the pointer left; a click on it, then the panel card, brought it back; Esc closed it'
+})
+
+await scenario('Side sheet: drag it by the header, dock again near the edge or with a double-click', async () => {
+  const win = await sheetWin()
+  if (!(await sheetState()).open) await overlay.evaluate(() => window.watson.openSheet())
+  await until(async () => (await sheetState()).open, 3000)
+  const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#sheet')).getBounds())
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const right = area.x + area.width
+  const docked0 = await bounds()
+  assert(docked0.x + docked0.width === right && docked0.height === area.height, `not docked: ${JSON.stringify(docked0)}`)
+  /** Holds the header at the pointer, moves the pointer by (dx, dy), lets go. */
+  const dragBy = async (dx, dy) => {
+    const b = await bounds()
+    const start = { x: b.x + 200, y: b.y + 30 }
+    await pointer(start)
+    await win.evaluate(() => window.watson.sheetDrag('start'))
+    for (let i = 1; i <= 5; i++) {
+      await pointer({ x: start.x + Math.round((dx * i) / 5), y: start.y + Math.round((dy * i) / 5) })
+      await sleep(40)
+    }
+    await sleep(80)
+    await win.evaluate(() => window.watson.sheetDrag('end'))
+    await sleep(150)
+    return bounds()
+  }
+  try {
+    const moved = await dragBy(-520, 80)
+    assert(Math.abs(moved.x - (docked0.x - 520)) <= 2 && moved.height < area.height, `moved to ${JSON.stringify(moved)}`)
+    assert(!(await sheetState()).docked, 'still docked after a drag')
+    const saved = JSON.parse(fs.readFileSync(path.join(userData, 'sheet.json'), 'utf8'))
+    assert(saved.docked === false && Object.keys(saved.places).length === 1, `saved ${JSON.stringify(saved)}`)
+    await win.screenshot({ path: path.join(shots, '43-sheet-floating.png') })
+    // Closed while floating: the right edge doesn't peek.
+    await win.click('.sheet-head .close')
+    await until(async () => !(await sheetState()).open, 3000)
+    await pointer('edge')
+    await sleep(500)
+    assert(!(await sheetState()).peek, 'a floating sheet peeked at the edge')
+    // Reopened: back where it was left.
+    await overlay.evaluate(() => window.watson.openSheet())
+    await until(async () => (await sheetState()).open, 3000)
+    const again = await bounds()
+    assert(Math.abs(again.x - moved.x) <= 2 && Math.abs(again.y - moved.y) <= 2, `reopened at ${JSON.stringify(again)} not ${JSON.stringify(moved)}`)
+    // Double-click on the header docks it.
+    await win.dblclick('.sheet-provider')
+    await until(async () => (await sheetState()).docked, 3000)
+    await until(async () => (await bounds()).x + (await bounds()).width === right, 3000)
+    // Dragged away and dropped within 40 px of the edge: it snaps back.
+    await dragBy(-400, 0)
+    assert(!(await sheetState()).docked, 'did not undock')
+    const snapped = await dragBy(375, 0)
+    assert((await sheetState()).docked && snapped.x + snapped.width === right && snapped.height === area.height, `dropped near the edge: ${JSON.stringify(snapped)}`)
+  } finally {
+    await pointer(null)
+  }
+  return 'dragged 520 px left (floating, shorter, saved per display); closed: no edge peek while floating; reopened in place; double-click docked it; a drop 25 px from the edge snapped back'
 })
 
 await scenario('Free AI: a short definition stays in the main panel', async () => {
