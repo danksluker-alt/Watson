@@ -299,4 +299,18 @@
   `src/shared/orbShapes.ts` (pure, tested). `UIState.turnArea` = the matched Brain area for the turn
   (cleared in goIdle). It draws only while visible (`window:visible` from makeWindow, document.hidden,
   IntersectionObserver), 30 fps at rest; `window.__watsonOrbFrames` counts frames for the e2e.
-
+- Approvals: `confirm()`/`approve()` in index.ts bind each card to `payloadHash` (src/main/approval.ts);
+  `ui:confirm` carries the hash on screen (and the edited text); a stale hash is refused (`changed`).
+  Run the frozen payload `approve()` returns. Delegations use `deps.approve` (editable hand-off text).
+- Outcomes (shared/outcomes.ts): acting tools in brain.ts push done/unverified/failed (`outcome()`),
+  read back where cheap (`eventSaved` by id via `calendar.get`, reminders list, notes search); after a
+  non-done outcome the rest of the reply is held and `gateReply`'d. Spoken replies pass `QuestionLimiter`.
+  Tools run under `abortable(signal)`; a stopped turn calls `delegations.cancelJob` on jobs not yet typed.
+- Modes: shared/modes.ts (starters, `modePromptLine` last in the system prompt, `matchModeCommand`,
+  import/export), main/modes.ts (modes.json). `UIState.mode`; live modes treat follow-up speech as prompted.
+- Hold to talk: helper `keys.watch {key}` (listen-only CGEventTap, Input Monitoring) → `{ev:"ptt"}`;
+  `pttStep` (shared/holdToTalk.ts) decides start/send/cancel/handsFree. `holdTarget: 'app'` types via
+  helper `ax.edit {deleteCount,text}` from `applyDictation` (shared/dictation.ts); listen with
+  `punctuation:false`.
+- Durable hand-offs: durableHandoffs.ts (`handoffs.json`, `AwakeClock`); powerMonitor suspend/resume;
+  `Delegations.resume` only reads (requireFound). Test seams: `__watsonPower`, `__watsonRestartHandoffs`.
