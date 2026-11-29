@@ -34,6 +34,7 @@ export class Store extends EventEmitter {
     glance: {},
     arranging: false,
     tucked: false,
+    turnArea: null,
     veiled: false,
     naturalVoice: { state: 'missing' },
   }

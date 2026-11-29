@@ -1,5 +1,7 @@
 // The bar on top of Watson's browser window for a website widget: where you are, that it stays on
 // this Mac, and the two ways to choose what the widget shows. The site itself is below (main process).
+// Added by voice, it says what Watson is waiting for ("Sign in to Canvas — I'll take it from there")
+// and shows "Added" before the window closes on its own.
 import { useEffect, useState } from 'react'
 import { Back, Check, Crop, Expand, Lock, Refresh } from './components/Icons'
 
@@ -23,20 +25,35 @@ export function WebClipBar() {
     if (ok) setPicked('area')
   }
 
+  const phase = info?.phase ?? null
+  const added = phase === 'added'
+
   return (
-    <div className="clipbar">
+    <div className={added ? 'clipbar added' : 'clipbar'} data-phase={phase ?? ''}>
       <div className="clipbar-nav">
-        <button className="clipbar-icon" aria-label="Back" title="Back" disabled={!info?.canBack} onClick={() => window.watson.webClipBack()}>
+        <button className="clipbar-icon" aria-label="Back" title="Back" disabled={!info?.canBack || added} onClick={() => window.watson.webClipBack()}>
           <Back size={14} />
         </button>
-        <button className="clipbar-icon" aria-label="Reload" title="Reload" onClick={() => window.watson.webClipReload()}>
+        <button className="clipbar-icon" aria-label="Reload" title="Reload" disabled={added} onClick={() => window.watson.webClipReload()}>
           <Refresh size={13} />
         </button>
       </div>
       <div className="clipbar-where">
-        <span className="clipbar-host">{info?.host}</span>
+        {info?.headline ? (
+          <span key={phase} className="clipbar-headline">
+            {added && (
+              <span className="clipbar-tick">
+                <Check size={10} />
+              </span>
+            )}
+            {(phase === 'checking' || phase === 'loading') && <span className="clipbar-dot" />}
+            {info.headline}
+          </span>
+        ) : (
+          <span className="clipbar-host">{info?.host}</span>
+        )}
         <span className="clipbar-private">
-          <Lock size={9} /> Stays on this Mac
+          <Lock size={9} /> {info?.headline ? `${info.host} · ` : ''}Stays on this Mac
         </span>
       </div>
       <div className="clipbar-actions">
@@ -58,7 +75,7 @@ export function WebClipBar() {
             </button>
           </>
         )}
-        <button className="clipbar-done" disabled={picking || (!picked && !info?.hasArea)} onClick={() => window.watson.webClipDone()}>
+        <button className="clipbar-done" disabled={added || picking || (!picked && !info?.hasArea)} onClick={() => window.watson.webClipDone()}>
           <Check size={11} /> Done
         </button>
       </div>

@@ -19,6 +19,8 @@ export type BriefDeps = {
   settings: Settings
   /** One small model call: headlines → 2–3 spoken sentences. Null when it can't (no key, over budget). */
   summarize?: (titles: string[]) => Promise<string | null>
+  /** One suggestion from Watson's Brain, offered once, as the last spoken line of a greeting brief. */
+  suggestion?: () => string | null
   now?: Date
 }
 
@@ -197,10 +199,19 @@ export async function runRoutineSteps(r: Routine, d: BriefDeps): Promise<{ brief
   }
   const sections = results.filter((x): x is Gathered => Boolean(x)).map((x) => x.section).filter((s) => s.kind !== 'greeting')
   const greeting = results.find((x) => x?.section.kind === 'greeting')
-  const spoken = results
+  let spoken = results
     .map((x) => x?.spoken ?? '')
     .filter(Boolean)
     .join(' ')
+  if (greeting && spoken) {
+    let idea: string | null = null
+    try {
+      idea = d.suggestion?.()?.trim() || null
+    } catch {
+      idea = null
+    }
+    if (idea) spoken += ` One idea: ${idea.replace(/[.!?]?$/, '.')}`
+  }
   const failed = sections.filter((s) => s.error).length
   return {
     brief: {

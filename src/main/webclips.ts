@@ -3,9 +3,9 @@
 // an area, and the dashboard shows a live picture of it. Pictures are taken in a hidden offscreen
 // window at a fixed viewport, only when the dashboard asks (so nothing refreshes while it's hidden).
 // The area's text is kept for Watson to read. Read only: nothing on these pages is clicked or sent.
-import { BrowserWindow, WebContentsView, session, type WebContents } from 'electron'
+import { app, BrowserWindow, WebContentsView, screen, session, type WebContents } from 'electron'
 import type { DashWidget, WebClipData } from '@shared/types'
-import { hostName, pageState, presetOf, rectFromParam, rectToParam, textInRect, type ClipRect, type TextBox } from '@shared/webclips'
+import { areaScript, hostName, looksSignedOut, pageState, presetOf, rectFromParam, rectToParam, textInRect, type ClipRect, type TextBox } from '@shared/webclips'
 
 export const PARTITION = 'persist:webclips'
 /** The page's viewport, the same in the sign-in window and the hidden one (areas are in page pixels). */
@@ -105,12 +105,22 @@ function loaded(wc: WebContents, url: string): Promise<void> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * Added by voice: Watson waits for the page to be signed in, picks the area itself, shows "Added"
+ * and closes the window. signin → checking → added (or blocked: Google refuses embedded sign-in).
+ */
+export type AutoPhase = 'loading' | 'signin' | 'checking' | 'added' | 'blocked'
+
 export const clipName = (w: Pick<DashWidget, 'params'>) => w.params.name || (presetOf(w.params.preset)?.ask?.kind === 'url' ? '' : presetOf(w.params.preset)?.name) || hostName(w.params.url ?? '')
 
 export class WebClips {
   private clips = new Map<string, Clip>()
   private inflight = new Map<string, Promise<Clip>>()
   private setup: { win: BrowserWindow; view: WebContentsView; widgetId: string } | null = null
+  /** The voice flow's state for the open window (null: the user drives it). */
+  private auto: { phase: AutoPhase; timer: NodeJS.Timeout | null; whole: boolean } | null = null
+  /** A widget added by voice is set up (index.ts: tell the dashboard, say one sentence). */
+  onAutoAdded: ((id: string, name: string, whole: boolean) => void) | null = null
 
   constructor(
     private makeWindow: (hash: string, opts: Electron.BrowserWindowConstructorOptions) => BrowserWindow,
@@ -200,12 +210,14 @@ export class WebClips {
   // ---- The sign-in window: the site, with Watson's bar on top ----
 
   /** Opens the site for the user (to sign in, use it, or pick the area). `select` starts picking right away. */
-  open(widgetId: string, select = false) {
+  open(widgetId: string, select = false, opts: { auto?: boolean } = {}) {
     const w = this.widget(widgetId)
     if (!w?.params.url) return
     guardSession()
+    this.stopAuto()
+    if (opts.auto && !select) this.auto = { phase: 'loading', timer: null, whole: false }
     if (this.setup && !this.setup.win.isDestroyed()) {
-      if (this.setup.widgetId !== widgetId) {
+      if (this.setup.widgetId !== widgetId || opts.auto) {
         this.setup.widgetId = widgetId
         void this.setup.view.webContents.loadURL(w.params.url)
       }
@@ -215,7 +227,11 @@ export class WebClips {
       if (select) void this.select()
       return
     }
+    // Centred on the screen the user is on.
+    const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const win = this.makeWindow('webclip', {
+      x: Math.round(wa.x + (wa.width - VIEW_W) / 2),
+      y: Math.round(wa.y + Math.max(0, (wa.height - VIEW_H - TOOLBAR_H) / 2)),
       width: VIEW_W,
       height: VIEW_H + TOOLBAR_H,
       useContentSize: true,
@@ -235,21 +251,86 @@ export class WebClips {
     view.webContents.on('did-navigate', tell)
     view.webContents.on('did-navigate-in-page', tell)
     view.webContents.on('page-title-updated', tell)
+    // The voice flow looks at each page once it has settled.
+    const look = () => this.autoLook()
+    view.webContents.on('did-finish-load', look)
+    view.webContents.on('did-navigate-in-page', look)
     void view.webContents.loadURL(w.params.url)
     win.once('ready-to-show', () => {
       if (process.env.WATSON_INVISIBLE) win.showInactive()
-      else win.show()
+      else {
+        // A soft fade in, in front and focused.
+        win.setOpacity(0)
+        win.show()
+        win.focus()
+        app.focus({ steal: true })
+        let step = 0
+        const fade = setInterval(() => {
+          step++
+          if (win.isDestroyed()) return clearInterval(fade)
+          win.setOpacity(Math.min(1, 1 - Math.pow(1 - step / 10, 3)))
+          if (step >= 10) clearInterval(fade)
+        }, 16)
+      }
       if (select) setTimeout(() => void this.select(), 800)
     })
     win.on('closed', () => {
       if (!view.webContents.isDestroyed()) view.webContents.close()
       const id = this.setup?.widgetId
+      const added = this.auto?.phase === 'added' ? this.auto : null
+      this.stopAuto()
       this.setup = null
       // Signed in or a new area: a fresh picture.
       if (id) this.clips.delete(id)
       this.changed()
+      const aw = id ? this.widget(id) : undefined
+      if (added && aw) this.onAutoAdded?.(aw.id, clipName(aw), added.whole)
     })
     console.log('[watson] web widget window opened')
+  }
+
+  private stopAuto() {
+    if (this.auto?.timer) clearTimeout(this.auto.timer)
+    this.auto = null
+  }
+
+  private setPhase(phase: AutoPhase) {
+    if (!this.auto || this.auto.phase === phase) return
+    this.auto.phase = phase
+    console.log(`[watson] web widget by voice: ${phase}`)
+    if (this.setup && !this.setup.win.isDestroyed()) this.setup.win.webContents.send('webclip:changed')
+  }
+
+  /** After a page loads (and settles): signed out → wait; signed in → pick the area, show Added, close. */
+  private autoLook() {
+    const a = this.auto
+    if (!a || a.phase === 'added' || a.phase === 'checking') return
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = setTimeout(() => void this.autoCheck(), SETTLE_MS)
+  }
+
+  private async autoCheck() {
+    const s = this.setup
+    const a = this.auto
+    if (!s || !a || s.win.isDestroyed() || a.phase === 'added') return
+    const w = this.widget(s.widgetId)
+    const preset = presetOf(w?.params.preset)
+    const wc = s.view.webContents
+    const info = (await wc.executeJavaScript(`({ url: location.href, password: [...document.querySelectorAll('input[type=password]')].some((i) => i.offsetParent !== null), text: (document.body ? document.body.innerText : '').slice(0, 1500) })`).catch(() => null)) as { url: string; password: boolean; text: string } | null
+    if (!info || this.auto !== a || !w) return
+    const state = pageState(info)
+    if (state === 'blocked') return this.setPhase('blocked')
+    if (state === 'signin' || (preset?.signin && looksSignedOut(info.text))) return this.setPhase('signin')
+    this.setPhase('checking')
+    const r = (await wc.executeJavaScript(areaScript(preset?.selectors ?? [], preset?.area ?? '')).catch(() => null)) as ClipRect | null
+    if (this.auto !== a) return
+    const rect = r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w >= 8 && r.h >= 8 ? r : null
+    a.whole = !rect
+    this.saveArea(s.widgetId, rectToParam(rect))
+    this.setPhase('added')
+    setTimeout(() => {
+      if (this.auto === a) this.close()
+    }, 1300)
   }
 
   /** What the bar shows. */
@@ -258,13 +339,25 @@ export class WebClips {
     if (!s) return null
     const w = this.widget(s.widgetId)
     const wc = s.view.webContents
-    return { id: s.widgetId, name: w ? clipName(w) : '', host: hostName(wc.getURL() || w?.params.url || ''), area: presetOf(w?.params.preset)?.area ?? '', hasArea: Boolean(w?.params.rect), canBack: wc.navigationHistory.canGoBack() }
+    const name = w ? clipName(w) : ''
+    const area = presetOf(w?.params.preset)?.area ?? ''
+    const phase = this.auto?.phase ?? null
+    const headline =
+      phase === 'signin' ? `Sign in to ${name || 'the site'} — I’ll take it from there`
+      : phase === 'blocked' ? 'Google doesn’t allow signing in here, so this site can’t be added'
+      : phase === 'checking' ? `Finding your ${area || 'page'}…`
+      : phase === 'added' ? 'Added to your dashboard'
+      : phase === 'loading' ? `Opening ${name || 'the site'}…`
+      : ''
+    return { id: s.widgetId, name, host: hostName(wc.getURL() || w?.params.url || ''), area, hasArea: Boolean(w?.params.rect), canBack: wc.navigationHistory.canGoBack(), phase, headline }
   }
 
   /** Picks the area on the page; saves it with the page it's on. */
   async select(): Promise<boolean> {
     const s = this.setup
     if (!s) return false
+    // The user takes over: Watson stops picking by itself.
+    this.stopAuto()
     s.win.focus()
     s.view.webContents.focus()
     const r = (await s.view.webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: SELECT_SCRIPT }], true).catch(() => null)) as ClipRect | null
@@ -274,6 +367,7 @@ export class WebClips {
   }
 
   whole() {
+    this.stopAuto()
     if (this.setup) this.saveArea(this.setup.widgetId, rectToParam(null))
   }
 

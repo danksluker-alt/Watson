@@ -98,6 +98,20 @@ const api: WatsonAPI = {
   webClipBack: () => ipcRenderer.send('webclip:back'),
   webClipReload: () => ipcRenderer.send('webclip:reload'),
   webClipDone: () => ipcRenderer.send('webclip:done'),
+  onWindowVisible: (cb) => {
+    const h = (_: unknown, on: boolean) => cb(on)
+    ipcRenderer.on('window:visible', h)
+    return () => ipcRenderer.removeListener('window:visible', h)
+  },
+  brain: () => ipcRenderer.invoke('brain:get'),
+  onBrain: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('brain:changed', h)
+    return () => ipcRenderer.removeListener('brain:changed', h)
+  },
+  brainEdit: (edit) => ipcRenderer.invoke('brain:edit', edit),
+  brainDigest: () => ipcRenderer.invoke('brain:digest'),
+  brainForgetAll: () => ipcRenderer.invoke('brain:forgetAll'),
   openWindow: (tab) => ipcRenderer.send('ui:openWindow', tab),
   newConversation: () => ipcRenderer.send('ui:newConversation'),
   answerSetup: (stepId, values, text) => ipcRenderer.send('setup:answer', stepId, values, text),

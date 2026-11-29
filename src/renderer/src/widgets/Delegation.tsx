@@ -24,6 +24,7 @@ export function AgentMark({ name, small }: { name: string; small?: boolean }) {
 
 export function DelegationCard({ data }: { data: DelegationData }) {
   const [open, setOpen] = useState(false)
+  const [ctx, setCtx] = useState(false)
   const busy = !['done', 'failed'].includes(data.status)
   return (
     <div className="card delegation">
@@ -40,7 +41,13 @@ export function DelegationCard({ data }: { data: DelegationData }) {
       <div className="delegation-prompt">
         “{data.prompt}”{data.attachedFrom && <span className="delegation-attached"> + {data.attachedFrom}’s answer</span>}
         {data.screenshot && <span className="delegation-attached"> + {data.screenshot.attached === false ? 'screenshot (not taken)' : `screenshot of ${data.screenshot.of}`}</span>}
+        {data.context && (
+          <button className="delegation-context" title={data.context} aria-expanded={ctx} onClick={() => setCtx(!ctx)}>
+            + context
+          </button>
+        )}
       </div>
+      {data.context && ctx && <div className="delegation-context-text">{data.context}</div>}
       {data.chat && <div className="delegation-chat">In “{data.chat}”</div>}
       {busy && data.status === 'waiting' && data.reply && <div className="delegation-live">{data.reply.trim().split('\n').filter(Boolean).pop()?.slice(-140)}</div>}
       {data.error && <div className="delegation-error">{data.error}</div>}

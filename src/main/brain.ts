@@ -15,7 +15,7 @@ import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
 import { describePersonality, personalityLine, personalityPatch } from './personality'
 import { parseComparison } from './handoffText'
-import { record, spentToday } from './usage'
+import { costOf, record, spentToday } from './usage'
 import { getWeather, weatherForModel } from './tools/weather'
 import { locator, weatherHere } from './location'
 import { regionName } from '@shared/place'
@@ -25,7 +25,7 @@ import { openApp, openFile, openUrl } from './tools/system'
 import { addEvent, addReminder, calendarForModel, completeReminder, getCalendar, getReminders, remindersForModel } from './tools/calendar'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
-import { forget, memories, memoryPrompt, remember } from './memory'
+import { profile } from './profile'
 import { createNote, notesForModel, readNote, recentNotes, searchNotes } from './tools/notes'
 import { contactsForModel, findContacts } from './tools/contacts'
 import { mailForModel, searchMail, unreadMail } from './tools/mail'
@@ -66,6 +66,8 @@ export type ToolHost = {
   pinMacWidget: (app: string | undefined, screen: ScreenChoice | 'dashboard') => Promise<string>
   /** Ask the user to OK something (a card with Cancel and the action). */
   confirm: (title: string, body: string, actionLabel: string) => Promise<boolean>
+  /** Add a website widget to the dashboard (or pick its area again); opens Watson's sign-in window when needed. */
+  websiteWidget: (site: string, address: string | undefined, size: TileSize | undefined, changeArea: boolean) => Promise<string>
   /** Ask a free AI website a simple question (freeAnswers.ts); resolves once it has been sent off. */
   askFree?: (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => Promise<string>
   /** Routines, the Mac check-up, Desktop tidy and week planning (chores.ts). */
@@ -147,7 +149,7 @@ const MacInput = z.object({
   level: z.number().optional(),
 })
 const CompleteReminderInput = z.object({ title: z.string().min(1) })
-const MemoryInput = z.object({ action: z.enum(['remember', 'forget', 'list']), text: z.string().optional() })
+const BrainInput = z.object({ action: z.enum(['remember', 'forget', 'correct', 'show']), text: z.string().optional(), target: z.string().optional(), area: z.string().optional() })
 const FindInput = z.object({ query: z.string().min(1) })
 const AutomationInput = z.object({
   action: z.enum(['create', 'list', 'delete']),
@@ -177,8 +179,11 @@ const PersonalityInput = z.object({
 const WIDGETS = ['weather', 'stock', 'calendar', 'reminders', 'notes', 'mail', 'clock', 'battery', 'now_playing', 'timers'] as const
 const PinInput = z.object({
   action: z.enum(['pin', 'unpin']),
-  widget: z.enum([...WIDGETS, 'desktop_widget', 'all']),
+  widget: z.enum([...WIDGETS, 'desktop_widget', 'website', 'all']),
   app: z.string().optional(),
+  site: z.string().optional(),
+  address: z.string().optional(),
+  change_area: z.boolean().optional(),
   location: z.string().optional(),
   symbol: z.string().optional(),
   cities: z.array(z.string()).optional(),
@@ -384,12 +389,17 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
-      name: 'memory',
+      name: 'brain',
       description:
-        'Long-term memory on this Mac. remember: save a fact the user tells you to keep (write it as a short self-contained sentence, e.g. "Car is parked on level 3, spot B12 (Nov 27)"). forget: remove memories containing text ("all" for everything). list: show them.',
+        'What Watson knows about the user, kept on this Mac (also learned from conversations once a day). remember: save a fact they ask you to keep, as a short self-contained phrase ("Parked on level 3, spot B12 (Nov 27)"); area optional. forget: remove facts containing text ("all" = everything, asks first). correct: "that\'s wrong, I…": target = words of the wrong fact, text = the right one. show: "what do you know about me" (shows it; answer in one sentence).',
       input_schema: {
         type: 'object',
-        properties: { action: { type: 'string', enum: ['remember', 'forget', 'list'] }, text: { type: 'string' } },
+        properties: {
+          action: { type: 'string', enum: ['remember', 'forget', 'correct', 'show'] },
+          text: { type: 'string' },
+          target: { type: 'string', description: 'For correct' },
+          area: { type: 'string', description: 'For remember: School, Work, a project…' },
+        },
         required: ['action'],
       },
     },
@@ -421,13 +431,16 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'pin_widget',
       description:
-        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. Screen "dashboard": pin adds the widget to the dashboard\'s Watson widgets, unpin removes it there. desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; with screen "dashboard" it opens the Widgets tab, where every desktop widget is mirrored.',
+        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. Screen "dashboard": pin adds the widget to the dashboard\'s Watson widgets, unpin removes it there. website = a website widget on the dashboard (always screen "dashboard"; Watson opens its sign-in window and picks the area itself). desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; with screen "dashboard" it opens the Widgets tab, where every desktop widget is mirrored.',
       input_schema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['pin', 'unpin'] },
-          widget: { type: 'string', enum: [...WIDGETS, 'desktop_widget', 'all'] },
+          widget: { type: 'string', enum: [...WIDGETS, 'desktop_widget', 'website', 'all'] },
           app: { type: 'string', description: 'For desktop_widget: its app or name' },
+          site: { type: 'string', description: 'For website: canvas, gmail, gcal, github, notion, youtube, tesla, robinhood, strava, duolingo, espn, hn, flight, package, or any web address' },
+          address: { type: 'string', description: 'For website: the Canvas school ("byu" or its address), a page, flight or team the site needs' },
+          change_area: { type: 'boolean', description: 'For website: the user wants to pick the area again' },
           location: { type: 'string', description: 'For weather' },
           symbol: { type: 'string', description: 'For stock: the ticker (Tesla = TSLA)' },
           cities: { type: 'array', items: { type: 'string' }, description: 'For clock' },
@@ -548,10 +561,10 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
     'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
     '"My Mac is slow" uses mac_tuneup; "organize my desktop" uses tidy_desktop; "plan my week" uses plan_week (yourself, never another AI).',
-    'Use memory to remember things only when the user asks you to remember or note something about themselves; to answer "where did I park" and similar, use what you remember.',
+    'Use brain to remember things only when the user asks you to remember or note something about themselves, and when they say what you know is wrong or should be forgotten; to answer "where did I park" and similar, use what you know.',
     'Timers and alarms ("set a timer for 10 minutes", "wake me at 7") use the timer tool; confirm the length or time in a few words.',
     'Doing something on the Mac at a set time or on a schedule ("turn off my computer at 11", "every weekday at 9 open Slack") uses the automation tool; repeat back what and when.',
-    'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget. "Add a weather/stock/clock… widget to my dashboard/widgets" and "remove the X widget from my dashboard" are pin_widget (pin/unpin) with screen "dashboard"; "add/pin my X widget" for another app\'s desktop widget is pin_widget desktop_widget.',
+    'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget. "Add a weather/stock/clock… widget to my dashboard/widgets" and "remove the X widget from my dashboard" are pin_widget (pin/unpin) with screen "dashboard"; a website or web app ("add my Canvas widget", "a widget for GitHub notifications", "add tesla.com to my widgets") is pin_widget website; "add/pin my X widget" for another app\'s desktop widget is pin_widget desktop_widget.',
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
@@ -567,7 +580,8 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'If the user only says your name or "hey", reply with two or three words ("Yes?", "I\'m here."). Facts from the clock or a tool stand: if the user disputes one, restate it kindly instead of agreeing.',
     // Where the user is goes on each message (it can change), not here: this prompt stays cached.
     `Today is ${today}. Units: °${settings.units}.`,
-    memoryPrompt(),
+    // Rebuilt only when the Brain changes (daily digest or an edit), so the cache holds all day.
+    profile.promptLines(),
   ]
     .filter(Boolean)
     .join('\n')
@@ -1011,20 +1025,33 @@ export class Brain {
         const next = updateSettings(patch)
         return `Saved. ${describePersonality(next)}`
       }
-      case 'memory': {
-        const { action, text } = MemoryInput.parse(input)
-        if (action === 'remember') {
-          const m = remember(text ?? '')
+      case 'brain': {
+        const b = BrainInput.parse(input)
+        if (b.action === 'remember') {
+          const m = profile.remember(b.text ?? '', b.area)
           host.addBlocks([{ type: 'list', items: [{ title: m.text, meta: 'Remembered' }] }], { title: 'Watson will remember' })
           return `Remembered: ${m.text}`
         }
-        if (action === 'forget') {
-          const gone = forget(text ?? '')
-          return gone.length ? `Forgot ${gone.length} thing${gone.length === 1 ? '' : 's'}: ${gone.map((g) => g.text).join('; ')}` : 'Nothing matched.'
+        if (b.action === 'forget') {
+          const hits = profile.matches(b.text ?? '')
+          if (!hits.length) return 'Nothing matched. Ask what exactly to forget.'
+          if (hits.length > 3 || /^(all|everything)$/i.test((b.text ?? '').trim())) {
+            const ok = await host.confirm(`Forget ${hits.length} thing${hits.length === 1 ? '' : 's'}?`, hits.slice(0, 6).map((h) => h.text).join('; ') + (hits.length > 6 ? '…' : ''), 'Forget')
+            if (!ok) return 'The user said no; nothing was forgotten.'
+          }
+          const gone = profile.forget(hits.map((h) => h.id))
+          return `Forgot ${gone.length} thing${gone.length === 1 ? '' : 's'}: ${gone.map((g) => g.text).join('; ')}`
         }
-        const all = memories()
-        if (all.length) host.addBlocks([{ type: 'list', items: all.map((m) => ({ title: m.text, meta: new Date(m.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) })) }], { title: 'What Watson remembers' })
-        return all.length ? `${all.length} memories, shown.` : 'Nothing remembered yet.'
+        if (b.action === 'correct') {
+          const r = profile.correct(b.target ?? '', b.text ?? '')
+          host.addBlocks([{ type: 'list', items: [{ title: r.item.text, detail: r.old ? `Was: ${r.old}` : undefined, meta: 'Updated' }] }], { title: 'Watson’s Brain' })
+          return r.old ? `Changed "${r.old}" to "${r.item.text}".` : `Saved: ${r.item.text}`
+        }
+        const p = profile.get()
+        const areas = p.areas.filter((a) => a.items.length)
+        if (!areas.length && !p.prefs.length) return 'Watson knows nothing about the user yet: it learns from conversations once a day, or they can say "remember that…".'
+        host.addBlocks([{ type: 'cards', items: [...areas.map((a) => ({ title: `${a.icon} ${a.name}`, body: a.items.slice(0, 5).map((i) => i.text).join(' · ') })), ...(p.prefs.length ? [{ title: '⚙️ Preferences', body: p.prefs.slice(0, 5).map((i) => i.text).join(' · ') }] : [])] }], { title: 'What I know about you', subtitle: 'Kept on this Mac · edit it in the Brain tab' })
+        return `Shown (${areas.map((a) => a.name).join(', ')}${p.prefs.length ? ', preferences' : ''}). In one sentence say the main areas; they can edit it all in the dashboard's Brain tab.`
       }
       case 'read_clipboard': {
         const text = (await clipboard.readText()).trim()
@@ -1118,6 +1145,11 @@ export class Brain {
         if (p.symbol) params.symbol = p.symbol.toUpperCase()
         if (p.cities?.length) params.cities = p.cities.join(',')
         const name = p.widget.replace('_', ' ')
+        if (p.widget === 'website') {
+          if (p.action === 'unpin') return 'Website widgets are removed in the dashboard: right-click the widget and choose Remove.'
+          if (!p.site?.trim() && !p.address?.trim()) throw new Error('Which website? Ask the user.')
+          return host.websiteWidget(p.site?.trim() || p.address!.trim(), p.address?.trim() || undefined, p.size, p.change_area ?? false)
+        }
         if (p.screen === 'dashboard' && kind !== 'macWidget' && kind !== 'all') return host.dashboard(p.action === 'pin' ? 'add' : 'remove', kind, params, p.size)
         if (p.action === 'unpin') {
           const n = host.unpin(kind)
@@ -1225,6 +1257,14 @@ export class Brain {
     })
     record(model, message.usage)
     return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
+  }
+
+  /** One cheap Haiku call with no tools (the Brain's daily digest). Counts against the daily budget. */
+  async oneShot(system: string, user: string, maxTokens = 900): Promise<{ text: string; usd: number }> {
+    this.checkBudget(getSettings())
+    const message = await this.getClient().beta.messages.create({ model: HAIKU, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } })
+    record(HAIKU, message.usage)
+    return { text: message.content.map((b) => (b.type === 'text' ? b.text : '')).join(''), usd: costOf(HAIKU, message.usage) }
   }
 
   /** Compare several agents' answers: where they agree, how they differ, and one line each. */

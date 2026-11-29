@@ -39,6 +39,9 @@ import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
+import { handoffContext, profile, startBrain } from './profile'
+import { matchArea } from '@shared/profile'
+import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -108,6 +111,12 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
     webPreferences: { preload: PRELOAD(), sandbox: true, contextIsolation: true, backgroundThrottling: !INVISIBLE },
   })
   if (INVISIBLE) win.setOpacity(0)
+  // Tell the page when it is hidden (the orb stops drawing; tests run without background throttling).
+  const visible = (on: boolean) => () => !win.isDestroyed() && win.webContents.send('window:visible', on)
+  win.on('hide', visible(false))
+  win.on('minimize', visible(false))
+  win.on('show', visible(true))
+  win.on('restore', visible(true))
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -379,6 +388,12 @@ const webclips = new WebClips(
   () => dashboardChanged(),
 )
 dashboard.web = (w, force) => webclips.block(w, force)
+// A website widget added by voice finished setting itself up: show it and say so.
+webclips.onAutoAdded = (_id, name) => {
+  dashboardChanged()
+  openWindow({ quiet: true, focus: { tab: 'widgets' } })
+  announce(`Your ${name} widget is on the dashboard.`, null)
+}
 /** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
 const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
 
@@ -762,7 +777,7 @@ function stopListening(cancel: boolean) {
 function goIdle() {
   clearTimer('noSpeech')
   clearTimer('followUp')
-  store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode })
+  store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null })
   liveTalk = false
   armCollapse()
   // An agent's answer that arrived while Watson was busy is read out now.
@@ -961,7 +976,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
 
 // ---------------- Routines and chores (routines.ts, brief.ts, chores.ts) ----------------
 
-const runSteps = (r: Routine) => runRoutineSteps(r, { helper, settings: getSettings(), summarize: (titles) => brain.summarizeHeadlines(titles) })
+const runSteps = (r: Routine) => runRoutineSteps(r, { helper, settings: getSettings(), summarize: (titles) => brain.summarizeHeadlines(titles), suggestion: () => (getSettings().learnAboutMe ? profile.nextSuggestion() : null) })
 
 /** Swaps a block in the panel, in this turn's copy (so history keeps the latest) and in pinned windows. */
 function replaceEverywhere(match: (b: Block) => boolean, next: Block) {
@@ -1113,7 +1128,9 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   const focusWidget = widgetFocus?.question === text ? widgetFocus.id : undefined
   widgetFocus = null
   clearTimer('collapse')
-  store.set({ phase: 'thinking', reply: '', panel: null, activity: [], expanded: mode === 'text' || store.state.expanded })
+  // The orb takes the shape and colour of the Brain area this is about (local match, no API call).
+  const area = matchArea(profile.get(), text)
+  store.set({ phase: 'thinking', reply: '', panel: null, activity: [], expanded: mode === 'text' || store.state.expanded, turnArea: area ? { name: area.name, shape: area.shape, color: area.color } : null })
   const thinking = store.activity('Thinking')
   let reply = ''
   // An unprompted turn may come back as SILENT: hold its text until that's ruled out.
@@ -1139,7 +1156,9 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
       // A picture of the screen goes to another AI only when the user's own words asked for it.
       const screenshot = wantShot && asksForScreenshot(text) ? await captureUserWindow() : undefined
-      const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot })
+      // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
+      const context = handoffContext([agent], prompt, chat) || undefined
+      const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context })
       host.addBlocks([{ type: 'delegation', data: job }])
       return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
@@ -1148,7 +1167,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     askSeveral: async (agents, prompt, sensitive, attachPrevious) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
-      const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach })
+      const context = handoffContext(agents, prompt) || undefined
+      const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context })
       host.addBlocks(jobs.map((job) => ({ type: 'delegation' as const, data: job })))
       return note
     },
@@ -1163,6 +1183,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return n
     },
     dashboard: (action, kind, params, size) => dashboardTool(action, kind, params, size),
+    websiteWidget: (site, address, size, changeArea) => websiteWidget({ dashboard, webclips, changed: dashboardChanged, openWindow }, site, address, size, changeArea),
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
@@ -2252,6 +2273,14 @@ app.whenReady().then(() => {
   history.load()
   history.on('change', (h) => {
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('history', h)
+  })
+  // Watson's Brain: the Brain tab and the daily digest (one Haiku call, only when due and idle).
+  startBrain({
+    home: () => homeWin,
+    turns: () => history.get().turns,
+    run: (system, user) => brain.oneShot(system, user),
+    idle: () => store.state.phase === 'idle' && !responding && !store.state.confirm,
+    addTurn: (you, watson) => history.addTurn({ mode: 'text', you, watson }),
   })
   automations.on('change', (list: AutomationItem[]) => store.set({ automations: list }))
   automations.on('run', (a: AutomationItem) => void runAutomation(a))

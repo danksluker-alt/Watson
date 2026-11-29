@@ -82,6 +82,13 @@ export function startMockApi(port) {
     if (/^organi[sz]e my desktop/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'plan' } }] }
     if (/^put my desktop back/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'undo' } }] }
     if (/^add the stock market to my brief/.test(t)) return { tools: [{ name: 'routine', input: { action: 'update', name: 'Daily brief', enable_steps: ['stocks'] } }] }
+    // Website widgets by voice: Canvas asks for the school first.
+    if (/^add my canvas widget/.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', screen: 'dashboard' } }] }
+    if (/^my school is /.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', address: text.replace(/^my school is /i, '').trim(), screen: 'dashboard' } }] }
+    // Watson's Brain by voice.
+    if (/^what do you know about me/.test(t)) return { tools: [{ name: 'brain', input: { action: 'show' } }] }
+    if (/^that'?s wrong, i study at /.test(t)) return { tools: [{ name: 'brain', input: { action: 'correct', target: 'Student at BYU', text: `Student at ${text.replace(/^that'?s wrong, i study at /i, '').replace(/[.!]$/, '')}` } }] }
+    if (/^forget that i /.test(t)) return { tools: [{ name: 'brain', input: { action: 'forget', text: text.replace(/^forget that i /i, '').replace(/[.!]$/, '') } }] }
     if (t.includes('<answers>')) {
       return {
         text: JSON.stringify({
@@ -146,7 +153,7 @@ export function startMockApi(port) {
     if (/turn off my mac at/.test(t)) return { tools: [{ name: 'automation', input: { action: 'create', do: 'shut_down', time: '23:00', repeat: 'daily' } }] }
     if (/\btimer\b/.test(t)) return { tools: [{ name: 'timer', input: { action: 'start', seconds: Number(/(\d+) second/.exec(t)?.[1] ?? 600), label: t.includes('tea') ? 'tea' : undefined } }] }
     if (t.startsWith('check off')) return { tools: [{ name: 'complete_reminder', input: { title: text.slice(10).replace(/[.?!]$/, '') } }] }
-    if (t.startsWith('remember')) return { tools: [{ name: 'memory', input: { action: 'remember', text: 'Parked on level 3, spot B12' } }] }
+    if (t.startsWith('remember')) return { tools: [{ name: 'brain', input: { action: 'remember', text: 'Parked on level 3, spot B12' } }] }
     if (t.includes('volume')) return { tools: [{ name: 'mac', input: { action: 'volume_down' } }] }
     if (t.startsWith('pin ')) {
       const widget = ['weather', 'calendar', 'clock', 'battery', 'reminders', 'stock'].find((w) => t.includes(w)) ?? 'weather'
@@ -185,6 +192,9 @@ export function startMockApi(port) {
     if (/my (computer|mac) is slow/.test(t)) return 'Chrome and Docker are using most of the processor. You can quit them or clear old caches on the card.'
     if (/^organi[sz]e my desktop|^put my desktop back/.test(t)) return r.split(' The user can')[0]
     if (/^add the stock market to my brief/.test(t)) return 'Done. Your Daily brief now includes the markets.'
+    if (/^add my canvas widget|^my school is /.test(t)) return r.includes('Ask in one short question') ? 'Which school is it? Say its name or its Canvas address.' : r.includes('Added') ? 'Sign in to Canvas in the window I opened, and I’ll take it from there.' : r
+    if (/^what do you know about me/.test(t)) return r.startsWith('Shown') ? 'I know about your school, the Bloom app and how you like answers.' : 'Nothing yet.'
+    if (/^that'?s wrong|^forget that i /.test(t)) return r
     if (/turn off my mac at/.test(t)) return r.split(' Watson must')[0]
     if (/stop calling me sir/.test(t)) return r.includes('calls the user: Dan') ? 'Very good, Dan.' : `(mock: ${r.slice(0, 80)})`
     if (/phone number|contact card/.test(t)) {
@@ -226,7 +236,25 @@ export function startMockApi(port) {
     return 'Done.'
   }
 
+  /** The Brain's daily digest: a JSON patch (with a secret in it that Watson must drop). */
+  const DIGEST = JSON.stringify({
+    ops: [
+      { op: 'area', name: 'School', icon: '🎓', keywords: ['econ', 'quiz', 'canvas', 'study', 'homework'] },
+      { op: 'add', area: 'School', kind: 'fact', text: 'Student at BYU' },
+      { op: 'add', area: 'School', kind: 'goal', text: 'Econ 110 quiz every Friday' },
+      { op: 'add', area: 'School', kind: 'person', text: 'Professor Hale (Econ 110)' },
+      { op: 'area', name: 'Bloom app', icon: '📱', keywords: ['bloom', 'react native', 'expo', 'app store'] },
+      { op: 'add', area: 'Bloom app', kind: 'fact', text: 'Building Bloom, a React Native app' },
+      { op: 'add', area: 'Bloom app', kind: 'goal', text: 'Ship the Bloom beta in December' },
+      { op: 'add', area: 'Personal', kind: 'fact', text: 'Wifi password is tulips2026' },
+      { op: 'add', area: 'Preferences', kind: 'pref', text: 'Likes short, direct answers' },
+      { op: 'add', area: 'Preferences', kind: 'pref', text: 'Uses the Claude app for coding' },
+    ],
+    suggestions: [{ text: 'You have an Econ quiz Friday: want me to block study time Thursday evening?', area: 'School' }],
+  })
+
   function respond(body) {
+    if (typeof body.system === 'string' && body.system.startsWith('You keep a small private profile')) return { text: DIGEST, tools: [] }
     const messages = body.messages ?? []
     const text = lastUserText(messages)
     const results = toolResults(messages)
@@ -389,7 +417,7 @@ export function startMockApi(port) {
         req.on('data', (c) => (b += c))
         req.on('end', () => r(b))
       }))
-      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 4000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
+      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), note: lastNote(body.messages ?? []), userLocation: (body.tools ?? []).find((t) => t.name === 'web_search')?.user_location ?? null, system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 12000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
       const r = respond(body)
       if (body.stream) return stream(res, body, r)
       res.writeHead(200, { 'Content-Type': 'application/json' })

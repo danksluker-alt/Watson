@@ -15,26 +15,32 @@ export type WebPreset = {
   area?: string
   /** Under "More" in the gallery. */
   more?: boolean
+  /** Needs an account: a page asking to log in (and offering no way out) counts as signed out. */
+  signin?: boolean
+  /** Where the area usually is (CSS selectors, tried in order) when Watson picks it by itself. */
+  selectors?: string[]
+  /** Other names people say for it ("calendar", "email"). */
+  aliases?: string[]
   /** Icon: two gradient stops and a short glyph (no logos). */
   colors: [string, string]
   glyph: string
 }
 
 export const WEB_PRESETS: WebPreset[] = [
-  { id: 'canvas', name: 'Canvas', url: '{}', ask: { kind: 'canvas', placeholder: 'school.instructure.com' }, area: 'To Do', colors: ['#f25c54', '#c62f2f'], glyph: 'C' },
-  { id: 'gcal', name: 'Google Calendar', url: 'https://calendar.google.com/calendar/r/day', area: 'Today', colors: ['#4c8bf5', '#1a5fd6'], glyph: '31' },
-  { id: 'gmail', name: 'Gmail', url: 'https://mail.google.com/mail/u/0/#inbox', area: 'Inbox', colors: ['#f0605a', '#c5221f'], glyph: 'M' },
-  { id: 'github', name: 'GitHub', url: 'https://github.com/notifications', area: 'Notifications', colors: ['#3a3f47', '#16191d'], glyph: 'GH' },
-  { id: 'notion', name: 'Notion', url: '{}', ask: { kind: 'url', placeholder: 'notion.so/your-page' }, colors: ['#ffffff', '#e8e8e8'], glyph: 'N' },
-  { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com/feed/subscriptions', area: 'Subscriptions', colors: ['#ff4b42', '#d20f0f'], glyph: '▶' },
-  { id: 'tesla', name: 'Tesla', url: 'https://www.tesla.com/teslaaccount', area: 'Your car', more: true, colors: ['#e82127', '#a8141a'], glyph: 'T' },
-  { id: 'robinhood', name: 'Robinhood', url: 'https://robinhood.com/', area: 'Portfolio', more: true, colors: ['#35d07f', '#0f9d58'], glyph: 'R' },
-  { id: 'strava', name: 'Strava', url: 'https://www.strava.com/dashboard', area: 'Your week', more: true, colors: ['#ff7a2f', '#e8530e'], glyph: 'S' },
-  { id: 'duolingo', name: 'Duolingo', url: 'https://www.duolingo.com/learn', area: 'Streak', more: true, colors: ['#7ed957', '#4caf2a'], glyph: 'D' },
-  { id: 'espn', name: 'ESPN Scores', url: 'https://www.espn.com/search/_/q/{}', ask: { kind: 'team', placeholder: 'Team (optional)', optional: true }, area: 'Scores', more: true, colors: ['#e2363c', '#a8161b'], glyph: 'E' },
-  { id: 'hn', name: 'Hacker News', url: 'https://news.ycombinator.com/', area: 'Top stories', more: true, colors: ['#ff8a3d', '#f25f0a'], glyph: 'Y' },
-  { id: 'flight', name: 'Flight Status', url: 'https://www.flightaware.com/live/flight/{}', ask: { kind: 'flight', placeholder: 'Flight, e.g. UA 123' }, area: 'Status', more: true, colors: ['#3f7fd8', '#1d4f9c'], glyph: '✈' },
-  { id: 'package', name: 'Package Tracking', url: '{}', ask: { kind: 'url', placeholder: 'Tracking page address' }, area: 'Status', more: true, colors: ['#b08453', '#7d5a33'], glyph: '▣' },
+  { id: 'canvas', name: 'Canvas', url: '{}', ask: { kind: 'canvas', placeholder: 'school.instructure.com' }, area: 'To Do', signin: true, selectors: ['.Sidebar__TodoListContainer', '#right-side .todo-list', '.todo-list', '.to-do-list'], aliases: ['canvas lms', 'instructure'], colors: ['#f25c54', '#c62f2f'], glyph: 'C' },
+  { id: 'gcal', name: 'Google Calendar', url: 'https://calendar.google.com/calendar/r/day', area: 'Today', signin: true, selectors: ['[role="main"]'], aliases: ['calendar', 'gcal'], colors: ['#4c8bf5', '#1a5fd6'], glyph: '31' },
+  { id: 'gmail', name: 'Gmail', url: 'https://mail.google.com/mail/u/0/#inbox', area: 'Inbox', signin: true, selectors: ['[role="main"]'], aliases: ['email', 'inbox', 'google mail'], colors: ['#f0605a', '#c5221f'], glyph: 'M' },
+  { id: 'github', name: 'GitHub', url: 'https://github.com/notifications', area: 'Notifications', signin: true, selectors: ['.notifications-list', '.js-notifications-list'], aliases: ['git hub'], colors: ['#3a3f47', '#16191d'], glyph: 'GH' },
+  { id: 'notion', name: 'Notion', url: '{}', ask: { kind: 'url', placeholder: 'notion.so/your-page' }, signin: true, colors: ['#ffffff', '#e8e8e8'], glyph: 'N' },
+  { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com/feed/subscriptions', area: 'Subscriptions', signin: true, aliases: ['you tube'], colors: ['#ff4b42', '#d20f0f'], glyph: '▶' },
+  { id: 'tesla', name: 'Tesla', url: 'https://www.tesla.com/teslaaccount', area: 'Your car', signin: true, more: true, colors: ['#e82127', '#a8141a'], glyph: 'T' },
+  { id: 'robinhood', name: 'Robinhood', url: 'https://robinhood.com/', area: 'Portfolio', signin: true, more: true, colors: ['#35d07f', '#0f9d58'], glyph: 'R' },
+  { id: 'strava', name: 'Strava', url: 'https://www.strava.com/dashboard', area: 'Your week', signin: true, more: true, colors: ['#ff7a2f', '#e8530e'], glyph: 'S' },
+  { id: 'duolingo', name: 'Duolingo', url: 'https://www.duolingo.com/learn', area: 'Streak', signin: true, more: true, colors: ['#7ed957', '#4caf2a'], glyph: 'D' },
+  { id: 'espn', name: 'ESPN Scores', url: 'https://www.espn.com/search/_/q/{}', ask: { kind: 'team', placeholder: 'Team (optional)', optional: true }, area: 'Scores', more: true, aliases: ['espn', 'scores', 'sports scores'], colors: ['#e2363c', '#a8161b'], glyph: 'E' },
+  { id: 'hn', name: 'Hacker News', url: 'https://news.ycombinator.com/', area: 'Top stories', more: true, selectors: ['table.itemlist', '#bigbox'], aliases: ['hackernews', 'ycombinator'], colors: ['#ff8a3d', '#f25f0a'], glyph: 'Y' },
+  { id: 'flight', name: 'Flight Status', url: 'https://www.flightaware.com/live/flight/{}', ask: { kind: 'flight', placeholder: 'Flight, e.g. UA 123' }, area: 'Status', more: true, aliases: ['flight', 'my flight'], colors: ['#3f7fd8', '#1d4f9c'], glyph: '✈' },
+  { id: 'package', name: 'Package Tracking', url: '{}', ask: { kind: 'url', placeholder: 'Tracking page address' }, area: 'Status', more: true, aliases: ['package', 'tracking', 'delivery'], colors: ['#b08453', '#7d5a33'], glyph: '▣' },
   { id: 'any', name: 'Any Website', url: '{}', ask: { kind: 'url', placeholder: 'Website address' }, colors: ['#8e8e93', '#5a5a5f'], glyph: '◎' },
 ]
 
@@ -144,3 +150,78 @@ export function textInRect(boxes: TextBox[], rect: ClipRect | null, max = 3000):
   const text = out.join('\n')
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
+
+// ---------------- Adding one by voice ----------------
+
+/** Canvas's own "find your school" page, for when the user doesn't know their school's address. */
+export const CANVAS_FINDER = 'https://www.instructure.com/canvas/login'
+
+const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim()} `
+
+/**
+ * What the user named ("my Canvas", "github notifications", "tesla.com", "news.ycombinator.com/best")
+ * and anything it needs (the Canvas school), as a preset and the page to open. `url` is null when a
+ * preset still needs something from the user (Canvas without a school). Null: not a website at all.
+ */
+export function resolveSite(site: string, address?: string): { preset: WebPreset; url: string | null; name: string } | null {
+  const q = words(site)
+  const typed = (address ?? '').trim()
+  const real = WEB_PRESETS.filter((p) => p.id !== 'any')
+  let preset =
+    real.find((p) => q.includes(` ${p.id} `) || q.includes(words(p.name)) || (p.aliases ?? []).some((a) => q.includes(words(a)))) ??
+    // An address of a preset's site ("tesla.com", "www.github.com/x").
+    real.find((p) => {
+      const u = normalizeUrl(site.trim())
+      const own = /^https?:/.test(p.url) ? hostName(p.url).split('.').slice(-2).join('.') : ''
+      return Boolean(u && own && hostName(u).split('.').slice(-2).join('.') === own)
+    })
+  if (!preset && /instructure\.com|canvas\./i.test(`${site} ${typed}`)) preset = real.find((p) => p.id === 'canvas')
+  if (preset) {
+    let given = typed
+    // "byu.instructure.com" said as the site itself.
+    if (!given && preset.ask?.kind === 'canvas' && /\./.test(site) && normalizeUrl(site.trim())) given = site.trim()
+    if (preset.ask?.kind === 'canvas' && /^(find|unknown|don.?t know|not sure|search)$/i.test(given)) return { preset, url: CANVAS_FINDER, name: preset.name }
+    // A preset that asks for any page ("notion.so/x") takes the site said too.
+    if (!given && preset.ask && preset.ask.kind === 'url' && normalizeUrl(site.trim()) && /\./.test(site)) given = site.trim()
+    return { preset, url: presetUrl(preset, given), name: preset.name }
+  }
+  const url = normalizeUrl(typed || site.trim())
+  if (!url || !/\./.test(hostName(url)) && !/^(localhost|127\.0\.0\.1)$/.test(hostName(url))) return null
+  return { preset: WEB_PRESETS[WEB_PRESETS.length - 1], url, name: hostName(url) }
+}
+
+const LOGIN_WORDS = /\b(log ?in|sign ?in|sign up|create (an |your )?account|get started|continue with (google|apple|email))\b/i
+const LOGOUT_WORDS = /\b(log ?out|sign ?out|my account|your account settings)\b/i
+
+/** A page of a site that needs an account, showing a way to log in and no way to log out: signed out. */
+export function looksSignedOut(text: string): boolean {
+  const t = text.slice(0, 1500)
+  return LOGIN_WORDS.test(t) && !LOGOUT_WORDS.test(t)
+}
+
+/**
+ * Finds the preset's area on the page by itself (runs in the page): its known selectors first, then
+ * a heading named like the area ("To Do") and the smallest block around it that is a sensible size.
+ * Resolves to the area in page pixels, or null (then the whole page is shown).
+ */
+export const areaScript = (selectors: string[], label: string) => `((sels, label) => {
+  const vw = innerWidth, vh = innerHeight
+  const fits = (r) => r.width >= 160 && r.height >= 70 && r.width * Math.min(r.height, vh) <= vw * vh * 0.72
+  const out = (el) => { const r = el.getBoundingClientRect(); const p = 6; const x = Math.max(0, r.left - p), y = Math.max(0, r.top - p); return { x: x + scrollX, y: y + scrollY, w: Math.min(vw - x, r.width + 2 * p), h: Math.min(vh - y, r.height + 2 * p) } }
+  for (const s of sels) {
+    try { const el = document.querySelector(s); if (el && fits(el.getBoundingClientRect())) return out(el) } catch {}
+  }
+  const want = label.trim().toLowerCase()
+  if (!want) return null
+  const heads = [...document.querySelectorAll('h1,h2,h3,h4,h5,[role=heading],header,legend')].filter((h) => h.getClientRects().length && (h.textContent || '').trim().toLowerCase().replace(/\\s+/g, ' ').startsWith(want))
+  for (const h of heads) {
+    let el = h.parentElement
+    while (el && el !== document.body) {
+      const r = el.getBoundingClientRect()
+      if (fits(r) && (el.innerText || '').trim().length > want.length + 12) return out(el)
+      if (r.width * r.height > vw * vh * 0.72) break
+      el = el.parentElement
+    }
+  }
+  return null
+})(${JSON.stringify(selectors)}, ${JSON.stringify(label)})`

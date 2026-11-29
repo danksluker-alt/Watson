@@ -520,6 +520,9 @@ export function SettingsPage() {
           <Row label="Open the dashboard when something needs my OK">
             <Toggle on={s.openWindowOnConfirm} onChange={(v) => save({ openWindowOnConfirm: v })} />
           </Row>
+          <Row label="Share context with your AI apps" hint="A short line from Watson’s Brain, never sent to free sites">
+            <Toggle on={s.shareContext} onChange={(v) => save({ shareContext: v })} />
+          </Row>
           <Row label="Return to my app after sending">
             <Toggle on={s.returnFocusAfterHandoff} onChange={(v) => save({ returnFocusAfterHandoff: v })} />
           </Row>

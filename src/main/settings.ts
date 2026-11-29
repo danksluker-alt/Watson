@@ -69,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   freeProviders: [...FREE_PROVIDERS],
   workdayStart: 9,
   workdayEnd: 18,
+  learnAboutMe: true,
+  shareContext: true,
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']

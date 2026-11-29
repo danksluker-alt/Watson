@@ -543,7 +543,7 @@ export function Overlay() {
                 onClick={() => window.watson.toggleListen()}
                 {...contentMotion}
               >
-                <Orb phase={s.phase} size={34} />
+                <Orb phase={s.phase} size={34} area={s.turnArea} />
                 <div
                   className={s.phase === 'listening' ? 'compact-text typeable' : 'compact-text'}
                   onClick={(e) => {
@@ -596,7 +596,7 @@ export function Overlay() {
               >
                 <header className="panel-head">
                   <button className="orb-btn" onClick={() => window.watson.toggleListen()} aria-label="Talk">
-                    <Orb phase={s.phase} size={30} />
+                    <Orb phase={s.phase} size={30} area={s.turnArea} />
                   </button>
                   <div className="panel-titles">
                     <div className={s.phase === 'thinking' ? 'panel-title shimmer' : 'panel-title'}>{statusText(s)}</div>

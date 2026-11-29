@@ -167,6 +167,8 @@ export type DelegationData = {
   chat?: string
   /** A simple question sent to a free AI website (instead of Watson's own model). */
   free?: boolean
+  /** The "Context about me" paragraph from Watson's Brain added after the request. */
+  context?: string
   startedAt?: number
   endedAt?: number
 }
@@ -278,7 +280,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'chat' | 'handoffs' | 'widgets' | 'automations'; widget?: number }
+export type HomeFocus = { tab: 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain'; widget?: number }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -329,6 +331,8 @@ export type Draft = { id: number; text: string }
 
 export type UIState = {
   phase: Phase
+  /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
+  turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
   transcript: string
   reply: string
@@ -450,7 +454,22 @@ export type Settings = {
   /** "Plan my week": work blocks go between these hours (nothing is planned after 21:00). */
   workdayStart: number
   workdayEnd: number
+  /** Watson's Brain: learn about the user from conversations (a daily digest, profile.ts). */
+  learnAboutMe: boolean
+  /** Add a short "Context about me" paragraph to requests handed to the user's AI apps (never free sites). */
+  shareContext: boolean
 }
+
+/** A change made on the Brain page. */
+export type BrainEdit =
+  | { type: 'update'; id: string; text: string }
+  | { type: 'remove'; id: string }
+  | { type: 'add'; area: string; kind: import('./profile').ItemKind; text: string }
+  | { type: 'renameArea'; id: string; name: string }
+  | { type: 'mergeArea'; from: string; into: string }
+  | { type: 'removeArea'; id: string }
+  | { type: 'styleArea'; id: string; shape?: string; color?: string }
+  | { type: 'dismissSuggestion'; id: string }
 
 export type SecretName = 'anthropic' | 'xai' | 'spotifyClientId' | 'spotifyClientSecret'
 
@@ -573,7 +592,7 @@ export type WatsonAPI = {
   /** Opens a website widget's site in Watson's browser window (`select`: start picking the area). */
   openWebClip: (id: string, select?: boolean) => void
   /** The browser window's bar. */
-  webClipInfo: () => Promise<{ id: string; name: string; host: string; area: string; hasArea: boolean; canBack: boolean } | null>
+  webClipInfo: () => Promise<{ id: string; name: string; host: string; area: string; hasArea: boolean; canBack: boolean; phase: 'loading' | 'signin' | 'checking' | 'added' | 'blocked' | null; headline: string } | null>
   onWebClip: (cb: () => void) => () => void
   /** Drag over the page to pick the area; false if cancelled. */
   webClipSelect: () => Promise<boolean>
@@ -619,6 +638,15 @@ export type WatsonAPI = {
   onHomeFocus: (cb: (f: HomeFocus) => void) => () => void
   /** Puts text on the clipboard (code blocks, the side sheet's Copy). */
   copyText: (text: string) => void
+  /** The window was hidden (false) or shown again (true). */
+  onWindowVisible: (cb: (visible: boolean) => void) => () => void
+  /** Watson's Brain (the Brain tab): what Watson knows about the user, kept on this Mac. */
+  brain: () => Promise<import('./profile').BrainView>
+  onBrain: (cb: () => void) => () => void
+  brainEdit: (edit: BrainEdit) => Promise<import('./profile').BrainView>
+  /** Runs a digest now; says what changed and what it cost. */
+  brainDigest: () => Promise<{ ok: boolean; changed: number; usd: number; message: string }>
+  brainForgetAll: () => Promise<import('./profile').BrainView>
   /** Opens the side sheet on one answer (or the last one). */
   openSheet: (id?: string) => void
   getSheet: () => Promise<SheetState>

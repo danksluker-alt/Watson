@@ -43,7 +43,12 @@ export type StartOptions = {
   attach?: Attachment
   /** A screenshot (JPEG, base64) of the window the user was looking at, pasted before the text. */
   screenshot?: { image: string; of: string }
+  /** "Context about me: …" from Watson's Brain, added after the request (shown on the card as "+ context"). */
+  context?: string
 }
+
+/** The text typed into the agent: the request, an earlier answer passed along, then the context paragraph. */
+const fullPrompt = (prompt: string, opts: StartOptions) => [withAttachment(prompt, opts.attach), opts.context].filter(Boolean).join('\n\n')
 
 /** Where the text goes: a new chat, or the chat with this title (checked before anything is pasted). */
 type ChatTarget = { newChat: boolean; openChat?: string }
@@ -170,9 +175,10 @@ export class Delegations {
     const [job] = this.newJobs([agent], prompt, needsConfirm, {
       ...(opts.attach ? { attachedFrom: opts.attach.from } : {}),
       ...(opts.screenshot ? { screenshot: { of: opts.screenshot.of } } : {}),
+      ...(opts.context ? { context: opts.context } : {}),
     })
     if (opts.screenshot) this.images.set(job.jobId, opts.screenshot.image)
-    void this.runOne(job.jobId, agent, withAttachment(prompt, opts.attach), needsConfirm, chat, { shown: prompt, speakPick: !opts.reviewed })
+    void this.runOne(job.jobId, agent, fullPrompt(prompt, opts), needsConfirm, chat, { shown: prompt, speakPick: !opts.reviewed })
     const extra = [opts.attach ? `together with ${opts.attach.from}'s earlier answer` : '', opts.screenshot ? `with a screenshot of ${opts.screenshot.of}` : ''].filter(Boolean).join(' and ')
     const note = needsConfirm
       ? `Not sent yet: nothing has been typed into ${agent.name}. Watson is showing the request with a Send button in its own panel. Ask the user to say "send" or press Send there.`
@@ -191,8 +197,8 @@ export class Delegations {
     }
     const needsConfirm = !opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs)
     const groupId = `grp${Date.now().toString(36)}${++this.seq}`
-    const jobs = this.newJobs(agents, prompt, needsConfirm, { groupId, ...(opts.attach ? { attachedFrom: opts.attach.from } : {}) })
-    void this.runGroup(groupId, jobs, agents, prompt, withAttachment(prompt, opts.attach), needsConfirm)
+    const jobs = this.newJobs(agents, prompt, needsConfirm, { groupId, ...(opts.attach ? { attachedFrom: opts.attach.from } : {}), ...(opts.context ? { context: opts.context } : {}) })
+    void this.runGroup(groupId, jobs, agents, prompt, fullPrompt(prompt, opts), needsConfirm)
     const names = joinNames(agents.map((a) => a.name))
     const note = needsConfirm
       ? `Not sent yet: Watson is showing the request with a Send button. Ask the user to say "send" or press Send.`
