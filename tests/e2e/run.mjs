@@ -2742,6 +2742,8 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
   const byOrb = new Map()
   for (const f of trace) byOrb.set(f[5], [...(byOrb.get(f[5]) ?? []), f])
   const big = [...byOrb.values()].sort((a, b) => b[0][1] - a[0][1] || b.length - a.length)[0]
+  // No frames at all: no orb drew during the morph (the click missed, or the window counted as hidden).
+  assert(big?.length > 1, `orb morph: ${trace?.length ?? 0} frames traced`)
   const steps = big.slice(1).map((f, i) => Math.hypot(f[2] - big[i][2], f[3] - big[i][3], f[4] - big[i][4]))
   const path = steps.reduce((a, b) => a + b, 0)
   const frameGaps = big.slice(1).map((f, i) => f[0] - big[i][0]).sort((a, b) => a - b)
