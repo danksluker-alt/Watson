@@ -117,6 +117,14 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
   win.on('minimize', visible(false))
   win.on('show', visible(true))
   win.on('restore', visible(true))
+  // macOS doesn't always send 'hide' (e.g. behind a locked screen the window is already occluded), so
+  // Watson's own hide()/show() calls tell the page directly: animations stop whenever Watson hides it.
+  const hide = win.hide.bind(win)
+  const show = win.show.bind(win)
+  const showInactive = win.showInactive.bind(win)
+  win.hide = () => { hide(); visible(false)() }
+  win.show = () => { show(); visible(true)() }
+  win.showInactive = () => { showInactive(); visible(true)() }
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
