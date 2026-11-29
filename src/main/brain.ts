@@ -36,6 +36,7 @@ import { spokenDuration, timerName, timers } from './timers'
 import { automations } from './automations'
 import { describeSchedule } from '@shared/schedule'
 import { FREE_PROVIDERS } from '@shared/freeAnswer'
+import { CHORE_NAMES, CHORE_TOOLS } from './chores'
 
 export const HAIKU = 'claude-haiku-5-5'
 export const SONNET = 'claude-sonnet-5-5'
@@ -64,6 +65,8 @@ export type ToolHost = {
   confirm: (title: string, body: string, actionLabel: string) => Promise<boolean>
   /** Ask a free AI website a simple question (freeAnswers.ts); resolves once it has been sent off. */
   askFree?: (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => Promise<string>
+  /** Routines, the Mac check-up, Desktop tidy and week planning (chores.ts). */
+  chore?: (name: string, input: unknown) => Promise<string>
   helper: Helper
 }
 
@@ -127,7 +130,8 @@ const DesktopWidgetsInput = z.object({ app: z.string().optional() })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
 const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional() })
 const CalendarInput = z.object({ range: z.string().optional() })
-const AddEventInput = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
+const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
+const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
 const RemindersInput = z.object({ list: z.string().optional() })
 const AddReminderInput = z.object({ title: z.string().min(1), due: z.string().optional(), list: z.string().optional() })
 const NotesInput = z.object({ action: z.enum(['recent', 'search', 'read', 'create']), query: z.string().optional(), title: z.string().optional(), body: z.string().optional() })
@@ -248,11 +252,17 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'add_calendar_event',
-      description: 'Add an event to the user\'s default calendar. Times are local, format YYYY-MM-DDTHH:mm.',
+      description: 'Add events to the user\'s default calendar. Times are local, format YYYY-MM-DDTHH:mm. Several events in one request ("a meeting tomorrow at 2:30 and lunch with Sam on Friday") go together in events, in one call.',
       input_schema: {
         type: 'object',
-        properties: { title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, all_day: { type: 'boolean' }, location: { type: 'string' } },
-        required: ['title', 'start'],
+        properties: {
+          title: { type: 'string' },
+          start: { type: 'string' },
+          end: { type: 'string' },
+          all_day: { type: 'boolean' },
+          location: { type: 'string' },
+          events: { type: 'array', description: 'Two or more events at once', items: { type: 'object', properties: { title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, all_day: { type: 'boolean' }, location: { type: 'string' } }, required: ['title', 'start'] } },
+        },
       },
     },
     {
@@ -516,6 +526,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     })
   }
+  // Routines, the Mac check-up, tidying the Desktop, planning the week (src/main/chores.ts).
+  tools.push(...CHORE_TOOLS)
   return tools
 }
 
@@ -529,7 +541,8 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
-    'For "good morning", "brief me" or "how does my day look": call get_weather, get_calendar (today) and get_reminders together, then give a warm 2–3 sentence briefing. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
+    'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
+    '"My Mac is slow" uses mac_tuneup; "organize my desktop" uses tidy_desktop; "plan my week" uses plan_week (yourself, never another AI).',
     'Use memory to remember things only when the user asks you to remember or note something about themselves; to answer "where did I park" and similar, use what you remember.',
     'Timers and alarms ("set a timer for 10 minutes", "wake me at 7") use the timer tool; confirm the length or time in a few words.',
     'Doing something on the Mac at a set time or on a schedule ("turn off my computer at 11", "every weekday at 9 open Slack") uses the automation tool; repeat back what and when.',
@@ -822,14 +835,20 @@ export class Brain {
         }
       }
       case 'add_calendar_event': {
-        const e = AddEventInput.parse(input)
-        const a = host.activity(`Adding “${e.title}” to your calendar`)
+        const p = AddEventInput.parse(input)
+        const list = [...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location }] : [])]
+        if (!list.length) throw new Error('An event needs a title and a start time.')
+        const a = host.activity(list.length === 1 ? `Adding “${list[0].title}” to your calendar` : `Adding ${list.length} events to your calendar`)
         try {
-          const r = await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location })
-          const c = await getCalendar(host.helper, r.date, e.title)
+          const done: { date: string; summary: string }[] = []
+          for (const e of list) done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location }))
+          // One widget: the day, or the week when they're on different days.
+          const days = new Set(done.map((d) => d.date))
+          const c = await getCalendar(host.helper, days.size === 1 ? done[0].date : 'week', list[list.length - 1].title)
           host.addBlocks([{ type: 'calendar', data: c }])
           host.finishActivity(a, true)
-          return r.summary
+          // "Added "Meeting" on … and "Lunch" on …": one line for all of them.
+          return done.length === 1 ? done[0].summary : `Added ${done.map((d) => d.summary.replace(/^Added /, '').replace(/\.$/, '')).join(' and ')}.`
         } catch (err) {
           host.finishActivity(a, false)
           throw err
@@ -1148,6 +1167,7 @@ export class Brain {
         return host.askSeveral(agents, request, sensitive, include_previous_answer ?? false)
       }
       default:
+        if (CHORE_NAMES.has(name) && host.chore) return host.chore(name, input)
         throw new Error(`Unknown tool ${name}`)
     }
   }
@@ -1163,6 +1183,37 @@ export class Brain {
       { role: 'assistant', content: spoken || `${agent} answered.` },
     )
     this.history = this.history.slice(-12)
+  }
+
+  /** Headlines → 2 or 3 spoken sentences, for the brief (one small Haiku call). Null when there's no key or budget. */
+  async summarizeHeadlines(titles: string[]): Promise<string | null> {
+    const settings = getSettings()
+    if (!getSecret('anthropic') || (settings.dailyBudgetUsd > 0 && spentToday() >= settings.dailyBudgetUsd)) return null
+    const message = await this.getClient().beta.messages.create({
+      model: HAIKU,
+      max_tokens: 200,
+      system: `You are Watson, a voice assistant reading the news in a morning brief. ${personalityLine(settings)}`,
+      messages: [{ role: 'user', content: `<headlines>\n${titles.map((t) => `- ${t}`).join('\n')}\n</headlines>\nIn 2 or 3 short spoken sentences, starting with "In the news", cover the most important stories. Plain words only, no lists, no sources.` }],
+      output_config: { effort: 'low' },
+    })
+    record(HAIKU, message.usage)
+    return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim() || null
+  }
+
+  /** The one planning call of "plan my week": the harder model when smart routing is on; JSON back. */
+  async planWeekCall(prompt: string): Promise<string> {
+    const settings = getSettings()
+    this.checkBudget(settings)
+    const model = settings.smartRouting ? SONNET : HAIKU
+    const message = await this.getClient().beta.messages.create({
+      model,
+      max_tokens: 1500,
+      system: 'You plan a person\'s week: a few useful time blocks around their existing events, never filler. Output JSON only.',
+      messages: [{ role: 'user', content: prompt }],
+      output_config: { effort: model === SONNET ? 'medium' : 'low' },
+    })
+    record(model, message.usage)
+    return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
   }
 
   /** Compare several agents' answers: where they agree, how they differ, and one line each. */

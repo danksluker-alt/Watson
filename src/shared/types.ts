@@ -224,6 +224,10 @@ export type Block =
   | { type: 'macWidget'; data: MacWidget }
   | { type: 'setup'; data: SetupStep }
   | { type: 'sheet'; data: SheetLink }
+  | { type: 'brief'; data: BriefData }
+  | { type: 'health'; data: HealthData }
+  | { type: 'tidy'; data: TidyData }
+  | { type: 'week'; data: WeekData }
 
 /** The main panel's card for an answer that opened in the side sheet; a click brings it back. */
 export type SheetLink = { id: string; title: string; provider: string; kind: string }
@@ -341,6 +345,8 @@ export type UIState = {
   /** Watson's voice is muted: answers are shown, not spoken. */
   muted: boolean
   automations: AutomationItem[]
+  /** Routines ("Daily brief"): run by a key phrase, the dashboard or a schedule. */
+  routines: Routine[]
   /** Running timers and alarms, soonest first (the pill shows the next one). */
   timers: TimerItem[]
   /** A timer or alarm that just went off and hasn't been dismissed. */
@@ -430,6 +436,9 @@ export type Settings = {
   freeAnswers: boolean
   /** Which free sites to try first (agent ids; see FREE_PROVIDERS). */
   freeProviders: string[]
+  /** "Plan my week": work blocks go between these hours (nothing is planned after 21:00). */
+  workdayStart: number
+  workdayEnd: number
 }
 
 export type SecretName = 'anthropic' | 'xai' | 'spotifyClientId' | 'spotifyClientSecret'
@@ -497,6 +506,17 @@ export type WatsonAPI = {
   setMuted: (muted: boolean) => void
   removeAutomation: (id: string) => void
   setAutomationEnabled: (id: string, enabled: boolean) => void
+  /** Routines: save one from the editor (new when its id is unknown), delete, or run it now. */
+  saveRoutine: (r: Routine) => void
+  removeRoutine: (id: string) => void
+  runRoutine: (id: string) => void
+  /** The Mac health card's picks (fix ids): Watson asks once, then does exactly those. */
+  fixHealth: (ids: string[]) => void
+  /** Puts the files of a desktop tidy back where they were. */
+  undoTidy: (id: string) => void
+  /** The week plan card: add the picked blocks (after one confirmation), or take back the ones just added. */
+  addWeekPlan: (planId: string, ids: string[]) => void
+  undoWeekPlan: (planId: string) => void
   submitDraft: (text: string, target: string) => void
   cancelDraft: () => void
   pin: (block: Block) => void
@@ -580,4 +600,82 @@ export type WatsonAPI = {
   traySize: (height: number) => void
   /** Opens the popover without clicking the icon (tests). */
   openTray: () => void
+}
+
+// ---------- Routines, Mac health, desktop tidy ----------
+
+export type NewsTopic = 'top' | 'world' | 'us' | 'business' | 'tech' | 'science' | 'sports'
+
+/** Information steps make the brief; action steps do something on the Mac. */
+export type RoutineStepKind =
+  | 'greeting'
+  | 'weather'
+  | 'calendar'
+  | 'reminders'
+  | 'news'
+  | 'stocks'
+  | 'sports'
+  | 'quote'
+  | 'mail'
+  | 'dark_mode'
+  | 'light_mode'
+  | 'volume'
+  | 'mute'
+  | 'sleep_display'
+  | 'open_app'
+  | 'quit_app'
+  | 'say'
+
+export type RoutineStep = {
+  id: string
+  kind: RoutineStepKind
+  enabled: boolean
+  /** Volume level, app name or the words to say. */
+  value?: string
+  /** News: topics and source ids (see NEWS_SOURCES), how many headlines, and whether one small AI call sums them up aloud. */
+  topics?: NewsTopic[]
+  sources?: string[]
+  count?: number
+  summarize?: boolean
+  /** Stocks: symbols. */
+  symbols?: string[]
+  /** Sports: league id (nfl, nba…) and a team name. */
+  league?: string
+  team?: string
+}
+
+export type Routine = {
+  id: string
+  name: string
+  /** Said or typed on their own, these run the routine on this Mac (no API call). */
+  phrases: string[]
+  steps: RoutineStep[]
+  /** Optional: runs and speaks on its own (off by default). */
+  schedule: { enabled: boolean; time: string; repeat: AutomationRepeat }
+  nextAt?: number
+  lastRunAt?: number
+  createdAt: number
+}
+
+export type BriefLine = { title: string; detail?: string; meta?: string; url?: string; tone?: 'up' | 'down' | 'warn' }
+export type BriefSection = { kind: RoutineStepKind; title: string; text?: string; lines?: BriefLine[]; error?: string }
+export type BriefData = { routine: string; greeting: string; date: string; sections: BriefSection[]; at: number }
+
+export type HealthFinding = { id: string; icon: 'cpu' | 'memory' | 'disk' | 'uptime' | 'trash' | 'cache' | 'login'; title: string; detail: string; level: 'ok' | 'warn' | 'bad' }
+export type HealthFix = { id: string; kind: 'quit_app' | 'empty_trash' | 'clear_caches' | 'restart'; title: string; detail: string; recommended: boolean; app?: string }
+export type HealthData = { id: string; findings: HealthFinding[]; fixes: HealthFix[]; at: number; done?: string[]; busy?: boolean }
+
+export type TidyGroup = { folder: string; count: number; names: string[] }
+export type TidyData = { id: string; state: 'preview' | 'done' | 'undone' | 'cancelled'; groups: TidyGroup[]; total: number; left: number; summary?: string }
+
+/** "Plan my week": existing events (grey) and proposed blocks (picked by the user, then added to the "Watson" calendar). */
+export type WeekBlock = { id: string; title: string; start: number; end: number; why?: string }
+export type WeekData = {
+  id: string
+  state: 'proposed' | 'added' | 'undone'
+  days: { date: string; label: string; events: { title: string; start: number; end: number; allDay?: boolean; color?: string }[]; blocks: WeekBlock[] }[]
+  /** Ids of the blocks that were added. */
+  added?: string[]
+  calendar?: string
+  note?: string
 }
