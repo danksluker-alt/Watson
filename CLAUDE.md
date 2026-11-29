@@ -80,8 +80,8 @@
 - Dashboard Widgets tab "Watson" tiles: `pickTiles` (`src/shared/tiles.ts`: widget kinds only, newest per
   city/symbol, max 8, minus `hiddenTiles`) → `tiles:get` rebuilds them live with `paramsOf`/`buildWidget`
   (cached per `REFRESH`). `WatsonTiles.tsx` draws 1×1 squares on the Mac widgets' grid.
-- Free data services (weather, stocks) go through `fetchRetry` (`src/main/tools/net.ts`): 7 s limit, one
-  retry, and a plain "can't reach the internet" message. A second hotkey press within 1.5 s of the one
+- Free data services (weather, stocks) go through `fetchRetry` (`src/main/tools/net.ts`): 6 s limit, three
+  tries with growing pauses (Wi-Fi after wake), and a plain "can't reach the internet" message. A second hotkey press within 1.5 s of the one
   that sent a request is ignored (double press), not treated as cancel.
 - Hold-to-move ends on a page-wide pointerup and when the pill turns into the panel mid-press; the main
   process also stops following the cursor after 30 s. (A lost release once left the window glued to
