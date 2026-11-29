@@ -2578,7 +2578,7 @@ func handle(_ msg: [String: Any]) {
     case "calendar.get":
         Apple.access(.event) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
-            reply(id, data: Apple.event(id: msg["id"] as? String ?? "") ?? NSNull())
+            reply(id, data: Apple.event(id: msg["eventId"] as? String ?? "") ?? NSNull())
         }
     case "ax.edit":
         let bundleId = msg["bundleId"] as? String ?? ""

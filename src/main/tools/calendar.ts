@@ -76,7 +76,7 @@ export async function addEvent(
  */
 export async function eventSaved(helper: Helper, added: { id: string; title: string; start: number }, shown?: CalendarData): Promise<boolean> {
   if (added.id) {
-    const got = await helper.request<{ id?: string; title?: string } | null>('calendar.get', { id: added.id }, 15_000).catch(() => undefined)
+    const got = await helper.request<{ id?: string; title?: string } | null>('calendar.get', { eventId: added.id }, 15_000).catch(() => undefined)
     if (got !== undefined) return Boolean(got?.id)
   }
   const near = (e: CalEvent) => e.title === added.title && Math.abs(e.start - added.start) < 60_000

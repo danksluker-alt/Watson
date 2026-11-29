@@ -35,6 +35,7 @@ const fields = {}
 let calendarLoses = false
 /** POST /sleep { on: true }: the Mac is asleep or just waking, so reading windows fails. */
 let asleep = false
+let eventSeq = 100 // event ids are never reused (removals shrink the list)
 
 // ---------------- Simulated apps ----------------
 
@@ -417,8 +418,8 @@ async function handle(msg) {
       return reply(id)
     }
     case 'calendar.get': {
-      log.calendarGets.push(msg.id)
-      return reply(id, events.find((e) => e.id === msg.id) ?? null)
+      log.calendarGets.push(msg.eventId)
+      return reply(id, events.find((e) => e.id === msg.eventId) ?? null)
     }
     case 'speak':
       log.spoken.push(msg.text)
@@ -550,7 +551,7 @@ async function handle(msg) {
     case 'calendar.events':
       return reply(id, events.filter((e) => e.start < msg.to && e.end > msg.from))
     case 'calendar.add': {
-      const e = { id: `ev${events.length + 1}`, title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: msg.calendar || 'Home', color: '#BF5AF2', location: msg.location }
+      const e = { id: `ev${++eventSeq}`, title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: msg.calendar || 'Home', color: '#BF5AF2', location: msg.location }
       if (!calendarLoses) events.push(e)
       log.calendarAdds.push(e)
       return reply(id, e)
