@@ -431,7 +431,7 @@ async function handle(msg) {
       lastPartial = ''
       log.listens.push({ silence: msg.silence, punctuation: msg.punctuation !== false })
       out({ ev: 'listening', session })
-      return reply(id)
+      return reply(id, { session })
     case 'listen.stop':
       // Like the real helper: stopping with words heard finishes with them.
       if (listening && lastPartial) out({ ev: 'final', text: lastPartial, session })

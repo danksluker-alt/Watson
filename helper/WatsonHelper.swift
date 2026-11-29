@@ -2449,7 +2449,7 @@ func handle(_ msg: [String: Any]) {
         if let g = msg["voiceGender"] as? String { voice.gender = g }
         reply(id)
     case "listen.start":
-        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id) }
+        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id, data: ["session": voice.session]) }
         catch { reply(id, ok: false, error: error.localizedDescription); emit(["ev": "error", "message": error.localizedDescription]) }
     case "listen.stop":
         if voice.listening && !voice.lastText.isEmpty { voice.finish(voice.session) } else { voice.endRecognition(cancel: true) }

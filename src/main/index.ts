@@ -807,6 +807,13 @@ function takeOver(current: string) {
 
 /** Bumped by each listen.start, so a late failure of an older one is ignored. */
 let listenSeq = 0
+/**
+ * The helper's recognition session for the current listen (from listen.start's result). Words
+ * from any other session (one cancelled a moment ago, still in the pipe) are dropped. null: not
+ * known yet (nothing counts); 'any': an older helper that doesn't say.
+ */
+let listenSession: number | 'any' | null = null
+const fromThisListen = (session: unknown) => listenSession === 'any' || (typeof session === 'number' && session === listenSession)
 
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean } = {}) {
   listenKind = kind
@@ -822,7 +829,12 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
   const silence = opts.hold ? 30 : store.state.capture === 'review' ? 1.8 : 1.1
   const seq = ++listenSeq
-  helper.request('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).catch((e: Error) => {
+  listenSession = null
+  helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
+    if (seq !== listenSeq) return
+    if (typeof r?.session === 'number') listenSession = Math.max(r.session, typeof listenSession === 'number' ? listenSession : 0)
+    else if (listenSession === null) listenSession = 'any'
+  }, (e: Error) => {
     console.error('[watson] listen.start failed:', e.message)
     // Only the newest listen may reset things (the user may have moved on).
     if (seq !== listenSeq) return
@@ -956,9 +968,13 @@ function onHelperEvent(e: HelperEvent) {
     case 'level':
       liveOverlay()?.webContents.send('level', e.value)
       break
+    case 'listening':
+      // Emitted (in order) before the listen's words: the newest session is the one that counts.
+      if (listening && typeof e.session === 'number' && (typeof listenSession !== 'number' || e.session > listenSession)) listenSession = e.session
+      break
     case 'partial':
       // Words still in the pipe from a listen that was cancelled must not reopen "listening".
-      if (!listening) break
+      if (!listening || !fromThisListen(e.session)) break
       // Talking to Watson acknowledges a timer that's ringing.
       if (store.state.ringing) stopRinging()
       clearTimer('noSpeech')
@@ -967,8 +983,9 @@ function onHelperEvent(e: HelperEvent) {
       store.set({ transcript: e.text })
       break
     case 'final':
-      // Words from a listen that was already cancelled (you took over by typing) are dropped.
-      if (!listening) break
+      // Words from a listen that was already cancelled (you took over by typing) are dropped, and so
+      // are words from an earlier session that arrive after a new listen started.
+      if (!listening || !fromThisListen(e.session)) break
       console.log(`[watson] heard ${e.text.split(/\s+/).filter(Boolean).length} words (${dictateApp ? 'into app' : store.state.capture})`)
       listening = false
       if (dictateApp) {
@@ -982,6 +999,7 @@ function onHelperEvent(e: HelperEvent) {
       else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !modes.active()?.live)
       break
     case 'nospeech':
+      if (listening && !fromThisListen(e.session)) break
       console.log('[watson] no speech')
       listening = false
       if (dictateApp) endAppDictation()
