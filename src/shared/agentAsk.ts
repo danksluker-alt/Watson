@@ -1,0 +1,208 @@
+// What an AI app is waiting for, read from its window without a model call: an approval prompt
+// (its own Allow / Deny buttons), a numbered choice, a yes/no question, an open question, or a
+// native file dialog. Also how a spoken or typed answer maps onto it ("the second one", "deny",
+// "tell it …"). Pure, so it can be unit-tested.
+
+export type AskKind = 'approval' | 'options' | 'yesno' | 'question' | 'file'
+
+/** One thing an agent is waiting on the user for (the "Waiting on you" list and its card). */
+export type AgentAsk = {
+  id: string
+  jobId: string
+  agentId: string
+  agent: string
+  kind: AskKind
+  question: string
+  options?: { title: string; detail?: string }[]
+  multiple?: boolean
+  /** Approval: the agent's own buttons, exactly as labelled, in screen order. */
+  buttons?: string[]
+  /** Hash of what is on screen (approval.ts): an answer counts only for this version. */
+  hash: string
+  at: number
+  /** The chat it is in, when known. */
+  chat?: string
+  /** open → sending (the answer is going in) → done / failed. */
+  state: 'open' | 'sending' | 'done' | 'failed'
+  /** What was sent or pressed, or why it failed. */
+  note?: string
+  /** One reminder at most, 10 minutes after the first alert. */
+  reminded?: boolean
+}
+
+export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[] }
+
+const ALLOW = /^(allow|always allow|approve|allow once|allow always|allow for this (chat|session|conversation))\b/i
+const DENY = /^(deny|don'?t allow|do not allow|decline|reject)\b/i
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
+
+/** The agent's approval buttons (Allow once, Always allow, Deny…), when it shows both kinds. */
+export function approvalButtons(buttons: string[]): string[] | null {
+  const labels = [...new Set(buttons.map((b) => b.replace(/\s+/g, ' ').trim()).filter((b) => b && b.length <= 40))]
+  const allow = labels.filter((b) => ALLOW.test(b))
+  const deny = labels.filter((b) => DENY.test(b))
+  if (!allow.length || !deny.length) return null
+  return labels.filter((b) => ALLOW.test(b) || DENY.test(b)).slice(0, 4)
+}
+
+const NUMBERED = /^\s*(?:\*\*)?(\d{1,2}|[A-H])[.)]\s+(.+?)\s*$/
+const MULTI = /\b(several|multiple|any of (these|them)|all that apply|one or more|or more of)\b/i
+const ASKS = /\b(which|choose|pick|select|prefer|would you like|do you want|should i|let me know)\b/i
+const YESNO = /^(would you like|do you want|shall i|should i|can i|may i|want me to|is it (ok|okay|alright)|ok to|okay to|ready for me to|do you approve|are you (ok|okay|happy) (with|for)|confirm|is that (ok|okay|right|correct))\b/i
+
+/** "Title — detail", "Title: detail", "**Title** - detail". */
+function splitOption(raw: string): { title: string; detail?: string } {
+  const t = raw.replace(/\*\*/g, '').trim()
+  const m = /^(.{2,60}?)\s+(?:[—–-]|:)\s+(.+)$/.exec(t) ?? /^(.{2,60}?):\s+(.+)$/.exec(t)
+  if (m) return { title: m[1].trim(), detail: clip(m[2].trim(), 120) }
+  return { title: clip(t, 90) }
+}
+
+/** The last sentence of a line (questions come at the end of a paragraph). */
+const lastSentence = (line: string) => (line.match(/[^.!?]+[.!?]*["'”’)]*\s*$/)?.[0] ?? line).trim()
+
+/**
+ * Reads what the agent is waiting for from its newest reply (lines), its buttons and whether a
+ * native file dialog is open. Null: nothing for the user to answer (a finished answer, or work).
+ */
+export function classifyAsk(input: { lines: string[]; buttons?: string[]; dialog?: { kind: 'file'; title?: string } | null }): AskRead | null {
+  const lines = input.lines.map((l) => l.trim()).filter(Boolean)
+  if (input.dialog?.kind === 'file') return { kind: 'file', question: input.dialog.title ? clip(input.dialog.title, 160) : 'It is asking for a file.' }
+  const buttons = approvalButtons(input.buttons ?? [])
+  if (buttons) {
+    const asking = [...lines].reverse().find((l) => /\b(allow|permission|approve|wants? to|would like to|access|use the|run)\b/i.test(l) && l.length <= 300)
+    return { kind: 'approval', question: clip(asking ?? 'It is asking for your permission.', 200), buttons }
+  }
+  if (!lines.length) return null
+  // A numbered list near the end (at most two lines after it, like "Pick one or several.").
+  let end = -1
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 3); i--) {
+    if (NUMBERED.test(lines[i])) {
+      end = i
+      break
+    }
+  }
+  if (end >= 0) {
+    let start = end
+    while (start > 0 && NUMBERED.test(lines[start - 1])) start--
+    const items = lines.slice(start, end + 1).map((l) => NUMBERED.exec(l)!)
+    const first = items[0][1].toUpperCase()
+    const after = lines.slice(end + 1).join(' ')
+    const before = lines.slice(Math.max(0, start - 2), start).reverse()
+    const q = before.find((l) => /\?\s*$/.test(l) || ASKS.test(l)) ?? (/\?\s*$/.test(after) || ASKS.test(after) ? after : undefined)
+    if (items.length >= 2 && items.length <= 8 && (first === '1' || first === 'A') && q) {
+      return {
+        kind: 'options',
+        question: clip(lastSentence(q), 160),
+        options: items.map((m) => splitOption(m[2])),
+        ...(MULTI.test(`${q} ${after}`) ? { multiple: true } : {}),
+      }
+    }
+  }
+  const last = lines[lines.length - 1]
+  if (!/\?["'”’)]*\s*$/.test(last)) return null
+  const q = lastSentence(last)
+  return { kind: YESNO.test(q) || /\(y(es)?\/n(o)?\)/i.test(q) ? 'yesno' : 'question', question: clip(q, 200) }
+}
+
+/** What makes two reads the same question (so it isn't raised twice). */
+export const askKey = (a: AskRead) => [a.kind, a.question, ...(a.options ?? []).map((o) => o.title), ...(a.buttons ?? [])].join('␟').toLowerCase()
+
+export type AskAnswer = { type: 'options'; picks: number[] } | { type: 'button'; label: string } | { type: 'yes' } | { type: 'no' } | { type: 'text'; text: string }
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']
+const CARDINALS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|please do|sounds good|that'?s fine|fine|approve|allow|confirm|correct|right)\b/i
+const NO = /^(no|nope|nah|don'?t|do not|never ?mind|cancel|stop|deny|reject|decline)\b/i
+const TELL = /^(?:(?:ok(?:ay)?|and|so)[, ]+)?(?:tell|say to|reply to|answer|ask) (?:it|them|him|her|that|[a-z][\w.-]{1,20})(?: that| to)?[,:]?\s+(.{2,})$/i
+
+/** Option numbers in an answer: "2", "the second one", "two and four", "number 3", "the last one". */
+function picksOf(t: string, n: number): number[] {
+  const out = new Set<number>()
+  for (const m of t.matchAll(/\b(\d{1,2})\b/g)) out.add(Number(m[1]) - 1)
+  ORDINALS.forEach((w, i) => new RegExp(`\\b${w}\\b`).test(t) && out.add(i))
+  // "one" is a number only on its own or next to "number", "and", "or" ("the second one" is 2).
+  CARDINALS.forEach((w, i) => (i === 0 ? /^one$|\b(number|option|and|or) one\b|\bone (and|or)\b/ : new RegExp(`\\b${w}\\b`)).test(t) && out.add(i))
+  if (/\b(last|final) (one|option)\b|^(the )?last$/.test(t)) out.add(n - 1)
+  return [...out].filter((i) => i >= 0 && i < n).sort((a, b) => a - b)
+}
+
+/**
+ * A spoken or typed answer to a card. Null: it doesn't answer this card (likely a new request),
+ * so it goes to Watson as usual.
+ */
+export function parseAskAnswer(text: string, ask: Pick<AgentAsk, 'kind' | 'options' | 'buttons' | 'multiple' | 'agent'>): AskAnswer | null {
+  const raw = text.trim().replace(/[.!]+$/, '')
+  const t = raw.toLowerCase().replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!t) return null
+  const tell = TELL.exec(raw)
+  if (ask.kind === 'approval') {
+    const buttons = ask.buttons ?? []
+    const find = (re: RegExp) => buttons.find((b) => re.test(b))
+    if (t.split(' ').length > 8) return null
+    if (NO.test(t) || /\b(deny|don'?t allow|reject|decline)\b/.test(t)) {
+      const b = find(DENY)
+      return b ? { type: 'button', label: b } : null
+    }
+    // Pressing a label the user said ("allow once", "always allow").
+    const said = buttons.find((b) => t.includes(b.toLowerCase()))
+    if (said) return { type: 'button', label: said }
+    if (/\balways\b/.test(t)) {
+      const b = find(/always/i)
+      return b ? { type: 'button', label: b } : null
+    }
+    if (YES.test(t) || /\ballow\b/.test(t)) {
+      // The narrowest allow: "once" before "always".
+      const b = find(/once|this (chat|session)/i) ?? buttons.find((x) => ALLOW.test(x) && !/always/i.test(x))
+      return b ? { type: 'button', label: b } : null
+    }
+    return null
+  }
+  if (tell) return { type: 'text', text: tell[1].trim() }
+  if (ask.kind === 'options') {
+    const n = ask.options?.length ?? 0
+    if (t.split(' ').length > 10) return null
+    let picks = picksOf(t, n)
+    if (!picks.length) {
+      // Words from a title ("the subagent").
+      const words = t.split(' ').filter((w) => w.length > 3 && !['that', 'this', 'with', 'please', 'want', 'choose', 'pick', 'option'].includes(w))
+      const scored = (ask.options ?? []).map((o, i) => ({ i, s: words.filter((w) => o.title.toLowerCase().includes(w)).length }))
+      const best = scored.sort((a, b) => b.s - a.s)[0]
+      if (best && best.s > 0 && scored.filter((x) => x.s === best.s).length === 1) picks = [best.i]
+    }
+    if (!picks.length) return NO.test(t) ? { type: 'no' } : null
+    return { type: 'options', picks: ask.multiple ? picks : picks.slice(0, 1) }
+  }
+  if (ask.kind === 'yesno') {
+    if (t.split(' ').length > 8) return null
+    if (NO.test(t)) return { type: 'no' }
+    if (YES.test(t)) return { type: 'yes' }
+    return null
+  }
+  return null
+}
+
+/** The words that go back into the agent's chat for an answer. */
+export function answerText(ask: Pick<AgentAsk, 'options'>, a: AskAnswer): string {
+  if (a.type === 'options') {
+    const chosen = a.picks.map((i) => `${i + 1}. ${ask.options?.[i]?.title ?? ''}`)
+    return `${chosen.length > 1 ? 'I choose these' : 'I choose'}: ${chosen.join('; ')}.`
+  }
+  if (a.type === 'yes') return 'Yes, go ahead.'
+  if (a.type === 'no') return "No, don't do that."
+  if (a.type === 'text') return a.text
+  return ''
+}
+
+/** The pill's and the notification's short line. */
+export function askHeadline(a: Pick<AgentAsk, 'agent' | 'kind'>): string {
+  if (a.kind === 'approval') return `${a.agent} needs your approval`
+  if (a.kind === 'file') return `${a.agent} is asking for a file`
+  return `${a.agent} has a question for you`
+}
+
+/** Reminders: one, after 10 minutes of no answer. */
+export const REMIND_AFTER_MS = 10 * 60_000
+export function needsReminder(a: Pick<AgentAsk, 'at' | 'reminded' | 'state'>, now: number): boolean {
+  return a.state === 'open' && !a.reminded && now - a.at >= REMIND_AFTER_MS
+}

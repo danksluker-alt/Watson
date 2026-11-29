@@ -1,0 +1,25 @@
+{
+  "_about": "Shape of a Claude desktop reply that ends in a numbered question, as ax.snapshot returns it. Made-up roles and companies; no personal data.",
+  "app": "com.anthropic.claudefordesktop",
+  "prompt": "Use my attached resume to apply for some product design jobs for me.",
+  "window": {
+    "title": "Claude",
+    "busy": false,
+    "lines": [
+      "Claude",
+      "You said: Use my attached resume to apply for some product design jobs for me.",
+      "Use my attached resume to apply for some product design jobs for me.",
+      "Alex Doe Resume.pdf",
+      "Claude responded: I read your resume and found three openings that fit.",
+      "I read your resume and found three openings that fit.",
+      "Which one should I apply to first?",
+      "1. Product Designer — Northwind Health, remote",
+      "2. UX Designer — Contoso Labs, Austin",
+      "3. Design Intern — Fabrikam, Provo",
+      "Copy",
+      "Retry",
+      "Claude can make mistakes. Please double-check responses."
+    ],
+    "buttons": ["Copy", "Retry", "Share"]
+  }
+}

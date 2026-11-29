@@ -1,0 +1,22 @@
+{
+  "_about": "Shape of the Claude desktop app's tool-permission prompt, as the helper's ax.snapshot returns it (lines plus the window's button labels). Made-up job site and names; no personal data.",
+  "app": "com.anthropic.claudefordesktop",
+  "prompt": "Apply to the three product design roles we found, using my attached resume.",
+  "window": {
+    "title": "Claude",
+    "busy": true,
+    "lines": [
+      "Claude",
+      "Navigation",
+      "You said: Apply to the three product design roles we found, using my attached resume.",
+      "Apply to the three product design roles we found, using my attached resume.",
+      "Alex Doe Resume.pdf",
+      "Claude responded: I'll open the first posting and fill in the application.",
+      "I'll open the first posting and fill in the application.",
+      "Allow Claude to use Chrome from Claude in Chrome?",
+      "Claude wants to fill in the form on careers.example.com",
+      "Claude is responding"
+    ],
+    "buttons": ["Share", "Stop response", "Allow once", "Always allow", "Deny", "Copy"]
+  }
+}
