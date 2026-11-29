@@ -15,12 +15,27 @@ export type Assistant = {
   /** Its Mac apps (any of them counts as installed). */
   bundleIds: string[]
   chatMenu?: string[]
+  /** Places inside its Mac app that work like their own agent (Claude Duet, Claude's agent mode). */
+  modes?: AssistantMode[]
 }
+
+/** A mode of an assistant's Mac app that the user can name as an agent of its own. */
+export type AssistantMode = { id: string; name: string; view?: string; place: string; aliases: string[]; about: string }
 
 export const ASSISTANTS: Assistant[] = [
   { id: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com/', bundleIds: ['com.openai.chat'] },
   // Claude's app also has a Code view where ⌘N starts a coding session: switch to chat first.
-  { id: 'claude', name: 'Claude', url: 'https://claude.ai/new', bundleIds: ['com.anthropic.claudefordesktop'], chatMenu: ['Go', 'Claude'] },
+  // Claude Duet (a preview in the Claude app): its agent mode, opened from the sidebar of the app's
+  // "Claude" view (checked on Claude 7.37095: an entry "Claude Duet, Preview"; its box says "Message
+  // Claude Duet"). Speech recognition hears it as "Claude Do It" or "Claude duet".
+  {
+    id: 'claude',
+    name: 'Claude',
+    url: 'https://claude.ai/new',
+    bundleIds: ['com.anthropic.claudefordesktop'],
+    chatMenu: ['Go', 'Claude'],
+    modes: [{ id: 'claude-duet', name: 'Claude Duet', view: 'Claude', place: 'Claude Duet', aliases: ['Claude Do It', 'Claude Duet', 'Claude to it', 'Claude do it', 'Duet', 'Do It', 'Claude agent', 'Claude agent mode', 'agent mode'], about: "Claude's agent mode in the Claude app: it works on its own (browsing, filling forms, applying)" }],
+  },
   { id: 'gemini', name: 'Gemini', url: 'https://gemini.google.com/app', bundleIds: ['com.google.GeminiMacOS'] },
   // com.anysphere.sand is the "Grok Bot" desktop app.
   { id: 'grok', name: 'Grok', url: 'https://grok.com/', bundleIds: ['ai.x.grok', 'com.anysphere.sand'] },
@@ -143,4 +158,39 @@ export function addAppAgent(agents: AgentTarget[], app: InstalledApp): AgentTarg
   const rest = agents.map((a) => (a === clash && a.kind === 'web' ? { ...a, id: a.id === base ? `${base}-web` : a.id, name: `${a.name} (web)`, enabled: false } : a))
   const id = rest.some((a) => a.id === base) ? `${base}-app` : base
   return [...rest, { id, name, kind: 'app', bundleId: app.bundleId, chatMenu: KNOWN_AI_APPS[app.bundleId]?.chatMenu, enabled: true }]
+}
+
+/** The modes of an agent's app (Claude Duet for the Claude app), if it is a Mac app agent. */
+export function modesOf(a: AgentTarget): AssistantMode[] {
+  return a.kind === 'app' && !a.mode ? (assistantOf(a)?.modes ?? []) : []
+}
+
+/**
+ * The agents Watson can hand to: the enabled ones, plus a mode of an enabled app (Claude Duet when the
+ * Claude app is on) as an agent of its own. Modes are never stored in settings.
+ */
+export function withModes(agents: AgentTarget[]): AgentTarget[] {
+  const on = agents.filter((a) => a.enabled)
+  const out = [...on]
+  for (const a of on) {
+    for (const m of modesOf(a)) {
+      if (out.some((x) => x.id === m.id)) continue
+      out.push({ id: m.id, name: m.name, kind: 'app', bundleId: a.bundleId, enabled: true, mode: { view: m.view, place: m.place }, aliases: m.aliases, modeOf: a.id })
+    }
+  }
+  return out
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** An agent by id, name or another name people say ("Claude Do It" → Claude Duet). */
+export function matchAgent(agents: AgentTarget[], idOrName: string): AgentTarget | undefined {
+  const q = plain(idOrName)
+  if (!q) return undefined
+  return (
+    agents.find((a) => a.id === idOrName.trim().toLowerCase()) ??
+    agents.find((a) => plain(a.name) === q) ??
+    agents.find((a) => (a.aliases ?? []).some((x) => plain(x) === q)) ??
+    agents.find((a) => plain(a.name).startsWith(q))
+  )
 }

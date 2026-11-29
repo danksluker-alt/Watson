@@ -35,7 +35,8 @@ export function DelegationCard({ data }: { data: DelegationData }) {
           <strong>{data.agent}</strong>
           <span className={`status ${data.status}`}>
             {busy ? <span className="spinner" /> : data.status === 'done' ? <Check size={12} /> : <Warning size={12} />}
-            {STATUS[data.status]}
+            {/* Called off before anything was typed (a No on the Send card, Esc): it isn't a failure. */}
+            {data.status === 'failed' && /^(Cancelled|Not sent)/.test(data.error ?? '') ? 'Not sent' : STATUS[data.status]}
           </span>
         </div>
       </div>

@@ -24,7 +24,12 @@ let waking = false
 let session = 0
 let speakQueue = []
 let speaking = false
+/** The sentence being spoken now (POST /echo plays it back into the mic, as a plain mic would hear it). */
+let speakingNow = null
+/** Echo cancellation on the mic (POST /echo-cancel turns it off: the plain-mic fallback). */
+let echoOn = true
 let speakGen = 0
+let speechScale = 1
 /** How slowly the simulated AIs answer (1 = about 2.4 s); POST /slow sets it, /reset restores it. */
 let answerScale = 1
 /** The words heard so far in this listen: like the real helper, listen.stop finishes with them. */
@@ -117,6 +122,8 @@ const REPLIES = {
 let spotlight = []
 /** The message box doesn't take pasted files (POST /attach { fail: true }). */
 let attachFails = false
+/** The Claude app has no Claude Duet (POST /duet { missing: true }): a hand-off to it types nothing. */
+let duetMissing = false
 
 /**
  * "I choose: 2. UX Designer": Claude starts applying and stops at its browser permission prompt (its
@@ -370,35 +377,38 @@ function pumpSpeech() {
   speaking = true
   const gen = speakGen
   const item = speakQueue.shift()
+  speakingNow = item
   out({ ev: 'speak.start', id: item.id })
+  // POST /slow-speech makes sentences last longer (time to talk over them in a test).
   setTimeout(() => {
     if (gen !== speakGen) return
     speaking = false
+    speakingNow = null
     if (speakQueue.length) pumpSpeech()
     else out({ ev: 'speak.idle' })
-  }, Math.min(1200, 120 + item.text.length * 6))
+  }, Math.min(1200 * speechScale, (120 + item.text.length * 6) * speechScale))
 }
 
 function stopSpeech() {
   const was = speaking || speakQueue.length > 0
   speakGen++
   speaking = false
+  speakingNow = null
   speakQueue = []
   if (was) out({ ev: 'speak.idle', stopped: true })
 }
 
-async function say(text) {
+/** Like the real helper: words heard while Watson talks are flagged, and the app decides whether
+ *  they're the user talking over it (then it sends speak.stop) or Watson's own voice. */
+async function say(text, { voice = true } = {}) {
   if (!listening) return false
   const sid = session
-  if (speaking || speakQueue.length) {
-    stopSpeech()
-    out({ ev: 'bargein' })
-  }
   const words = text.split(/\s+/)
   for (let i = 1; i <= words.length; i++) {
     if (sid !== session || !listening) return true
     out({ ev: 'level', value: 0.4 + Math.random() * 0.4 })
-    out({ ev: 'partial', text: words.slice(0, i).join(' '), session: sid })
+    const over = speaking || speakQueue.length > 0
+    out({ ev: 'partial', text: words.slice(0, i).join(' '), session: sid, ...(over ? { speaking: true, voice, echo: echoOn } : {}) })
     lastPartial = words.slice(0, i).join(' ')
     await sleep(35)
   }
@@ -431,7 +441,7 @@ async function handle(msg) {
       lastPartial = ''
       log.listens.push({ silence: msg.silence, punctuation: msg.punctuation !== false })
       out({ ev: 'listening', session })
-      return reply(id, { session })
+      return reply(id, { session, echo: echoOn })
     case 'listen.stop':
       // Like the real helper: stopping with words heard finishes with them.
       if (listening && lastPartial) out({ ev: 'final', text: lastPartial, session })
@@ -539,12 +549,19 @@ async function handle(msg) {
         claudeChats.list = [title, ...claudeChats.list.filter((t) => t !== title)].slice(0, 8)
         claudeChats.current = title
       }
+      // Claude Duet (a place inside the Claude app): switched to and checked first, or nothing is pasted.
+      if (target === CLAUDE && msg.mode?.place) {
+        if (duetMissing) {
+          log.failedSends.push({ mode: msg.mode, text: msg.text })
+          return reply(id, undefined, false, `I couldn't find ${msg.mode.place} in the app, so nothing was sent.`)
+        }
+      }
       const files = Array.isArray(msg.files) ? msg.files : []
       if (files.length && attachFails) {
         log.failedSends.push({ files, text: msg.text })
         return reply(id, undefined, false, "The app didn't take the file, so nothing was sent.")
       }
-      log.sent.push({ target, url: msg.url, bundleId: msg.bundleId, text: msg.text, newChat: msg.newChat, openChat: msg.openChat ?? null, image: msg.image ? msg.image.length : 0, files })
+      log.sent.push({ target, url: msg.url, bundleId: msg.bundleId, text: msg.text, newChat: msg.newChat, openChat: msg.openChat ?? null, image: msg.image ? msg.image.length : 0, files, mode: msg.mode ?? null, avoidPlaces: msg.avoidPlaces ?? [] })
       // The chip shows the file's name above the message, like the real app.
       if (files.length && target === CLAUDE) apps[CLAUDE].windows[0].lines.push(...files.map((f) => f.split('/').pop()))
       await sleep(300)
@@ -695,7 +712,24 @@ http
       res.statusCode = ok ? 200 : 409
       return res.end(JSON.stringify({ ok }))
     }
-    if (req.url === '/state') return res.end(JSON.stringify({ listening, waking, speaking: speaking || speakQueue.length > 0, fields, ...log }))
+    if (req.url === '/echo') {
+      // Watson's own voice reaching the mic: the sentence being spoken now, heard word by word (with a
+      // voice level, the worst case), then finished as if the user had said it.
+      if (!listening || !speakingNow) return res.end(JSON.stringify({ ok: false, listening, speaking: Boolean(speakingNow) }))
+      const said = speakingNow.text
+      const ok = await say(said, { voice: body.voice ?? true })
+      return res.end(JSON.stringify({ ok, said }))
+    }
+    if (req.url === '/echo-cancel') {
+      echoOn = Boolean(body.on)
+      out({ ev: 'mic', echo: echoOn })
+      return res.end('{}')
+    }
+    if (req.url === '/slow-speech') {
+      speechScale = Number(body.scale) || 1
+      return res.end('{}')
+    }
+    if (req.url === '/state') return res.end(JSON.stringify({ listening, waking, speaking: speaking || speakQueue.length > 0, speakingText: speakingNow?.text ?? null, fields, ...log }))
     if (req.url === '/ptt') {
       // The hold-to-talk key went down or up (or another key was pressed while it was held).
       out({ ev: 'ptt', state: body.state })
@@ -724,14 +758,22 @@ http
       // A prompt left waiting for approval doesn't carry over.
       for (const a of Object.values(apps)) for (const w of a.windows) if (w.buttons?.length || w.dialog) Object.assign(w, { buttons: [], dialog: null, busy: false })
       answerScale = 1
+      speechScale = 1
+      if (!echoOn) out({ ev: 'mic', echo: true })
+      echoOn = true
       screenAllowed = true
       screenAfterRestart = false
       locationSticks = true
       limitedSites = []
       spotlight = []
       attachFails = false
+      duetMissing = false
       calendarLoses = false
       asleep = false
+      return res.end('{}')
+    }
+    if (req.url === '/duet') {
+      duetMissing = Boolean(body.missing)
       return res.end('{}')
     }
     if (req.url === '/spotlight') {

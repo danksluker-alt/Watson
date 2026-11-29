@@ -15,6 +15,7 @@ import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
 import { describePersonality, personalityLine, personalityPatch } from './personality'
 import { parseComparison } from './handoffText'
+import { withModes } from '@shared/aiApps'
 import { costOf, record, spentToday } from './usage'
 import { getWeather, weatherForModel } from './tools/weather'
 import { locator, weatherHere } from './location'
@@ -233,7 +234,12 @@ const PinInput = z.object({
   size: z.enum(['small', 'medium', 'large']).optional(),
 })
 
+/** How an agent is named for the model: a mode of an app says what it is and what people call it. */
+const agentLabel = (a: Settings['agents'][number]) => (a.mode ? `${a.id} (${a.name}: the agent mode inside the Claude app${a.aliases?.length ? `; the user may call it "${a.aliases.slice(0, 2).join('" or "')}" or "agent mode"` : ''})` : `${a.id} (${a.name})`)
+
 function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
+  // Modes of an app (Claude Duet) are agents to hand to, but not to ask side by side with that same app.
+  const handTo = withModes(settings.agents)
   const agents = settings.agents.filter((a) => a.enabled)
   const tools: Anthropic.Beta.BetaToolUnion[] = [
     {
@@ -547,15 +553,15 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: {} },
     },
   ]
-  if (agents.length) {
+  if (handTo.length) {
     tools.push({
       name: 'delegate',
       description:
-        `Type a request into one of the user's AI agents (Mac apps or chat websites), which have their own tools and connectors (Gmail, Drive, code, files, web research, X/Twitter for Grok). Use it for: coding or changing their website/projects, anything needing their email or documents, long research, or whenever they name the agent ("ask Grok…"). The answer comes back later and is summarized for the user. Agents: ${agents.map((a) => `${a.id} (${a.name})`).join(', ')}. Default: ${settings.defaultAgent}.`,
+        `Type a request into one of the user's AI agents (Mac apps or chat websites), which have their own tools and connectors (Gmail, Drive, code, files, web research, X/Twitter for Grok). Use it for: coding or changing their website/projects, anything needing their email or documents, long research, or whenever they name the agent ("ask Grok…"). The answer comes back later and is summarized for the user. Agents: ${handTo.map(agentLabel).join(', ')}. Default: ${settings.defaultAgent}. Use the exact agent the user named: a mode (Claude Duet) is not plain Claude.`,
       input_schema: {
         type: 'object',
         properties: {
-          agent: { type: 'string', enum: agents.map((a) => a.id) },
+          agent: { type: 'string', enum: handTo.map((a) => a.id) },
           request: { type: 'string', description: 'A clear, complete prompt written as the user, keeping every detail they gave.' },
           sensitive: { type: 'boolean', description: 'true if it would send, post, delete, buy or change something that cannot be undone' },
           chat: {

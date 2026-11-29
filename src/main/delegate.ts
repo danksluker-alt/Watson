@@ -16,6 +16,7 @@ import { joinNames, withAttachment, type Attachment } from './handoffText'
 export { joinNames }
 import type { Helper } from './helper'
 import { getSettings } from './settings'
+import { matchAgent, modesOf, withModes } from '@shared/aiApps'
 import type { Store } from './store'
 import { AwakeClock, type PendingHandoff, type PendingHandoffs } from './durableHandoffs'
 
@@ -135,10 +136,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Also writing to someone ("email Sarah that…", "text him"), booking, inviting, submitting and committing.
 const RISKY = /\b(send|reply (to|all)|forward|post|publish|tweet|delete|remove|trash|cancel|buy|purchase|order|pay|transfer|merge|deploy|push|submit|commit|invite|e-?mail (him|her|them|back|everyone|\w+ (that|about|saying|to say))|(text|message|dm) (him|her|them|\w+ (that|about|saying))|book (a|an|the|me|my|it|us))\b/i
 
+/** An enabled agent (or a mode of one, like Claude Duet) by id, name or another name people say. */
 export function findAgent(idOrName: string): AgentTarget | undefined {
-  const q = idOrName.trim().toLowerCase()
-  const agents = getSettings().agents.filter((a) => a.enabled)
-  return agents.find((a) => a.id === q) ?? agents.find((a) => a.name.toLowerCase() === q) ?? agents.find((a) => a.name.toLowerCase().startsWith(q))
+  return matchAgent(withModes(getSettings().agents), idOrName)
 }
 
 export class Delegations {
@@ -365,6 +365,8 @@ export class Delegations {
   private async resolveChat(jobId: string, agent: AgentTarget, mode: ChatMode, shown: string, speakPick: boolean, gen = this.gen): Promise<ChatTarget | null> {
     const remembered = this.lastChat.get(agent.id)
     const chatMode = agent.chatMenu?.[agent.chatMenu.length - 1]
+    // A place inside the app (Claude Duet) has one box of its own: no chats to pick from.
+    if (agent.mode) return { newChat: true }
     if (mode === 'new') return { newChat: true }
     // The same conversation: the one Watson used last (opened again if the user moved on), else whatever is open.
     if (mode === 'current') return { newChat: false, openChat: agent.kind === 'app' && remembered && Date.now() - remembered.at < 12 * 3600_000 ? remembered.title : undefined }
@@ -446,6 +448,10 @@ export class Delegations {
               newChat: target.newChat,
               openChat: target.newChat ? undefined : target.openChat,
               chatMenu: agent.kind === 'app' ? agent.chatMenu : undefined,
+              // Claude Duet: switched to (and checked) before anything is typed. A plain Claude hand-off
+              // goes out of it first, so it never lands there by mistake.
+              ...(agent.kind === 'app' && agent.mode ? { mode: agent.mode } : {}),
+              ...(modesOf(agent).length ? { avoidPlaces: modesOf(agent).map((m) => m.place) } : {}),
               text: prompt,
               ...(image ? { image } : {}),
               ...(files.length ? { files: files.map((f) => f.path) } : {}),
@@ -536,7 +542,9 @@ export class Delegations {
           { ...(files?.length ? { files, warning: bigFiles(files) } : {}), signal },
         )
         if (!approved || this.called.has(jobId)) {
-          this.update(jobId, { status: 'failed', error: 'Cancelled' })
+          // A No on the Send card (or the turn was stopped): nothing was typed.
+          this.update(jobId, { status: 'failed', error: 'Cancelled: nothing was typed.' })
+          console.log(`[watson] outcome: hand-off to ${agent.name} not sent (${this.called.has(jobId) ? 'the turn was stopped' : 'the Send card was declined'})`)
           return
         }
         if (approved.text !== prompt) this.update(jobId, { prompt: approved.text })

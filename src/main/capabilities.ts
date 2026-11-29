@@ -2,13 +2,14 @@
 // tool reads permissions (one helper call), keys and settings, and shows a card with a one-tap fix
 // for anything that needs setup. Nothing is guessed: what isn't checked isn't claimed.
 import type { CapabilitiesData, CapabilityItem, PermissionStatus, Settings } from '@shared/types'
+import { withModes } from '@shared/aiApps'
 
 type Inputs = { settings: Settings; permissions: PermissionStatus | null; helperReady: boolean; hasKey: boolean }
 
 const on = (v: string | boolean | undefined) => v === true || v === 'granted' || v === 'authorized'
 
 export function capabilities({ settings, permissions: p, helperReady, hasKey }: Inputs): { text: string; data: CapabilitiesData } {
-  const agents = settings.agents.filter((a) => a.enabled)
+  const agents = withModes(settings.agents)
   const items: CapabilityItem[] = [
     { id: 'answers', name: 'Answers', ok: hasKey, detail: hasKey ? 'Claude answers through your API key' : 'Needs your Anthropic API key', ...(hasKey ? {} : { fix: 'settings' as const }) },
     { id: 'voice', name: 'Listening', ok: helperReady && on(p?.microphone) && on(p?.speech), detail: !helperReady ? 'The voice helper isn’t running' : on(p?.microphone) && on(p?.speech) ? 'Microphone and speech recognition are on' : 'Needs the microphone and speech recognition', ...(helperReady && !on(p?.microphone) ? { fix: 'Microphone' as const } : helperReady && !on(p?.speech) ? { fix: 'SpeechRecognition' as const } : {}) },

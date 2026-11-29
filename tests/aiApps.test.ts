@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp } from '../src/shared/aiApps.ts'
+import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp, matchAgent, modesOf, withModes } from '../src/shared/aiApps.ts'
 import type { AgentTarget } from '../src/shared/types.ts'
 
 const presets: AgentTarget[] = [
@@ -88,4 +88,27 @@ test('adding the same app twice changes nothing; known apps get their chat menu'
   const once = addAppAgent([], { name: 'Claude', bundleId: 'com.anthropic.claudefordesktop' })
   assert.deepEqual(once[0].chatMenu, ['Go', 'Claude'])
   assert.equal(addAppAgent(once, { name: 'Claude', bundleId: 'com.anthropic.claudefordesktop' }).length, 1)
+})
+
+test('Claude Duet: a mode of the Claude app is an agent of its own, by its name or what people say', () => {
+  const claudeApp: AgentTarget = { id: 'claude', name: 'Claude', kind: 'app', bundleId: 'com.anthropic.claudefordesktop', chatMenu: ['Go', 'Claude'], enabled: true }
+  const grok: AgentTarget = { id: 'grok', name: 'Grok', kind: 'web', url: 'https://grok.com/', enabled: true }
+  const all = withModes([claudeApp, grok])
+  const duet = all.find((a) => a.id === 'claude-duet')
+  assert.ok(duet, 'no Claude Duet')
+  assert.deepEqual(duet.mode, { view: 'Claude', place: 'Claude Duet' })
+  assert.equal(duet.bundleId, 'com.anthropic.claudefordesktop')
+  assert.equal(duet.modeOf, 'claude')
+  assert.equal(matchAgent(all, 'Claude Do It')?.id, 'claude-duet')
+  assert.equal(matchAgent(all, 'claude duet')?.id, 'claude-duet')
+  assert.equal(matchAgent(all, 'agent mode')?.id, 'claude-duet')
+  assert.equal(matchAgent(all, 'claude-duet')?.id, 'claude-duet')
+  assert.equal(matchAgent(all, 'Claude')?.id, 'claude')
+  assert.equal(matchAgent(all, 'grok')?.id, 'grok')
+  // A plain Claude hand-off knows which places to stay out of; Duet itself has none.
+  assert.deepEqual(modesOf(claudeApp).map((m) => m.place), ['Claude Duet'])
+  assert.deepEqual(modesOf(duet), [])
+  // Claude's website, or Claude switched off: no Duet.
+  assert.ok(!withModes([{ ...claudeApp, kind: 'web', bundleId: undefined }]).some((a) => a.id === 'claude-duet'))
+  assert.ok(!withModes([{ ...claudeApp, enabled: false }]).some((a) => a.id === 'claude-duet'))
 })
