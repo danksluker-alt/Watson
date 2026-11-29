@@ -97,7 +97,8 @@ export function useLive(s: UIState | null): LiveItem | null {
 }
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
-export const pillWidth = (text: string) => Math.round(Math.max(118, Math.min(320, 58 + text.length * 7.1)))
+// Orb (22) + gap (8) + text + even side padding (14 each), so the pair sits centred with equal margins.
+export const pillWidth = (text: string) => Math.round(Math.max(112, Math.min(320, 58 + text.length * 7.3)))
 
 // ---------------- Hold to move ----------------
 

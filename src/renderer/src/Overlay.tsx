@@ -489,7 +489,9 @@ export function Overlay() {
                   )}
                 </AnimatePresence>
                 <span className="pill-core">
-                  <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 22 : 18} />
+                  <span className="pill-orb">
+                    <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 24 : 22} />
+                  </span>
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
                   {!circle && (
                     <AnimatePresence mode="popLayout" initial={false}>

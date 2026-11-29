@@ -8821,3 +8821,56 @@ html[data-view='webclip'] body {
 .clipbar.added .clipbar-actions {
   visibility: hidden;
 }
+
+/* Resting pill: the orb and its name as one centred pair; the orb glows softly, breathing with it. */
+.island-content > .pill .pill-core {
+  gap: 7px;
+  max-width: calc(100% - 28px);
+}
+
+.pill-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.pill-orb::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(175, 165, 255, 0.5) 0%, rgba(140, 150, 255, 0.18) 45%, transparent 70%);
+  animation: pill-breathe 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.pill-orb > * {
+  position: relative;
+}
+
+@keyframes pill-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.island-content > .pill .pill-label {
+  font-size: 13px;
+  letter-spacing: 0.15px;
+  color: rgba(235, 235, 245, 0.78);
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill-orb::before {
+    animation: none;
+    opacity: 0.7;
+  }
+}
