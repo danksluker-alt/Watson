@@ -8,11 +8,15 @@ import path from 'node:path'
 export type HelperEvent =
   | { ev: 'ready'; permissions: unknown }
   | { ev: 'listening'; session: number }
-  | { ev: 'partial'; text: string; session: number }
+  /** `speaking`: heard while Watson talks (the app decides whether it's the user or Watson's own
+   *  voice); `voice`: a voice louder than the playback was heard; `echo`: echo cancellation is on. */
+  | { ev: 'partial'; text: string; session: number; speaking?: boolean; voice?: boolean; echo?: boolean }
   | { ev: 'final'; text: string; session: number }
   | { ev: 'nospeech'; session: number }
   | { ev: 'level'; value: number }
   | { ev: 'bargein' }
+  /** Echo cancellation came on or went off for the mic (the plain-mic fallback, or a retry that worked). */
+  | { ev: 'mic'; echo: boolean }
   | { ev: 'wake' }
   /** The hold-to-talk key went down or up, or another key was pressed while it was held. */
   | { ev: 'ptt'; state: 'down' | 'up' | 'other' }

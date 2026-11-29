@@ -411,6 +411,8 @@ export type UIState = {
   timers: TimerItem[]
   /** A timer or alarm that just went off and hasn't been dismissed. */
   ringing: TimerItem | null
+  /** Things waiting to be said until the conversation is over (routines, answers, notices): the pill counts them. */
+  queued?: number
   layout: IslandLayout
   pillShape: PillShape
   glance: Glance
@@ -440,7 +442,19 @@ export type AgentTarget = {
   /** Menu path that switches the app to plain chat before "New Chat", e.g. ["Go", "Claude"]. */
   chatMenu?: string[]
   enabled: boolean
+  /**
+   * A place inside the app to switch to before typing (Claude's agent mode, "Claude Duet"): `view` is
+   * the app's main view to pick first (its "Claude" / "Code" switch), `place` the sidebar entry opened
+   * after it. Checked before anything is pasted; never stored in settings (derived from the app's agent).
+   */
+  mode?: AgentMode
+  /** Other names people say for it ("Claude Do It", "agent mode"). */
+  aliases?: string[]
+  /** The agent whose app this is a mode of ("claude"). */
+  modeOf?: string
 }
+
+export type AgentMode = { view?: string; place: string }
 
 export type Settings = {
   hotkey: string

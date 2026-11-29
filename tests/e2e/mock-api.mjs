@@ -173,6 +173,8 @@ export function startMockApi(port) {
     }
     if (/^remove the (\w+) widget/.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'unpin', widget: /^remove the (\w+) widget/.exec(t)[1] } }] }
     if (/due on my to.?do (site|website)/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'todo' } }] }
+    // Claude's agent mode, by the name speech recognition hears ("Claude Do It"): the model may pass that name.
+    if (/^(ask|have|tell) claude (do it|duet)/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'Claude Do It', request: text.replace(/^(ask|have|tell) claude (do it|duet)( to)?/i, '').trim().replace(/^./, (c) => c.toUpperCase()), sensitive: false } }] }
     if (/^(ask|have|tell) grok/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'grok', request: text.replace(/^(ask|have|tell) grok( to)?/i, '').trim().replace(/^./, (c) => c.toUpperCase()), sensitive: false } }] }
     if (/^(ask|have|tell) claude/.test(t)) {
       const req = text.replace(/^(ask|have|tell) claude( to)?/i, '').trim().replace(/^./, (c) => c.toUpperCase())

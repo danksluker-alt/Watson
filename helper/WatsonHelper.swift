@@ -70,8 +70,25 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     var stopOutputWork: DispatchWorkItem?
     var configObserver: NSObjectProtocol?
     var outConfigObserver: NSObjectProtocol?
-    /// Set when voice processing (echo cancellation) failed to start on this Mac; we then use the plain mic.
-    var voiceProcessingFailed = false
+    /// Voice processing (echo cancellation) failed on this Mac: the plain mic is used meanwhile. It is
+    /// tried again when the mic next starts (a new listen after a pause), at most every few minutes
+    /// once it has failed more than once (a failed try can cost the first second of a listen).
+    var vpFailedAt: Date?
+    var vpFailures = 0
+    /// What the app was last told about echo cancellation (nil: nothing yet).
+    var echoReported: Bool?
+    /// A new listen started since the last failure: the next mic start may try echo cancellation again.
+    var vpRetryArmed = false
+    var voiceProcessingFailed: Bool {
+        guard let at = vpFailedAt else { return false }
+        let wait: Double = vpFailures <= 1 ? 0 : vpFailures == 2 ? 300 : vpFailures == 3 ? 1800 : 3600
+        return !vpRetryArmed || Date().timeIntervalSince(at) < wait
+    }
+    func markVoiceProcessingFailed() {
+        vpFailedAt = Date()
+        vpFailures += 1
+        vpRetryArmed = false
+    }
     let playFormat = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
     let recFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
     var engineRunning = false
@@ -114,6 +131,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     // hears Watson itself).
     let speakingNow = Locked<Bool>(false)
     let loudFrames = Locked<Int>(0)
+    /// How loud Watson's own voice is at the mic while it talks (a slow average); a voice clearly
+    /// above it is someone talking over Watson. Audio thread.
+    let echoFloor = Locked<Float>(0)
+    /// When a voice above the playback level was last heard (seconds since 1970).
+    let voiceAt = Locked<Double>(0)
     var duckedAt: Date?
 
     // Speech output (main-thread state)
@@ -185,12 +207,17 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func checkMicAlive() {
         guard listening, engineRunning else { return }
         let gap = Date().timeIntervalSince1970 - lastBufferAt.get()
+        // Echo cancellation delivering audio for a while: it works on this Mac again.
+        if vpFailures > 0, engine.inputNode.isVoiceProcessingEnabled, gap < 0.5, Date().timeIntervalSince(micStartedAt) > 3 {
+            vpFailures = 0
+            vpFailedAt = nil
+        }
         if gap > 1.2 {
             // Seen on an M1 with macOS 27: the echo-cancelling mic starts fine but delivers no audio
             // at all. Fall back to the plain mic, as when echo cancellation fails to start.
-            if engine.inputNode.isVoiceProcessingEnabled && !voiceProcessingFailed {
+            if engine.inputNode.isVoiceProcessingEnabled {
                 log("The echo-cancelling microphone delivered no audio for \(String(format: "%.1f", gap)) s; using the plain microphone.")
-                voiceProcessingFailed = true
+                markVoiceProcessingFailed()
             } else {
                 log("The microphone stopped delivering audio for \(String(format: "%.1f", gap)) s; restarting it.")
             }
@@ -263,13 +290,15 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func ensureEngine() throws {
         stopEngineWork?.cancel()
         if engineRunning && engine.isRunning { return }
+        let tryVP = echoCancellation && !voiceProcessingFailed
+        if tryVP && vpFailedAt != nil { log("Trying echo cancellation again.") }
         do {
-            try startEngine(voiceProcessing: echoCancellation && !voiceProcessingFailed)
-        } catch where echoCancellation && !voiceProcessingFailed {
+            try startEngine(voiceProcessing: tryVP)
+        } catch where tryVP {
             // Seen on an M1 with macOS 27: AUVoiceIO fails to initialize (-10875). Use the plain mic
-            // instead of giving up; barge-in then relies on the word filter in onResult.
+            // instead of giving up; the app then lets only the hotkey or a click interrupt Watson.
             log("Audio engine failed with echo cancellation (\((error as NSError).domain) \((error as NSError).code)); retrying without it.")
-            voiceProcessingFailed = true
+            markVoiceProcessingFailed()
             rebuildEngine()
             try startEngine(voiceProcessing: false)
         }
@@ -313,6 +342,20 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         micStartedAt = Date()
         lastBufferAt.set(Date().timeIntervalSince1970)
         log("Microphone started: \(Int(inFormat.sampleRate)) Hz, \(inFormat.channelCount) ch, echo cancellation \(input.isVoiceProcessingEnabled ? "on" : "off")")
+        reportEcho()
+    }
+
+    /// Echo cancellation on the mic right now (as far as the helper can tell).
+    var echoOn: Bool { engineRunning && engine.inputNode.isVoiceProcessingEnabled }
+
+    /// Tells the app when echo cancellation comes or goes (it decides whether talking over Watson can work).
+    func reportEcho() {
+        let on = echoOn
+        if echoReported == on { return }
+        if echoReported == true && !on { log("Echo cancellation is off now: only the hotkey or a click interrupts Watson.") }
+        if echoReported == false && on { log("Echo cancellation is back on.") }
+        echoReported = on
+        emit(["ev": "mic", "echo": on])
     }
 
     /// Release the microphone (and the orange dot) shortly after we stop needing it.
@@ -337,11 +380,15 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             var sum: Float = 0
             for i in 0..<n { sum += ch[i] * ch[i] }
             let rms = sqrt(sum / Float(max(n, 1)))
-            if speakingNow.get() && engine.inputNode.isVoiceProcessingEnabled {
-                // ~130 ms of voice-level sound while Watson talks: someone is talking over it.
-                let loud = rms > 0.03 ? loudFrames.get() + 1 : 0
+            if speakingNow.get() {
+                // ~130 ms of sound well above Watson's own voice at the mic: someone is talking over it.
+                let floor = echoFloor.get()
+                let loud = rms > max(0.03, floor * 2.5) ? loudFrames.get() + 1 : 0
                 loudFrames.set(loud)
-                if loud == 6 { DispatchQueue.main.async { [weak self] in self?.duck() } }
+                if loud >= 6 { voiceAt.set(Date().timeIntervalSince1970) }
+                // The floor follows the playback slowly and isn't pulled up by the user's voice.
+                if loud == 0 { echoFloor.set(floor == 0 ? rms : floor * 0.97 + rms * 0.03) }
+                if loud == 6 && engine.inputNode.isVoiceProcessingEnabled { DispatchQueue.main.async { [weak self] in self?.duck() } }
             }
             let now = Date().timeIntervalSince1970
             if !wakeOnly.get() && now - lastLevelEmit.get() > 0.05 {
@@ -396,6 +443,14 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             }
             req.contextualStrings = ["Hey Watson", "Hi Watson", "Okay Watson", "Watson"]
             req.addsPunctuation = false
+        }
+        // A new listen (not one carrying straight on from the last): echo cancellation may be tried again.
+        // "Hey Watson" keeps the mic running between its sessions, so a retry that is due rebuilds the
+        // mic then (only while Watson is idle, never in the middle of a conversation).
+        if vpFailedAt != nil {
+            let fresh = !(engineRunning && engine.isRunning)
+            if fresh || wake { vpRetryArmed = true }
+            if wake && !fresh && echoCancellation && !voiceProcessingFailed && !engine.inputNode.isVoiceProcessingEnabled { rebuildEngine() }
         }
         try ensureEngine()
         session += 1
@@ -485,19 +540,17 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         guard sid == session, listening else { return }
         if wakeMode { return onWakeResult(sid, text: text, isFinal: isFinal, error: error) }
         if let text, !text.isEmpty, text != lastText {
-            if isSpeaking {
-                // Ignore what is probably our own voice leaking in; stop only for real new words.
-                // With echo cancellation one new word is enough; without it, two.
-                let spoken = Set(words(spokenText))
-                let novel = words(text).filter { !spoken.contains($0) }
-                let needed = engine.inputNode.isVoiceProcessingEnabled ? 1 : 2
-                if novel.count < needed { return }
-                stopSpeaking(reason: "bargein")
-                emit(["ev": "bargein"])
-            }
             lastText = text
             lastChange = Date()
-            emit(["ev": "partial", "text": text, "session": sid])
+            if isSpeaking {
+                // Heard while Watson talks: maybe the user talking over it, maybe Watson's own voice. The
+                // app decides (it knows what is being said) and stops the voice itself; `voice` says
+                // whether a voice louder than the playback was heard just now.
+                let voice = Date().timeIntervalSince1970 - voiceAt.get() < 1.5
+                emit(["ev": "partial", "text": text, "session": sid, "speaking": true, "voice": voice, "echo": echoOn])
+            } else {
+                emit(["ev": "partial", "text": text, "session": sid])
+            }
         }
         if isFinal || error != nil {
             if !lastText.isEmpty { finish(sid) } else if error != nil {
@@ -771,6 +824,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func checkIdle() {
         guard !isSpeaking else { return }
         speakingNow.set(false)
+        echoFloor.set(0)
         if duckedAt != nil { unduck() }
         spokenText = ""
         announcedIds.removeAll()
@@ -1397,6 +1451,183 @@ enum AX {
         return (chats.first(where: { $0.current })?.title ?? pageTitle(window), chats, mode)
     }
 
+    /// Diagnostics (read-only): switch-like controls in a window — radio groups and their buttons, tabs,
+    /// pop-up buttons, and anything labelled like a mode — to learn an app's mode names. Nothing is pressed.
+    static func controls(_ window: AXUIElement) -> [[String: String]] {
+        var out: [[String: String]] = []
+        var visited = 0
+        let deadline = Date().addingTimeInterval(4)
+        func walk(_ el: AXUIElement, depth: Int, path: String) {
+            visited += 1
+            if visited > 60_000 || depth > 120 || out.count >= 80 || Date() > deadline { return }
+            let role = string(el, kAXRoleAttribute) ?? ""
+            let title = string(el, kAXTitleAttribute) ?? ""
+            let desc = string(el, kAXDescriptionAttribute) ?? ""
+            let label = title.isEmpty ? desc : title
+            let interesting = ["AXRadioGroup", "AXRadioButton", "AXTabGroup", "AXTab", "AXPopUpButton", "AXMenuButton", "AXSegmentedControl"].contains(role)
+                || label.range(of: #"\b(mode|cowork|chat|code)\b"#, options: [.regularExpression, .caseInsensitive]) != nil && label.count < 60
+            if interesting {
+                var v = ""
+                if let b = attr(el, kAXValueAttribute) as? Bool { v = b ? "true" : "false" } else if let s = string(el, kAXValueAttribute) { v = String(s.prefix(60)) }
+                out.append(["role": role, "subrole": string(el, kAXSubroleAttribute) ?? "", "label": String(label.prefix(60)), "value": v, "in": path])
+            }
+            if role == "AXTextArea" || role == "AXTextField" || role == "AXStaticText" { return }
+            let sub = string(el, kAXSubroleAttribute) ?? ""
+            let here = sub.hasPrefix("AXLandmark") ? String(sub.dropFirst(10)) : path
+            for kid in children(el) { walk(kid, depth: depth + 1, path: here) }
+        }
+        walk(window, depth: 0, path: "")
+        return out
+    }
+
+    /// The app's mode switches: every radio button (or tab) in a group, with the one selected. Claude's
+    /// sidebar has a "Mode" group (Claude / Code); a view can have its own switch inside (tabs).
+    static func modeButtons(_ window: AXUIElement) -> [(label: String, selected: Bool, el: AXUIElement)] {
+        var out: [(label: String, selected: Bool, el: AXUIElement)] = []
+        var visited = 0
+        let deadline = Date().addingTimeInterval(3)
+        func walk(_ el: AXUIElement, depth: Int, inGroup: Bool) {
+            visited += 1
+            if visited > 40_000 || depth > 100 || out.count >= 24 || Date() > deadline { return }
+            let role = string(el, kAXRoleAttribute) ?? ""
+            let sub = string(el, kAXSubroleAttribute) ?? ""
+            // A chat's own text and long lists aren't switches.
+            if role == "AXTextArea" || role == "AXTextField" || role == "AXStaticText" || sub == "AXApplicationGroup" { return }
+            if (role == "AXRadioButton" || role == "AXTab") && inGroup {
+                let label = (string(el, kAXTitleAttribute).flatMap { $0.isEmpty ? nil : $0 } ?? string(el, kAXDescriptionAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let on = (attr(el, kAXValueAttribute) as? Bool) == true || (attr(el, kAXSelectedAttribute) as? Bool) == true
+                if !label.isEmpty && label.count <= 30 { out.append((label, on, el)) }
+                return
+            }
+            let group = role == "AXRadioGroup" || role == "AXTabGroup" || sub == "AXTabList"
+            for kid in children(el) { walk(kid, depth: depth + 1, inGroup: inGroup || group) }
+        }
+        walk(window, depth: 0, inGroup: false)
+        return out
+    }
+
+    /// Switches the app to the mode labelled `mode` (a radio button or tab, pressed), and checks it took.
+    /// Returns the modes seen and the one selected afterwards; throws (nothing else is done) if it didn't.
+    static func setMode(_ bundleId: String, mode: String, seconds: Double = 5) throws -> [String: Any] {
+        func read() -> [(label: String, selected: Bool, el: AXUIElement)] {
+            guard let pair = appElement(bundleId), let w = mainWindow(pair.1) else { return [] }
+            return modeButtons(w)
+        }
+        var buttons = read()
+        for _ in 0..<3 where buttons.isEmpty {
+            usleep(600_000)
+            buttons = read()
+        }
+        let same = { (b: (label: String, selected: Bool, el: AXUIElement)) in b.label.caseInsensitiveCompare(mode) == .orderedSame }
+        let before = buttons.first(where: { $0.selected })?.label
+        if let b = buttons.first(where: same), b.selected {
+            return ["mode": b.label, "before": before ?? NSNull(), "changed": false, "modes": buttons.map { $0.label }]
+        }
+        guard let target = buttons.first(where: same) else {
+            throw fail(40, "\(mode) isn't one of the app's modes (\(buttons.map { $0.label }.joined(separator: ", ")))")
+        }
+        AXUIElementPerformAction(target.el, kAXPressAction as CFString)
+        let start = Date()
+        while Date().timeIntervalSince(start) < seconds {
+            usleep(300_000)
+            let now = read()
+            if let b = now.first(where: same), b.selected {
+                usleep(400_000) // the view finishes switching
+                return ["mode": b.label, "before": before ?? NSNull(), "changed": true, "modes": now.map { $0.label }]
+            }
+        }
+        throw fail(41, "The app didn't switch to \(mode)")
+    }
+
+    /// A place inside the app is open (Claude's "Claude Duet"): its message box is labelled with its name
+    /// ("Message Claude Duet"), or the page is titled with it.
+    static func inPlace(_ bundleId: String, _ place: String) -> Bool {
+        guard let pair = appElement(bundleId), let w = mainWindow(pair.1) else { return false }
+        let p = place.lowercased()
+        if let input = findInput(w) {
+            let label = [string(input, "AXPlaceholderValue"), string(input, kAXDescriptionAttribute), string(input, kAXTitleAttribute)]
+                .compactMap { $0?.lowercased() }.joined(separator: " ")
+            if label.range(of: "\\b\(NSRegularExpression.escapedPattern(for: p))\\b", options: .regularExpression) != nil { return true }
+        }
+        if let t = pageTitle(w)?.lowercased() {
+            if t == p { return true }
+            for sep in [" - ", " – ", " — ", " | "] where t.hasSuffix(sep + p) { return true }
+        }
+        return false
+    }
+
+    /// The sidebar entry (button, link, tab) that opens a place: its label is the place's name, maybe
+    /// followed by a note ("Claude Duet, Preview", "Claude Duet (Beta)").
+    static func placeButton(_ bundleId: String, _ place: String) -> AXUIElement? {
+        guard let pair = appElement(bundleId), let w = mainWindow(pair.1) else { return nil }
+        let pattern = "^\(NSRegularExpression.escapedPattern(for: place))(\\s*[,(·–-].*|\\s+(preview|beta|new))?$"
+        var found: AXUIElement?
+        var visited = 0
+        let deadline = Date().addingTimeInterval(3)
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if found != nil || visited > 40_000 || depth > 90 || Date() > deadline { return }
+            let role = string(el, kAXRoleAttribute) ?? ""
+            let sub = string(el, kAXSubroleAttribute) ?? ""
+            if role == "AXTextArea" || role == "AXTextField" || sub == "AXApplicationGroup" || sub == "AXLandmarkMain" { return }
+            if ["AXButton", "AXLink", "AXRadioButton", "AXTab"].contains(role), (attr(el, kAXEnabledAttribute) as? Bool) != false {
+                let label = buttonLabel(el)
+                if label.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil { found = el; return }
+            }
+            for kid in children(el) { walk(kid, depth: depth + 1) }
+        }
+        walk(w, depth: 0)
+        return found
+    }
+
+    /// Opens a place inside the app (Claude Duet): the app's main view first (`view`, in its Mode switch
+    /// or the Go menu), then the sidebar entry with the place's name. Checked: throws (and nothing is
+    /// pasted) unless the place is really open.
+    static func openPlace(_ bundleId: String, view: String?, place: String) throws {
+        if inPlace(bundleId, place) { return }
+        guard let pair = appElement(bundleId) else { throw fail(42, "The app isn't open, so nothing was sent.") }
+        var button = placeButton(bundleId, place)
+        if button == nil, let view, !view.isEmpty {
+            let modes = mainWindow(pair.1).map { modeButtons($0) } ?? []
+            if modes.contains(where: { $0.label.caseInsensitiveCompare(view) == .orderedSame }) {
+                _ = try? setMode(bundleId, mode: view)
+            } else if pressMenu(pair.1, ["Go", view]) {
+                usleep(1_200_000)
+            }
+            // The view's sidebar fills in a moment after the switch.
+            let start = Date()
+            while button == nil && Date().timeIntervalSince(start) < 5 {
+                usleep(400_000)
+                button = placeButton(bundleId, place)
+            }
+        }
+        if button == nil, let item = findMenuItem(pair.1, matching: #"^show sidebar$"#) {
+            AXUIElementPerformAction(item, kAXPressAction as CFString)
+            usleep(800_000)
+            button = placeButton(bundleId, place)
+        }
+        guard let el = button else { throw fail(43, "I couldn't find \(place) in the app, so nothing was sent.") }
+        AXUIElementPerformAction(el, kAXPressAction as CFString)
+        let start = Date()
+        while Date().timeIntervalSince(start) < 8 {
+            usleep(400_000)
+            if inPlace(bundleId, place) {
+                usleep(500_000) // its message box finishes wiring up
+                return
+            }
+        }
+        throw fail(44, "I couldn't switch the app to \(place), so nothing was sent.")
+    }
+
+    /// A plain hand-off must not land in a place like Claude Duet: if one is open, go back out of it.
+    static func leavePlaces(_ bundleId: String, _ places: [String]) {
+        for _ in 0..<2 {
+            guard places.contains(where: { inPlace(bundleId, $0) }), let pair = appElement(bundleId) else { return }
+            if !pressMenu(pair.1, ["Go", "Back"]) { return }
+            usleep(1_200_000)
+        }
+    }
+
     static func normTitle(_ t: String) -> String {
         var s = t.lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: "\u{2018}", with: "'")
@@ -1475,7 +1706,7 @@ enum AX {
     /// text (after a picture, if one is given) and optionally press Return. `openChat`: the message
     /// must go into the chat with this title; if it can't be opened, nothing is pasted.
     /// Returns the bundle id that received it and whether the picture was taken.
-    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, files: [String] = [], submit: Bool, returnFocus: Bool, deadline: Double? = nil) throws -> (target: String, imageAttached: Bool?, filesAttached: Int?) {
+    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, files: [String] = [], submit: Bool, returnFocus: Bool, deadline: Double? = nil, place: (view: String?, name: String)? = nil, avoid: [String] = []) throws -> (target: String, imageAttached: Bool?, filesAttached: Int?) {
         try requireTrust()
         let previous = frontmost()?.bundleId
         var target = ""
@@ -1507,13 +1738,27 @@ enum AX {
                 try waitFront(bundleId, seconds: wasRunning ? 12 : 30)
                 usleep(wasRunning ? 700_000 : 2_500_000)
                 _ = waitForInput(bundleId, seconds: wasRunning ? 3 : 15) // wakes up the app's accessibility tree
-                if newChat, let pair = appElement(bundleId), startNewChat(pair.1, chatMenu: chatMenu) {
-                    usleep(900_000)
-                } else if let chat, !newChat {
-                    try ensureChat(bundleId, title: chat, chatMenu: chatMenu)
+                if let place {
+                    // A place inside the app (Claude Duet) has its own box: open it, never "New Chat"
+                    // (that would leave it). Checked before anything is pasted.
+                    try openPlace(bundleId, view: place.view, place: place.name)
+                } else {
+                    // A plain chat: out of any such place first.
+                    if !avoid.isEmpty { leavePlaces(bundleId, avoid) }
+                    if newChat, let pair = appElement(bundleId), startNewChat(pair.1, chatMenu: chatMenu) {
+                        usleep(900_000)
+                    } else if let chat, !newChat {
+                        try ensureChat(bundleId, title: chat, chatMenu: chatMenu)
+                    }
                 }
                 guard let input = waitForInput(bundleId, seconds: wasRunning ? 6 : 15) else {
                     throw fail(15, "I couldn't find the app's message box, so nothing was sent.")
+                }
+                if let place, !inPlace(bundleId, place.name) {
+                    throw fail(44, "I couldn't switch the app to \(place.name), so nothing was sent.")
+                }
+                if let other = avoid.first(where: { inPlace(bundleId, $0) }) {
+                    throw fail(45, "The app is showing \(other) and I couldn't open a plain chat, so nothing was sent.")
                 }
                 _ = focus(input)
                 box = input
@@ -1521,7 +1766,7 @@ enum AX {
                 throw fail(13, "That agent has no app or website set.")
             }
             // Last check right before typing: still the chat that was asked for.
-            if let chat, !newChat, let pair = appElement(target), let w = mainWindow(pair.1), !sameTitle(readChats(w).current, chat) {
+            if place == nil, let chat, !newChat, let pair = appElement(target), let w = mainWindow(pair.1), !sameTitle(readChats(w).current, chat) {
                 throw fail(17, "The chat “\(chat)” wasn't the open one when it was time to type, so nothing was sent.")
             }
             // Watson stops waiting at some point; past its deadline nothing is typed (it would arrive
@@ -2459,7 +2704,7 @@ func handle(_ msg: [String: Any]) {
         if let g = msg["voiceGender"] as? String { voice.gender = g }
         reply(id)
     case "listen.start":
-        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id, data: ["session": voice.session]) }
+        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id, data: ["session": voice.session, "echo": voice.echoOn]) }
         catch { reply(id, ok: false, error: error.localizedDescription); emit(["ev": "error", "message": error.localizedDescription]) }
     case "listen.stop":
         if voice.listening && !voice.lastText.isEmpty { voice.finish(voice.session) } else { voice.endRecognition(cancel: true) }
@@ -2580,6 +2825,91 @@ func handle(_ msg: [String: Any]) {
                 "\(AX.string(el, kAXRoleAttribute) ?? "") \"\(AX.string(el, "AXPlaceholderValue") ?? AX.string(el, kAXDescriptionAttribute) ?? "")\""
             } ?? "none"])
         }
+    case "ax.controls":
+        // Read-only diagnostics: an app's switch-like controls (mode switches, tabs). Nothing is pressed.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            guard let pair = AX.appElement(bundleId), let window = AX.mainWindow(pair.1) else { reply(id, ok: false, error: "That app isn't open."); return }
+            var r = AX.controls(window)
+            if r.isEmpty { usleep(900_000); r = AX.controls(window) }
+            reply(id, data: r)
+        }
+    case "ax.modes":
+        // Read-only: an app's mode switches (Claude: "Claude" / "Code") and which one is on.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            guard let pair = AX.appElement(bundleId), let window = AX.mainWindow(pair.1) else { reply(id, ok: false, error: "That app isn't open."); return }
+            var b = AX.modeButtons(window)
+            if b.isEmpty { usleep(900_000); b = AX.modeButtons(window) }
+            reply(id, data: ["modes": b.map { $0.label }, "mode": b.first(where: { $0.selected })?.label ?? NSNull()] as [String: Any])
+        }
+    case "ax.setMode":
+        // Switches an app's mode (a radio button or tab with that label) and checks it took. Nothing is typed.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let mode = msg["mode"] as? String ?? ""
+        axQueue.async {
+            do {
+                try AX.requireTrust()
+                guard !mode.isEmpty else { throw AX.fail(40, "No mode given.") }
+                reply(id, data: try AX.setMode(bundleId, mode: mode))
+            } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "ax.top":
+        // Read-only diagnostics: an app's windows and the first levels of each (roles and labels).
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            func row(_ el: AXUIElement, _ depth: Int) -> [String] {
+                let line = String(repeating: "  ", count: depth) + "\(AX.string(el, kAXRoleAttribute) ?? "?") \(AX.string(el, kAXSubroleAttribute) ?? "") \"\(String((AX.string(el, kAXTitleAttribute) ?? AX.string(el, kAXDescriptionAttribute) ?? "").prefix(50)))\" kids=\(AX.children(el).count)"
+                return [line] + (depth < 3 ? AX.children(el).prefix(12).flatMap { row($0, depth + 1) } : [])
+            }
+            let main = AX.mainWindow(pair.1)
+            reply(id, data: ["windows": AX.windows(pair.1).map { w in ["main": main.map { CFEqual($0, w) } ?? false, "tree": row(w, 0)] as [String: Any] }])
+        }
+    case "ax.refresh":
+        // Diagnostics: switches a Chromium app's accessibility tree off and on again (a stuck tree).
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { reply(id, ok: false, error: "That app isn't open."); return }
+            let el = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, kCFBooleanFalse)
+            usleep(800_000)
+            AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            usleep(1_500_000)
+            let roles = AX.windows(el).map { AX.string($0, kAXRoleAttribute) ?? "?" }
+            reply(id, data: ["windows": roles])
+        }
+    case "ax.place":
+        // Read-only: whether a place inside an app (Claude Duet) is open, and whether its sidebar entry is on screen.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let place = msg["place"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            let button = AX.placeButton(bundleId, place)
+            reply(id, data: ["open": AX.inPlace(bundleId, place), "button": button.map { AX.buttonLabel($0) } ?? NSNull()] as [String: Any])
+        }
+    case "ax.openPlace":
+        // Opens a place inside an app (as a hand-off would, checked) without typing anything.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let place = msg["place"] as? String ?? ""
+        axQueue.async {
+            do {
+                try AX.requireTrust()
+                try AX.openPlace(bundleId, view: msg["view"] as? String, place: place)
+                reply(id, data: ["open": true])
+            } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "ax.menu":
+        // Presses one menu item by its path (["Go", "Back"]). Used to switch an app's view back.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let path = msg["path"] as? [String] ?? []
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            reply(id, data: ["pressed": AX.pressMenu(pair.1, path)])
+        }
     case "ax.menus":
         let bundleId = msg["bundleId"] as? String ?? ""
         axQueue.async {
@@ -2604,7 +2934,9 @@ func handle(_ msg: [String: Any]) {
                     files: msg["files"] as? [String] ?? [],
                     submit: msg["submit"] as? Bool ?? true,
                     returnFocus: msg["returnFocus"] as? Bool ?? true,
-                    deadline: msg["deadlineMs"] as? Double)
+                    deadline: msg["deadlineMs"] as? Double,
+                    place: (msg["mode"] as? [String: Any]).flatMap { m in (m["place"] as? String).flatMap { $0.isEmpty ? nil : (view: m["view"] as? String, name: $0) } },
+                    avoid: msg["avoidPlaces"] as? [String] ?? [])
                 var data: [String: Any] = ["bundleId": r.target]
                 if let a = r.imageAttached { data["imageAttached"] = a }
                 if let n = r.filesAttached { data["filesAttached"] = n }

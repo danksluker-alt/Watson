@@ -524,6 +524,79 @@ await scenario('Interrupting Watson while it talks (barge-in)', async () => {
   return 'speech stopped, the new question was answered'
 })
 
+await scenario("Watson hearing its own voice doesn't interrupt it or answer itself", async () => {
+  await helper('/slow-speech', { scale: 4 })
+  const before = (await apiRequests()).length
+  await talk("What's the weather in Lisbon this weekend?")
+  await until(async () => {
+    const st = await helper('/state')
+    return st.speaking && st.listening && st.speakingText
+  }, 8000, 30)
+  await sleep(700) // past the first 600 ms of the sentence, the worst case
+  // The mic hears the sentence being spoken, word for word, loud enough to count as a voice.
+  const r = await helper('/echo', {})
+  assert(r.ok, `no echo was played back: ${JSON.stringify(r)}`)
+  await until(async () => !(await helper('/state')).speaking, 15_000, 50)
+  const st = await helper('/state')
+  assert(!st.commands.includes('speak.stop'), 'Watson stopped talking for its own voice')
+  // Its own words never became a request.
+  await sleep(800)
+  const reqs = (await apiRequests()).slice(before)
+  assert(reqs.every((x) => x.text.includes('Lisbon this weekend') && !x.text.includes(r.said.slice(0, 30))), `its own words were sent to the model: ${reqs.map((x) => x.text.slice(0, 50)).join(' | ')}`)
+  const s2 = await overlay.evaluate(() => window.watson.getState())
+  assert(s2.reply.trim().length > 0, 'the answer was not left on screen')
+  // Talking over it for real still works.
+  return `echo of “${r.said.slice(0, 40)}…” ignored; the answer played to the end`
+})
+
+await scenario('Without echo cancellation the mic stays off while Watson talks; the hotkey still interrupts', async () => {
+  await helper('/echo-cancel', { on: false })
+  await helper('/slow-speech', { scale: 4 })
+  await talk("What's the weather in Lisbon this weekend?")
+  await until(async () => (await helper('/state')).speaking, 8000, 30)
+  for (let i = 0; i < 6; i++) {
+    assert(!(await helper('/state')).listening, 'the mic was open while Watson talked without echo cancellation')
+    await sleep(120)
+  }
+  // The hotkey (a click on the island) stops it and listens; the answer stays on screen.
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => {
+    const st = await helper('/state')
+    return !st.speaking && st.listening
+  }, 5000, 30)
+  const s2 = await overlay.evaluate(() => window.watson.getState())
+  assert(s2.reply.trim().length > 0 && s2.expanded, 'the cut answer was not kept on screen')
+  return 'no listening over the voice; click interrupts; answer kept'
+})
+
+await scenario('A routine due mid-conversation waits until the conversation is over', async () => {
+  await app.evaluate(() => globalThis.__watsonAttentionQuiet(1500))
+  await helper('/slow-speech', { scale: 3 })
+  await talk("What's the weather in Lisbon this weekend?")
+  await until(async () => (await helper('/state')).speaking, 8000, 30)
+  const ok = await app.evaluate(() => globalThis.__watsonRoutineDue('Daily brief'))
+  assert(ok, 'no Daily brief routine')
+  // While the conversation goes on (the answer, then listening for a follow-up) the brief waits in the pill.
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).queued === 1, 10_000, 50)
+  // The whole answer said, then the follow-up listen.
+  await until(async () => (await helper('/state')).spoken.some((t) => t.includes('umbrella')), 15_000, 50)
+  await until(async () => {
+    const s = await overlay.evaluate(() => window.watson.getState())
+    return s.phase === 'listening' && !(await helper('/state')).speaking
+  }, 15_000, 50)
+  const said = (await helper('/state')).spoken.length
+  const mid = await overlay.evaluate(() => window.watson.getState())
+  assert(mid.queued === 1 && mid.panel?.title !== 'Daily brief', 'the brief interrupted the conversation')
+  await sleep(600)
+  assert((await helper('/state')).spoken.length === said, 'something was said during the follow-up listen')
+  // The conversation ends (Esc): after a quiet moment the brief is read, with its panel.
+  await overlay.evaluate(() => window.watson.cancel())
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).panel?.title === 'Daily brief', 8000, 50)
+  const end = await overlay.evaluate(() => window.watson.getState())
+  assert(end.queued === 0, `still ${end.queued} waiting`)
+  return 'queued during the answer and the follow-up, read after the conversation'
+})
+
 await scenario('Natural voice: sentences go as audio, and stopping drops the rest', async () => {
   await overlay.evaluate(() => window.watson.setSettings({ voiceEngine: 'neural', voiceGender: 'male', neuralVoice: '' }))
   try {
@@ -544,6 +617,29 @@ await scenario('Natural voice: sentences go as audio, and stopping drops the res
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ voiceEngine: 'apple' }))
   }
+})
+
+await scenario('Claude Duet: "Claude Do It" goes to Claude\'s agent mode, never a plain chat', async () => {
+  await talk('Ask Claude Do It to find part-time tutoring jobs near me')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.target === 'com.anthropic.claudefordesktop' && sent.mode?.place === 'Claude Duet' && sent.mode?.view === 'Claude', `sent ${JSON.stringify(sent)}`)
+  assert(!sent.avoidPlaces.length, 'Duet told to avoid itself')
+  const job = await until(async () => (await overlay.evaluate(() => window.watson.getState())).jobs.find((j) => j.agent === 'Claude Duet'), 5000)
+  assert(job, 'no Claude Duet card')
+  // A plain Claude hand-off stays out of Duet.
+  await reset()
+  await talk('Ask Claude to summarize the history of jazz')
+  const plain = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(!plain.mode && JSON.stringify(plain.avoidPlaces) === '["Claude Duet"]', `plain ${JSON.stringify(plain)}`)
+  // No Duet in the app: nothing is typed, and the card says so.
+  await reset()
+  await helper('/duet', { missing: true })
+  await talk('Ask Claude Do It to find part-time tutoring jobs near me')
+  await until(async () => (await helper('/state')).failedSends.length === 1, 10_000)
+  const failed = await until(async () => (await overlay.evaluate(() => window.watson.getState())).jobs.filter((j) => j.agent === 'Claude Duet' && j.status === 'failed' && j.error !== 'Cancelled').pop(), 8000)
+  assert(/Claude Duet/.test(failed.error ?? ''), `error ${failed.error}`)
+  assert(!(await helper('/state')).sent.length, 'something was typed')
+  return 'mode switched before typing; plain Claude avoids Duet; missing Duet = nothing sent'
 })
 
 await scenario('Stock chart, switching range', async () => {

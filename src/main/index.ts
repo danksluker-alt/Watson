@@ -38,7 +38,7 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp } from '@shared/aiApps'
+import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
@@ -70,6 +70,8 @@ import { cleanAnswer, parseAskAnswer } from '@shared/agentAsk'
 import { kindOf as kindOfName, OTHER, type AttachedFile } from '@shared/files'
 import type { CategoryEdit } from '@shared/types'
 import os from 'node:os'
+import { ANSWER_QUIET_MS, Attention, QUIET_MS, type Now, type Priority } from './attention'
+import { bargeIn, echoWords, isEcho, stripEcho } from '@shared/echo'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -706,8 +708,26 @@ let speakSeq = 0
 let draftSeq = 0
 let turnPanel: Panel | null = null
 let hovered = false
-/** AI answers (and timer notices) waiting to be read; their panel shows when they're read. */
-const announceQueue: { spoken: string; panel: Panel | null }[] = []
+/** Things waiting to be said (and their panels): routines, answers, notices. One arbiter decides when. */
+const attention = new Attention()
+let attentionTimer: NodeJS.Timeout | null = null
+
+/** Echo cancellation on the mic, as the helper says (null: not known yet, counted as off). */
+let echoCancel: boolean | null = null
+/** What Watson said lately: words heard while its voice can reach the mic are compared with these. */
+const spokenLog: { text: string; at: number }[] = []
+/** When the sentence being spoken started, and when Watson last stopped talking. */
+let sentenceAt = 0
+let speechEndedAt = 0
+/** When the current listen started (a listen that began before Watson stopped talking can hold its voice). */
+let listenStartedAt = 0
+/** Words of this listen heard while Watson's voice could reach the mic (they may be its own voice). */
+let echoWindow = ''
+const recentSpoken = () => {
+  const now = Date.now()
+  while (spokenLog.length && now - spokenLog[0].at > 60_000) spokenLog.shift()
+  return spokenLog.map((s) => s.text)
+}
 const timers: Record<'noSpeech' | 'followUp' | 'collapse', NodeJS.Timeout | null> = { noSpeech: null, followUp: null, collapse: null }
 
 function clearTimer(name: keyof typeof timers) {
@@ -737,16 +757,44 @@ function neuralVoiceNow(): string | null {
 }
 
 function speakSentence(sentence: string) {
+  spokenLog.push({ text: sentence, at: Date.now() })
+  recentSpoken()
   const voice = neuralVoiceNow()
   if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed * (modes.active()?.pace ?? 1))
   else helper.send('speak', { speakId: `s${++speakSeq}`, text: sentence })
 }
 
+/** When Watson's voice was last cut short (its answer then stays on screen). */
+let speechCutAt = 0
+
 /** Stops Watson's voice at once, including sentences the natural voice is still making. */
 function stopSpeech() {
+  if (speakingActive) speechCutAt = Date.now()
   neuralSpeech.cancel()
   helper.send('speak.stop')
 }
+
+/**
+ * The user talked over Watson: its voice stops and the turn ends, but the words it had shown stay
+ * on screen (the panel opens) so nothing is lost. Hand-offs it started are not called off.
+ */
+function interruptedByUser() {
+  console.log('[watson] interrupted by the user')
+  stopSpeech()
+  if (store.state.ringing) stopRinging()
+  turnAbort?.abort('bargein')
+  responding = false
+  speakingActive = false
+  speechEndedAt = Date.now()
+  attention.delivering = false
+  attention.touch()
+  store.set({ phase: 'listening', transcript: '', ...(store.state.reply ? { expanded: true } : {}) })
+}
+
+/** Confirmations Watson put up on its own (a scheduled shut-down): only their buttons answer them, never a spoken "yes". */
+const quietCards = new Set<string>()
+/** The card on screen, if a spoken yes or no may answer it. */
+const voiceCard = () => (store.state.confirm && !quietCards.has(store.state.confirm.id) ? store.state.confirm : null)
 
 /** Bumped when the user stops things, so a request still being prepared (a screen read) is dropped. */
 let utterSeq = 0
@@ -757,7 +805,7 @@ let utterSeq = 0
  */
 function abortTurn() {
   utterSeq++
-  turnAbort?.abort()
+  turnAbort?.abort('stop')
   turnAbort = null
   responding = false
 }
@@ -788,7 +836,7 @@ function takeOver(current: string) {
   clearTimer('followUp')
   // Typing over a running answer stops it, so nothing keeps talking behind the editor.
   if (store.state.phase === 'thinking' || store.state.phase === 'speaking') {
-    turnAbort?.abort()
+    turnAbort?.abort('bargein')
     responding = false
     stopSpeech()
     speakingActive = false
@@ -801,6 +849,7 @@ function takeOver(current: string) {
   pttListen = false
   const base = String(current ?? '').trim() || store.state.draft?.text.trim() || ''
   const joined = [base, heard].filter(Boolean).join(' ')
+  attention.touch()
   store.set({ draft: { id: ++draftSeq, text: joined }, tucked: false, phase: 'idle', transcript: '', capture: 'review', expanded: true, error: null })
   liveOverlay()?.focus()
 }
@@ -817,6 +866,12 @@ const fromThisListen = (session: unknown) => listenSession === 'any' || (typeof 
 
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean } = {}) {
   listenKind = kind
+  listenStartedAt = Date.now()
+  echoWindow = ''
+  if (kind === 'fresh') {
+    attention.delivering = false
+    attention.touch()
+  }
   if (!helper.ready) {
     store.set({ error: "Voice is off: the helper isn't running. You can still type.", expanded: true })
     return
@@ -831,6 +886,7 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   const seq = ++listenSeq
   listenSession = null
   helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
+    if (typeof (r as { echo?: unknown } | undefined)?.echo === 'boolean') echoCancel = (r as { echo: boolean }).echo
     if (seq !== listenSeq) return
     if (typeof r?.session === 'number') listenSession = Math.max(r.session, typeof listenSession === 'number' ? listenSession : 0)
     else if (listenSession === null) listenSession = 'any'
@@ -847,7 +903,9 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   })
   if (kind === 'fresh') {
     clearTimer('followUp')
-    store.set({ phase: 'listening', transcript: '', reply: activeDraft() ? store.state.reply : '', error: null, notice: null })
+    // An answer cut short a moment ago (the hotkey while Watson talked) stays readable.
+    const cut = Date.now() - speechCutAt < 1500 && Boolean(store.state.reply)
+    store.set({ phase: 'listening', transcript: '', reply: activeDraft() || cut ? store.state.reply : '', ...(cut ? { expanded: true } : {}), error: null, notice: null })
     clearTimer('noSpeech')
     // A held key (or hands-free typing into an app) ends only when the user says so.
     if (!opts.hold) timers.noSpeech = setTimeout(() => {
@@ -879,15 +937,62 @@ function goIdle() {
   store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null })
   liveTalk = false
   armCollapse()
-  // An agent's answer that arrived while Watson was busy is read out now.
-  const next = !activeDraft() && helper.ready ? announceQueue.shift() : undefined
-  if (next) {
-    inputMode = 'voice'
-    store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
-    speakText(next.spoken)
-    return
-  }
+  attention.delivering = false
+  // Something that waited for the conversation to end (an answer, a routine) is read when its time comes.
+  if (deliverWaiting()) return
   syncWake()
+}
+
+/** What Watson is doing, for the arbiter (attention.ts). */
+function attentionNow(): Now {
+  const s = store.state
+  const words = s.phase === 'listening' && Boolean(s.transcript.trim())
+  const busy = responding || speakingActive || s.phase === 'thinking' || s.phase === 'speaking' || words || (listening && listenKind === 'fresh') || Boolean(activeDraft()) || Boolean(s.dictating) || setup.active
+  return { busy, conversing: busy || liveTalk || listening || s.phase === 'listening' }
+}
+
+/** Keeps the pill's count of waiting things, and a timer for when the next one may be said. */
+function syncAttention() {
+  const n = attention.size
+  if ((store.state.queued ?? 0) !== n) store.set({ queued: n })
+  if (attentionTimer) clearTimeout(attentionTimer)
+  attentionTimer = null
+  const wait = attention.nextCheck()
+  if (wait !== null) attentionTimer = setTimeout(() => {
+    attentionTimer = null
+    if (store.state.phase === 'idle' && !listening) deliverWaiting()
+    else syncAttention()
+  }, wait)
+}
+
+/**
+ * Says the next waiting thing if it may be said now (`force`: the user asked for it, a click on the
+ * pill's count). A quiet follow-up listen gives way to a question that belongs to the turn or a timer.
+ * Returns true when something is being said.
+ */
+function deliverWaiting(force = false): boolean {
+  const next = force ? attention.takeFirst() : attention.take(attentionNow())
+  if (!next) {
+    syncAttention()
+    return false
+  }
+  // Waiting quietly for a follow-up: stop listening and say it.
+  if (listening && !store.state.transcript) {
+    clearTimer('followUp')
+    clearTimer('noSpeech')
+    helper.send('listen.cancel')
+    listening = false
+  }
+  syncAttention()
+  if (!helper.ready) {
+    store.set({ phase: 'idle', notice: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
+    return false
+  }
+  attention.delivering = true
+  inputMode = 'voice'
+  store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
+  speakText(next.spoken)
+  return true
 }
 
 /** A wake session was asked for and not stopped since (a real listen also replaces it). */
@@ -917,25 +1022,50 @@ function armCollapse() {
 
 function afterSpeech() {
   if (responding) return
-  const next = announceQueue.shift()
+  const wasDelivering = attention.delivering
+  attention.delivering = false
+  if (!wasDelivering) attention.touch()
+  // Only what belongs to this turn (a "which chat?" question) or a timer follows the answer at once;
+  // anything else waits until the conversation is over.
+  const next = attention.take({ busy: false, conversing: true })
   if (next) {
+    attention.delivering = true
+    syncAttention()
     store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
     speakText(next.spoken)
     return
   }
   if (inputMode !== 'voice') return goIdle()
+  const card = voiceCard()
   // Dictated requests get their answer and that's it: no listening to the room afterwards.
-  if (!liveTalk && !store.state.confirm) return goIdle()
+  if (!liveTalk && !card) return goIdle()
   // Don't keep chaining on things that weren't addressed with the key (side talk).
-  if (unpromptedRun >= MAX_UNPROMPTED && !store.state.confirm) return goIdle()
-  // Conversation mode: keep listening briefly for a follow-up.
-  if (!listening) startListening('watch')
+  if (unpromptedRun >= MAX_UNPROMPTED && !card) return goIdle()
+  // Conversation mode: keep listening briefly for a follow-up. A listen that heard Watson's own voice
+  // starts over, so its words don't end up in front of the user's.
+  if (!listening || (echoWindow && isEcho(echoWindow, recentSpoken()))) startListening('watch')
   store.set({ phase: 'listening', transcript: '' })
   clearTimer('followUp')
-  const seconds = store.state.confirm ? 20 : (modes.active()?.followUp ?? getSettings().followUpSeconds)
+  const seconds = card ? 20 : (modes.active()?.followUp ?? getSettings().followUpSeconds)
+  listeningForCard = Boolean(card)
   timers.followUp = setTimeout(() => {
     if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
   }, seconds * 1000)
+}
+
+/** The follow-up listen is held open (20 s) only for a spoken yes/no to the card on screen. */
+let listeningForCard = false
+
+/** The card was answered (a click): a listen kept open only for it ends, or goes back to a normal follow-up. */
+function cardAnswered() {
+  if (!listeningForCard) return
+  listeningForCard = false
+  if (store.state.phase !== 'listening' || store.state.transcript || !listening) return
+  clearTimer('followUp')
+  if (!liveTalk) return stopListening(true)
+  timers.followUp = setTimeout(() => {
+    if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
+  }, (modes.active()?.followUp ?? getSettings().followUpSeconds) * 1000)
 }
 
 /** Review mode: words go into an editable draft instead of straight to Watson. */
@@ -972,21 +1102,64 @@ function onHelperEvent(e: HelperEvent) {
       // Emitted (in order) before the listen's words: the newest session is the one that counts.
       if (listening && typeof e.session === 'number' && (typeof listenSession !== 'number' || e.session > listenSession)) listenSession = e.session
       break
-    case 'partial':
+    case 'partial': {
       // Words still in the pipe from a listen that was cancelled must not reopen "listening".
       if (!listening || !fromThisListen(e.session)) break
+      const now = Date.now()
+      const during = speakingActive || e.speaking === true
+      // Watson's voice reaches the mic while it talks, and a listen that was already hearing it then
+      // keeps catching up for a moment after. A listen that heard nothing while Watson talked (echo
+      // cancellation working, or it opened afterwards) has nothing to catch up on: a quick "number two"
+      // right after Watson's question is the user's.
+      const overlap = listenKind === 'watch' && listenStartedAt < speechEndedAt && echoWindow !== ''
+      const near = during || (overlap && now - speechEndedAt < 1500)
+      if (near) echoWindow = e.text
+      if (during) {
+        const echo = typeof e.echo === 'boolean' ? e.echo : echoCancel === true
+        // Its own voice (or too soon to tell) never stops Watson; the user's new words do.
+        if (!bargeIn({ heard: e.text, spoken: recentSpoken(), echoCancel: echo, sinceSentence: now - sentenceAt, voice: e.voice })) break
+        interruptedByUser()
+      } else if (near && isEcho(e.text, recentSpoken())) break
       // Talking to Watson acknowledges a timer that's ringing.
       if (store.state.ringing) stopRinging()
       clearTimer('noSpeech')
       clearTimer('followUp')
-      if (store.state.phase !== 'listening') store.set({ phase: 'listening', reply: activeDraft() ? store.state.reply : '' })
-      store.set({ transcript: e.text })
+      attention.touch()
+      const shown = echoWindow ? stripEcho(e.text, recentSpoken(), echoWords(echoWindow).length) || e.text : e.text
+      // An answer cut short stays on screen while the user talks.
+      if (store.state.phase !== 'listening') store.set({ phase: 'listening', reply: activeDraft() || Date.now() - speechCutAt < 3000 ? store.state.reply : '' })
+      store.set({ transcript: shown })
       break
-    case 'final':
+    }
+    case 'final': {
       // Words from a listen that was already cancelled (you took over by typing) are dropped, and so
       // are words from an earlier session that arrive after a new listen started.
       if (!listening || !fromThisListen(e.session)) break
+      // Heard while Watson talks: only the user talking over it counts (the same test as for partials).
+      if (speakingActive) {
+        // (A whole utterance: the first-600-ms rule for partials doesn't apply.)
+        if (!bargeIn({ heard: e.text, spoken: recentSpoken(), echoCancel: echoCancel === true, sinceSentence: 10_000 })) {
+          console.log("[watson] ignored Watson's own voice heard by the mic")
+          listening = false // this listen is over; another starts when Watson finishes
+          echoWindow = ''
+          break
+        }
+        interruptedByUser()
+      }
+      // Words heard while Watson's voice could reach the mic, at the start: Watson's own, taken off.
+      const heard = echoWindow && !dictateApp ? stripEcho(e.text, recentSpoken(), echoWords(echoWindow).length) : e.text
+      if (!heard.trim()) {
+        console.log("[watson] ignored Watson's own voice heard by the mic")
+        listening = false
+        echoWindow = ''
+        // The conversation carries on: listen again (the follow-up timer still ends it).
+        if (store.state.phase === 'listening' && liveTalk) startListening('watch')
+        else if (store.state.phase === 'listening') goIdle()
+        break
+      }
+      if (heard !== e.text) e = { ...e, text: heard }
       console.log(`[watson] heard ${e.text.split(/\s+/).filter(Boolean).length} words (${dictateApp ? 'into app' : store.state.capture})`)
+      attention.touch()
       listening = false
       if (dictateApp) {
         void typeIntoApp(e.text)
@@ -998,6 +1171,7 @@ function onHelperEvent(e: HelperEvent) {
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
       else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !modes.active()?.live)
       break
+    }
     case 'nospeech':
       if (listening && !fromThisListen(e.session)) break
       console.log('[watson] no speech')
@@ -1006,24 +1180,26 @@ function onHelperEvent(e: HelperEvent) {
       if (store.state.phase === 'listening') goIdle()
       break
     case 'bargein':
-      console.log('[watson] interrupted by the user')
-      neuralSpeech.cancel()
-      if (store.state.ringing) stopRinging()
-      turnAbort?.abort()
-      responding = false
-      speakingActive = false
-      // Answers from your AIs still waiting to be read stay queued; they're read after this turn.
-      store.set({ phase: 'listening', transcript: '', reply: '' })
+      // An older helper stopped the voice itself. Answers still waiting stay queued.
+      interruptedByUser()
+      break
+    case 'mic':
+      if (echoCancel !== e.echo) console.log(`[watson] echo cancellation ${e.echo ? 'on' : 'off'}${e.echo ? '' : ': only the hotkey or a click interrupts Watson'}`)
+      echoCancel = e.echo
       break
     case 'speak.start':
       speakingActive = true
+      sentenceAt = Date.now()
+      if (!attention.delivering) attention.touch()
       if (store.state.phase !== 'speaking') store.set({ phase: 'speaking' })
       // In a live conversation you can talk over Watson; after a dictated request the mic stays off.
-      if (!listening && liveTalk) startListening('watch')
+      // Without echo cancellation the mic would hear Watson as well as you: it opens when Watson is done.
+      if (!listening && liveTalk && echoCancel === true) startListening('watch')
       break
     case 'speak.idle':
       console.log(`[watson] finished speaking${e.stopped ? ' (stopped)' : ''}`)
       speakingActive = false
+      speechEndedAt = Date.now()
       if (e.stopped) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
@@ -1064,7 +1240,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   inputMode = mode
   store.set({ transcript: text, error: null })
 
-  const pending = store.state.confirm
+  const pending = voiceCard()
   if (pending) {
     const resolve = confirms.get(pending.id)
     // No comes first: "no, send it later" declines (the safe side).
@@ -1160,7 +1336,7 @@ function choreHost(addBlocks: ChoreHost['addBlocks']): ChoreHost {
 
 /** Runs a routine on this Mac: the brief is gathered locally (at most one small call for the headlines) and spoken. */
 async function runRoutineNow(r: Routine, mode: 'voice' | 'text', said?: string) {
-  turnAbort?.abort()
+  turnAbort?.abort('superseded')
   if (speakingActive) stopSpeech()
   speakingActive = false
   const ac = new AbortController()
@@ -1233,7 +1409,7 @@ async function tryFreeAnswer(text: string, mode: 'voice' | 'text'): Promise<bool
     const screenText = route.kind === 'screen' ? await screenForFree() : undefined
     if (seq !== utterSeq) return true // stopped meanwhile: dropped
     if (route.kind === 'screen' && !screenText) return false
-    turnAbort?.abort()
+    turnAbort?.abort('superseded')
     if (speakingActive) stopSpeech()
     const { provider, job } = startFreeAnswer(withoutHint(text), { screen: screenText ?? undefined, hint: placeHint(text) })
     const said = `Asking ${provider.name}.`
@@ -1269,13 +1445,13 @@ const free = new FreeAnswers({
       if (listening) helper.send('listen.cancel')
       listening = false
     }
-    if (responding || listening || store.state.confirm || activeDraft()) return announce(`${why} Ask me again and I'll answer it myself.`, null)
+    if (attentionNow().busy || listening || store.state.confirm) return announce(`${why} Ask me again and I'll answer it myself.`, null)
     void runTurn(question, inputMode, false, true)
   },
 })
 
 async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false, noFree = false) {
-  turnAbort?.abort()
+  turnAbort?.abort('superseded')
   if (speakingActive) stopSpeech()
   speakingActive = false
   const ac = new AbortController()
@@ -1301,7 +1477,11 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   const started: string[] = []
   /** Cards Watson offers itself (a live website widget), shown under the answer's own cards. */
   const offers: Block[] = []
+  // Only an explicit stop (Esc, "stop", the hotkey while thinking) calls them off. A new request or
+  // talking over Watson leaves their Send cards and chat pickers up to be answered.
+  const stopped = () => ac.signal.aborted && ac.signal.reason !== 'superseded' && ac.signal.reason !== 'bargein'
   ac.signal.addEventListener('abort', () => {
+    if (!stopped()) return
     for (const id of started) if (delegations.cancelJob(id)) console.log('[watson] a hand-off was called off before it was typed')
   })
   const host: ToolHost = {
@@ -1333,7 +1513,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context, files })
       started.push(job.jobId)
       // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
-      if (ac.signal.aborted && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
+      if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
       const said = fileNote ? `${note} ${fileNote}` : note
       return wantShot && !screenshot ? `${said} (No screenshot was attached: the user didn't ask for one in so many words.)` : said
@@ -1352,7 +1532,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const context = handoffContext(agents, prompt) || undefined
       const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context, files })
       started.push(...jobs.map((j) => j.jobId))
-      if (ac.signal.aborted) for (const j of jobs) delegations.cancelJob(j.jobId)
+      if (stopped()) for (const j of jobs) delegations.cancelJob(j.jobId)
       host.addBlocks(jobs.map((job) => ({ type: 'delegation' as const, data: job })))
       return note
     },
@@ -1825,7 +2005,7 @@ function onHotkey(mode: InputMode) {
       return goIdle()
     case 'speaking':
       // Stop talking and listen; answers from your AIs still waiting stay queued.
-      turnAbort?.abort()
+      turnAbort?.abort('bargein')
       responding = false
       stopSpeech()
       store.set({ capture: mode })
@@ -1850,7 +2030,12 @@ function dismiss() {
   listening = false
   // Esc ends a live conversation: speech that finishes a moment later must not open the mic again.
   liveTalk = false
-  announceQueue.length = 0
+  // Esc while something waiting was being read drops the rest of the queue; otherwise only what
+  // belonged to the turn goes (routines and answers still wait for later).
+  if (attention.delivering) attention.clear()
+  else attention.drop((p) => p.priority === 'turn')
+  attention.delivering = false
+  attention.touch()
   // Esc declines everything waiting for an OK, not just the one on screen.
   for (const c of [...confirmQueue]) confirms.get(c.id)?.(false)
   const pending = store.state.confirm
@@ -1938,6 +2123,9 @@ async function runAutomation(a: AutomationItem) {
       new Notification({ title: 'Watson', body: `Your Mac will ${verb} in one minute.` }).show()
       const answer = confirm(`${a.label} in one minute`, `Your scheduled automation. Save your work, or cancel it this time.`, a.action === 'shut_down' ? 'Shut down now' : a.action === 'restart' ? 'Restart now' : 'Sleep now')
       const id = `c${confirmSeq}`
+      // A "yes" said to Watson about something else must never shut the Mac down: buttons only.
+      quietCards.add(id)
+      void answer.finally(() => quietCards.delete(id))
       // You agreed to this schedule when it was made; the minute is your chance to cancel.
       const ok = await Promise.race([answer, new Promise<boolean>((r) => setTimeout(() => r(true), 60_000))])
       confirms.get(id)?.(ok) // takes the card away if the minute ran out
@@ -1948,7 +2136,7 @@ async function runAutomation(a: AutomationItem) {
     else if (a.action === 'quit_app') await osascript(`tell application ${asString(a.value ?? '')} to quit`)
     else if (a.action === 'announce') {
       new Notification({ title: 'Watson', body: a.value ?? a.label }).show()
-      announce(a.value ?? a.label, null)
+      announce(a.value ?? a.label, null, 'background')
     } else {
       const level = Number(a.value)
       await macControl(a.action, a.action === 'volume' ? (Number.isFinite(level) ? level : 30) : undefined)
@@ -2058,34 +2246,25 @@ function openConfirm(title: string, body: string, actionLabel: string, opts: { p
         store.set({ confirm: next, ...(next ? { expanded: true } : {}) })
       }
       resolve(ok)
-      if (!store.state.confirm) setTimeout(syncWake, 0)
+      if (!store.state.confirm) {
+        cardAnswered()
+        setTimeout(syncWake, 0)
+      }
     })
   })
   return { id, done }
 }
 
-function announce(spoken: string, panel: Panel | null) {
+/**
+ * Something to say that the user didn't just ask for: it goes through the arbiter (attention.ts) and
+ * is said when it may be (now, after the current answer, or once the conversation is over), in order.
+ * Never over Watson. `priority`: how soon (see Priority).
+ */
+function announce(spoken: string, panel: Panel | null, priority: Priority = 'answer') {
   armCollapse()
-  if (!helper.ready) {
-    store.set({ notice: spoken, ...(panel ? { panel, expanded: true } : {}) })
-    return
-  }
-  // Waiting quietly for a follow-up counts as free: stop listening and speak now.
-  const quietFollowUp = store.state.phase === 'listening' && !store.state.transcript && !responding && !speakingActive
-  if (quietFollowUp) {
-    clearTimer('followUp')
-    clearTimer('noSpeech')
-    if (listening) helper.send('listen.cancel')
-    listening = false
-  }
-  if ((store.state.phase === 'idle' || quietFollowUp) && !activeDraft()) {
-    inputMode = 'voice'
-    store.set({ phase: 'thinking', reply: spoken, ...(panel ? { panel, expanded: true } : {}) })
-    speakText(spoken)
-  } else {
-    // Busy: read it (and show its panel) when the current answer is done, not over it.
-    announceQueue.push({ spoken, panel })
-  }
+  attention.push(spoken, panel, priority)
+  if (store.state.phase === 'idle' || (listening && !store.state.transcript)) deliverWaiting()
+  else syncAttention()
 }
 
 // ---------------- Glance: what the pill can show on its own ----------------
@@ -2121,7 +2300,7 @@ function onTimerFire(t: TimerItem) {
   console.log(`[watson] ${t.kind} went off`)
   store.set({ ringing: t, expanded: true })
   if (Notification.isSupported()) new Notification({ title: t.kind === 'alarm' ? 'Alarm' : 'Timer done', body: name.charAt(0).toUpperCase() + name.slice(1), silent: true }).show()
-  announce(t.kind === 'alarm' ? `It's time${t.label ? ` for ${t.label}` : ''}. Your alarm is going off.` : `Your ${name} is done.`, null)
+  announce(t.kind === 'alarm' ? `It's time${t.label ? ` for ${t.label}` : ''}. Your alarm is going off.` : `Your ${name} is done.`, null, 'urgent')
   // The chime repeats in the pill until it's dismissed, for up to a minute.
   if (ringTimeout) clearTimeout(ringTimeout)
   ringTimeout = setTimeout(stopRinging, 60_000)
@@ -2156,7 +2335,7 @@ function chooseChat(job: DelegationData, question: string, options: { title: str
     store.set({ panel: here && panel ? { ...panel, blocks: [...panel.blocks, card] } : { title: question, blocks: [{ type: 'delegation', data: job }, card] }, expanded: true, tucked: false })
     clearTimer('collapse')
     // Asked by voice: say it too (typed requests and the dictation box just show the card).
-    if (speak && inputMode === 'voice') announce(`Which ${job.agent} chat should I use? Tap one or say its number.`, null)
+    if (speak && inputMode === 'voice') announce(`Which ${job.agent} chat should I use? Tap one or say its number.`, null, 'turn')
   })
 }
 
@@ -2241,7 +2420,7 @@ const agentAsks = new AgentAsks({
     return job
   },
   pick: (o) => pickFiles(o),
-  announce: (spoken, panel) => announce(spoken, panel),
+  announce: (spoken, panel) => announce(spoken, panel, 'answer'),
   show: (panel) => store.set({ panel, expanded: true, tucked: false }),
   // Waiting quietly for a follow-up isn't busy (announce speaks then, like any answer); words being said are.
   busy: () => (store.state.phase === 'listening' && Boolean(store.state.transcript.trim())) || Boolean(activeDraft()) || Boolean(store.state.confirm) || Boolean(store.state.dictating) || setup.active,
@@ -2295,7 +2474,8 @@ function previousAnswer(): { from: string; text: string } | undefined {
 // ---------------- Helper setup ----------------
 
 function configureHelper(s: Settings) {
-  const vocabulary = [...new Set(s.agents.filter((a) => a.enabled).flatMap((a) => [a.name, a.name.split(/[\s(]/)[0]]))]
+  // The names people say for their AIs, modes included ("Claude Duet", heard as "Claude Do It").
+  const vocabulary = [...new Set(withModes(s.agents).flatMap((a) => [a.name, a.name.split(/[\s(]/)[0], ...(a.aliases ?? []).filter((x) => x.includes(' ')).slice(0, 2)]))]
   helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
   if (s.holdKey === 'off') helper.send('keys.unwatch')
@@ -2392,6 +2572,8 @@ function registerIpc() {
   ipcMain.on('ui:toggleListen', () => {
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
+    // Things waiting for the conversation to end (the pill counts them): a click says them now.
+    if (attention.size && store.state.phase === 'idle' && !store.state.draft && !listening && deliverWaiting(true)) return
     // Something one of your AIs is waiting on: a click on the pill shows its card (its mic answers by voice).
     const waiting = agentAsks.target()
     if (waiting && store.state.phase === 'idle' && !store.state.confirm && !store.state.panel?.blocks.some((b) => b.type === 'agentAsk' && b.data.id === waiting.id)) return agentAsks.showAsk(waiting.id)
@@ -2842,7 +3024,7 @@ function startMode(id: string, how: 'voice' | 'text' = 'voice') {
   console.log(`[watson] mode on: ${m.custom ? 'custom' : m.id}`)
   brain.resetConversation()
   syncMode()
-  turnAbort?.abort()
+  turnAbort?.abort('superseded')
   responding = false
   if (speakingActive) stopSpeech()
   speakingActive = false
@@ -2917,7 +3099,7 @@ function pttStart() {
   pttListen = true
   if (store.state.phase === 'listening' && listening) return // already listening: the key just takes over
   if (store.state.phase === 'thinking' || store.state.phase === 'speaking') {
-    turnAbort?.abort()
+    turnAbort?.abort('bargein')
     responding = false
     stopSpeech()
   }
@@ -2931,7 +3113,7 @@ function pttStart() {
 function startAppDictation(handsFree: boolean) {
   if (!helper.ready) return store.set({ error: "Voice is off: the helper isn't running.", expanded: true })
   if (store.state.phase !== 'idle') {
-    turnAbort?.abort()
+    turnAbort?.abort('bargein')
     responding = false
     stopSpeech()
   }
@@ -3035,10 +3217,11 @@ function startConnections() {
   startConnect({
     helper,
     confirmWithin,
-    announce,
+    // Messages other apps pass on wait for a quiet moment, like routines.
+    announce: (spoken, panel) => announce(spoken, panel, 'background'),
     openWindow: () => openWindow(),
     showQuiet: (panel) => {
-      if (store.state.phase !== 'idle' || responding || store.state.confirm || store.state.panel || activeDraft() || setup.active) return false
+      if (store.state.phase !== 'idle' || responding || store.state.confirm || store.state.panel || activeDraft() || setup.active || !attention.free('background', attentionNow())) return false
       store.set({ panel, expanded: true })
       armCollapse()
       return true
@@ -3063,7 +3246,13 @@ if (process.env.WATSON_FAKE_OS) {
     ;(globalThis as NoteSeam).__watsonNoteClicks = []
     if (!keep) brain.resetConversation()
     if (!keep) webOffered.clear()
-    announceQueue.length = 0
+    attention.clear()
+    attention.delivering = false
+    // Tests wait less after a conversation (a scenario that checks the real wait sets it itself).
+    attention.quietMs = Math.min(QUIET_MS, 2000)
+    attention.answerQuietMs = Math.min(ANSWER_QUIET_MS, 500)
+    attention.forget()
+    syncAttention()
     lastHotkeyAt = 0
     unpromptedRun = 0
     liveTalk = false
@@ -3078,6 +3267,16 @@ if (process.env.WATSON_FAKE_OS) {
   }
   // The Mac sleeping and waking, and Watson restarting with hand-offs still waiting (only reads them again).
   Object.assign(globalThis, {
+    // A scheduled routine coming due now, and a shorter quiet spell for the arbiter.
+    __watsonRoutineDue: (name: string) => {
+      const r = routines.list().find((x) => x.name === name)
+      if (r) routines.emit('run', r)
+      return Boolean(r)
+    },
+    __watsonAttentionQuiet: (ms: number) => {
+      attention.quietMs = ms
+      attention.answerQuietMs = Math.min(ms, attention.answerQuietMs)
+    },
     __watsonAsks: { remindNow: () => agentAsks.remindNow(), open: () => agentAsks.open() },
     __watsonClickNote: (i: number) => (globalThis as NoteSeam).__watsonNoteClicks?.[i]?.(),
     __watsonPower: (what: 'suspend' | 'resume') => (what === 'suspend' ? onSuspend() : onResume()),
@@ -3138,7 +3337,7 @@ app.whenReady().then(() => {
     if (dictateApp) endAppDictation()
     ptt = pttIdle()
     pttListen = false
-    store.set({ helperReady: false })
+    store.set({ helperReady: false, ...(store.state.reply ? { expanded: true } : {}) })
     if (store.state.phase !== 'idle') goIdle()
   })
   helper.start()
@@ -3151,7 +3350,7 @@ app.whenReady().then(() => {
     home: () => homeWin,
     turns: () => history.get().turns,
     run: (system, user) => brain.oneShot(system, user),
-    idle: () => store.state.phase === 'idle' && !responding && !store.state.confirm,
+    idle: () => store.state.phase === 'idle' && !responding && !store.state.confirm && attention.free('background', attentionNow()),
     addTurn: (you, watson) => history.addTurn({ mode: 'text', you, watson }),
   })
   automations.on('change', (list: AutomationItem[]) => store.set({ automations: list }))
@@ -3163,7 +3362,8 @@ app.whenReady().then(() => {
     void runSteps(r)
       .then(({ brief, spoken }) => {
         routines.markRun(r.id)
-        announce(spoken, { title: r.name, blocks: [{ type: 'brief', data: brief }] })
+        // A scheduled routine never talks over a conversation: it waits until it's over.
+        announce(spoken, { title: r.name, blocks: [{ type: 'brief', data: brief }] }, 'background')
       })
       .catch((e) => console.error('[watson] scheduled routine failed:', e instanceof Error ? e.message.slice(0, 200) : e)),
   )
