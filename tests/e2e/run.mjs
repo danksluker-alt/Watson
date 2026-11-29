@@ -2316,7 +2316,7 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   const win = await brainTab()
   const before = (await digestCalls()).length
   await win.click('.brain-update')
-  await win.waitForSelector('.brain-card[data-area="School"] .brain-text:has-text("Student at BYU")', { timeout: 15_000 })
+  await win.waitForSelector('.brain-tile[data-area="School"] .brain-peek:has-text("Student at BYU")', { timeout: 15_000 })
   await win.waitForSelector('.brain-result:has-text("Learned")', { timeout: 5000 })
   const calls = (await digestCalls()).slice(before)
   assert(calls.length === 1 && calls[0].model === 'claude-haiku-5-5' && calls[0].tools.length === 0, `digest calls ${calls.length}`)
@@ -2325,20 +2325,38 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   assert(!brainTexts().some((t) => /tulips|password/i.test(t)), `kept a secret: ${brainTexts().join(' | ')}`)
   assert(brainTexts().some((t) => /Parked on level 3/.test(t)), 'the remembered fact went missing')
   assert(fs.existsSync(path.join(userData, 'brain.json')) && !fs.existsSync(path.join(userData, 'memory.json')), 'memory.json still used')
-  await win.waitForSelector('.brain-card.suggestions:has-text("Econ quiz Friday")', { timeout: 3000 })
+  await win.waitForSelector('.brain-tile.suggestions:has-text("Econ quiz Friday")', { timeout: 3000 })
+  // One name per tile: the digest's "Preferences" area and the global preferences are one tile.
+  const names = await win.$$eval('.brain-tile', (els) => els.map((e) => e.getAttribute('data-area')))
+  assert(new Set(names).size === names.length && names.filter((n) => /^preferences?$/i.test(n)).length === 1, `tiles: ${names.join(', ')}`)
+  // Every tile is the same size, whatever is in it.
+  const sizes = await win.$$eval('.brain-tile', (els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]))
+  const spread = (i) => Math.max(...sizes.map((s) => s[i])) - Math.min(...sizes.map((s) => s[i]))
+  assert(spread(0) <= 1.5 && spread(1) <= 1.5, `tile sizes ${sizes.map((s) => s.map(Math.round).join('x')).join(', ')}`)
   await sleep(1500)
   await win.screenshot({ path: path.join(shots, '60-brain.png'), fullPage: true })
-  // Edit: click the fact, type, Enter.
-  await win.click('.brain-card[data-area="School"] .brain-text:has-text("Student at BYU")')
-  await win.fill('.brain-card[data-area="School"] .brain-row.editing input', 'Student at BYU (Economics major)')
-  await win.press('.brain-card[data-area="School"] .brain-row.editing input', 'Enter')
+  // A tile opens as a sheet; edit there: click the fact, type, Enter.
+  await win.click('.brain-tile[data-area="School"]')
+  await win.waitForSelector('.brain-sheet .brain-card[data-area="School"]', { timeout: 3000 })
+  await sleep(600)
+  await win.screenshot({ path: path.join(shots, '60b-brain-sheet.png') })
+  await win.click('.brain-sheet .brain-card[data-area="School"] .brain-text:has-text("Student at BYU")')
+  await win.fill('.brain-sheet .brain-card[data-area="School"] .brain-row.editing input', 'Student at BYU (Economics major)')
+  await win.press('.brain-sheet .brain-card[data-area="School"] .brain-row.editing input', 'Enter')
   await until(() => brainTexts().includes('Student at BYU (Economics major)'), 5000)
-  // Forget: ⊖ on hover.
-  const row = win.locator('.brain-card[data-area="Bloom app"] .brain-row:has-text("Ship the Bloom beta")')
+  // Esc closes the sheet; the tile shows the edit.
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.brain-sheet', { state: 'detached', timeout: 3000 })
+  await win.waitForSelector('.brain-tile[data-area="School"] .brain-peek:has-text("Economics major")', { timeout: 3000 })
+  // Forget: ⊖ on hover, in the Bloom app sheet; a click outside closes it.
+  await win.click('.brain-tile[data-area="Bloom app"]')
+  const row = win.locator('.brain-sheet .brain-card[data-area="Bloom app"] .brain-row:has-text("Ship the Bloom beta")')
   await row.hover()
   await row.locator('.brain-forget').click()
   await until(() => !brainTexts().some((t) => t.includes('Ship the Bloom beta')), 5000)
   await win.waitForSelector('.brain-row:has-text("Ship the Bloom beta")', { state: 'detached', timeout: 3000 })
+  await win.mouse.click(12, 450)
+  await win.waitForSelector('.brain-sheet', { state: 'detached', timeout: 3000 })
   // The prompt lines reach Watson's system prompt (and stay out of each message).
   const n = (await apiRequests()).length
   await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
@@ -2351,11 +2369,12 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
 
 await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes, paused when hidden', async () => {
   const win = await brainTab()
-  const card = '.brain-card[data-area="School"]'
-  await win.hover(`${card} .brain-card-head`)
+  const card = '.brain-sheet .brain-card[data-area="School"]'
+  await win.click('.brain-tile[data-area="School"]')
+  await win.waitForSelector(card, { timeout: 3000 })
   await win.click(`${card} .brain-card-orb`)
   await win.waitForSelector(`${card} .brain-menu`, { timeout: 3000 })
-  const hero = win.locator('.brain-hero-art')
+  const hero = win.locator(`${card} .brain-card-orb`)
   const shapes = ['sphere', 'icosahedron', 'cube', 'octahedron', 'tetrahedron', 'helix', 'torus', 'disc', 'clusters']
   for (const sh of shapes) {
     await win.click(`${card} .brain-shape[data-shape="${sh}"]`)
@@ -2370,6 +2389,8 @@ await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes,
   await win.click(`${card} .brain-color:nth-child(2)`)
   await until(() => brainFile()?.areas.find((a) => a.name === 'School')?.shape === 'icosahedron', 3000)
   await win.click(`${card} .brain-card-orb`)
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.brain-sheet', { state: 'detached', timeout: 3000 })
   // The pill: still a small orb (24 px as a circle, 4% more while the pointer lifts it).
   const pill = await overlay.$eval('.pill .porb', (e) => ({ w: e.getBoundingClientRect().width, c: e.querySelector('canvas')?.width }))
   assert(pill.w >= 21 && pill.w <= 25.5 && pill.c >= 22, `pill orb ${JSON.stringify(pill)}`)
@@ -2408,6 +2429,85 @@ await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes,
   const pillFps = ((await overlay.evaluate(() => window.__watsonOrbFrames ?? 0)) - pillFrames) / 2
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.showInactive())
   return `9 shapes and a morph captured; pill orb 22 px; ${f1 - f0} frames in 0.6 s visible, ${h1 - h0} while hidden; idle: overlay renderer CPU ${idle.toFixed(1)} %, main ${main.toFixed(1)} %, pill orb ${pillFps.toFixed(1)} fps`
+})
+
+await scenario('Dashboard fits any window: no page scroll, balanced tables with link chips, cards when narrow', async () => {
+  // A Markdown answer with a wide table: in the panel first.
+  await overlay.evaluate(() => window.watson.ask('List free econ study resources'))
+  await overlay.waitForSelector('.md-chip:has-text("catalog.byu.edu")', { timeout: 10_000 })
+  await shot('19b-markdown-table-panel')
+  const win = await openHome()
+  const out = []
+  // Text columns keep room for a few words a line; addresses are short chips (the full one on hover).
+  const checkTable = async (where) => {
+    const t = await win.$eval(where, (box) => {
+      const ths = [...box.querySelectorAll('th')].map((th) => ({ w: th.getBoundingClientRect().width, cls: th.className, text: th.textContent }))
+      const chips = [...box.querySelectorAll('.md-chip')].map((c) => ({ text: c.textContent, title: c.getAttribute('title'), w: c.getBoundingClientRect().width }))
+      const table = box.querySelector('table')
+      return { ths, chips, scrolls: table ? table.scrollWidth > box.clientWidth + 1 : false, cards: box.querySelectorAll('.md-card').length }
+    })
+    assert(t.chips.length >= 4 && t.chips.every((c) => /^https:\/\//.test(c.title) && c.w <= 230 && !c.text.includes('/')), `${where} chips ${JSON.stringify(t.chips)}`)
+    return t
+  }
+  const sizes = [
+    [1440, 900],
+    [2560, 1440],
+  ]
+  for (const [w, hgt] of sizes) {
+    await win.setViewportSize({ width: w, height: hgt }).catch(() => {})
+    await win.click('nav button:has-text("Conversation")')
+    await win.waitForSelector('.home-scroll.chat > section .bubble.watson .md-tbl table', { timeout: 10_000 })
+    const t = await checkTable('.bubble.watson .md-tbl')
+    assert(!t.scrolls && t.cards === 0, `${w}px: table scrolls or turned into cards`)
+    const text = t.ths.filter((th) => !th.cls.includes('link') && !th.cls.includes('short'))
+    assert(text.every((th) => th.w >= 150), `${w}px: text columns ${text.map((th) => `${th.text} ${Math.round(th.w)}`).join(', ')}`)
+    // The chat column grows with the window, up to a comfortable width.
+    const col = await win.$eval('.home-scroll.chat > section', (el) => Math.round(el.getBoundingClientRect().width))
+    assert(col >= 640 && col <= 980, `${w}px: chat column ${col}`)
+    await win.$eval('.bubble.watson .md-tbl', (el) => el.scrollIntoView({ block: 'center' }))
+    await sleep(400)
+    await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
+    // Every tab exactly fills the window: no blank page below it to scroll into.
+    for (const tab of ['Conversation', 'AI agents', 'Files', 'Widgets', 'Automations', 'Brain', 'Modes']) {
+      await win.click(`nav button:has-text("${tab}")`)
+      await sleep(500)
+      const page = await win.evaluate(() => {
+        window.scrollTo(0, 100_000)
+        document.documentElement.scrollTop = 100_000
+        return { y: window.scrollY + document.documentElement.scrollTop, doc: document.documentElement.scrollHeight, body: document.body.scrollHeight, inner: window.innerHeight }
+      })
+      assert(page.y === 0 && page.doc <= page.inner && page.body <= page.inner, `${w}px ${tab}: page scrolls ${JSON.stringify(page)}`)
+      // The title, the page and the ask box line up on one column.
+      const edges = await win.evaluate(() => {
+        const left = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().left ?? -1)
+        const pad = (s) => Math.round(parseFloat(getComputedStyle(document.querySelector(s)).paddingLeft))
+        return { head: left('.home-head') + pad('.home-head'), ask: left('.home-ask') }
+      })
+      assert(Math.abs(edges.head - edges.ask) <= 2, `${w}px ${tab}: title at ${edges.head}, ask box at ${edges.ask}`)
+      if (tab !== 'Conversation') await win.screenshot({ path: path.join(shots, `91-dash-${tab.toLowerCase().replace(/\W+/g, '-')}-${w}.png`) })
+    }
+    out.push(`${w}×${hgt}: chat column ${col} px, text columns ≥${Math.round(Math.min(...text.map((th) => th.w)))} px, 7 tabs without page scroll`)
+  }
+  // A narrow window: the four-column table becomes one card per row, links at the bottom.
+  await win.setViewportSize({ width: 720, height: 760 }).catch(() => {})
+  await win.click('nav button:has-text("Conversation")')
+  await win.waitForSelector('.bubble.watson .md-tbl .md-card', { timeout: 5000 })
+  const narrow = await checkTable('.bubble.watson .md-tbl')
+  assert(narrow.cards === 4, `${narrow.cards} cards`)
+  await win.$eval('.bubble.watson .md-tbl', (el) => el.scrollIntoView({ block: 'start' }))
+  await sleep(400)
+  await win.screenshot({ path: path.join(shots, '93-dash-chat-narrow.png') })
+  // The brain sheet at full screen.
+  await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {})
+  await win.click('nav button:has-text("Brain")')
+  await win.click('.brain-tile[data-area="School"]')
+  await win.waitForSelector('.brain-sheet', { timeout: 3000 })
+  await sleep(600)
+  await win.screenshot({ path: path.join(shots, '94-brain-sheet-1440.png') })
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.brain-sheet', { state: 'detached', timeout: 3000 })
+  await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
+  return `${out.join('; ')}; 720 px: ${narrow.cards} cards with link chips`
 })
 
 // ---------------- Motion: sampled frame by frame ----------------
@@ -2523,8 +2623,9 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
 
   // 4. The orb: a morph moves each dot steadily at ~60 fps, and a new size carries on without a jump.
   const win = await brainTab()
-  const card = '.brain-card[data-area="School"]'
-  await win.hover(`${card} .brain-card-head`)
+  const card = '.brain-sheet .brain-card[data-area="School"]'
+  await win.click('.brain-tile[data-area="School"]')
+  await win.waitForSelector(card, { timeout: 3000 })
   await win.click(`${card} .brain-card-orb`)
   await win.waitForSelector(`${card} .brain-menu`, { timeout: 3000 })
   await win.click(`${card} .brain-shape[data-shape="cube"]`)
@@ -2547,6 +2648,8 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
   assert(path > 0.05 && Math.max(...steps) < path * 0.12, `orb morph: path ${path.toFixed(3)}, biggest step ${Math.max(...steps).toFixed(3)}`)
   out.push(`orb morph: dot moved over ${steps.filter((x) => x > 1e-4).length} frames, biggest step ${Math.round((Math.max(...steps) / path) * 100)}% of its path, median frame ${frameGaps[frameGaps.length >> 1].toFixed(1)} ms`)
   await win.click(`${card} .brain-card-orb`)
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.brain-sheet', { state: 'detached', timeout: 3000 })
   // The pill's orb changes size mid-life while it holds a mode's shape: the dots stay where they were,
   // no restart from a sphere.
   await overlay.evaluate(() => window.watson.ask('Start Study Buddy'))

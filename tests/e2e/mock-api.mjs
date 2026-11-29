@@ -54,6 +54,27 @@ export function startMockApi(port) {
   /** Decide the model's first move for a user request. */
   function plan(text) {
     const t = text.toLowerCase()
+    // A Markdown answer with a wide table (long titles, long links), a list and a bare address.
+    if (/^list free econ study resources/.test(t)) {
+      return {
+        text: [
+          'Here are free places to study for Econ 110:',
+          '',
+          '| Resource | What it covers | Cost | Link |',
+          '|---|---|---|---|',
+          '| Khan Academy Macroeconomics | Short videos and practice on GDP, inflation, fiscal and monetary policy | Free | https://www.khanacademy.org/economics-finance-domain/macroeconomics/macro-basic-economics-concepts |',
+          '| MIT OpenCourseWare 14.01 Principles of Microeconomics | Full lecture videos, problem sets with solutions and past exams | Free | https://ocw.mit.edu/courses/14-01-principles-of-microeconomics-fall-2023/pages/syllabus/ |',
+          '| OpenStax Principles of Economics 3e | A complete textbook to read online or download as a PDF | Free | [https://openstax.org/details/books/principles-economics-3e](https://openstax.org/details/books/principles-economics-3e) |',
+          '| Marginal Revolution University | Videos that explain ideas with real-world examples | Free | https://mru.org/courses/principles-economics-microeconomics |',
+          '',
+          '1. **Start with Khan Academy** for the basics, about 20 minutes a day.',
+          '2. **Do the MIT problem sets** the week before the quiz.',
+          '3. **Use OpenStax** to look things up.',
+          '',
+          'The course page is at https://catalog.byu.edu/courses/01452-000 if you need the syllabus.',
+        ].join('\n'),
+      }
+    }
     // ---- Routines, Mac health, Desktop tidy, week plan ----
     if (t.includes('<headlines>')) return { text: 'In the news, the central bank kept rates on hold, and a storm closed mountain passes in the Alps.' }
     if (t.includes('<busy>')) {
