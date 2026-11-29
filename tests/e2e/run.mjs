@@ -398,16 +398,18 @@ await scenario('Hovering the pill shows the dashboard and live talk', async () =
     const r = el.getBoundingClientRect()
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
   })
-  await overlay.mouse.move(box.x - 4, box.y, { steps: 3 })
-  await overlay.mouse.move(box.x, box.y, { steps: 3 })
-  // If the arrival was missed (the window was still settling), a small second move counts.
-  const shown = await overlay.waitForSelector('.pill-quick.live', { timeout: 2000 }).catch(() => null)
-  if (!shown) {
-    await overlay.mouse.move(box.x + 3, box.y, { steps: 2 })
-    await overlay.waitForSelector('.pill-quick.live', { timeout: 3000 })
+  // Arrive on it; if the hover was missed or lost before the click landed (the page's idea of where the
+  // pointer is can change under it while the window settles), leave and arrive again, up to 3 times.
+  for (let attempt = 1; ; attempt++) {
+    await overlay.mouse.move(box.x - 4 + attempt, box.y, { steps: 3 })
+    await overlay.mouse.move(box.x, box.y, { steps: 3 })
+    const shown = await overlay.waitForSelector('.pill-quick.live', { timeout: 2500 }).catch(() => null)
+    if (shown && attempt === 1) await shot('01h-pill-hover')
+    if (shown && (await overlay.click('.pill-quick.live', { timeout: 2500 }).then(() => true).catch(() => false))) break
+    if (attempt === 3) throw new Error(`hover buttons ${shown ? 'went away before the click' : 'never appeared'}`)
+    await overlay.mouse.move(5, 700)
+    await sleep(300)
   }
-  await shot('01h-pill-hover')
-  await overlay.click('.pill-quick.live')
   await until(async () => (await helper('/state')).listening, 4000)
   assert((await overlay.getAttribute('.island', 'data-capture')) === 'live', 'the live button did not start live talk')
   await overlay.evaluate(() => window.watson.cancel())
