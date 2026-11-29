@@ -398,3 +398,69 @@ export const List = ({ size, ...p }: P) => (
     <path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
   </svg>
 )
+
+/**
+ * The dashboard's section glyphs: one family, drawn on the same 24-pt grid with the same 1.8 stroke
+ * and about the same optical size, so the sidebar squares all look alike.
+ */
+export type TabKey = 'chat' | 'handoffs' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
+
+export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
+  const line = { ...base(size), stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  switch (tab) {
+    case 'chat':
+      return (
+        <svg {...line}>
+          <path d="M7 4.5h10A2.5 2.5 0 0 1 19.5 7v6.5A2.5 2.5 0 0 1 17 16h-5.2L8 19.2V16H7a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 7 4.5z" />
+          <path d="M8.5 9.2h7M8.5 12h4.5" />
+        </svg>
+      )
+    case 'handoffs':
+      return (
+        <svg {...line}>
+          <path d="M11 4.5l1.5 4.3 4.3 1.5-4.3 1.5L11 16.1l-1.5-4.3-4.3-1.5 4.3-1.5z" />
+          <path d="M17.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+        </svg>
+      )
+    case 'files':
+      return (
+        <svg {...line}>
+          <path d="M4.5 8A2 2 0 0 1 6.5 6h3.2l2 2h5.8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z" />
+          <path d="M4.5 11h15" />
+        </svg>
+      )
+    case 'widgets':
+      return (
+        <svg {...line}>
+          <rect x="4.5" y="4.5" width="6.2" height="6.2" rx="1.7" />
+          <rect x="13.3" y="4.5" width="6.2" height="6.2" rx="1.7" />
+          <rect x="4.5" y="13.3" width="6.2" height="6.2" rx="1.7" />
+          <rect x="13.3" y="13.3" width="6.2" height="6.2" rx="1.7" />
+        </svg>
+      )
+    case 'automations':
+      return (
+        <svg {...line}>
+          <path d="M13.2 4L6.5 13h5l-.9 7 6.9-9.2h-5z" />
+        </svg>
+      )
+    case 'brain':
+      return (
+        <svg {...line}>
+          <circle cx="12" cy="12" r="2.3" />
+          <circle cx="6" cy="6.5" r="1.6" />
+          <circle cx="18" cy="6.5" r="1.6" />
+          <circle cx="6.5" cy="17.8" r="1.6" />
+          <circle cx="17.5" cy="17.8" r="1.6" />
+          <path d="M7.2 7.6l3 2.7M16.8 7.6l-3 2.7M7.7 16.6l2.6-2.9M16.3 16.6l-2.6-2.9" />
+        </svg>
+      )
+    case 'modes':
+      return (
+        <svg {...line}>
+          <circle cx="12" cy="12" r="7.5" />
+          <path d="M10.4 9.2v5.6l4.6-2.8z" />
+        </svg>
+      )
+  }
+}
