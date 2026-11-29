@@ -972,19 +972,58 @@ enum AX {
         }
     }
 
-    /// Visible text of a window as lines, plus whether a "Stop" button suggests the app is still generating.
-    static func snapshot(_ window: AXUIElement, deadline: Date) -> (lines: [String], busy: Bool) {
+    /// A button's visible label (title, else description).
+    static func buttonLabel(_ el: AXUIElement) -> String {
+        let t = (string(el, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return t }
+        if let d = string(el, kAXDescriptionAttribute)?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty { return d }
+        // Web buttons often keep their words in a text child.
+        for kid in children(el).prefix(4) where string(kid, kAXRoleAttribute) == "AXStaticText" {
+            if let v = string(kid, kAXValueAttribute)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { return v }
+        }
+        return ""
+    }
+
+    /// Visible text of a window as lines, whether a "Stop" button suggests the app is still generating,
+    /// the labels of its buttons (an approval prompt's Allow / Deny) and whether an Open dialog is up.
+    static func snapshot(_ window: AXUIElement, deadline: Date) -> (lines: [String], busy: Bool, buttons: [String], fileDialog: String?) {
         var busy = false
         var visited = 0
+        var buttons: [String] = []
+        var fileDialog: String?
+
+        /// An Open / Choose panel (a sheet or dialog with Open and Cancel buttons).
+        func isFilePanel(_ el: AXUIElement) -> Bool {
+            var labels: [String] = []
+            var n = 0
+            func scan(_ e: AXUIElement, _ d: Int) {
+                n += 1
+                if n > 3000 || d > 25 { return }
+                if string(e, kAXRoleAttribute) == "AXButton" { labels.append(buttonLabel(e).lowercased()) }
+                for k in children(e) { scan(k, d + 1) }
+            }
+            scan(el, 0)
+            return labels.contains("cancel") && labels.contains { ["open", "choose", "upload", "select"].contains($0) }
+        }
+        let sub = string(window, kAXSubroleAttribute) ?? ""
+        if sub == "AXDialog" || sub == "AXSystemDialog", isFilePanel(window) { fileDialog = string(window, kAXTitleAttribute) ?? "Open" }
 
         func walk(_ el: AXUIElement, depth: Int) -> [String] {
             visited += 1
             if visited > 40_000 || depth > 90 || Date() > deadline { return [] }
             let role = string(el, kAXRoleAttribute) ?? ""
+            if role == "AXSheet" {
+                if fileDialog == nil, isFilePanel(el) { fileDialog = string(el, kAXTitleAttribute) ?? string(el, kAXDescriptionAttribute) ?? "Open" }
+                return []
+            }
             if controlRoles.contains(role) {
                 let label = [string(el, kAXDescriptionAttribute), string(el, kAXTitleAttribute), string(el, kAXHelpAttribute)]
                     .compactMap { $0 }.joined(separator: " ").lowercased()
                 if label.contains("stop") { busy = true }
+                if role == "AXButton", buttons.count < 80, (attr(el, kAXEnabledAttribute) as? Bool) != false {
+                    let b = buttonLabel(el)
+                    if !b.isEmpty, b.count <= 40, buttons.last != b { buttons.append(b) }
+                }
                 return [] // buttons, model pickers and menus aren't part of a reply
             }
             if role == "AXTextArea" || role == "AXTextField" || role == "AXSearchField" || role == "AXToolbar" || role == "AXTabGroup" {
@@ -1011,7 +1050,7 @@ enum AX {
         let lines = walk(window, depth: 0)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        return (lines, busy)
+        return (lines, busy, buttons, fileDialog)
     }
 
     /// Labels of form fields that must never receive a prompt.
@@ -1126,7 +1165,7 @@ enum AX {
 
     /// Pictures and attachment chips around a message box (its composer), to tell whether a pasted
     /// image was taken.
-    static func attachmentCount(near input: AXUIElement) -> Int {
+    static func attachmentCount(near input: AXUIElement, names: [String] = []) -> Int {
         var box = input
         for _ in 0..<5 {
             guard let up = attr(box, kAXParentAttribute) else { break }
@@ -1144,7 +1183,12 @@ enum AX {
             if role == "AXImage" { n += 1 }
             else if role == "AXButton" || role == "AXGroup" {
                 let l = [string(el, kAXDescriptionAttribute), string(el, kAXTitleAttribute)].compactMap { $0 }.joined(separator: " ")
-                if l.range(of: #"\b(remove|delete) (image|file|attachment)|\battachment|\bpasted\b|\.(png|jpe?g|tiff?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { n += 1 }
+                if l.range(of: #"\b(remove|delete) (image|file|attachment)|\battachment|\bpasted\b|\.(png|jpe?g|tiff?|pdf|docx?|pages|txt|md|csv|xlsx?|pptx?|key|numbers|rtf)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { n += 1 }
+                else if !names.isEmpty, names.contains(where: { !$0.isEmpty && l.localizedCaseInsensitiveContains($0) }) { n += 1 }
+            } else if role == "AXStaticText", !names.isEmpty {
+                // An attachment chip that shows the file's name as text.
+                let v = string(el, kAXValueAttribute) ?? ""
+                if names.contains(where: { !$0.isEmpty && v.localizedCaseInsensitiveContains($0) }) { n += 1 }
             }
             for kid in children(el) { walk(kid, depth: depth + 1) }
         }
@@ -1176,6 +1220,95 @@ enum AX {
             }
         }
         return false
+    }
+
+    /// Pastes files (their file URLs, as Finder's Copy does) into the focused message box, then waits
+    /// for chips with their names to show up near it. Returns how many seem to have been taken (the
+    /// caller restores the clipboard).
+    static func pasteFiles(_ paths: [String], near input: AXUIElement?) -> Int {
+        let urls = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if urls.isEmpty { return 0 }
+        // Names as chips show them: the whole name, or the name without its extension.
+        let names = urls.flatMap { [$0.lastPathComponent, $0.deletingPathExtension().lastPathComponent] }.filter { $0.count >= 3 }
+        let before = input.map { attachmentCount(near: $0, names: names) } ?? 0
+        DispatchQueue.main.sync {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.writeObjects(urls as [NSURL])
+        }
+        usleep(80_000)
+        key(9, flags: .maskCommand)
+        let start = Date()
+        var seen = 0
+        while Date().timeIntervalSince(start) < 8 {
+            usleep(400_000)
+            guard let input else { break }
+            seen = attachmentCount(near: input, names: names) - before
+            if seen >= urls.count { break }
+        }
+        if seen > 0 { usleep(600_000) } // let the upload start before the text goes in
+        return max(0, min(seen, urls.count))
+    }
+
+    /// The enabled buttons labelled exactly `label` in an app's windows (sheets included), in order.
+    static func buttons(_ app: AXUIElement, label: String) -> [AXUIElement] {
+        var out: [AXUIElement] = []
+        var visited = 0
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if visited > 40_000 || depth > 90 || out.count >= 8 { return }
+            if string(el, kAXRoleAttribute) == "AXButton", (attr(el, kAXEnabledAttribute) as? Bool) != false,
+               buttonLabel(el).caseInsensitiveCompare(label) == .orderedSame {
+                out.append(el)
+                return
+            }
+            for kid in children(el) { walk(kid, depth: depth + 1) }
+        }
+        for w in windows(app).prefix(4) { walk(w, depth: 0) }
+        return out
+    }
+
+    /// Presses the agent's own button labelled `label` (an approval the user picked in Watson), the
+    /// newest one if there are several, and says whether it went away afterwards (it was taken).
+    static func press(bundleId: String, label: String) throws -> [String: Any] {
+        try requireTrust()
+        guard let pair = appElement(bundleId) else { throw fail(30, "That app isn't open.") }
+        var found = buttons(pair.1, label: label)
+        if found.isEmpty { usleep(700_000); found = buttons(pair.1, label: label) }
+        guard let el = found.last else { throw fail(31, "The “\(label)” button isn't on screen any more, so nothing was pressed.") }
+        guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing “\(label)” didn't work.") }
+        var gone = false
+        let start = Date()
+        while Date().timeIntervalSince(start) < 3 {
+            usleep(400_000)
+            if buttons(pair.1, label: label).count < found.count { gone = true; break }
+        }
+        return ["pressed": true, "gone": gone]
+    }
+
+    /// Puts a file into the agent's open Open dialog: Go to Folder (⇧⌘G), the path, Return, then Open.
+    static func fillFileDialog(bundleId: String, path: String) throws -> [String: Any] {
+        try requireTrust()
+        guard FileManager.default.fileExists(atPath: path) else { throw fail(33, "That file isn't there any more.") }
+        guard let pair = appElement(bundleId) else { throw fail(30, "That app isn't open.") }
+        let hasPanel = { () -> Bool in windows(pair.1).prefix(4).contains { snapshot($0, deadline: Date().addingTimeInterval(1.5)).fileDialog != nil } }
+        guard hasPanel() else { throw fail(34, "The app's file dialog isn't open any more, so nothing was typed.") }
+        run("/usr/bin/open", ["-b", bundleId])
+        try waitFront(bundleId, seconds: 6)
+        usleep(400_000)
+        key(5, flags: [.maskCommand, .maskShift]) // ⇧⌘G
+        usleep(700_000)
+        paste(path)
+        usleep(300_000)
+        key(36) // Return: go to the file
+        usleep(900_000)
+        key(36) // Return: Open
+        let start = Date()
+        while Date().timeIntervalSince(start) < 4 {
+            usleep(400_000)
+            if !hasPanel() { return ["done": true] }
+        }
+        return ["done": false]
     }
 
     // MARK: Chats in an agent's sidebar (read-only, except ensureChat)
@@ -1337,7 +1470,7 @@ enum AX {
     /// text (after a picture, if one is given) and optionally press Return. `openChat`: the message
     /// must go into the chat with this title; if it can't be opened, nothing is pasted.
     /// Returns the bundle id that received it and whether the picture was taken.
-    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, submit: Bool, returnFocus: Bool) throws -> (target: String, imageAttached: Bool?) {
+    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, files: [String] = [], submit: Bool, returnFocus: Bool) throws -> (target: String, imageAttached: Bool?, filesAttached: Int?) {
         try requireTrust()
         let previous = frontmost()?.bundleId
         var target = ""
@@ -1392,7 +1525,23 @@ enum AX {
         }
 
         var imageAttached: Bool?
-        if let image {
+        var filesAttached: Int?
+        if !files.isEmpty {
+            // Files go first; if the box didn't take them all, nothing is typed or sent.
+            let saved = savePasteboard()
+            let n = pasteFiles(files, near: box)
+            filesAttached = n
+            if n < files.count {
+                restorePasteboard(saved)
+                log("The message box showed \(n) of \(files.count) files; nothing was sent.")
+                if returnFocus, let previous, previous != target { run("/usr/bin/open", ["-b", previous]) }
+                throw fail(35, n == 0 ? "The app didn't take the file, so nothing was sent." : "The app took only \(n) of the \(files.count) files, so nothing was sent. Remove the attached ones in the app before trying again.")
+            }
+            if let image { imageAttached = pasteImage(image, near: box) }
+            if let box { _ = focus(box) }
+            paste(text, restore: false)
+            restorePasteboard(saved)
+        } else if let image {
             let saved = savePasteboard()
             imageAttached = pasteImage(image, near: box)
             if imageAttached == false { log("The message box didn't show the pasted picture; sending the text only.") }
@@ -1410,7 +1559,7 @@ enum AX {
             usleep(400_000)
             run("/usr/bin/open", ["-b", previous])
         }
-        return (target, imageAttached)
+        return (target, imageAttached, filesAttached)
     }
 
     /// Labels of the button that copies a whole chat message ("Copy", "Copy response"), never
@@ -2394,7 +2543,9 @@ func handle(_ msg: [String: Any]) {
                 let deadline = Date().addingTimeInterval(3.5)
                 return AX.windows(pair.1).prefix(4).map { w -> [String: Any] in
                     let snap = AX.snapshot(w, deadline: deadline)
-                    return ["title": AX.string(w, kAXTitleAttribute) ?? "", "lines": snap.lines, "busy": snap.busy]
+                    var row: [String: Any] = ["title": AX.string(w, kAXTitleAttribute) ?? "", "lines": snap.lines, "busy": snap.busy, "buttons": snap.buttons]
+                    if let d = snap.fileDialog { row["dialog"] = ["kind": "file", "title": d] }
+                    return row
                 }
             }
             var wins = read()
@@ -2440,12 +2591,31 @@ func handle(_ msg: [String: Any]) {
                     chatMenu: msg["chatMenu"] as? [String],
                     text: text,
                     image: image,
+                    files: msg["files"] as? [String] ?? [],
                     submit: msg["submit"] as? Bool ?? true,
                     returnFocus: msg["returnFocus"] as? Bool ?? true)
                 var data: [String: Any] = ["bundleId": r.target]
                 if let a = r.imageAttached { data["imageAttached"] = a }
+                if let n = r.filesAttached { data["filesAttached"] = n }
                 reply(id, data: data)
             } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "ax.press":
+        // Presses one of an agent's own buttons by its exact label (an approval the user picked in Watson).
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let label = msg["label"] as? String ?? ""
+        axQueue.async {
+            do {
+                guard !label.isEmpty else { throw AX.fail(31, "No button to press.") }
+                reply(id, data: try AX.press(bundleId: bundleId, label: label))
+            } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "ax.fileDialog":
+        // Types a file the user picked in Watson into the agent's open file dialog.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let path = msg["path"] as? String ?? ""
+        axQueue.async {
+            do { reply(id, data: try AX.fillFileDialog(bundleId: bundleId, path: path)) } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "ax.copyLast":
         // Presses the Copy button of the newest answer, reads the clipboard, then puts the user's back.
