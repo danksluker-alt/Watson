@@ -352,3 +352,17 @@
   Answers are hash-bound; `ax.press` presses only a label from the card; voice via `parseAskAnswer` in
   `handleUtterance` (on-screen or <15 min old). Alerts: notification unless Watson is focused, one spoken
   line unless busy/Focus, one notification-only reminder after 10 min.
+- Listening sessions: `listen.start` answers with the helper's `session`, and a `listening` event carries it too;
+  `partial`/`final`/`nospeech` from any other session are dropped (`fromThisListen` in index.ts).
+- Hand-offs: a turn that's stopped while its Send card or chat picker is up withdraws that card (an
+  `AbortSignal` from `Delegations.cards` into `approve`/`chooseChat`). Pending hand-offs resume on the
+  helper's first `ready`, however late. `ax.send` carries `deadlineMs`: past it the helper types nothing,
+  and Watson waits 25 s longer than that. The `delegate`/`ask_several` outcome is `pending` while a card
+  waits (a "Sent"/"handed" in the reply is replaced by `PENDING`).
+- Approval buttons: right before `ax.press`, a fresh `ax.snapshot` must still show the same question and
+  buttons (`approvalStillShown`); renderer answers go through `cleanAnswer`.
+- API cost: rarely used tools carry `defer_loading` and load through the tool search tool
+  (`DEFERRED_TOOLS`, `TOOL_SEARCH` in brain.ts; refused by the API → everything loaded, as before). e2e
+  prints the in-context tokens per conversation call, startup time and idle CPU / pill fps.
+- Idle work: the pill orb draws ~8 fps at rest (60 while it changes), `useLive` ticks only when something
+  counts down, each window loads only its own page's code, and the MCP client library loads on first use.
