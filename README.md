@@ -344,6 +344,41 @@ running while it answers; it can stay in the background.
 
 Every hand-off starts with something you asked for. Watson never loops on its own.
 
+## Free answers (no API key needed)
+
+Easy, low-stakes questions — math homework worked step by step, "define…", "explain…", "summarize
+what's on my screen" — go to a **free AI website** instead of your Anthropic key: ChatGPT, Gemini,
+Perplexity or Copilot, whichever are turned on in Settings → AI apps (Settings → *Use free AI websites
+for simple questions*, on by default; the order is under Advanced).
+
+- **Picking:** clear cases are recognized on the Mac with no model call at all (`freeRoute` in
+  `src/shared/freeAnswer.ts`); anything personal, actionable or naming an AI stays with Watson. The
+  model can also choose a free site itself (`ask_free`). Private screens (mail, messages, banking,
+  passwords) never go to a website; their text is read by Watson's own model as before.
+- **Sending:** always a new chat (ChatGPT's temporary chat), the question plus a one-line note asking
+  for Markdown, LaTeX math, tables and a ```` ```chart ```` block when useful. Screen questions send the
+  window's *text*, never a screenshot.
+- **Limits:** a free-limit, sign-in, captcha or error wall sets that site aside (until the time it
+  states, else 3 hours; saved in `free-cooldowns.json`) and the next is tried, up to three. Watson
+  never signs in or solves captchas. If none can answer, Watson's own model does.
+- **Reading:** the site's own **Copy** button on the newest answer (helper `ax.copyLast`) gives the
+  Markdown with its LaTeX; your clipboard is put back right after. Web pages only write the clipboard
+  while in front, so the browser may come forward for a moment. If there's no Copy button, or the copy
+  doesn't match the answer on screen, the window text is used.
+- **Cost:** Watson speaks the answer's first sentence itself (math read as words): no API call.
+
+**Rich answers.** Markdown renders math with KaTeX (bundled with its fonts: `$…$`, `\(…\)`, `$$…$$`,
+`\[…\]`), tables, code with a copy button, and ```` ```chart ```` JSON through Watson's own charts.
+
+**The side sheet.** Long answers (over ~600 characters or 8 lines), multi-step solutions, display
+math, tables, code and charts slide in on the right edge of the pill's screen; the panel shows a small
+"Opened on the right" card and Watson says one sentence. Short answers stay in the panel. Say "show it
+on the side" or "keep it in the panel" to choose. The sheet doesn't take focus; it has Copy (Markdown),
+Close (or Esc) and ‹ › for the last few answers. Drag its header anywhere (it remembers the spot per
+display); drop it near the right edge or double-click the header to dock it again. When a docked sheet
+is closed, push the pointer to the screen's right edge: a small tab peeks out, and a click brings the
+last answer back.
+
 ## Tests
 
 ```bash
@@ -358,7 +393,9 @@ npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
   the voice, barge-in, a Claude app (with a chat sidebar) and a browser running Grok that answer
   after a delay, window text and screenshots for "look", desktop widgets (a picture per widget from
   `tests/fixtures/widgets/`), and Calendar, Reminders, Notes, Contacts, Mail, Shortcuts, Spotify and the
-  battery. `POST /screen {allowed:false}` turns Screen Recording off.
+  battery. `POST /screen {allowed:false}` turns Screen Recording off. It also plays ChatGPT and
+  Gemini websites for free answers (a worked answer with LaTeX, a table and a chart, and their Copy
+  button); `POST /free {limited:["chatgpt.com"]}` makes a site show its free-limit wall.
 - `tests/e2e/mock-api.mjs` plays the Claude API (streaming and tool calls) and the weather and
   stock services, and counts the images in each request (only screenshot turns may carry one).
 

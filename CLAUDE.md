@@ -213,3 +213,15 @@
   male too). `WATSON_TTS=apple|fake|kokoro` (e2e uses `fake`; `WATSON_FAKE_OS` alone means off). Check a
   build with `scripts/tts-smoke.mjs`. electron-builder unpacks `onnxruntime-node/bin` and drops its
   Windows/Linux binaries.
+- Free answers: `src/main/freeAnswers.ts` (rotation, cooldowns in `free-cooldowns.json`, Copy-button read
+  via helper `ax.copyLast` with `dryRun` for read-only checks, clipboard restored), pure rules in
+  `src/shared/freeAnswer.ts` (`freeRoute` = no-model pre-routing in `handleUtterance`, `sheetRoute`,
+  `parseChartBlock`, `spokenLead`, `privateScreen`) and `src/main/freeLimits.ts` (`detectLimit`,
+  `copiedMatches`). Providers = enabled agents among `FREE_PROVIDERS`, ordered by `freeProviders`.
+  Brain tool `ask_free`; a fallback turn passes `noFree`. Never send a private screen or a screenshot.
+- Side sheet: `src/main/sheet.ts` (window `#sheet`, `Sheet.tsx`; `showInactive`, click-through outside the
+  card), placement in `src/shared/sheetPlace.ts`, saved in `sheet.json`. Header drag = `sheet:drag`
+  start/end (main follows the cursor, 30 s cap); drop within 40 px of the right edge or double-click
+  docks. The edge peek polls the cursor only while a docked sheet is closed; e2e stubs
+  `screen.getCursorScreenPoint` via `app.evaluate`. Math: KaTeX in `Markdown.tsx` (`splitMath` in
+  `src/shared/mathText.ts`).
