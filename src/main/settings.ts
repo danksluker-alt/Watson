@@ -67,6 +67,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // Simple questions go to a free AI website when one is turned on (ChatGPT, Gemini, Perplexity, Copilot).
   freeAnswers: true,
   freeProviders: [...FREE_PROVIDERS],
+  learnAboutMe: true,
+  shareContext: true,
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']

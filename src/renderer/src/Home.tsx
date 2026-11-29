@@ -11,8 +11,9 @@ import { Orb } from './components/Orb'
 import { Blocks } from './widgets/Blocks'
 import { CompareCard } from './widgets/Compare'
 import { AgentMark } from './widgets/Delegation'
+import { BrainGlyph, BrainPage } from './BrainPage'
 
-type Tab = 'chat' | 'handoffs' | 'widgets' | 'automations'
+type Tab = 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain'
 type Job = DelegationData & { at: number }
 type Entry = { kind: 'job'; job: Job } | { kind: 'group'; key: string; jobs: Job[]; compare?: CompareData; at: number }
 
@@ -148,13 +149,14 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', widgets: 'Widgets', automations: 'Automations' }
+const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', widgets: 'Widgets', automations: 'Automations', brain: 'Brain' }
 
 const NAV: { tab: Tab; icon: React.ReactNode }[] = [
   { tab: 'chat', icon: <Bubble size={13} /> },
   { tab: 'handoffs', icon: <Sparkle size={12} /> },
   { tab: 'widgets', icon: <Grid size={12} /> },
   { tab: 'automations', icon: <Bolt size={13} /> },
+  { tab: 'brain', icon: <BrainGlyph size={13} /> },
 ]
 
 const STATUS: Record<string, string> = {
@@ -360,7 +362,11 @@ export function HomePage() {
           )}
         </header>
 
-        {tab === 'automations' ? (
+        {tab === 'brain' ? (
+          <div className="home-scroll">
+            <BrainPage />
+          </div>
+        ) : tab === 'automations' ? (
           <div className="home-scroll">
             <Automations s={s} />
           </div>
@@ -468,7 +474,7 @@ export function HomePage() {
                         </span>
                       </div>
                       <div className="job-prompt">
-                        “{j.prompt}”{j.attachedFrom && <span className="delegation-attached"> + {j.attachedFrom}’s answer</span>}
+                        “{j.prompt}”{j.attachedFrom && <span className="delegation-attached"> + {j.attachedFrom}’s answer</span>}{j.context && <span className="delegation-context" title={j.context}> + context</span>}
                       </div>
                       {j.summary && <div className="job-summary">{j.summary}</div>}
                       {j.error && <div className="job-error">{j.error}</div>}

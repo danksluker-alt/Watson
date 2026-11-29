@@ -1861,6 +1861,237 @@ await scenario('Settings window', async () => {
   return `agents listed: ${agents.slice(0, 7).join(', ')}; personality ${call.join('/')}, ${name}; Advanced folded`
 })
 
+// ---------------- Watson's Brain, the particle orb, website widgets by voice ----------------
+
+const brainFile = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(userData, 'brain.json'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+const brainTexts = () => (brainFile()?.areas ?? []).flatMap((a) => a.items.map((i) => i.text)).concat((brainFile()?.prefs ?? []).map((i) => i.text))
+const digestCalls = async () => (await apiRequests()).filter((r) => r.system.startsWith('You keep a small private profile'))
+const lastTurn = async (re) =>
+  until(async () => {
+    const t = (await overlay.evaluate(() => window.watson.getHistory())).turns.at(-1)
+    return t && re.test(t.you) && t.watson ? t : null
+  }, 20_000)
+
+async function brainTab() {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 900 }).catch(() => {})
+  await win.click('nav button:has-text("Brain")')
+  await win.waitForSelector('.brain-page', { timeout: 10_000 })
+  return win
+}
+
+await scenario('Brain: Update now learns areas from the conversations; edit and forget a fact; no secrets kept', async () => {
+  const win = await brainTab()
+  const before = (await digestCalls()).length
+  await win.click('.brain-update')
+  await win.waitForSelector('.brain-card[data-area="School"] .brain-text:has-text("Student at BYU")', { timeout: 15_000 })
+  await win.waitForSelector('.brain-result:has-text("Learned")', { timeout: 5000 })
+  const calls = (await digestCalls()).slice(before)
+  assert(calls.length === 1 && calls[0].model === 'claude-haiku-5-5' && calls[0].tools.length === 0, `digest calls ${calls.length}`)
+  assert(calls[0].text.startsWith('Current profile'), `digest text: ${calls[0].text.slice(0, 60)}`)
+  // The password in the patch never lands; the fact remembered on request (earlier scenario) is there.
+  assert(!brainTexts().some((t) => /tulips|password/i.test(t)), `kept a secret: ${brainTexts().join(' | ')}`)
+  assert(brainTexts().some((t) => /Parked on level 3/.test(t)), 'the remembered fact went missing')
+  assert(fs.existsSync(path.join(userData, 'brain.json')) && !fs.existsSync(path.join(userData, 'memory.json')), 'memory.json still used')
+  await win.waitForSelector('.brain-card.suggestions:has-text("Econ quiz Friday")', { timeout: 3000 })
+  await sleep(1500)
+  await win.screenshot({ path: path.join(shots, '60-brain.png'), fullPage: true })
+  // Edit: click the fact, type, Enter.
+  await win.click('.brain-card[data-area="School"] .brain-text:has-text("Student at BYU")')
+  await win.fill('.brain-card[data-area="School"] .brain-row.editing input', 'Student at BYU (Economics major)')
+  await win.press('.brain-card[data-area="School"] .brain-row.editing input', 'Enter')
+  await until(() => brainTexts().includes('Student at BYU (Economics major)'), 5000)
+  // Forget: ⊖ on hover.
+  const row = win.locator('.brain-card[data-area="Bloom app"] .brain-row:has-text("Ship the Bloom beta")')
+  await row.hover()
+  await row.locator('.brain-forget').click()
+  await until(() => !brainTexts().some((t) => t.includes('Ship the Bloom beta')), 5000)
+  await win.waitForSelector('.brain-row:has-text("Ship the Bloom beta")', { state: 'detached', timeout: 3000 })
+  // The prompt lines reach Watson's system prompt (and stay out of each message).
+  const n = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
+  await lastTurn(/Eiffel/)
+  const req = (await apiRequests()).slice(n).find((r) => r.text.includes('Eiffel'))
+  assert(req.system.includes('What you know about the user') && req.system.includes('Student at BYU (Economics major)'), 'not in the system prompt')
+  assert(!req.text.includes('Student at BYU'), 'profile on the message')
+  return `one Haiku digest (${calls[0].model}) → School, Bloom app, Preferences, a suggestion; the password in the patch was dropped; edited and forgot a fact; the prompt lines are in the cached system prompt`
+})
+
+await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes, paused when hidden', async () => {
+  const win = await brainTab()
+  const card = '.brain-card[data-area="School"]'
+  await win.hover(`${card} .brain-card-head`)
+  await win.click(`${card} .brain-card-orb`)
+  await win.waitForSelector(`${card} .brain-menu`, { timeout: 3000 })
+  const hero = win.locator('.brain-hero-art')
+  const shapes = ['sphere', 'icosahedron', 'cube', 'octahedron', 'tetrahedron', 'helix', 'torus', 'disc', 'clusters']
+  for (const sh of shapes) {
+    await win.click(`${card} .brain-shape[data-shape="${sh}"]`)
+    if (sh === 'helix') {
+      await sleep(650)
+      await hero.screenshot({ path: path.join(shots, '61-orb-morphing.png') })
+    }
+    await sleep(1700)
+    await hero.screenshot({ path: path.join(shots, `61-orb-${sh}.png`) })
+  }
+  await win.click(`${card} .brain-shape[data-shape="icosahedron"]`)
+  await win.click(`${card} .brain-color:nth-child(2)`)
+  await until(() => brainFile()?.areas.find((a) => a.name === 'School')?.shape === 'icosahedron', 3000)
+  await win.click(`${card} .brain-card-orb`)
+  // The pill: still a 22 px orb.
+  const pill = await overlay.$eval('.pill .porb', (e) => ({ w: e.getBoundingClientRect().width, c: e.querySelector('canvas')?.width }))
+  assert(pill.w >= 21 && pill.w <= 24 && pill.c >= 22, `pill orb ${JSON.stringify(pill)}`)
+  // Drawing stops while the window is hidden and starts again when it is back.
+  const frames = () => win.evaluate(() => window.__watsonOrbFrames ?? 0)
+  const f0 = await frames()
+  await sleep(600)
+  const f1 = await frames()
+  assert(f1 > f0, 'not drawing while visible')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.hide())
+  await sleep(500)
+  const h0 = await frames()
+  await sleep(1200)
+  const h1 = await frames()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.showInactive())
+  await sleep(800)
+  const s1 = await frames()
+  assert(h1 - h0 <= 1, `drew ${h1 - h0} frames while hidden`)
+  assert(s1 > h1, 'did not start again')
+  // CPU of the overlay's renderer: idle pill, then thinking.
+  const cpu = async (ms) => {
+    await app.evaluate(({ app }) => app.getAppMetrics())
+    await sleep(ms)
+    return app.evaluate(({ app, webContents }) => {
+      const pid = webContents.getAllWebContents().find((w) => !/#/.test(w.getURL()) && w.getURL().startsWith('file'))?.getOSProcessId()
+      return app.getAppMetrics().find((m) => m.pid === pid)?.cpu.percentCPUUsage ?? -1
+    })
+  }
+  const idle = await cpu(3000)
+  return `9 shapes and a morph captured; pill orb 22 px; ${f1 - f0} frames in 0.6 s visible, ${h1 - h0} while hidden; overlay renderer CPU idle ${idle.toFixed(1)} %`
+})
+
+await scenario('Brain: a hand-off to Claude gets the context paragraph and its card says so; a free site never does', async () => {
+  await talk('Ask Claude to make a study plan for my econ quiz')
+  const shaped = overlay.waitForSelector('.porb[data-shape="icosahedron"]', { timeout: 8000, state: 'attached' }).then(() => true).catch(() => false)
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.text.startsWith('Make a study plan for my econ quiz') && sent.text.includes('Context about me: Student at BYU (Economics major). Econ 110 quiz every Friday.'), `sent: ${sent.text}`)
+  assert(!sent.text.includes('Professor Hale') && !sent.text.includes('Parked'), 'people or private facts went along')
+  await overlay.waitForSelector('.delegation-context', { timeout: 5000 })
+  await overlay.click('.delegation-context')
+  await overlay.waitForSelector('.delegation-context-text:has-text("Context about me")', { timeout: 3000 })
+  await shot('62-handoff-context')
+  const tinted = await shaped
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  // A free AI website: the question alone.
+  await reset()
+  // Perplexity (ChatGPT and Gemini may still be cooling down from the free-limit scenarios).
+  const saved = await overlay.evaluate(() => window.watson.getSettings())
+  const agents = saved.agents.map((a) => (a.id === 'perplexity' ? { ...a, kind: 'web', bundleId: undefined, chatMenu: undefined, url: 'https://www.perplexity.ai/', enabled: true } : a))
+  await overlay.evaluate((patch) => window.watson.setSettings(patch), { agents, freeAnswers: true, freeProviders: ['perplexity'] })
+  try {
+    await talk('Give me the gist of econ quizzes')
+    const free = await until(async () => (await helper('/state')).sent[0], 10_000)
+    assert(free.url.includes('perplexity') && !free.text.includes('Context about me'), `free site ${free.url} got: ${free.text}`)
+  } finally {
+    await overlay.evaluate((patch) => window.watson.setSettings(patch), { agents: saved.agents, freeAnswers: saved.freeAnswers, freeProviders: saved.freeProviders })
+  }
+  // Turned off: nothing is added.
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ shareContext: false }))
+  await talk('Ask Claude to make a study plan for my econ quiz')
+  const plain = await until(async () => (await helper('/state')).sent[0], 10_000)
+  await overlay.evaluate(() => window.watson.setSettings({ shareContext: true }))
+  assert(!plain.text.includes('Context about me'), 'context with the setting off')
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  return `Claude got “${sent.text.split('\n\n')[1]}”; card shows + context; orb took the School shape: ${tinted}; a free site (Perplexity) got the question only; off = nothing added`
+})
+
+await scenario('Brain: the daily digest runs at most once a day (clock seam)', async () => {
+  const add = (n, tag) => app.evaluate((_e, [n, tag]) => globalThis.__watsonBrain.addTurns(Array.from({ length: n }, (_, i) => [`${tag} question ${i} about my econ class`, 'An answer.'])), [n, tag])
+  const tick = () => app.evaluate(() => globalThis.__watsonBrain.tick())
+  const d0 = (await digestCalls()).length
+  await add(10, 'Same day')
+  const r1 = await tick()
+  assert(r1?.message === 'Not due yet.' && (await digestCalls()).length === d0, `same day: ${JSON.stringify(r1)}`)
+  await app.evaluate(() => globalThis.__watsonBrain.clock(25 * 3600_000))
+  try {
+    const r2 = await tick()
+    assert(r2?.ok && (await digestCalls()).length === d0 + 1, `next day: ${JSON.stringify(r2)}`)
+    await add(10, 'Later')
+    const r3 = await tick()
+    assert(r3?.message === 'Not due yet.' && (await digestCalls()).length === d0 + 1, `twice: ${JSON.stringify(r3)}`)
+  } finally {
+    await app.evaluate(() => globalThis.__watsonBrain.clock(0))
+  }
+  return '10 new turns the same day: no call; a day later: one digest; 10 more: no second one'
+})
+
+await scenario('Brain by voice: what do you know about me, that’s wrong, forget that I…', async () => {
+  await overlay.evaluate(() => window.watson.ask('What do you know about me?'))
+  const t = await lastTurn(/know about me/)
+  assert(t.title === 'What I know about you' && JSON.stringify(t.blocks).includes('School'), `shown: ${t.title}`)
+  await overlay.evaluate(() => window.watson.ask("That's wrong, I study at Utah State"))
+  await lastTurn(/study at Utah State/)
+  await until(() => brainTexts().includes('Student at Utah State') && !brainTexts().some((x) => x.includes('BYU')), 5000)
+  await overlay.evaluate(() => window.watson.ask('Forget that I parked on level 3'))
+  await lastTurn(/parked on level 3/)
+  await until(() => !brainTexts().some((x) => /Parked/.test(x)), 5000)
+  await shot('63-brain-voice')
+  return 'shown as cards; BYU corrected to Utah State; the parking spot forgotten'
+})
+
+await scenario('Website widget by voice: Watson asks for the school, opens sign-in, picks the To Do area itself', async () => {
+  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets ?? []
+  const webCount = async () => (await layout()).filter((w) => w.kind === 'web').length
+  const before = await webCount()
+  await app.evaluate(async ({ session }) => session.fromPartition('persist:webclips').clearStorageData({ storages: ['cookies'] }))
+  await overlay.evaluate(() => window.watson.ask('Add my Canvas widget'))
+  const asked = await lastTurn(/canvas widget/i)
+  assert(/which school/i.test(asked.watson) && (await webCount()) === before, `asked: ${asked.watson}`)
+  await overlay.evaluate((a) => window.watson.ask(`My school is ${a}`), `127.0.0.1:${API_PORT}/site/todo`)
+  const clipWin = await until(async () => app.windows().find((w) => w.url().includes('#webclip')), 10_000)
+  await clipWin.waitForSelector('.clipbar-headline:has-text("Sign in to Canvas")', { timeout: 15_000 })
+  const said = await lastTurn(/my school is/i)
+  assert(/sign in/i.test(said.watson), `said: ${said.watson}`)
+  const tile = async () => (await layout()).filter((w) => w.kind === 'web' && w.params.preset === 'canvas').at(-1)
+  assert((await webCount()) === before + 1 && !(await tile()).params.rect, 'not added, or an area too early')
+  const bounds = await app.evaluate(({ BrowserWindow, screen }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('#webclip'))
+    const b = w.getBounds()
+    const wa = screen.getDisplayMatching(b).workArea
+    return { dx: Math.abs(b.x + b.width / 2 - (wa.x + wa.width / 2)), b }
+  })
+  assert(bounds.dx <= 2, `not centred: ${JSON.stringify(bounds)}`)
+  await sleep(300)
+  await clipWin.screenshot({ path: path.join(shots, '64-website-voice-signin.png') })
+  // The test (never Watson) signs in on the fake site.
+  const run = (part, code) => app.evaluate(async ({ webContents }, [part, code]) => webContents.getAllWebContents().find((w) => w.getURL().includes(part)).executeJavaScript(code), [part, code])
+  await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getURL().includes('/site/login'))), 10_000)
+  await run('/site/login', "document.querySelector('[name=user]').value='me@school.edu';document.querySelector('[name=pass]').value='test';document.querySelector('form').submit();1")
+  await clipWin.waitForSelector('.clipbar.added', { timeout: 15_000 })
+  await clipWin.screenshot({ path: path.join(shots, '64b-website-voice-added.png') })
+  await until(async () => !app.windows().includes(clipWin), 8000)
+  const w = await tile()
+  const [x, y, ww, hh] = (w.params.rect ?? '').split(',').map(Number)
+  assert(ww >= 340 && ww <= 420 && hh >= 120 && hh <= 260, `area ${w.params.rect}`)
+  assert(w.params.url.endsWith('/site/todo'), `page ${w.params.url}`)
+  await until(async () => (await spokenText()).includes('Your Canvas widget is on the dashboard'), 10_000)
+  const home = await openHome()
+  await home.click('nav button:has-text("Widgets")')
+  await home.waitForSelector(`.wt-tile[data-id="${w.id}"] .wt-web img`, { timeout: 30_000 })
+  await home.$eval(`.wt-tile[data-id="${w.id}"]`, (el) => el.scrollIntoView({ block: 'center' }))
+  await sleep(500)
+  await home.screenshot({ path: path.join(shots, '64c-website-voice-tile.png') })
+  for (const cw of app.windows()) if (cw.url().includes('#webclip')) await cw.close()
+  return `asked for the school, opened the centred sign-in window, picked the To Do card by itself (${ww}×${hh} at ${x},${y}), closed it and said so`
+})
+
 const reqs = await apiRequests()
 const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }), {})
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)

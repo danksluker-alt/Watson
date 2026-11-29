@@ -1,35 +1,277 @@
-// Watson's orb: a living gradient that breathes when idle, swells with your
-// voice while listening, swirls while thinking and pulses while speaking.
+// Watson's orb: a slowly turning cloud of soft dots (canvas 2D). At rest it is a sphere that
+// breathes; listening, it swells with your voice; thinking, the dots drift and morph through shapes;
+// once Watson knows what a request is about, it becomes that area's shape and colour (Brain tab);
+// speaking, it pulses. Every change eases each dot to its new place with a little stagger.
+// It only draws while visible (paused in hidden windows and off screen), at 30 fps when nothing
+// moves much and 60 while it changes; with reduced motion it stays a still sphere.
 import { useEffect, useRef } from 'react'
 import type { Phase } from '@shared/types'
+import { dotCount, ORB_DEFAULT_COLOR, shapePoints, type OrbShape } from '@shared/orbShapes'
 
-export function Orb({ phase, size = 28 }: { phase: Phase; size?: number }) {
-  const ref = useRef<HTMLDivElement>(null)
+export type OrbArea = { shape: OrbShape; color: string }
+
+/** The shapes "thinking" drifts through when it doesn't know the area yet. */
+const THINK: OrbShape[] = ['icosahedron', 'torus', 'helix', 'octahedron', 'disc', 'cube']
+const MORPH_MS = 1150
+const STAGGER_MS = 320
+const COLOR_MS = 900
+const BUCKETS = 7
+
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+
+const rgb = (hex: string): [number, number, number] => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  const n = m ? parseInt(m[1], 16) : 0xa9b4ff
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+/** Points sorted top to bottom, then around: dots travel to nearby places when shapes change. */
+const cache = new Map<string, Float32Array>()
+function points(shape: OrbShape, n: number): Float32Array {
+  const key = `${shape}:${n}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const raw = shapePoints(shape, n)
+  const idx = Array.from({ length: n }, (_, i) => i)
+  const k = (i: number) => raw[i * 3 + 1] * 4 + Math.atan2(raw[i * 3 + 2], raw[i * 3]) / Math.PI / 2
+  idx.sort((a, b) => k(b) - k(a))
+  const out = new Float32Array(n * 3)
+  idx.forEach((from, to) => out.set(raw.subarray(from * 3, from * 3 + 3), to * 3))
+  cache.set(key, out)
+  return out
+}
+
+type Frames = { __watsonOrbFrames?: number }
+
+/** Whether this window is shown (main says so on hide/show; document.hidden covers occlusion). */
+let windowShown = true
+const wakers = new Set<() => void>()
+window.watson?.onWindowVisible?.((on) => {
+  windowShown = on
+  wakers.forEach((w) => w())
+})
+
+/** `hold`: show the area's shape even at rest (the Brain page's area cards). */
+export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }: { phase: Phase; size?: number; area?: OrbArea | null; level?: number; hold?: boolean }) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  // What the loop reads each frame (props change without restarting it).
+  const live = useRef({ phase, area: area ?? null, fixedLevel, hold })
+  live.current = { phase, area: area ?? null, fixedLevel, hold }
+  const disc = size <= 64
+
   useEffect(() => {
+    const el = canvas.current
+    const ctx = el?.getContext('2d')
+    if (!el || !ctx) return
+    const n = dotCount(size)
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    el.width = Math.round(size * dpr)
+    el.height = Math.round(size * dpr)
+    const still = matchMedia('(prefers-reduced-motion: reduce)')
+    const light = matchMedia('(prefers-color-scheme: light)')
+
+    const cur = new Float32Array(points('sphere', n))
+    let from = new Float32Array(cur)
+    let to = points('sphere', n)
+    let shape: OrbShape = 'sphere'
+    let morphAt = -1e9
+    const delay = new Float32Array(n)
+    for (let i = 0; i < n; i++) delay[i] = ((i * 0.618034) % 1) * STAGGER_MS
+    let color = rgb(live.current.area?.color ?? ORB_DEFAULT_COLOR)
+    let colorFrom = color
+    let colorTo = color
+    let colorAt = -1e9
+    let rot = 0.6
+    let level = 0
     let target = 0
-    let current = 0
+    let thinkAt = 0
+    let thinkStep = 0
+    let last = 0
     let raf = 0
-    const off = window.watson.onLevel((v) => {
-      target = v
-    })
-    const tick = () => {
-      current += (target - current) * 0.25
-      target *= 0.92
-      ref.current?.style.setProperty('--level', current.toFixed(3))
-      raf = requestAnimationFrame(tick)
+    let onScreen = true
+    let disposed = false
+
+    const offLevel = window.watson?.onLevel?.((v) => (target = v)) ?? (() => {})
+
+    const morph = (next: OrbShape, now: number) => {
+      if (next === shape) return
+      shape = next
+      from = new Float32Array(cur)
+      to = points(next, n)
+      morphAt = now
     }
-    raf = requestAnimationFrame(tick)
+
+    const draw = (now: number) => {
+      const s = live.current
+      const reduce = still.matches
+      // Where the dots are headed and in which colour.
+      const want = rgb(s.area?.color ?? ORB_DEFAULT_COLOR)
+      if (want.join() !== colorTo.join()) {
+        colorFrom = color
+        colorTo = want
+        colorAt = now
+      }
+      const ct = Math.min(1, (now - colorAt) / COLOR_MS)
+      color = colorFrom.map((c, i) => c + (colorTo[i] - c) * ease(ct)) as [number, number, number]
+      let next: OrbShape = 'sphere'
+      if (!reduce && s.hold && s.area) next = s.area.shape
+      else if (!reduce && s.phase !== 'idle' && s.phase !== 'listening') {
+        if (s.area) next = s.area.shape
+        else if (s.phase === 'thinking') {
+          if (now - thinkAt > 2300) {
+            thinkAt = now
+            thinkStep = (thinkStep + 1) % THINK.length
+          }
+          next = THINK[thinkStep]
+        }
+      }
+      morph(next, now)
+      const mt = now - morphAt
+      const moving = mt < MORPH_MS + STAGGER_MS
+      for (let i = 0; i < n * 3; i++) {
+        const t = moving ? ease(Math.max(0, Math.min(1, (mt - delay[(i / 3) | 0]) / MORPH_MS))) : 1
+        cur[i] = from[i] + (to[i] - from[i]) * t
+      }
+
+      // Motion for the phase.
+      const dt = Math.min(0.05, (now - (last || now)) / 1000)
+      target *= 0.93
+      level += ((s.fixedLevel ?? target) - level) * 0.22
+      const spin = reduce ? 0 : s.phase === 'thinking' ? 0.75 : s.phase === 'speaking' ? 0.32 : s.phase === 'listening' ? 0.26 : 0.16
+      rot += spin * dt
+      let scale = 1
+      if (!reduce) {
+        if (s.phase === 'idle') scale = 1 + 0.028 * Math.sin((now / 4200) * Math.PI * 2)
+        else if (s.phase === 'listening') scale = 1 + Math.min(1, level) * 0.2
+        else if (s.phase === 'speaking') scale = 1 + 0.035 * Math.sin(now / 150) * (0.6 + 0.4 * Math.sin(now / 410))
+      }
+      wrap.current?.style.setProperty('--level', (s.phase === 'listening' ? Math.min(1, level) : 0).toFixed(3))
+
+      // Draw: a soft haze, then the dots in depth bands (far = small and dim), lighter where they overlap.
+      const W = el.width
+      const c = W / 2
+      const R = W * (disc ? 0.335 : 0.36) * scale
+      ctx.clearRect(0, 0, W, W)
+      const [r, g, b] = light.matches && !disc ? color.map((x) => x * 0.62) : color
+      const haze = ctx.createRadialGradient(c, c, 0, c, c, W * 0.5)
+      haze.addColorStop(0, `rgba(${r | 0},${g | 0},${b | 0},${disc ? 0.24 : 0.2})`)
+      haze.addColorStop(0.55, `rgba(${r | 0},${g | 0},${b | 0},${disc ? 0.06 : 0.05})`)
+      haze.addColorStop(1, `rgba(${r | 0},${g | 0},${b | 0},0)`)
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.fillStyle = haze
+      ctx.fillRect(0, 0, W, W)
+      ctx.globalCompositeOperation = light.matches && !disc ? 'source-over' : 'lighter'
+      const cy = Math.cos(rot)
+      const sy = Math.sin(rot)
+      const tilt = 0.38
+      const cx = Math.cos(tilt)
+      const sx = Math.sin(tilt)
+      const swirl = s.phase === 'thinking' && !reduce
+      const jitter = s.phase === 'listening' && !reduce ? Math.min(1, level) * 0.16 : 0
+      const paths = Array.from({ length: BUCKETS }, () => new Path2D())
+      const glow = !disc ? new Path2D() : null
+      const dot = Math.max(0.6 * dpr, (size / 135) * dpr)
+      for (let i = 0; i < n; i++) {
+        let x = cur[i * 3]
+        let y = cur[i * 3 + 1]
+        let z = cur[i * 3 + 2]
+        if (swirl) {
+          // Each band of dots turns at its own pace: a slow drift.
+          const a = 0.35 * Math.sin(now / 950 + y * 2.6)
+          const ca = Math.cos(a)
+          const sa = Math.sin(a)
+          ;[x, z] = [x * ca - z * sa, x * sa + z * ca]
+        }
+        if (jitter) {
+          const k = 1 + jitter * Math.sin(now / 110 + i * 1.7)
+          x *= k
+          y *= k
+          z *= k
+        }
+        // Turn around the vertical axis, then tilt towards the viewer.
+        const x1 = x * cy + z * sy
+        const z1 = -x * sy + z * cy
+        const y2 = y * cx - z1 * sx
+        const z2 = y * sx + z1 * cx
+        const p = 1 + z2 * 0.16
+        const px = c + x1 * R * p
+        const py = c - y2 * R * p
+        const d = Math.max(0, Math.min(0.999, (z2 + 1) / 2))
+        const k = (d * BUCKETS) | 0
+        const rad = dot * (0.5 + 0.85 * d)
+        paths[k].moveTo(px + rad, py)
+        paths[k].arc(px, py, rad, 0, Math.PI * 2)
+        if (glow && d > 0.6) {
+          glow.moveTo(px + rad * 2.8, py)
+          glow.arc(px, py, rad * 2.8, 0, Math.PI * 2)
+        }
+      }
+      const lift = light.matches && !disc ? 0 : 42
+      const col = `rgb(${Math.min(255, r + lift) | 0},${Math.min(255, g + lift) | 0},${Math.min(255, b + lift) | 0})`
+      ctx.fillStyle = col
+      if (glow) {
+        ctx.globalAlpha = 0.09
+        ctx.fill(glow)
+      }
+      for (let k = 0; k < BUCKETS; k++) {
+        const d = (k + 0.5) / BUCKETS
+        ctx.globalAlpha = 0.22 + 0.78 * Math.pow(d, 1.25)
+        ctx.fill(paths[k])
+      }
+      ctx.globalAlpha = 1
+      ;(window as Frames).__watsonOrbFrames = ((window as Frames).__watsonOrbFrames ?? 0) + 1
+      return moving || ct < 1 || s.phase !== 'idle'
+    }
+
+    const visible = () => !document.hidden && onScreen && windowShown
+    const loop = (now: number) => {
+      raf = 0
+      if (disposed || !visible()) return
+      const busy = live.current.phase !== 'idle'
+      // 60 fps while something changes, 30 at rest (and for the little pill dots).
+      const gap = busy || now - morphAt < MORPH_MS + STAGGER_MS || now - colorAt < COLOR_MS ? (size < 30 ? 30 : 16) : 32
+      if (now - last >= gap - 1) {
+        const more = draw(now)
+        last = now
+        // Reduced motion and at rest: one still frame is enough.
+        if (still.matches && !more) return
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    const wake = () => {
+      if (!raf && visible() && !disposed) raf = requestAnimationFrame(loop)
+    }
+    document.addEventListener('visibilitychange', wake)
+    wakers.add(wake)
+    const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver((e) => {
+      onScreen = e.some((x) => x.isIntersecting)
+      wake()
+    }) : null
+    io?.observe(el)
+    still.addEventListener('change', wake)
+    // Props changed (a new phase or area) wake a still orb.
+    ;(el as HTMLCanvasElement & { __wake?: () => void }).__wake = wake
+    draw(performance.now())
+    wake()
     return () => {
-      off()
+      disposed = true
+      offLevel()
       cancelAnimationFrame(raf)
+      document.removeEventListener('visibilitychange', wake)
+      wakers.delete(wake)
+      still.removeEventListener('change', wake)
+      io?.disconnect()
     }
-  }, [])
+  }, [size, disc])
+
+  useEffect(() => {
+    ;(canvas.current as (HTMLCanvasElement & { __wake?: () => void }) | null)?.__wake?.()
+  }, [phase, area?.shape, area?.color])
+
   return (
-    <div ref={ref} className="orb" data-phase={phase} style={{ width: size, height: size }}>
-      <span className="orb-layer a" />
-      <span className="orb-layer b" />
-      <span className="orb-layer c" />
-      <span className="orb-core" />
+    <div ref={wrap} className={disc ? 'porb disc' : 'porb'} data-phase={phase} data-shape={area?.shape ?? 'sphere'} style={{ width: size, height: size }}>
+      <canvas ref={canvas} aria-hidden />
     </div>
   )
 }
