@@ -2425,7 +2425,10 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   // One name per tile: the digest's "Preferences" area and the global preferences are one tile.
   const names = await win.$$eval('.brain-tile', (els) => els.map((e) => e.getAttribute('data-area')))
   assert(new Set(names).size === names.length && names.filter((n) => /^preferences?$/i.test(n)).length === 1, `tiles: ${names.join(', ')}`)
-  // Every tile is the same size, whatever is in it.
+  // Every tile is the same size, whatever is in it. Measured once the tiles have settled: new areas
+  // reflow the grid (and the page's scrollbar can take 10 px), and tiles that were already there glide
+  // to their new place and size (a layout animation, a scale on the way).
+  await until(() => win.$$eval('.brain-tile', (els) => els.every((e) => ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(e).transform))), 4000, 50)
   const sizes = await win.$$eval('.brain-tile', (els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]))
   const spread = (i) => Math.max(...sizes.map((s) => s[i])) - Math.min(...sizes.map((s) => s[i]))
   assert(spread(0) <= 1.5 && spread(1) <= 1.5, `tile sizes ${sizes.map((s) => s.map(Math.round).join('x')).join(', ')}`)
