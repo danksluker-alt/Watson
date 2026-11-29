@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -96,7 +96,78 @@ const REPLIES = {
   email: ['Here is the draft to Sarah:', 'Subject: Launch moved to Friday', 'Hi Sarah, quick update: the launch is now on Friday, December 4. Thanks!', 'I saved it as a draft in Gmail. Say the word and I will send it.'],
 }
 
+// ---------------- Free AI websites (ChatGPT, Gemini…) for simple questions ----------------
+
+/** Sites that show their free-limit wall instead of answering (POST /free sets them; /reset clears). */
+let limitedSites = []
+/** What each app's Copy button would put on the clipboard: the newest answer's Markdown. */
+const copyText = {}
+const FREE_HOSTS = ['chatgpt.com', 'gemini.google.com', 'perplexity.ai', 'copilot.microsoft.com']
+
+/** A worked math answer with LaTeX and a chart block, as the site's Copy button gives it (made up). */
+const MATH_MD = [
+  'To solve $x^2 - 5x + 6 = 0$, factor the quadratic.',
+  '',
+  '**Step 1: Factor.** Find two numbers that multiply to $6$ and add to $-5$: they are $-2$ and $-3$.',
+  '',
+  '$$x^2 - 5x + 6 = (x - 2)(x - 3) = 0$$',
+  '',
+  '**Step 2: Solve each factor.**',
+  '',
+  '1. $x - 2 = 0 \\Rightarrow x = 2$',
+  '2. $x - 3 = 0 \\Rightarrow x = 3$',
+  '',
+  '**Step 3: Check** with the quadratic formula:',
+  '',
+  '\\[ x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a} = \\frac{5 \\pm \\sqrt{1}}{2} \\]',
+  '',
+  '| $x$ | $x^2 - 5x + 6$ |',
+  '|---|---|',
+  '| 2 | 0 |',
+  '| 3 | 0 |',
+  '',
+  '```chart',
+  '{"type":"line","labels":["0","1","2","2.5","3","4","5"],"series":[{"name":"y = x² − 5x + 6","values":[6,2,0,-0.25,0,2,6]}]}',
+  '```',
+  '',
+  'So the solutions are $x = 2$ and $x = 3$.',
+].join('\n')
+/** What the same answer looks like as window text: the math loses its formatting. */
+const MATH_AX = ['To solve x2−5x+6=0, factor the quadratic.', 'Step 1: Factor. Find two numbers that multiply to 6 and add to −5: they are −2 and −3.', 'x2−5x+6=(x−2)(x−3)=0', 'Step 2: Solve each factor.', 'x−2=0⇒x=2', 'x−3=0⇒x=3', 'Step 3: Check with the quadratic formula:', 'x=−b±b2−4ac2a=5±12', 'So the solutions are x=2 and x=3.']
+const DEFINE_MD = '**Ubiquitous** means present, appearing, or found everywhere.'
+
+function freeAnswer(text) {
+  if (/ubiquitous/i.test(text)) return { md: DEFINE_MD, ax: ['Ubiquitous means present, appearing, or found everywhere.'] }
+  if (/solve|x\^2|=/i.test(text)) return { md: MATH_MD, ax: MATH_AX }
+  return { md: 'Serendipity is a happy accident: finding something good without looking for it.', ax: ['Serendipity is a happy accident: finding something good without looking for it.'] }
+}
+
+function simulateFree(target, text, url) {
+  const host = new URL(url).hostname.replace(/^www\./, '')
+  const app = (apps[target] ??= { windows: [] })
+  const win = { title: host, lines: [host.split('.')[0].toUpperCase(), 'New chat', ...text.split('\n').filter(Boolean)], busy: false }
+  app.windows.unshift(win)
+  delete copyText[target]
+  const limited = limitedSites.some((h) => host.endsWith(h))
+  const { md, ax } = limited ? { md: '', ax: ["You've reached your free message limit. Try again in 3 hours, or upgrade to Plus to keep chatting."] } : freeAnswer(text)
+  setTimeout(() => {
+    win.busy = !limited
+    win.lines.push(ax[0])
+  }, 500 * answerScale)
+  setTimeout(() => {
+    win.lines.push(...ax.slice(1))
+  }, 900 * answerScale)
+  setTimeout(() => {
+    win.busy = false
+    if (!limited) {
+      win.lines.push('Copy', 'Retry')
+      copyText[target] = md
+    }
+  }, 1300 * answerScale)
+}
+
 function simulateAnswer(target, text, url) {
+  if (url && FREE_HOSTS.some((h) => new URL(url).hostname.endsWith(h))) return simulateFree(target, text, url)
   const app = (apps[target] ??= { windows: [] })
   const agent = url?.includes('grok') ? 'grok' : /marketing agent/i.test(text) ? 'agentq' : /^I choose/.test(text) ? 'chose' : /email|sarah/i.test(text) ? 'email' : 'claude'
   let win
@@ -369,6 +440,11 @@ async function handle(msg) {
       simulateAnswer(target, msg.text, msg.url)
       return reply(id, { bundleId: target, ...(msg.image ? { imageAttached: true } : {}) })
     }
+    case 'ax.copyLast': {
+      log.copies.push(msg.bundleId)
+      if (!copyText[msg.bundleId]) return reply(id, undefined, false, 'No Copy button next to the answer.')
+      return reply(id, { label: 'Copy', pressed: true, text: copyText[msg.bundleId] })
+    }
     case 'ax.chats': {
       log.chatReads.push(msg.bundleId)
       if (msg.bundleId === CLAUDE) return reply(id, { current: claudeChats.current, chats: claudeChats.list.map((title) => ({ title, current: title === claudeChats.current })), mode: 'Claude', url: 'https://claude.ai/chat/1' })
@@ -479,6 +555,11 @@ http
       for (const k of Object.keys(log)) log[k] = []
       answerScale = 1
       screenAllowed = true
+      limitedSites = []
+      return res.end('{}')
+    }
+    if (req.url === '/free') {
+      limitedSites = body.limited ?? []
       return res.end('{}')
     }
     if (req.url === '/screen') {
