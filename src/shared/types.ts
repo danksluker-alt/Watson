@@ -173,6 +173,10 @@ export type DelegationData = {
   resumed?: boolean
   /** The request was seen in the agent's window after it was typed (false: typed, but not seen). */
   verified?: boolean
+  /** Files pasted into the agent's message box before the text (`attached`: seen there afterwards). */
+  files?: import('./files').AttachedFile[]
+  /** After its answer Watson keeps an eye on the chat for new messages and questions (until this time). */
+  watchingUntil?: number
   startedAt?: number
   endedAt?: number
 }
@@ -227,6 +231,7 @@ export type Block =
   | { type: 'compare'; data: CompareData }
   | { type: 'choices'; data: ChoicesData }
   | { type: 'ask'; data: AskData }
+  | { type: 'agentAsk'; data: import('./agentAsk').AgentAsk }
   | { type: 'calendar'; data: CalendarData }
   | { type: 'reminders'; data: RemindersData }
   | { type: 'notes'; data: NotesData }
@@ -298,7 +303,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'chat' | 'handoffs' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number }
+export type HomeFocus = { tab: 'chat' | 'handoffs' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -339,6 +344,10 @@ export type PendingConfirm = {
   editable?: boolean
   /** It changed since it was first shown: check it again before approving. */
   changed?: boolean
+  /** Files that go along (a hand-off with attachments): shown as chips, part of the approved payload. */
+  files?: { name: string; size: number; kind: import('./files').FileKind }[]
+  /** A caution under the body ("Over 25 MB: Claude may not take it"). */
+  warning?: string
 }
 
 /** What Watson can do on this Mac right now (the capabilities tool and its card). */
@@ -375,6 +384,8 @@ export type UIState = {
   activity: Activity[]
   panel: Panel | null
   jobs: DelegationData[]
+  /** What your AIs are waiting on you for (questions, approvals, file dialogs), newest last. */
+  asks: import('./agentAsk').AgentAsk[]
   confirm: PendingConfirm | null
   error: string | null
   notice: string | null
@@ -567,6 +578,12 @@ export type WatsonAPI = {
   pillMenu: () => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
   replyToAgent: (agentId: string, text: string) => void
+  /** Answer what an AI is waiting for (its card): `hash` is the version on screen (an older one is refused). */
+  answerAgentAsk: (id: string, hash: string, answer: import('./agentAsk').AskAnswer | { type: 'file' } | { type: 'dismiss' }) => void
+  /** Shows a waiting question's card in the panel (from the tray or the dashboard). */
+  showAsk: (id: string) => void
+  /** The Files library (dashboard Files tab). */
+  files: FilesAPI
   /** The answer typed into an ask card (null: cancelled with Esc). */
   answerAsk: (id: string, value: string | null) => void
   /** Answer the "which chat?" card of a hand-off: an option's index, or -1 to send nothing. */
@@ -735,6 +752,31 @@ export type WatsonAPI = {
   traySize: (height: number) => void
   /** Opens the popover without clicking the icon (tests). */
   openTray: () => void
+}
+
+export type CategoryEdit = { type: 'add'; name: string } | { type: 'rename'; from: string; to: string } | { type: 'remove'; name: string }
+
+export type FilesAPI = {
+  list: () => Promise<import('./files').FilesView>
+  onChange: (cb: () => void) => () => void
+  /** Adds files by path (drag and drop); `category` '' = suggested from the name. */
+  add: (paths: string[], category?: string) => Promise<import('./files').FilesView>
+  /** Opens the file picker, then adds what was picked. */
+  pick: (category?: string) => Promise<import('./files').FilesView>
+  /** A dropped file's path (Electron's webUtils). */
+  pathFor: (file: File) => string
+  /** Takes it out of the library; the file itself is never touched. */
+  remove: (id: string) => Promise<import('./files').FilesView>
+  setCategory: (id: string, category: string) => Promise<import('./files').FilesView>
+  categories: (edit: CategoryEdit) => Promise<import('./files').FilesView>
+  /** A moved file: `path` accepts where it was found, else the picker opens. */
+  relink: (id: string, path?: string) => Promise<import('./files').FilesView>
+  open: (id: string) => void
+  reveal: (id: string) => void
+  /** A small preview (data URL), or null for an icon. */
+  thumb: (id: string) => Promise<string | null>
+  /** Hands the file to one of your AIs (a confirmation shows it first). */
+  sendTo: (id: string, agentId: string, note: string) => void
 }
 
 // ---------- Routines, Mac health, desktop tidy ----------

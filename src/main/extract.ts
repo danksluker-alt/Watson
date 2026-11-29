@@ -129,16 +129,37 @@ export function extractReply(before: string[], after: string[], prompt: string):
   return findReply(before, after, prompt).reply
 }
 
-export type WindowSnapshot = { title: string; lines: string[]; busy: boolean }
+export type WindowSnapshot = { title: string; lines: string[]; busy: boolean; buttons?: string[]; dialog?: { kind: 'file'; title?: string } | null }
+
+export type WindowRead = { reply: string; busy: boolean; found: boolean; buttons: string[]; dialog: { kind: 'file'; title?: string } | null }
 
 /** Pick the window that holds our conversation (browsers can have several) and read the reply from it. */
-export function replyFromWindows(before: WindowSnapshot[], after: WindowSnapshot[], prompt: string): { reply: string; busy: boolean; found: boolean } {
+export function replyFromWindows(before: WindowSnapshot[], after: WindowSnapshot[], prompt: string): WindowRead {
   const beforeLines = (title: string) => before.find((w) => w.title === title)?.lines ?? before.flatMap((w) => w.lines)
-  let fallback: { reply: string; busy: boolean; found: boolean } | null = null
+  // An Open dialog can be its own window (no conversation in it): it belongs to the app as a whole.
+  const dialog = after.find((w) => w.dialog)?.dialog ?? null
+  let fallback: WindowRead | null = null
   for (const w of after) {
     const r = findReply(beforeLines(w.title), w.lines, prompt)
-    if (r.found) return { reply: r.reply, busy: w.busy, found: true }
-    if (!fallback) fallback = { reply: r.reply, busy: w.busy, found: false }
+    if (r.found) return { reply: r.reply, busy: w.busy, found: true, buttons: w.buttons ?? [], dialog }
+    if (!fallback) fallback = { reply: r.reply, busy: w.busy, found: false, buttons: w.buttons ?? [], dialog }
   }
-  return fallback ?? { reply: '', busy: false, found: false }
+  return fallback ?? { reply: '', busy: false, found: false, buttons: [], dialog }
+}
+
+/**
+ * What a chat added since `prev` was read (a watched chat after its answer): the text after it when
+ * the reply just grew, else the lines that weren't there before. '' when nothing is new.
+ */
+export function newText(prev: string, now: string): string {
+  const a = prev.trim()
+  const b = now.trim()
+  if (!b || b === a) return ''
+  if (a && b.startsWith(a)) return b.slice(a.length).trim()
+  const seen = new Set(a.split('\n').map(norm))
+  return b
+    .split('\n')
+    .filter((l) => l.trim() && !seen.has(norm(l)))
+    .join('\n')
+    .trim()
 }

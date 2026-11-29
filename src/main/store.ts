@@ -11,6 +11,7 @@ export class Store extends EventEmitter {
     activity: [],
     panel: null,
     jobs: [],
+    asks: [],
     confirm: null,
     error: null,
     notice: null,

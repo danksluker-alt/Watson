@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { WatsonAPI } from '@shared/types'
 
 const api: WatsonAPI = {
@@ -20,6 +20,27 @@ const api: WatsonAPI = {
   pillMenu: () => ipcRenderer.send('pill:menu'),
   replyToAgent: (agentId: string, text: string) => ipcRenderer.send('agent:reply', agentId, text),
   answerAsk: (id, value) => ipcRenderer.send('ask:answer', id, value),
+  answerAgentAsk: (id, hash, answer) => ipcRenderer.send('agentAsk:answer', id, hash, answer),
+  showAsk: (id) => ipcRenderer.send('agentAsk:show', id),
+  files: {
+    list: () => ipcRenderer.invoke('files:list'),
+    onChange: (cb) => {
+      const h = () => cb()
+      ipcRenderer.on('files:changed', h)
+      return () => ipcRenderer.removeListener('files:changed', h)
+    },
+    add: (paths, category) => ipcRenderer.invoke('files:add', paths, category ?? ''),
+    pick: (category) => ipcRenderer.invoke('files:pick', category ?? ''),
+    pathFor: (file) => webUtils.getPathForFile(file),
+    remove: (id) => ipcRenderer.invoke('files:remove', id),
+    setCategory: (id, category) => ipcRenderer.invoke('files:setCategory', id, category),
+    categories: (edit) => ipcRenderer.invoke('files:categories', edit),
+    relink: (id, path) => ipcRenderer.invoke('files:relink', id, path),
+    open: (id) => ipcRenderer.send('files:open', id),
+    reveal: (id) => ipcRenderer.send('files:reveal', id),
+    thumb: (id) => ipcRenderer.invoke('files:thumb', id),
+    sendTo: (id, agentId, note) => ipcRenderer.send('files:sendTo', id, agentId, note),
+  },
   pickChat: (jobId: string, index: number) => ipcRenderer.send('agent:pickChat', jobId, index),
   openVoiceSettings: () => ipcRenderer.send('ui:openVoiceSettings'),
   ask: (text) => ipcRenderer.send('ui:ask', text),

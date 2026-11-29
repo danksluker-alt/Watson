@@ -55,13 +55,15 @@ export type ToolHost = {
   activity: (text: string) => string
   finishActivity: (id: string, ok: boolean, text?: string) => void
   /** Hand a request to another AI app. Resolves once it has been queued. */
-  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean) => Promise<string>
+  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean, files?: string[]) => Promise<string>
   /** Read an app's window (the one the user was in, or a named one); a screenshot only when allowed. */
   look: (app: string | undefined, screenshot: boolean) => Promise<{ text: string; image?: string }>
   /** One numbered picture of the desktop widgets plus their names (read only). */
   desktopWidgets: (app: string | undefined) => Promise<{ text: string; image?: string }>
   /** Ask several AIs the same thing; their answers are compared when all are in. */
-  askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean) => Promise<string>
+  askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean, files?: string[]) => Promise<string>
+  /** The Files library: add files (the picker opens) to a category, or show it. */
+  filesLibrary?: (action: 'add' | 'show', category?: string) => Promise<string>
   /** Put a widget on a screen as a floating window. */
   pin: (kind: WidgetKind, params: Record<string, string>, screen: ScreenChoice) => Promise<string>
   /** Returns how many floating widgets were removed. */
@@ -105,7 +107,7 @@ function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Tools that do something: their result is an outcome (done, unverified, failed). */
-const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft'])
+const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library'])
 
 export class BudgetError extends Error {}
 
@@ -157,6 +159,7 @@ const DelegateInput = z.object({
   new_chat: z.boolean().optional(),
   include_previous_answer: z.boolean().optional(),
   attach_screenshot: z.boolean().optional(),
+  attach_files: z.array(z.string().min(1)).max(5).optional(),
 })
 const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional() })
 const AskFreeInput = z.object({ request: z.string().min(1), include_screen: z.boolean().optional(), show: z.enum(['side', 'panel']).optional() })
@@ -166,7 +169,13 @@ const freeSites = (settings: Settings) => (settings.freeAnswers ? settings.agent
 const DesktopWidgetsInput = z.object({ app: z.string().optional() })
 const AskInputInput = z.object({ label: z.string().min(1).max(80), placeholder: z.string().max(60).optional(), kind: z.enum(['text', 'url']).optional(), then: z.string().min(3).max(200) })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
-const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional() })
+const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional(), attach_files: z.array(z.string().min(1)).max(5).optional() })
+const FilesLibraryInput = z.object({ action: z.enum(['add', 'show']), category: z.string().optional() })
+const ATTACH_FILES = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Files to attach, as the user named them ("my resume", "the budget spreadsheet") or a path. Watson finds each one (their Files library, then Spotlight) and opens a picker when unsure; the user sees the files before anything is sent. Never describe the files in request.',
+}
 const CalendarInput = z.object({ range: z.string().optional() })
 const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
@@ -462,6 +471,11 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { query: { type: 'string', description: 'Words in the file name or text, e.g. "tax 2025"' } }, required: ['query'] },
     },
     {
+      name: 'files_library',
+      description: 'The user\'s Files library (the dashboard\'s Files tab, files kept in categories). add: "add this file to my School files" (Watson opens the file picker; category as the user said it). show: opens the Files tab. To send a file to an AI, use attach_files on delegate instead.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'show'] }, category: { type: 'string', description: 'e.g. "School", "Resume & CV"' } }, required: ['action'] },
+    },
+    {
       name: 'pin_widget',
       description:
         'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. Screen "dashboard": pin adds the widget to the dashboard\'s Watson widgets, unpin removes it there. website = a website widget on the dashboard (always screen "dashboard"; Watson opens its sign-in window and picks the area itself). desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; with screen "dashboard" it opens the Widgets tab, where every desktop widget is mirrored.',
@@ -558,6 +572,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
             type: 'boolean',
             description: 'true when the user refers to an earlier AI answer ("send that to Claude", "ask Grok if this is right", "turn it into an email"): Watson pastes that full answer after the request, so do not copy it into request',
           },
+          attach_files: ATTACH_FILES,
         },
         required: ['agent', 'request', 'sensitive', 'chat'],
       },
@@ -591,6 +606,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           request: { type: 'string', description: 'A clear, complete prompt written as the user, keeping every detail they gave.' },
           sensitive: { type: 'boolean', description: 'true if it would send, post, delete, buy or change something that cannot be undone' },
           include_previous_answer: { type: 'boolean', description: 'true when the user asks the others to check or improve an earlier AI answer' },
+          attach_files: ATTACH_FILES,
         },
         required: ['agents', 'request', 'sensitive'],
       },
@@ -624,7 +640,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     '"Triage my inbox" uses mail_triage and "draft a reply/email to X" uses mail_draft (Apple Mail, yourself, never delegate; it is only a draft).',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
     'Another app\'s data ("my Canvas homework", "check my X widget", "what\'s on my widgets"): one desktop_widgets call (it reads a matching website widget as text first). The screen or an open window ("what\'s on my screen", "look at Robinhood", "summarize this page"): one look call. Never both, and not get_reminders or get_calendar for another app\'s items. In finance apps only read and explain: never trade or move money.',
-    'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer.',
+    'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer. Files to send along ("my resume", "this PDF") go in attach_files.',
     freeSites(settings).length
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
       : '',
@@ -1300,8 +1316,8 @@ export class Brain {
         }
       }
       case 'delegate': {
-        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot } = DelegateInput.parse(input)
-        return host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false)
+        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot, attach_files } = DelegateInput.parse(input)
+        return host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files)
       }
       case 'look': {
         const { app, screenshot } = LookInput.parse(input)
@@ -1329,8 +1345,13 @@ export class Brain {
         return host.askFree(request, include_screen ?? false, show)
       }
       case 'ask_several': {
-        const { agents, request, sensitive, include_previous_answer } = AskSeveralInput.parse(input)
-        return host.askSeveral(agents, request, sensitive, include_previous_answer ?? false)
+        const { agents, request, sensitive, include_previous_answer, attach_files } = AskSeveralInput.parse(input)
+        return host.askSeveral(agents, request, sensitive, include_previous_answer ?? false, attach_files)
+      }
+      case 'files_library': {
+        const { action, category } = FilesLibraryInput.parse(input)
+        if (!host.filesLibrary) return 'The Files library is not available here.'
+        return host.filesLibrary(action, category)
       }
       case 'ask_input': {
         const a = AskInputInput.parse(input)

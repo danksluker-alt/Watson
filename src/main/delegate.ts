@@ -6,8 +6,11 @@
 //
 // Every hand-off starts with something you said. Watson never loops on its own.
 import type { AgentTarget, CompareData, DelegationData, Panel } from '@shared/types'
+import { classifyAsk, type AskRead } from '@shared/agentAsk'
+import { SIZE_WARN, sizeLabel, type AttachedFile } from '@shared/files'
+import fs from 'node:fs'
 import { chatOptions, currentChat, decideAuto, RECENT_CHAT_MS, type ChatMode, type ChatRead, type RememberedChat } from './chats'
-import { replyFromWindows, type WindowSnapshot } from './extract'
+import { newText, replyFromWindows, type WindowRead, type WindowSnapshot } from './extract'
 import { joinNames, withAttachment, type Attachment } from './handoffText'
 
 export { joinNames }
@@ -15,6 +18,20 @@ import type { Helper } from './helper'
 import { getSettings } from './settings'
 import type { Store } from './store'
 import { AwakeClock, type PendingHandoff, type PendingHandoffs } from './durableHandoffs'
+
+/** What your AIs are waiting on you for (agentAsks.ts): questions, approvals, file dialogs, and alerts. */
+export type AskHooks = {
+  /** Every read of a watched agent's window: approval prompts and file dialogs show up here. */
+  observe: (job: DelegationData, bundleId: string, read: WindowRead) => void
+  /** The agent's answer asks the user something: the card, an alert and one spoken line. */
+  raise: (job: DelegationData, ask: AskRead, spoken: string, panel: Panel) => void
+  /** An answer or a new message that needs nothing from the user: a notification if they aren't looking. */
+  finished: (job: DelegationData, headline: string, spoken: string) => void
+  /** An approval or file dialog of this job is still waiting for the user. */
+  hasOpen: (jobId: string) => boolean
+  /** A new request went to this agent: what it asked before is moot. */
+  moveOn: (agentId: string) => void
+}
 
 type Deps = {
   helper: Helper
@@ -35,7 +52,9 @@ type Deps = {
    * An OK bound to the exact payload: resolves with the approved, frozen copy (an edit on the card
    * needs a new OK), or null. What is typed is that copy, never the text from before the edit.
    */
-  approve?: <T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T) => Promise<T | null>
+  approve?: <T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string }) => Promise<T | null>
+  /** Questions and approvals from the agent, and the alerts (optional: older callers and tests). */
+  asks?: AskHooks
   /** Hand-offs waiting for an answer, written down so they survive a restart (durableHandoffs.ts). */
   pending?: PendingHandoffs
   /** Time that stops while the Mac sleeps. */
@@ -55,6 +74,30 @@ export type StartOptions = {
   screenshot?: { image: string; of: string }
   /** "Context about me: …" from Watson's Brain, added after the request (shown on the card as "+ context"). */
   context?: string
+  /** Files pasted into the message box before the text. Personal files: always confirmed first. */
+  files?: AttachedFile[]
+}
+
+/** How long Watson keeps an eye on a chat after its answer (long agentic work, later questions). */
+const WATCH_MS = 2 * 3600_000
+
+/** "Send this to Claude with Resume.pdf?" */
+const withFiles = (title: string, files?: AttachedFile[]) => (files?.length ? title.replace(/\?$/, ` with ${joinNames(files.map((f) => f.name))}?`) : title)
+const bigFiles = (files?: AttachedFile[]) => {
+  const big = (files ?? []).filter((f) => f.size > SIZE_WARN)
+  return big.length ? `${joinNames(big.map((f) => `${f.name} (${sizeLabel(f.size)})`))} ${big.length > 1 ? 'are' : 'is'} over 25 MB: the app may not take ${big.length > 1 ? 'them' : 'it'}.` : undefined
+}
+
+/** One spoken line for a question an agent asked (the options themselves are on the card). */
+export function askLine(agent: string, ask: AskRead): string {
+  const q = ask.question.length <= 140 ? ask.question.replace(/[.?!]*$/, '?') : ''
+  if (ask.kind === 'approval') {
+    const said = ask.question.length <= 140 ? ask.question.replace(/([^.?!])$/, '$1.') : ''
+    return `${agent} needs your approval${said ? `: ${said}` : '.'} Tap the button you want or say it.`
+  }
+  if (ask.kind === 'file') return `${agent} is asking for a file. I can pick it for you.`
+  if (ask.kind === 'options') return `${agent} asks${q ? `: ${q}` : ' you to choose.'} Tap an option or say it.`
+  return `${agent} asks: ${q || 'a question.'}`
 }
 
 /** The text typed into the agent: the request, an earlier answer passed along, then the context paragraph. */
@@ -110,6 +153,10 @@ export class Delegations {
   private called = new Set<string>()
   /** Jobs whose text is being typed into the app right now (ax.send in flight). */
   private typing = new Set<string>()
+  /** Which app each job's text went into (for watching it after the answer). */
+  private sentTo = new Map<string, string>()
+  /** The chat Watson keeps an eye on per agent after an answer (one per agent; a new request replaces it). */
+  private watchers = new Map<string, { jobId: string; stop: () => void }>()
   private clock: AwakeClock
 
   constructor(private deps: Deps) {
@@ -117,9 +164,18 @@ export class Delegations {
   }
 
   /** An OK for exactly this text; without `approve` (older callers), the plain confirm. */
-  private async approveText<T extends { text: string }>(title: string, body: string, label: string, payload: T): Promise<T | null> {
-    if (this.deps.approve) return this.deps.approve(title, body, label, payload)
+  private async approveText<T extends { text: string }>(title: string, body: string, label: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string }): Promise<T | null> {
+    if (this.deps.approve) return this.deps.approve(title, body, label, payload, extra)
     return (await this.deps.confirm(title, body, label)) ? payload : null
+  }
+
+  /** Stops keeping an eye on an agent's chat (a new request to it, or everything stopping). */
+  private stopWatching(agentId?: string) {
+    for (const [id, w] of [...this.watchers]) {
+      if (agentId && id !== agentId) continue
+      this.watchers.delete(id)
+      w.stop()
+    }
   }
 
   /**
@@ -148,6 +204,7 @@ export class Delegations {
     this.deps.store.set({ jobs })
     if (forget) this.lastChat.clear()
     if (!opts.keepPending) this.deps.pending?.clear()
+    this.stopWatching()
   }
 
   private stale(gen: number) {
@@ -210,19 +267,23 @@ export class Delegations {
   /** Returns a short note for the model; the job continues in the background. */
   async start(agentId: string, prompt: string, sensitive: boolean, opts: StartOptions = {}): Promise<{ note: string; job: DelegationData }> {
     const agent = this.preflight(agentId)
-    // Only the user's own words decide whether to ask first, not the answer passed along.
-    const needsConfirm = !opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs)
+    // Only the user's own words decide whether to ask first, not the answer passed along. Personal
+    // files going to an AI app are always shown first.
+    const needsConfirm = Boolean(opts.files?.length) || (!opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs))
     const chat: ChatMode = opts.chat ?? (opts.newChat === false ? 'current' : 'new')
+    this.stopWatching(agent.id)
+    this.deps.asks?.moveOn(agent.id)
     const [job] = this.newJobs([agent], prompt, needsConfirm, {
       ...(opts.attach ? { attachedFrom: opts.attach.from } : {}),
       ...(opts.screenshot ? { screenshot: { of: opts.screenshot.of } } : {}),
       ...(opts.context ? { context: opts.context } : {}),
+      ...(opts.files?.length ? { files: opts.files.map((f) => ({ ...f })) } : {}),
     })
     if (opts.screenshot) this.images.set(job.jobId, opts.screenshot.image)
     void this.runOne(job.jobId, agent, fullPrompt(prompt, opts), needsConfirm, chat, { shown: prompt, speakPick: !opts.reviewed })
-    const extra = [opts.attach ? `together with ${opts.attach.from}'s earlier answer` : '', opts.screenshot ? `with a screenshot of ${opts.screenshot.of}` : ''].filter(Boolean).join(' and ')
+    const extra = [opts.attach ? `together with ${opts.attach.from}'s earlier answer` : '', opts.screenshot ? `with a screenshot of ${opts.screenshot.of}` : '', opts.files?.length ? `with ${joinNames(opts.files.map((f) => f.name))} attached` : ''].filter(Boolean).join(' and ')
     const note = needsConfirm
-      ? `Not sent yet: nothing has been typed into ${agent.name}. Watson is showing the request with a Send button in its own panel. Ask the user to say "send" or press Send there.`
+      ? `Not sent yet: nothing has been typed into ${agent.name}. Watson is showing the request${opts.files?.length ? ` and the file${opts.files.length > 1 ? 's' : ''} (${joinNames(opts.files.map((f) => f.name))})` : ''} with a Send button in its own panel. Ask the user to say "send" or press Send there.`
       : chat === 'ask'
         ? `Not typed yet: if ${agent.name} has chats to choose from, Watson shows them and asks the user which one (a new chat, the open one, or a recent one); nothing is sent until they pick. Just say you'll hand it to ${agent.name}${extra ? ` ${extra}` : ''}; Watson asks about the chat itself.`
         : `Sent to ${agent.name}${extra ? ` ${extra}` : ''}${chat === 'current' ? ', in the same chat' : ''}. Its answer will be summarized for the user when it arrives. Just tell them you've handed it to ${agent.name}.`
@@ -236,9 +297,13 @@ export class Delegations {
       const { note, job } = await this.start(agents[0]?.id ?? agentIds[0], prompt, sensitive, opts)
       return { note, jobs: [job] }
     }
-    const needsConfirm = !opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs)
+    const needsConfirm = Boolean(opts.files?.length) || (!opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs))
     const groupId = `grp${Date.now().toString(36)}${++this.seq}`
-    const jobs = this.newJobs(agents, prompt, needsConfirm, { groupId, ...(opts.attach ? { attachedFrom: opts.attach.from } : {}), ...(opts.context ? { context: opts.context } : {}) })
+    for (const a of agents) {
+      this.stopWatching(a.id)
+      this.deps.asks?.moveOn(a.id)
+    }
+    const jobs = this.newJobs(agents, prompt, needsConfirm, { groupId, ...(opts.attach ? { attachedFrom: opts.attach.from } : {}), ...(opts.context ? { context: opts.context } : {}), ...(opts.files?.length ? { files: opts.files.map((f) => ({ ...f })) } : {}) })
     void this.runGroup(groupId, jobs, agents, prompt, fullPrompt(prompt, opts), needsConfirm)
     const names = joinNames(agents.map((a) => a.name))
     const note = needsConfirm
@@ -346,7 +411,11 @@ export class Delegations {
         this.typing.add(jobId)
         try {
           const image = this.images.get(jobId)
-          const r = await helper.request<{ bundleId: string; imageAttached?: boolean }>(
+          const files = this.job(jobId)?.files ?? []
+          // Checked right before pasting: a file moved or deleted since the OK is never replaced by another.
+          const gone = files.filter((f) => !fs.existsSync(f.path))
+          if (gone.length) throw new Error(`${joinNames(gone.map((f) => f.name))} isn't there any more, so nothing was sent.`)
+          const r = await helper.request<{ bundleId: string; imageAttached?: boolean; filesAttached?: number }>(
             'ax.send',
             {
               bundleId: agent.kind === 'app' ? agent.bundleId : undefined,
@@ -357,6 +426,7 @@ export class Delegations {
               chatMenu: agent.kind === 'app' ? agent.chatMenu : undefined,
               text: prompt,
               ...(image ? { image } : {}),
+              ...(files.length ? { files: files.map((f) => f.path) } : {}),
               submit: true,
               returnFocus: settings.returnFocusAfterHandoff,
             },
@@ -364,8 +434,14 @@ export class Delegations {
           )
           this.images.delete(jobId)
           sentTo = r.bundleId || readFrom
+          this.sentTo.set(jobId, sentTo)
           const shot = this.job(jobId)?.screenshot
-          this.update(jobId, { ...(target.openChat && !target.newChat ? { chat: target.openChat } : {}), ...(shot ? { screenshot: { ...shot, attached: r.imageAttached !== false } } : {}) })
+          this.update(jobId, {
+            ...(target.openChat && !target.newChat ? { chat: target.openChat } : {}),
+            ...(shot ? { screenshot: { ...shot, attached: r.imageAttached !== false } } : {}),
+            // The helper sends nothing unless every file showed up in the box.
+            ...(files.length ? { files: files.map((f) => ({ ...f, attached: (r.filesAttached ?? 0) >= files.length })) } : {}),
+          })
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
           throw new Error(/front/i.test(msg) && agent.kind === 'app' ? `Couldn't open ${agent.name}. Is the app installed?` : msg)
@@ -425,7 +501,14 @@ export class Delegations {
       if (needsConfirm) {
         const shot = this.job(jobId)?.screenshot
         // The OK is for exactly this text; an edit on the card needs a new OK, and the edited text is what's typed.
-        const approved = await this.approveText(shot ? `Send this to ${agent.name} with a screenshot of ${shot.of}?` : `Send this to ${agent.name}?`, prompt, 'Send', { agent: agent.id, text: prompt })
+        const files = this.job(jobId)?.files
+        const approved = await this.approveText(
+          withFiles(shot ? `Send this to ${agent.name} with a screenshot of ${shot.of}?` : `Send this to ${agent.name}?`, files),
+          prompt,
+          'Send',
+          { agent: agent.id, text: prompt, ...(files?.length ? { files: files.map((f) => f.path) } : {}) },
+          files?.length ? { files, warning: bigFiles(files) } : undefined,
+        )
         if (!approved || this.called.has(jobId)) {
           this.update(jobId, { status: 'failed', error: 'Cancelled' })
           return
@@ -437,6 +520,7 @@ export class Delegations {
       if (!target || this.stale(gen) || this.called.has(jobId)) return
       const reply = await this.handOff(jobId, agent, prompt, target, {}, gen)
       await this.finish(jobId, agent, prompt, reply, gen)
+      this.watch(jobId, agent, prompt, reply, gen)
     } catch (e) {
       if (this.stale(gen)) return
       const message = e instanceof Error ? e.message : String(e)
@@ -483,9 +567,30 @@ export class Delegations {
     store.set({ jobs: store.state.jobs.map((j) => (j.status === 'waiting' ? { ...j, resumed: true } : j)) })
   }
 
+  /**
+   * The answer asks the user something it can answer on a card without a model call: a numbered
+   * choice, or a short question. Then that card, one spoken line and an alert (true); otherwise the
+   * usual summary (false).
+   */
+  private askLocally(jobId: string, agent: AgentTarget, prompt: string, reply: string, gen: number): boolean {
+    const hooks = this.deps.asks
+    const ask = hooks ? classifyAsk({ lines: reply.split('\n') }) : null
+    if (!hooks || !ask || this.stale(gen)) return false
+    if (ask.kind !== 'options' && reply.length > 700) return false
+    const spoken = askLine(agent.name, ask)
+    this.update(jobId, { status: 'done', summary: spoken })
+    const job = this.job(jobId)
+    if (!job) return false
+    const panel: Panel = { title: `${agent.name} asks`, subtitle: ask.question, blocks: [{ type: 'delegation', data: job }] }
+    this.deps.answered({ agent: agent.name, prompt, reply, spoken, panel })
+    hooks.raise(job, ask, spoken, panel)
+    return true
+  }
+
   /** The answer is in: summarize it, show it and say it. */
   private async finish(jobId: string, agent: AgentTarget, prompt: string, reply: string, gen: number) {
     const { store } = this.deps
+    if (this.askLocally(jobId, agent, prompt, reply, gen)) return
     let read: string | null = store.activity(`Reading ${agent.name}'s answer`)
     try {
       const { spoken, panel } = await this.deps.summarize(agent.name, prompt, reply)
@@ -500,6 +605,10 @@ export class Delegations {
       const shown: Panel = { title: panel?.title ?? `From ${agent.name}`, subtitle: panel?.subtitle, blocks }
       this.deps.answered({ agent: agent.name, prompt, reply, spoken, panel: shown })
       const noShot = job?.screenshot?.attached === false ? `I couldn't attach the screenshot, so ${agent.name} only got the text. ` : ''
+      // A long answer that ends in a question the summary didn't turn into options: a card for it too.
+      const ask = this.deps.asks && !extra.some((b) => b.type === 'choices') ? classifyAsk({ lines: reply.split('\n') }) : null
+      if (ask && job && this.deps.asks) return this.deps.asks.raise(job, ask, `${noShot}${agent.name} answered. ${spoken}`, shown)
+      if (job) this.deps.asks?.finished(job, `${agent.name} finished`, spoken)
       this.deps.announce(`${noShot}${agent.name} answered. ${spoken}`, shown)
     } catch (e) {
       if (read) store.finishActivity(read, 'error')
@@ -520,7 +629,8 @@ export class Delegations {
     const gen = this.gen
     const names = joinNames(agents.map((a) => a.name))
     if (needsConfirm) {
-      const approved = await this.approveText(`Send this to ${names}?`, prompt, 'Send to all', { agents: agents.map((a) => a.id), text: prompt })
+      const files = jobs[0]?.files
+      const approved = await this.approveText(withFiles(`Send this to ${names}?`, files), prompt, 'Send to all', { agents: agents.map((a) => a.id), text: prompt, ...(files?.length ? { files: files.map((f) => f.path) } : {}) }, files?.length ? { files, warning: bigFiles(files) } : undefined)
       if (!approved || jobs.some((j) => this.called.has(j.jobId))) {
         for (const j of jobs) this.update(j.jobId, { status: 'failed', error: 'Cancelled' })
         return
@@ -575,6 +685,102 @@ export class Delegations {
     }
   }
 
+  /**
+   * After an answer, Watson keeps an eye on that chat (cheap window reads, slower and slower while
+   * nothing changes; no model calls): long agentic work can ask for approval or post more later.
+   * Something new that settles is read like an answer. Ends after WATCH_MS of awake time, when a new
+   * request goes to the agent, or when everything stops.
+   */
+  private watch(jobId: string, agent: AgentTarget, typed: string, delivered: string, gen: number) {
+    const bundleId = this.sentTo.get(jobId)
+    const job = this.job(jobId)
+    if (!bundleId || !job || job.free || job.groupId || !this.deps.asks || this.stale(gen)) return
+    this.stopWatching(agent.id)
+    let stopped = false
+    const stop = () => {
+      stopped = true
+      if (this.job(jobId)?.watchingUntil) this.update(jobId, { watchingUntil: undefined })
+    }
+    this.watchers.set(agent.id, { jobId, stop })
+    this.update(jobId, { watchingUntil: Date.now() + WATCH_MS })
+    const clock = this.clock
+    const poll = Number(process.env.WATSON_POLL_MS) || 2000
+    const base = Math.max(poll, Number(process.env.WATSON_POLL_MS) ? poll : 3000)
+    const max = Math.max(base, Number(process.env.WATSON_POLL_MS) ? poll * 4 : 30_000)
+    void (async () => {
+      const started = clock.now()
+      let wait = base
+      let last = delivered
+      let candidate = ''
+      let since = 0
+      while (!stopped && !this.stale(gen) && clock.now() - started < WATCH_MS) {
+        await sleep(wait)
+        if (stopped || this.stale(gen)) break
+        if (clock.asleep || this.typing.size) continue
+        let windows: WindowSnapshot[]
+        try {
+          windows = await this.snapshot(bundleId)
+        } catch {
+          wait = Math.min(max, wait * 2)
+          continue
+        }
+        const read = replyFromWindows([], windows, typed)
+        // The chat isn't on screen (the user opened another one): look less often.
+        if (!read.found) {
+          wait = Math.min(max, wait * 2)
+          continue
+        }
+        const j = this.job(jobId)
+        if (j) this.deps.asks?.observe(j, bundleId, read)
+        const fresh = newText(last, read.reply)
+        if (!fresh) {
+          wait = Math.min(max, Math.round(wait * 1.6))
+          continue
+        }
+        // Something new: read again soon, until it stops changing.
+        wait = base
+        if (read.reply !== candidate) {
+          candidate = read.reply
+          since = clock.now()
+          continue
+        }
+        if (read.busy || clock.now() - since < Math.max(2.5 * poll, 4000) || this.deps.asks?.hasOpen(jobId)) continue
+        last = read.reply
+        candidate = ''
+        await this.deliverNew(jobId, agent, typed, read.reply, fresh, gen).catch((e) => console.warn('[watson] a new message could not be read:', e instanceof Error ? e.message.slice(0, 120) : e))
+      }
+      if (this.watchers.get(agent.id)?.jobId === jobId) this.watchers.delete(agent.id)
+      if (!stopped) stop()
+    })()
+  }
+
+  /** A new message in a watched chat: a question gets its card; anything else is told like an answer. */
+  private async deliverNew(jobId: string, agent: AgentTarget, typed: string, whole: string, fresh: string, gen: number) {
+    if (this.stale(gen)) return
+    this.update(jobId, { reply: whole })
+    if (this.askLocally(jobId, agent, typed, fresh, gen)) return
+    let spoken: string
+    let panel: Panel | null
+    if (fresh.length > 500) {
+      // Long: one Haiku summary, like an answer.
+      const r = await this.deps.summarize(agent.name, typed, fresh)
+      spoken = r.spoken
+      panel = r.panel
+    } else {
+      spoken = fresh.split('\n')[0].slice(0, 200)
+      panel = { blocks: [{ type: 'text', markdown: fresh }] }
+    }
+    if (this.stale(gen)) return
+    this.update(jobId, { summary: spoken })
+    const job = this.job(jobId)
+    if (!job) return
+    const extra = (panel?.blocks ?? []).map((b) => (b.type === 'choices' ? { ...b, data: { ...b.data, agentId: agent.id, agent: agent.name } } : b))
+    const shown: Panel = { title: `New from ${agent.name}`, subtitle: panel?.subtitle, blocks: [{ type: 'delegation', data: job }, ...extra] }
+    this.deps.answered({ agent: agent.name, prompt: typed, reply: fresh, spoken, panel: shown })
+    this.deps.asks?.finished(job, `${agent.name} sent you a message`, spoken)
+    this.deps.announce(`${agent.name} sent a new message. ${spoken}`, shown)
+  }
+
   private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, opts: HandOffOptions & { requireFound?: boolean } = {}, gen = this.gen): Promise<string> {
     const clock = this.clock
     // Awake time: a night's sleep doesn't use up the 20 minutes.
@@ -603,7 +809,13 @@ export class Delegations {
         continue
       }
       polls++
-      const { reply, busy, found } = replyFromWindows(before, windows, prompt)
+      const read = replyFromWindows(before, windows, prompt)
+      const { reply, busy, found } = read
+      // An approval prompt or a file dialog while it works: a card for the user right away.
+      const watched = this.job(jobId)
+      if (found && watched && !watched.free) this.deps.asks?.observe(watched, bundleId, read)
+      // Waiting on the user (an approval): not finished, however long it sits still.
+      const held = this.deps.asks?.hasOpen(jobId) ?? false
       // Verified: the request itself is on screen in the agent's window.
       if (found && !seen) {
         seen = true
@@ -620,6 +832,7 @@ export class Delegations {
         continue
       }
       const stableFor = clock.now() - stableSince
+      if (held) continue
       if (reply && !busy && stableFor >= Math.max(2.5 * poll, 4000)) return reply
       // Still "busy" with nothing new for a long while: the Stop button may be stuck on screen. A
       // minute was too short for agents running tools quietly (coding tasks).

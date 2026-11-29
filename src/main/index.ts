@@ -63,6 +63,13 @@ import { capabilities } from './capabilities'
 import { dialog } from 'electron'
 import fs from 'node:fs'
 import { startConnect, stopConnect } from './connect'
+import { FileLibrary, openFile, pickFiles, revealFile } from './library'
+import { resolveAttachments } from './attachFiles'
+import { AgentAsks, type AskReply } from './agentAsks'
+import { parseAskAnswer } from '@shared/agentAsk'
+import { kindOf as kindOfName, OTHER, type AttachedFile } from '@shared/files'
+import type { CategoryEdit } from '@shared/types'
+import os from 'node:os'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -1056,6 +1063,18 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return mode === 'voice' ? speakText('Sending.') : goIdle()
     }
   }
+  // One of your AIs is waiting on you ("the second one", "deny", "yes go ahead", "tell it …"): answered
+  // here, no API call. Anything that isn't an answer to it goes on to Watson as usual.
+  const waitingAsk = !store.state.confirm && !chatPicks.size ? agentAsks.target() : undefined
+  if (waitingAsk) {
+    const a = parseAskAnswer(text, waitingAsk)
+    if (a && !(unprompted && a.type === 'button')) {
+      store.set({ phase: 'thinking', reply: '' })
+      const said = (await agentAsks.respond(waitingAsk.id, waitingAsk.hash, a)) || "I couldn't answer that one. Answer it in the app."
+      store.set({ reply: said })
+      return mode === 'voice' ? speakText(said) : goIdle()
+    }
+  }
   // "Which chat?" waiting: a number, "new chat" or a title picks; anything else moves on and the
   // request waits in the pill.
   const lastPick = [...chatPicks.values()].pop()
@@ -1281,8 +1300,11 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     },
     activity: (t) => store.activity(t),
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
-    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot) => {
+    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames) => {
       const attach = attachPrevious ? previousAnswer() : undefined
+      // The files first: the picker may open (an unclear "my resume"), and nothing is sent without them.
+      const { files, note: fileNote } = await filesFor(fileNames)
+      if (ac.signal.aborted) throw new Error('Stopped')
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
       // A picture of the screen goes to another AI only when the user's own words asked for it.
       const screenshot = wantShot && asksForScreenshot(text) ? await captureUserWindow() : undefined
@@ -1290,12 +1312,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (ac.signal.aborted) throw new Error('Stopped')
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
-      const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context })
+      const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context, files })
       started.push(job.jobId)
       // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
       if (ac.signal.aborted && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
-      return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
+      const said = fileNote ? `${note} ${fileNote}` : note
+      return wantShot && !screenshot ? `${said} (No screenshot was attached: the user didn't ask for one in so many words.)` : said
     },
     look: async (app, wantShot) => {
       const r = await lookAt(app, wantShot && asksToSee(text))
@@ -1303,11 +1326,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return 'desktop' in r ? withWebOffer(app, r, (b) => offers.push(...b)) : r
     },
     desktopWidgets: async (app) => withWebOffer(app, (await readDesktopWidgets(app, focusWidget)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' }, (b) => offers.push(...b)),
-    askSeveral: async (agents, prompt, sensitive, attachPrevious) => {
+    askSeveral: async (agents, prompt, sensitive, attachPrevious, fileNames) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
+      const { files } = await filesFor(fileNames)
+      if (ac.signal.aborted) throw new Error('Stopped')
       const context = handoffContext(agents, prompt) || undefined
-      const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context })
+      const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context, files })
       started.push(...jobs.map((j) => j.jobId))
       if (ac.signal.aborted) for (const j of jobs) delegations.cancelJob(j.jobId)
       host.addBlocks(jobs.map((job) => ({ type: 'delegation' as const, data: job })))
@@ -1324,6 +1349,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return n
     },
     dashboard: (action, kind, params, size) => dashboardTool(action, kind, params, size),
+    filesLibrary: (action, category) => filesLibraryTool(action, category),
     websiteWidget: async (site, address, size, changeArea) => {
       const said = await websiteWidget(webDeps(), site, address, size, changeArea)
       // Canvas needs the school's address: a box for it in the panel (saying it still works too).
@@ -1929,8 +1955,8 @@ function confirm(title: string, body: string, actionLabel: string, opts: { paylo
  * An OK for exactly this payload; resolves with the approved, frozen copy (null: declined). The card
  * shows `body` (the payload's text, editable): an edit becomes the new payload, which is what runs.
  */
-async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T): Promise<T | null> {
-  const { id, done } = openConfirm(title, body, actionLabel, { payload, editable: true })
+async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string }): Promise<T | null> {
+  const { id, done } = openConfirm(title, body, actionLabel, { payload, editable: true, files: extra?.files, warning: extra?.warning })
   const ok = await done
   const approved = approvedPayloads.get(id) as T | undefined
   approvedPayloads.delete(id)
@@ -1981,10 +2007,20 @@ function editConfirm(id: string, text: string): string | null {
   return hash
 }
 
-function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean } = {}): { id: string; done: Promise<boolean> } {
+function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean; files?: AttachedFile[]; warning?: string } = {}): { id: string; done: Promise<boolean> } {
   const id = `c${++confirmSeq}`
   const hash = approvals.bind(id, opts.payload ?? { title, body, actionLabel })
-  const item: PendingConfirm = { id, title, body, actionLabel, hash, ...(opts.editable ? { editable: true } : {}) }
+  const item: PendingConfirm = {
+    id,
+    title,
+    body,
+    actionLabel,
+    hash,
+    ...(opts.editable ? { editable: true } : {}),
+    // Names only on the card (the paths are in the approved payload).
+    ...(opts.files?.length ? { files: opts.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind })) } : {}),
+    ...(opts.warning ? { warning: opts.warning } : {}),
+  }
   if (store.state.confirm) confirmQueue.push(item)
   else store.set({ confirm: item, expanded: true })
   if (getSettings().openWindowOnConfirm) openWindow({ quiet: true })
@@ -2114,12 +2150,102 @@ const delegations = new Delegations({
     const t = text.trim()
     if (t) store.set({ parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${t}` : t, at: Date.now() } })
   },
-  approve: (title, body, actionLabel, payload) => approve(title, body, actionLabel, payload),
+  approve: (title, body, actionLabel, payload, extra) => approve(title, body, actionLabel, payload, extra),
   get pending() {
     return pendingHandoffs()
   },
+  get asks() {
+    return agentAsks
+  },
   clock: awake,
 })
+
+// ---------------- Files library, questions from your AIs, alerts ----------------
+
+const library = new FileLibrary()
+
+/** Notifications (tests record them instead: nothing appears on the owner's screen). */
+type NoteSeam = { __watsonNotes?: { title: string; body: string }[]; __watsonNoteClicks?: (() => void)[] }
+function notify(title: string, body: string, onClick?: () => void) {
+  if (process.env.WATSON_FAKE_OS || INVISIBLE) {
+    const g = globalThis as NoteSeam
+    ;(g.__watsonNotes ??= []).push({ title, body })
+    ;(g.__watsonNoteClicks ??= []).push(onClick ?? (() => {}))
+    return
+  }
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title, body })
+  n.on('click', () => {
+    onClick?.()
+    store.set({ expanded: true, tucked: false, veiled: false })
+    liveOverlay()?.showInactive()
+  })
+  n.show()
+}
+
+/** A Focus (Do Not Disturb) is on, when macOS lets Watson tell (its assertions file); unknown counts as off. */
+let focusRead = { at: 0, on: false }
+function focusOn(): boolean {
+  if (process.env.WATSON_FAKE_OS) return false
+  if (Date.now() - focusRead.at < 30_000) return focusRead.on
+  let on = false
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(os.homedir(), 'Library/DoNotDisturb/DB/Assertions.json'), 'utf8')) as { data?: { storeAssertionRecords?: unknown[] }[] }
+    on = (raw.data ?? []).some((d) => (d.storeAssertionRecords ?? []).length > 0)
+  } catch {
+    on = false
+  }
+  focusRead = { at: Date.now(), on }
+  return on
+}
+
+const agentAsks = new AgentAsks({
+  store,
+  helper,
+  reply: async (agentId, text) => {
+    const { job } = await delegations.start(agentId, text, false, { chat: 'current', reviewed: true })
+    history.addTurn({ mode: 'text', you: text, watson: `Sent to ${job.agent}.`, blocks: [{ type: 'delegation', data: job }] })
+    brain.noteHandoff(job.agent, text, '(waiting for the answer)', `I sent your answer to ${job.agent}.`)
+    return job
+  },
+  pick: (o) => pickFiles(o),
+  announce: (spoken, panel) => announce(spoken, panel),
+  show: (panel) => store.set({ panel, expanded: true, tucked: false }),
+  // Waiting quietly for a follow-up isn't busy (announce speaks then, like any answer); words being said are.
+  busy: () => (store.state.phase === 'listening' && Boolean(store.state.transcript.trim())) || Boolean(activeDraft()) || Boolean(store.state.confirm) || Boolean(store.state.dictating) || setup.active,
+  focusOn,
+  looking: () => Boolean(liveOverlay()?.isFocused() || (homeWin && !homeWin.isDestroyed() && homeWin.isFocused())),
+  notify,
+})
+
+/** "Send my resume to Claude": the files, resolved (the picker may open), for a hand-off. */
+async function filesFor(names: string[] | undefined): Promise<{ files?: AttachedFile[]; note: string }> {
+  if (!names?.length) return { note: '' }
+  const r = await resolveAttachments(names, { library, pick: pickFiles })
+  return { files: r.files, note: r.notes.join(' ') }
+}
+
+/** The Files tab, after a change made elsewhere (Watson added a file). */
+function filesChanged() {
+  if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('files:changed')
+}
+library.on('change', filesChanged)
+
+async function filesLibraryTool(action: 'add' | 'show', category?: string): Promise<string> {
+  const cats = library.categories
+  const cat = category ? (cats.find((c) => c.toLowerCase() === category.toLowerCase()) ?? cats.find((c) => c.toLowerCase().includes(category.toLowerCase().replace(/ files?$/, '')))) : undefined
+  if (action === 'show') {
+    openWindow({ focus: { tab: 'files' } })
+    return 'The Files tab is open.'
+  }
+  if (category && !cat) library.editCategories({ type: 'add', name: category.replace(/ files?$/i, '') })
+  const target = cat ?? (category ? library.categories.find((c) => c.toLowerCase() === category.replace(/ files?$/i, '').toLowerCase()) : undefined)
+  const picked = await pickFiles({ title: target ? `Add files to ${target}` : 'Add files to your library', multiple: true })
+  if (!picked.length) return 'No file was picked, so nothing was added.'
+  const { added, skipped } = library.add(picked, target)
+  if (!added.length) return `Nothing was added${skipped.length ? `: ${joinNames(skipped)} ${skipped.length > 1 ? 'are' : 'is'} not a file` : ''}.`
+  return `Added ${joinNames(added.map((f) => f.name))} to ${target ?? joinNames([...new Set(added.map((f) => f.category))])} in the Files library.`
+}
 
 /**
  * The most recent answer from one of the user's AIs, for "send that to Claude". A compared
@@ -2234,6 +2360,9 @@ function registerIpc() {
   ipcMain.on('ui:toggleListen', () => {
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
+    // Something one of your AIs is waiting on: a click on the pill shows its card (its mic answers by voice).
+    const waiting = agentAsks.target()
+    if (waiting && store.state.phase === 'idle' && !store.state.confirm && !store.state.panel?.blocks.some((b) => b.type === 'agentAsk' && b.data.id === waiting.id)) return agentAsks.showAsk(waiting.id)
     onHotkey(activeDraft() ? 'review' : getSettings().inputMode)
   })
   ipcMain.on('ui:openDraft', () => openDraft())
@@ -2312,6 +2441,67 @@ function registerIpc() {
       armCollapse()
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true })
+    }
+  })
+  ipcMain.on('agentAsk:answer', (_e, id: unknown, hash: unknown, answer: unknown) => {
+    const a = answer as AskReply | null
+    if (!a || typeof a !== 'object' || typeof (a as { type?: unknown }).type !== 'string') return
+    void agentAsks.respond(String(id), String(hash ?? ''), a).then((said) => said && store.set({ notice: null }))
+  })
+  ipcMain.on('agentAsk:show', (_e, id: unknown) => agentAsks.showAsk(String(id)))
+  // ---- Files library ----
+  const view = () => library.view()
+  ipcMain.handle('files:list', () => view())
+  ipcMain.handle('files:add', (_e, paths: unknown, category?: unknown) => {
+    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string' && path.isAbsolute(p)).slice(0, 50) : []
+    library.add(list, typeof category === 'string' && category ? category : undefined)
+    return view()
+  })
+  ipcMain.handle('files:pick', async (_e, category?: unknown) => {
+    const cat = typeof category === 'string' && category ? category : undefined
+    const picked = await pickFiles({ title: cat && cat !== OTHER ? `Add files to ${cat}` : 'Add files to your library', multiple: true })
+    if (picked.length) library.add(picked, cat)
+    return view()
+  })
+  ipcMain.handle('files:remove', (_e, id: unknown) => {
+    library.remove(String(id))
+    return view()
+  })
+  ipcMain.handle('files:setCategory', (_e, id: unknown, category: unknown) => {
+    library.setCategory(String(id), String(category ?? ''))
+    return view()
+  })
+  ipcMain.handle('files:categories', (_e, edit: unknown) => {
+    const e = edit as CategoryEdit
+    if (e && (e.type === 'add' || e.type === 'rename' || e.type === 'remove')) library.editCategories(e)
+    return view()
+  })
+  ipcMain.handle('files:relink', async (_e, id: unknown, to?: unknown) => {
+    const f = library.get(String(id))
+    if (!f) return view()
+    let p = typeof to === 'string' && to === f.movedTo ? to : ''
+    if (!p) p = (await pickFiles({ title: `Where is ${f.name} now?`, defaultPath: path.dirname(f.path) }))[0] ?? ''
+    if (p) library.relink(f.id, p)
+    return view()
+  })
+  ipcMain.on('files:open', (_e, id: unknown) => {
+    const f = library.get(String(id))
+    if (f && !f.missing) openFile(f.path)
+  })
+  ipcMain.on('files:reveal', (_e, id: unknown) => {
+    const f = library.get(String(id))
+    if (f && !f.missing) revealFile(f.path)
+  })
+  ipcMain.handle('files:thumb', (_e, id: unknown) => library.thumb(String(id)))
+  ipcMain.on('files:sendTo', async (_e, id: unknown, agentId: unknown, note: unknown) => {
+    const f = library.get(String(id))
+    if (!f || f.missing) return
+    const text = String(note ?? '').trim().slice(0, 4000) || `Here is ${f.name}.`
+    try {
+      const { job } = await delegations.start(String(agentId), text, false, { chat: 'new', files: [{ name: f.name, path: f.path, size: f.size, kind: kindOfName(f.name) }] })
+      store.set({ panel: { title: `To ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true, tucked: false })
+    } catch (e) {
+      store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
     }
   })
   ipcMain.on('agent:pickChat', (_e, jobId: string, index: number) => {
@@ -2834,6 +3024,9 @@ if (process.env.WATSON_FAKE_OS) {
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
     dismiss()
     delegations.cancelAll(!keep)
+    agentAsks.clear()
+    ;(globalThis as NoteSeam).__watsonNotes = []
+    ;(globalThis as NoteSeam).__watsonNoteClicks = []
     if (!keep) brain.resetConversation()
     if (!keep) webOffered.clear()
     announceQueue.length = 0
@@ -2851,6 +3044,8 @@ if (process.env.WATSON_FAKE_OS) {
   }
   // The Mac sleeping and waking, and Watson restarting with hand-offs still waiting (only reads them again).
   Object.assign(globalThis, {
+    __watsonAsks: { remindNow: () => agentAsks.remindNow(), open: () => agentAsks.open() },
+    __watsonClickNote: (i: number) => (globalThis as NoteSeam).__watsonNoteClicks?.[i]?.(),
     __watsonPower: (what: 'suspend' | 'resume') => (what === 'suspend' ? onSuspend() : onResume()),
     __watsonRestartHandoffs: () => {
       // As if Watson quit: everything in memory stops and is gone; only handoffs.json is left.
@@ -2877,6 +3072,7 @@ app.whenReady().then(() => {
       { role: 'windowMenu' },
     ]),
   )
+  library.restore()
   registerIpc()
   startConnections()
   createOverlay()

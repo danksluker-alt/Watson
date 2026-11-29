@@ -76,7 +76,9 @@ export function matchesCategory(category: string, text: string): boolean {
 /** A category for a new file from its name and folder ('' when nothing fits: the user picks). */
 export function suggestCategory(name: string, filePath: string, categories: string[] = DEFAULT_CATEGORIES): string {
   const stem = name.replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ')
-  // The name says more than the folder: "Resume.pdf" in ~/Documents/School is still a resume.
+  // The name says more than the folder ("Resume.pdf" in ~/Documents/School is still a resume), and a
+  // category's own name in it more than a related word ("Bloom roadmap" is Bloom, not Work).
+  for (const c of categories) if (nameWords(c).some((w) => new RegExp(`\\b${w}`, 'i').test(stem))) return c
   for (const c of categories) if (matchesCategory(c, stem)) return c
   const folders = filePath.split('/').slice(-4, -1).join(' ').replace(/[_\-.]+/g, ' ')
   for (const c of categories) if (matchesCategory(c, folders)) return c

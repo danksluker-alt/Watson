@@ -70,7 +70,9 @@ export function classifyAsk(input: { lines: string[]; buttons?: string[]; dialog
   if (input.dialog?.kind === 'file') return { kind: 'file', question: input.dialog.title ? clip(input.dialog.title, 160) : 'It is asking for a file.' }
   const buttons = approvalButtons(input.buttons ?? [])
   if (buttons) {
-    const asking = [...lines].reverse().find((l) => /\b(allow|permission|approve|wants? to|would like to|access|use the|run)\b/i.test(l) && l.length <= 300)
+    const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|use the|run)\b/i.test(l) && l.length <= 300
+    // The prompt's own question ("Allow Claude to use Chrome?") over a line describing it.
+    const asking = [...lines].reverse().find((l) => asks(l) && /\?\s*$/.test(l)) ?? [...lines].reverse().find(asks)
     return { kind: 'approval', question: clip(asking ?? 'It is asking for your permission.', 200), buttons }
   }
   if (!lines.length) return null
