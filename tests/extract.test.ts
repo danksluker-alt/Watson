@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractReply } from '../src/main/extract.ts'
+import { extractReply, findReply } from '../src/main/extract.ts'
 
 const prompt = 'Improve the hero section on bloom-tracking.com so the headline is shorter and the button says Start free.'
 
@@ -97,4 +97,12 @@ test('code lines are never glued together', () => {
   // Unfenced code, as an app's screen reader text shows it.
   const plain = ['Claude', 'Fix it', 'Use this:', 'const total = items.length;', 'return total', 'That should work.']
   assert.equal(extractReply(before, plain, 'Fix it'), 'Use this:\nconst total = items.length;\nreturn total\nThat should work.')
+})
+
+test('a short follow-up ("2") is found as its own line, not inside the earlier answer', () => {
+  const before = ['Which one?', '1. Rewrite it in 2 steps', '2. Keep it as is']
+  const after = [...before, '2', 'Option 2 it is: keeping it as is.']
+  const r = findReply(before, after, '2')
+  assert.equal(r.found, true)
+  assert.equal(r.reply, 'Option 2 it is: keeping it as is.')
 })

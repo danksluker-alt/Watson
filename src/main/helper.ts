@@ -124,7 +124,8 @@ export class Helper extends EventEmitter {
         reject(new Error(`${cmd} timed out`))
       }, timeoutMs)
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
-      this.proc!.stdin.write(JSON.stringify({ id, cmd, ...args }) + '\n')
+      // id and cmd last: an argument named `id` must never replace the request id.
+      this.proc!.stdin.write(JSON.stringify({ ...args, id, cmd }) + '\n')
     })
   }
 }

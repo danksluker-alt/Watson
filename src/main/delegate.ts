@@ -86,7 +86,8 @@ const hostOf = (url?: string) => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // "Reply with one word" is an instruction to the AI; "reply to Sarah" sends something.
-const RISKY = /\b(send|reply (to|all)|forward|post|publish|tweet|delete|remove|trash|cancel|buy|purchase|order|pay|transfer|merge|deploy|push)\b/i
+// Also writing to someone ("email Sarah that…", "text him"), booking, inviting, submitting and committing.
+const RISKY = /\b(send|reply (to|all)|forward|post|publish|tweet|delete|remove|trash|cancel|buy|purchase|order|pay|transfer|merge|deploy|push|submit|commit|invite|e-?mail (him|her|them|back|everyone|\w+ (that|about|saying|to say))|(text|message|dm) (him|her|them|\w+ (that|about|saying))|book (a|an|the|me|my|it|us))\b/i
 
 export function findAgent(idOrName: string): AgentTarget | undefined {
   const q = idOrName.trim().toLowerCase()
@@ -107,6 +108,8 @@ export class Delegations {
   private gen = 0
   /** Jobs called off before they were typed ("stop", Esc during the turn that started them). */
   private called = new Set<string>()
+  /** Jobs whose text is being typed into the app right now (ax.send in flight). */
+  private typing = new Set<string>()
   private clock: AwakeClock
 
   constructor(private deps: Deps) {
@@ -125,7 +128,8 @@ export class Delegations {
    */
   cancelJob(jobId: string): boolean {
     const j = this.job(jobId)
-    if (!j || !['confirming', 'choosing', 'sending'].includes(j.status)) return false
+    // Being typed right now: too late to call off (it would come back as "waiting" anyway).
+    if (!j || !['confirming', 'choosing', 'sending'].includes(j.status) || this.typing.has(jobId)) return false
     this.called.add(jobId)
     this.update(jobId, { status: 'failed', error: 'Cancelled' })
     return true
@@ -337,6 +341,9 @@ export class Delegations {
         const readFrom = agent.kind === 'web' ? await this.browser() : (agent.bundleId ?? '')
         const before = readFrom ? await this.snapshot(readFrom).catch(() => [] as WindowSnapshot[]) : []
         let sentTo: string
+        // Re-checked here: cancelled during the snapshot above means it's never typed.
+        if (this.stale(gen) || this.called.has(jobId)) throw new Error('Cancelled')
+        this.typing.add(jobId)
         try {
           const image = this.images.get(jobId)
           const r = await helper.request<{ bundleId: string; imageAttached?: boolean }>(
@@ -362,6 +369,8 @@ export class Delegations {
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
           throw new Error(/front/i.test(msg) && agent.kind === 'app' ? `Couldn't open ${agent.name}. Is the app installed?` : msg)
+        } finally {
+          this.typing.delete(jobId)
         }
         store.finishActivity(act, 'done', `Sent to ${agent.name}`)
         return { sentTo, before }
@@ -446,7 +455,9 @@ export class Delegations {
    */
   resume(r: PendingHandoff) {
     const agent = findAgent(r.agentId)
-    if (!agent || this.job(r.jobId)) return
+    if (this.job(r.jobId)) return
+    // The agent was turned off since: let the note go instead of reading it on every start.
+    if (!agent) return void this.deps.pending?.remove(r.jobId)
     const job: DelegationData = { jobId: r.jobId, agentId: r.agentId, agent: r.agent, prompt: r.prompt, status: 'waiting', startedAt: r.sentAt, resumed: true, ...(r.chat ? { chat: r.chat } : {}) }
     this.deps.store.set({ jobs: [...this.deps.store.state.jobs, job].slice(-Math.max(5, this.deps.store.state.jobs.length + 1)) })
     const gen = this.gen
@@ -492,7 +503,15 @@ export class Delegations {
       this.deps.announce(`${noShot}${agent.name} answered. ${spoken}`, shown)
     } catch (e) {
       if (read) store.finishActivity(read, 'error')
-      throw e
+      if (this.stale(gen) || read === null) throw e
+      // Only the summary failed (the budget, the network): the answer itself is in, so show it as it is.
+      console.warn('[watson] summary failed; showing the answer as written:', e instanceof Error ? e.message.slice(0, 160) : e)
+      this.update(jobId, { status: 'done' })
+      const job = this.job(jobId)
+      const shown: Panel = { title: `From ${agent.name}`, blocks: [...(job ? [{ type: 'delegation' as const, data: job }] : []), { type: 'text', markdown: reply }] }
+      const spoken = `${agent.name} answered. I couldn't summarize it, so it's on screen as written.`
+      this.deps.answered({ agent: agent.name, prompt, reply, spoken, panel: shown })
+      this.deps.announce(spoken, shown)
     }
   }
 
@@ -572,12 +591,15 @@ export class Delegations {
       if (this.stale(gen)) throw new Error('Cancelled')
       // Asleep: nothing to read. Just after waking, windows can be slow to answer: don't count that.
       if (clock.asleep) continue
+      // Another job is typing (the helper reads and types one at a time): wait instead of queueing
+      // reads that would time out behind it and be counted as this job failing.
+      if (this.typing.size) continue
       let windows: WindowSnapshot[]
       try {
         windows = await this.snapshot(bundleId)
         failures = 0
       } catch (e) {
-        if (!clock.waking() && ++failures > 5) throw e
+        if (!clock.waking() && !this.typing.size && ++failures > 5) throw e
         continue
       }
       polls++
@@ -599,7 +621,9 @@ export class Delegations {
       }
       const stableFor = clock.now() - stableSince
       if (reply && !busy && stableFor >= Math.max(2.5 * poll, 4000)) return reply
-      if (reply && stableFor >= 60_000) return reply // the "Stop" button never went away
+      // Still "busy" with nothing new for a long while: the Stop button may be stuck on screen. A
+      // minute was too short for agents running tools quietly (coding tasks).
+      if (reply && stableFor >= 4 * 60_000) return reply
     }
     if (last) return last
     // Never seen in the window and no answer: say so honestly instead of "it didn't answer".

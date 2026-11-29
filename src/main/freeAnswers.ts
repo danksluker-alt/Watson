@@ -131,6 +131,8 @@ export class FreeAnswers {
         return this.present(jobId, agent, q, markdown, skipped)
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
+        // Called off (Esc, a test reset): not the site's fault, and nothing more is tried or paid for.
+        if (msg === 'Cancelled') return console.log('[watson] free answers: cancelled')
         console.warn(`[watson] free answers: ${agent.name} failed: ${msg.slice(0, 200)}`)
         // Couldn't type (no message box: a sign-in page, a closed browser) or it never answered.
         const why = /message box|signed in/i.test(msg) ? 'wants you to sign in' : /didn't answer/i.test(msg) ? 'took too long' : "couldn't be reached"

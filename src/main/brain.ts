@@ -815,7 +815,9 @@ export class Brain {
     // What was actually said (held to the outcomes, one question at most) is what's kept.
     if (said.trim() && said.trim() !== shown.trim()) finalText = said.trim()
     // Keep only plain text in memory: small, cheap context next time.
-    const remembered = finalText.trim() || (toolsUsed.length ? `(used ${[...new Set(toolsUsed)].join(', ')})` : '(no answer)')
+    // Clipped: a long essay or draft would otherwise be resent with each of the next few turns.
+    const plain = finalText.trim()
+    const remembered = (plain.length > 1500 ? `${plain.slice(0, 1500)} […]` : plain) || (toolsUsed.length ? `(used ${[...new Set(toolsUsed)].join(', ')})` : '(no answer)')
     this.history.push({ role: 'user', content: text }, { role: 'assistant', content: remembered })
     this.history = this.history.slice(-12)
     return finalText.trim()
@@ -1443,23 +1445,24 @@ export class Brain {
       const calls = message.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use')
       if (!calls.length) break
       messages.push({ role: 'assistant', content: message.content })
-      messages.push({
-        role: 'user',
-        content: calls.map((call): Anthropic.Beta.BetaToolResultBlockParam => {
-          if (call.name === 'offer_choices') {
-            const c = ChoicesInput.safeParse(call.input)
-            if (!c.success) return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: c.error.message }
-            blocks.push({ type: 'choices', data: { question: c.data.question, options: c.data.options.slice(0, 8), multiple: c.data.multiple } })
-            if (!meta.title) meta = { title: c.data.question ? `${agentName} asks` : `From ${agentName}`, subtitle: c.data.question }
-            return { type: 'tool_result', tool_use_id: call.id, content: 'Shown.' }
-          }
-          const p = ShowPanelInput.safeParse(call.input)
-          if (!p.success) return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: p.error.message }
-          blocks.push(...(p.data.blocks as Block[]))
-          meta = { title: p.data.title, subtitle: p.data.subtitle }
+      const results = calls.map((call): Anthropic.Beta.BetaToolResultBlockParam => {
+        if (call.name === 'offer_choices') {
+          const c = ChoicesInput.safeParse(call.input)
+          if (!c.success) return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: c.error.message }
+          blocks.push({ type: 'choices', data: { question: c.data.question, options: c.data.options.slice(0, 8), multiple: c.data.multiple } })
+          if (!meta.title) meta = { title: c.data.question ? `${agentName} asks` : `From ${agentName}`, subtitle: c.data.question }
           return { type: 'tool_result', tool_use_id: call.id, content: 'Shown.' }
-        }),
+        }
+        const p = ShowPanelInput.safeParse(call.input)
+        if (!p.success) return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: p.error.message }
+        blocks.push(...(p.data.blocks as Block[]))
+        meta = { title: p.data.title, subtitle: p.data.subtitle }
+        return { type: 'tool_result', tool_use_id: call.id, content: 'Shown.' }
       })
+      // The summary is said and the cards are shown: another round would only resend the whole
+      // answer for a "Done." that is thrown away.
+      if (spoken && results.every((r) => !r.is_error)) break
+      messages.push({ role: 'user', content: results })
     }
     return { spoken: spoken.trim(), panel: blocks.length ? { ...meta, blocks } : null }
   }

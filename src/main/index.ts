@@ -720,6 +720,20 @@ function stopSpeech() {
   helper.send('speak.stop')
 }
 
+/** Bumped when the user stops things, so a request still being prepared (a screen read) is dropped. */
+let utterSeq = 0
+
+/**
+ * Stops the running turn now. `responding` is cleared at once (the aborted turn's own `finally` only
+ * resets it if it is still the current turn), so a queued answer read next isn't left "thinking".
+ */
+function abortTurn() {
+  utterSeq++
+  turnAbort?.abort()
+  turnAbort = null
+  responding = false
+}
+
 function speakText(text: string) {
   const speaker = new Speaker(say)
   speaker.push(text)
@@ -755,11 +769,16 @@ function takeOver(current: string) {
   listening = false
   liveTalk = false
   const heard = store.state.phase === 'listening' ? store.state.transcript.trim() : ''
+  if (dictateApp) endAppDictation()
+  pttListen = false
   const base = String(current ?? '').trim() || store.state.draft?.text.trim() || ''
   const joined = [base, heard].filter(Boolean).join(' ')
   store.set({ draft: { id: ++draftSeq, text: joined }, tucked: false, phase: 'idle', transcript: '', capture: 'review', expanded: true, error: null })
   liveOverlay()?.focus()
 }
+
+/** Bumped by each listen.start, so a late failure of an older one is ignored. */
+let listenSeq = 0
 
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean } = {}) {
   listenKind = kind
@@ -768,21 +787,30 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
     return
   }
   listening = true
+  wakeOn = false // the helper's listen replaces the wake session
   // An answer usually follows: have the natural voice loaded by then.
   if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
   const silence = opts.hold ? 30 : store.state.capture === 'review' ? 1.8 : 1.1
+  const seq = ++listenSeq
   helper.request('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).catch((e: Error) => {
     console.error('[watson] listen.start failed:', e.message)
+    // Only the newest listen may reset things (the user may have moved on).
+    if (seq !== listenSeq) return
     listening = false
-    store.set({ phase: 'idle', error: e.message, expanded: true })
+    clearTimer('noSpeech')
+    if (dictateApp) endAppDictation()
+    pttListen = false
+    store.set({ error: e.message, expanded: true })
+    if (store.state.phase === 'listening') goIdle()
   })
   if (kind === 'fresh') {
     clearTimer('followUp')
     store.set({ phase: 'listening', transcript: '', reply: activeDraft() ? store.state.reply : '', error: null, notice: null })
     clearTimer('noSpeech')
-    timers.noSpeech = setTimeout(() => {
+    // A held key (or hands-free typing into an app) ends only when the user says so.
+    if (!opts.hold) timers.noSpeech = setTimeout(() => {
       if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
     }, 8000)
   }
@@ -798,6 +826,9 @@ function stopListening(cancel: boolean) {
   helper.send(cancel ? 'listen.cancel' : 'listen.stop')
   if (cancel) {
     listening = false
+    // A cancelled listen also ends typing into an app: the next request must go to Watson.
+    if (dictateApp) endAppDictation()
+    pttListen = false
     goIdle()
   }
 }
@@ -819,12 +850,21 @@ function goIdle() {
   syncWake()
 }
 
+/** A wake session was asked for and not stopped since (a real listen also replaces it). */
+let wakeOn = false
+
 /** "Hey Watson" listens only while Watson is idle; any real listening takes over the mic. */
 function syncWake() {
   const s = getSettings()
   const want = s.wakeWord && helper.ready && store.state.phase === 'idle' && !listening && !speakingActive && !activeDraft() && !store.state.confirm
-  if (want) helper.send('wake.start')
-  else if (!s.wakeWord) helper.send('wake.stop')
+  if (want) {
+    helper.send('wake.start')
+    wakeOn = true
+  } else if (!s.wakeWord || (wakeOn && !listening)) {
+    // Not wanted now (a draft or a card is up, the setting is off): the wake listener lets go of the mic.
+    helper.send('wake.stop')
+    wakeOn = false
+  }
 }
 
 function armCollapse() {
@@ -889,6 +929,8 @@ function onHelperEvent(e: HelperEvent) {
       liveOverlay()?.webContents.send('level', e.value)
       break
     case 'partial':
+      // Words still in the pipe from a listen that was cancelled must not reopen "listening".
+      if (!listening) break
       // Talking to Watson acknowledges a timer that's ringing.
       if (store.state.ringing) stopRinging()
       clearTimer('noSpeech')
@@ -962,7 +1004,9 @@ function onHelperEvent(e: HelperEvent) {
   }
 }
 
-const YES = /^(yes|yeah|yep|sure|send( it)?|do it|go( ahead)?|confirm|ok(ay)?)\b/i
+/** A spoken OK is only a whole, plain yes ("yes", "okay, send it", "yes please"): "okay wait" or "send it to Sarah" is not. */
+const YES_ONLY = /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|send it|send|do it|go ahead|go|please|that's fine|sounds good)\s*)+$/
+const isYes = (t: string) => YES_ONLY.test(t.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim())
 const NO = /^(no|nope|cancel|stop|don'?t|never ?mind|wait)\b/i
 const BYE = /^(stop|stop listening|cancel|never ?mind|nothing|no|that'?s (all|it)|thanks?|thank you|goodbye|bye|be quiet|quiet|shut up|go away|not (you|now)|i'?m not talking to you)[.!]?$/i
 
@@ -977,17 +1021,18 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   const pending = store.state.confirm
   if (pending) {
     const resolve = confirms.get(pending.id)
-    if (YES.test(text)) {
+    // No comes first: "no, send it later" declines (the safe side).
+    if (NO.test(text)) {
+      resolve?.(false)
+      store.set({ phase: 'thinking', reply: "Okay, I won't send it." })
+      return mode === 'voice' ? speakText("Okay, I won't send it.") : goIdle()
+    }
+    if (isYes(text)) {
       // "Yes" approves the version on screen now (its hash), like the button.
       answerConfirm(pending.id, true, store.state.confirm?.hash)
       if (store.state.confirm?.id === pending.id) return goIdle()
       store.set({ phase: 'thinking', reply: 'Sending.' })
       return mode === 'voice' ? speakText('Sending.') : goIdle()
-    }
-    if (NO.test(text)) {
-      resolve?.(false)
-      store.set({ phase: 'thinking', reply: "Okay, I won't send it." })
-      return mode === 'voice' ? speakText("Okay, I won't send it.") : goIdle()
     }
   }
   // "Which chat?" waiting: a number, "new chat" or a title picks; anything else moves on and the
@@ -1021,7 +1066,10 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     const r = matchRoutine(text, routines.list())
     if (r) return runRoutineNow(r, mode, text)
   }
+  const seq = utterSeq
   if (!unprompted && !store.state.confirm && (await tryFreeAnswer(text, mode))) return
+  // Stopped (Esc, the hotkey) while the free route was reading the screen: nothing more happens.
+  if (seq !== utterSeq) return
   await runTurn(text, mode, unprompted && !store.state.confirm)
 }
 
@@ -1123,7 +1171,9 @@ async function tryFreeAnswer(text: string, mode: 'voice' | 'text'): Promise<bool
   const route = freeRoute(text)
   if (!route || !free.available()) return false
   try {
+    const seq = utterSeq
     const screenText = route.kind === 'screen' ? await screenForFree() : undefined
+    if (seq !== utterSeq) return true // stopped meanwhile: dropped
     if (route.kind === 'screen' && !screenText) return false
     turnAbort?.abort()
     if (speakingActive) stopSpeech()
@@ -1213,10 +1263,14 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
       // A picture of the screen goes to another AI only when the user's own words asked for it.
       const screenshot = wantShot && asksForScreenshot(text) ? await captureUserWindow() : undefined
+      // Stopped while the screenshot was taken: nothing is handed off.
+      if (ac.signal.aborted) throw new Error('Stopped')
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
       const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context })
       started.push(job.jobId)
+      // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
+      if (ac.signal.aborted && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
       return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
@@ -1228,6 +1282,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const context = handoffContext(agents, prompt) || undefined
       const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context })
       started.push(...jobs.map((j) => j.jobId))
+      if (ac.signal.aborted) for (const j of jobs) delegations.cancelJob(j.jobId)
       host.addBlocks(jobs.map((job) => ({ type: 'delegation' as const, data: job })))
       return note
     },
@@ -1252,6 +1307,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
           askFree: async (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => {
             if (!free.available()) throw new Error('No free AI website is available right now: answer it yourself.')
             const screenText = includeScreen ? await screenForFree() : undefined
+            if (ac.signal.aborted) throw new Error('Stopped')
             if (includeScreen && !screenText) throw new Error("The screen's text can't go to a website (it's private or unreadable): use look and answer it yourself.")
             const { provider, job } = startFreeAnswer(request, { screen: screenText ?? undefined, hint: show ?? placeHint(text) })
             host.addBlocks([{ type: 'delegation', data: job }])
@@ -1583,7 +1639,7 @@ function onHotkey(mode: InputMode) {
       // A second press right after the one that sent the request is almost always a double
       // press, not "cancel": keep the request.
       if (sinceLast < 1500) return console.log('[watson] ignored a quick second press while thinking')
-      turnAbort?.abort()
+      abortTurn()
       stopSpeech()
       return goIdle()
     case 'speaking':
@@ -1607,7 +1663,7 @@ function dismiss() {
   }
   // Dictated words heard so far are kept like a draft; a listen with no words leaves nothing.
   const heard = listening && store.state.capture === 'review' ? store.state.transcript.trim() : ''
-  turnAbort?.abort()
+  abortTurn()
   stopSpeech()
   if (listening) helper.send('listen.cancel')
   listening = false
@@ -2063,9 +2119,9 @@ function registerIpc() {
   // Opens the popover without the icon (top right of the screen); e2e uses it, since tests have no icon.
   ipcMain.on('tray:open', () => trayPopover.show(tray?.getBounds()))
   ipcMain.on('ui:cancel', () => {
-    turnAbort?.abort()
-    responding = false
+    abortTurn()
     stopSpeech()
+    if (dictateApp) endAppDictation()
     stopListening(true)
     if (store.state.phase !== 'idle') goIdle() // a cancelled answer must not leave Watson "thinking"
   })
@@ -2259,14 +2315,17 @@ function registerIpc() {
   })
   ipcMain.on('health:fix', async (_e, ids: string[]) => {
     const list = Array.isArray(ids) ? ids.map(String).slice(0, 10) : []
-    await applyFixes(list, { confirm, runningApps }, (d) => replaceEverywhere((b) => b.type === 'health' && b.data.id === d.id, { type: 'health', data: healthBlock(d) }))
+    await applyFixes(list, { confirm, runningApps }, (d) => replaceEverywhere((b) => b.type === 'health' && b.data.id === d.id, { type: 'health', data: healthBlock(d) })).catch((e: Error) => {
+      console.error('[watson] tune-up fix failed:', e.message)
+      store.set({ notice: `That fix didn't work: ${e.message}` })
+    })
   })
-  ipcMain.on('tidy:undo', () => {
-    const said = undoDesktop({ replace: replaceEverywhere })
+  ipcMain.on('tidy:undo', (_e, id?: string) => {
+    const said = undoDesktop({ replace: replaceEverywhere }, typeof id === 'string' ? id : undefined)
     store.set({ notice: said })
   })
-  ipcMain.on('week:add', async (_e, _planId: string, ids: string[]) => {
-    const said = await addWeek(Array.isArray(ids) ? ids.map(String) : [], { helper, confirm, replace: replaceEverywhere }).catch((e: Error) => e.message)
+  ipcMain.on('week:add', async (_e, planId: string, ids: string[]) => {
+    const said = await addWeek(Array.isArray(ids) ? ids.map(String) : [], { helper, confirm, replace: replaceEverywhere }, typeof planId === 'string' ? planId : undefined).catch((e: Error) => e.message)
     store.set({ notice: said })
   })
   ipcMain.on('week:undo', async () => {
@@ -2706,8 +2765,10 @@ app.whenReady().then(() => {
     listening = false
     speakingActive = false
     neuralSpeech.cancel()
-    turnAbort?.abort()
-    responding = false
+    abortTurn()
+    if (dictateApp) endAppDictation()
+    ptt = pttIdle()
+    pttListen = false
     store.set({ helperReady: false })
     if (store.state.phase !== 'idle') goIdle()
   })
@@ -2784,6 +2845,8 @@ app.whenReady().then(() => {
 app.on('second-instance', () => openSettings())
 app.on('before-quit', () => {
   quitting = true
+  // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
+  pinned.stop()
 })
 app.on('will-quit', () => {
   quitting = true

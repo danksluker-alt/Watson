@@ -100,7 +100,9 @@ export function findReply(before: string[], after: string[], prompt: string): { 
   let start = -1
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = norm(lines[i])
-    if (l.includes(head) || (head.length > 20 && head.includes(l) && l.length > 20)) {
+    // A short prompt ("2", "yes", an option's title) must be a line of its own: as a substring it
+    // would match a line of the earlier answer (or of the new one) and cut the reply short.
+    if (head.length < 20 ? l === head : l.includes(head) || (head.length > 20 && head.includes(l) && l.length > 20)) {
       start = i
       break
     }
