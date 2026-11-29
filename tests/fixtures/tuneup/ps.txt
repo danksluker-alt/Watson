@@ -1,0 +1,14 @@
+    1   0.3  21456 /sbin/launchd
+  128   9.8 512000 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  402   0.0  48000 /usr/libexec/logd
+  811   0.5 120000 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+ 1200   4.1 820000 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+ 1210  38.5 1450000 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)
+ 1211  22.0 980000 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0/Helpers/Google Chrome Helper (GPU).app/Contents/MacOS/Google Chrome Helper (GPU)
+ 1300   1.2 310000 /Applications/Slack.app/Contents/MacOS/Slack
+ 1301   0.8 260000 /Applications/Slack.app/Contents/Frameworks/Slack Helper (Renderer).app/Contents/MacOS/Slack Helper (Renderer)
+ 1400   0.2  90000 /System/Applications/TextEdit.app/Contents/MacOS/TextEdit
+ 1500  61.0 2400000 /Applications/Docker.app/Contents/MacOS/com.docker.backend
+ 1600   0.0  60000 /Applications/Claude.app/Contents/MacOS/Claude
+ 1700   2.0 150000 /Applications/Watson.app/Contents/MacOS/Watson
+ 1800  12.0 200000 /System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/Support/mds_stores

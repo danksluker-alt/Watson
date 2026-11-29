@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -258,6 +258,19 @@ const shortcutNames = ['Morning', 'Log Water', 'Text Mom I’m on my way', 'Focu
 function execFake(cmd, args) {
   const script = args.join(' ')
   log.exec.push({ cmd, script: script.slice(0, 400) })
+  // The Mac check-up reads these (fixture outputs); a graceful quit takes the app out of ps.
+  const tune = (n) => fs.readFileSync(new URL(`../fixtures/tuneup/${n}`, import.meta.url), 'utf8')
+  if (cmd === '/bin/ps') return tune('ps.txt').split('\n').filter((l) => !log.quits.some((q) => l.includes(`/${q}.app/`))).join('\n')
+  if (cmd === '/usr/bin/vm_stat') return tune('vm_stat.txt')
+  if (cmd === '/usr/bin/memory_pressure') return tune('memory_pressure.txt')
+  if (cmd === '/bin/df') return tune('df.txt')
+  if (cmd === '/usr/sbin/sysctl') return args.includes('hw.memsize') ? String(8 * 1024 ** 3) : `{ sec = ${Math.floor(Date.now() / 1000) - 12 * 86400}, usec = 0 } Mon Nov 16 09:00:00 2026`
+  if (script.includes('every login item')) return 'Dropbox, Spotify, Docker'
+  const quit = /tell application "([^"]+)" to quit/.exec(script)
+  if (quit) {
+    log.quits.push(quit[1])
+    return ''
+  }
   if (script.includes('get volume settings')) return '60,false'
   if (cmd.endsWith('pmset')) return "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t76%; discharging; 4:21 remaining present: true"
   if (script.includes('application "Notes"')) {
@@ -498,10 +511,23 @@ async function handle(msg) {
     case 'calendar.events':
       return reply(id, events.filter((e) => e.start < msg.to && e.end > msg.from))
     case 'calendar.add': {
-      const e = { title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: 'Home', color: '#BF5AF2', location: msg.location }
+      const e = { id: `ev${events.length + 1}`, title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: msg.calendar || 'Home', color: '#BF5AF2', location: msg.location }
       events.push(e)
       log.calendarAdds.push(e)
       return reply(id, e)
+    }
+    case 'calendar.remove': {
+      const ids = msg.ids ?? []
+      let removed = 0
+      for (const x of ids) {
+        const i = events.findIndex((e) => e.id === x)
+        if (i >= 0) {
+          events.splice(i, 1)
+          removed++
+          log.calendarRemoves.push(x)
+        }
+      }
+      return reply(id, { removed })
     }
     case 'reminders.list':
       return reply(id, msg.list ? reminders.filter((r) => r.list.toLowerCase().includes(String(msg.list).toLowerCase())) : reminders)

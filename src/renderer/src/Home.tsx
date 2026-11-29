@@ -6,6 +6,7 @@ import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Bubble, Check, Chevron, Clock, Close, Gear, Grid, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, Trash, Warning } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
 import { WatsonTilesSection } from './WatsonTiles'
+import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
 import { Blocks } from './widgets/Blocks'
@@ -86,9 +87,10 @@ function Automations({ s }: { s: UIState | null }) {
     const m = Math.max(0, Math.round((ms - Date.now()) / 60_000))
     return m < 60 ? `in ${m} min` : `at ${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
   }
-  if (!list.length && !timers.length) return <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" />
   return (
     <div className="auto-page">
+      <RoutinesSection s={s} head={<SectionHead icon={<Sparkle size={12} />} tone="auto" title="Routines" />} />
+      {!list.length && !timers.length && <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" />}
       {list.length > 0 && (
         <section>
           <SectionHead icon={<Bolt size={12} />} tone="auto" title="Scheduled" />

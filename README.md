@@ -336,7 +336,16 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 
 ## Things to say
 
-- "Good morning" (weather, calendar and reminders in one short briefing)
+- "Good morning, Watson" · "Brief me" (the Daily brief: greeting, weather, today's events, reminders due,
+  headlines from BBC/NPR RSS; stocks, scores, a quote and unread mail one tap away). The phrase is matched
+  on the Mac, so it costs at most one small call (to sum up the headlines). Edit it, add phrases or a
+  schedule, or make your own routine under Dashboard → Automations → Routines; "add the stock market to my brief"
+- "My computer is slow" (a Mac health card: CPU and memory hogs, disk, uptime, Trash, app caches; tick the
+  fixes you want, Watson asks once, then does exactly those)
+- "Organize my desktop" (preview, then files move into folders on the Desktop; nothing is deleted; "undo that")
+- "Plan my week: econ midterm 4 hours, gym 3 times" (proposed blocks around your calendar; pick some or
+  Add all; they go to a "Watson" calendar; "undo that" removes them)
+- "Add a meeting tomorrow at 2:30 and lunch with Sam on Friday at 12" (several events at once)
 - "Set a pasta timer for 9 minutes" · "Wake me up at 7" · "Cancel the pasta timer"
 - "Turn the volume down" · "Mute" · "Switch to dark mode"
 - "Remember I parked on level 3, spot B12" · "Where did I park?" · "What do you remember?"

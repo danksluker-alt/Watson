@@ -14,6 +14,7 @@ import { SheetLinkCard } from './SheetLink'
 import { StockWidget } from './Stock'
 import { TimersWidget } from './Timers'
 import { WeatherWidget } from './Weather'
+import { BriefCard, HealthCard, TidyCard, WeekCard } from './Chores'
 
 export function BlockView({ block }: { block: Block }) {
   switch (block.type) {
@@ -134,6 +135,14 @@ export function BlockView({ block }: { block: Block }) {
       return block.data.id === 'done' ? <SetupDone key="done" text={block.data.question} /> : <SetupCard key={`${block.data.id}${block.data.waiting ? '-waiting' : ''}`} data={block.data} />
     case 'macWidget':
       return <MacMirror w={block.data} className="pinned-mirror" style={{ width: block.data.width - INSET * 2 }} />
+    case 'brief':
+      return <BriefCard data={block.data} />
+    case 'health':
+      return <HealthCard data={block.data} />
+    case 'tidy':
+      return <TidyCard data={block.data} />
+    case 'week':
+      return <WeekCard data={block.data} />
   }
 }
 

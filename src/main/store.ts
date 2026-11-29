@@ -26,6 +26,7 @@ export class Store extends EventEmitter {
     muted: false,
     parked: null,
     automations: [],
+    routines: [],
     timers: [],
     ringing: null,
     layout: { centerX: 380, dir: 'down' },

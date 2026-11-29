@@ -1554,7 +1554,7 @@ enum Apple {
             }
     }
 
-    static func addEvent(title: String, start: Date, end: Date, allDay: Bool, location: String?, notes: String?) throws -> [String: Any] {
+    static func addEvent(title: String, start: Date, end: Date, allDay: Bool, location: String?, notes: String?, calendar: String? = nil) throws -> [String: Any] {
         let e = EKEvent(eventStore: eventStore)
         e.title = title
         e.startDate = start
@@ -1562,9 +1562,32 @@ enum Apple {
         e.isAllDay = allDay
         e.location = location
         e.notes = notes
-        e.calendar = eventStore.defaultCalendarForNewEvents
+        e.calendar = (calendar.flatMap { $0.isEmpty ? nil : namedCalendar($0) }) ?? eventStore.defaultCalendarForNewEvents
         try eventStore.save(e, span: .thisEvent, commit: true)
-        return ["title": title, "start": start.timeIntervalSince1970, "end": end.timeIntervalSince1970, "allDay": allDay, "calendar": e.calendar?.title ?? "", "color": hex(e.calendar?.cgColor)]
+        return ["id": e.eventIdentifier ?? "", "title": title, "start": start.timeIntervalSince1970, "end": end.timeIntervalSince1970, "allDay": allDay, "calendar": e.calendar?.title ?? "", "color": hex(e.calendar?.cgColor)]
+    }
+
+    /// A calendar by name (e.g. "Watson" for planned blocks), created next to the default one if missing.
+    /// Falls back to the default calendar when it can't be made.
+    static func namedCalendar(_ name: String) -> EKCalendar? {
+        if let found = eventStore.calendars(for: .event).first(where: { $0.title == name && $0.allowsContentModifications }) { return found }
+        guard let source = eventStore.defaultCalendarForNewEvents?.source else { return eventStore.defaultCalendarForNewEvents }
+        let cal = EKCalendar(for: .event, eventStore: eventStore)
+        cal.title = name
+        cal.source = source
+        cal.cgColor = CGColor(red: 0.37, green: 0.36, blue: 0.9, alpha: 1)
+        do { try eventStore.saveCalendar(cal, commit: true); return cal } catch { return eventStore.defaultCalendarForNewEvents }
+    }
+
+    /// Removes events Watson added (by the ids calendar.add returned). Returns how many were removed.
+    static func removeEvents(ids: [String]) -> Int {
+        var n = 0
+        for id in ids {
+            guard let e = eventStore.event(withIdentifier: id) else { continue }
+            if (try? eventStore.remove(e, span: .thisEvent, commit: false)) != nil { n += 1 }
+        }
+        try? eventStore.commit()
+        return n
     }
 
     static func reminders(list: String?, _ done: @escaping ([[String: Any]]) -> Void) {
@@ -2426,8 +2449,13 @@ func handle(_ msg: [String: Any]) {
             guard let start = date(msg["start"]) else { reply(id, ok: false, error: "Missing start time."); return }
             let end = date(msg["end"]) ?? start.addingTimeInterval(3600)
             do {
-                reply(id, data: try Apple.addEvent(title: msg["title"] as? String ?? "New event", start: start, end: end, allDay: msg["allDay"] as? Bool ?? false, location: msg["location"] as? String, notes: msg["notes"] as? String))
+                reply(id, data: try Apple.addEvent(title: msg["title"] as? String ?? "New event", start: start, end: end, allDay: msg["allDay"] as? Bool ?? false, location: msg["location"] as? String, notes: msg["notes"] as? String, calendar: msg["calendar"] as? String))
             } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "calendar.remove":
+        Apple.access(.event) { granted in
+            guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
+            reply(id, data: ["removed": Apple.removeEvents(ids: msg["ids"] as? [String] ?? [])])
         }
     case "reminders.list":
         Apple.access(.reminder) { granted in

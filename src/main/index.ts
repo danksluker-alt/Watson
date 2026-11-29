@@ -41,6 +41,12 @@ import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText
 import { FreeAnswers } from './freeAnswers'
 import { SideSheet } from './sheet'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
+import type { Routine } from '@shared/types'
+import { matchRoutine } from '@shared/routines'
+import { routines } from './routines'
+import { runRoutineSteps } from './brief'
+import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
+import { applyFixes, healthBlock } from './tuneup'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -944,8 +950,81 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     store.set({ reply: '' })
     return goIdle()
   }
+  // A routine's key phrase on its own ("Good morning, Watson", "Brief me") runs it here: no API call to decide.
+  if (!unprompted && !store.state.confirm) {
+    const r = matchRoutine(text, routines.list())
+    if (r) return runRoutineNow(r, mode, text)
+  }
   if (!unprompted && !store.state.confirm && (await tryFreeAnswer(text, mode))) return
   await runTurn(text, mode, unprompted && !store.state.confirm)
+}
+
+// ---------------- Routines and chores (routines.ts, brief.ts, chores.ts) ----------------
+
+const runSteps = (r: Routine) => runRoutineSteps(r, { helper, settings: getSettings(), summarize: (titles) => brain.summarizeHeadlines(titles) })
+
+/** Swaps a block in the panel, in this turn's copy (so history keeps the latest) and in pinned windows. */
+function replaceEverywhere(match: (b: Block) => boolean, next: Block) {
+  if (turnPanel) turnPanel = { ...turnPanel, blocks: turnPanel.blocks.map((b) => (match(b) ? next : b)) }
+  replaceBlocks(match, next)
+}
+
+const runningApps = () => (helper.ready ? helper.request<RunningApp[]>('apps.running', {}, 5000) : Promise.resolve([]))
+
+function choreHost(addBlocks: ChoreHost['addBlocks']): ChoreHost {
+  return {
+    helper,
+    settings: getSettings(),
+    addBlocks,
+    replace: replaceEverywhere,
+    confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
+    activity: (t) => store.activity(t),
+    finishActivity: (id, ok) => store.finishActivity(id, ok ? 'done' : 'error'),
+    runningApps,
+    runSteps,
+    ask: (prompt) => brain.planWeekCall(prompt),
+  }
+}
+
+/** Runs a routine on this Mac: the brief is gathered locally (at most one small call for the headlines) and spoken. */
+async function runRoutineNow(r: Routine, mode: 'voice' | 'text', said?: string) {
+  turnAbort?.abort()
+  if (speakingActive) stopSpeech()
+  speakingActive = false
+  const ac = new AbortController()
+  turnAbort = ac
+  responding = true
+  turnPanel = null
+  setup.pause()
+  clearTimer('collapse')
+  store.set({ phase: 'thinking', reply: '', panel: null, activity: [], expanded: true })
+  const act = store.activity(r.name)
+  let spoken = ''
+  try {
+    const out = await runSteps(r)
+    if (ac.signal.aborted) return
+    spoken = out.spoken
+    routines.markRun(r.id)
+    store.finishActivity(act, 'done')
+    const panel: Panel = { title: r.name, blocks: [{ type: 'brief', data: out.brief }] }
+    turnPanel = panel
+    store.set({ panel, expanded: true, reply: spoken })
+    history.addTurn({ mode, you: said ?? r.name, watson: spoken, title: r.name, blocks: panel.blocks })
+    console.log(`[watson] routine ran on this Mac: ${r.steps.filter((s) => s.enabled).length} steps`)
+  } catch (e) {
+    if (ac.signal.aborted) return
+    console.error('[watson] routine failed:', e instanceof Error ? e.message.slice(0, 200) : e)
+    store.finishActivity(act, 'error')
+    store.set({ error: `${r.name} didn’t work. Try again in a moment.` })
+  } finally {
+    if (turnAbort === ac) {
+      turnAbort = null
+      responding = false
+    }
+  }
+  if (ac.signal.aborted) return
+  if (mode === 'voice' && spoken) speakText(spoken)
+  else goIdle()
 }
 
 // ---------------- Free answers (freeAnswers.ts) ----------------
@@ -1086,6 +1165,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     dashboard: (action, kind, params, size) => dashboardTool(action, kind, params, size),
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
+    chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
     ...(noFree
       ? {}
       : {
@@ -1998,6 +2078,36 @@ function registerIpc() {
   ipcMain.on('tts:download', () => void ensureNeuralVoice().catch(() => {}))
   ipcMain.on('automation:remove', (_e, id: string) => automations.remove(String(id)))
   ipcMain.on('automation:enabled', (_e, id: string, on: boolean) => automations.setEnabled(String(id), Boolean(on)))
+  ipcMain.on('routines:save', (_e, r: Routine) => {
+    try {
+      routines.save(r)
+    } catch (e) {
+      store.set({ notice: e instanceof Error ? e.message : String(e) })
+    }
+  })
+  ipcMain.on('routines:remove', (_e, id: string) => routines.remove(String(id)))
+  ipcMain.on('routines:run', (_e, id: string) => {
+    const r = routines.get(String(id))
+    if (!r) return
+    inputMode = 'voice'
+    void runRoutineNow(r, 'voice')
+  })
+  ipcMain.on('health:fix', async (_e, ids: string[]) => {
+    const list = Array.isArray(ids) ? ids.map(String).slice(0, 10) : []
+    await applyFixes(list, { confirm, runningApps }, (d) => replaceEverywhere((b) => b.type === 'health' && b.data.id === d.id, { type: 'health', data: healthBlock(d) }))
+  })
+  ipcMain.on('tidy:undo', () => {
+    const said = undoDesktop({ replace: replaceEverywhere })
+    store.set({ notice: said })
+  })
+  ipcMain.on('week:add', async (_e, _planId: string, ids: string[]) => {
+    const said = await addWeek(Array.isArray(ids) ? ids.map(String) : [], { helper, confirm, replace: replaceEverywhere }).catch((e: Error) => e.message)
+    store.set({ notice: said })
+  })
+  ipcMain.on('week:undo', async () => {
+    const said = await undoWeek({ helper, replace: replaceEverywhere }).catch((e: Error) => e.message)
+    store.set({ notice: said })
+  })
   ipcMain.on('ui:setMuted', (_e, muted: boolean) => setMuted(Boolean(muted)))
   ipcMain.on('ui:takeOver', (_e, text: string) => takeOver(String(text ?? '').slice(0, 8000)))
 
@@ -2146,8 +2256,20 @@ app.whenReady().then(() => {
   automations.on('change', (list: AutomationItem[]) => store.set({ automations: list }))
   automations.on('run', (a: AutomationItem) => void runAutomation(a))
   automations.restore()
+  routines.on('change', (list: Routine[]) => store.set({ routines: list }))
+  // A scheduled routine speaks its brief on its own (or waits its turn if Watson is busy).
+  routines.on('run', (r: Routine) =>
+    void runSteps(r)
+      .then(({ brief, spoken }) => {
+        routines.markRun(r.id)
+        announce(spoken, { title: r.name, blocks: [{ type: 'brief', data: brief }] })
+      })
+      .catch((e) => console.error('[watson] scheduled routine failed:', e instanceof Error ? e.message.slice(0, 200) : e)),
+  )
+  routines.restore()
   powerMonitor.on('resume', () => {
     automations.resume()
+    routines.rearm()
     // The Mac may have travelled: look again once the network is back.
     locator.invalidate()
     setTimeout(() => void locator.refresh(), 8000)

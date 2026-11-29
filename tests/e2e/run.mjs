@@ -1861,6 +1861,191 @@ await scenario('Settings window', async () => {
   return `agents listed: ${agents.slice(0, 7).join(', ')}; personality ${call.join('/')}, ${name}; Advanced folded`
 })
 
+// ---------------- Routines, Mac health, Desktop tidy, week plan ----------------
+
+// The app's home in tests is a folder in the test profile (never the real one).
+const fakeHome = path.join(userData, 'fake-home')
+const openDashboard = async (tab) => {
+  const existing = app.windows().find((w) => w.url().includes('#home'))
+  const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openWindow())
+  const win = existing ?? (await opened)
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.setViewportSize({ width: 940, height: 760 }).catch(() => {})
+  await win.click(`nav button:has-text("${tab}")`)
+  return win
+}
+const state = () => overlay.evaluate(() => window.watson.getState())
+
+await scenario('Daily brief: "Good morning, Watson" runs on this Mac', async () => {
+  const before = (await apiRequests()).length
+  await talk('Good morning Watson')
+  await overlay.waitForSelector('.brief-card', { timeout: 15_000 })
+  const kinds = await overlay.$$eval('.brief-sec', (els) => els.map((e) => e.dataset.kind))
+  for (const k of ['weather', 'calendar', 'reminders', 'news']) assert(kinds.includes(k), `sections: ${kinds.join(',')}`)
+  const text = await overlay.textContent('.brief-card')
+  assert(text.includes('Send invoice to Acme') && text.includes('Overdue'), `reminders: ${text.slice(0, 300)}`)
+  // BBC and NPR both ran the rates story: it is listed once.
+  const news = await overlay.$$eval('.brief-sec[data-kind="news"] .brief-title', (els) => els.map((e) => e.textContent))
+  assert(news.length >= 3 && news.filter((n) => /central bank/i.test(n)).length === 1, `headlines: ${news.join(' | ')}`)
+  assert(await overlay.$('.brief-sec[data-kind="news"] .brief-line.brief-link'), 'headlines are not links')
+  await until(async () => (await spokenText()).includes('In the news'), 15_000)
+  const said = await spokenText()
+  assert(/Good (morning|afternoon|evening)/.test(said) && said.includes('degrees') && said.includes('reminder'), `said: ${said.slice(0, 300)}`)
+  const calls = await apiSince(before)
+  assert(calls.length <= 1 && calls.every((c) => c.text.includes('<headlines>') && c.model === 'claude-haiku-5-5'), `API calls: ${calls.map((c) => `${c.model}:${c.text.slice(0, 30)}`).join(' | ')}`)
+  await shot('40-daily-brief')
+  return `brief with ${kinds.join(', ')}; ${news.length} headlines (one story once); ${calls.length} API call (headline summary only)`
+})
+
+await scenario('Daily brief: edit in the dashboard, then by voice', async () => {
+  const win = await openDashboard('Automations')
+  await win.waitForSelector('.routine-card[data-routine="Daily brief"]', { timeout: 5000 })
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '41-routines.png') })
+  await win.click('.routine-card[data-routine="Daily brief"] .routine-body')
+  await win.waitForSelector('.r-sheet', { timeout: 5000 })
+  assert((await win.$$('.r-step')).length === 9, 'steps in the editor')
+  await win.click('.r-step[data-kind="news"] .r-step-name')
+  await win.waitForSelector('.r-step[data-kind="news"] .r-chips', { timeout: 3000 })
+  await sleep(250)
+  await win.screenshot({ path: path.join(shots, '42-routine-editor.png') })
+  await win.click('.r-step[data-kind="quote"] .toggle')
+  await win.fill('.r-phrase-add', 'Rise and shine')
+  await win.press('.r-phrase-add', 'Enter')
+  await win.click('.r-sheet-foot .chore-btn.primary')
+  await until(async () => {
+    const r = (await state()).routines.find((x) => x.name === 'Daily brief')
+    return r?.phrases.includes('Rise and shine') && r.steps.find((s) => s.kind === 'quote')?.enabled
+  }, 5000)
+  await win.close().catch(() => {})
+  const before = (await apiRequests()).length
+  await talk('Rise and shine')
+  await overlay.waitForSelector('.brief-sec[data-kind="quote"]', { timeout: 15_000 })
+  assert((await apiSince(before)).length <= 1, 'the new phrase called the model to decide')
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('Add the stock market to my brief'))
+  await until(async () => (await state()).routines.find((x) => x.name === 'Daily brief')?.steps.find((s) => s.kind === 'stocks')?.enabled, 10_000)
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('Brief me'))
+  await overlay.waitForSelector('.brief-sec[data-kind="stocks"]', { timeout: 15_000 })
+  const markets = await overlay.textContent('.brief-sec[data-kind="stocks"]')
+  assert(markets.includes('S&P 500') && markets.includes('Nasdaq'), `markets: ${markets}`)
+  await shot('43-brief-with-markets')
+  return 'quote turned on and "Rise and shine" added in the editor (ran by phrase); "add the stock market to my brief" turned on the markets'
+})
+
+await scenario('Mac health: "my computer is slow" → pick a fix → confirm → done', async () => {
+  const caches = path.join(fakeHome, 'Library', 'Caches')
+  const big = (p, mb) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, '')
+    fs.truncateSync(p, mb * 1024 * 1024)
+  }
+  big(path.join(caches, 'com.spotify.client', 'Data', 'blob.bin'), 80)
+  big(path.join(caches, 'com.anthropic.claudefordesktop', 'cache.bin'), 5)
+  big(path.join(caches, 'com.apple.Safari', 'cache.db'), 5)
+  big(path.join(fakeHome, '.Trash', 'old.zip'), 10)
+  await talk('My computer is slow')
+  await overlay.waitForSelector('.health-card', { timeout: 15_000 })
+  const fixes = await overlay.$$eval('.health-fix-title', (els) => els.map((e) => e.textContent))
+  for (const f of ['Quit Google Chrome', 'Quit Docker', 'Empty the Trash', 'Clear app caches', 'Restart the Mac']) assert(fixes.some((x) => x.startsWith(f)), `fixes: ${fixes.join(' | ')}`)
+  assert(!(await overlay.$('.health-fix.on')) && (await overlay.isDisabled('.health-card .chore-btn.primary')), 'a fix is picked for the user')
+  await shot('44-mac-health')
+  await overlay.click('.health-fix:has-text("Clear app caches")')
+  await overlay.click('.health-card .chore-btn.primary')
+  await overlay.waitForSelector('.confirm-title', { timeout: 5000 })
+  const asked = `${await overlay.textContent('.confirm-title')} ${await overlay.textContent('.confirm-body')}`
+  assert(/caches/i.test(asked) && !/Trash|Quit|Restart/.test(asked), `confirm: ${asked}`)
+  assert(fs.existsSync(path.join(caches, 'com.spotify.client', 'Data', 'blob.bin')), 'cleared before the OK')
+  await overlay.click('.confirm .btn.primary')
+  await overlay.waitForSelector('.health-done', { timeout: 10_000 })
+  const done = await overlay.textContent('.health-done')
+  assert(/Cleared app caches: 80 MB freed/.test(done), `done: ${done}`)
+  assert(fs.existsSync(path.join(caches, 'com.spotify.client')) && !fs.readdirSync(path.join(caches, 'com.spotify.client')).length, 'cache folder not emptied')
+  assert(fs.existsSync(path.join(caches, 'com.anthropic.claudefordesktop', 'cache.bin')), 'a running app’s cache was cleared')
+  assert(fs.existsSync(path.join(caches, 'com.apple.Safari', 'cache.db')), 'an Apple cache was cleared')
+  assert(fs.existsSync(path.join(fakeHome, '.Trash', 'old.zip')), 'the Trash was emptied without being picked')
+  assert(!(await helper('/state')).quits.length, 'an app was quit')
+  await shot('45-mac-health-done')
+  return `fixes offered: ${fixes.length}; nothing pre-picked; one confirm listing only caches; 80 MB freed; running and Apple caches, Trash and apps untouched`
+})
+
+await scenario('Organize my desktop: preview, confirm, moved, undo', async () => {
+  const desk = path.join(fakeHome, 'Desktop')
+  fs.rmSync(desk, { recursive: true, force: true })
+  fs.mkdirSync(path.join(desk, 'Projects'), { recursive: true })
+  const files = ['Screenshot 2026-11-20 at 10.00.00.png', 'photo.jpg', 'report.pdf', 'notes.txt', 'song.mp3', 'Installer.dmg', '.hidden']
+  for (const f of files) fs.writeFileSync(path.join(desk, f), f)
+  const listing = () => fs.readdirSync(desk).sort().join('|')
+  const original = listing()
+  await talk('Organize my desktop')
+  await overlay.waitForSelector('.tidy-card.preview', { timeout: 15_000 })
+  await overlay.waitForSelector('.confirm-title', { timeout: 5000 })
+  assert(listing() === original, 'moved before the OK')
+  const groups = await overlay.$$eval('.tidy-folder', (els) => els.map((e) => e.textContent))
+  assert(['Screenshots', 'Images', 'PDFs', 'Documents', 'Audio', 'Apps & Installers'].every((g) => groups.includes(g)), `groups: ${groups.join(',')}`)
+  await shot('46-tidy-preview')
+  await overlay.click('.confirm .btn.primary')
+  await overlay.waitForSelector('.tidy-card.done', { timeout: 10_000 })
+  assert(fs.existsSync(path.join(desk, 'PDFs', 'report.pdf')) && fs.existsSync(path.join(desk, 'Screenshots', files[0])) && fs.existsSync(path.join(desk, '.hidden')) && fs.existsSync(path.join(desk, 'Projects')), `after: ${listing()}`)
+  await shot('47-tidy-done')
+  await overlay.click('.tidy-card .chore-btn')
+  await overlay.waitForSelector('.tidy-card.undone', { timeout: 5000 })
+  assert(listing() === original, `undo left: ${listing()}`)
+  // By voice too.
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('Organize my desktop'))
+  await overlay.waitForSelector('.confirm-title', { timeout: 10_000 })
+  await overlay.click('.confirm .btn.primary')
+  await until(() => fs.existsSync(path.join(desk, 'PDFs')), 10_000)
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('Put my desktop back'))
+  await until(() => listing() === original, 10_000)
+  return `${groups.length} folders previewed; nothing moved before the OK; Undo button and "put my desktop back" restore the exact listing`
+})
+
+await scenario('Plan my week: card → pick → confirm → Watson calendar → undo', async () => {
+  const before = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('Plan my week: study for my econ midterm 2 hours, gym 3 times'))
+  await overlay.waitForSelector('.week-card .week-row.block', { timeout: 15_000 })
+  const blocks = await overlay.$$eval('.week-row.block .week-title', (els) => els.map((e) => e.textContent))
+  assert(blocks.length === 2 && !blocks.includes('Too late'), `blocks: ${blocks.join(', ')}`)
+  assert(!(await overlay.$('.week-row.block.on')) && (await overlay.isDisabled('.week-card .chore-btn.primary')), 'a block is picked for the user')
+  const calls = await apiSince(before)
+  const planning = calls.find((c) => c.text.includes('<busy>'))
+  assert(planning && planning.model === 'claude-sonnet-5-5' && !planning.stream, `planning call: ${JSON.stringify(calls.map((c) => c.model))}`)
+  assert(!(await helper('/state')).sent.length, 'handed to another AI')
+  await shot('48-week-plan')
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('Move the gym to Thursday'))
+  await until(async () => (await overlay.$$eval('.week-row.block', (els) => els.map((e) => e.textContent))).some((t) => t.includes('Gym') && t.includes('7:30')), 10_000)
+  await overlay.click('.week-row.block:has-text("Gym")')
+  await overlay.click('.week-card .chore-btn.primary')
+  await overlay.waitForSelector('.confirm-title', { timeout: 5000 })
+  assert((await overlay.textContent('.confirm-title')).includes('Add 1 event'), 'confirm title')
+  assert(!(await helper('/state')).calendarAdds.length, 'added before the OK')
+  await overlay.click('.confirm .btn.primary')
+  await overlay.waitForSelector('.week-row.block.added', { timeout: 10_000 })
+  const adds = (await helper('/state')).calendarAdds
+  assert(adds.length === 1 && adds[0].title === 'Gym' && adds[0].calendar === 'Watson', `adds: ${JSON.stringify(adds)}`)
+  await shot('49-week-added')
+  await overlay.click('.week-card .chore-btn:has-text("Undo")')
+  await until(async () => (await helper('/state')).calendarRemoves.length === 1, 5000)
+  await overlay.waitForSelector('.week-card :text("Removed from your calendar")', { timeout: 5000 })
+  return `${blocks.length} blocks proposed (late one dropped), one Sonnet call, edited by voice, 1 picked → confirmed → "Watson" calendar → undone`
+})
+
+await scenario('Calendar: several events in one sentence', async () => {
+  await overlay.evaluate(() => window.watson.ask('Add a meeting tomorrow at 2:30 and lunch with Sam on Friday at 12'))
+  await until(async () => (await helper('/state')).calendarAdds.length === 2, 10_000)
+  const adds = (await helper('/state')).calendarAdds.map((a) => a.title)
+  assert(adds.join(',') === 'Meeting,Lunch with Sam', `adds: ${adds}`)
+  const reply = await until(async () => { const r = (await state()).reply; return /Lunch with Sam" on .*\.$/.test(r) && r }, 10_000).catch(async () => (await state()).reply)
+  assert(/Added "Meeting" on .* and "Lunch with Sam" on /.test(reply), `reply: ${reply}`)
+  return reply
+})
+
 const reqs = await apiRequests()
 const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }), {})
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)
