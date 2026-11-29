@@ -35,6 +35,7 @@ import { battery } from './tools/battery'
 import { spokenDuration, timerName, timers } from './timers'
 import { automations } from './automations'
 import { describeSchedule } from '@shared/schedule'
+import { FREE_PROVIDERS } from '@shared/freeAnswer'
 
 export const HAIKU = 'claude-haiku-5-5'
 export const SONNET = 'claude-sonnet-5-5'
@@ -61,6 +62,8 @@ export type ToolHost = {
   pinMacWidget: (app: string | undefined, screen: ScreenChoice | 'dashboard') => Promise<string>
   /** Ask the user to OK something (a card with Cancel and the action). */
   confirm: (title: string, body: string, actionLabel: string) => Promise<boolean>
+  /** Ask a free AI website a simple question (freeAnswers.ts); resolves once it has been sent off. */
+  askFree?: (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => Promise<string>
   helper: Helper
 }
 
@@ -116,6 +119,10 @@ const DelegateInput = z.object({
   attach_screenshot: z.boolean().optional(),
 })
 const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional() })
+const AskFreeInput = z.object({ request: z.string().min(1), include_screen: z.boolean().optional(), show: z.enum(['side', 'panel']).optional() })
+
+/** Free AI websites the user has turned on (ChatGPT, Gemini, Perplexity, Copilot), when free answers are on. */
+const freeSites = (settings: Settings) => (settings.freeAnswers ? settings.agents.filter((a) => a.enabled && (FREE_PROVIDERS as readonly string[]).includes(a.id)) : [])
 const DesktopWidgetsInput = z.object({ app: z.string().optional() })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
 const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional() })
@@ -476,6 +483,22 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     })
   }
+  const free = freeSites(settings)
+  if (free.length) {
+    tools.push({
+      name: 'ask_free',
+      description: `Send an easy, low-stakes question to a free AI website (${free.map((a) => a.name).join(', ')}) instead of answering it yourself: homework and math worked step by step, definitions, explaining a concept, general knowledge, summarizing the text on the screen. The answer comes back on its own and is shown (long ones on the right side of the screen). Never use it for anything personal or private (the user's email, messages, files, accounts, money, health, passwords), anything needing Watson's own tools (weather, calendar, reminders, the Mac), or any action (send, buy, post, delete).`,
+      input_schema: {
+        type: 'object',
+        properties: {
+          request: { type: 'string', description: 'The question, complete and in the user\'s words.' },
+          include_screen: { type: 'boolean', description: 'true when the question is about the text on the user\'s screen ("summarize this page")' },
+          show: { type: 'string', enum: ['side', 'panel'], description: 'Only when the user says where: "on the side" = side, "in the panel" = panel' },
+        },
+        required: ['request'],
+      },
+    })
+  }
   if (agents.length > 1) {
     tools.push({
       name: 'ask_several',
@@ -517,6 +540,9 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Desktop widgets ("my Canvas homework", "what\'s on my widgets", "check my X widget") and apps you have no tool for that aren\'t open use desktop_widgets.',
     'Questions about what is on the screen or in an open app ("what\'s on my screen", "look at Robinhood", "summarize this page") use look; then answer briefly. In finance apps only read and explain: never trade or move money.',
     'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer.',
+    freeSites(settings).length
+      ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
+      : '',
     'Never claim you did something you did not do. If you are unsure, say so.',
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
     'Say each thing once: after a tool runs, do not add a closing line like "Done." or repeat what the widget shows.',
@@ -575,13 +601,14 @@ export class Brain {
    * `unprompted`: heard without the hotkey (the seconds after an answer, or talking over Watson).
    * The model may then answer SILENT when it wasn't meant for Watson; nothing is spoken or kept.
    */
-  async respond(text: string, opts: { spoken: boolean; signal: AbortSignal; host: ToolHost; onText: (delta: string) => void; unprompted?: boolean; context?: string }): Promise<string> {
+  async respond(text: string, opts: { spoken: boolean; signal: AbortSignal; host: ToolHost; onText: (delta: string) => void; unprompted?: boolean; context?: string; noFree?: boolean }): Promise<string> {
     const started = Date.now()
     const settings = getSettings()
     this.checkBudget(settings)
     const client = this.getClient()
     const model = pickModel(text, settings)
-    const tools = toolDefs(settings)
+    // A question the free sites couldn't answer comes back here: answer it, don't send it out again.
+    const tools = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree)))
     const place = locator.known()
     if (settings.webSearch && !this.webSearchBroken.has(model)) {
       // "Near me" searches: an approximate location (city level), only when it is real.
@@ -1110,6 +1137,11 @@ export class Brain {
           { type: 'text', text: r.text },
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } },
         ]
+      }
+      case 'ask_free': {
+        const { request, include_screen, show } = AskFreeInput.parse(input)
+        if (!host.askFree) throw new Error('Free answers are off: answer it yourself.')
+        return host.askFree(request, include_screen ?? false, show)
       }
       case 'ask_several': {
         const { agents, request, sensitive, include_previous_answer } = AskSeveralInput.parse(input)

@@ -10,6 +10,7 @@ import { ChoicesCard } from './Choices'
 import { CompareCard } from './Compare'
 import { DelegationCard } from './Delegation'
 import { NowPlayingWidget } from './NowPlaying'
+import { SheetLinkCard } from './SheetLink'
 import { StockWidget } from './Stock'
 import { TimersWidget } from './Timers'
 import { WeatherWidget } from './Weather'
@@ -127,6 +128,8 @@ export function BlockView({ block }: { block: Block }) {
       return <BatteryWidget data={block.data} />
     case 'timers':
       return <TimersWidget data={block.data} />
+    case 'sheet':
+      return <SheetLinkCard data={block.data} />
     case 'setup':
       return <SetupCard key={block.data.id} data={block.data} />
     case 'macWidget':
