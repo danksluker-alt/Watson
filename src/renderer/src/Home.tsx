@@ -1,27 +1,22 @@
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AutomationItem, Block, CompareData, DelegationData, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
+import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
-import { ArrowUp, Bolt, Bubble, Check, Chevron, Clock, Close, Gear, Grid, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, Trash, Warning } from './components/Icons'
+import { ArrowUp, Bolt, Chevron, Clock, Close, Gear, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
 import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
 import { Blocks } from './widgets/Blocks'
-import { CompareCard } from './widgets/Compare'
-import { AgentMark } from './widgets/Delegation'
-import { BrainGlyph, BrainPage } from './BrainPage'
+import { BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
-import { Folder, Play } from './components/Icons'
 import { FilesPage } from './Files'
-import { AgentAskCard } from './widgets/AgentAsk'
+import { AgentsPage } from './Agents'
 import { FileChip } from './components/FileChip'
 
-type Tab = 'chat' | 'handoffs' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
-type Job = DelegationData & { at: number }
-type Entry = { kind: 'job'; job: Job } | { kind: 'group'; key: string; jobs: Job[]; compare?: CompareData; at: number }
+type Tab = TabKey
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
@@ -158,24 +153,15 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
 
 const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
-const NAV: { tab: Tab; icon: React.ReactNode }[] = [
-  { tab: 'chat', icon: <Bubble size={13} /> },
-  { tab: 'handoffs', icon: <Sparkle size={12} /> },
-  { tab: 'files', icon: <Folder size={13} /> },
-  { tab: 'widgets', icon: <Grid size={12} /> },
-  { tab: 'automations', icon: <Bolt size={13} /> },
-  { tab: 'brain', icon: <BrainGlyph size={13} /> },
-  { tab: 'modes', icon: <Play size={12} /> },
-]
+const NAV: Tab[] = ['chat', 'handoffs', 'files', 'widgets', 'automations', 'brain', 'modes']
 
-const STATUS: Record<string, string> = {
-  confirming: 'Waiting for your OK',
-  choosing: 'Waiting for a chat pick',
-  sending: 'Sending',
-  waiting: 'Working',
-  reading: 'Reading the answer',
-  done: 'Answered',
-  failed: 'Didn’t go through',
+/** A section's icon: the same glassy rounded square everywhere (sidebar, page title). */
+export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
+  return (
+    <span className={`nav-icon ${tab}${large ? ' lg' : ''}`} aria-hidden>
+      <TabGlyph tab={tab} size={large ? 17 : 15} />
+    </span>
+  )
 }
 
 export function HomePage() {
@@ -184,7 +170,6 @@ export function HomePage() {
   const [tab, setTab] = useState<Tab>('chat')
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
-  const [open, setOpen] = useState<string | null>(null)
   const [focus, setFocus] = useState<HomeFocus | null>(null)
   const [clearing, setClearing] = useState(false)
   const [showEarlier, setShowEarlier] = useState(false)
@@ -218,25 +203,8 @@ export function HomePage() {
     const q = query.trim().toLowerCase()
     return q ? h.turns.filter((t) => `${t.you} ${t.watson} ${t.title ?? ''}`.toLowerCase().includes(q)) : h.turns
   }, [h.turns, query])
-  const jobs = useMemo(() => [...h.jobs].reverse().filter((j) => !query || `${j.agent} ${j.prompt} ${j.summary ?? ''}`.toLowerCase().includes(query.toLowerCase())), [h.jobs, query])
   const activeJobs = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status))
   const waiting = (s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending')
-  // Questions asked to several AIs at once show as one comparison.
-  const entries = useMemo(() => {
-    const out: Entry[] = []
-    const seen = new Set<string>()
-    for (const j of jobs) {
-      if (!j.groupId) {
-        out.push({ kind: 'job', job: j })
-        continue
-      }
-      if (seen.has(j.groupId)) continue
-      seen.add(j.groupId)
-      const members = h.jobs.filter((x) => x.groupId === j.groupId)
-      out.push({ kind: 'group', key: j.groupId, jobs: members, compare: h.compares?.find((c) => c.groupId === j.groupId), at: j.at })
-    }
-    return out
-  }, [jobs, h.jobs, h.compares])
 
   useEffect(() => {
     if (tab === 'chat') bottom.current?.scrollIntoView({ block: 'end' })
@@ -320,12 +288,12 @@ export function HomePage() {
         </label>
         <nav>
           {NAV.map((n) => (
-            <button key={n.tab} className={tab === n.tab ? 'on' : ''} onClick={() => setTab(n.tab)}>
-              <span className={`nav-icon ${n.tab}`}>{n.icon}</span>
-              <span className="nav-label">{TITLES[n.tab]}</span>
-              {n.tab === 'handoffs' && waiting.length > 0 && <span className="count attention">{waiting.length}</span>}
-              {n.tab === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
-              {n.tab === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
+            <button key={n} className={tab === n ? 'on' : ''} aria-current={tab === n ? 'page' : undefined} onClick={() => setTab(n)}>
+              <TabIcon tab={n} />
+              <span className="nav-label">{TITLES[n]}</span>
+              {n === 'handoffs' && waiting.length > 0 && <span className="count attention">{waiting.length}</span>}
+              {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
+              {n === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
             </button>
           ))}
         </nav>
@@ -346,7 +314,7 @@ export function HomePage() {
         </div>
       </aside>
 
-      <main className="home-main">
+      <main className="home-main" data-tab={tab}>
         {s?.confirm && (
           <div className="needs-you">
             <div className="needs-title">
@@ -372,6 +340,7 @@ export function HomePage() {
         )}
 
         <header className="home-head">
+          <TabIcon tab={tab} large />
           <h2>{TITLES[tab]}</h2>
           {tab === 'chat' && (
             <button className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startOver}>
@@ -446,87 +415,7 @@ export function HomePage() {
           </div>
         ) : (
           <div key={tab} className="home-scroll">
-            {waiting.length > 0 && (
-              <section className="waiting-on-you">
-                <h3 className="waiting-title">Waiting on you</h3>
-                {waiting.map((a) => (
-                  <AgentAskCard key={a.id} data={a} />
-                ))}
-              </section>
-            )}
-            {jobs.length === 0 && !waiting.length && (query ? <Empty icon={<Search size={20} />} tone="search" text="No matches" /> : <Empty icon={<Sparkle size={20} />} tone="handoffs" text="No hand-offs yet" />)}
-            {entries.map((e) => {
-              if (e.kind === 'group') {
-                const live = e.jobs.some((j) => !['done', 'failed'].includes(j.status))
-                const names = e.jobs.map((j) => j.agent).join(' · ')
-                return (
-                  <div key={e.key} className="job-card group">
-                    <div className="job-head">
-                      <div className="group-marks">
-                        {e.jobs.map((j) => (
-                          <AgentMark key={j.jobId} name={j.agent} small />
-                        ))}
-                      </div>
-                      <div className="job-main">
-                        <div className="job-agent">
-                          {names}
-                          <span className={`job-status ${live ? 'waiting' : 'done'}`}>
-                            {live ? <span className="spinner" /> : <Check size={11} />}
-                            {live ? `${e.jobs.filter((j) => j.status === 'done' || j.status === 'reading').length} of ${e.jobs.length} answered` : 'Compared'}
-                          </span>
-                          <span className="stamp">
-                            {dayLabel(e.at)} · {time(e.at)}
-                          </span>
-                        </div>
-                        <div className="job-prompt">“{e.jobs[0]?.prompt}”</div>
-                      </div>
-                    </div>
-                    <CompareCard
-                      verdict
-                      data={e.compare ? { ...e.compare, jobs: e.jobs } : { groupId: e.key, prompt: e.jobs[0]?.prompt ?? '', jobs: e.jobs }}
-                      answers={Object.fromEntries(e.jobs.map((j) => [j.jobId, j.reply]))}
-                    />
-                  </div>
-                )
-              }
-              const j = e.job
-              const key = `${j.jobId}-${j.at}`
-              const live = !['done', 'failed'].includes(j.status)
-              return (
-                <div key={key} className={`job-card ${j.status}`}>
-                  <div className="job-head" onClick={() => setOpen(open === key ? null : key)}>
-                    <AgentMark name={j.agent} />
-                    <div className="job-main">
-                      <div className="job-agent">
-                        {j.agent}
-                        <span className={`job-status ${j.status}`}>
-                          {live ? <span className="spinner" /> : j.status === 'done' ? <Check size={11} /> : <Warning size={11} />}
-                          {STATUS[j.status] ?? j.status}
-                        </span>
-                        <span className="stamp">
-                          {dayLabel(j.at)} · {time(j.at)}
-                        </span>
-                      </div>
-                      <div className="job-prompt">
-                        “{j.prompt}”{j.attachedFrom && <span className="delegation-attached"> + {j.attachedFrom}’s answer</span>}{j.context && <span className="delegation-context" title={j.context}> + context</span>}
-                      </div>
-                      {j.summary && <div className="job-summary">{j.summary}</div>}
-                      {j.error && <div className="job-error">{j.error}</div>}
-                    </div>
-                  </div>
-                  {open === key && j.reply && (
-                    <div className="job-reply">
-                      <Markdown text={j.reply} />
-                    </div>
-                  )}
-                  {j.reply && (
-                    <button className="link job-toggle" onClick={() => setOpen(open === key ? null : key)}>
-                      {open === key ? 'Hide the full answer' : 'Show the full answer'}
-                    </button>
-                  )}
-                </div>
-              )
-            })}
+            <AgentsPage h={h} s={s} query={query} />
           </div>
         )}
 
