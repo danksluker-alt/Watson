@@ -1819,10 +1819,12 @@ final class Locator: NSObject, CLLocationManagerDelegate {
 
     var status: String {
         switch manager.authorizationStatus {
-        case .authorizedAlways: return "granted"
+        case .authorizedAlways, .authorizedWhenInUse: return "granted"
         case .denied: return "denied"
         case .restricted: return "restricted"
-        default: return "unknown"
+        case .notDetermined: return "unknown"
+        // Any newer "allowed" kind macOS may add counts as allowed; only "not asked yet" is unknown.
+        @unknown default: return "granted"
         }
     }
 
