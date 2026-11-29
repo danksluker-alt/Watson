@@ -3,7 +3,7 @@
 // date) in files.json; a file is never copied, moved or deleted. A file that is no longer at its
 // path is marked missing, and Spotlight looks for it by name and size to offer a re-link.
 // Also the file picker (with a test seam) and opening / revealing files.
-import { app, BrowserWindow, dialog, nativeImage, shell } from 'electron'
+import { app, dialog, nativeImage, shell } from 'electron'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -33,11 +33,10 @@ export async function pickFiles(opts: PickOptions): Promise<string[]> {
     const next = (seam.__watsonPickQueue ??= []).shift()
     return next ?? []
   }
+  // Its own window, not a sheet on Watson's see-through overlay.
   app.focus({ steal: true })
-  const parent = BrowserWindow.getFocusedWindow() ?? undefined
   const props: ('openFile' | 'multiSelections')[] = opts.multiple ? ['openFile', 'multiSelections'] : ['openFile']
-  const args = { title: opts.title, message: opts.title, defaultPath: opts.defaultPath, buttonLabel: 'Choose', properties: props, filters: opts.filters?.length ? [...opts.filters, { name: 'All files', extensions: ['*'] }] : undefined }
-  const r = parent ? await dialog.showOpenDialog(parent, args) : await dialog.showOpenDialog(args)
+  const r = await dialog.showOpenDialog({ title: opts.title, message: opts.title, defaultPath: opts.defaultPath, buttonLabel: 'Choose', properties: props, filters: opts.filters?.length ? [...opts.filters, { name: 'All files', extensions: ['*'] }] : undefined })
   return r.canceled ? [] : r.filePaths
 }
 

@@ -707,6 +707,24 @@ await scenario('An unclear file: the picker opens; nothing picked, nothing sent'
   return 'two close matches → the picker (Documents filter, their folder); the picked file on the confirm; Cancel sent nothing; a cancelled picker sends nothing'
 })
 
+await scenario('An Open dialog in Claude: Watson picks the file on your click', async () => {
+  const portfolio = makeFile('Portfolio.pdf')
+  await talk('Ask Claude to upload my portfolio to the application form')
+  await until(async () => (await askState()).asks.some((a) => a.kind === 'file' && a.state === 'open'), 15_000)
+  const ask = (await askState()).asks.find((a) => a.kind === 'file')
+  assert((await notes()).some((n) => n.title === 'Claude is asking for a file'), 'no alert')
+  if (!(await overlay.$('.agent-ask.file'))) await overlay.evaluate((id) => window.watson.showAsk(id), ask.id)
+  await overlay.waitForSelector('.agent-ask.file .ask-file', { timeout: 5000 })
+  assert(!(await helper('/state')).fileDialogs.length, 'typed into the dialog before the click')
+  await pickNext([[portfolio]])
+  await overlay.click('.agent-ask.file .ask-file')
+  const d = await until(async () => (await helper('/state')).fileDialogs[0], 5000)
+  assert(d.path === portfolio && d.bundleId === 'com.anthropic.claudefordesktop', `dialog ${JSON.stringify(d)}`)
+  await overlay.waitForSelector('.ask-note:has-text("Chose Portfolio.pdf in Claude")', { timeout: 5000 })
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  return 'Claude’s Open dialog → a card and an alert; one click → Watson’s picker → the path typed into that dialog'
+})
+
 await scenario('Files tab: add, categorize, open, send to an AI, remove, re-link a moved file', async () => {
   for (const w of app.windows()) if (w.url().includes('#home')) await w.close().catch(() => {})
   const essay = makeFile('Biology essay.pages')

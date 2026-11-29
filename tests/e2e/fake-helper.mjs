@@ -130,6 +130,15 @@ function simulateApproval(win) {
   }, 900 * answerScale)
 }
 
+/** "Upload my portfolio": Claude opens its own Open dialog and waits for a file. */
+function simulateUpload(win) {
+  setTimeout(() => {
+    win.busy = true
+    win.lines.push('I opened the upload dialog for your portfolio.')
+    win.dialog = { kind: 'file', title: 'Choose your portfolio' }
+  }, 900 * answerScale)
+}
+
 /** Sites that show their free-limit wall instead of answering (POST /free sets them; /reset clears). */
 let limitedSites = []
 /** What each app's Copy button would put on the clipboard: the newest answer's Markdown. */
@@ -211,6 +220,7 @@ function simulateAnswer(target, text, url) {
   }
   win.lines.push(text)
   if (agent === 'apply') return simulateApproval(win)
+  if (/upload my portfolio/i.test(text)) return simulateUpload(win)
   const lines = REPLIES[agent]
   setTimeout(() => {
     win.busy = true
@@ -511,7 +521,7 @@ async function handle(msg) {
       if (asleep) return reply(id, undefined, false, 'Accessibility is not responding.')
       const app = apps[msg.bundleId]
       if (!app) return reply(id, undefined, false, "That app isn't open.")
-      return reply(id, { windows: app.windows.map((w) => ({ title: w.title, lines: [...w.lines], busy: w.busy, buttons: [...(w.buttons ?? []), 'Copy'] })) })
+      return reply(id, { windows: app.windows.map((w) => ({ title: w.title, lines: [...w.lines], busy: w.busy, buttons: [...(w.buttons ?? []), 'Copy'], ...(w.dialog ? { dialog: w.dialog } : {}) })) })
     }
     case 'ax.send': {
       const target = msg.url ? msg.browser || BROWSER : msg.bundleId
@@ -555,9 +565,18 @@ async function handle(msg) {
       }, 1100 * answerScale)
       return reply(id, { pressed: true, gone: true })
     }
-    case 'ax.fileDialog':
+    case 'ax.fileDialog': {
       log.fileDialogs.push({ bundleId: msg.bundleId, path: msg.path })
+      const win = apps[msg.bundleId]?.windows.find((w) => w.dialog)
+      if (!win) return reply(id, undefined, false, "The app's file dialog isn't open any more, so nothing was typed.")
+      win.dialog = null
+      setTimeout(() => win.lines.push(`Thanks, I attached ${msg.path.split('/').pop()} to the application.`), 400 * answerScale)
+      setTimeout(() => {
+        win.busy = false
+        win.lines.push('Copy', 'Retry')
+      }, 900 * answerScale)
       return reply(id, { done: true })
+    }
     case 'ax.copyLast': {
       log.copies.push(msg.bundleId)
       if (!copyText[msg.bundleId]) return reply(id, undefined, false, 'No Copy button next to the answer.')
@@ -703,7 +722,7 @@ http
     if (req.url === '/reset') {
       for (const k of Object.keys(log)) log[k] = []
       // A prompt left waiting for approval doesn't carry over.
-      for (const a of Object.values(apps)) for (const w of a.windows) if (w.buttons?.length) Object.assign(w, { buttons: [], busy: false })
+      for (const a of Object.values(apps)) for (const w of a.windows) if (w.buttons?.length || w.dialog) Object.assign(w, { buttons: [], dialog: null, busy: false })
       answerScale = 1
       screenAllowed = true
       screenAfterRestart = false

@@ -448,6 +448,7 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 - "Remember I parked on level 3, spot B12" · "Where did I park?" · "What do you know about me?" · "Forget that I…"
 - "Summarize what I copied" · "Translate this to Spanish"
 - "Find my tax return PDF" · "Mark *buy milk* as done"
+- "Send my resume to Claude and ask it to apply for product design jobs" · "Add this file to my School files"
 - "What's the weather this weekend?" · "How's Tesla doing this month?"
 - "What's on my calendar today?" · "Add lunch with Ana tomorrow at 1"
 - "Remind me to call Mom at 6" · "Show my reminders"
@@ -496,9 +497,33 @@ full answers a click away. If one AI fails, the others are still compared.
 comparison) is pasted after your request. Only your own words decide whether Watson asks before
 sending; the passed-along answer doesn't.
 
-**When an AI asks you something** (Claude: "which kind do you want?"), its options show up as buttons.
-Tap one or several, add a note if you like, and **Send** puts your answer into the same chat in that
-app. You can also just say or type "the second one": Watson remembers what the AI asked.
+**Files to an AI** ("send my resume to Claude and ask it to apply for some jobs"): Watson finds the file
+in your Files library first (dashboard → Files), then with Spotlight. When two files are about as likely,
+or none fits, the file picker opens on the likeliest folder; it never guesses silently. The confirmation
+always shows the file names (and warns above 25 MB). The files are pasted into the app's message box
+before the text, and Watson checks their chips appeared: if they didn't, nothing is sent and it says so.
+
+**When an AI asks you something** you answer in Watson, never in the app. Questions are read on your Mac,
+without a model call: a numbered choice becomes options to tap, a yes/no question gets Confirm and
+Reject, an open question a reply box, and an app's own permission prompt (Claude's *Allow once* /
+*Always allow* / *Deny*) its exact buttons. Nothing is picked for you; an approval shows which button
+Watson will press, and it presses only that one, after you confirm. A native Open dialog in the app gets
+a *Choose the file…* button (Watson's picker, then the path goes into the dialog). Voice works too: "the
+second one", "yes go ahead", "deny", "tell it to skip the intern role". Answers go into the same chat.
+
+**Watching and alerts.** After an answer Watson keeps an eye on that chat for two hours (cheap window
+reads that slow down while nothing changes; no model calls until something new appears), so long agentic
+work can ask for approval or report back later. When an AI asks, finishes or posts something new, the pill
+turns amber with a count, a notification goes out if you aren't looking at Watson (a click opens the
+card), and one short line is spoken if you aren't in the middle of something (and no Focus is on). One
+reminder at most, a notification after 10 minutes. The list is under **Waiting on you** in the menu bar
+popover and the dashboard's AI agents tab.
+
+**Files library** (dashboard → Files): drop files in or use **Add files**; Watson suggests a category from
+the name (Resume & CV, School, Work, Personal, Bloom app; add, rename or remove your own). Each file has
+Open, Reveal, Send to… and a category. Only references are kept: Remove never touches the file. A file that
+moved shows as missing with a re-link (Spotlight usually finds it). "Add this file to my School files"
+opens the picker for that category.
 
 **Which chat.** The brain chooses: the *same chat* when you follow up on what you last asked that AI
 (or say "same chat"), a *new chat* for a fresh task, and *ask* when it isn't sure (a new request soon

@@ -1065,7 +1065,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   }
   // One of your AIs is waiting on you ("the second one", "deny", "yes go ahead", "tell it …"): answered
   // here, no API call. Anything that isn't an answer to it goes on to Watson as usual.
-  const waitingAsk = !store.state.confirm && !chatPicks.size ? agentAsks.target() : undefined
+  const waitingAsk = !store.state.confirm && !chatPicks.size ? agentAsks.target(true) : undefined
   if (waitingAsk) {
     const a = parseAskAnswer(text, waitingAsk)
     if (a && !(unprompted && a.type === 'button')) {
@@ -2175,13 +2175,18 @@ function notify(title: string, body: string, onClick?: () => void) {
   }
   if (!Notification.isSupported()) return
   const n = new Notification({ title, body })
+  // Held until it's clicked or closed (a notification that is garbage-collected loses its click).
+  shownNotes.add(n)
   n.on('click', () => {
+    shownNotes.delete(n)
     onClick?.()
     store.set({ expanded: true, tucked: false, veiled: false })
     liveOverlay()?.showInactive()
   })
+  n.on('close', () => shownNotes.delete(n))
   n.show()
 }
+const shownNotes = new Set<Notification>()
 
 /** A Focus (Do Not Disturb) is on, when macOS lets Watson tell (its assertions file); unknown counts as off. */
 let focusRead = { at: 0, on: false }
@@ -2446,7 +2451,8 @@ function registerIpc() {
   ipcMain.on('agentAsk:answer', (_e, id: unknown, hash: unknown, answer: unknown) => {
     const a = answer as AskReply | null
     if (!a || typeof a !== 'object' || typeof (a as { type?: unknown }).type !== 'string') return
-    void agentAsks.respond(String(id), String(hash ?? ''), a).then((said) => said && store.set({ notice: null }))
+    // What happened shows on the card itself (its note).
+    void agentAsks.respond(String(id), String(hash ?? ''), a)
   })
   ipcMain.on('agentAsk:show', (_e, id: unknown) => agentAsks.showAsk(String(id)))
   // ---- Files library ----

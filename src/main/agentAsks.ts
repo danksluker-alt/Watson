@@ -261,12 +261,16 @@ export class AgentAsks implements AskHooks {
     }
   }
 
-  /** The ask a spoken answer is for: the one on screen, else the newest open one. */
-  target(): AgentAsk | undefined {
+  /**
+   * The ask an answer is for: the one on screen, else the newest open one. For a spoken answer
+   * (`recentOnly`) an older one off screen doesn't count: a "yes" an hour later is about something else.
+   */
+  target(recentOnly = false): AgentAsk | undefined {
     const panel = this.deps.store.state.panel
     const shown = panel?.blocks.find((b) => b.type === 'agentAsk' && b.data.state === 'open')
     if (shown?.type === 'agentAsk') return this.get(shown.data.id)
-    return [...this.open()].reverse().find((a) => a.state === 'open')
+    const newest = [...this.open()].reverse().find((a) => a.state === 'open')
+    return newest && (!recentOnly || Date.now() - newest.at < 15 * 60_000) ? newest : undefined
   }
 
   /** Between end-to-end scenarios: nothing carries over. */

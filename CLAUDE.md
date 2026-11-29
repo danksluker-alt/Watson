@@ -340,3 +340,15 @@
   for a value a setup needs (Enter sends, Esc cancels only the box, addresses checked, secrets masked → setSecret).
   Canvas without a school shows one (`canvasAsk`, continues to the sign-in window with no model call); a missing or
   rejected API key shows `keyAsk`; the model's `ask_input` tool shows one whose answer runs `then` as the next request.
+- Files to AIs: `attach_files` on `delegate`/`ask_several` → `resolveAttachments` (`src/main/attachFiles.ts`:
+  Files library, then Spotlight; `resolveFile` in `src/shared/files.ts`; ambiguous/none = `pickFiles`, never a
+  guess) → always a confirm with file chips (paths in the approved payload) → helper `ax.send` `files`
+  (file URLs pasted first; chips not seen = nothing sent). Library: `src/main/library.ts` (files.json,
+  references only, missing → Spotlight `movedTo`). Picker/notification/open seams: `__watsonPickQueue`,
+  `__watsonPicks`, `__watsonNotes`, `__watsonFileActions` (WATSON_FAKE_OS).
+- What an AI waits on: `classifyAsk` (`src/shared/agentAsk.ts`, local) → `AgentAsks` (`src/main/agentAsks.ts`,
+  `UIState.asks`, `agentAsk` block). `observe` runs on every window read (approvals/file dialogs while it
+  works; `hasOpen` holds `waitForReply`); `watch()` in delegate.ts keeps reading a chat 2 h after its answer.
+  Answers are hash-bound; `ax.press` presses only a label from the card; voice via `parseAskAnswer` in
+  `handleUtterance` (on-screen or <15 min old). Alerts: notification unless Watson is focused, one spoken
+  line unless busy/Focus, one notification-only reminder after 10 min.
