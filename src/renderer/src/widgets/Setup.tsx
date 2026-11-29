@@ -1,8 +1,8 @@
-// A step of the first-run setup: one question, taps to answer, always skippable.
+// A step of the first-run setup: one question, a tap to answer. Nothing is chosen in advance and
+// there is no skipping: the way on is to pick (or type) an answer.
 import { useState } from 'react'
 import type { SetupStep } from '@shared/types'
 import { Calendar, Check, Hand, Mic, Wave } from '../components/Icons'
-import { WidgetSteps } from './MacMirror'
 
 const PERM_ICON: Record<string, React.ReactNode> = {
   'perm-microphone': <Mic size={20} />,
@@ -12,7 +12,7 @@ const PERM_ICON: Record<string, React.ReactNode> = {
 }
 
 export function SetupCard({ data }: { data: SetupStep }) {
-  const [picked, setPicked] = useState<string[]>(data.options.filter((o) => o.on).map((o) => o.value))
+  const [picked, setPicked] = useState<string[]>([])
   const [text, setText] = useState('')
   const [sent, setSent] = useState(false)
   const send = (values: string[]) => {
@@ -20,7 +20,9 @@ export function SetupCard({ data }: { data: SetupStep }) {
     setSent(true)
     window.watson.answerSetup(data.id, values, text)
   }
-  const toggle = (v: string) => setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]))
+  // "None of these" stands alone: picking it clears the others, picking another clears it.
+  const toggle = (v: string) =>
+    setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : v === 'none' ? ['none'] : [...p.filter((x) => x !== 'none'), v]))
   const single = !data.multiple && !data.input
 
   return (
@@ -36,11 +38,6 @@ export function SetupCard({ data }: { data: SetupStep }) {
         {data.visual === 'permission' && <span className="setup-perm">{PERM_ICON[data.id]}</span>}
         <div className="setup-q">{data.question}</div>
       </div>
-      {data.visual === 'widgets' && (
-        <div className="setup-visual">
-          <WidgetSteps />
-        </div>
-      )}
       {data.input && (
         <input
           className="setup-input"
@@ -68,28 +65,31 @@ export function SetupCard({ data }: { data: SetupStep }) {
           })}
         </div>
       )}
-      <div className="setup-actions">
-        <button className="setup-skip" onClick={() => send(['skip'])}>
-          Skip
-        </button>
-        {data.link && (
-          <button className="setup-link" onClick={() => window.watson.openExternal(data.link!.url)}>
-            {data.link.label}
-          </button>
-        )}
-        <span className="setup-grow" />
-        {single ? (
-          data.options.map((o) => (
-            <button key={o.value} className={o.on || data.options.length === 1 ? 'btn primary' : 'btn'} onClick={() => send([o.value])}>
+      {single ? (
+        <div className={data.options.length > 2 ? 'setup-choices grid' : 'setup-choices'}>
+          {data.options.map((o) => (
+            <button key={o.value} className={data.options.length === 1 ? 'setup-choice only' : 'setup-choice'} disabled={sent} onClick={() => send([o.value])}>
               {o.label}
             </button>
-          ))
-        ) : (
-          <button className="btn primary" disabled={Boolean(data.input) && !text.trim()} onClick={() => send(data.multiple ? picked : ['ok'])}>
-            {data.multiple ? 'Continue' : data.options[0]?.label ?? 'Continue'}
+          ))}
+        </div>
+      ) : (
+        <div className="setup-actions">
+          {data.link && (
+            <button className="setup-link" onClick={() => window.watson.openExternal(data.link!.url)}>
+              {data.link.label}
+            </button>
+          )}
+          <span className="setup-grow" />
+          <button
+            className="btn primary"
+            disabled={sent || (data.input ? !text.trim() : picked.length === 0)}
+            onClick={() => send(data.multiple ? picked : ['ok'])}
+          >
+            {data.multiple ? 'Continue' : (data.options[0]?.label ?? 'Continue')}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

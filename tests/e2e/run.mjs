@@ -140,7 +140,7 @@ if (!wantSetup) await overlay.evaluate(() => window.watson.setSettings({ onboard
 
 const tapSetup = async (step, label) => {
   await overlay.waitForSelector(`.setup-card[data-step="${step}"]`, { timeout: 5000 })
-  await overlay.click(`.setup-card[data-step="${step}"] .setup-actions button:has-text("${label}")`)
+  await overlay.click(`.setup-card[data-step="${step}"] :is(.setup-choices, .setup-actions) button:has-text("${label}")`)
 }
 
 await scenario('First run: setup in chat', async () => {
@@ -150,36 +150,33 @@ await scenario('First run: setup in chat', async () => {
   await overlay.evaluate(() => window.watson.startSetup())
   await overlay.waitForSelector('.setup-card[data-step="address"]', { timeout: 5000 })
   await shot('00a-setup-address')
-  await tapSetup('address', 'By name')
+  // Nothing is chosen in advance and there is no Skip.
+  assert(!(await overlay.$('.setup-card .setup-skip')), 'setup offers Skip')
+  assert(!(await overlay.$('.setup-card .setup-choice.on, .setup-card .btn.primary')), 'an answer is pre-selected')
+  await tapSetup('address', 'By my name')
   await overlay.waitForSelector('.setup-card[data-step="name"] input', { timeout: 5000 })
+  assert(await overlay.isDisabled('.setup-card[data-step="name"] .btn.primary'), 'Continue works with no name')
   await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
   await overlay.press('.setup-card[data-step="name"] input', 'Enter')
-  await tapSetup('personality', 'Keep me as I am')
-  await tapSetup('voice', 'Male')
-  await tapSetup('talk', 'Answer right away')
-  await tapSetup('wake', 'Not now')
+  await tapSetup('talk', 'Answer as soon as you stop')
+  await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
-  // Keep the preset agents as they are (apps found on this Mac would be added).
-  for (const chip of await overlay.$$('.setup-card[data-step="apps"] .setup-chip.on')) {
-    const label = await chip.textContent()
-    if (!/^(Claude|Grok)$/.test(label.trim())) await chip.click()
-  }
+  assert(!(await overlay.$('.setup-card[data-step="apps"] .setup-chip.on')), 'apps are pre-selected')
+  assert(await overlay.isDisabled('.setup-card[data-step="apps"] .btn.primary'), 'Continue works with nothing picked')
+  for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
   await shot('00b-setup-apps')
   await tapSetup('apps', 'Continue')
-  // Calendars weren't answered yet: asked right here, with one tap.
+  // Calendars weren't answered yet: asked right here, Allow or Not now.
   await tapSetup('perm-calendar', 'Allow')
-  await overlay.waitForSelector('.setup-card[data-step="widgets"] .mw-chip', { timeout: 5000 })
-  await shot('00c-setup-widgets')
-  await overlay.click('.setup-card[data-step="widgets"] .setup-skip')
   await overlay.waitForSelector('.panel :text("All set, Dana")', { timeout: 5000 })
   await shot('00d-setup-done')
   const s = await overlay.evaluate(() => window.watson.getSettings())
-  assert(s.onboarded && s.address === 'name' && s.userName === 'Dana' && s.inputMode === 'live' && s.voiceGender === 'male' && !s.wakeWord, `settings ${JSON.stringify({ o: s.onboarded, a: s.address, n: s.userName, m: s.inputMode, v: s.voiceGender })}`)
+  assert(s.onboarded && s.address === 'name' && s.userName === 'Dana' && s.inputMode === 'live' && s.voiceGender === 'male' && s.personality === 'butler' && !s.wakeWord, `settings ${JSON.stringify({ o: s.onboarded, a: s.address, n: s.userName, m: s.inputMode, v: s.voiceGender })}`)
   assert(s.agents.filter((a) => a.enabled).map((a) => a.id).join(',') === 'claude,grok', 'agents changed')
   const st = await helper('/state')
   assert(st.permAsks.join(',') === 'calendar', `asked for ${st.permAsks.join(',')}`)
   assert((await apiRequests()).length === before, 'setup called the API')
-  return 'greeted on a fresh profile; address, name, voice, talking, AI apps and one permission set by taps; no API calls'
+  return 'greeted on a fresh profile; nothing pre-selected, no Skip; address, name, talking, AI apps and one permission set by taps; male voice and butler by default; no API calls'
 })
 // Most scenarios talk live; the dictation scenarios switch to the default (dictate, then send).
 await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))

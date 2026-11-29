@@ -1137,8 +1137,6 @@ const setup = new Setup({
     if (v !== true && v !== 'granted') openPrivacy(PANES[which])
   },
   // The same sample as Settings' Test button (whatever voice code plays it).
-  sampleVoice: () => void ipcMain.emit('ui:testVoice', {}),
-  openWidgets: () => openWindow({ focus: { tab: 'widgets' } }),
   show: (step) => {
     clearTimer('collapse')
     store.set({ panel: { title: 'Setup', blocks: [{ type: 'setup', data: step }] }, expanded: true, error: null })

@@ -38,8 +38,8 @@ Watson does the running around for you:
 
 Watson is built and tested locally on the Mac (see **Build the app** below): `npm run dist`
 makes `release/mac-arm64/Watson.app`, which goes in **Applications**. Its icon lives in the menu
-bar; the pill sits at the top of your screen. The first launch opens Settings: paste your
-Anthropic API key and allow the permissions it asks for.
+bar; the pill sits at the top of your screen. The first launch sets Watson up in a short chat (see
+**First run**).
 
 Builds are signed with your free **Apple Development** certificate when you have one (Xcode →
 Settings → Accounts, with any Apple ID), so macOS keeps Watson's permissions across rebuilds.
@@ -53,9 +53,12 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 ## First run
 
 The first time Watson opens, it greets you in its panel and sets itself up in a short chat, one tap per
-question: how to address you (sir, ma'am, your name or neither), its manner, the voice, how a click
-talks, which AI apps you use, "Hey Watson", and each permission right when it's needed. Every step has
-**Skip**; closing the panel skips the rest. No API calls. **Settings → Set up again** runs it again.
+question, asking only what can't be a sensible default: how to address you (sir, ma'am, your name or
+neither), your API key if none is saved, the microphone and speech permissions, how a click talks,
+"Hey Watson", which AI assistants you use (then Accessibility, if you picked any) and your calendar.
+Nothing is chosen for you and each question needs an answer to move on; closing the panel ends setup.
+The male natural voice, the butler manner and widgets are defaults you can change in Settings. No API
+calls. **Settings → Set up again** runs it again.
 
 ## Personality
 
@@ -237,7 +240,7 @@ npm run helper     # builds the Swift helper into helper/build/
 npm run dev        # runs Watson in development
 ```
 
-The first run opens Settings:
+The first run sets Watson up in a short chat; everything can also be done in Settings:
 
 1. Paste your **Anthropic API key** (console.anthropic.com → API keys).
 2. Allow **Microphone**, **Speech Recognition**, **Calendars** and **Reminders** when macOS asks.

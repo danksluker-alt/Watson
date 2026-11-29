@@ -170,7 +170,10 @@
   `desktop_widget` → `pinMacWidget` (`findMacWidget`; screen `dashboard` opens the Widgets tab via `homeFocus`).
   No public way to open the widget gallery, so the + tile shows the three steps.
 - First-run setup: `src/main/onboarding.ts` (`Setup`), scripted cards (`setup` block, `widgets/Setup.tsx`),
-  `onboarded` flag; closing the panel (dismiss) ends it, another turn only pauses it. Permissions one at a
+  `onboarded` flag; closing the panel (dismiss) ends it, another turn only pauses it. Asks only what can't be a
+  default (address/name, API key if missing, mic+speech (Allow only), talk mode, wake word, AI apps, then
+  Accessibility if apps were chosen, calendar); voice (male), personality (butler) and widgets are defaults.
+  Owner rule: nothing pre-selected, no Skip, a step moves on only with a real answer (checked in `answer`). Permissions one at a
   time via helper `permissions.ask`. e2e runs it first on the fresh profile (or sets the flag under ONLY).
 - Personality: `personalityLine` in `src/main/personality.ts` (built only from settings, so the prompt cache
   holds) in the system prompt and hand-off summaries; tool `set_personality`. Never applies to delegate text.
