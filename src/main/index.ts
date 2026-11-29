@@ -149,7 +149,8 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
   }
   // Default: top centre of the screen with the pointer.
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  return { display, x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + 6 + EDGE }
+  // Snug under the menu bar: the island's top sits EDGE points below it (room for its shadow only).
+  return { display, x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + EDGE }
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
