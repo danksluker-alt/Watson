@@ -165,6 +165,8 @@ export type DelegationData = {
   screenshot?: { of: string; attached?: boolean }
   /** The chat it went into, when Watson opened one by name. */
   chat?: string
+  /** A simple question sent to a free AI website (instead of Watson's own model). */
+  free?: boolean
   startedAt?: number
   endedAt?: number
 }
@@ -221,6 +223,16 @@ export type Block =
   | { type: 'timers'; data: TimersData }
   | { type: 'macWidget'; data: MacWidget }
   | { type: 'setup'; data: SetupStep }
+  | { type: 'sheet'; data: SheetLink }
+
+/** The main panel's card for an answer that opened in the side sheet; a click brings it back. */
+export type SheetLink = { id: string; title: string; provider: string; kind: string }
+
+/** One answer in the side sheet (kept in memory; the turn itself is in history.json). */
+export type SheetItem = { id: string; at: number; title: string; provider: string; markdown: string; kind: string }
+
+/** The side sheet: its last few answers, which one shows, and whether it is open or peeking from the edge. */
+export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean }
 
 /** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
 export type SetupStep = {
@@ -408,6 +420,10 @@ export type Settings = {
   hidden: boolean
   /** Dashboard Widgets tab: tiles the user removed (keys like "weather:Lisbon"). */
   hiddenTiles: string[]
+  /** Simple questions (homework, definitions, explanations) go to a free AI website that is turned on in AI apps. */
+  freeAnswers: boolean
+  /** Which free sites to try first (agent ids; see FREE_PROVIDERS). */
+  freeProviders: string[]
 }
 
 export type SecretName = 'anthropic' | 'xai' | 'spotifyClientId' | 'spotifyClientSecret'
@@ -535,4 +551,15 @@ export type WatsonAPI = {
   /** The dashboard tab main wants shown (once), and later requests while it's open. */
   homeFocus: () => Promise<HomeFocus | null>
   onHomeFocus: (cb: (f: HomeFocus) => void) => () => void
+  /** Puts text on the clipboard (code blocks, the side sheet's Copy). */
+  copyText: (text: string) => void
+  /** Opens the side sheet on one answer (or the last one). */
+  openSheet: (id?: string) => void
+  getSheet: () => Promise<SheetState>
+  onSheet: (cb: (s: SheetState) => void) => () => void
+  closeSheet: () => void
+  /** Shows the previous (-1) or next (1) answer in the side sheet. */
+  sheetNav: (delta: number) => void
+  /** The pointer is over the sheet's body or tab (so it takes clicks there and nowhere else). */
+  sheetInteractive: (on: boolean) => void
 }

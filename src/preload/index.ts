@@ -101,6 +101,18 @@ const api: WatsonAPI = {
     ipcRenderer.on('home:focus', h)
     return () => ipcRenderer.removeListener('home:focus', h)
   },
+  // ---- Rich answers and the side sheet ----
+  copyText: (text) => ipcRenderer.send('ui:copyText', String(text)),
+  openSheet: (id) => ipcRenderer.send('sheet:open', id ?? ''),
+  getSheet: () => ipcRenderer.invoke('sheet:get'),
+  onSheet: (cb) => {
+    const h = (_: unknown, s: Parameters<typeof cb>[0]) => cb(s)
+    ipcRenderer.on('sheet:state', h)
+    return () => ipcRenderer.removeListener('sheet:state', h)
+  },
+  closeSheet: () => ipcRenderer.send('sheet:close'),
+  sheetNav: (delta) => ipcRenderer.send('sheet:nav', delta),
+  sheetInteractive: (on) => ipcRenderer.send('sheet:interactive', Boolean(on)),
 }
 
 contextBridge.exposeInMainWorld('watson', api)

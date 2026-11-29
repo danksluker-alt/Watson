@@ -7,6 +7,7 @@ import path from 'node:path'
 import type { AgentTarget, SecretName, SecretStatus, Settings } from '@shared/types'
 import { ASSISTANTS, assistantAgent, foldAgents } from '@shared/aiApps'
 import { migrateHomeCity } from '@shared/place'
+import { FREE_PROVIDERS } from '@shared/freeAnswer'
 
 // One agent per assistant (shared/aiApps.ts). New installs start with Claude's app and Grok's website on;
 // setup picks the app or the website for whatever the user chooses.
@@ -63,6 +64,9 @@ export const DEFAULT_SETTINGS: Settings = {
   userName: '',
   hidden: false,
   hiddenTiles: [],
+  // Simple questions go to a free AI website when one is turned on (ChatGPT, Gemini, Perplexity, Copilot).
+  freeAnswers: true,
+  freeProviders: [...FREE_PROVIDERS],
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']
