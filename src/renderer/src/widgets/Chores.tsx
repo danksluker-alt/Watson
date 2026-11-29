@@ -39,9 +39,9 @@ export function StepIcon({ kind, size = 14 }: { kind: RoutineStepKind; size?: nu
 
 function Section({ s }: { s: BriefSection }) {
   return (
-    <section className={`brief-sec ${s.kind}`}>
+    <section className="brief-sec" data-kind={s.kind}>
       <header>
-        <span className={`brief-icon ${s.kind}`}>
+        <span className="brief-icon" data-kind={s.kind}>
           <StepIcon kind={s.kind} size={13} />
         </span>
         <h4>{s.title}</h4>
@@ -62,7 +62,7 @@ function Section({ s }: { s: BriefSection }) {
               </>
             )
             return l.url ? (
-              <button key={i} className="brief-line link" title={l.url} onClick={() => window.watson.openExternal(l.url!)}>
+              <button key={i} className="brief-line brief-link" title={l.url} onClick={() => window.watson.openExternal(l.url!)}>
                 {body}
               </button>
             ) : (
@@ -179,7 +179,7 @@ export function TidyCard({ data }: { data: TidyData }) {
         <span className="tidy-badge">{data.state === 'done' || data.state === 'undone' ? <Check size={14} /> : <Folder size={15} />}</span>
         <div>
           <div className="tidy-title">{title}</div>
-          {data.summary ? <div className="tidy-sub">{data.summary}</div> : data.left > 0 && data.state === 'preview' ? <div className="tidy-sub">{data.left} folder{data.left === 1 ? '' : 's'} and aliases stay put</div> : null}
+          {data.summary && data.state !== 'done' ? <div className="tidy-sub">{data.summary}</div> : data.left > 0 && data.state === 'preview' ? <div className="tidy-sub">{data.left} folder{data.left === 1 ? '' : 's'} and aliases stay put</div> : null}
         </div>
       </div>
       {data.state !== 'undone' && data.groups.length > 0 && (

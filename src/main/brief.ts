@@ -95,7 +95,11 @@ async function gather(step: RoutineStep, d: BriefDeps, now: Date): Promise<Gathe
       const late = due.filter((i) => i.due! < now.getTime() - 3_600_000).length
       return {
         section: { kind: 'reminders', title: 'Reminders', lines, text: due.length ? undefined : 'Nothing due today' },
-        spoken: due.length ? `${plural(due.length, 'reminder')} ${due.length === 1 ? 'is' : 'are'} due${late ? `, ${late} overdue` : ' today'}, including ${due[0].title}.` : '',
+        spoken: !due.length
+          ? ''
+          : late === due.length
+            ? `${plural(due.length, 'reminder')} ${due.length === 1 ? 'is' : 'are'} overdue${due.length > 1 ? `, including ${due[0].title}` : `: ${due[0].title}`}.`
+            : `${plural(due.length, 'reminder')} ${due.length === 1 ? 'is' : 'are'} due today${late ? ` (${late} overdue)` : ''}${due.length > 1 ? `, including ${due[0].title}` : `: ${due[0].title}`}.`,
       }
     }
     case 'news': {

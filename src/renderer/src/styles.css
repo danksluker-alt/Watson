@@ -6158,35 +6158,35 @@ html[data-view='sheet'] body {
   background: linear-gradient(135deg, #5e5ce6, #0a84ff);
 }
 
-.brief-icon.greeting,
-.brief-icon.weather {
+.brief-icon[data-kind='greeting'],
+.brief-icon[data-kind='weather'] {
   background: linear-gradient(135deg, #ff9f0a, #ffd60a);
   color: #3a2600;
 }
-.brief-icon.calendar {
+.brief-icon[data-kind='calendar'] {
   background: linear-gradient(135deg, #ff375f, #ff6b5e);
 }
-.brief-icon.reminders {
+.brief-icon[data-kind='reminders'] {
   background: linear-gradient(135deg, #ff9f0a, #ff6b35);
 }
-.brief-icon.news {
+.brief-icon[data-kind='news'] {
   background: linear-gradient(135deg, #64d2ff, #0a84ff);
 }
-.brief-icon.stocks {
+.brief-icon[data-kind='stocks'] {
   background: linear-gradient(135deg, #30d158, #28a745);
 }
-.brief-icon.sports {
+.brief-icon[data-kind='sports'] {
   background: linear-gradient(135deg, #bf5af2, #5e5ce6);
 }
-.brief-icon.quote {
+.brief-icon[data-kind='quote'] {
   background: linear-gradient(135deg, #8e8e93, #636366);
 }
-.brief-icon.mail {
+.brief-icon[data-kind='mail'] {
   background: linear-gradient(135deg, #0a84ff, #5ac8fa);
 }
-.brief-icon.dark_mode,
-.brief-icon.light_mode,
-.brief-icon.sleep_display {
+.brief-icon[data-kind='dark_mode'],
+.brief-icon[data-kind='light_mode'],
+.brief-icon[data-kind='sleep_display'] {
   background: linear-gradient(135deg, #3a3a6a, #5e5ce6);
 }
 
@@ -6200,12 +6200,12 @@ html[data-view='sheet'] body {
   border-radius: 8px;
 }
 
-.brief-line.link {
+.brief-line.brief-link {
   cursor: pointer;
   transition: background 0.15s;
 }
 
-.brief-line.link:hover {
+.brief-line.brief-link:hover {
   background: rgba(255, 255, 255, 0.05);
 }
 

@@ -579,6 +579,8 @@ const HARD = /\b(why|explain|compare|analy[sz]e|plan|strategy|pros and cons|thin
 
 export function pickModel(text: string, settings: Settings): string {
   if (!settings.smartRouting) return HAIKU
+  // plan_week makes its own (harder) planning call: choosing the tool is easy.
+  if (/\bplan (my|the|this|next) week\b/i.test(text)) return HAIKU
   return HARD.test(text) || text.split(/\s+/).length > 45 ? SONNET : HAIKU
 }
 

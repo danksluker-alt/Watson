@@ -52,6 +52,36 @@ export function startMockApi(port) {
   /** Decide the model's first move for a user request. */
   function plan(text) {
     const t = text.toLowerCase()
+    // ---- Routines, Mac health, Desktop tidy, week plan ----
+    if (t.includes('<headlines>')) return { text: 'In the news, the central bank kept rates on hold, and a storm closed mountain passes in the Alps.' }
+    if (t.includes('<busy>')) {
+      const day = (n, h, m = 0) => {
+        const d = new Date()
+        d.setDate(d.getDate() + n)
+        d.setHours(h, m, 0, 0)
+        const p = (x) => String(x).padStart(2, '0')
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+      }
+      return {
+        text: JSON.stringify([
+          { title: 'Econ midterm study', start: day(2, 10), end: day(2, 12), why: 'Two hours before the midterm' },
+          { title: 'Gym', start: day(3, 18), end: day(3, 19), why: 'One of your three sessions' },
+          { title: 'Too late', start: day(3, 22), end: day(3, 23), why: 'should be dropped' },
+        ]),
+      }
+    }
+    if (/^plan my week/.test(t)) return { tools: [{ name: 'plan_week', input: { action: 'plan', goals: text.replace(/^plan my week[:,]?\s*/i, '') } }] }
+    if (/^move the gym to/.test(t)) return { tools: [{ name: 'plan_week', input: { action: 'edit', changes: [{ id: 'p2', start: (() => { const d = new Date(); d.setDate(d.getDate() + 4); d.setHours(7, 30, 0, 0); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T07:30` })() }] } }] }
+    if (/^add a meeting tomorrow at 2:30 and lunch with sam/.test(t)) {
+      const fri = new Date()
+      fri.setDate(fri.getDate() + 3)
+      const p = (x) => String(x).padStart(2, '0')
+      return { tools: [{ name: 'add_calendar_event', input: { events: [{ title: 'Meeting', start: tomorrowAt(14).replace('14:00', '14:30') }, { title: 'Lunch with Sam', start: `${fri.getFullYear()}-${p(fri.getMonth() + 1)}-${p(fri.getDate())}T12:00` }] } }] }
+    }
+    if (/my (computer|mac) is slow/.test(t)) return { tools: [{ name: 'mac_tuneup', input: { action: 'diagnose' } }] }
+    if (/^organi[sz]e my desktop/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'plan' } }] }
+    if (/^put my desktop back/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'undo' } }] }
+    if (/^add the stock market to my brief/.test(t)) return { tools: [{ name: 'routine', input: { action: 'update', name: 'Daily brief', enable_steps: ['stocks'] } }] }
     if (t.includes('<answers>')) {
       return {
         text: JSON.stringify({
@@ -142,6 +172,11 @@ export function startMockApi(port) {
     const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
     if (results.some((x) => x.is_error)) return `Sorry, that didn't work: ${r.slice(0, 120)}`
     const t = text.toLowerCase()
+    if (/^plan my week|^move the gym/.test(t)) return `I suggest ${JSON.parse(r.split(' Not changed')[0]).proposed.length} blocks this week. Pick the ones you want, or add them all.`
+    if (/^add a meeting tomorrow/.test(t)) return r
+    if (/my (computer|mac) is slow/.test(t)) return 'Chrome and Docker are using most of the processor. You can quit them or clear old caches on the card.'
+    if (/^organi[sz]e my desktop|^put my desktop back/.test(t)) return r.split(' The user can')[0]
+    if (/^add the stock market to my brief/.test(t)) return 'Done. Your Daily brief now includes the markets.'
     if (/turn off my mac at/.test(t)) return r.split(' Watson must')[0]
     if (/stop calling me sir/.test(t)) return r.includes('calls the user: Dan') ? 'Very good, Dan.' : `(mock: ${r.slice(0, 80)})`
     if (/phone number|contact card/.test(t)) {
@@ -366,6 +401,19 @@ export function startMockApi(port) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(f))
+    }
+    // News feeds for the brief: /rss/<source>/<topic>.xml, fresh times; BBC and NPR share one story.
+    const feed = url.pathname.match(/^\/rss\/(\w+)\/(\w+)\.xml$/)
+    if (feed) {
+      dataRequests.push({ path: url.pathname })
+      const [, src, topic] = feed
+      const items = {
+        bbc: [['Central bank holds interest rates steady for third month', 20], ['Storm brings heavy snow to the Alps and closes passes', 90], ['Ancient shipwreck found off the coast of Sicily', 200]],
+        npr: [['Central bank holds rates steady for a third month', 30], ['Volunteers rebuild a library flooded last spring', 60]],
+      }[src] ?? [[`${src} ${topic} story`, 15]]
+      const xml = `<?xml version="1.0"?><rss version="2.0"><channel><title>${src}</title>${items.map(([title, minsAgo], i) => `<item><title><![CDATA[${title}]]></title><link>https://example.com/${src}/${topic}/${i}</link><pubDate>${new Date(Date.now() - minsAgo * 60_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`
+      res.writeHead(200, { 'Content-Type': 'application/rss+xml' })
+      return res.end(xml)
     }
     const m = url.pathname.match(/^\/v8\/finance\/chart\/(.+)$/)
     if (m) {

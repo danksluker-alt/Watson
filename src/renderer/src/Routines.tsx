@@ -147,7 +147,7 @@ function Editor({ start, onClose }: { start: Routine; onClose: () => void }) {
                   <span className="r-grip" aria-hidden>
                     <Drag size={13} />
                   </span>
-                  <span className={`brief-icon ${s.kind}`}>
+                  <span className="brief-icon" data-kind={s.kind}>
                     <StepIcon kind={s.kind} size={12} />
                   </span>
                   <button className="r-step-name" onClick={() => setOpen(open === s.id ? null : s.id)}>
@@ -249,7 +249,7 @@ export function RoutinesSection({ s, head }: { s: UIState | null; head: React.Re
                 {r.steps
                   .filter((x) => x.enabled)
                   .map((x) => (
-                    <span key={x.id} className={`brief-icon ${x.kind}`} title={STEPS[x.kind].label}>
+                    <span key={x.id} className="brief-icon" data-kind={x.kind} title={STEPS[x.kind].label}>
                       <StepIcon kind={x.kind} size={11} />
                     </span>
                   ))}

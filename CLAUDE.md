@@ -136,6 +136,18 @@
 - Mic watchdog: while listening, no audio buffers for 1.2 s rebuilds the engine (`restartMic`, max 3 per
   10 s). Config-change notifications within 1.5 s of our own start are ignored (echo cancellation causes
   one). After a change, the engine is rebuilt, not reused (reuse once left recognition deaf for a minute).
+- Routines (`src/main/routines.ts`, routines.json; Daily brief by default): `matchRoutine` in
+  `src/shared/routines.ts` runs a phrase said on its own before any model call (`runRoutineNow` in index.ts);
+  `brief.ts` gathers steps (news: `news.ts`, RSS parsed by `src/shared/rss.ts`, BBC/NPR/NYT/Guardian/ESPN;
+  AP and Reuters have no public feed) and speaks a local template; only headlines get one Haiku call
+  (`brain.summarizeHeadlines`). Editor: `Routines.tsx` in the Automations tab.
+- Chores (`src/main/chores.ts`, tools listed in brain via `CHORE_TOOLS`, run through `host.chore`):
+  `mac_tuneup` (`tuneup.ts`, parsers in `src/shared/tuneupParse.ts`; caches = ~/Library/Caches folders of
+  non-running, non-Apple apps; force quit needs a second confirm), `tidy_desktop` (`desktopTidy.ts`, moves
+  only, undo log desktop-undo.json), `plan_week` (`weekPlanner.ts` + `validatePlan`; one Sonnet call; blocks
+  go to a "Watson" calendar via helper `calendar.add {calendar}`, removed by `calendar.remove`). Cards never
+  pre-select. Tests: `homeDir()` is `<profile>/fake-home` under WATSON_FAKE_OS (or WATSON_HOME_DIR /
+  WATSON_DESKTOP_DIR), so e2e never touches the real Desktop, Trash or caches.
 - Confirmations queue (`confirmQueue`); Esc declines all. Queued announcements carry their panel and show
   it when read. `ui:cancel`, helper exit, and voice-output failure all end in idle (never stuck thinking).
   `syncWake` also runs after dismiss, stopped speech, confirm answers and agent drafts.
