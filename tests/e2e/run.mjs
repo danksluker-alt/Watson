@@ -74,6 +74,12 @@ await overlay.waitForSelector('.island', { timeout: 60_000, state: 'attached' })
 const startupMs = Date.now() - launchedAt
 const WALLPAPER = `html[data-view='overlay'] body { background: radial-gradient(1200px 700px at 20% 10%, #6b5bd6 0%, transparent 60%), radial-gradient(1000px 800px at 90% 30%, #e0607e 0%, transparent 55%), linear-gradient(160deg, #1f3b73 0%, #3b2a66 45%, #b4577a 100%) !important; }`
 await overlay.addStyleTag({ content: WALLPAPER })
+// Watson never reads the real pointer in a test run: wherever the user's mouse is (on the right edge, over
+// the top of the screen) must not decide what happens. Scenarios that need it move a stand-in (`pointer`).
+await app.evaluate(({ screen }) => {
+  const d = screen.getPrimaryDisplay()
+  screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 200, y: d.workArea.y + 200 })
+})
 
 // Between scenarios: nothing one started may reach into the next. The app's test seam stops running
 // hand-offs (nothing more is typed or announced), drops queued answers and unsent words, puts the
@@ -1947,16 +1953,11 @@ const enableFree = async (on) => {
 }
 const sheetWin = () => until(async () => app.windows().find((w) => w.url().includes('#sheet')), 10_000)
 const sheetState = async () => (await sheetWin()).evaluate(() => window.watson.getSheet())
-/** Moves the (stubbed) pointer: Watson reads it with screen.getCursorScreenPoint. */
+/** Moves the (stubbed) pointer: Watson reads it with screen.getCursorScreenPoint. `null`: back to resting away from the edges. */
 const pointer = (where) =>
   app.evaluate(({ screen }, w) => {
-    globalThis.__realCursor ??= screen.getCursorScreenPoint.bind(screen)
-    if (!w) {
-      screen.getCursorScreenPoint = globalThis.__realCursor
-      return null
-    }
     const d = screen.getPrimaryDisplay()
-    const pt = typeof w === 'object' ? w : w === 'edge' ? { x: d.bounds.x + d.bounds.width - 1, y: d.workArea.y + Math.round(d.workArea.height / 2) } : { x: d.bounds.x + 200, y: d.workArea.y + 200 }
+    const pt = w && typeof w === 'object' ? w : w === 'edge' ? { x: d.bounds.x + d.bounds.width - 1, y: d.workArea.y + Math.round(d.workArea.height / 2) } : { x: d.bounds.x + 200, y: d.workArea.y + 200 }
     screen.getCursorScreenPoint = () => pt
     return pt
   }, where)

@@ -137,7 +137,14 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
     ...(INVISIBLE ? { focusable: false } : {}),
     webPreferences: { preload: PRELOAD(), sandbox: true, contextIsolation: true, backgroundThrottling: !INVISIBLE },
   })
-  if (INVISIBLE) win.setOpacity(0)
+  if (INVISIBLE) {
+    win.setOpacity(0)
+    // A test window is still on the user's screen, just see-through: the real mouse must never reach it
+    // (a drag across the top of the screen once held the invisible pill into "Move or reshape", and the
+    // pointer passing by opened its hover buttons). Playwright's clicks come through the page itself.
+    win.setIgnoreMouseEvents(true)
+    win.setIgnoreMouseEvents = () => {}
+  }
   // Tell the page when it is hidden (the orb stops drawing; tests run without background throttling).
   const visible = (on: boolean) => () => !win.isDestroyed() && win.webContents.send('window:visible', on)
   win.on('hide', visible(false))
