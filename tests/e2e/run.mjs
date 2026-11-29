@@ -2290,11 +2290,25 @@ const tomorrowIso = (h) => {
   const p = (x) => String(x).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:00`
 }
+// The card is in the overlay, or in the dashboard when that is in front (tucked): read and answer it
+// through the state, and click it in the overlay when it's shown there (for the screenshots).
 const confirmCard = async (title) => {
-  await overlay.waitForSelector(`.card.confirm .confirm-title:has-text("${title}")`, { timeout: 10_000 })
-  return overlay.$eval('.card.confirm .confirm-body', (el) => el.textContent)
+  const c = await until(async () => {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    return st.confirm?.title.includes(title) ? st.confirm : null
+  }, 10_000)
+  return c.body
 }
-const answerCard = (ok) => overlay.click(ok ? '.card.confirm .confirm-actions .btn.primary' : '.card.confirm .confirm-actions .btn:not(.primary)')
+const answerCard = async (ok) => {
+  const card = await overlay.$('.card.confirm .confirm-actions')
+  if (card && (await card.isVisible())) return overlay.click(ok ? '.card.confirm .confirm-actions .btn.primary' : '.card.confirm .confirm-actions .btn:not(.primary)')
+  const id = (await overlay.evaluate(() => window.watson.getState())).confirm.id
+  await overlay.evaluate((a) => window.watson.answerConfirm(a[0], a[1]), [id, ok])
+}
+const closeHome = async () => {
+  for (const w of app.windows()) if (w.url().includes('#home')) await w.close().catch(() => {})
+  await sleep(200)
+}
 async function openSettingsWin() {
   const existing = app.windows().find((w) => w.url().includes('#settings'))
   const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
@@ -2306,10 +2320,15 @@ async function openSettingsWin() {
 }
 
 await scenario('MCP server: a fake client lists Watson’s tools, reads the calendar; writes ask on the confirm card', async () => {
+  await closeHome()
   await overlay.evaluate(() => window.watson.connect.setMcpServer(true))
-  const transport = new McpStdio({ command: require('electron'), args: [path.join(root, 'out/main/mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WATSON_MCP_DIR: userData, PATH: process.env.PATH ?? '' }, stderr: 'ignore' })
+  const transport = new McpStdio({ command: require('electron'), args: [path.join(root, 'out/main/mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WATSON_MCP_DIR: userData, PATH: process.env.PATH ?? '' }, stderr: 'pipe' })
+  let mcpErr = ''
+  transport.stderr?.on('data', (d) => (mcpErr += d))
   const client = new McpClient({ name: 'claude-ai', version: '1.0.0' })
-  await client.connect(transport)
+  await client.connect(transport).catch((e) => {
+    throw new Error(`the MCP entry didn't start: ${e.message} ${mcpErr.slice(0, 300)}`)
+  })
   try {
     const tools = (await client.listTools()).tools
     const names = tools.map((t) => t.name)
@@ -2320,6 +2339,7 @@ await scenario('MCP server: a fake client lists Watson’s tools, reads the cale
     // A write: nothing happens until the user OKs Watson's card.
     const adds = (await helper('/state')).calendarAdds.length
     const pending = client.callTool({ name: 'add_event', arguments: { title: 'Dentist', start: tomorrowIso(15), location: 'Main St' } })
+    pending.catch(() => {}) // a failed step closes the client: no unhandled rejection
     const body = await confirmCard('Claude wants to add an event')
     assert(body.includes('Dentist') && body.includes('Main St'), `card: ${body}`)
     assert((await helper('/state')).calendarAdds.length === adds, 'added before the OK')
@@ -2330,6 +2350,7 @@ await scenario('MCP server: a fake client lists Watson’s tools, reads the cale
     assert((await helper('/state')).calendarAdds.length === adds + 1, 'not added after the OK')
     // Declined: nothing added, and the client is told so.
     const declined = client.callTool({ name: 'add_reminder', arguments: { title: 'Buy stamps' } })
+    declined.catch(() => {}) // a failed step closes the client: no unhandled rejection
     await confirmCard('Claude wants to add a reminder')
     await answerCard(false)
     const no = await declined
@@ -2354,6 +2375,7 @@ await scenario('MCP server: a fake client lists Watson’s tools, reads the cale
 })
 
 await scenario('Add to Claude: shows the exact change, asks, backs up and merges Claude’s config', async () => {
+  await closeHome()
   const dir = path.join(userData, 'claude')
   fs.mkdirSync(dir, { recursive: true })
   const cfg = path.join(dir, 'claude_desktop_config.json')
@@ -2387,6 +2409,7 @@ await scenario('Add to Claude: shows the exact change, asks, backs up and merges
 })
 
 await scenario('Tools from other apps: use_tool_server loads a local server’s tools on demand; a send asks first', async () => {
+  await closeHome()
   const mcpLog = path.join(userData, 'fake-mcp.log')
   const script = path.join(here, 'fake-mcp-server.mjs')
   let st = await overlay.evaluate((a) => window.watson.connect.addToolServer('Test notes', `node "${a[0]}" "${a[1]}"`, { key: 'NOTES_TOKEN', value: 'nt-123' }), [script, mcpLog])
@@ -2432,6 +2455,7 @@ await scenario('Tools from other apps: use_tool_server loads a local server’s 
 })
 
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
+  await closeHome()
   const before = (await apiRequests()).length
   await overlay.evaluate(() => window.watson.ask('Triage my inbox'))
   const t = await lastTurn(/^Triage my inbox/)
@@ -2463,6 +2487,7 @@ await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that 
 })
 
 await scenario('Updates: a newer GitHub release shows a quiet card once a day; Skip, About and Download', async () => {
+  await closeHome()
   let release = { tag_name: 'v9.1.0', html_url: 'https://github.com/danksluker-alt/Watson/releases/tag/v9.1.0', body: '## Faster answers and MCP\n- more', draft: false, prerelease: false, assets: [{ name: 'Watson-9.1.0-arm64.dmg', browser_download_url: 'https://github.com/danksluker-alt/Watson/releases/download/v9.1.0/Watson-9.1.0-arm64.dmg' }] }
   let hits = 0
   const gh = http.createServer((req, res) => {
