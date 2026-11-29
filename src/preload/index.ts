@@ -68,7 +68,29 @@ const api: WatsonAPI = {
   installedApps: () => ipcRenderer.invoke('apps:installed'),
   installedAssistants: () => ipcRenderer.invoke('apps:assistants'),
   location: () => ipcRenderer.invoke('location:get'),
-  watsonTiles: () => ipcRenderer.invoke('tiles:get'),
+  dashboard: () => ipcRenderer.invoke('dash:get'),
+  setDashboard: (layout) => ipcRenderer.invoke('dash:set', layout),
+  dashPreview: (kind, params) => ipcRenderer.invoke('dash:preview', kind, params),
+  onDashboard: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('dash:changed', h)
+    return () => ipcRenderer.removeListener('dash:changed', h)
+  },
+  pinWidget: (kind, params) => ipcRenderer.send('dash:pin', kind, params),
+  refreshWidget: (id) => ipcRenderer.invoke('dash:refresh', id),
+  addWebClip: (params, size) => ipcRenderer.invoke('webclip:add', params, size),
+  openWebClip: (id, select) => ipcRenderer.send('webclip:open', id, select),
+  webClipInfo: () => ipcRenderer.invoke('webclip:info'),
+  onWebClip: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('webclip:changed', h)
+    return () => ipcRenderer.removeListener('webclip:changed', h)
+  },
+  webClipSelect: () => ipcRenderer.invoke('webclip:select'),
+  webClipWhole: () => ipcRenderer.send('webclip:whole'),
+  webClipBack: () => ipcRenderer.send('webclip:back'),
+  webClipReload: () => ipcRenderer.send('webclip:reload'),
+  webClipDone: () => ipcRenderer.send('webclip:done'),
   openWindow: (tab) => ipcRenderer.send('ui:openWindow', tab),
   newConversation: () => ipcRenderer.send('ui:newConversation'),
   answerSetup: (stepId, values, text) => ipcRenderer.send('setup:answer', stepId, values, text),

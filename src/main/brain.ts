@@ -9,7 +9,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
-import type { Block, MusicApp, Panel, Settings, StockRange, WidgetKind } from '@shared/types'
+import type { Block, DashKind, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
@@ -57,7 +57,10 @@ export type ToolHost = {
   askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean) => Promise<string>
   /** Put a widget on a screen as a floating window. */
   pin: (kind: WidgetKind, params: Record<string, string>, screen: ScreenChoice) => Promise<string>
-  unpin: (kind: WidgetKind | 'all') => void
+  /** Returns how many floating widgets were removed. */
+  unpin: (kind: WidgetKind | 'all') => number
+  /** Add a widget to, or remove one from, the dashboard's Watson widgets (opens its Widgets tab). */
+  dashboard: (action: 'add' | 'remove', kind: DashKind, params: Record<string, string>, size?: TileSize) => Promise<string>
   /** Float a desktop widget's live mirror, or open the dashboard's Widgets tab (where they all are). */
   pinMacWidget: (app: string | undefined, screen: ScreenChoice | 'dashboard') => Promise<string>
   /** Ask the user to OK something (a card with Cancel and the action). */
@@ -176,6 +179,7 @@ const PinInput = z.object({
   symbol: z.string().optional(),
   cities: z.array(z.string()).optional(),
   screen: z.union([z.enum(['this', 'main', 'other', 'dashboard']), z.number().int().min(1).max(6)]).optional(),
+  size: z.enum(['small', 'medium', 'large']).optional(),
 })
 
 function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
@@ -407,7 +411,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'pin_widget',
       description:
-        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; screen "dashboard" opens the dashboard\'s Widgets tab, where every desktop widget is mirrored.',
+        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. Screen "dashboard": pin adds the widget to the dashboard\'s Watson widgets, unpin removes it there. desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; with screen "dashboard" it opens the Widgets tab, where every desktop widget is mirrored.',
       input_schema: {
         type: 'object',
         properties: {
@@ -415,9 +419,10 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           widget: { type: 'string', enum: [...WIDGETS, 'desktop_widget', 'all'] },
           app: { type: 'string', description: 'For desktop_widget: its app or name' },
           location: { type: 'string', description: 'For weather' },
-          symbol: { type: 'string', description: 'For stock' },
+          symbol: { type: 'string', description: 'For stock: the ticker (Tesla = TSLA)' },
           cities: { type: 'array', items: { type: 'string' }, description: 'For clock' },
           screen: { description: '"this", "main", "other", a number, or "dashboard"', anyOf: [{ type: 'string', enum: ['this', 'main', 'other', 'dashboard'] }, { type: 'integer' }] },
+          size: { type: 'string', enum: ['small', 'medium', 'large'], description: 'Dashboard only, when the user says' },
         },
         required: ['action', 'widget'],
       },
@@ -437,7 +442,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'desktop_widgets',
       description:
-        'Read the user\'s desktop widgets, including third-party apps like Canvas, Robinhood, banking and fitness (one numbered picture plus their names). Use it when they mention a widget, or an app Watson has no tool for that isn\'t open in a window ("my Canvas homework"). Read only. Answer from it and draw the items with show_panel.',
+        'Read the user\'s desktop widgets, including third-party apps like Canvas, Robinhood, banking and fitness (one numbered picture plus their names); a website widget on the dashboard with that name (Canvas, Gmail…) is read as text instead. Use it when they mention a widget, or an app Watson has no tool for that isn\'t open in a window ("my Canvas homework"). Read only. Answer from it and draw the items with show_panel.',
       input_schema: {
         type: 'object',
         properties: { app: { type: 'string', description: 'The app or widget the user asked about, if any' } },
@@ -533,7 +538,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Use memory to remember things only when the user asks you to remember or note something about themselves; to answer "where did I park" and similar, use what you remember.',
     'Timers and alarms ("set a timer for 10 minutes", "wake me at 7") use the timer tool; confirm the length or time in a few words.',
     'Doing something on the Mac at a set time or on a schedule ("turn off my computer at 11", "every weekday at 9 open Slack") uses the automation tool; repeat back what and when.',
-    'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget; "add/pin my X widget" (a desktop widget) is pin_widget desktop_widget, with screen "dashboard" when they say dashboard.',
+    'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget. "Add a weather/stock/clock… widget to my dashboard/widgets" and "remove the X widget from my dashboard" are pin_widget (pin/unpin) with screen "dashboard"; "add/pin my X widget" for another app\'s desktop widget is pin_widget desktop_widget.',
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
@@ -1087,20 +1092,24 @@ export class Brain {
       case 'pin_widget': {
         const p = PinInput.parse(input)
         const kind = (p.widget === 'now_playing' ? 'nowPlaying' : p.widget === 'desktop_widget' ? 'macWidget' : p.widget) as WidgetKind | 'all'
-        if (p.action === 'unpin') {
-          host.unpin(kind)
-          return kind === 'all' ? 'Removed all pinned widgets.' : `Removed the pinned ${p.widget.replace('_', ' ')} widget${kind === 'macWidget' ? 's' : ''}.`
-        }
-        if (kind === 'all') throw new Error('Pin one widget at a time.')
-        if (p.widget === 'desktop_widget') return host.pinMacWidget(p.app?.trim() || undefined, p.screen ?? 'this')
-        if (p.screen === 'dashboard') return host.pinMacWidget(undefined, 'dashboard')
         const params: Record<string, string> = {}
         if (p.location) params.location = p.location
         if (p.symbol) params.symbol = p.symbol.toUpperCase()
         if (p.cities?.length) params.cities = p.cities.join(',')
+        const name = p.widget.replace('_', ' ')
+        if (p.screen === 'dashboard' && kind !== 'macWidget' && kind !== 'all') return host.dashboard(p.action === 'pin' ? 'add' : 'remove', kind, params, p.size)
+        if (p.action === 'unpin') {
+          const n = host.unpin(kind)
+          // "Remove the clock widget" with no clock floating on the screen means the dashboard's.
+          if (!n && kind !== 'all' && kind !== 'macWidget') return host.dashboard('remove', kind, params)
+          return kind === 'all' ? 'Removed all pinned widgets.' : `Removed the pinned ${name} widget${kind === 'macWidget' || n > 1 ? 's' : ''}.`
+        }
+        if (kind === 'all') throw new Error('Pin one widget at a time.')
+        if (p.widget === 'desktop_widget') return host.pinMacWidget(p.app?.trim() || undefined, p.screen ?? 'this')
+        if (p.screen === 'dashboard') return host.pinMacWidget(undefined, 'dashboard')
         if (kind === 'nowPlaying') params.app = settings.musicApp
         await host.pin(kind, params, p.screen ?? 'this')
-        return `Pinned the ${p.widget.replace('_', ' ')} widget to the ${typeof p.screen === 'number' ? `screen ${p.screen}` : p.screen === 'other' ? 'other screen' : p.screen === 'main' ? 'main screen' : 'screen'}. It refreshes on its own and can be dragged anywhere.`
+        return `Pinned the ${name} widget to the ${typeof p.screen === 'number' ? `screen ${p.screen}` : p.screen === 'other' ? 'other screen' : p.screen === 'main' ? 'main screen' : 'screen'}. It refreshes on its own and can be dragged anywhere.`
       }
       case 'open': {
         const { kind, target } = OpenInput.parse(input)

@@ -97,6 +97,14 @@ export function startMockApi(port) {
     if (/^follow up with claude:/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: text.replace(/^follow up with claude:\s*/i, '').replace(/^./, (c) => c.toUpperCase()), sensitive: false, chat: 'current' } }] }
     if (/^ask claude about/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: text.replace(/^ask claude about/i, 'Tell me about').trim(), sensitive: false, chat: 'ask' } }] }
     if (/^send that to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Turn it into a short summary', sensitive: false, include_previous_answer: true } }] }
+    // The dashboard's Watson widgets.
+    if (/\b(add|put)\b.*\bto my (dashboard|widgets)\b/.test(t)) {
+      const widget = ['weather', 'stock', 'clock', 'calendar', 'battery', 'reminders'].find((w) => t.includes(w)) ?? (t.includes('tesla') ? 'stock' : 'weather')
+      const city = /for ([a-z ]+?) to my/.exec(t)?.[1]?.replace(/\b\w/g, (c) => c.toUpperCase())
+      return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget, screen: 'dashboard', ...(widget === 'weather' && city ? { location: city } : {}), ...(widget === 'stock' ? { symbol: t.includes('tesla') ? 'TSLA' : 'AAPL' } : {}) } }] }
+    }
+    if (/^remove the (\w+) widget/.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'unpin', widget: /^remove the (\w+) widget/.exec(t)[1] } }] }
+    if (/due on my to.?do (site|website)/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'todo' } }] }
     if (/^(ask|have|tell) grok/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'grok', request: text.replace(/^(ask|have|tell) grok( to)?/i, '').trim().replace(/^./, (c) => c.toUpperCase()), sensitive: false } }] }
     if (/^(ask|have|tell) claude/.test(t)) {
       const req = text.replace(/^(ask|have|tell) claude( to)?/i, '').trim().replace(/^./, (c) => c.toUpperCase())
@@ -153,6 +161,7 @@ export function startMockApi(port) {
       return `You have ${j.unread} unread emails. The newest is from ${j.messages[0].replace(/^• /, '').split(':')[0]}.`
     }
     if (/^run my shortcut /.test(t)) return r.includes('said no') ? 'Okay, I didn’t run it.' : `Done. ${r.split('Its output: ')[1] ?? 'It ran.'}`
+    if (/to my (dashboard|widgets)|^remove the \w+ widget/.test(t)) return r
     if (t.startsWith('pin ') || /\btimer\b/.test(t) || t.startsWith('check off') || t.startsWith('remember') || t.includes('volume')) return r.split('. It ends')[0] + '.'
     if (/^ask (claude and grok|everyone)/.test(t)) return 'I’ve asked Claude and Grok. I’ll compare their answers when they’re in.'
     if (/^send that to claude/.test(t)) return 'I’ve passed it to Claude.'
@@ -219,6 +228,13 @@ export function startMockApi(port) {
           { title: 'Essay - Cell Structure', detail: 'BIO 101-002', meta: 'Fri 11:59 PM' },
         ] }] } }],
       }
+    }
+    // A website widget read as text (never a picture).
+    if (results.length && results.some((x) => JSON.stringify(x.content).includes('website widget'))) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
+      if (r.includes('signed out')) return { text: 'Your to-do site is signed out; click it in the dashboard to sign in.', tools: [] }
+      const line = r.split('\n').find((l) => /essay/i.test(l)) ?? ''
+      return { text: line ? `Your to-do site says: ${line.trim()}.` : 'I could not read your to-do site.', tools: [] }
     }
     if (results.length) {
       try {
@@ -371,6 +387,25 @@ export function startMockApi(port) {
     if (m) {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(chart(decodeURIComponent(m[1]), url.searchParams.get('range'))))
+    }
+    // A small website for website widgets: a sign-in form, then a to-do list (the cookie is the session).
+    if (url.pathname.startsWith('/site/')) {
+      const signedIn = /(^|;\s*)site_session=ok/.test(req.headers.cookie ?? '')
+      const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{margin:0;font:15px -apple-system,system-ui,sans-serif;background:#f5f5f7;color:#1d1d1f}header{height:56px;display:flex;align-items:center;padding:0 24px;background:#c62f2f;color:#fff;font-weight:700}main{padding:24px;display:flex;gap:24px}#todo{width:360px;background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 2px 8px rgba(0,0,0,.08)}#todo h2{margin:0 0 10px;font-size:17px}.item{padding:10px 0;border-top:1px solid #eee;display:flex;justify-content:space-between}.side{flex:1;background:#fff;border-radius:14px;padding:16px;color:#888}form{margin:80px auto;width:300px;background:#fff;padding:24px;border-radius:14px;display:flex;flex-direction:column;gap:10px}input{padding:9px;border:1px solid #ccc;border-radius:8px}button{padding:10px;border:0;border-radius:8px;background:#c62f2f;color:#fff;font-weight:600}</style></head><body>${body}</body></html>`
+      if (url.pathname === '/site/login' && req.method === 'POST') {
+        res.writeHead(302, { Location: '/site/todo', 'Set-Cookie': 'site_session=ok; Path=/; HttpOnly' })
+        return res.end()
+      }
+      if (url.pathname === '/site/login') {
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        return res.end(page('Sign in', '<form method="post" action="/site/login"><h2>Sign in</h2><input name="user" placeholder="Email"><input name="pass" type="password" placeholder="Password"><button type="submit">Sign in</button></form>'))
+      }
+      if (!signedIn) {
+        res.writeHead(302, { Location: '/site/login' })
+        return res.end()
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      return res.end(page('Dashboard', '<header>School</header><main><section id="todo"><h2>To Do</h2><div class="item"><span>Essay - Cell Structure</span><span>Fri 11:59 PM</span></div><div class="item"><span>Lab 4 review</span><span>Wed 4:00 PM</span></div><div class="item"><span>Quiz 5</span><span>Mon 9:00 AM</span></div></section><aside class="side">Announcements: library hours changed.</aside></main>'))
     }
     if (url.pathname === '/__requests') {
       res.writeHead(200, { 'Content-Type': 'application/json' })

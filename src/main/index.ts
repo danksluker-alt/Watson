@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
-import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo, WatsonTile } from '@shared/types'
+import type { Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
@@ -28,9 +28,11 @@ import { osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
 import { timerName, timers as timerStore } from './timers'
 import type { TimerItem } from '@shared/types'
-import { buildWidget, macWidgetParams, paramsOf, REFRESH } from './widgets'
+import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
-import { pickTiles } from '@shared/tiles'
+import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
+import { Dashboard } from './dashboard'
+import { clipName, WebClips } from './webclips'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
@@ -363,6 +365,14 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
 }
 
 const pinned = new PinnedWidgets(helper, makeWindow)
+const dashboard = new Dashboard(helper, () => history.get().turns)
+const webclips = new WebClips(
+  makeWindow,
+  (id) => dashboard.layout().find((w) => w.id === id),
+  (id, params) => dashboard.setParams(id, params),
+  () => dashboardChanged(),
+)
+dashboard.web = (w, force) => webclips.block(w, force)
 /** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
 const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
 
@@ -1069,9 +1079,11 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return id
     },
     unpin: (kind) => {
-      pinned.removeKind(kind)
+      const n = pinned.removeKind(kind)
       buildTrayMenu()
+      return n
     },
+    dashboard: (action, kind, params, size) => dashboardTool(action, kind, params, size),
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     ...(noFree
@@ -1223,6 +1235,10 @@ async function widgetsInstead(name: string): Promise<{ text: string; image?: str
 
 /** One numbered picture of the desktop widgets (read only), or null when there are none. */
 async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: string; image?: string } | null> {
+  if (only === undefined && app) {
+    const web = await readWebWidget(app)
+    if (web) return web
+  }
   if (!helper.ready) throw new Error('Reading desktop widgets needs the voice helper running.')
   if (only !== undefined) return readOneWidget(only)
   const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
@@ -1238,6 +1254,24 @@ async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: 
     store.finishActivity(act, 'error')
     throw e
   }
+}
+
+/** A website widget on the dashboard named like the app ("Canvas"): its area's text only, never a picture. */
+async function readWebWidget(app: string): Promise<{ text: string } | null> {
+  const q = app.trim().toLowerCase()
+  const w = dashboard
+    .layout()
+    .filter((x) => x.kind === 'web' && x.params.rect)
+    .find((x) => [clipName(x), x.params.preset ?? '', x.params.url ?? ''].some((v) => v.toLowerCase().includes(q) || (q.length > 3 && q.includes(clipName(x).toLowerCase()))))
+  if (!w) return null
+  const act = store.activity(`Reading ${clipName(w)}`)
+  const { text, data } = await webclips.text(w)
+  store.finishActivity(act, data.state === 'ok' ? 'done' : 'error')
+  console.log(`[watson] read a web widget: ${data.state}`)
+  if (data.state === 'signin') return { text: `The ${data.name} website widget is signed out. Tell the user to click it in the dashboard (Widgets tab) to sign in; Watson never signs in for them.` }
+  if (data.state !== 'ok') return { text: `The ${data.name} website widget couldn't be loaded just now.` }
+  const age = Math.round((Date.now() - data.at) / 60_000)
+  return { text: `${data.name} website widget (${new URL(data.url).hostname}, ${age ? `${age} min ago` : 'just now'}), read only:\n${text || '(no text in that area)'}\nAnswer from it and draw the items with show_panel.` }
 }
 
 /** The one widget the user picked in the dashboard: only its picture goes to the model. */
@@ -1723,32 +1757,26 @@ setInterval(() => {
 
 // ---------------- Dashboard: Watson's widgets ----------------
 
-/** Live copies of the dashboard tiles, rebuilt no more often than a pinned widget would be. */
-const tileCache = new Map<string, { at: number; block: Block }>()
+/** The layout changed outside the dashboard (Watson's tool): it reloads. */
+function dashboardChanged() {
+  if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('dash:changed')
+}
 
-async function watsonTiles(): Promise<WatsonTile[]> {
-  const picks = pickTiles(history.get().turns, getSettings().hiddenTiles)
-  const tiles = await Promise.all(
-    picks.map(async (t): Promise<WatsonTile> => {
-      const p = paramsOf(t.block)
-      if (!p) return t
-      const id = `${p.kind}:${JSON.stringify(p.params)}`
-      const hit = tileCache.get(id)
-      if (hit && Date.now() - hit.at < REFRESH[p.kind] * 1000) return { key: t.key, block: hit.block }
-      try {
-        const block = await Promise.race([buildWidget(helper, p.kind, p.params), new Promise<null>((r) => setTimeout(() => r(null), 8000))])
-        if (!block) return hit ? { key: t.key, block: hit.block } : t
-        tileCache.set(id, { at: Date.now(), block })
-        return { key: t.key, block }
-      } catch {
-        return hit ? { key: t.key, block: hit.block } : t
-      }
-    }),
-  )
-  // A city asked about by name that is where the Mac is now shows once (as "here").
-  const here = tiles.find((t) => t.key === 'weather:here')
-  const herePlace = here?.block.type === 'weather' ? here.block.data.place.toLowerCase() : ''
-  return tiles.filter((t) => !(herePlace && t.key === `weather:${herePlace}`))
+/** "Add a weather widget for Tokyo to my dashboard", "remove the clock widget". */
+async function dashboardTool(action: 'add' | 'remove', kind: DashKind, params: Record<string, string>, size?: TileSize): Promise<string> {
+  const name = kindInfo(kind).name
+  if (action === 'remove') {
+    const n = dashboard.remove(kind, params)
+    if (!n) return `There is no ${name} widget on the dashboard${params.location ? ` for ${params.location}` : params.symbol ? ` for ${params.symbol}` : ''}.`
+    dashboardChanged()
+    openWindow({ focus: { tab: 'widgets' } })
+    return `Removed ${n > 1 ? `${n} ${name} widgets` : `the ${name} widget`} from the dashboard (its Widgets tab is open).`
+  }
+  const { widget, added } = await dashboard.add(kind, params, size)
+  dashboardChanged()
+  openWindow({ focus: { tab: 'widgets' } })
+  const what = `${widget.size !== 'small' ? `${widget.size} ` : ''}${name} widget${widget.params.location ? ` for ${widget.params.location}` : widget.params.symbol ? ` for ${widget.params.symbol}` : ''}`
+  return added ? `Added a ${what} to the dashboard and opened its Widgets tab.` : `The ${what} is already on the dashboard; its Widgets tab is open.`
 }
 
 // ---------------- IPC ----------------
@@ -1807,6 +1835,7 @@ function registerIpc() {
   ipcMain.on('ui:setHidden', (_e, hidden: boolean) => setHidden(Boolean(hidden)))
   ipcMain.on('ui:newConversation', () => {
     brain.resetConversation()
+    history.newConversation()
     dismiss()
   })
   ipcMain.handle('history:get', () => history.get())
@@ -1987,7 +2016,37 @@ function registerIpc() {
   ipcMain.handle('apps:installed', () => installedApps().catch(() => []))
   ipcMain.handle('apps:assistants', () => installedAssistants())
   ipcMain.handle('location:get', () => locator.info())
-  ipcMain.handle('tiles:get', () => watsonTiles())
+  ipcMain.handle('dash:get', () => dashboard.tiles())
+  ipcMain.handle('dash:set', (_e, layout: unknown) => dashboard.tiles(dashboard.save(layout)))
+  ipcMain.handle('dash:preview', (_e, kind: unknown, params: Record<string, string>) => (isDashKind(kind) ? dashboard.block(kind, Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))) : null))
+  ipcMain.handle('dash:refresh', async (_e, id: string) => {
+    const w = dashboard.layout().find((x) => x.id === id)
+    return w ? dashboard.tileBlock(w, true) : null
+  })
+  // Website widgets: add one (opens the site to sign in and pick the area), and the sign-in window's bar.
+  ipcMain.handle('webclip:add', (_e, params: Record<string, string>, size: TileSize) => {
+    const url = typeof params?.url === 'string' && /^https?:\/\//.test(params.url) ? params.url : ''
+    if (!url) return dashboard.tiles()
+    const layout = dashboard.save(addWidget(dashboard.layout(), { kind: 'web', params: { url, preset: String(params.preset ?? ''), name: String(params.name ?? '') }, size: size ?? 'medium' }))
+    webclips.open(layout[layout.length - 1].id)
+    return dashboard.tiles(layout)
+  })
+  ipcMain.on('webclip:open', (_e, id: string, select?: boolean) => webclips.open(String(id), Boolean(select)))
+  ipcMain.handle('webclip:info', () => webclips.info())
+  ipcMain.handle('webclip:select', () => webclips.select())
+  ipcMain.on('webclip:whole', () => webclips.whole())
+  ipcMain.on('webclip:back', () => webclips.back())
+  ipcMain.on('webclip:reload', () => webclips.reload())
+  ipcMain.on('webclip:done', () => webclips.close())
+  ipcMain.on('dash:pin', async (_e, kind: unknown, params: Record<string, string>) => {
+    if (!isDashKind(kind) || kind === 'web') return
+    try {
+      await pinned.add(kind, kind === 'nowPlaying' && !params?.app ? { app: getSettings().musicApp } : { ...(params ?? {}) }, 'this')
+      buildTrayMenu()
+    } catch (e) {
+      console.warn('[watson] pin dashboard widget:', e instanceof Error ? e.message : e)
+    }
+  })
   ipcMain.handle('helper:apps', async () => (helper.ready ? helper.request<RunningApp[]>('apps.running') : []))
   ipcMain.handle('helper:permissions', async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null))
   ipcMain.handle('helper:requestPermissions', async () =>

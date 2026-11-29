@@ -224,6 +224,14 @@ export type Block =
   | { type: 'macWidget'; data: MacWidget }
   | { type: 'setup'; data: SetupStep }
   | { type: 'sheet'; data: SheetLink }
+  | { type: 'webClip'; data: WebClipData }
+
+/**
+ * A website widget's live picture: one area of a page the user signed in to in Watson's own browser
+ * window (cookies stay in its partition on this Mac). signin: the page asks to sign in; blocked: the
+ * site refuses embedded sign-in (Google); error: it couldn't load.
+ */
+export type WebClipData = { name: string; url: string; preset?: string; image?: string; width: number; height: number; state: 'ok' | 'signin' | 'blocked' | 'error' | 'new'; at: number }
 
 /** The main panel's card for an answer that opened in the side sheet; a click brings it back. */
 export type SheetLink = { id: string; title: string; provider: string; kind: string }
@@ -273,7 +281,8 @@ export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 /** One request and Watson's answer, for the Watson window. */
 export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you: string; watson: string; title?: string; blocks?: Block[] }
 
-export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[] }
+/** breaks: when the user started a new conversation (the Conversation tab shows what came after the last one). */
+export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[]; breaks?: number[] }
 
 /** Widgets that can be pinned to a screen. */
 export type WidgetKind = 'weather' | 'stock' | 'calendar' | 'reminders' | 'notes' | 'mail' | 'clock' | 'battery' | 'nowPlaying' | 'timers' | 'macWidget'
@@ -424,8 +433,10 @@ export type Settings = {
   userName: string
   /** "Hide Watson": at rest the island hides at the top of the screen; it comes down when needed. */
   hidden: boolean
-  /** Dashboard Widgets tab: tiles the user removed (keys like "weather:Lisbon"). */
+  /** Dashboard Widgets tab, before it had a layout: tiles the user removed (keys like "weather:Lisbon"). Read once, to seed the layout. */
   hiddenTiles: string[]
+  /** The dashboard's Watson widgets, in order (unset until first read: seeded from history or the defaults). */
+  dashboardWidgets?: DashWidget[]
   /** Simple questions (homework, definitions, explanations) go to a free AI website that is turned on in AI apps. */
   freeAnswers: boolean
   /** Which free sites to try first (agent ids; see FREE_PROVIDERS). */
@@ -451,8 +462,14 @@ export type PermissionStatus = {
 /** Where Watson thinks the user is, for Settings ("Automatic · Provo, Utah"). */
 export type LocationInfo = { label: string; source: 'device' | 'override' | 'timezone'; status: 'ready' | 'denied' | 'unavailable' | 'unknown' }
 
-/** A tile in the dashboard's Watson widgets: the newest of one kind (weather per city, stock per symbol). */
-export type WatsonTile = { key: string; block: Block }
+/** What can go in the dashboard's Watson section. */
+export type DashKind = 'weather' | 'stock' | 'calendar' | 'reminders' | 'clock' | 'battery' | 'nowPlaying' | 'notes' | 'mail' | 'timers' | 'web'
+/** Small 1×1, medium 2×1, large 2×2 grid cells. */
+export type TileSize = 'small' | 'medium' | 'large'
+/** One widget in the dashboard's Watson section (params as for buildWidget: location, symbol, cities…). */
+export type DashWidget = { id: string; kind: DashKind; params: Record<string, string>; size: TileSize }
+/** A layout entry with its live data (null: nothing to show yet, e.g. nothing playing). */
+export type DashTile = { widget: DashWidget; block: Block | null }
 
 export type VoiceInfo = { id: string; name: string; language: string; quality: string; gender?: string }
 
@@ -519,8 +536,31 @@ export type WatsonAPI = {
   location: () => Promise<LocationInfo>
   /** Bundle ids of the known assistants' Mac apps that are installed (null if that couldn't be checked). */
   installedAssistants: () => Promise<string[] | null>
-  /** The dashboard's Watson tiles, refreshed with live data. */
-  watsonTiles: () => Promise<WatsonTile[]>
+  /** The dashboard's Watson widgets with live data (cached at each kind's refresh rate). */
+  dashboard: () => Promise<DashTile[]>
+  /** Saves a new layout (order, sizes, parameters) and returns it with live data. */
+  setDashboard: (layout: DashWidget[]) => Promise<DashTile[]>
+  /** Live data for a gallery preview (null: no such place / symbol, or nothing to show). */
+  dashPreview: (kind: DashKind, params: Record<string, string>) => Promise<Block | null>
+  /** The layout changed elsewhere (Watson added or removed a widget). */
+  onDashboard: (cb: () => void) => () => void
+  /** Pins a widget kind with its parameters as a floating window. */
+  pinWidget: (kind: DashKind, params: Record<string, string>) => void
+  /** Fresh data for one widget now (a website widget's picture is taken again). */
+  refreshWidget: (id: string) => Promise<Block | null>
+  /** Adds a website widget ({ url, preset, name }) and opens the site to sign in and pick the area. */
+  addWebClip: (params: Record<string, string>, size: TileSize) => Promise<DashTile[]>
+  /** Opens a website widget's site in Watson's browser window (`select`: start picking the area). */
+  openWebClip: (id: string, select?: boolean) => void
+  /** The browser window's bar. */
+  webClipInfo: () => Promise<{ id: string; name: string; host: string; area: string; hasArea: boolean; canBack: boolean } | null>
+  onWebClip: (cb: () => void) => () => void
+  /** Drag over the page to pick the area; false if cancelled. */
+  webClipSelect: () => Promise<boolean>
+  webClipWhole: () => void
+  webClipBack: () => void
+  webClipReload: () => void
+  webClipDone: () => void
   testVoice: (voiceId?: string, gender?: string) => void
   neuralStatus: () => Promise<NeuralStatus>
   onNeuralStatus: (cb: (s: NeuralStatus) => void) => () => void

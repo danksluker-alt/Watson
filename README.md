@@ -110,10 +110,10 @@ types into your other AIs (that stays in your own words).
   to the top centre. Near an edge or
   the bottom of the screen the panel shifts or opens upward so it's never cut off.
 - **The dashboard** (right-click the circle → Dashboard, the ⤢ button in the panel, or the
-  menu-bar icon) has your recent requests as a chat (✎ starts a new conversation), **AI agents** (what
-  Claude and Grok are working on and every answer and comparison), **Widgets** (your Mac's desktop widgets,
-  live, plus small live **Watson** tiles for the weather, stocks, calendar and the like you asked about;
-  hover one to pin it or × to remove it for good), **Automations**, and
+  menu-bar icon) has your recent requests as a chat (✎ starts a new conversation; earlier ones fold under
+  **Earlier conversations**, and search still finds everything), **AI agents** (what
+  Claude and Grok are working on and every answer and comparison), **Widgets** (Watson's own widgets, which
+  you arrange, and your Mac's desktop widgets, live), **Automations**, and
   anything waiting for your OK. It comes forward on its own when something needs confirming. History stays
   on this Mac (`history.json`); the trash button clears it.
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
@@ -233,6 +233,26 @@ Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the
 Notification Center, and no app can embed them. So put the widget on your desktop once (right-click the
 desktop → Edit Widgets → drag it out; it can stay covered by windows) and Watson mirrors it:
 
+**Watson's own widgets.** Dashboard → **Widgets → Watson** is yours to arrange, like the desktop: the
+**+** tile opens a gallery (Weather, Calendar, Reminders, Stocks, World Clock, Battery, Now Playing, Notes,
+Mail, Timers, and websites) with live previews in Small, Medium and Large; click one or drag it onto the
+dashboard. Weather asks for **My Location** or a city, Stocks for a symbol, World Clock for cities.
+**Edit** lets you drag tiles into a new order and remove them with ⊖; a right-click changes the size, the
+city or symbol, pins a widget to the screen or removes it. Or just say "add a weather widget for Tokyo to
+my dashboard", "add Tesla stock to my widgets", "remove the clock widget". New installs start with
+weather, calendar, reminders, a world clock and the battery.
+
+**Website widgets.** In the gallery under **Websites** (Canvas, Google Calendar, Gmail, GitHub, Notion,
+YouTube, and more: Tesla, Robinhood, Strava, Duolingo, ESPN, Hacker News, flight status, package
+tracking) or **Any Website**, pick a size and Watson's own browser window opens on the site. Sign in
+yourself (Watson never sees, types or keeps passwords; the cookies stay in that window's storage on this
+Mac), then **Select Area** (drag over the part to show) or **Whole Page**, and **Done**. The tile is a live
+picture of that area, taken in a hidden window every 10 minutes while the dashboard is open (right-click →
+Refresh, Change Area, Open, Sign In Again). A click opens the site to use it yourself. When the site wants
+you to sign in again the tile says so. "What's due on Canvas?" reads the area's text (never a picture).
+Watson never clicks, types or buys anything there. Google blocks sign-in inside apps; its desktop widget
+(under On this Mac) is the alternative.
+
 - Dashboard → **Widgets → On this Mac** shows every desktop widget at its real size, refreshed on this Mac
   every 90 s while the dashboard is open (no API calls; pictures stay in memory, never saved or logged).
   The **+** tile shows the three steps above.
@@ -331,6 +351,7 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 - "What time is it in Tokyo and London?" · "How's my battery?"
 - "Play Midnight City" · "next song" · "pause"
 - "Pin the weather to my other screen" · "Remove the pinned widgets" · "Pin my Stocks widget"
+- "Add a weather widget for Tokyo to my dashboard" · "Add Tesla stock to my widgets" · "Remove the clock widget"
 - "Stop calling me sir, call me Dan" · "Be more casual" · "Reset your personality"
 - "Ask Grok what people on X are saying about the new iPhone"
 - "Ask Claude and Grok which of these two flights is the better deal" · "Ask everyone…" (compared side by side)

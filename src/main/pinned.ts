@@ -132,8 +132,15 @@ export class PinnedWidgets {
     this.persist()
   }
 
-  removeKind(kind: WidgetKind | 'all') {
-    for (const e of [...this.entries.values()]) if (kind === 'all' || e.widget.kind === kind) this.remove(e.widget.id)
+  /** Returns how many were removed. */
+  removeKind(kind: WidgetKind | 'all'): number {
+    let n = 0
+    for (const e of [...this.entries.values()])
+      if (kind === 'all' || e.widget.kind === kind) {
+        this.remove(e.widget.id)
+        n++
+      }
+    return n
   }
 
   /** The renderer asks for data once it has loaded. */

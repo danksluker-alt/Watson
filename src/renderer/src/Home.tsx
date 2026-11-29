@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, CompareData, DelegationData, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
-import { ArrowUp, Bolt, Bubble, Check, Clock, Close, Gear, Grid, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, Trash, Warning } from './components/Icons'
+import { ArrowUp, Bolt, Bubble, Check, Chevron, Clock, Close, Gear, Grid, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, Trash, Warning } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
 import { WatsonTilesSection } from './WatsonTiles'
 import { Markdown } from './components/Markdown'
@@ -26,6 +26,28 @@ function dayLabel(ms: number): string {
   if (d.toDateString() === today.toDateString()) return 'Today'
   if (d.toDateString() === y.toDateString()) return 'Yesterday'
   return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+}
+
+function byDay(turns: HistoryTurn[]) {
+  const groups: { day: string; turns: HistoryTurn[] }[] = []
+  for (const t of turns) {
+    const day = dayLabel(t.at)
+    if (groups[groups.length - 1]?.day !== day) groups.push({ day, turns: [] })
+    groups[groups.length - 1].turns.push(t)
+  }
+  return groups
+}
+
+/** Earlier turns split at each "New conversation", newest first, titled by their first question. */
+function conversations(turns: HistoryTurn[], breaks: number[]) {
+  const out = new Map<number, HistoryTurn[]>()
+  for (const t of turns) {
+    const n = breaks.filter((b) => b < t.at).length
+    out.set(n, [...(out.get(n) ?? []), t])
+  }
+  return [...out.values()]
+    .map((ts) => ({ at: ts[0].at, turns: ts, title: (ts.find((t) => t.you.trim())?.you ?? ts[0].title ?? 'Conversation').slice(0, 80) }))
+    .reverse()
 }
 
 /** An icon and one short line. */
@@ -153,6 +175,8 @@ export function HomePage() {
   const [text, setText] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [focus, setFocus] = useState<HomeFocus | null>(null)
+  const [clearing, setClearing] = useState(false)
+  const [showEarlier, setShowEarlier] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -224,12 +248,46 @@ export function HomePage() {
       return now ? { type: 'delegation', data: now } : b
     })
 
-  // Group the chat by day.
-  const groups: { day: string; turns: HistoryTurn[] }[] = []
-  for (const t of turns) {
-    const day = dayLabel(t.at)
-    if (groups[groups.length - 1]?.day !== day) groups.push({ day, turns: [] })
-    groups[groups.length - 1].turns.push(t)
+  // The current conversation (after the last ✎); a search looks through everything.
+  const breaks = h.breaks ?? []
+  const lastBreak = breaks[breaks.length - 1] ?? 0
+  const current = query ? turns : turns.filter((t) => t.at > lastBreak)
+  const earlier = useMemo(() => (query ? [] : conversations(h.turns.filter((t) => t.at <= lastBreak), breaks)), [h.turns, breaks, lastBreak, query])
+  const groups = byDay(current)
+
+  const renderTurn = (t: HistoryTurn) => (
+                  <div key={t.id} className="turn">
+                    {t.you && (
+                      <div className="bubble you">
+                        {t.you}
+                        <span className="stamp">
+                          {time(t.at)}
+                          {t.mode === 'voice' ? ' · spoken' : ''}
+                        </span>
+                      </div>
+                    )}
+                    {t.watson && (
+                      <div className={t.watson.startsWith('⚠︎') ? 'bubble watson err' : 'bubble watson'}>
+                        <Markdown text={t.watson} />
+                      </div>
+                    )}
+                    {t.blocks && t.blocks.length > 0 && (
+                      <div className="turn-blocks">
+                        {t.title && <div className="turn-title">{t.title}</div>}
+                        <Blocks blocks={live(t.blocks)} />
+                      </div>
+                    )}
+                  </div>
+  )
+
+  const startOver = () => {
+    if (clearing) return
+    setClearing(true)
+    setShowEarlier(false)
+    setTimeout(() => {
+      window.watson.newConversation()
+      setClearing(false)
+    }, 240)
   }
 
   return (
@@ -296,7 +354,7 @@ export function HomePage() {
         <header className="home-head">
           <h2>{TITLES[tab]}</h2>
           {tab === 'chat' && (
-            <button className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => window.watson.newConversation()}>
+            <button className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startOver}>
               <Pencil size={15} />
             </button>
           )}
@@ -307,45 +365,38 @@ export function HomePage() {
             <Automations s={s} />
           </div>
         ) : tab === 'chat' ? (
-          <div className="home-scroll chat">
+          <div className={clearing ? 'home-scroll chat clearing' : 'home-scroll chat'}>
+            {earlier.length > 0 && (
+              <div className="earlier">
+                <button className={showEarlier ? 'earlier-btn open' : 'earlier-btn'} onClick={() => setShowEarlier(!showEarlier)}>
+                  <Chevron size={10} open={showEarlier} /> Earlier conversations <span>{earlier.length}</span>
+                </button>
+                {showEarlier &&
+                  earlier.map((c) => (
+                    <section key={c.at} className="earlier-conv">
+                      <div className="earlier-title">
+                        <span>{c.title}</span>
+                        <small>{dayLabel(c.at)}</small>
+                      </div>
+                      {c.turns.map(renderTurn)}
+                    </section>
+                  ))}
+              </div>
+            )}
             {groups.length === 0 &&
+              !(s && s.phase !== 'idle') &&
               (query ? (
                 <Empty icon={<Search size={20} />} tone="search" text="No matches" />
               ) : (
-                <div className="home-empty">
+                <div className="home-empty new-conv">
                   <Orb phase="idle" size={48} />
-                  <p>
-                    <kbd>⌥</kbd> <kbd>Space</kbd>
-                  </p>
+                  <p>{earlier.length ? 'New conversation' : <><kbd>⌥</kbd> <kbd>Space</kbd></>}</p>
                 </div>
               ))}
             {groups.map((g) => (
               <section key={g.day}>
                 <div className="day">{g.day}</div>
-                {g.turns.map((t) => (
-                  <div key={t.id} className="turn">
-                    {t.you && (
-                      <div className="bubble you">
-                        {t.you}
-                        <span className="stamp">
-                          {time(t.at)}
-                          {t.mode === 'voice' ? ' · spoken' : ''}
-                        </span>
-                      </div>
-                    )}
-                    {t.watson && (
-                      <div className={t.watson.startsWith('⚠︎') ? 'bubble watson err' : 'bubble watson'}>
-                        <Markdown text={t.watson} />
-                      </div>
-                    )}
-                    {t.blocks && t.blocks.length > 0 && (
-                      <div className="turn-blocks">
-                        {t.title && <div className="turn-title">{t.title}</div>}
-                        <Blocks blocks={live(t.blocks)} />
-                      </div>
-                    )}
-                  </div>
-                ))}
+                {g.turns.map(renderTurn)}
               </section>
             ))}
             {s && s.phase !== 'idle' && (
@@ -358,8 +409,8 @@ export function HomePage() {
           </div>
         ) : tab === 'widgets' ? (
           <div className="home-scroll">
-            <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
             <WatsonTilesSection query={query} version={h.turns.length} />
+            <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
           </div>
         ) : (
           <div className="home-scroll">

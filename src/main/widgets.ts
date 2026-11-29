@@ -52,37 +52,8 @@ export async function buildWidget(helper: Helper, kind: WidgetKind, params: Widg
   }
 }
 
-/** The parameters that rebuild a block later (for pinning it to the screen). */
-export function paramsOf(block: Block): { kind: WidgetKind; params: WidgetParams } | null {
-  switch (block.type) {
-    case 'weather':
-      return { kind: 'weather', params: block.data.here ? {} : { location: block.data.place } }
-    case 'stock':
-      return { kind: 'stock', params: { symbol: block.data.symbol, range: block.data.range } }
-    case 'calendar':
-      return { kind: 'calendar', params: { range: block.data.range === 'tomorrow' ? 'today' : block.data.range } }
-    case 'reminders':
-      return { kind: 'reminders', params: block.data.list ? { list: block.data.list } : {} }
-    case 'notes':
-      return { kind: 'notes', params: block.data.query ? { query: block.data.query } : {} }
-    case 'mail':
-      return { kind: 'mail', params: block.data.query ? { query: block.data.query } : {} }
-    case 'clock':
-      return { kind: 'clock', params: { cities: block.data.cities.filter((c) => c.name !== 'Local').map((c) => c.name).join(',') } }
-    case 'battery':
-      return { kind: 'battery', params: {} }
-    case 'nowPlaying':
-      return { kind: 'nowPlaying', params: { app: block.data.app } }
-    case 'timers':
-      return { kind: 'timers', params: {} }
-    case 'macWidget':
-      return { kind: 'macWidget', params: macWidgetParams(block.data) }
-    default:
-      return null
-  }
-}
-
-export const macWidgetParams = (w: { id: number; name: string; width: number; height: number }): WidgetParams => ({ id: String(w.id), name: w.name, w: String(w.width), h: String(w.height) })
+// paramsOf (block → kind + params) lives in shared/tiles.ts so the dashboard layout and tests share it.
+export { macWidgetParams, paramsOf } from '@shared/tiles'
 
 /** How often a pinned widget refreshes, in seconds. */
 export const REFRESH: Record<WidgetKind, number> = {

@@ -320,3 +320,69 @@ export function WeatherIcon({ code, isDay = true, size = 24 }: { code: number; i
     </svg>
   )
 }
+
+export const Chart = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M3.5 17l5-5.5 4 3.5 7.5-8.5M15 6.5h5v5" />
+  </svg>
+)
+
+export const Envelope = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="3" y="5.5" width="18" height="13" rx="2.4" />
+    <path d="M3.8 7l8.2 6 8.2-6" />
+  </svg>
+)
+
+export const Note = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="4.5" y="3.5" width="15" height="17" rx="2.6" />
+    <path d="M8 8.5h8M8 12h8M8 15.5h5" />
+  </svg>
+)
+
+export const BatteryIcon = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="2.5" y="7" width="17" height="10" rx="2.6" />
+    <path d="M22 10.5v3" />
+    <rect x="5" y="9.5" width="9" height="5" rx="1" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+export const MusicNote = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M9 18V5.5l11-2V16" />
+    <circle cx="6.5" cy="18" r="2.5" />
+    <circle cx="17.5" cy="16" r="2.5" />
+  </svg>
+)
+
+export const Hourglass = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M6.5 3.5h11M6.5 20.5h11M7.5 3.5c0 4.5 4.5 5.5 4.5 8.5s-4.5 4-4.5 8.5M16.5 3.5c0 4.5-4.5 5.5-4.5 8.5s4.5 4 4.5 8.5" />
+  </svg>
+)
+
+export const Minus = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={2.6} strokeLinecap="round">
+    <path d="M6 12h12" />
+  </svg>
+)
+
+export const Back = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M15 5l-7 7 7 7" />
+  </svg>
+)
+
+export const Crop = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M6 2.5V18h15.5M2.5 6H18v15.5" />
+  </svg>
+)
+
+export const Expand = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </svg>
+)

@@ -15,8 +15,9 @@
 - Keys only via `setSecret`/`getSecret` (safeStorage). Never in code, logs or settings.json.
 - Agents are `AgentTarget`s: `kind: 'app'` (bundle id) or `kind: 'web'` (chat URL opened in the
   default browser). Reply reading is `replyFromWindows` in `src/main/extract.ts`.
-- Widgets: `buildWidget`/`paramsOf` in `src/main/widgets.ts` are the single source for panel blocks
-  and pinned widget windows (`src/main/pinned.ts`).
+- Widgets: `buildWidget` (`src/main/widgets.ts`) and `paramsOf` (`src/shared/tiles.ts`, re-exported by
+  widgets.ts) are the single source for panel blocks, pinned widget windows (`src/main/pinned.ts`) and
+  dashboard tiles.
 - Test seams (env): `WATSON_HELPER_CMD`, `WATSON_FAKE_OS`, `WATSON_MOCK_DATA`, `WATSON_USER_DATA`,
   `WATSON_POLL_MS`, `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`. Used by `tests/e2e/run.mjs`.
 - Before committing: `npm run typecheck`, `npm test`, `npm run build`, and `npm run e2e`
@@ -254,3 +255,19 @@
   docks. The edge peek polls the cursor only while a docked sheet is closed; e2e stubs
   `screen.getCursorScreenPoint` via `app.evaluate`. Math: KaTeX in `Markdown.tsx` (`splitMath` in
   `src/shared/mathText.ts`).
+- Dashboard Watson widgets: a user layout in settings `dashboardWidgets` ({id, kind, params, size}); pure
+  reducers, `seedLayout` (first read: old auto tiles minus `hiddenTiles`, minus the time-zone-guess city when a
+  "here" weather exists; else `defaultLayout`) and `DASH_KINDS` in `src/shared/tiles.ts`. Main: `Dashboard`
+  (`src/main/dashboard.ts`, live data cached per kind at `REFRESH`). Renderer: `WatsonTiles.tsx` (grid with
+  spans, Edit = wiggle + drag reorder + ⊖, right-click menu), `WidgetGallery.tsx`, size variants in
+  `widgets/DashTile.tsx`. Brain: `pin_widget` with screen "dashboard" adds/removes (no extra tool); unpin
+  with nothing floating falls back to the dashboard.
+- Website widgets (`kind: 'web'`, params url/preset/name/rect): `src/main/webclips.ts`. Partition
+  `persist:webclips` (no downloads, permissions or popups). Sign-in window = `#webclip` bar (`WebClipBar.tsx`)
+  + a `WebContentsView`, fixed 1100×700 viewport (areas are page pixels; `rect` "x,y,w,h" or "page"; unset =
+  not set up). Pictures: hidden offscreen window per capture, only when the dashboard asks (10 min cache).
+  Text of the area (`textInRect`, presets, `pageState` in `src/shared/webclips.ts`) is what `desktop_widgets`
+  returns for a matching name; never an image. Never fill or submit forms there; Google's "browser may not be
+  secure" page shows as `blocked` (no UA tricks).
+- Conversation tab: `history.breaks` (✎ = `history.newConversation()`); the tab shows turns after the last
+  break, older ones under "Earlier conversations".

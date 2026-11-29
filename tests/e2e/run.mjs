@@ -1114,8 +1114,8 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await win.screenshot({ path: path.join(shots, '27-window-chat.png') })
   await win.click('nav button:has-text("Widgets")')
   await win.waitForSelector('.wt-tile', { timeout: 10_000 })
-  // Watson's widgets: small live tiles, only widget kinds, no questions or times, at most eight.
-  const tileInfo = async () => win.$$eval('.wt-tile', (els) => els.map((e) => ({ key: e.getAttribute('data-key'), type: e.getAttribute('data-type') })))
+  // Watson's widgets: the first layout comes from what was asked about (newest of each, widget kinds only).
+  const tileInfo = async () => win.$$eval('.wt-tile', (els) => els.map((e) => ({ key: e.getAttribute('data-key'), type: e.getAttribute('data-type'), id: e.getAttribute('data-id') })))
   let tiles = await tileInfo()
   const allowedTypes = ['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail']
   assert(tiles.length >= 4 && tiles.length <= 8, `${tiles.length} tiles`)
@@ -1128,18 +1128,19 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '27b-window-widgets.png') })
-  // Remove one: gone now and after the dashboard reloads.
-  const gone = tiles[0].key
-  await win.hover(`.wt-tile[data-key="${gone}"]`)
-  await win.click(`.wt-tile[data-key="${gone}"] .wt-remove`)
-  await until(async () => !(await tileInfo()).some((t) => t.key === gone), 3000)
-  assert((await overlay.evaluate(() => window.watson.getSettings())).hiddenTiles.includes(gone), 'removed tile not saved')
+  // Remove one in edit mode: gone now and after the dashboard reloads.
+  const gone = tiles[0]
+  await win.click('.wt-section .head-btn:has-text("Edit")')
+  await win.click(`.wt-tile[data-id="${gone.id}"] .wt-remove`, { force: true })
+  await win.click('.wt-section .head-btn:has-text("Done")')
+  await until(async () => !(await tileInfo()).some((t) => t.id === gone.id), 3000)
+  assert(!(await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets.some((w) => w.id === gone.id), 'removed tile not saved')
   await win.reload()
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.click('nav button:has-text("Widgets")')
   await win.waitForSelector('.wt-tile', { timeout: 10_000 })
   tiles = await tileInfo()
-  assert(!tiles.some((t) => t.key === gone), `${gone} came back`)
+  assert(!tiles.some((t) => t.id === gone.id), `${gone.key} came back`)
   await win.click('nav button:has-text("AI agents")')
   await win.waitForSelector('.job-card', { timeout: 5000 })
   const agents = await win.$$eval('.job-agent', (els) => els.map((e) => e.textContent))
@@ -1155,7 +1156,36 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await win.press('.home-ask input', 'Enter')
   await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
   await win.close()
-  return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed for good; ${agents.length} hand-offs with full answers; typed question answered`
+  return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed in edit mode, for good; ${agents.length} hand-offs with full answers; typed question answered`
+})
+
+await scenario('New conversation: the chat starts fresh; earlier ones fold away on top', async () => {
+  const win = await openHome()
+  await win.click('nav button:has-text("Conversation")')
+  await win.waitForSelector('.bubble.you', { timeout: 10_000 })
+  const before = await win.$$eval('.bubble.you', (els) => els.length)
+  await win.click('.home-head .icon-btn[aria-label="New conversation"]')
+  await win.waitForSelector('.home-empty.new-conv', { timeout: 5000 })
+  assert((await win.$$('.bubble.you')).length === 0, 'old turns still showing')
+  assert((await win.textContent('.earlier-btn')).includes('Earlier conversations'), 'no Earlier row')
+  await sleep(500)
+  await win.screenshot({ path: path.join(shots, '27p-new-conversation.png') })
+  await win.fill('.home-ask input', 'How tall is the Eiffel Tower?')
+  await win.press('.home-ask input', 'Enter')
+  await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
+  assert((await win.$$('.bubble.you')).length === 1, 'more than the new turn shows')
+  await win.click('.earlier-btn')
+  await win.waitForSelector('.earlier-conv .bubble.you', { timeout: 3000 })
+  const old = await win.$$eval('.earlier-conv .bubble.you', (els) => els.length)
+  assert(old === before, `earlier shows ${old} of ${before}`)
+  // Search still looks through everything.
+  await win.fill('.home-search input', 'Eiffel')
+  await until(async () => (await win.$$('.bubble.you')).length >= 2, 3000)
+  await win.fill('.home-search input', '')
+  await sleep(400)
+  await win.screenshot({ path: path.join(shots, '27q-earlier-conversations.png') })
+  await win.close()
+  return `cleared to an empty state, one new turn, ${old} earlier turns under “Earlier conversations”`
 })
 
 async function openHome() {
@@ -1180,9 +1210,9 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '27d-window-mac-widgets.png') })
   // The add tile shows the three steps.
-  await win.click('.mw-add')
+  await win.click('.mw-add:not(.wt-add)')
   await win.waitForSelector('.mw-add.how .mw-chip', { timeout: 3000 })
-  await win.click('.mw-add')
+  await win.click('.mw-add:not(.wt-add)')
   // Clicking the Canvas to-do asks about it: only its picture goes to the model.
   await win.$eval('.mw-tile[data-id="49"]', (el) => el.click())
   await win.waitForSelector('.mw-sheet .list-title:has-text("Essay - Cell Structure")', { timeout: 10_000 })
@@ -1213,6 +1243,173 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
   await helper('/screen', { allowed: true })
   await win.close()
   return `${tiles} live mirrors; a click sent one picture (widget 49) and drew the answer; pinned; no-permission row`
+})
+
+await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the layout stays', async () => {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector('.wt-add', { timeout: 10_000 })
+  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
+  const before = (await layout()).length
+  // The gallery: Watson's kinds and websites on the left, live previews in each size on the right.
+  await win.click('.wt-add')
+  await win.waitForSelector('.wg .wg-preview[data-size="large"] .wt-weather', { timeout: 10_000 })
+  const kinds = await win.$$eval('.wg-kind[data-kind]', (els) => els.map((e) => e.getAttribute('data-kind')))
+  assert(['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail', 'timers'].every((k) => kinds.includes(k)), `gallery kinds: ${kinds.join(',')}`)
+  assert((await win.$$('.wg-kind[data-preset]')).length >= 6, 'website presets')
+  await sleep(400)
+  await win.screenshot({ path: path.join(shots, '27g-widget-gallery.png') })
+  // Weather for a city, medium.
+  await win.click('.wg-seg button:has-text("City")')
+  await win.fill('.wg-input', 'Lisbon')
+  await win.press('.wg-input', 'Enter')
+  await win.waitForSelector('.wg-preview[data-size="medium"] .wt-place:has-text("Lisbon")', { timeout: 10_000 })
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '27h-gallery-weather-city.png') })
+  await win.click('.wg-preview[data-size="medium"]')
+  await until(async () => (await layout()).some((w) => w.kind === 'weather' && w.params.location === 'Lisbon' && w.size === 'medium'), 5000)
+  // Stocks, small.
+  await win.click('.wg-kind[data-kind="stock"]')
+  await win.fill('.wg-input', 'tsla')
+  await win.press('.wg-input', 'Enter')
+  await win.waitForSelector('.wg-preview[data-size="small"] .wt-sym:has-text("TSLA")', { timeout: 10_000 })
+  await win.click('.wg-preview[data-size="small"]')
+  await until(async () => (await layout()).some((w) => w.kind === 'stock' && w.params.symbol === 'TSLA'), 5000)
+  await win.keyboard.press('Escape')
+  await until(async () => (await win.$('.wg')) === null, 3000)
+  let l = await layout()
+  assert(l.length === before + 2, `${l.length} widgets after adding two to ${before}`)
+  const city = l.find((w) => w.params.location === 'Lisbon')
+  const tsla = l.find((w) => w.params.symbol === 'TSLA')
+  await win.waitForSelector(`.wt-tile[data-id="${city.id}"] .wt-hours`, { timeout: 10_000 })
+  await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"] .wt-price`, { timeout: 10_000 })
+  const box = await win.$eval(`.wt-tile[data-id="${city.id}"]`, (e) => e.getBoundingClientRect().toJSON())
+  assert(box.width > box.height * 1.8, `medium tile ${box.width}x${box.height}`)
+  // Reorder in edit mode: drag the stock onto the first tile.
+  await win.click('.wt-section .head-btn:has-text("Edit")')
+  await win.waitForSelector('.wt-grid.editing', { timeout: 2000 })
+  await win.dragAndDrop(`.wt-tile[data-id="${tsla.id}"]`, `.wt-tile[data-id="${l[0].id}"]`, { force: true })
+  await until(async () => (await layout())[0].id === tsla.id, 5000)
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '27i-widgets-edit-mode.png') })
+  await win.click('.wt-section .head-btn:has-text("Done")')
+  // Resize from the right-click menu: the stock goes large (2×2).
+  await win.click(`.wt-tile[data-id="${tsla.id}"]`, { button: 'right' })
+  await win.waitForSelector('.ctx-menu', { timeout: 2000 })
+  await sleep(200)
+  await win.screenshot({ path: path.join(shots, '27j-widget-menu.png') })
+  await win.click('.ctx-menu .ctx-item:has-text("Large")')
+  await until(async () => (await layout()).find((w) => w.id === tsla.id)?.size === 'large', 3000)
+  await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"] .wt-stats`, { timeout: 5000 })
+  // Remove from the menu.
+  await win.click(`.wt-tile[data-id="${city.id}"]`, { button: 'right' })
+  await win.click('.ctx-menu .ctx-item:has-text("Remove Widget")')
+  await until(async () => !(await layout()).some((w) => w.id === city.id), 3000)
+  // A reload keeps it all.
+  await win.reload()
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"][data-size="large"]`, { timeout: 10_000 })
+  const order = await win.$$eval('.wt-tile', (els) => els.map((e) => e.getAttribute('data-id')))
+  assert(order[0] === tsla.id && !order.includes(city.id), `order after reload: ${order.join(',')}`)
+  await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
+  await sleep(600)
+  await win.screenshot({ path: path.join(shots, '27k-widgets-arranged.png') })
+  return `gallery with ${kinds.length} kinds; added Lisbon weather (medium) and TSLA (small); reordered by drag, made large, removed one; kept after reload`
+})
+
+await scenario('“Add a weather widget for Tokyo to my dashboard” and “remove the clock widget”', async () => {
+  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
+  await overlay.evaluate(() => window.watson.ask('Add a weather widget for Tokyo to my dashboard'))
+  await until(async () => (await layout()).some((w) => w.kind === 'weather' && w.params.location === 'Tokyo'), 10_000)
+  const win = await until(async () => app.windows().find((w) => w.url().includes('#home')), 5000)
+  await win.waitForSelector('.wt-tile[data-key="weather:tokyo"] .wt-place:has-text("Tokyo")', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.ask('Add Tesla stock to my widgets'))
+  await until(async () => (await layout()).filter((w) => w.kind === 'stock' && w.params.symbol === 'TSLA').length === 1, 10_000)
+  if (!(await layout()).some((w) => w.kind === 'clock')) await overlay.evaluate(() => window.watson.ask('Add a clock widget to my dashboard'))
+  await until(async () => (await layout()).some((w) => w.kind === 'clock'), 10_000)
+  await overlay.evaluate(() => window.watson.ask('Remove the clock widget'))
+  await until(async () => !(await layout()).some((w) => w.kind === 'clock'), 10_000)
+  await win.waitForSelector('.wt-tile[data-type="clock"]', { state: 'detached', timeout: 5000 })
+  const calls = (await apiRequests()).filter((r) => /dashboard|widgets|clock widget/i.test(r.text))
+  assert(calls.every((r) => r.images === 0), 'sent a picture')
+  return 'Tokyo weather added and shown; Tesla not added twice; clock removed'
+})
+
+await scenario('Website widget: sign in on the site, pick an area, a live picture; Watson reads its text', async () => {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector('.wt-add', { timeout: 10_000 })
+  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
+  // Any website: the address, then a size. Watson's own browser window opens on the site.
+  await win.click('.wt-add')
+  await win.click('.wg-kind[data-preset="any"]')
+  await win.fill('.wg-input', `127.0.0.1:${API_PORT}/site/todo`)
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '27l-gallery-website.png') })
+  await win.click('.wg-preview[data-size="medium"]')
+  const clipWin = await until(async () => app.windows().find((w) => w.url().includes('#webclip')), 10_000)
+  await clipWin.waitForSelector('.clipbar', { timeout: 10_000 })
+  const site = (part) =>
+    app.evaluate(({ webContents }, part) => webContents.getAllWebContents().find((w) => w.getURL().includes(part))?.id ?? null, part)
+  const run = (part, code) => app.evaluate(async ({ webContents }, [part, code]) => webContents.getAllWebContents().find((w) => w.getURL().includes(part)).executeJavaScript(code), [part, code])
+  // The fake site asks to sign in; the test (not Watson) fills its form.
+  await until(() => site('/site/login'), 10_000)
+  const tile = async () => (await layout()).find((w) => w.kind === 'web')
+  assert((await tile()).params.rect === undefined, 'an area before one was picked')
+  await run('/site/login', "document.querySelector('[name=user]').value='me@school.edu';document.querySelector('[name=pass]').value='test';document.querySelector('form').submit();1")
+  await until(() => site('/site/todo'), 10_000)
+  await sleep(500)
+  // Pick the To Do card: drag over it on the page.
+  const r = await run('/site/todo', "JSON.stringify(document.querySelector('#todo').getBoundingClientRect())").then(JSON.parse)
+  await clipWin.click('.clipbar-btn:has-text("Select")')
+  await clipWin.waitForSelector('.clipbar-hint', { timeout: 3000 })
+  await sleep(300)
+  await clipWin.screenshot({ path: path.join(shots, '27m-website-window.png') })
+  // The page itself (a separate view under the bar), with the area picker over it.
+  const png = await app.evaluate(async ({ webContents }) => (await webContents.getAllWebContents().find((w) => w.getURL().includes('/site/todo')).capturePage()).toPNG().toString('base64'))
+  fs.writeFileSync(path.join(shots, '27m2-website-picking.png'), Buffer.from(png, 'base64'))
+  await app.evaluate(async ({ webContents }, r) => {
+    const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('/site/todo'))
+    const at = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 })
+    at('mouseMove', r.left - 4, r.top - 4)
+    at('mouseDown', r.left - 4, r.top - 4)
+    for (let i = 1; i <= 6; i++) at('mouseMove', r.left - 4 + ((r.width + 8) * i) / 6, r.top - 4 + ((r.height + 8) * i) / 6)
+    at('mouseUp', r.right + 4, r.bottom + 4)
+  }, r)
+  await until(async () => Boolean((await tile()).params.rect && (await tile()).params.rect !== 'page'), 5000)
+  await clipWin.click('.clipbar-done')
+  await until(async () => !app.windows().includes(clipWin), 5000)
+  const id = (await tile()).id
+  await win.waitForSelector(`.wt-tile[data-id="${id}"] .wt-web img`, { timeout: 30_000 })
+  const img = await win.$eval(`.wt-tile[data-id="${id}"] img`, (e) => ({ w: e.naturalWidth, h: e.naturalHeight }))
+  assert(img.w > 200 && img.h > 100, `picture ${img.w}x${img.h}`)
+  await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
+  await sleep(500)
+  await win.screenshot({ path: path.join(shots, '27n-website-widget.png') })
+  // Watson reads the area's text (no picture goes to the model).
+  const n = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask("What's due on my to do website?"))
+  const said = await until(async () => {
+    const t = (await overlay.evaluate(() => window.watson.getHistory())).turns.at(-1)
+    return t && /due on my to do/i.test(t.you) ? t.watson : ''
+  }, 20_000)
+  const reqs = (await apiRequests()).slice(n)
+  assert(reqs.some((q) => q.tools.includes('desktop_widgets')), 'desktop_widgets offered')
+  assert(reqs.every((q) => q.images === 0), 'a picture was sent')
+  assert(/Essay - Cell Structure/.test(said) && !/Announcements/.test(said), `answer: ${said}`)
+  // Signed out (cookies gone): the tile shows Sign In.
+  await app.evaluate(async ({ session }) => session.fromPartition('persist:webclips').clearStorageData({ storages: ['cookies'] }))
+  await win.click(`.wt-tile[data-id="${id}"]`, { button: 'right' })
+  await win.click('.ctx-menu .ctx-item:has-text("Refresh")')
+  await win.waitForSelector(`.wt-tile[data-id="${id}"] .wt-signin`, { timeout: 30_000 })
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '27o-website-signed-out.png') })
+  // Leave no website window behind.
+  for (const w of app.windows()) if (w.url().includes('#webclip')) await w.close()
+  return `signed in on the fake site, picked the To Do card (${img.w}×${img.h} picture); answer from its text; signed-out tile after clearing cookies`
 })
 
 await scenario('Esc closes a listen right away, even from another app; Esc is free when idle', async () => {

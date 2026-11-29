@@ -25,7 +25,7 @@ export class History extends EventEmitter {
   load() {
     try {
       const d = JSON.parse(fs.readFileSync(file(), 'utf8')) as HistoryData
-      this.data = { turns: Array.isArray(d.turns) ? d.turns : [], jobs: Array.isArray(d.jobs) ? d.jobs : [], compares: Array.isArray(d.compares) ? d.compares : [] }
+      this.data = { turns: Array.isArray(d.turns) ? d.turns : [], jobs: Array.isArray(d.jobs) ? d.jobs : [], compares: Array.isArray(d.compares) ? d.compares : [], breaks: Array.isArray(d.breaks) ? d.breaks.filter((b) => typeof b === 'number') : [] }
     } catch {
       this.data = { turns: [], jobs: [] }
     }
@@ -59,8 +59,17 @@ export class History extends EventEmitter {
     this.changed()
   }
 
+  /** "New conversation": a mark; nothing is deleted. A second press with nothing said since adds nothing. */
+  newConversation() {
+    const breaks = this.data.breaks ?? []
+    const last = breaks[breaks.length - 1] ?? 0
+    if (last && !this.data.turns.some((t) => t.at > last)) return
+    this.data.breaks = [...breaks, Date.now()].slice(-100)
+    this.changed()
+  }
+
   clear() {
-    this.data = { turns: [], jobs: [], compares: [] }
+    this.data = { turns: [], jobs: [], compares: [], breaks: [] }
     this.changed()
   }
 
