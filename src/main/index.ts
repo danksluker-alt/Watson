@@ -231,7 +231,8 @@ function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
     const t = Math.min(1, (performance.now() - t0) / ms)
     const p = between(from, to, ease(t))
     if (!win.isDestroyed() && (p.x !== at.x || p.y !== at.y)) {
-      win.setPosition(p.x, p.y)
+      // | 0: Math.round can give -0 near a display's top edge, which setPosition rejects ("conversion failure").
+      win.setPosition(p.x | 0, p.y | 0)
       at = { x: p.x, y: p.y }
     }
     if (t >= 1 && glide) {
@@ -286,7 +287,7 @@ function startPillDrag() {
       if (x === dragging.lastX && y === dragging.lastY) return
       dragging.lastX = x
       dragging.lastY = y
-      liveOverlay()?.setPosition(x, y)
+      liveOverlay()?.setPosition(x | 0, y | 0)
     }, 8),
   }
 }

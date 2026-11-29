@@ -2960,6 +2960,11 @@ const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)
 const bytes = reqs.reduce((a, r) => a + (r.bytes ?? 0), 0)
 console.log(`Request size: ${Math.round(bytes / 1024)} KB in all, ${Math.round(bytes / Math.max(1, reqs.length) / 4)} tokens per call on average (≈ characters / 4)`)
+// Errors nobody caught in the main process are bugs even when every scenario passed.
+await sleep(300)
+const crashes = fs.readFileSync(path.join(shots, 'app.log'), 'utf8').split('\n').filter((l) => /\[watson\] (uncaught exception|unhandled rejection)/i.test(l))
+if (crashes.length) results.push({ name: 'No uncaught errors in the main process', ok: false, detail: crashes.slice(0, 3).join(' | ') })
+console.log(crashes.length ? `  ✗ ${crashes.length} uncaught error(s) in the main process: ${crashes[0].slice(0, 300)}` : '  ✓ No uncaught errors or unhandled rejections in the main process')
 const failed = results.filter((r) => !r.ok)
 console.log(`${results.length - failed.length}/${results.length} scenarios passed. Screenshots: ${shots}`)
 fs.writeFileSync(path.join(shots, 'results.json'), JSON.stringify({ results, apiCalls: reqs.length, models }, null, 2))
