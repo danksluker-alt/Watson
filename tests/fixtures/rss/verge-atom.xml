@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Tech</title>
+  <entry>
+    <title type="html">Central bank holds rates steady for a third month</title>
+    <link rel="alternate" type="text/html" href="https://example.com/rates-again"/>
+    <published>2026-11-28T22:00:00Z</published>
+    <summary>Same story, other paper.</summary>
+  </entry>
+  <entry>
+    <title>New laptop chips promise twice the battery life</title>
+    <link rel="replies" href="https://example.com/chips#comments"/>
+    <link rel="alternate" href="https://example.com/chips"/>
+    <updated>2026-11-28T20:30:00Z</updated>
+  </entry>
+</feed>
