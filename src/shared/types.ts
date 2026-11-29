@@ -572,4 +572,12 @@ export type WatsonAPI = {
   sheetDrag: (phase: 'start' | 'end') => void
   /** Puts the sheet back on the right edge (double-click on its header). */
   sheetDock: () => void
+  /** The menu bar popover (#tray). */
+  trayInfo: () => Promise<import('./tray').TrayInfo>
+  onTrayInfo: (cb: (i: import('./tray').TrayInfo) => void) => () => void
+  trayAction: (action: import('./tray').TrayAction) => void
+  trayAsk: (text: string) => void
+  traySize: (height: number) => void
+  /** Opens the popover without clicking the icon (tests). */
+  openTray: () => void
 }

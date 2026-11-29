@@ -115,6 +115,16 @@ const api: WatsonAPI = {
   sheetInteractive: (on) => ipcRenderer.send('sheet:interactive', Boolean(on)),
   sheetDrag: (phase) => ipcRenderer.send('sheet:drag', phase === 'end' ? 'end' : 'start'),
   sheetDock: () => ipcRenderer.send('sheet:dock'),
+  trayInfo: () => ipcRenderer.invoke('tray:info'),
+  onTrayInfo: (cb) => {
+    const h = (_: unknown, i: Parameters<typeof cb>[0]) => cb(i)
+    ipcRenderer.on('tray:info', h)
+    return () => ipcRenderer.removeListener('tray:info', h)
+  },
+  trayAction: (action) => ipcRenderer.send('tray:action', action),
+  trayAsk: (text) => ipcRenderer.send('tray:ask', text),
+  traySize: (height) => ipcRenderer.send('tray:size', height),
+  openTray: () => ipcRenderer.send('tray:open'),
 }
 
 contextBridge.exposeInMainWorld('watson', api)

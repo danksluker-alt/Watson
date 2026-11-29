@@ -119,6 +119,11 @@ types into your other AIs (that stays in your own words).
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
   its screen, toward the camera, and disappears. The hotkey, "Hey Watson", a timer, a confirmation or an
   answer bring it down; when that's done it goes back up. **Show Watson** brings the pill back.
+- **The menu-bar icon** (a small orb in an orbit ring with a spark; voice bars while listening, a slash
+  when muted, dimmed when hidden). Click it for a small panel: what Watson is doing or what's coming up,
+  round buttons for **Dictate**, **Talk live**, **Dashboard**, **Mute** and **Hide**, an **Ask Watson…**
+  box (Return sends; the answer opens in the pill) with a mic, a couple of suggestions, and Settings / Quit.
+  Arrow keys move between buttons, Esc closes it. Right-click (or Control-click) gives the plain menu.
 - **Esc** stops a listen right away, even when another app is in front: Watson holds Esc only while it's
   listening, thinking or speaking, so Esc in other apps is untouched when it's idle. The island goes
   straight back to its resting size; dictated words so far are kept (a small dot on the circle, a click

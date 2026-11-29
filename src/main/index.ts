@@ -1,10 +1,12 @@
-import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
 import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo, WatsonTile } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
 import { PinnedWidgets } from './pinned'
+import { TrayPopover, trayImage } from './trayPopover'
+import { trayIconState, type TrayAction, type TrayIconState } from '@shared/tray'
 import { installFileLog } from './log'
 import { getSettings, secretStatus, setSecret, updateSettings } from './settings'
 import { Speaker } from './speaker'
@@ -364,22 +366,53 @@ const pinned = new PinnedWidgets(helper, makeWindow)
 /** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
 const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
 
-/** A small ring-and-dot glyph for the menu bar, drawn in code so there's no image file to ship. */
-function trayIcon() {
-  const size = 36
-  const buf = Buffer.alloc(size * size * 4)
-  const c = size / 2 - 0.5
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const d = Math.hypot(x - c, y - c)
-      const ring = Math.max(0, 1 - Math.abs(d - 12.5) / 1.6)
-      const dot = Math.max(0, Math.min(1, 5.5 - d))
-      buf[(y * size + x) * 4 + 3] = Math.round(Math.min(1, ring + dot) * 255)
-    }
+/** The menu bar icon's popover (left click). Tests draw its background in the page (no material). */
+const trayPopover = new TrayPopover(makeWindow, INVISIBLE || process.platform !== 'darwin', () => {
+  const s = getSettings()
+  return {
+    muted: s.muted,
+    hidden: s.hidden,
+    dictateKey: s.inputMode === 'review' ? s.hotkey : s.reviewHotkey,
+    liveKey: s.inputMode === 'live' ? s.hotkey : s.reviewHotkey,
   }
-  const img = nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2 })
-  img.setTemplateImage(true)
-  return img
+})
+let trayIconShown: TrayIconState | null = null
+
+/** The menu bar glyph follows Watson: voice bars while listening, a slash when muted, dimmed when hidden. */
+function syncTrayIcon() {
+  if (!tray) return
+  const s = getSettings()
+  const st = trayIconState({ phase: store.state.phase, muted: s.muted, hidden: s.hidden })
+  if (st === trayIconShown) return
+  trayIconShown = st
+  tray.setImage(trayImage(st))
+}
+
+/** What the popover's buttons do: the same functions as the native menu. */
+function trayAction(action: TrayAction) {
+  const keepOpen = action === 'mute' || action === 'hide'
+  if (!keepOpen) trayPopover.hide()
+  switch (action) {
+    case 'dictate':
+      return onHotkey('review')
+    case 'live':
+      return onHotkey('live')
+    case 'dashboard':
+      return openWindow()
+    case 'mute':
+      return setMuted(!getSettings().muted)
+    case 'hide':
+      return setHidden(!getSettings().hidden)
+    case 'draft':
+      store.set({ tucked: false })
+      return openDraft()
+    case 'settings':
+      return openSettings()
+    case 'quit':
+      return app.quit()
+    case 'close':
+      return
+  }
 }
 
 /** One short menu for the menu bar icon and the pill's right-click (the rest lives in Settings and the dashboard). */
@@ -400,18 +433,29 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
   return items
 }
 
+/** Settings changed (mute, hide, shortcuts): refresh the icon and the open popover. The native menu is built when shown. */
 function buildTrayMenu() {
-  if (!tray) return
-  tray.setContextMenu(Menu.buildFromTemplate(watsonMenu('tray')))
+  syncTrayIcon()
+  trayPopover.sendInfo()
+}
+
+/** Right-click (or Control-click): the compact native menu, same items as before. */
+function popTrayMenu() {
+  trayPopover.hide()
+  tray?.popUpContextMenu(Menu.buildFromTemplate(watsonMenu('tray')))
 }
 
 function createTray() {
   // A test run is a second copy of Watson: it must not add a second icon to the user's menu bar.
   if (INVISIBLE) return
   try {
-    tray = new Tray(trayIcon())
+    tray = new Tray(trayImage('idle'))
     tray.setToolTip('Watson')
-    buildTrayMenu()
+    tray.setIgnoreDoubleClickEvents(true)
+    tray.on('click', (e, bounds) => (e.ctrlKey ? popTrayMenu() : trayPopover.toggle(bounds)))
+    tray.on('right-click', () => popTrayMenu())
+    syncTrayIcon()
+    store.on('change', () => syncTrayIcon())
   } catch (e) {
     console.warn('[watson] no menu bar icon:', e)
   }
@@ -421,6 +465,7 @@ function pushState(s: UIState) {
   const st = { ...s, usageTodayUsd: spentToday() }
   liveOverlay()?.webContents.send('state', st)
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('state', st)
+  if (trayPopover.isOpen()) trayPopover.send('state', st)
   // Hand-offs go to history as they progress.
   for (const j of s.jobs) history.upsertJob(j)
 }
@@ -1708,6 +1753,12 @@ async function watsonTiles(): Promise<WatsonTile[]> {
 
 // ---------------- IPC ----------------
 
+function askTyped(text: string) {
+  if (listening) helper.send('listen.cancel')
+  listening = false
+  void handleUtterance(String(text).slice(0, 4000), 'text')
+}
+
 function registerIpc() {
   ipcMain.on('ui:interactive', (_e, interactive: boolean) => {
     hovered = interactive
@@ -1725,11 +1776,20 @@ function registerIpc() {
     const d = store.state.draft
     if (d) store.set({ draft: { id: d.id, text: String(text ?? '').slice(0, 8000) } })
   })
-  ipcMain.on('ui:ask', (_e, text: string) => {
-    if (listening) helper.send('listen.cancel')
-    listening = false
-    void handleUtterance(String(text).slice(0, 4000), 'text')
+  ipcMain.on('ui:ask', (_e, text: string) => askTyped(text))
+  // The menu bar popover.
+  ipcMain.on('tray:ask', (_e, text: string) => {
+    const t = String(text ?? '').trim()
+    if (!t) return
+    trayPopover.hide()
+    store.set({ tucked: false }) // the answer opens in the pill's panel, even over the dashboard
+    askTyped(t)
   })
+  ipcMain.on('tray:action', (_e, action: TrayAction) => trayAction(action))
+  ipcMain.on('tray:size', (_e, height: number) => trayPopover.resize(Number(height) || 0))
+  ipcMain.handle('tray:info', () => trayPopover.currentInfo())
+  // Opens the popover without the icon (top right of the screen); e2e uses it, since tests have no icon.
+  ipcMain.on('tray:open', () => trayPopover.show(tray?.getBounds()))
   ipcMain.on('ui:cancel', () => {
     turnAbort?.abort()
     responding = false

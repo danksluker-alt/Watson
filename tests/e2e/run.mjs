@@ -19,8 +19,8 @@ const root = path.resolve(here, '../..')
 const shots = path.resolve(process.argv[2] ?? path.join(root, 'screenshots/e2e'))
 fs.mkdirSync(shots, { recursive: true })
 
-const API_PORT = 47901
-const HELPER_PORT = 47902
+const API_PORT = Number(process.env.E2E_API_PORT ?? 47901)
+const HELPER_PORT = Number(process.env.E2E_HELPER_PORT ?? 47902)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const results = []
 
@@ -1345,6 +1345,63 @@ await scenario('“Stop calling me sir, call me Dan” changes the personality f
   return 'set_personality saved address=name, userName=Dan; the next prompt uses it'
 })
 
+await scenario('Menu bar popover: round actions, Mute toggles, a typed question opens in the pill', async () => {
+  // Tests have no menu bar icon: open the popover the way a click on it would.
+  await overlay.evaluate(() => window.watson.openTray())
+  const pop = await until(async () => app.windows().find((w) => w.url().includes('#tray')), 10_000)
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#tray'))?.isVisible() ?? false)
+  await pop.waitForSelector('.tray-action[data-action="mute"]', { timeout: 10_000 })
+  await until(visible, 5000)
+  const labels = await pop.$$eval('.tray-action-label', (els) => els.map((e) => e.textContent))
+  assert(labels.join(',') === 'Dictate,Talk live,Dashboard,Mute,Hide', `actions: ${labels.join(', ')}`)
+  assert((await pop.textContent('.tray-status')) === 'Ready', `status: ${await pop.textContent('.tray-status')}`)
+  assert(await pop.$('.tray-input[placeholder="Ask Watson…"]'), 'no Ask box')
+  assert((await pop.$$('.tray-chip')).length >= 2, 'no suggestions')
+  assert((await pop.$$eval('.tray-action', (els) => els.every((e) => e.getAttribute('aria-label')))), 'an action has no label')
+  const snap = async (name) => {
+    await sleep(350)
+    await pop.locator('.tray').screenshot({ path: path.join(shots, `${name}.png`), omitBackground: true })
+  }
+  await pop.emulateMedia({ colorScheme: 'light' })
+  await snap('30-tray-light')
+  await pop.emulateMedia({ colorScheme: 'dark' })
+  await snap('30b-tray-dark')
+
+  // Mute: the badge lights up, the label and status say so, and the setting is saved.
+  await pop.click('.tray-action[data-action="mute"]')
+  await until(async () => (await overlay.evaluate(() => window.watson.getSettings())).muted, 4000)
+  await pop.waitForSelector('.tray-action[data-action="mute"][data-on="true"][aria-pressed="true"]', { timeout: 4000 })
+  assert((await pop.textContent('.tray-action[data-action="mute"] .tray-action-label')) === 'Muted', 'label did not change')
+  assert((await pop.textContent('.tray-status')) === 'Muted', `status: ${await pop.textContent('.tray-status')}`)
+  assert(await visible(), 'Mute closed the popover')
+  await snap('30c-tray-muted-dark')
+  await pop.emulateMedia({ colorScheme: 'light' })
+  await snap('30d-tray-muted-light')
+  await pop.click('.tray-action[data-action="mute"]')
+  await until(async () => !(await overlay.evaluate(() => window.watson.getSettings())).muted, 4000)
+  await pop.waitForSelector('.tray-action[data-action="mute"]:not([data-on])', { timeout: 4000 })
+
+  // Typing a question: the mic turns into Send; Return sends it the usual way and the popover closes.
+  const mid = (await apiRequests()).length
+  await pop.fill('.tray-input', 'How tall is the Eiffel Tower?')
+  await pop.waitForSelector('.tray-round.send', { timeout: 2000 })
+  await snap('30e-tray-typing-light')
+  await pop.press('.tray-input', 'Enter')
+  await until(async () => !(await visible()), 4000)
+  await until(async () => (await apiSince(mid)).some((r) => r.text.includes('Eiffel')), 10_000)
+  await overlay.waitForSelector('.reply', { timeout: 10_000 })
+  await until(async () => (await overlay.textContent('.reply')).includes('330'), 10_000)
+  await shot('30f-tray-answer-in-pill')
+
+  // Esc closes it.
+  await overlay.evaluate(() => window.watson.openTray())
+  await until(visible, 4000)
+  await pop.waitForFunction(() => document.activeElement?.classList.contains('tray-input'), null, { timeout: 3000 }).catch(() => {})
+  await pop.keyboard.press('Escape')
+  await until(async () => !(await visible()), 4000)
+  return 'five round actions, Mute toggled and saved, typed question answered in the pill, Esc closes'
+})
+
 // ---------------- Free answers and the side sheet ----------------
 // ChatGPT and Gemini are turned on as websites; easy questions go to them (the fake helper plays
 // the sites), long answers open in the side sheet, and a site's free-limit wall moves on to the next.
@@ -1576,6 +1633,7 @@ await scenario('All free AIs limited: Watson’s own model answers', async () =>
 })
 
 await enableFree(false)
+
 
 await scenario('Settings window', async () => {
   const opened = app.waitForEvent('window', { timeout: 10_000 })
