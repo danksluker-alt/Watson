@@ -37,7 +37,7 @@ import { automations } from './automations'
 import { describeSchedule } from '@shared/schedule'
 import { FREE_PROVIDERS } from '@shared/freeAnswer'
 import { CHORE_NAMES, CHORE_TOOLS } from './chores'
-import { gateReply, outcomeNote, QuestionLimiter, type Outcome } from '@shared/outcomes'
+import { gateReply, handoffOutcome, outcomeNote, QuestionLimiter, type Outcome } from '@shared/outcomes'
 import { holdWidgetDates, widgetDates } from '@shared/widgetDates'
 import { modePromptLine } from '@shared/modes'
 import { modes } from './modes'
@@ -1317,7 +1317,8 @@ export class Brain {
       }
       case 'delegate': {
         const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot, attach_files } = DelegateInput.parse(input)
-        return host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files)
+        const note = await host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files)
+        return outcome(handoffOutcome(name, agent, note), note)
       }
       case 'look': {
         const { app, screenshot } = LookInput.parse(input)
@@ -1346,7 +1347,8 @@ export class Brain {
       }
       case 'ask_several': {
         const { agents, request, sensitive, include_previous_answer, attach_files } = AskSeveralInput.parse(input)
-        return host.askSeveral(agents, request, sensitive, include_previous_answer ?? false, attach_files)
+        const note = await host.askSeveral(agents, request, sensitive, include_previous_answer ?? false, attach_files)
+        return outcome(handoffOutcome(name, agents.join(', '), note), note)
       }
       case 'files_library': {
         const { action, category } = FilesLibraryInput.parse(input)

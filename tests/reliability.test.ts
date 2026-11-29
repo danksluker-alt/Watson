@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Approvals, payloadHash, stableJson } from '../src/main/approval.ts'
-import { gateReply, HEDGE, oneQuestion, outcomeNote, type Outcome } from '../src/shared/outcomes.ts'
+import { gateReply, handoffOutcome, HEDGE, oneQuestion, outcomeNote, PENDING, type Outcome } from '../src/shared/outcomes.ts'
 import { DOUBLE_MS, HOLD_MS, pttIdle, pttStep, type PttAction, type PttEvent } from '../src/shared/holdToTalk.ts'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -100,6 +100,19 @@ test('an unverified action never says done, added or sent', () => {
   assert.ok(out.includes("You're free then."), out)
   assert.equal(gateReply('Done.', [unverified]), HEDGE)
   assert.equal(gateReply('Sent to Claude.', [{ tool: 'delegate', status: 'unverified', what: 'x' }]), HEDGE)
+})
+
+test('a hand-off waiting for its Send card is pending: no "sent" until the user OKs it', () => {
+  const waiting = handoffOutcome('delegate', 'claude', 'Not sent yet: nothing has been typed into Claude.')
+  assert.equal(waiting.status, 'pending')
+  assert.equal(handoffOutcome('delegate', 'claude', 'Not typed yet: if Claude has chats…').status, 'pending')
+  assert.equal(handoffOutcome('delegate', 'claude', 'Sent to Claude. Its answer will be summarized…').status, 'done')
+  assert.equal(gateReply('Sent it to Claude.', [waiting]), PENDING)
+  assert.equal(gateReply('I’ve handed that to Claude. I’ll tell you what comes back.', [waiting]), `${PENDING} I’ll tell you what comes back.`)
+  const ask = 'Say send or press Send on the card.'
+  assert.equal(gateReply(ask, [waiting]), ask)
+  // Its note is passed on as it is (it already tells the model what to say).
+  assert.equal(outcomeNote(waiting, 'Not sent yet.'), 'Not sent yet.')
 })
 
 test('a reply that is already honest is left alone', () => {

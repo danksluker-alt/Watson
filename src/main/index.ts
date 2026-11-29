@@ -1973,9 +1973,14 @@ function confirm(title: string, body: string, actionLabel: string, opts: { paylo
  * An OK for exactly this payload; resolves with the approved, frozen copy (null: declined). The card
  * shows `body` (the payload's text, editable): an edit becomes the new payload, which is what runs.
  */
-async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string }): Promise<T | null> {
+async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string; signal?: AbortSignal }): Promise<T | null> {
   const { id, done } = openConfirm(title, body, actionLabel, { payload, editable: true, files: extra?.files, warning: extra?.warning })
+  // Called off while the card is up (the turn was stopped): the card goes, as a No.
+  const withdraw = () => confirms.get(id)?.(false)
+  if (extra?.signal?.aborted) withdraw()
+  else extra?.signal?.addEventListener('abort', withdraw, { once: true })
   const ok = await done
+  extra?.signal?.removeEventListener('abort', withdraw)
   const approved = approvedPayloads.get(id) as T | undefined
   approvedPayloads.delete(id)
   return ok && approved ? approved : null
@@ -2126,12 +2131,16 @@ function onTimerFire(t: TimerItem) {
 const chatPicks = new Map<string, { resolve: (i: number | null) => void; options: { title: string }[] }>()
 
 /** Shows the "which chat?" card under the hand-off; a tap, a spoken number or Esc answers it. */
-function chooseChat(job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean): Promise<number | null> {
+function chooseChat(job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean, signal?: AbortSignal): Promise<number | null> {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve(null)
     const timer = setTimeout(() => done(null), 10 * 60_000)
+    const withdraw = () => done(null)
+    signal?.addEventListener('abort', withdraw, { once: true })
     function done(i: number | null) {
       if (!chatPicks.has(job.jobId)) return
       clearTimeout(timer)
+      signal?.removeEventListener('abort', withdraw)
       chatPicks.delete(job.jobId)
       // The card goes away once answered.
       const panel = store.state.panel
@@ -3176,11 +3185,10 @@ app.whenReady().then(() => {
   modes.on('change', () => {
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('modes:changed')
   })
-  // Hand-offs that were waiting when Watson quit: read again once the helper is up (never resent).
-  void (async () => {
-    for (let i = 0; i < 50 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))
-    if (helper.ready) restorePendingHandoffs()
-  })()
+  // Hand-offs that were waiting when Watson quit: read again once the helper is up, however long
+  // that takes (a slow first launch, a restart of the helper), and never resent.
+  if (helper.ready) restorePendingHandoffs()
+  else helper.once('ready', () => restorePendingHandoffs())
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))

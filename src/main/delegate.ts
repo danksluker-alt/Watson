@@ -45,14 +45,14 @@ type Deps = {
   /** An AI's answer came back: kept in the chat history and in Watson's short memory. */
   answered: (a: { agent: string; prompt: string; reply: string; spoken: string; panel: Panel | null }) => void
   /** Shows the "which chat?" card; resolves with the option picked, or null when it was dismissed. */
-  chooseChat: (job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean) => Promise<number | null>
+  chooseChat: (job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean, signal?: AbortSignal) => Promise<number | null>
   /** A request that wasn't sent stays in the pill as unsent words. */
   keepUnsent: (text: string) => void
   /**
    * An OK bound to the exact payload: resolves with the approved, frozen copy (an edit on the card
    * needs a new OK), or null. What is typed is that copy, never the text from before the edit.
    */
-  approve?: <T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string }) => Promise<T | null>
+  approve?: <T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string; signal?: AbortSignal }) => Promise<T | null>
   /** Questions and approvals from the agent, and the alerts (optional: older callers and tests). */
   asks?: AskHooks
   /** Hand-offs waiting for an answer, written down so they survive a restart (durableHandoffs.ts). */
@@ -77,6 +77,9 @@ export type StartOptions = {
   /** Files pasted into the message box before the text. Personal files: always confirmed first. */
   files?: AttachedFile[]
 }
+
+/** How long the helper may take to get an agent's box ready (a closed app is launched first). */
+const SEND_DEADLINE_MS = 120_000
 
 /** How long Watson keeps an eye on a chat after its answer (long agentic work, later questions). */
 const WATCH_MS = 2 * 3600_000
@@ -157,6 +160,8 @@ export class Delegations {
   private sentTo = new Map<string, string>()
   /** The chat Watson keeps an eye on per agent after an answer (one per agent; a new request replaces it). */
   private watchers = new Map<string, { jobId: string; stop: () => void }>()
+  /** Cards (the Send confirmation, the chat picker) a job is waiting on: aborted when it's called off, so the card goes too. */
+  private cards = new Map<string, AbortController>()
   private clock: AwakeClock
 
   constructor(private deps: Deps) {
@@ -164,9 +169,20 @@ export class Delegations {
   }
 
   /** An OK for exactly this text; without `approve` (older callers), the plain confirm. */
-  private async approveText<T extends { text: string }>(title: string, body: string, label: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string }): Promise<T | null> {
+  private async approveText<T extends { text: string }>(title: string, body: string, label: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string; signal?: AbortSignal }): Promise<T | null> {
     if (this.deps.approve) return this.deps.approve(title, body, label, payload, extra)
     return (await this.deps.confirm(title, body, label)) ? payload : null
+  }
+
+  /** One controller for the cards of these jobs (a group shares one Send card). */
+  private cardSignal(jobIds: string[]): AbortSignal {
+    const ac = new AbortController()
+    for (const id of jobIds) this.cards.set(id, ac)
+    return ac.signal
+  }
+
+  private dropCards(jobIds: string[]) {
+    for (const id of jobIds) this.cards.delete(id)
   }
 
   /** Stops keeping an eye on an agent's chat (a new request to it, or everything stopping). */
@@ -188,6 +204,8 @@ export class Delegations {
     if (!j || !['confirming', 'choosing', 'sending'].includes(j.status) || this.typing.has(jobId)) return false
     this.called.add(jobId)
     this.update(jobId, { status: 'failed', error: 'Cancelled' })
+    // Its Send card or chat picker goes away too (nothing left to answer).
+    this.cards.get(jobId)?.abort()
     return true
   }
 
@@ -200,6 +218,8 @@ export class Delegations {
     this.gen++
     this.sending = Promise.resolve()
     this.images.clear()
+    for (const ac of new Set(this.cards.values())) ac.abort()
+    this.cards.clear()
     const jobs = this.deps.store.state.jobs.map((j) => (j.status === 'done' || j.status === 'failed' ? j : { ...j, status: 'failed' as const, error: 'Cancelled', endedAt: Date.now() }))
     this.deps.store.set({ jobs })
     if (forget) this.lastChat.clear()
@@ -361,7 +381,9 @@ export class Delegations {
     if (options.length < 2) return { newChat: true }
     this.update(jobId, { status: 'choosing' })
     const job = this.job(jobId)
-    const i = job ? await this.deps.chooseChat(job, `Which ${agent.name} chat?`, options, speakPick) : null
+    const i = job ? await this.deps.chooseChat(job, `Which ${agent.name} chat?`, options, speakPick, this.cards.get(jobId)?.signal) : null
+    // Everything stopped while the picker was up: nothing is kept or sent. (A job called off with
+    // its turn comes back as no pick: its words wait in the pill, and runOne sends nothing.)
     if (this.stale(gen)) return null
     const pick = i === null ? undefined : picks[i]
     if (!pick) {
@@ -429,8 +451,11 @@ export class Delegations {
               ...(files.length ? { files: files.map((f) => f.path) } : {}),
               submit: true,
               returnFocus: settings.returnFocusAfterHandoff,
+              // Past this the helper types nothing; Watson waits a little longer than that, so it
+              // never reports a failure for text that then arrives anyway.
+              deadlineMs: Date.now() + SEND_DEADLINE_MS,
             },
-            90_000, // a closed app is launched first
+            SEND_DEADLINE_MS + 25_000, // a closed app is launched first
           )
           this.images.delete(jobId)
           sentTo = r.bundleId || readFrom
@@ -497,6 +522,7 @@ export class Delegations {
 
   private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean }) {
     const gen = this.gen
+    const signal = this.cardSignal([jobId])
     try {
       if (needsConfirm) {
         const shot = this.job(jobId)?.screenshot
@@ -507,7 +533,7 @@ export class Delegations {
           prompt,
           'Send',
           { agent: agent.id, text: prompt, ...(files?.length ? { files: files.map((f) => f.path) } : {}) },
-          files?.length ? { files, warning: bigFiles(files) } : undefined,
+          { ...(files?.length ? { files, warning: bigFiles(files) } : {}), signal },
         )
         if (!approved || this.called.has(jobId)) {
           this.update(jobId, { status: 'failed', error: 'Cancelled' })
@@ -530,6 +556,7 @@ export class Delegations {
     } finally {
       this.images.delete(jobId)
       this.called.delete(jobId)
+      this.dropCards([jobId])
     }
   }
 
@@ -630,7 +657,9 @@ export class Delegations {
     const names = joinNames(agents.map((a) => a.name))
     if (needsConfirm) {
       const files = jobs[0]?.files
-      const approved = await this.approveText(withFiles(`Send this to ${names}?`, files), prompt, 'Send to all', { agents: agents.map((a) => a.id), text: prompt, ...(files?.length ? { files: files.map((f) => f.path) } : {}) }, files?.length ? { files, warning: bigFiles(files) } : undefined)
+      const ids = jobs.map((j) => j.jobId)
+      const signal = this.cardSignal(ids)
+      const approved = await this.approveText(withFiles(`Send this to ${names}?`, files), prompt, 'Send to all', { agents: agents.map((a) => a.id), text: prompt, ...(files?.length ? { files: files.map((f) => f.path) } : {}) }, { ...(files?.length ? { files, warning: bigFiles(files) } : {}), signal }).finally(() => this.dropCards(ids))
       if (!approved || jobs.some((j) => this.called.has(j.jobId))) {
         for (const j of jobs) this.update(j.jobId, { status: 'failed', error: 'Cancelled' })
         return
@@ -820,7 +849,11 @@ export class Delegations {
       if (found && !seen) {
         seen = true
         this.update(jobId, { verified: true })
-      } else if (!seen && polls === 6) this.update(jobId, { verified: false })
+        console.log(`[watson] outcome: hand-off to ${agentName} done (verified: the request is in its window)`)
+      } else if (!seen && polls === 6) {
+        this.update(jobId, { verified: false })
+        console.log(`[watson] outcome: hand-off to ${agentName} unverified (the request wasn't seen in its window yet)`)
+      }
       // After a restart only a reply under our own request counts (the window has other chats too).
       if (opts.requireFound && !found) continue
       // A free site's "limit reached" or "sign in" wall: no need to wait for it to settle.

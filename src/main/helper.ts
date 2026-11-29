@@ -102,6 +102,7 @@ export class Helper extends EventEmitter {
       if (msg.ev === 'ready') {
         this.ready = true
         this.restarts = 0
+        this.emit('ready')
       }
       if (msg.ev === 'log') console.log('[helper]', msg.message)
       this.emit('event', msg as HelperEvent)

@@ -1470,7 +1470,7 @@ enum AX {
     /// text (after a picture, if one is given) and optionally press Return. `openChat`: the message
     /// must go into the chat with this title; if it can't be opened, nothing is pasted.
     /// Returns the bundle id that received it and whether the picture was taken.
-    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, files: [String] = [], submit: Bool, returnFocus: Bool) throws -> (target: String, imageAttached: Bool?, filesAttached: Int?) {
+    static func sendPrompt(bundleId: String?, url: String?, browser: String?, newChat: Bool, openChat: String?, chatMenu: [String]?, text: String, image: Data?, files: [String] = [], submit: Bool, returnFocus: Bool, deadline: Double? = nil) throws -> (target: String, imageAttached: Bool?, filesAttached: Int?) {
         try requireTrust()
         let previous = frontmost()?.bundleId
         var target = ""
@@ -1518,6 +1518,11 @@ enum AX {
             // Last check right before typing: still the chat that was asked for.
             if let chat, !newChat, let pair = appElement(target), let w = mainWindow(pair.1), !sameTitle(readChats(w).current, chat) {
                 throw fail(17, "The chat “\(chat)” wasn't the open one when it was time to type, so nothing was sent.")
+            }
+            // Watson stops waiting at some point; past its deadline nothing is typed (it would arrive
+            // after Watson already said it didn't work).
+            if let deadline, Date().timeIntervalSince1970 * 1000 > deadline {
+                throw fail(36, "The app took too long to get ready, so nothing was sent.")
             }
         } catch {
             if returnFocus, let previous, previous != target { run("/usr/bin/open", ["-b", previous]) }
@@ -2593,7 +2598,8 @@ func handle(_ msg: [String: Any]) {
                     image: image,
                     files: msg["files"] as? [String] ?? [],
                     submit: msg["submit"] as? Bool ?? true,
-                    returnFocus: msg["returnFocus"] as? Bool ?? true)
+                    returnFocus: msg["returnFocus"] as? Bool ?? true,
+                    deadline: msg["deadlineMs"] as? Double)
                 var data: [String: Any] = ["bundleId": r.target]
                 if let a = r.imageAttached { data["imageAttached"] = a }
                 if let n = r.filesAttached { data["filesAttached"] = n }
