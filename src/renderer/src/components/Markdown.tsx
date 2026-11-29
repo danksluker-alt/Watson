@@ -1,9 +1,11 @@
 // A small Markdown renderer that builds React elements (no innerHTML except KaTeX's own output).
 // Covers what answers actually use: headings, paragraphs, lists, quotes, tables, code (with a copy
 // button), math ($…$, \(…\), $$…$$, \[…\] via KaTeX, bundled with its fonts) and ```chart blocks.
+// Long URLs show as small link chips (the site's name and ↗; the whole address on hover), and tables
+// balance their columns, or turn into one card per row when there isn't room for them.
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { parseChartBlock } from '@shared/freeAnswer'
 import { displayOpen, readDisplay, splitMath } from '@shared/mathText'
 import { BarChart, LineChart } from './Charts'
@@ -27,9 +29,42 @@ const Tex = memo(function Tex({ tex, display }: { tex: string; display: boolean 
   return display ? <div className="md-math" dangerouslySetInnerHTML={{ __html: html }} /> : <span className="md-tex" dangerouslySetInnerHTML={{ __html: html }} />
 })
 
+/** The site a link goes to, for its chip: "khanacademy.org". */
+export function hostOf(href: string): string {
+  try {
+    return new URL(href).hostname.replace(/^www\./, '')
+  } catch {
+    return href.replace(/^https?:\/\//, '').split(/[/?#]/)[0]
+  }
+}
+
+const opener = (href: string) => (e: MouseEvent) => {
+  e.preventDefault()
+  window.watson.openExternal(href)
+}
+
+/** An address written out: the site's name and ↗ (the whole address on hover). */
+function LinkChip({ href }: { href: string }) {
+  return (
+    <a className="md-chip" href={href} title={href} onClick={opener(href)}>
+      <span>{hostOf(href)}</span>
+      <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M4 2.5h5.5V8M9.2 2.8 2.8 9.2" />
+      </svg>
+    </a>
+  )
+}
+
+const looksLikeUrl = (s: string) => /^(https?:\/\/|www\.)\S+$/i.test(s.trim())
+const URL_ONLY = /^\s*(<?https?:\/\/\S+?>?|\[[^\]]+\]\(https?:\/\/[^)\s]+\))\s*$/
+
+// Code, bold, bold, italics, [label](link), <link>, and a bare address (it ends before trailing
+// punctuation: "see https://x.org.").
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|<(https?:\/\/[^>\s]+)>|(https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?'"*_])/g
+
 function plainInline(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g
+  const re = new RegExp(INLINE.source, 'g')
   let last = 0
   let m: RegExpExecArray | null
   let i = 0
@@ -43,19 +78,15 @@ function plainInline(text: string, key: string): ReactNode[] {
     else if (m[5]) {
       const label = m[5].slice(1, m[5].indexOf(']'))
       const href = m[6]
-      out.push(
-        <a
-          key={k}
-          href={href}
-          onClick={(e) => {
-            e.preventDefault()
-            window.watson.openExternal(href)
-          }}
-        >
-          {label}
-        </a>,
-      )
-    }
+      // [https://…](https://…) is an address too: a chip, not a wall of text.
+      if (looksLikeUrl(label)) out.push(<LinkChip key={k} href={href} />)
+      else
+        out.push(
+          <a key={k} href={href} title={href} onClick={opener(href)}>
+            {label}
+          </a>,
+        )
+    } else if (m[7] || m[8]) out.push(<LinkChip key={k} href={m[7] || m[8]} />)
     last = m.index + m[0].length
   }
   if (last < text.length) out.push(text.slice(last))
@@ -153,6 +184,107 @@ function cells(row: string): string[] {
   return out
 }
 
+/** A cell as the reader sees it: link labels instead of markup, an address as its short chip. */
+const visible = (c: string) =>
+  c
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label: string, href: string) => (looksLikeUrl(label) ? `${hostOf(href)} ↗` : label))
+    .replace(/<?(https?:\/\/[^\s>]+)>?/g, (_, href: string) => `${hostOf(href)} ↗`)
+    .replace(/[*_`]/g, '')
+
+type Col = { link: boolean; short: boolean; minPx: number; longText: boolean }
+
+/** What each column holds: only links (a chip each), short values (kept on one line) or text. */
+function columns(head: string[], rows: string[][]): Col[] {
+  return head.map((h, j) => {
+    const raw = rows.map((r) => r[j] ?? '').filter((c) => c.trim())
+    const shown = raw.map(visible)
+    const link = raw.length > 0 && raw.filter((c) => URL_ONLY.test(c)).length >= Math.ceil(raw.length / 2)
+    const longest = Math.max(visible(h).length, ...shown.map((c) => c.length), 0)
+    const avg = shown.length ? shown.reduce((a, c) => a + c.length, 0) / shown.length : 0
+    const word = Math.max(0, ...[h, ...shown].flatMap((c) => c.split(/\s+/)).map((w) => w.length))
+    const short = !link && longest <= 14
+    // Text columns get room for a few words a line (never one word per line); a link chip ~150 px.
+    const minPx = link ? 120 : short ? Math.max(56, longest * 7.4 + 26) : Math.min(260, Math.max(130, word * 7.4 + 26, avg > 40 ? 180 : 0))
+    return { link, short, minPx, longText: avg > 40 }
+  })
+}
+
+/**
+ * A Markdown table: balanced columns (links as chips, short values on one line, text wraps at words).
+ * When the space can't hold it (three or more columns), each row becomes a card: its first column
+ * as the title, the rest as label and value, links at the bottom. Sideways scrolling is the last resort.
+ */
+function MdTable({ head, align, rows, k }: { head: string[]; align: (string | undefined)[]; rows: string[][]; k: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const cols = useMemo(() => columns(head, rows), [head, rows])
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    setWidth(el.clientWidth)
+    const ro = new ResizeObserver((e) => setWidth(Math.round(e[0].contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const need = cols.reduce((a, c) => a + c.minPx, 0)
+  const stacked = width > 0 && head.length >= 3 && (width < need || (cols.some((c) => c.longText) && width < 520))
+  const titleCol = Math.max(0, cols.findIndex((c) => !c.link))
+  const body = stacked ? (
+      <div className="md-cards" data-cols={head.length}>
+        {rows.map((r, ri) => {
+          const links = cols.map((c, j) => (c.link && r[j]?.trim() ? j : -1)).filter((j) => j >= 0)
+          return (
+            <article key={ri} className="md-card">
+              <div className="md-card-title">{inline(r[titleCol] ?? '', `${k}t${ri}`)}</div>
+              <dl>
+                {head.map((h, j) =>
+                  j === titleCol || cols[j].link || !r[j]?.trim() ? null : (
+                    <div key={j} className="md-card-row">
+                      <dt>{inline(h, `${k}l${ri}-${j}`)}</dt>
+                      <dd>{inline(r[j], `${k}v${ri}-${j}`)}</dd>
+                    </div>
+                  ),
+                )}
+              </dl>
+              {links.length > 0 && <div className="md-card-links">{links.map((j) => <Fragment key={j}>{inline(r[j], `${k}k${ri}-${j}`)}</Fragment>)}</div>}
+            </article>
+          )
+        })}
+      </div>
+    ) : (
+    <div className="md-table">
+      <table style={{ minWidth: Math.round(need) }}>
+        <thead>
+          <tr>
+            {head.map((c, j) => (
+              <th key={j} className={cols[j].link ? 'link' : cols[j].short ? 'short' : undefined} style={{ minWidth: Math.round(cols[j].minPx), ...(align[j] ? { textAlign: align[j] as 'left' } : {}) }}>
+                {inline(c, `${k}h${j}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, ri) => (
+            <tr key={ri}>
+              {head.map((_, j) => (
+                <td key={j} className={cols[j].link ? 'link' : cols[j].short ? 'short' : undefined} style={align[j] ? { textAlign: align[j] as 'left' } : undefined}>
+                  {inline(r[j] ?? '', `${k}r${ri}-${j}`)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+  // The box stays put when the table turns into cards, so its width is always measured.
+  return (
+    <div ref={box} className="md-tbl">
+      {body}
+    </div>
+  )
+}
+
 const isBlockStart = (l: string) => /^(```|~~~|#{1,6}\s|>\s?|\s*([-*•+]|\d+[.)])\s+)/.test(l) || Boolean(displayOpen(l)) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)
 
 function blocks(lines: string[], prefix: string): ReactNode[] {
@@ -201,32 +333,7 @@ function blocks(lines: string[], prefix: string): ReactNode[] {
       const rows: string[][] = []
       i += 2
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(cells(lines[i++]))
-      out.push(
-        <div key={key} className="md-table">
-          <table>
-            <thead>
-              <tr>
-                {head.map((c, j) => (
-                  <th key={j} style={align[j] ? { textAlign: align[j] } : undefined}>
-                    {inline(c, `${key}h${j}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, ri) => (
-                <tr key={ri}>
-                  {head.map((_, j) => (
-                    <td key={j} style={align[j] ? { textAlign: align[j] } : undefined}>
-                      {inline(r[j] ?? '', `${key}r${ri}-${j}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      )
+      out.push(<MdTable key={key} k={key} head={head} align={align} rows={rows} />)
       continue
     }
     if (/^>\s?/.test(line)) {
