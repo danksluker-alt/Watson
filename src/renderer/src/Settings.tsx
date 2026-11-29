@@ -5,6 +5,7 @@ import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretN
 import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
 import { Orb } from './components/Orb'
+import { FreeAnswersRow, FreeOrderRow } from './FreeSettings'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
   const [name, setName] = useState('')
@@ -414,6 +415,7 @@ export function SettingsPage() {
             </button>
           </Row>
         ))}
+        <FreeAnswersRow s={s} save={(p) => void save(p)} Row={Row} Toggle={Toggle} />
       </Group>
 
       <Group title="Widgets" icon={<Grid size={11} />} tone="orange">
@@ -521,6 +523,7 @@ export function SettingsPage() {
           <Row label="Return to my app after sending">
             <Toggle on={s.returnFocusAfterHandoff} onChange={(v) => save({ returnFocusAfterHandoff: v })} />
           </Row>
+          {s.freeAnswers && <FreeOrderRow s={s} save={(p) => void save(p)} Row={Row} />}
           <Row label="Add an app">
             <select
               value=""
