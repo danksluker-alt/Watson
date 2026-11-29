@@ -2183,6 +2183,167 @@ await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes,
   return `9 shapes and a morph captured; pill orb 22 px; ${f1 - f0} frames in 0.6 s visible, ${h1 - h0} while hidden; overlay renderer CPU idle ${idle.toFixed(1)} %`
 })
 
+// ---------------- Motion: sampled frame by frame ----------------
+
+/** Per-frame values in a page while `act` runs: `read` is evaluated in the page each animation frame. */
+async function sampleFrames(page, read, act, ms = 1100) {
+  await page.evaluate((src) => {
+    const f = new Function(`return (${src})()`)
+    window.__frames = []
+    const t0 = performance.now()
+    const tick = (t) => {
+      window.__frames.push([t - t0, ...f()])
+      if (t - t0 < 4000) window.__frameRaf = requestAnimationFrame(tick)
+    }
+    window.__frameRaf = requestAnimationFrame(tick)
+  }, read.toString())
+  await sleep(80)
+  await act()
+  await sleep(ms)
+  return page.evaluate(() => {
+    cancelAnimationFrame(window.__frameRaf)
+    return window.__frames
+  })
+}
+
+/** How a value moved: it only goes one way (within `slack`), and no frame takes more than `maxShare` of the trip. */
+function smooth(values, { slack = 2, maxShare = 0.3 } = {}) {
+  const v = values.filter((x) => Number.isFinite(x))
+  const first = v[0]
+  const end = v[v.length - 1]
+  const total = Math.abs(end - first)
+  const dir = Math.sign(end - first)
+  let back = 0
+  let maxStep = 0
+  let moving = 0
+  for (let i = 1; i < v.length; i++) {
+    const d = v[i] - v[i - 1]
+    if (d * dir < 0) back = Math.max(back, -d * dir)
+    maxStep = Math.max(maxStep, Math.abs(d))
+    if (Math.abs(d) > 0.01) moving++
+  }
+  return { total, back, maxStep, moving, share: total ? maxStep / total : 0, ok: total > 0 && back <= slack && maxStep <= Math.max(1, total * maxShare) }
+}
+
+await scenario('Motion: island close, Hide glide, side sheet and orb morph move smoothly, frame by frame', async () => {
+  const out = []
+  const islandRect = () => {
+    const r = document.querySelector('.island').getBoundingClientRect()
+    return [r.width, r.height]
+  }
+  // 1. The editor folds back into the circle: width and height shrink steadily, no jumps.
+  await overlay.evaluate(() => window.watson.takeOver('motion check words'))
+  await overlay.waitForSelector('.island[data-mode="dictate"]', { timeout: 3000 })
+  await sleep(900)
+  const close = await sampleFrames(overlay, islandRect, () => overlay.evaluate(() => window.watson.cancelDraft()))
+  const cw = smooth(close.map((f) => f[1]))
+  const ch = smooth(close.map((f) => f[2]))
+  const gaps = close.slice(1).map((f, i) => f[0] - close[i][0]).sort((a, b) => a - b)
+  assert(cw.ok && ch.ok, `island close: width ${JSON.stringify(cw)} height ${JSON.stringify(ch)} frames ${close.map((f) => `${Math.round(f[0])}:${Math.round(f[1])}x${Math.round(f[2])}`).join(' ')}`)
+  assert(cw.moving >= 10, `island close in only ${cw.moving} frames`)
+  out.push(`island close ${Math.round(cw.total)}×${Math.round(ch.total)} px over ${cw.moving} frames, biggest step ${Math.round(cw.share * 100)}% / ${Math.round(ch.share * 100)}%, median frame ${gaps[gaps.length >> 1].toFixed(1)} ms`)
+
+  // 2. Hide Watson: the window's y, read every 2 ms in the main process, only goes up, a point or two at a time.
+  const glide = async (hidden) => {
+    const run = app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#'))
+      const ys = []
+      const t0 = performance.now()
+      while (performance.now() - t0 < 1000) {
+        ys.push([performance.now() - t0, w.getBounds().y])
+        await new Promise((r) => setTimeout(r, 2))
+      }
+      return ys
+    })
+    await sleep(30)
+    await overlay.evaluate((h) => window.watson.setHidden(h), hidden)
+    return run
+  }
+  try {
+    const up = await glide(true)
+    const ys = up.map((p) => p[1])
+    const g = smooth(ys, { slack: 0, maxShare: 0.25 })
+    // When each new position arrived: evenly spread, not in bursts.
+    const changes = up.filter((p, i) => i && p[1] !== up[i - 1][1]).map((p) => p[0])
+    const waits = changes.slice(1).map((t, i) => t - changes[i])
+    const worst = Math.max(...waits)
+    assert(g.ok && g.maxStep <= 4, `hide glide ${JSON.stringify(g)}`)
+    out.push(`hide glide ${g.total} pt in ${changes.length} moves, ≤${g.maxStep} pt per move, longest pause ${worst.toFixed(0)} ms`)
+    const down = await glide(false)
+    const d = smooth(down.map((p) => p[1]), { slack: 3, maxShare: 0.3 })
+    assert(d.total > 0 && d.maxStep <= 5, `show glide ${JSON.stringify(d)}`)
+    out.push(`back down ≤${d.maxStep} pt per move (a small settle of ${d.back} pt)`)
+  } finally {
+    await overlay.evaluate(() => window.watson.setHidden(false))
+    await until(async () => !(await overlay.evaluate(() => window.watson.getState())).veiled, 3000)
+  }
+
+  // 3. The side sheet slides in from the right edge: its x offset only shrinks, no jumps.
+  const sw = await sheetWin()
+  if ((await sheetState()).items?.length) {
+    await sw.evaluate(() => window.watson.closeSheet())
+    await until(async () => !(await sheetState()).open, 3000)
+    await sleep(700)
+    const slide = await sampleFrames(sw, () => {
+      const el = document.querySelector('.sheet')
+      return [el ? new DOMMatrix(getComputedStyle(el).transform).m41 : NaN]
+    }, () => overlay.evaluate(() => window.watson.openSheet()), 1000)
+    const xs = slide.map((f) => f[1]).filter((x) => Number.isFinite(x))
+    const s = smooth(xs, { slack: 4, maxShare: 0.35 })
+    assert(xs.length > 8 && s.ok, `sheet slide ${JSON.stringify({ ...s, frames: xs.length })}`)
+    out.push(`sheet slid ${Math.round(s.total)} px over ${s.moving} frames, biggest step ${Math.round(s.share * 100)}%`)
+  }
+
+  // 4. The orb: a morph moves each dot steadily at ~60 fps, and a new size carries on without a jump.
+  const win = await brainTab()
+  const card = '.brain-card[data-area="School"]'
+  await win.hover(`${card} .brain-card-head`)
+  await win.click(`${card} .brain-card-orb`)
+  await win.waitForSelector(`${card} .brain-menu`, { timeout: 3000 })
+  await win.click(`${card} .brain-shape[data-shape="cube"]`)
+  await sleep(1800)
+  await win.evaluate(() => (window.__watsonOrbTrace = []))
+  await win.click(`${card} .brain-shape[data-shape="torus"]`)
+  await sleep(1700)
+  const trace = await win.evaluate(() => {
+    const t = window.__watsonOrbTrace
+    window.__watsonOrbTrace = undefined
+    return t
+  })
+  // One orb (each loop has its own id): the biggest one, the hero.
+  const byOrb = new Map()
+  for (const f of trace) byOrb.set(f[5], [...(byOrb.get(f[5]) ?? []), f])
+  const big = [...byOrb.values()].sort((a, b) => b[0][1] - a[0][1] || b.length - a.length)[0]
+  const steps = big.slice(1).map((f, i) => Math.hypot(f[2] - big[i][2], f[3] - big[i][3], f[4] - big[i][4]))
+  const path = steps.reduce((a, b) => a + b, 0)
+  const frameGaps = big.slice(1).map((f, i) => f[0] - big[i][0]).sort((a, b) => a - b)
+  assert(path > 0.05 && Math.max(...steps) < path * 0.12, `orb morph: path ${path.toFixed(3)}, biggest step ${Math.max(...steps).toFixed(3)}`)
+  out.push(`orb morph: dot moved over ${steps.filter((x) => x > 1e-4).length} frames, biggest step ${Math.round((Math.max(...steps) / path) * 100)}% of its path, median frame ${frameGaps[frameGaps.length >> 1].toFixed(1)} ms`)
+  await win.click(`${card} .brain-card-orb`)
+  // The pill's orb changes size mid-life while it holds a mode's shape (the mode's name shows for 6 s
+  // in a 22 px pill orb, then the 24 px circle): the dots stay where they were, no restart from a sphere.
+  await overlay.evaluate(() => window.watson.ask('Start Study Buddy'))
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).mode?.id === 'study-buddy', 3000)
+  await overlay.evaluate(() => window.watson.cancel())
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.evaluate(() => (window.__watsonOrbTrace = []))
+  await until(async () => (await overlay.$('.island.circle')) !== null, 12_000, 50)
+  await sleep(600)
+  const pt = await overlay.evaluate(() => {
+    const t = window.__watsonOrbTrace
+    window.__watsonOrbTrace = undefined
+    return t
+  })
+  await overlay.evaluate(() => window.watson.stopMode())
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).mode, 3000)
+  let jump = 0
+  for (let i = 1; i < pt.length; i++) if (pt[i][1] !== pt[i - 1][1]) jump = Math.max(jump, Math.hypot(pt[i][2] - pt[i - 1][2], pt[i][3] - pt[i - 1][3], pt[i][4] - pt[i - 1][4]))
+  const sizes = new Set(pt.map((f) => f[1]))
+  assert(sizes.size >= 2 && jump < 0.25, `pill orb size change: sizes ${[...sizes].join(',')}, jump ${jump.toFixed(3)}`)
+  out.push(`pill orb ${[...sizes].join('→')} px with no jump (${jump.toFixed(3)})`)
+  return out.join('; ')
+})
+
 await scenario('Brain: a hand-off to Claude gets the context paragraph and its card says so; a free site never does', async () => {
   await talk('Ask Claude to make a study plan for my econ quiz')
   const shaped = overlay.waitForSelector('.porb[data-shape="icosahedron"]', { timeout: 8000, state: 'attached' }).then(() => true).catch(() => false)

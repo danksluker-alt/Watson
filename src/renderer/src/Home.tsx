@@ -368,19 +368,19 @@ export function HomePage() {
         </header>
 
         {tab === 'modes' ? (
-          <div className="home-scroll">
+          <div key={tab} className="home-scroll">
             <ModesPage s={s} />
           </div>
         ) : tab === 'brain' ? (
-          <div className="home-scroll">
+          <div key={tab} className="home-scroll">
             <BrainPage />
           </div>
         ) : tab === 'automations' ? (
-          <div className="home-scroll">
+          <div key={tab} className="home-scroll">
             <Automations s={s} />
           </div>
         ) : tab === 'chat' ? (
-          <div className={clearing ? 'home-scroll chat clearing' : 'home-scroll chat'}>
+          <div key={tab} className={clearing ? 'home-scroll chat clearing' : 'home-scroll chat'}>
             {earlier.length > 0 && (
               <div className="earlier">
                 <button className={showEarlier ? 'earlier-btn open' : 'earlier-btn'} onClick={() => setShowEarlier(!showEarlier)}>
@@ -423,12 +423,12 @@ export function HomePage() {
             <div ref={bottom} />
           </div>
         ) : tab === 'widgets' ? (
-          <div className="home-scroll">
+          <div key={tab} className="home-scroll">
             <WatsonTilesSection query={query} version={h.turns.length} />
             <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
           </div>
         ) : (
-          <div className="home-scroll">
+          <div key={tab} className="home-scroll">
             {jobs.length === 0 && (query ? <Empty icon={<Search size={20} />} tone="search" text="No matches" /> : <Empty icon={<Sparkle size={20} />} tone="handoffs" text="No hand-offs yet" />)}
             {entries.map((e) => {
               if (e.kind === 'group') {

@@ -208,7 +208,12 @@ function veiledBounds(): Rect {
 
 let glide: NodeJS.Timeout | null = null
 
-/** Moves the overlay window smoothly (or at once with Reduce Motion on). */
+/**
+ * Moves the overlay window smoothly (or at once with Reduce Motion on). The position comes from the
+ * clock on a fine 4 ms tick and the window moves only when its point position changes, so steps land
+ * within a few ms of when they're due instead of beating against a 16 ms interval (which stuttered:
+ * some frames moved 2 points, some none). Only the position changes; the size stays.
+ */
 function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
   const win = liveOverlay()
   if (!win) return
@@ -217,15 +222,22 @@ function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
   const reduce = process.platform === 'darwin' && systemPreferences.getAnimationSettings().prefersReducedMotion
   const from = win.getBounds()
   if (reduce || ms <= 0) return win.setBounds(to)
-  const t0 = Date.now()
+  if (from.width !== to.width || from.height !== to.height) win.setBounds({ ...from, width: to.width, height: to.height })
+  const t0 = performance.now()
+  let at = { x: from.x, y: from.y }
   glide = setInterval(() => {
-    const t = Math.min(1, (Date.now() - t0) / ms)
-    if (!win.isDestroyed()) win.setBounds(between(from, to, ease(t)))
+    const t = Math.min(1, (performance.now() - t0) / ms)
+    const p = between(from, to, ease(t))
+    if (!win.isDestroyed() && (p.x !== at.x || p.y !== at.y)) {
+      win.setPosition(p.x, p.y)
+      at = { x: p.x, y: p.y }
+    }
     if (t >= 1 && glide) {
       clearInterval(glide)
       glide = null
+      if (!win.isDestroyed()) win.setBounds(to) // exactly there at the end
     }
-  }, 16)
+  }, 4)
 }
 
 /**
@@ -249,7 +261,7 @@ function setHidden(hidden: boolean) {
 }
 
 // Dragging: the window follows the pointer; on release the new spot is saved.
-let dragging: { cursor0: Electron.Point; win0: Electron.Point; anchor0: { x: number; y: number }; startedAt: number; timer: NodeJS.Timeout } | null = null
+let dragging: { cursor0: Electron.Point; win0: Electron.Point; anchor0: { x: number; y: number }; startedAt: number; timer: NodeJS.Timeout; lastX?: number; lastY?: number } | null = null
 
 function startPillDrag() {
   const win = liveOverlay()
@@ -266,8 +278,14 @@ function startPillDrag() {
       // Safety net: if the release never reached the pill, stop following the cursor.
       if (Date.now() - dragging.startedAt > 30_000) return endPillDrag()
       const c = screen.getCursorScreenPoint()
-      liveOverlay()?.setPosition(Math.round(dragging.win0.x + c.x - dragging.cursor0.x), Math.round(dragging.win0.y + c.y - dragging.cursor0.y))
-    }, 16),
+      const x = Math.round(dragging.win0.x + c.x - dragging.cursor0.x)
+      const y = Math.round(dragging.win0.y + c.y - dragging.cursor0.y)
+      // A fine tick, moving only when the pointer moved: the pill keeps up with the pointer.
+      if (x === dragging.lastX && y === dragging.lastY) return
+      dragging.lastX = x
+      dragging.lastY = y
+      liveOverlay()?.setPosition(x, y)
+    }, 8),
   }
 }
 

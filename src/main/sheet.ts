@@ -32,7 +32,7 @@ export class SideSheet {
   private poll: NodeJS.Timeout | null = null
   private hideTimer: NodeJS.Timeout | null = null
   private awaySince = 0
-  private drag: { cursor0: Electron.Point; win0: Rect; timer: NodeJS.Timeout; startedAt: number } | null = null
+  private drag: { cursor0: Electron.Point; win0: Rect; timer: NodeJS.Timeout; startedAt: number; lastX?: number; lastY?: number } | null = null
 
   constructor(
     private make: MakeWindow,
@@ -135,7 +135,8 @@ export class SideSheet {
       this.set({ docked: false })
     }
     win.setIgnoreMouseEvents(false)
-    const timer = setInterval(() => this.followDrag(), 16)
+    // A fine tick, moving only when the pointer moved: the card keeps up with it without lagging a frame.
+    const timer = setInterval(() => this.followDrag(), 8)
     this.drag = { cursor0, win0, timer, startedAt: Date.now() }
   }
 
@@ -145,7 +146,12 @@ export class SideSheet {
     if (!win || !d) return this.endDrag(false)
     if (Date.now() - d.startedAt > DRAG_MAX_MS) return this.endDrag()
     const p = screen.getCursorScreenPoint()
-    win.setBounds({ x: Math.round(d.win0.x + p.x - d.cursor0.x), y: Math.round(d.win0.y + p.y - d.cursor0.y), width: d.win0.width, height: d.win0.height })
+    const x = Math.round(d.win0.x + p.x - d.cursor0.x)
+    const y = Math.round(d.win0.y + p.y - d.cursor0.y)
+    if (x === d.lastX && y === d.lastY) return
+    d.lastX = x
+    d.lastY = y
+    win.setBounds({ x, y, width: d.win0.width, height: d.win0.height })
   }
 
   /** Released: docks when dropped near the right edge, else remembers the spot for that display. */

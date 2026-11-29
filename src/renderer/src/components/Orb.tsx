@@ -3,7 +3,8 @@
 // once Watson knows what a request is about, it becomes that area's shape and colour (Brain tab);
 // speaking, it pulses. Every change eases each dot to its new place with a little stagger.
 // It only draws while visible (paused in hidden windows and off screen), at 30 fps when nothing
-// moves much and 60 while it changes; with reduced motion it stays a still sphere.
+// moves much and 60 while it changes; with reduced motion it stays a still sphere. A new size carries
+// on from where the dots were (no restart, no flash).
 import { useEffect, useRef } from 'react'
 import type { Phase } from '@shared/types'
 import { dotCount, ORB_DEFAULT_COLOR, shapePoints, type OrbShape } from '@shared/orbShapes'
@@ -41,7 +42,12 @@ function points(shape: OrbShape, n: number): Float32Array {
   return out
 }
 
-type Frames = { __watsonOrbFrames?: number }
+let orbSeq = 0
+
+type Frames = { __watsonOrbFrames?: number; __watsonOrbTrace?: number[][] }
+
+/** Where the dots were when the loop last stopped (a size change restarts it): it carries on from there. */
+type Carry = { n: number; cur: Float32Array; from: Float32Array; to: Float32Array; shape: OrbShape; morphAt: number; color: [number, number, number]; colorFrom: [number, number, number]; colorTo: [number, number, number]; colorAt: number; rot: number; thinkAt: number; thinkStep: number }
 
 /** Whether this window is shown (main says so on hide/show; document.hidden covers occlusion). */
 let windowShown = true
@@ -58,6 +64,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
   // What the loop reads each frame (props change without restarting it).
   const live = useRef({ phase, area: area ?? null, fixedLevel, hold })
   live.current = { phase, area: area ?? null, fixedLevel, hold }
+  const carry = useRef<Carry | null>(null)
   const disc = size <= 64
 
   useEffect(() => {
@@ -65,28 +72,39 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
     const ctx = el?.getContext('2d')
     if (!el || !ctx) return
     const n = dotCount(size)
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
-    el.width = Math.round(size * dpr)
-    el.height = Math.round(size * dpr)
+    const traceId = ++orbSeq
+    let dpr = Math.min(2, window.devicePixelRatio || 1)
+    const fit = () => {
+      el.width = Math.round(size * dpr)
+      el.height = Math.round(size * dpr)
+    }
+    fit()
     const still = matchMedia('(prefers-reduced-motion: reduce)')
     const light = matchMedia('(prefers-color-scheme: light)')
 
-    const cur = new Float32Array(points('sphere', n))
-    let from = new Float32Array(cur)
-    let to = points('sphere', n)
-    let shape: OrbShape = 'sphere'
-    let morphAt = -1e9
+    // A new size (the pill turning into a circle) carries on where the dots were, mid-morph and in
+    // the same colour and turn, instead of starting again from a sphere. A first mount starts
+    // straight at the shape it should show (no morph from a sphere on every mount).
+    const prev = carry.current
+    const s0 = live.current
+    const first: OrbShape = !still.matches && s0.hold && s0.area ? s0.area.shape : 'sphere'
+    const same = prev && prev.n === n
+    const cur = same ? new Float32Array(prev.cur) : new Float32Array(points(prev?.shape ?? first, n))
+    let from = same ? prev.from : new Float32Array(cur)
+    let to = same ? prev.to : points(prev?.shape ?? first, n)
+    let shape: OrbShape = prev?.shape ?? first
+    let morphAt = same ? prev.morphAt : -1e9
     const delay = new Float32Array(n)
     for (let i = 0; i < n; i++) delay[i] = ((i * 0.618034) % 1) * STAGGER_MS
-    let color = rgb(live.current.area?.color ?? ORB_DEFAULT_COLOR)
-    let colorFrom = color
-    let colorTo = color
-    let colorAt = -1e9
-    let rot = 0.6
+    let color = prev?.color ?? rgb(s0.area?.color ?? ORB_DEFAULT_COLOR)
+    let colorFrom = prev?.colorFrom ?? color
+    let colorTo = prev?.colorTo ?? color
+    let colorAt = prev?.colorAt ?? -1e9
+    let rot = prev?.rot ?? 0.6
     let level = 0
     let target = 0
-    let thinkAt = 0
-    let thinkStep = 0
+    let thinkAt = prev?.thinkAt ?? 0
+    let thinkStep = prev?.thinkStep ?? 0
     let last = 0
     let raf = 0
     let onScreen = true
@@ -221,6 +239,8 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       }
       ctx.globalAlpha = 1
       ;(window as Frames).__watsonOrbFrames = ((window as Frames).__watsonOrbFrames ?? 0) + 1
+      // Test seam (e2e): where one dot is each frame, to check morphs move it without jumps.
+      ;(window as Frames).__watsonOrbTrace?.push([now, size, cur[0], cur[1], cur[2], traceId])
       return moving || ct < 1 || s.phase !== 'idle'
     }
 
@@ -230,7 +250,8 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       if (disposed || !visible()) return
       const busy = live.current.phase !== 'idle'
       // 60 fps while something changes, 30 at rest (and for the little pill dots).
-      const gap = busy || now - morphAt < MORPH_MS + STAGGER_MS || now - colorAt < COLOR_MS ? (size < 30 ? 30 : 16) : 32
+      // 60 fps while the dots travel, at every size (a morph at half rate looks steppy even when small).
+      const gap = busy || now - morphAt < MORPH_MS + STAGGER_MS || now - colorAt < COLOR_MS ? 16 : 32
       if (now - last >= gap - 1) {
         const more = draw(now)
         last = now
@@ -250,12 +271,29 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
     }) : null
     io?.observe(el)
     still.addEventListener('change', wake)
+    // Moved to a display with another pixel density: redraw sharp (resizing the canvas clears it,
+    // so a frame is drawn right away).
+    let dprQuery: MediaQueryList | null = null
+    const onDpr = () => {
+      dpr = Math.min(2, window.devicePixelRatio || 1)
+      fit()
+      draw(performance.now())
+      watchDpr()
+    }
+    const watchDpr = () => {
+      dprQuery?.removeEventListener('change', onDpr)
+      dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      dprQuery.addEventListener('change', onDpr)
+    }
+    watchDpr()
     // Props changed (a new phase or area) wake a still orb.
     ;(el as HTMLCanvasElement & { __wake?: () => void }).__wake = wake
     draw(performance.now())
     wake()
     return () => {
       disposed = true
+      carry.current = { n, cur: new Float32Array(cur), from, to, shape, morphAt, color, colorFrom, colorTo, colorAt, rot, thinkAt, thinkStep }
+      dprQuery?.removeEventListener('change', onDpr)
       offLevel()
       cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', wake)

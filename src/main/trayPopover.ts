@@ -102,8 +102,13 @@ export class TrayPopover {
     const reveal = () => {
       const w = this.live()
       if (!w) return
+      // A hidden window comes back showing its last frame (the popover as it was when it closed) for
+      // a moment before the page restarts its entrance: shown see-through until the page has drawn
+      // the first frame of the entrance, so it opens with no flash of the old content.
+      w.setOpacity(0)
       w.show()
       w.focus()
+      setTimeout(() => this.live()?.setOpacity(1), 34)
     }
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(reveal, 30))
     else reveal()

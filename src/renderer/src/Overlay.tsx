@@ -17,7 +17,8 @@ const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9
 // The island's shape: opening has a little life in it, closing settles softly with no bounce.
 // Growing goes wide first, then tall; shrinking folds up first, then narrows, like a sheet being put away.
 const GROW = { type: 'spring' as const, visualDuration: 0.5, bounce: 0.2 }
-const SHRINK = { type: 'spring' as const, visualDuration: 0.52, bounce: 0.04 }
+// No bounce at all: frame sampling showed bounce 0.04 overshooting the circle by ~5 px before settling.
+const SHRINK = { type: 'spring' as const, visualDuration: 0.52, bounce: 0 }
 const islandTransition = (growing: boolean) =>
   growing
     ? { default: GROW, left: GROW, width: GROW, height: { ...GROW, delay: 0.05 }, borderRadius: GROW, scale: SPRING }
@@ -414,6 +415,14 @@ export function Overlay() {
   const mode: Mode = s ? modeOf(s) : 'pill'
   const hold = useHoldToMove(() => window.watson.toggleListen(), mode === 'pill')
   const reduceMotion = useReducedMotion()
+  // The hover lift waits until the island has finished folding into the pill: closing with the
+  // pointer on it (Discard, Send) used to puff it up 4% while it shrank.
+  const [pillSettled, setPillSettled] = useState(true)
+  useEffect(() => {
+    if (mode !== 'pill') return setPillSettled(false)
+    const t = setTimeout(() => setPillSettled(true), 600)
+    return () => clearTimeout(t)
+  }, [mode])
 
   if (!s) return null
 
@@ -477,7 +486,7 @@ export function Overlay() {
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled ? 'none' : undefined }}
         animate={veiled ? veil : { left, width, height, borderRadius: mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
-        whileHover={mode === 'pill' && !hold.holding && !veiled ? { scale: 1.04 } : undefined}
+        whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled ? { scale: 1.04 } : undefined}
         transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing), opacity: { duration: 0.18 } }}
         data-veiled={veiled ? '' : undefined}
       >

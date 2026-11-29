@@ -323,3 +323,11 @@
   `needsConfirm` decides the confirm card. `mail_triage` (one Haiku call) and `mail_draft` (`draftScript`:
   visible draft, never `send`). Updates: `updates.ts`, daily, quiet `update` block; seams
   `WATSON_UPDATES_URL`, `WATSON_CLAUDE_CONFIG`, `globalThis.__watsonConnect`. Release: `npm run release`.
+- Motion: `glideOverlay` moves the window on a 4 ms tick from `performance.now()` and only when its point
+  position changes (a 16 ms interval stuttered). The orb keeps its dots across a size change (`carry`),
+  draws at 60 fps while anything travels, follows devicePixelRatio; test seam `__watsonOrbTrace`. View
+  layers' enter animation restores `pointerEvents` at once (an exit's `none` once stuck on a returning
+  pill). Reduce Motion: a global CSS rule at the end of styles.css plus `<MotionConfig reducedMotion="user">`.
+  e2e "Motion: …" samples island close, Hide glide, sheet slide and orb morph per frame.
+- Spoken OK for a card is a whole plain yes (`isYes`), and No is checked first. `abortTurn()` clears
+  `responding` at once; a cancelled listen ends typing into an app (`endAppDictation`).
