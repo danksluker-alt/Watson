@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], failedSends: [] }
+const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], failedSends: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -54,6 +54,13 @@ const screens = {
 }
 /** Desktop widgets (Notification Center windows), as the real helper lists them. */
 const DESKTOP_WIDGETS = JSON.parse(fs.readFileSync(new URL('../fixtures/desktop-widgets.json', import.meta.url), 'utf8'))
+/** Each widget's own picture (made-up content, PNG with the clear margin the real windows have). */
+const WIDGET_PNGS = Object.fromEntries(DESKTOP_WIDGETS.map((w) => [w.id, fs.readFileSync(new URL(`../fixtures/widgets/${w.id}.png`, import.meta.url)).toString('base64')]))
+/** Screen Recording (POST /screen turns it off for a test). */
+let screenAllowed = true
+/** Calendars and Reminders start unanswered, so first-run setup has a permission to ask for. */
+let calendarAsked = false
+const permissionState = () => ({ microphone: 'granted', speech: 'granted', accessibility: true, calendar: calendarAsked ? 'granted' : 'notDetermined', reminders: calendarAsked ? 'granted' : 'notDetermined', screenRecording: screenAllowed ? 'granted' : 'unknown' })
 /** A 1×1 JPEG standing in for a window capture. */
 const TINY_JPEG = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='
 
@@ -291,7 +298,12 @@ async function handle(msg) {
       return reply(id, [{ id: 'ava', name: 'Ava', language: 'en-US', quality: 'premium' }])
     case 'permissions':
     case 'permissions.request':
-      return reply(id, { microphone: 'granted', speech: 'granted', accessibility: true, calendar: 'granted', reminders: 'granted', screenRecording: 'granted' })
+      if (cmd === 'permissions.request') calendarAsked = true
+      return reply(id, permissionState())
+    case 'permissions.ask':
+      log.permAsks.push(msg.which)
+      if (msg.which === 'calendar') calendarAsked = true
+      return reply(id, permissionState())
     case 'apps.running':
       return reply(id, [{ name: 'Claude', bundleId: CLAUDE }, { name: 'TextEdit', bundleId: USER_APP }, { name: 'Safari', bundleId: BROWSER }])
     case 'frontmost':
@@ -344,6 +356,14 @@ async function handle(msg) {
     }
     case 'widgets.list':
       return reply(id, DESKTOP_WIDGETS)
+    case 'widgets.images': {
+      const ids = Array.isArray(msg.ids) && msg.ids.length ? msg.ids : null
+      const shown = DESKTOP_WIDGETS.filter((w) => !ids || ids.includes(w.id))
+      log.widgetImages.push({ ids, format: msg.format ?? 'jpeg', allowed: screenAllowed })
+      if (!screenAllowed) return reply(id, { allowed: false, widgets: shown })
+      // The model gets a JPEG (a tiny stand-in); the dashboard gets each widget's PNG.
+      return reply(id, { allowed: true, widgets: shown.map((w) => ({ ...w, format: msg.format === 'png' ? 'png' : 'jpeg', image: msg.format === 'png' ? WIDGET_PNGS[w.id] : TINY_JPEG })) })
+    }
     case 'widgets.capture': {
       const ids = Array.isArray(msg.ids) && msg.ids.length ? msg.ids : null
       const shown = DESKTOP_WIDGETS.filter((w) => !ids || ids.includes(w.id))
@@ -425,6 +445,11 @@ http
     if (req.url === '/reset') {
       for (const k of Object.keys(log)) log[k] = []
       answerScale = 1
+      screenAllowed = true
+      return res.end('{}')
+    }
+    if (req.url === '/screen') {
+      screenAllowed = Boolean(body.allowed)
       return res.end('{}')
     }
     if (req.url === '/slow') {

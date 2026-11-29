@@ -12,7 +12,8 @@ import { z } from 'zod'
 import type { Block, MusicApp, Panel, Settings, StockRange, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
-import { getSecret, getSettings } from './settings'
+import { getSecret, getSettings, updateSettings } from './settings'
+import { describePersonality, personalityLine, personalityPatch } from './personality'
 import { parseComparison } from './handoffText'
 import { record, spentToday } from './usage'
 import { getWeather, weatherForModel } from './tools/weather'
@@ -54,6 +55,8 @@ export type ToolHost = {
   /** Put a widget on a screen as a floating window. */
   pin: (kind: WidgetKind, params: Record<string, string>, screen: ScreenChoice) => Promise<string>
   unpin: (kind: WidgetKind | 'all') => void
+  /** Float a desktop widget's live mirror, or open the dashboard's Widgets tab (where they all are). */
+  pinMacWidget: (app: string | undefined, screen: ScreenChoice | 'dashboard') => Promise<string>
   /** Ask the user to OK something (a card with Cancel and the action). */
   confirm: (title: string, body: string, actionLabel: string) => Promise<boolean>
   helper: Helper
@@ -148,14 +151,22 @@ const TimerInput = z.object({
   label: z.string().optional(),
   target: z.string().optional(),
 })
+const PersonalityInput = z.object({
+  style: z.enum(['butler', 'friendly', 'direct', 'custom']).optional(),
+  custom: z.string().optional(),
+  address: z.enum(['sir', 'maam', 'name', 'none']).optional(),
+  name: z.string().optional(),
+  reset: z.boolean().optional(),
+})
 const WIDGETS = ['weather', 'stock', 'calendar', 'reminders', 'notes', 'mail', 'clock', 'battery', 'now_playing', 'timers'] as const
 const PinInput = z.object({
   action: z.enum(['pin', 'unpin']),
-  widget: z.enum([...WIDGETS, 'all']),
+  widget: z.enum([...WIDGETS, 'desktop_widget', 'all']),
+  app: z.string().optional(),
   location: z.string().optional(),
   symbol: z.string().optional(),
   cities: z.array(z.string()).optional(),
-  screen: z.union([z.enum(['this', 'main', 'other']), z.number().int().min(1).max(6)]).optional(),
+  screen: z.union([z.enum(['this', 'main', 'other', 'dashboard']), z.number().int().min(1).max(6)]).optional(),
 })
 
 function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
@@ -359,6 +370,21 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'set_personality',
+      description:
+        'Change how Watson talks or addresses the user, when they ask ("be more casual", "stop calling me sir", "call me Dan", "talk like a pirate", "reset your personality"). Saved for good. Then confirm in one short line, in the new manner.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          style: { type: 'string', enum: ['butler', 'friendly', 'direct', 'custom'] },
+          custom: { type: 'string', description: 'For custom: the manner in a few words, e.g. "a pirate"' },
+          address: { type: 'string', enum: ['sir', 'maam', 'name', 'none'] },
+          name: { type: 'string', description: 'What to call the user' },
+          reset: { type: 'boolean', description: 'Back to the butler, calling the user sir' },
+        },
+      },
+    },
+    {
       name: 'read_clipboard',
       description: 'Read the text the user has copied, when they refer to it ("what I copied", "this text", "summarize/translate/reply to this"). Only when asked.',
       input_schema: { type: 'object', properties: {} },
@@ -371,16 +397,17 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'pin_widget',
       description:
-        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number.',
+        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; screen "dashboard" opens the dashboard\'s Widgets tab, where every desktop widget is mirrored.',
       input_schema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['pin', 'unpin'] },
-          widget: { type: 'string', enum: [...WIDGETS, 'all'] },
+          widget: { type: 'string', enum: [...WIDGETS, 'desktop_widget', 'all'] },
+          app: { type: 'string', description: 'For desktop_widget: its app or name' },
           location: { type: 'string', description: 'For weather' },
           symbol: { type: 'string', description: 'For stock' },
           cities: { type: 'array', items: { type: 'string' }, description: 'For clock' },
-          screen: { description: '"this", "main", "other" or a number', anyOf: [{ type: 'string', enum: ['this', 'main', 'other'] }, { type: 'integer' }] },
+          screen: { description: '"this", "main", "other", a number, or "dashboard"', anyOf: [{ type: 'string', enum: ['this', 'main', 'other', 'dashboard'] }, { type: 'integer' }] },
         },
         required: ['action', 'widget'],
       },
@@ -470,6 +497,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   return [
     "You are Watson, the user's personal assistant on their Mac. You orchestrate their AI apps and show visual answers.",
+    personalityLine(settings),
     spoken
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',
@@ -479,7 +507,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Use memory to remember things only when the user asks you to remember or note something about themselves; to answer "where did I park" and similar, use what you remember.',
     'Timers and alarms ("set a timer for 10 minutes", "wake me at 7") use the timer tool; confirm the length or time in a few words.',
     'Doing something on the Mac at a set time or on a schedule ("turn off my computer at 11", "every weekday at 9 open Slack") uses the automation tool; repeat back what and when.',
-    'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget.',
+    'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget; "add/pin my X widget" (a desktop widget) is pin_widget desktop_widget, with screen "dashboard" when they say dashboard.',
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Use delegate for coding, website changes, email, calendar, documents and anything needing the user\'s connectors. Then say in a few words that you handed it off.',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
@@ -908,6 +936,13 @@ export class Brain {
           throw e
         }
       }
+      case 'set_personality': {
+        const p = PersonalityInput.parse(input)
+        const patch = personalityPatch(p)
+        if (!Object.keys(patch).length) return 'Nothing to change. ' + describePersonality(settings)
+        const next = updateSettings(patch)
+        return `Saved. ${describePersonality(next)}`
+      }
       case 'memory': {
         const { action, text } = MemoryInput.parse(input)
         if (action === 'remember') {
@@ -1009,12 +1044,14 @@ export class Brain {
       }
       case 'pin_widget': {
         const p = PinInput.parse(input)
-        const kind = (p.widget === 'now_playing' ? 'nowPlaying' : p.widget) as WidgetKind | 'all'
+        const kind = (p.widget === 'now_playing' ? 'nowPlaying' : p.widget === 'desktop_widget' ? 'macWidget' : p.widget) as WidgetKind | 'all'
         if (p.action === 'unpin') {
           host.unpin(kind)
-          return kind === 'all' ? 'Removed all pinned widgets.' : `Removed the pinned ${p.widget.replace('_', ' ')} widget.`
+          return kind === 'all' ? 'Removed all pinned widgets.' : `Removed the pinned ${p.widget.replace('_', ' ')} widget${kind === 'macWidget' ? 's' : ''}.`
         }
         if (kind === 'all') throw new Error('Pin one widget at a time.')
+        if (p.widget === 'desktop_widget') return host.pinMacWidget(p.app?.trim() || undefined, p.screen ?? 'this')
+        if (p.screen === 'dashboard') return host.pinMacWidget(undefined, 'dashboard')
         const params: Record<string, string> = {}
         if (p.location) params.location = p.location
         if (p.symbol) params.symbol = p.symbol.toUpperCase()
@@ -1140,7 +1177,7 @@ export class Brain {
       const message = await client.beta.messages.create({
         model: HAIKU,
         max_tokens: 4096,
-        system: 'You are Watson, a voice assistant. You relay answers from the user\'s other AI apps clearly and briefly. Spoken text has no markdown.',
+        system: `You are Watson, a voice assistant. You relay answers from the user's other AI apps clearly and briefly. Spoken text has no markdown. ${personalityLine(settings)}`,
         tools,
         messages,
         output_config: { effort: 'low' },

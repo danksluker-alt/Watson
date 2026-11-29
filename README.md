@@ -50,6 +50,21 @@ Watson writes a log to `~/Library/Logs/Watson/watson.log` (no keys or conversati
 The GitHub Actions workflows in `.github/workflows` only run when started by hand
 (Actions → Run workflow); pushes don't trigger them.
 
+## First run
+
+The first time Watson opens, it greets you in its panel and sets itself up in a short chat, one tap per
+question: how to address you (sir, ma'am, your name or neither), its manner, the voice, how a click
+talks, which AI apps you use, "Hey Watson", and each permission right when it's needed. Every step has
+**Skip**; closing the panel skips the rest. No API calls. **Settings → Set up again** runs it again.
+
+## Personality
+
+Watson is a refined English butler by default: polite, warm, dryly witty and brief, and it calls you
+"sir". Settings → **Personality** switches it to Friendly, Direct or your own words, and sets how it
+addresses you. You can also just say it: "be more casual", "stop calling me sir, call me Dan", "talk like
+a pirate", "reset your personality". The manner applies to what Watson says and shows, never to what it
+types into your other AIs (that stays in your own words).
+
 ## The pill and the Watson window
 
 - At rest Watson is a small circle. It grows into a pill only to tell you something: an AI working
@@ -60,12 +75,19 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
   when you let go, choose **Circle** or **Pill** (a pill that says "Watson" at rest), or **Reset** it
   to the top centre. Near an edge or
   the bottom of the screen the panel shifts or opens upward so it's never cut off.
-- **The dashboard** (right-click the circle → Open dashboard, the ⤢ button in the panel, or the
-  menu-bar icon) has your recent requests as a chat, **AI agents** (what Claude and Grok are working on
-  and every answer and comparison), **Widgets** (the latest weather, stocks, calendar and other things
-  you asked to see), and anything waiting for your OK. It comes forward on its
-  own when something needs confirming (Settings → Agents). History stays on this Mac
-  (`history.json`); **Clear history** removes it.
+- **The dashboard** (right-click the circle → Dashboard, the ⤢ button in the panel, or the
+  menu-bar icon) has your recent requests as a chat (✎ starts a new conversation), **AI agents** (what
+  Claude and Grok are working on and every answer and comparison), **Widgets** (your Mac's desktop widgets,
+  live, plus the latest weather, stocks, calendar and other things you asked to see), **Automations**, and
+  anything waiting for your OK. It comes forward on its own when something needs confirming. History stays
+  on this Mac (`history.json`); the trash button clears it.
+- **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
+  its screen, toward the camera, and disappears. The hotkey, "Hey Watson", a timer, a confirmation or an
+  answer bring it down; when that's done it goes back up. **Show Watson** brings the pill back.
+- **Esc** stops a listen right away, even when another app is in front: Watson holds Esc only while it's
+  listening, thinking or speaking, so Esc in other apps is untouched when it's idle. The island goes
+  straight back to its resting size; dictated words so far are kept (a small dot on the circle, a click
+  brings them back), and an empty listen leaves nothing.
 
 After it answers, Watson listens for a few seconds so you can just keep talking ("and tomorrow?").
 If what it hears isn't meant for it, like you talking to someone else or thinking aloud, it stays quiet
@@ -161,6 +183,18 @@ Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the
   remembers where it is, and refreshes itself.
 - Hover a pinned widget and click × to remove it.
 
+**Any app's widget (Canvas, a bank, iPhone widgets).** macOS runs those widgets only on the desktop and in
+Notification Center, and no app can embed them. So put the widget on your desktop once (right-click the
+desktop → Edit Widgets → drag it out; it can stay covered by windows) and Watson mirrors it:
+
+- Dashboard → **Widgets → On this Mac** shows every desktop widget at its real size, refreshed on this Mac
+  every 90 s while the dashboard is open (no API calls; pictures stay in memory, never saved or logged).
+  The **+** tile shows the three steps above.
+- **Click a widget** to ask Watson about it: only that widget's picture is sent, and the answer appears
+  beside it. **📌** floats it on the screen as a live mirror.
+- "Pin my Stocks widget" pins it; "add my Canvas widget to the dashboard" opens the Widgets tab.
+- Without Screen Recording the section shows one row with a button to that switch in System Settings.
+
 ### Safety
 
 - Anything that sends, deletes, buys, posts, merges or deploys shows the full request and waits
@@ -235,7 +269,8 @@ This builds `release/mac-arm64/Watson.app` with its icon, signed for your Mac on
 - "Show my shortcuts" · "Run my shortcut Morning" (asks first)
 - "What time is it in Tokyo and London?" · "How's my battery?"
 - "Play Midnight City" · "next song" · "pause"
-- "Pin the weather to my other screen" · "Remove the pinned widgets"
+- "Pin the weather to my other screen" · "Remove the pinned widgets" · "Pin my Stocks widget"
+- "Stop calling me sir, call me Dan" · "Be more casual" · "Reset your personality"
 - "Ask Grok what people on X are saying about the new iPhone"
 - "Ask Claude and Grok which of these two flights is the better deal" · "Ask everyone…" (compared side by side)
 - "Send that to Claude and turn it into a short email" (passes the last answer along)
@@ -300,7 +335,7 @@ Every hand-off starts with something you asked for. Watson never loops on its ow
 
 ```bash
 npm run typecheck
-npm test            # reply-extraction unit tests
+npm test            # unit tests (reply extraction, widgets, personality, schedules…)
 npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
 ```
 
@@ -308,8 +343,9 @@ npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
 
 - `tests/e2e/fake-helper.mjs` speaks the native helper's exact protocol. It simulates speech,
   the voice, barge-in, a Claude app (with a chat sidebar) and a browser running Grok that answer
-  after a delay, window text and screenshots for "look", and Calendar, Reminders, Notes, Contacts,
-  Mail, Shortcuts, Spotify and the battery.
+  after a delay, window text and screenshots for "look", desktop widgets (a picture per widget from
+  `tests/fixtures/widgets/`), and Calendar, Reminders, Notes, Contacts, Mail, Shortcuts, Spotify and the
+  battery. `POST /screen {allowed:false}` turns Screen Recording off.
 - `tests/e2e/mock-api.mjs` plays the Claude API (streaming and tool calls) and the weather and
   stock services, and counts the images in each request (only screenshot turns may carry one).
 

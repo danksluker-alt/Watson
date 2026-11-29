@@ -33,6 +33,7 @@ export class Store extends EventEmitter {
     glance: {},
     arranging: false,
     tucked: false,
+    veiled: false,
   }
 
   set(patch: Partial<UIState>) {

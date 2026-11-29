@@ -59,6 +59,12 @@ export const DEFAULT_SETTINGS: Settings = {
   pillShape: 'circle',
   openWindowOnConfirm: true,
   pillPlace: null,
+  onboarded: false,
+  personality: 'butler',
+  customPersonality: '',
+  address: 'sir',
+  userName: '',
+  hidden: false,
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']

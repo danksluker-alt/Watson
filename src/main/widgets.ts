@@ -12,6 +12,7 @@ import { searchMail, unreadMail } from './tools/mail'
 import { getStock } from './tools/stocks'
 import { getWeather } from './tools/weather'
 import { timers } from './timers'
+import { macWidget } from './desktopWidgets'
 
 export type WidgetParams = Record<string, string>
 
@@ -40,6 +41,12 @@ export async function buildWidget(helper: Helper, kind: WidgetKind, params: Widg
     }
     case 'timers':
       return { type: 'timers', data: { items: timers.list() } }
+    case 'macWidget': {
+      // A desktop widget's live mirror (a picture held in memory only).
+      const r = await macWidget(helper, Number(params.id), params.name, params.w ? { width: Number(params.w), height: Number(params.h) } : undefined)
+      if (r.widget?.image && r.widget.id !== Number(params.id)) params.id = String(r.widget.id)
+      return r.widget?.image ? { type: 'macWidget', data: r.widget } : null
+    }
   }
 }
 
@@ -66,10 +73,14 @@ export function paramsOf(block: Block): { kind: WidgetKind; params: WidgetParams
       return { kind: 'nowPlaying', params: { app: block.data.app } }
     case 'timers':
       return { kind: 'timers', params: {} }
+    case 'macWidget':
+      return { kind: 'macWidget', params: macWidgetParams(block.data) }
     default:
       return null
   }
 }
+
+export const macWidgetParams = (w: { id: number; name: string; width: number; height: number }): WidgetParams => ({ id: String(w.id), name: w.name, w: String(w.width), h: String(w.height) })
 
 /** How often a pinned widget refreshes, in seconds. */
 export const REFRESH: Record<WidgetKind, number> = {
@@ -83,4 +94,5 @@ export const REFRESH: Record<WidgetKind, number> = {
   battery: 120,
   nowPlaying: 5,
   timers: 5,
+  macWidget: 90,
 }

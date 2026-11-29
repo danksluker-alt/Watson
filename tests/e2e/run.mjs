@@ -111,7 +111,13 @@ async function scenario(name, fn) {
   } catch (e) {
     const st = await helper('/state').catch(() => ({ commands: [] }))
     const reqs = await apiRequests().catch(() => [])
-    const ui = await overlay.evaluate(() => document.querySelector('.island')?.getAttribute('data-mode') + '/' + document.querySelector('.island')?.getAttribute('data-phase')).catch(() => '?')
+    const ui = await overlay
+      .evaluate(async () => {
+        const s = await window.watson.getState()
+        const set = await window.watson.getSettings()
+        return `${document.querySelector('.island')?.getAttribute('data-mode')}/${document.querySelector('.island')?.getAttribute('data-phase')}${s.draft ? ` draft "${s.draft.text.slice(0, 40)}"` : ''} capture ${s.capture} mode ${set.inputMode}`
+      })
+      .catch(() => '?')
     e.message += ` [said: ${st.spoken?.slice(-2).join(' ').slice(0, 160)}] [ui ${ui}; helper cmds: ${st.commands.slice(-8).join(',')}; last API: ${reqs.slice(-2).map((r) => r.text.slice(0, 40)).join(' | ')}]`
     results.push({ name, ok: false, ms: Date.now() - started, detail: e.message })
     console.log(`  ✗ ${name} — ${e.message}`)
@@ -125,6 +131,54 @@ const assert = (cond, msg) => {
 const spokenText = async () => (await helper('/state')).spoken.join(' ')
 
 console.log('Watson end-to-end scenarios')
+// A fresh profile: first-run setup greets the user on its own.
+const setupShown = await overlay.waitForSelector('.setup-card', { timeout: 15_000 }).then(() => true).catch(() => false)
+const wantSetup = !process.env.ONLY || process.env.ONLY.toLowerCase().split('|').some((o) => 'first run: setup in chat'.includes(o))
+if (!wantSetup) await overlay.evaluate(() => window.watson.setSettings({ onboarded: true }))
+
+const tapSetup = async (step, label) => {
+  await overlay.waitForSelector(`.setup-card[data-step="${step}"]`, { timeout: 5000 })
+  await overlay.click(`.setup-card[data-step="${step}"] .setup-actions button:has-text("${label}")`)
+}
+
+await scenario('First run: setup in chat', async () => {
+  assert(setupShown, 'setup did not start on a fresh profile')
+  const before = (await apiRequests()).length
+  // reset() hid it (like Esc); Settings → Set up again starts it over.
+  await overlay.evaluate(() => window.watson.startSetup())
+  await overlay.waitForSelector('.setup-card[data-step="address"]', { timeout: 5000 })
+  await shot('00a-setup-address')
+  await tapSetup('address', 'By name')
+  await overlay.waitForSelector('.setup-card[data-step="name"] input', { timeout: 5000 })
+  await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
+  await overlay.press('.setup-card[data-step="name"] input', 'Enter')
+  await tapSetup('personality', 'Keep me as I am')
+  await tapSetup('voice', 'Male')
+  await tapSetup('talk', 'Answer right away')
+  await tapSetup('wake', 'Not now')
+  await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
+  // Keep the preset agents as they are (apps found on this Mac would be added).
+  for (const chip of await overlay.$$('.setup-card[data-step="apps"] .setup-chip.on')) {
+    const label = await chip.textContent()
+    if (!/^(Claude|Grok)$/.test(label.trim())) await chip.click()
+  }
+  await shot('00b-setup-apps')
+  await tapSetup('apps', 'Continue')
+  // Calendars weren't answered yet: asked right here, with one tap.
+  await tapSetup('perm-calendar', 'Allow')
+  await overlay.waitForSelector('.setup-card[data-step="widgets"] .mw-chip', { timeout: 5000 })
+  await shot('00c-setup-widgets')
+  await overlay.click('.setup-card[data-step="widgets"] .setup-skip')
+  await overlay.waitForSelector('.panel :text("All set, Dana")', { timeout: 5000 })
+  await shot('00d-setup-done')
+  const s = await overlay.evaluate(() => window.watson.getSettings())
+  assert(s.onboarded && s.address === 'name' && s.userName === 'Dana' && s.inputMode === 'live' && s.voiceGender === 'male' && !s.wakeWord, `settings ${JSON.stringify({ o: s.onboarded, a: s.address, n: s.userName, m: s.inputMode, v: s.voiceGender })}`)
+  assert(s.agents.filter((a) => a.enabled).map((a) => a.id).join(',') === 'claude,grok', 'agents changed')
+  const st = await helper('/state')
+  assert(st.permAsks.join(',') === 'calendar', `asked for ${st.permAsks.join(',')}`)
+  assert((await apiRequests()).length === before, 'setup called the API')
+  return 'greeted on a fresh profile; address, name, voice, talking, AI apps and one permission set by taps; no API calls'
+})
 // Most scenarios talk live; the dictation scenarios switch to the default (dictate, then send).
 await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))
 const setMode = (m) => overlay.evaluate((mode) => window.watson.setSettings({ inputMode: mode }), m)
@@ -940,18 +994,216 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   return `${you} requests as chat bubbles; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
+async function openHome() {
+  const existing = app.windows().find((w) => w.url().includes('#home'))
+  const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openWindow())
+  const win = existing ?? (await opened)
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
+  return win
+}
+
+await scenario('Dashboard mirrors the desktop widgets; a click reads only that one', async () => {
+  const win = await openHome()
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector('.mw-tile[data-id="49"] img', { timeout: 10_000 })
+  const tiles = await win.$$eval('.mw-tile img', (els) => els.length)
+  assert(tiles === 5, `${tiles} mirrored widgets, expected 5`)
+  let st = await helper('/state')
+  assert(st.widgetImages.some((c) => c.format === 'png' && c.ids === null), `mirror requests ${JSON.stringify(st.widgetImages)}`)
+  const before = (await apiRequests()).length
+  await sleep(500)
+  await win.screenshot({ path: path.join(shots, '27d-window-mac-widgets.png') })
+  // The add tile shows the three steps.
+  await win.click('.mw-add')
+  await win.waitForSelector('.mw-add.how .mw-chip', { timeout: 3000 })
+  await win.click('.mw-add')
+  // Clicking the Canvas to-do asks about it: only its picture goes to the model.
+  await win.$eval('.mw-tile[data-id="49"]', (el) => el.click())
+  await win.waitForSelector('.mw-sheet .list-title:has-text("HW - Clubs and Organizations")', { timeout: 10_000 })
+  const reqs = await apiSince(before)
+  assert(reqs.length >= 2 && reqs[0].text.includes('To-do widget'), `requests: ${reqs.map((r) => r.text.slice(0, 40)).join(' | ')}`)
+  // One picture (that widget's), carried through the turn's tool loop: never two in a request.
+  assert(reqs.some((r) => r.images === 1) && reqs.every((r) => r.images <= 1), `images per request: ${reqs.map((r) => r.images).join(',')}`)
+  st = await helper('/state')
+  assert(st.widgetImages.some((c) => JSON.stringify(c.ids) === '[49]' && c.format === 'jpeg'), `widget reads ${JSON.stringify(st.widgetImages)}`)
+  assert(st.widgetCaptures.length === 0, 'took the numbered picture of every widget')
+  await sleep(400)
+  await win.screenshot({ path: path.join(shots, '27e-window-widget-read.png') })
+  // Pin it as a floating live mirror.
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await win.click('.mw-sheet .icon-btn[aria-label="Pin to screen"]')
+  const pin = await opened
+  await pin.waitForSelector('.pinned-mirror img', { timeout: 10_000 })
+  await pin.click('.widget-close', { force: true })
+  await win.keyboard.press('Escape')
+  await until(async () => (await win.$('.mw-sheet')) === null, 3000)
+  // Without Screen Recording: one row with a button to the right System Settings pane.
+  await helper('/screen', { allowed: false })
+  await win.click('.w-section-head .icon-btn[aria-label="Refresh"]')
+  await win.waitForSelector('.mw-allow .btn', { timeout: 5000 })
+  assert((await win.$$('.mw-tile')).length === 0, 'tiles shown without permission')
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '27f-window-widgets-no-permission.png') })
+  await helper('/screen', { allowed: true })
+  await win.close()
+  return `${tiles} live mirrors; a click sent one picture (widget 49) and drew the answer; pinned; no-permission row`
+})
+
+await scenario('Esc closes a listen right away, even from another app; Esc is free when idle', async () => {
+  const escHeld = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Escape'))
+  const island = () => overlay.evaluate(() => ({ mode: document.querySelector('.island')?.getAttribute('data-mode'), w: document.querySelector('.island').getBoundingClientRect().width }))
+  const clearParked = async () => {
+    if (!(await overlay.evaluate(() => window.watson.getState())).parked) return
+    await overlay.evaluate(() => window.watson.openDraft())
+    await sleep(150)
+    await overlay.evaluate(() => window.watson.cancelDraft())
+    await until(async () => !(await overlay.evaluate(() => window.watson.getState())).parked && (await overlay.$('.pill')) !== null, 3000)
+  }
+  assert(!(await escHeld()), 'Esc is taken while Watson is idle')
+  const done = []
+  // Started by a click or the hotkey; Esc in the overlay or while another app is in front (global).
+  for (const [start, esc, capture] of [['click', 'overlay', 'review'], ['hotkey', 'global', 'review'], ['click', 'global', 'live'], ['hotkey', 'overlay', 'live']]) {
+    await overlay.mouse.move(5, 700)
+    await sleep(300)
+    // Resting size: the circle, or a pill if something's on (an event in a few minutes).
+    const restW = (await island()).w
+    if (start === 'click') {
+      await overlay.click('.pill')
+      await overlay.mouse.move(5, 700)
+    } else await overlay.evaluate(() => window.watson.toggleListen())
+    await until(async () => (await helper('/state')).listening, 4000)
+    assert(await escHeld(), 'no global Esc while listening')
+    await overlay.evaluate((c) => window.watson.setCapture(c), capture)
+    await helper('/partial', { text: 'remind me to call the bank' })
+    await until(async () => (await overlay.evaluate(() => window.watson.getState())).transcript.includes('bank'), 3000)
+    const t0 = Date.now()
+    if (esc === 'overlay') await overlay.keyboard.press('Escape')
+    else await app.evaluate(() => globalThis.__watsonEscape())
+    await until(async () => !(await helper('/state')).listening, 1000, 25).catch(() => {
+      throw new Error(`${start}+${esc}: still listening`)
+    })
+    const rest = await until(async () => {
+      const r = await island()
+      return r.mode === 'pill' && r.w <= restW + 1 ? r : null
+    }, 1200, 25).catch(async () => {
+      throw new Error(`${start}+${esc}: island ${JSON.stringify(await island())}`)
+    })
+    const ms = Date.now() - t0
+    const st = await overlay.evaluate(() => window.watson.getState())
+    assert(st.phase === 'idle' && !st.draft && !st.panel, `left ${JSON.stringify({ phase: st.phase, draft: st.draft, panel: Boolean(st.panel) })}`)
+    // Dictated words wait quietly (a dot on the resting circle); a live request is just dropped.
+    if (capture === 'review') assert(st.parked?.text.includes('call the bank') && st.parked.quiet, `parked ${JSON.stringify(st.parked)}`)
+    else assert(!st.parked, 'kept words from a live request')
+    if (capture === 'review' && start === 'click') await shot('34-esc-kept-quietly')
+    done.push(`${start}+${esc} ${Math.round(rest.w)}px in ${ms} ms`)
+    await clearParked()
+    await until(async () => !(await escHeld()), 3000)
+  }
+  // An empty listen leaves nothing behind.
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => (await helper('/state')).listening, 4000)
+  await app.evaluate(() => globalThis.__watsonEscape())
+  await until(async () => (await island()).mode === 'pill' && !(await helper('/state')).listening, 1200, 25)
+  const st = await overlay.evaluate(() => window.watson.getState())
+  assert(!st.parked && !st.draft, 'an empty listen left something')
+  await until(async () => !(await escHeld()), 3000)
+  return `mic off and back to the circle: ${done.join('; ')}; global Esc only while busy`
+})
+
+await scenario('Hide Watson: tucked into the top of the screen, down for the hotkey, then back up', async () => {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  const island = () =>
+    overlay.evaluate(() => {
+      const el = document.querySelector('.island')
+      const cs = getComputedStyle(el)
+      return { op: Number(cs.opacity), pe: cs.pointerEvents, w: el.getBoundingClientRect().width, mode: el.getAttribute('data-mode') }
+    })
+  const overlayTop = () =>
+    app.evaluate(({ BrowserWindow, screen }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#'))
+      const b = w.getBounds()
+      return { y: b.y, top: screen.getDisplayMatching(b).bounds.y }
+    })
+  try {
+    await overlay.evaluate(() => window.watson.setHidden(true))
+    await until(async () => (await state()).veiled, 3000)
+    const gone = await until(async () => {
+      const r = await island()
+      return r.op < 0.05 && r.w <= 30 ? r : null
+    }, 2000, 50).catch(async () => {
+      throw new Error(`island still shown: ${JSON.stringify(await island())}`)
+    })
+    assert(gone.pe === 'none', 'the hidden island still takes clicks')
+    // The window glided up so the island sits at the very top edge (toward the camera).
+    const pos = await until(async () => {
+      const p = await overlayTop()
+      return p.y + 4 <= p.top + 1 ? p : null
+    }, 2000, 50).catch(async () => {
+      throw new Error(`window not at the top: ${JSON.stringify(await overlayTop())}`)
+    })
+    assert((await overlay.evaluate(() => window.watson.getSettings())).hidden, 'not saved')
+    // The hotkey brings it down, listening.
+    await overlay.evaluate(() => window.watson.toggleListen())
+    await until(async () => (await helper('/state')).listening, 4000)
+    await until(async () => !(await state()).veiled, 2000)
+    await until(async () => (await island()).op > 0.95, 2000, 50)
+    await until(async () => (await overlayTop()).y > pos.y + 10, 2000, 50)
+    await shot('35-hidden-came-down')
+    // Done: it goes back up.
+    await overlay.evaluate(() => window.watson.dismiss())
+    await until(async () => (await state()).veiled, 3000)
+    await until(async () => (await island()).op < 0.05, 2000, 50)
+    // Show Watson: the normal pill again.
+    await overlay.evaluate(() => window.watson.setHidden(false))
+    await until(async () => !(await state()).veiled, 2000)
+    const back = await until(async () => {
+      const r = await island()
+      return r.op > 0.95 && r.mode === 'pill' ? r : null
+    }, 2000, 50)
+    assert(!(await overlay.evaluate(() => window.watson.getSettings())).hidden, 'still hidden')
+    return `hidden at the top edge (window y ${pos.y}); came down for the hotkey; hid again; shown as a ${Math.round(back.w)} px pill`
+  } finally {
+    await overlay.evaluate(() => window.watson.setHidden(false))
+  }
+})
+
+await scenario('“Stop calling me sir, call me Dan” changes the personality for good', async () => {
+  await overlay.evaluate(() => window.watson.ask('Stop calling me sir, call me Dan'))
+  await until(async () => (await overlay.evaluate(() => document.body.innerText)).includes('Very good, Dan'), 10_000)
+  const s = await overlay.evaluate(() => window.watson.getSettings())
+  assert(s.address === 'name' && s.userName === 'Dan' && s.personality === 'butler', `settings ${s.address} ${s.userName} ${s.personality}`)
+  const mid = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
+  const next = await until(async () => (await apiSince(mid)).find((r) => r.text.includes('Eiffel')), 10_000)
+  assert(next.system.includes('Call the user Dan') && !next.system.includes('"sir"'), 'the next request does not use the new name')
+  return 'set_personality saved address=name, userName=Dan; the next prompt uses it'
+})
+
 await scenario('Settings window', async () => {
   const opened = app.waitForEvent('window', { timeout: 10_000 })
   await overlay.evaluate(() => window.watson.openSettings())
   const win = await opened
   await win.waitForSelector('.settings-hero', { timeout: 10_000 })
-  await win.setViewportSize({ width: 640, height: 2400 }).catch(() => {})
+  await win.setViewportSize({ width: 640, height: 1800 }).catch(() => {})
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '20-settings.png'), fullPage: true })
-  const agents = await win.$$eval('.group:has(h2:text("Agents")) .row-label span', (els) => els.map((e) => e.textContent))
+  const agents = await win.$$eval('.group:has(h2:text-is("AI apps")) .row-label span', (els) => els.map((e) => e.textContent))
   assert(agents.includes('Grok') && agents.includes('Claude'), `agents: ${agents.join(', ')}`)
+  // The name set by voice shows under Personality.
+  const call = await win.$$eval('.group:has(h2:text-is("Personality")) .segmented button.on', (els) => els.map((e) => e.textContent))
+  const name = await win.inputValue('.group:has(h2:text-is("Personality")) input.text')
+  assert(call.includes('Butler') && call.includes('Name') && name === 'Dan', `personality: ${call.join(', ')} / ${name}`)
+  // Everything technical is folded away until asked for.
+  assert(!(await win.isVisible('.advanced .group')), 'Advanced is open')
+  await win.click('.advanced > summary')
+  await win.waitForSelector('.advanced .group:has(h2:text-is("Cost"))', { timeout: 3000 })
+  await win.setViewportSize({ width: 640, height: 3200 }).catch(() => {})
+  await sleep(400)
+  await win.screenshot({ path: path.join(shots, '20b-settings-advanced.png'), fullPage: true })
   await win.close()
-  return `agents listed: ${agents.slice(0, 7).join(', ')}`
+  return `agents listed: ${agents.slice(0, 7).join(', ')}; personality ${call.join('/')}, ${name}; Advanced folded`
 })
 
 const reqs = await apiRequests()

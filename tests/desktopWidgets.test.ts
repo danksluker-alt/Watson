@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { widgetLabel, widgetsText, type DesktopWidget } from '../src/main/desktopWidgets.ts'
+import { findMacWidget, widgetLabel, widgetsText, widgetText, type DesktopWidget } from '../src/main/desktopWidgets.ts'
 
 // Window names as macOS gives them for desktop widgets (see tests/fixtures/desktop-widgets.json).
 const fixture: DesktopWidget[] = JSON.parse(fs.readFileSync(new URL('./fixtures/desktop-widgets.json', import.meta.url), 'utf8'))
@@ -34,4 +34,19 @@ test('asked about one app: told to find that widget, or say it is not there', ()
   const t = widgetsText(['To-do'], 'Canvas')
   assert.match(t, /asked about Canvas/)
   assert.match(t, /if none of these is Canvas, say so/)
+})
+
+test('one widget picked in the dashboard: its name, read only', () => {
+  const t = widgetText('To-do')
+  assert.match(t, /^Desktop widget: To-do/)
+  assert.match(t, /Read only/)
+})
+
+test('a widget is found by its app or name only when exactly one fits', () => {
+  assert.equal(findMacWidget(fixture, 'Stocks')?.id, 46)
+  assert.equal(findMacWidget(fixture, 'up next')?.id, 48)
+  assert.equal(findMacWidget(fixture, 'weather')?.id, 47)
+  // Canvas's widget is named by its kind ("To-do"), not the app: no guess.
+  assert.equal(findMacWidget(fixture, 'Canvas'), null)
+  assert.equal(findMacWidget(fixture, ''), null)
 })

@@ -1,9 +1,10 @@
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AutomationItem, Block, CompareData, DelegationData, HistoryData, HistoryTurn, UIState } from '@shared/types'
+import type { AutomationItem, Block, CompareData, DelegationData, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
-import { ArrowUp, Bolt, Bubble, Check, Clock, Close, Gear, Grid, Mic, Moon, Power, Sparkle, Speaker, Trash, Warning } from './components/Icons'
+import { ArrowUp, Bolt, Bubble, Check, Clock, Close, Gear, Grid, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, Trash, Warning } from './components/Icons'
+import { MacWidgetsSection } from './MacWidgets'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
 import { Blocks } from './widgets/Blocks'
@@ -51,6 +52,16 @@ function recentWidgets(turns: HistoryTurn[]): WidgetEntry[] {
   return out
 }
 
+/** An icon and one short line. */
+function Empty({ icon, text, tone }: { icon: React.ReactNode; text: string; tone: string }) {
+  return (
+    <div className="home-empty">
+      <div className={`empty-icon ${tone}`}>{icon}</div>
+      <p>{text}</p>
+    </div>
+  )
+}
+
 function AutomationIcon({ a }: { a: AutomationItem }) {
   switch (a.action) {
     case 'shut_down':
@@ -77,21 +88,12 @@ function Automations({ s }: { s: UIState | null }) {
     const m = Math.max(0, Math.round((ms - Date.now()) / 60_000))
     return m < 60 ? `in ${m} min` : `at ${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
   }
-  if (!list.length && !timers.length)
-    return (
-      <div className="home-empty">
-        <div className="empty-icon">
-          <Bolt size={22} />
-        </div>
-        <p>Nothing scheduled.</p>
-        <p className="muted">Try “turn off my Mac at 11 every night”.</p>
-      </div>
-    )
+  if (!list.length && !timers.length) return <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" />
   return (
     <div className="auto-page">
       {list.length > 0 && (
         <section>
-          <h3 className="section-title">Scheduled</h3>
+          <SectionHead icon={<Bolt size={12} />} tone="auto" title="Scheduled" />
           <div className="auto-list">
             {list.map((a) => (
               <div key={a.id} className={a.enabled ? 'auto-row' : 'auto-row off'}>
@@ -116,7 +118,7 @@ function Automations({ s }: { s: UIState | null }) {
       )}
       {timers.length > 0 && (
         <section>
-          <h3 className="section-title">Timers and alarms</h3>
+          <SectionHead icon={<Clock size={12} />} tone="timer" title="Timers and alarms" />
           <div className="auto-list">
             {timers.map((t) => (
               <div key={t.id} className="auto-row">
@@ -139,7 +141,23 @@ function Automations({ s }: { s: UIState | null }) {
   )
 }
 
+function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: string; title: string }) {
+  return (
+    <header className="w-section-head">
+      <span className={`w-section-icon ${tone}`}>{icon}</span>
+      <h3>{title}</h3>
+    </header>
+  )
+}
+
 const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', widgets: 'Widgets', automations: 'Automations' }
+
+const NAV: { tab: Tab; icon: React.ReactNode }[] = [
+  { tab: 'chat', icon: <Bubble size={13} /> },
+  { tab: 'handoffs', icon: <Sparkle size={12} /> },
+  { tab: 'widgets', icon: <Grid size={12} /> },
+  { tab: 'automations', icon: <Bolt size={13} /> },
+]
 
 const STATUS: Record<string, string> = {
   confirming: 'Waiting for your OK',
@@ -158,16 +176,30 @@ export function HomePage() {
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  const [focus, setFocus] = useState<HomeFocus | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void window.watson.getHistory().then(setH)
     void window.watson.getState().then(setS)
+    // Opened for something ("add my Canvas widget to the dashboard"): show that tab.
+    const show = (f: HomeFocus | null) => {
+      if (!f) return
+      setTab(f.tab)
+      setFocus(f)
+      setTimeout(() => setFocus((x) => (x === f ? null : x)), 4000)
+    }
+    void window.watson.homeFocus().then(show)
     const a = window.watson.onHistory(setH)
     const b = window.watson.onState(setS)
+    const c = window.watson.onHomeFocus((f) => {
+      show(f)
+      void window.watson.homeFocus()
+    })
     return () => {
       a()
       b()
+      c()
     }
   }, [])
 
@@ -211,6 +243,8 @@ export function HomePage() {
     setTab('chat')
   }
 
+  const scheduled = (s?.automations.filter((a) => a.enabled).length ?? 0) + (s?.timers.length ?? 0)
+
   // Hand-off cards saved with a turn show the job as it is now, not as it was when asked.
   const live = (blocks: Block[]): Block[] =>
     blocks.map((b) => {
@@ -231,39 +265,41 @@ export function HomePage() {
     <div className="home">
       <aside className="home-side">
         <div className="home-brand">
-          <Orb phase={s?.phase ?? 'idle'} size={26} />
+          <Orb phase={s?.phase ?? 'idle'} size={24} />
           <span>Watson</span>
         </div>
-        <input className="home-search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <label className="home-search">
+          <Search size={13} />
+          <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {query && (
+            <button aria-label="Clear search" onClick={() => setQuery('')}>
+              <Close size={10} />
+            </button>
+          )}
+        </label>
         <nav>
-          <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
-            <Bubble size={16} /> <span className="nav-label">Conversation</span>
-          </button>
-          <button className={tab === 'handoffs' ? 'on' : ''} onClick={() => setTab('handoffs')}>
-            <Sparkle size={15} /> <span className="nav-label">AI agents</span>
-            {activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
-          </button>
-          <button className={tab === 'widgets' ? 'on' : ''} onClick={() => setTab('widgets')}>
-            <Grid size={15} /> <span className="nav-label">Widgets</span>
-          </button>
-          <button className={tab === 'automations' ? 'on' : ''} onClick={() => setTab('automations')}>
-            <Bolt size={15} /> <span className="nav-label">Automations</span>
-            {(s?.automations.filter((a) => a.enabled).length ?? 0) + (s?.timers.length ?? 0) > 0 && (
-              <span className="count">{(s?.automations.filter((a) => a.enabled).length ?? 0) + (s?.timers.length ?? 0)}</span>
-            )}
-          </button>
+          {NAV.map((n) => (
+            <button key={n.tab} className={tab === n.tab ? 'on' : ''} onClick={() => setTab(n.tab)}>
+              <span className={`nav-icon ${n.tab}`}>{n.icon}</span>
+              <span className="nav-label">{TITLES[n.tab]}</span>
+              {n.tab === 'handoffs' && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
+              {n.tab === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
+            </button>
+          ))}
         </nav>
         <div className="home-side-foot">
-          <button className="side-link" onClick={() => window.watson.openSettings()}>
-            <Gear size={14} /> Settings
+          <button className="foot-btn" aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
+            <Gear size={15} />
           </button>
           <button
-            className="side-link"
+            className="foot-btn"
+            aria-label="Clear history"
+            title="Clear history"
             onClick={() => {
               if (confirm('Clear Watson’s history on this Mac? This can’t be undone.')) window.watson.clearHistory()
             }}
           >
-            <Trash size={14} /> Clear history
+            <Trash size={15} />
           </button>
         </div>
       </aside>
@@ -288,6 +324,11 @@ export function HomePage() {
 
         <header className="home-head">
           <h2>{TITLES[tab]}</h2>
+          {tab === 'chat' && (
+            <button className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => window.watson.newConversation()}>
+              <Pencil size={15} />
+            </button>
+          )}
         </header>
 
         {tab === 'automations' ? (
@@ -295,14 +336,18 @@ export function HomePage() {
             <Automations s={s} />
           </div>
         ) : tab === 'chat' ? (
-          <div className="home-scroll">
-            {groups.length === 0 && (
-              <div className="home-empty">
-                <Orb phase="idle" size={44} />
-                <p>{query ? 'Nothing matches that search.' : 'Your requests and Watson’s answers will appear here.'}</p>
-                {!query && <p className="muted">Press ⌥ Space and talk, or type below.</p>}
-              </div>
-            )}
+          <div className="home-scroll chat">
+            {groups.length === 0 &&
+              (query ? (
+                <Empty icon={<Search size={20} />} tone="search" text="No matches" />
+              ) : (
+                <div className="home-empty">
+                  <Orb phase="idle" size={48} />
+                  <p>
+                    <kbd>⌥</kbd> <kbd>Space</kbd>
+                  </p>
+                </div>
+              ))}
             {groups.map((g) => (
               <section key={g.day}>
                 <div className="day">{g.day}</div>
@@ -342,32 +387,34 @@ export function HomePage() {
           </div>
         ) : tab === 'widgets' ? (
           <div className="home-scroll">
-            {widgets.length === 0 && (
-              <div className="home-empty">
-                <p>{query ? 'Nothing matches that search.' : 'Weather, stocks, your calendar, comparisons and other things you ask to see collect here.'}</p>
-              </div>
-            )}
-            <div className="widget-grid">
-              {widgets.map((w) => (
-                <div key={w.key} className="widget-tile">
-                  <div className="widget-tile-head">
-                    <span className="widget-tile-title">{w.title ?? w.you}</span>
-                    <span className="stamp">
-                      {dayLabel(w.at)} · {time(w.at)}
-                    </span>
-                  </div>
-                  <Blocks blocks={[w.block]} />
+            <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
+            <section className="w-section">
+              <SectionHead icon={<Sparkle size={11} />} tone="watson" title="From Watson" />
+              {widgets.length === 0 ? (
+                <div className="w-none">
+                  <Grid size={16} />
+                  <span>{query ? 'No matches' : 'Nothing yet'}</span>
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="widget-grid">
+                  {widgets.map((w) => (
+                    <div key={w.key} className="widget-tile">
+                      <div className="widget-tile-head">
+                        <span className="widget-tile-title">{w.title ?? w.you}</span>
+                        <span className="stamp">
+                          {dayLabel(w.at)} · {time(w.at)}
+                        </span>
+                      </div>
+                      <Blocks blocks={[w.block]} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
         ) : (
           <div className="home-scroll">
-            {jobs.length === 0 && (
-              <div className="home-empty">
-                <p>{query ? 'Nothing matches that search.' : 'When Watson hands something to Claude, Grok or another app, it shows up here with the full answer.'}</p>
-              </div>
-            )}
+            {jobs.length === 0 && (query ? <Empty icon={<Search size={20} />} tone="search" text="No matches" /> : <Empty icon={<Sparkle size={20} />} tone="handoffs" text="No hand-offs yet" />)}
             {entries.map((e) => {
               if (e.kind === 'group') {
                 const live = e.jobs.some((j) => !['done', 'failed'].includes(j.status))
@@ -450,7 +497,7 @@ export function HomePage() {
             send()
           }}
         >
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask Watson, or “ask Claude to…”" spellCheck={false} />
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask Watson" spellCheck={false} />
           <button type="submit" className="send" disabled={!text.trim()} aria-label="Send">
             <ArrowUp size={15} />
           </button>

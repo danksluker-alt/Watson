@@ -163,6 +163,98 @@ export const InsertText = ({ size, ...p }: P) => (
   </svg>
 )
 
+const line = (size: number | undefined, p: Omit<P, 'size'>, w = 1.9) => ({ ...base(size), ...p, stroke: 'currentColor', strokeWidth: w, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const })
+
+export const Monitor = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="2.5" y="4" width="19" height="12.5" rx="2.2" />
+    <path d="M9 20.5h6M12 16.5v4" />
+  </svg>
+)
+
+export const Plus = ({ size, ...p }: P) => (
+  <svg {...line(size, p, 2.2)}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+
+export const Refresh = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M20 11.5A8 8 0 1 0 17.7 17" />
+    <path d="M20 5v6.5h-6.5" />
+  </svg>
+)
+
+export const Search = ({ size, ...p }: P) => (
+  <svg {...line(size, p, 2)}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M16 16l4.5 4.5" />
+  </svg>
+)
+
+/** A pointer clicking: "right-click". */
+export const PointerClick = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M9 9l10 3.6-4.3 1.6L13 18.6z" fill="currentColor" fillOpacity={0.18} />
+    <path d="M5.5 3.5l1 2.2M3 7.5l2.3.6M9.5 2.5l-.5 2.4" />
+  </svg>
+)
+
+/** Dragging something into place. */
+export const Drag = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="3" y="3" width="9" height="9" rx="2.2" strokeDasharray="2.4 2.2" />
+    <rect x="11" y="11" width="10" height="10" rx="2.6" fill="currentColor" fillOpacity={0.18} />
+  </svg>
+)
+
+export const Lock = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.4" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+  </svg>
+)
+
+export const Key = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <circle cx="8" cy="15" r="4.5" />
+    <path d="M11.3 11.7L20 3M16.5 6.5l2.5 2.5M14.5 8.5l2 2" />
+  </svg>
+)
+
+export const Globe = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c2.6 2.5 3.8 5.5 3.8 9s-1.2 6.5-3.8 9c-2.6-2.5-3.8-5.5-3.8-9S9.4 5.5 12 3z" />
+  </svg>
+)
+
+export const Hand = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M8 12.5V5.8a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 10.8V6.2a1.6 1.6 0 0 1 3.2 0v7.3c0 4-2.6 7-6.6 7-2.6 0-4.3-1.3-5.6-3.4L3.6 14a1.6 1.6 0 0 1 2.6-1.8L8 14.3" />
+  </svg>
+)
+
+export const Calendar = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="3.5" y="5" width="17" height="15.5" rx="2.6" />
+    <path d="M3.5 10h17M8 3v4M16 3v4" />
+  </svg>
+)
+
+export const Checklist = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M4 6.5l1.5 1.5L8 5.5M4 13.5l1.5 1.5L8 12.5M11.5 7h8.5M11.5 14h8.5M4.5 19.5h.1M11.5 19.5h8.5" />
+  </svg>
+)
+
+export const Person = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <circle cx="12" cy="7.5" r="3.5" />
+    <path d="M5 20.5c.8-3.8 3.6-6 7-6s6.2 2.2 7 6" />
+  </svg>
+)
+
 // ---------------- Weather (multicolor, like SF Symbols) ----------------
 
 const SUN = '#FFD60A'

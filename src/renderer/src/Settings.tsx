@@ -1,8 +1,8 @@
-// Settings, laid out like macOS System Settings: grouped, inset rows.
+// Settings, kept simple: a few plain groups, everything technical folded into Advanced.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { addAppAgent, isAiApp, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
-import { Check, Warning } from './components/Icons'
+import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { Orb } from './components/Orb'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
@@ -21,7 +21,7 @@ function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
       }}
     >
       <input className="text narrow-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
-      <input className="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+      <input className="text url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
       <button className="btn small primary" disabled={!ok}>
         Add
       </button>
@@ -38,22 +38,29 @@ const host = (u?: string) => {
 }
 
 
-function Group({ title, footer, children }: { title?: string; footer?: ReactNode; children: ReactNode }) {
+type Tone = 'blue' | 'red' | 'pink' | 'purple' | 'orange' | 'green' | 'gray'
+
+function Group({ title, icon, tone = 'gray', children }: { title?: string; icon?: ReactNode; tone?: Tone; children: ReactNode }) {
   return (
     <section className="group">
-      {title && <h2>{title}</h2>}
+      {title && (
+        <h2>
+          {icon && <span className={`group-icon ${tone}`}>{icon}</span>}
+          {title}
+        </h2>
+      )}
       <div className="group-box">{children}</div>
-      {footer && <p className="group-foot">{footer}</p>}
     </section>
   )
 }
 
-function Row({ label, hint, children }: { label: string; hint?: ReactNode; children?: ReactNode }) {
+/** A setting: its name on the left, the control on the right. Any explanation is a tooltip, not text. */
+function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode; icon?: ReactNode; children?: ReactNode }) {
   return (
     <div className="row">
-      <div className="row-label">
+      {icon && <span className="row-lead">{icon}</span>}
+      <div className="row-label" title={typeof hint === 'string' ? hint : undefined}>
         <span>{label}</span>
-        {hint && <small>{hint}</small>}
       </div>
       <div className="row-control">{children}</div>
     </div>
@@ -112,17 +119,44 @@ function SecretField({ name, saved, placeholder, onSaved }: { name: SecretName; 
   )
 }
 
-function PermissionRow({ label, state, pane }: { label: string; state: string | boolean | undefined; pane: Parameters<Window['watson']['openPrivacyPane']>[0] }) {
-  const ok = state === true || state === 'granted'
+const PERSONALITIES: [Settings['personality'], string][] = [
+  ['butler', 'Butler'],
+  ['friendly', 'Friendly'],
+  ['direct', 'Direct'],
+  ['custom', 'Custom'],
+]
+
+const ADDRESSES: [Settings['address'], string][] = [
+  ['sir', 'Sir'],
+  ['maam', 'Ma’am'],
+  ['name', 'Name'],
+  ['none', 'None'],
+]
+
+type Pane = Parameters<Window['watson']['openPrivacyPane']>[0]
+
+const PERMS: { key: keyof PermissionStatus; label: string; pane: Pane; icon: ReactNode }[] = [
+  { key: 'microphone', label: 'Microphone', pane: 'Microphone', icon: <Mic size={14} /> },
+  { key: 'speech', label: 'Speech Recognition', pane: 'SpeechRecognition', icon: <Wave size={14} /> },
+  { key: 'accessibility', label: 'Accessibility', pane: 'Accessibility', icon: <Hand size={14} /> },
+  { key: 'calendar', label: 'Calendars', pane: 'Calendars', icon: <Calendar size={14} /> },
+  { key: 'reminders', label: 'Reminders', pane: 'Reminders', icon: <Checklist size={14} /> },
+  { key: 'screenRecording', label: 'Screen Recording', pane: 'ScreenCapture', icon: <Monitor size={14} /> },
+]
+
+const allowed = (v: string | boolean | undefined) => v === true || v === 'granted'
+
+function PermissionRow({ label, state, pane, icon }: { label: string; state: string | boolean | undefined; pane: Pane; icon: ReactNode }) {
+  const ok = allowed(state)
   return (
-    <Row label={label}>
-      <span className={ok ? 'perm ok' : 'perm'}>
-        {ok ? <Check size={12} /> : <Warning size={12} />}
-        {ok ? 'Allowed' : state === 'denied' ? 'Denied' : 'Not yet'}
-      </span>
-      {!ok && (
+    <Row label={label} icon={icon}>
+      {ok ? (
+        <span className="perm ok">
+          <Check size={12} /> Allowed
+        </span>
+      ) : (
         <button className="btn small" onClick={() => window.watson.openPrivacyPane(pane)}>
-          Open
+          Allow
         </button>
       )}
     </Row>
@@ -145,7 +179,11 @@ export function SettingsPage() {
     poll()
     const t = setInterval(poll, 3000)
     // Voices downloaded in System Settings show up when you come back.
-    const refresh = () => void window.watson.voices().then(setVoices)
+    const refresh = () => {
+      void window.watson.voices().then(setVoices)
+      // Watson may have changed some by voice ("call me Dan").
+      void window.watson.getSettings().then(setS)
+    }
     window.addEventListener('focus', refresh)
     return () => {
       clearInterval(t)
@@ -177,55 +215,71 @@ export function SettingsPage() {
   const foundAi = installed.filter((a) => isAiApp(a) && !s.agents.some((g) => g.bundleId === a.bundleId))
   const setAgent = (id: string, patch: Partial<AgentTarget>) => save({ agents: s.agents.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
 
+  const missing = perm ? PERMS.filter((p) => !allowed(perm[p.key])) : []
+  const keys = s.hotkey.replace('Alt', '⌥').replace('Shift', '⇧').replace('Command', '⌘').split('+')
+
   return (
     <div className="settings">
       <div className="drag" />
       <header className="settings-hero">
-        <Orb phase="idle" size={56} />
-        <div>
+        <Orb phase="idle" size={48} />
+        <div className="hero-text">
           <h1>Watson</h1>
-          <p>Your voice assistant. Press {s.hotkey.replace('Alt', '⌥').replace('+', ' ')} anywhere to talk.</p>
+          <p>
+            {keys.map((k) => (
+              <kbd key={k}>{k}</kbd>
+            ))}
+          </p>
         </div>
+        <button className="btn small" onClick={() => window.watson.startSetup()}>
+          Set up again
+        </button>
       </header>
 
-      <Group
-        title="Claude"
-        footer={
-          <>
-            Quick questions use Claude Haiku 5.5 (about $0.0002 each). Requests that need reasoning use Claude Sonnet 5.5. Keys are encrypted with your Mac’s Keychain and never leave this Mac except to call the API.{' '}
-            <a onClick={() => window.watson.openExternal('https://console.anthropic.com/settings/keys')}>Get an API key</a>
-          </>
-        }
-      >
-        <Row label="Anthropic API key">
+      <Group title="Personality" icon={<Person size={12} />} tone="green">
+        <Row label="Manner">
+          <div className="segmented light">
+            {PERSONALITIES.map(([v, label]) => (
+              <button key={v} className={s.personality === v ? 'on' : ''} onClick={() => save({ personality: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {s.personality === 'custom' && (
+          <Row label="In your words">
+            <input key={s.customPersonality} className="text" maxLength={200} placeholder="e.g. a cheerful pirate" defaultValue={s.customPersonality} onBlur={(e) => save({ customPersonality: e.target.value.trim() })} />
+          </Row>
+        )}
+        <Row label="Call me">
+          <div className="segmented light">
+            {ADDRESSES.map(([v, label]) => (
+              <button key={v} className={s.address === v ? 'on' : ''} onClick={() => save({ address: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {s.address === 'name' && (
+          <Row label="Name">
+            <input key={s.userName} className="text" maxLength={40} placeholder="Your name" defaultValue={s.userName} onBlur={(e) => save({ userName: e.target.value.trim() })} />
+          </Row>
+        )}
+      </Group>
+
+      <Group title="Claude" icon={<Key size={12} />} tone="orange">
+        <Row label="API key">
           <SecretField name="anthropic" saved={secrets.anthropic} placeholder="sk-ant-…" onSaved={setSecrets} />
-        </Row>
-        <Row label="Smart model choice" hint="Sonnet only when it’s needed">
-          <Toggle on={s.smartRouting} onChange={(v) => save({ smartRouting: v })} />
-        </Row>
-        <Row label="Web search" hint="About $0.01 per search">
-          <Toggle on={s.webSearch} onChange={(v) => save({ webSearch: v })} />
-        </Row>
-        <Row label="Daily budget" hint="Watson stops calling the API after this">
-          <span className="money">
-            $
-            <input type="number" min={0} step={0.1} value={s.dailyBudgetUsd} onChange={(e) => save({ dailyBudgetUsd: Number(e.target.value) })} />
-          </span>
+          {!secrets.anthropic && (
+            <button className="link" onClick={() => window.watson.openExternal('https://console.anthropic.com/settings/keys')}>
+              Get a key
+            </button>
+          )}
         </Row>
       </Group>
 
-      <Group
-        title="Voice"
-        footer={
-          <>
-            The most human voices are Apple’s Siri voices, a free download in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.
-          </>
-        }
-      >
-        <Row label="Talk shortcut" hint="e.g. Alt+Space, Command+Shift+Space">
-          <input className="text" defaultValue={s.hotkey} onBlur={(e) => e.target.value.trim() && save({ hotkey: e.target.value.trim() })} />
-        </Row>
-        <Row label="When I click Watson or use the talk shortcut" hint={s.inputMode === 'review' ? 'See and edit your words first' : 'Watson answers as soon as you stop'}>
+      <Group title="Talking" icon={<Mic size={12} />} tone="red">
+        <Row label="When I click Watson" hint={s.inputMode === 'review' ? 'See and edit your words first' : 'Watson answers as soon as you stop'}>
           <div className="segmented light">
             <button className={s.inputMode === 'review' ? 'on' : ''} onClick={() => save({ inputMode: 'review' })}>
               Dictate, then send
@@ -235,15 +289,12 @@ export function SettingsPage() {
             </button>
           </div>
         </Row>
-        <Row label={s.inputMode === 'review' ? 'Talk live shortcut' : 'Dictate shortcut'} hint="The other way of talking, on its own shortcut">
-          <input className="text" defaultValue={s.reviewHotkey} onBlur={(e) => e.target.value.trim() && save({ reviewHotkey: e.target.value.trim() })} />
-        </Row>
         <Row label="Listen for “Hey Watson”" hint="Say it to start a live conversation. Listens on this Mac only, so the orange microphone dot stays on while Watson is idle.">
           <Toggle on={s.wakeWord} onChange={(v) => save({ wakeWord: v })} />
         </Row>
-        <Row label="Sounds" hint="Soft chimes when Watson listens and answers">
-          <Toggle on={s.sounds} onChange={(v) => save({ sounds: v })} />
-        </Row>
+      </Group>
+
+      <Group title="Voice" icon={<Speaker size={12} />} tone="pink">
         <Row label="Mute Watson" hint="Answers are shown instead of spoken. Your Mac’s sound isn’t changed.">
           <Toggle on={s.muted} onChange={(v) => { window.watson.setMuted(v); setS({ ...s, muted: v }) }} />
         </Row>
@@ -282,93 +333,33 @@ export function SettingsPage() {
             ))}
           </select>
         </Row>
-        <Row label="Echo cancellation" hint="Lets you interrupt Watson on speakers">
-          <Toggle on={s.echoCancellation} onChange={(v) => save({ echoCancellation: v })} />
-        </Row>
-        <Row label="Keep listening after answers" hint="Seconds to wait for a follow-up">
-          <input type="number" className="narrow" min={0} max={20} value={s.followUpSeconds} onChange={(e) => save({ followUpSeconds: Number(e.target.value) })} />
-        </Row>
       </Group>
 
-      <Group
-        title="Agents"
-        footer="Watson types into these for you when a request needs them, or when you name one (“ask Grok…”): coding, your website, email, anything using their connectors. Websites open in your default browser, signed in as you. Answers come back as a short spoken summary. Watson asks before anything that sends, deletes, buys or publishes."
-      >
+      <Group title="AI apps" icon={<Sparkle size={11} />} tone="purple">
         {s.agents.map((a) => (
-          <Row key={a.id} label={a.name} hint={a.kind === 'web' ? `Website · ${host(a.url)}` : `Mac app · ${a.bundleId}`}>
+          <Row key={a.id} label={a.name} hint={a.kind === 'web' ? host(a.url) : a.bundleId} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
             {s.defaultAgent === a.id ? (
               <span className="tag">Default</span>
             ) : (
-              <button className="link" onClick={() => save({ defaultAgent: a.id })}>
-                Make default
-              </button>
+              a.enabled && (
+                <button className="link subtle" onClick={() => save({ defaultAgent: a.id })}>
+                  Make default
+                </button>
+              )
             )}
             <Toggle on={a.enabled} onChange={(v) => setAgent(a.id, { enabled: v })} />
           </Row>
         ))}
         {foundAi.map((a) => (
-          <Row key={a.bundleId} label={a.name} hint="AI app found on this Mac">
+          <Row key={a.bundleId} label={a.name} icon={<Monitor size={14} />}>
             <button className="btn small primary" onClick={() => void save({ agents: addAppAgent(s.agents, a) })}>
               Add
             </button>
           </Row>
         ))}
-        <Row label="Add another app" hint="Any app on this Mac">
-          <select
-            value=""
-            onChange={(e) => {
-              const app = installed.find((x) => x.bundleId === e.target.value)
-              if (app) void save({ agents: addAppAgent(s.agents, app) })
-            }}
-          >
-            <option value="">Choose an app…</option>
-            {installed
-              .filter((a) => !s.agents.some((g) => g.bundleId === a.bundleId))
-              .map((a) => (
-                <option key={a.bundleId} value={a.bundleId}>
-                  {a.name}
-                </option>
-              ))}
-          </select>
-        </Row>
-        <Row label="Add a chat website" hint="Any AI you use in the browser">
-          <AddWebsite
-            onAdd={(name, url) => {
-              const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-web`
-              void save({ agents: [...s.agents.filter((a) => a.id !== id), { id, name, kind: 'web', url, enabled: true }] })
-            }}
-          />
-        </Row>
-        <Row label="Ask before every hand-off">
-          <Toggle on={s.confirmHandoffs} onChange={(v) => save({ confirmHandoffs: v })} />
-        </Row>
-        <Row label="Open the Watson window when something needs my OK" hint="Hand-offs that send, delete or buy">
-          <Toggle on={s.openWindowOnConfirm} onChange={(v) => save({ openWindowOnConfirm: v })} />
-        </Row>
-        <Row label="Return to my app after sending">
-          <Toggle on={s.returnFocusAfterHandoff} onChange={(v) => save({ returnFocusAfterHandoff: v })} />
-        </Row>
       </Group>
 
-      <Group
-        title="Widgets"
-        footer={
-          <>
-            Weather is from Open-Meteo and stocks from Yahoo Finance, both free with no key. To have Watson start a specific song, create a free app at{' '}
-            <a onClick={() => window.watson.openExternal('https://developer.spotify.com/dashboard')}>developer.spotify.com</a> and paste its Client ID and Secret.
-          </>
-        }
-      >
-        <Row label="Music app">
-          <div className="segmented light">
-            <button className={s.musicApp === 'spotify' ? 'on' : ''} onClick={() => save({ musicApp: 'spotify' })}>
-              Spotify
-            </button>
-            <button className={s.musicApp === 'music' ? 'on' : ''} onClick={() => save({ musicApp: 'music' })}>
-              Apple Music
-            </button>
-          </div>
-        </Row>
+      <Group title="Widgets" icon={<Grid size={11} />} tone="orange">
         <Row label="Home city">
           <input className="text" defaultValue={s.homeCity} onBlur={(e) => e.target.value.trim() && save({ homeCity: e.target.value.trim() })} />
         </Row>
@@ -381,46 +372,147 @@ export function SettingsPage() {
             ))}
           </div>
         </Row>
-        <Row label="Spotify Client ID">
-          <SecretField name="spotifyClientId" saved={secrets.spotifyClientId} placeholder="Client ID" onSaved={setSecrets} />
+        <Row label="Music app">
+          <div className="segmented light">
+            <button className={s.musicApp === 'spotify' ? 'on' : ''} onClick={() => save({ musicApp: 'spotify' })}>
+              Spotify
+            </button>
+            <button className={s.musicApp === 'music' ? 'on' : ''} onClick={() => save({ musicApp: 'music' })}>
+              Apple Music
+            </button>
+          </div>
         </Row>
-        <Row label="Spotify Client Secret">
-          <SecretField name="spotifyClientSecret" saved={secrets.spotifyClientSecret} placeholder="Client secret" onSaved={setSecrets} />
+        <Row label="Desktop widgets">
+          <button className="btn small" onClick={() => window.watson.openWindow('widgets')}>
+            Show
+          </button>
         </Row>
       </Group>
 
-      <Group
-        title="Permissions"
-        footer="Microphone and Speech Recognition are for listening (recognition runs on this Mac). Accessibility lets Watson type into your AI apps and read their answers. Calendars and Reminders power those widgets. Screen Recording is only for screenshots you ask for (“look at this”, “send a screenshot to Claude”); everything else is read as text. macOS asks about Automation the first time Watson uses Spotify, Music or Notes."
-      >
-        {perm ? (
-          <>
-            <PermissionRow label="Microphone" state={perm.microphone} pane="Microphone" />
-            <PermissionRow label="Speech Recognition" state={perm.speech} pane="SpeechRecognition" />
-            <PermissionRow label="Accessibility" state={perm.accessibility} pane="Accessibility" />
-            <PermissionRow label="Calendars" state={perm.calendar} pane="Calendars" />
-            <PermissionRow label="Reminders" state={perm.reminders} pane="Reminders" />
-            <PermissionRow label="Screen Recording" state={perm.screenRecording} pane="ScreenCapture" />
-            <Row label="Ask for missing permissions">
-              <button className="btn small" onClick={() => void window.watson.requestPermissions().then(setPerm)}>
-                Request
-              </button>
-            </Row>
-          </>
-        ) : (
-          <Row label="Voice helper" hint="Run “npm run helper”, then restart Watson">
+      <Group title="Permissions" icon={<Lock size={12} />} tone="blue">
+        {!perm ? (
+          <Row label="Voice helper">
             <span className="perm">
               <Warning size={12} /> Not running
             </span>
           </Row>
+        ) : missing.length === 0 ? (
+          <Row label="Everything Watson needs">
+            <span className="perm ok">
+              <Check size={12} /> Allowed
+            </span>
+          </Row>
+        ) : (
+          missing.map((p) => <PermissionRow key={p.key} label={p.label} state={perm[p.key]} pane={p.pane} icon={p.icon} />)
         )}
       </Group>
 
-      <Group title="Coming later" footer="Grok support uses this key once it’s added.">
-        <Row label="xAI API key">
-          <SecretField name="xai" saved={secrets.xai} placeholder="xai-…" onSaved={setSecrets} />
+      <details className="advanced">
+        <summary>
+          <Chevron size={11} /> Advanced
+        </summary>
+
+        <Group title="Shortcuts and listening">
+        <Row label="Talk shortcut" hint="e.g. Alt+Space, Command+Shift+Space">
+          <input className="text" defaultValue={s.hotkey} onBlur={(e) => e.target.value.trim() && save({ hotkey: e.target.value.trim() })} />
         </Row>
-      </Group>
+        <Row label={s.inputMode === 'review' ? 'Talk live shortcut' : 'Dictate shortcut'} hint="The other way of talking, on its own shortcut">
+          <input className="text" defaultValue={s.reviewHotkey} onBlur={(e) => e.target.value.trim() && save({ reviewHotkey: e.target.value.trim() })} />
+        </Row>
+        <Row label="Sounds" hint="Soft chimes when Watson listens and answers">
+          <Toggle on={s.sounds} onChange={(v) => save({ sounds: v })} />
+        </Row>
+        <Row label="Echo cancellation" hint="Lets you interrupt Watson on speakers">
+          <Toggle on={s.echoCancellation} onChange={(v) => save({ echoCancellation: v })} />
+        </Row>
+        <Row label="Keep listening after answers" hint="Seconds to wait for a follow-up">
+          <input type="number" className="narrow" min={0} max={20} value={s.followUpSeconds} onChange={(e) => save({ followUpSeconds: Number(e.target.value) })} />
+        </Row>
+        </Group>
+
+        <Group title="Cost">
+          <Row label="Smart model choice" hint="Sonnet only when it’s needed">
+            <Toggle on={s.smartRouting} onChange={(v) => save({ smartRouting: v })} />
+          </Row>
+          <Row label="Web search" hint="About $0.01 per search">
+            <Toggle on={s.webSearch} onChange={(v) => save({ webSearch: v })} />
+          </Row>
+          <Row label="Daily budget" hint="Watson stops calling the API after this">
+            <span className="money">
+              $
+              <input type="number" min={0} step={0.1} value={s.dailyBudgetUsd} onChange={(e) => save({ dailyBudgetUsd: Number(e.target.value) })} />
+            </span>
+          </Row>
+        </Group>
+
+        <Group title="Hand-offs">
+          <Row label="Ask before every hand-off">
+            <Toggle on={s.confirmHandoffs} onChange={(v) => save({ confirmHandoffs: v })} />
+          </Row>
+          <Row label="Open the dashboard when something needs my OK">
+            <Toggle on={s.openWindowOnConfirm} onChange={(v) => save({ openWindowOnConfirm: v })} />
+          </Row>
+          <Row label="Return to my app after sending">
+            <Toggle on={s.returnFocusAfterHandoff} onChange={(v) => save({ returnFocusAfterHandoff: v })} />
+          </Row>
+          <Row label="Add an app">
+            <select
+              value=""
+              onChange={(e) => {
+                const app = installed.find((x) => x.bundleId === e.target.value)
+                if (app) void save({ agents: addAppAgent(s.agents, app) })
+              }}
+            >
+              <option value="">Choose…</option>
+              {installed
+                .filter((a) => !s.agents.some((g) => g.bundleId === a.bundleId))
+                .map((a) => (
+                  <option key={a.bundleId} value={a.bundleId}>
+                    {a.name}
+                  </option>
+                ))}
+            </select>
+          </Row>
+          <Row label="Add a website">
+            <AddWebsite
+              onAdd={(name, url) => {
+                const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-web`
+                void save({ agents: [...s.agents.filter((a) => a.id !== id), { id, name, kind: 'web', url, enabled: true }] })
+              }}
+            />
+          </Row>
+          <Row label="xAI API key">
+            <SecretField name="xai" saved={secrets.xai} placeholder="xai-…" onSaved={setSecrets} />
+          </Row>
+        </Group>
+
+        <Group title="Spotify">
+          <Row label="Client ID" hint="From a free app at developer.spotify.com, to start a specific song">
+            <SecretField name="spotifyClientId" saved={secrets.spotifyClientId} placeholder="Client ID" onSaved={setSecrets} />
+          </Row>
+          <Row label="Client Secret">
+            <SecretField name="spotifyClientSecret" saved={secrets.spotifyClientSecret} placeholder="Client secret" onSaved={setSecrets} />
+          </Row>
+          <Row label="Create an app">
+            <button className="link" onClick={() => window.watson.openExternal('https://developer.spotify.com/dashboard')}>
+              developer.spotify.com
+            </button>
+          </Row>
+        </Group>
+
+        {perm && (
+          <Group title="All permissions">
+            {PERMS.map((p) => (
+              <PermissionRow key={p.key} label={p.label} state={perm[p.key]} pane={p.pane} icon={p.icon} />
+            ))}
+            <Row label="Ask for missing permissions">
+              <button className="btn small" onClick={() => void window.watson.requestPermissions().then(setPerm)}>
+                Ask
+              </button>
+            </Row>
+          </Group>
+        )}
+      </details>
     </div>
   )
 }

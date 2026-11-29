@@ -161,3 +161,27 @@
   kind, e.g. "To-do"; AX can't read them) and `widgets.capture` (one numbered grid JPEG via ScreenCaptureKit,
   `screencapture -l` fallback). Brain tool `desktop_widgets`; `look` falls back to it (`widgetsInstead`) when
   the named app isn't open. Image for that turn only, like `look`. Names: `src/main/desktopWidgets.ts`.
+- Desktop widget mirrors: helper `widgets.images` (each widget's own picture; `format` png for the dashboard,
+  jpeg for the model; `allowed:false` + list without pictures when Screen Recording is off, and it never
+  prompts). Windows have a clear 7.5 pt margin (`INSET` in `widgets/MacMirror.tsx`). Dashboard section:
+  `MacWidgets.tsx` (refresh 90 s + on focus while visible, memory only). A tile click → `macWidgets:ask` sets
+  `widgetFocus`; that turn's `desktop_widgets` reads only that id (`readOneWidget`). Pinned mirrors are
+  `WidgetKind` `macWidget` (params id/name/w/h; a missing id is re-found by name + size). `pin_widget`
+  `desktop_widget` → `pinMacWidget` (`findMacWidget`; screen `dashboard` opens the Widgets tab via `homeFocus`).
+  No public way to open the widget gallery, so the + tile shows the three steps.
+- First-run setup: `src/main/onboarding.ts` (`Setup`), scripted cards (`setup` block, `widgets/Setup.tsx`),
+  `onboarded` flag; closing the panel (dismiss) ends it, another turn only pauses it. Permissions one at a
+  time via helper `permissions.ask`. e2e runs it first on the fresh profile (or sets the flag under ONLY).
+- Personality: `personalityLine` in `src/main/personality.ts` (built only from settings, so the prompt cache
+  holds) in the system prompt and hand-off summaries; tool `set_personality`. Never applies to delegate text.
+- Global Esc (`syncEscape` in index.ts) is registered only while phase ≠ idle and sends `ui:escape` to the
+  overlay (same path as its Esc). e2e calls `globalThis.__watsonEscape` (set when `WATSON_INVISIBLE`).
+  Esc during a listen: mic off, island back to its resting size. Dictated (review) words so far become
+  `parked` with `quiet: true` (a small dot on the circle, no wide unsent pill); live words are dropped.
+- Menus: `watsonMenu('tray' | 'pill')` is the one short menu. Settings: a few plain groups; everything
+  technical in the collapsed Advanced `<details>`. Row hints are tooltips, not text.
+- Hide Watson: setting `hidden`; `syncVeil` (index.ts, run after each store change via setImmediate so a
+  stale state can't win) sets `UIState.veiled` when hidden and `atRest` (src/main/veil.ts), and glides the
+  overlay window (`glideOverlay`, 16 ms steps, instant with Reduce Motion) to `veilBounds` (island top
+  centre at the display's top edge; the overlay has `enableLargerThanScreen` so it can go over the menu
+  bar). The renderer shrinks the island to a faded sliver with pointer-events off. Menu item in `watsonMenu`.

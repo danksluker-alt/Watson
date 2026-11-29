@@ -59,7 +59,16 @@ const api: WatsonAPI = {
   openPrivacyPane: (pane) => ipcRenderer.send('helper:openPrivacy', pane),
   testVoice: (voiceId, gender) => ipcRenderer.send('ui:testVoice', voiceId, gender),
   installedApps: () => ipcRenderer.invoke('apps:installed'),
-  openWindow: () => ipcRenderer.send('ui:openWindow'),
+  openWindow: (tab) => ipcRenderer.send('ui:openWindow', tab),
+  newConversation: () => ipcRenderer.send('ui:newConversation'),
+  answerSetup: (stepId, values, text) => ipcRenderer.send('setup:answer', stepId, values, text),
+  startSetup: () => ipcRenderer.send('setup:start'),
+  setHidden: (hidden) => ipcRenderer.send('ui:setHidden', hidden),
+  onEscape: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('ui:escape', h)
+    return () => ipcRenderer.removeListener('ui:escape', h)
+  },
   getHistory: () => ipcRenderer.invoke('history:get'),
   onHistory: (cb) => {
     const h = (_: unknown, d: Parameters<typeof cb>[0]) => cb(d)
@@ -73,6 +82,15 @@ const api: WatsonAPI = {
   setArranging: (on) => ipcRenderer.send('pill:arranging', on),
   cancelTimer: (id) => ipcRenderer.send('timer:cancel', id),
   stopRinging: () => ipcRenderer.send('timer:stopRinging'),
+  macWidgets: () => ipcRenderer.invoke('macWidgets:get'),
+  askMacWidget: (id) => ipcRenderer.invoke('macWidgets:ask', id),
+  pinMacWidget: (id) => ipcRenderer.send('macWidgets:pin', id),
+  homeFocus: () => ipcRenderer.invoke('home:focus'),
+  onHomeFocus: (cb) => {
+    const h = (_: unknown, f: Parameters<typeof cb>[0]) => cb(f)
+    ipcRenderer.on('home:focus', h)
+    return () => ipcRenderer.removeListener('home:focus', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('watson', api)

@@ -1,6 +1,6 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, systemPreferences, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
-import type { Block, DelegationData, InputMode, MusicApp, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
+import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
@@ -24,9 +24,12 @@ import { osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
 import { timerName, timers as timerStore } from './timers'
 import type { TimerItem } from '@shared/types'
-import { paramsOf } from './widgets'
+import { macWidgetParams, paramsOf } from './widgets'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
-import { type DesktopWidget, widgetsText } from './desktopWidgets'
+import { Setup, type PermKey } from './onboarding'
+import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
+import { addAppAgent, isAiApp } from '@shared/aiApps'
+import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -39,6 +42,8 @@ const brain = new Brain()
 let overlay: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
 let homeWin: BrowserWindow | null = null
+/** A dashboard tab to show once it has loaded (or right away when it is open). */
+let homeFocus: HomeFocus | null = null
 let tray: Tray | null = null
 let quitting = false
 
@@ -133,9 +138,59 @@ function placeOverlay() {
   const win = liveOverlay()
   if (!win || dragging) return
   const { bounds, layout } = overlayPlacement()
-  win.setBounds(bounds)
+  if (!glide) win.setBounds(store.state.veiled ? veiledBounds() : bounds)
   const cur = store.state.layout
   if (cur.centerX !== layout.centerX || cur.dir !== layout.dir) store.set({ layout })
+}
+
+// ---------------- Hide Watson ----------------
+
+/** Where the window sits while Watson is hidden: the island tucked into the top centre of its display. */
+function veiledBounds(): Rect {
+  const { bounds, layout } = overlayPlacement()
+  return veilBounds(pillAnchor().display.bounds, bounds, layout, EDGE, PILL_H)
+}
+
+let glide: NodeJS.Timeout | null = null
+
+/** Moves the overlay window smoothly (or at once with Reduce Motion on). */
+function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
+  const win = liveOverlay()
+  if (!win) return
+  if (glide) clearInterval(glide)
+  glide = null
+  const reduce = process.platform === 'darwin' && systemPreferences.getAnimationSettings().prefersReducedMotion
+  const from = win.getBounds()
+  if (reduce || ms <= 0) return win.setBounds(to)
+  const t0 = Date.now()
+  glide = setInterval(() => {
+    const t = Math.min(1, (Date.now() - t0) / ms)
+    if (!win.isDestroyed()) win.setBounds(between(from, to, ease(t)))
+    if (t >= 1 && glide) {
+      clearInterval(glide)
+      glide = null
+    }
+  }, 16)
+}
+
+/**
+ * While "Hide Watson" is on, the island goes up into the top of the screen whenever nothing needs the
+ * user, and comes down to its place for the hotkey, "Hey Watson", a timer, a confirmation or an answer.
+ */
+function syncVeil() {
+  const s = store.state
+  const want = getSettings().hidden && atRest(s)
+  if (want === s.veiled || dragging) return
+  store.set({ veiled: want })
+  if (want) glideOverlay(veiledBounds(), 600, easeUp)
+  else glideOverlay(overlayPlacement().bounds, 560, easeDown)
+}
+// After the change has reached every listener (setting state inside one would let a stale copy win).
+store.on('change', () => setImmediate(syncVeil))
+
+function setHidden(hidden: boolean) {
+  setSettings({ hidden })
+  syncVeil()
 }
 
 // Dragging: the window follows the pointer; on release the new spot is saved.
@@ -196,6 +251,8 @@ function createOverlay() {
     skipTaskbar: true,
     alwaysOnTop: true,
     type: 'panel',
+    // Hidden, the island tucks into the very top edge (over the menu bar), toward the camera.
+    enableLargerThanScreen: true,
     show: false,
   })
   overlay.setAlwaysOnTop(true, 'screen-saver')
@@ -209,6 +266,7 @@ function createOverlay() {
   )
   overlay.once('ready-to-show', () => {
     store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape })
+    syncVeil()
     overlay?.showInactive()
     pushState(store.state)
   })
@@ -245,7 +303,11 @@ function openSettings() {
 }
 
 /** The Watson window: recent requests as a chat, every hand-off, and anything waiting for an OK. */
-function openWindow(opts: { quiet?: boolean } = {}) {
+function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
+  if (opts.focus) {
+    homeFocus = opts.focus
+    if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:focus', opts.focus)
+  }
   if (!opts.quiet) {
     store.set({ tucked: true })
     // Going to the dashboard ends a live conversation: no follow-up listening afterwards.
@@ -307,34 +369,27 @@ function trayIcon() {
   return img
 }
 
-const keyLabel = (accel: string) => accel.replace('Alt', '⌥').replace('Shift', '⇧').replace('Command', '⌘').replace(/\+/g, ' ')
+/** One short menu for the menu bar icon and the pill's right-click (the rest lives in Settings and the dashboard). */
+function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions[] {
+  const s = getSettings()
+  const items: Electron.MenuItemConstructorOptions[] = [
+    { label: 'Dictate', accelerator: s.inputMode === 'review' ? s.hotkey : s.reviewHotkey, registerAccelerator: false, click: () => onHotkey('review') },
+    { label: 'Talk live', accelerator: s.inputMode === 'live' ? s.hotkey : s.reviewHotkey, registerAccelerator: false, click: () => onHotkey('live') },
+    { type: 'separator' },
+    { label: 'Dashboard', click: () => openWindow() },
+    { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
+    { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
+  ]
+  if (where === 'pill') items.push({ label: 'Move or reshape', click: () => store.set({ arranging: true }) })
+  if (where === 'tray' && pinned.list().length) items.push({ label: 'Remove pinned widgets', click: () => { pinned.removeKind('all'); buildTrayMenu() } })
+  items.push({ type: 'separator' }, { label: 'Settings…', accelerator: 'Command+,', registerAccelerator: false, click: () => openSettings() })
+  if (where === 'tray') items.push({ label: 'Quit Watson', accelerator: 'Command+Q', registerAccelerator: false, click: () => app.quit() })
+  return items
+}
 
 function buildTrayMenu() {
   if (!tray) return
-  const s = getSettings()
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: `Dictate, then send    ${keyLabel(s.inputMode === 'review' ? s.hotkey : s.reviewHotkey)}`, click: () => onHotkey('review') },
-      { label: `Talk live    ${keyLabel(s.inputMode === 'live' ? s.hotkey : s.reviewHotkey)}`, click: () => onHotkey('live') },
-      { label: 'Listen for “Hey Watson”', type: 'checkbox', checked: s.wakeWord, click: () => setSettings({ wakeWord: !getSettings().wakeWord }) },
-      { label: 'Mute Watson', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
-      { type: 'separator' },
-      {
-        label: 'When I click Watson or press ' + keyLabel(s.hotkey),
-        submenu: [
-          { label: 'Dictate, then send (recommended)', type: 'radio', checked: s.inputMode === 'review', click: () => setSettings({ inputMode: 'review' }) },
-          { label: 'Talk live', type: 'radio', checked: s.inputMode === 'live', click: () => setSettings({ inputMode: 'live' }) },
-        ],
-      },
-      { label: 'Open dashboard', click: () => openWindow() },
-      { label: 'New conversation', click: () => { brain.resetConversation(); dismiss() } },
-      { label: 'Remove pinned widgets', enabled: pinned.list().length > 0, click: () => { pinned.removeKind('all'); buildTrayMenu() } },
-      { type: 'separator' },
-      { label: 'Settings…', accelerator: 'Command+,', click: () => openSettings() },
-      { type: 'separator' },
-      { label: 'Quit Watson', accelerator: 'Command+Q', click: () => app.quit() },
-    ]),
-  )
+  tray.setContextMenu(Menu.buildFromTemplate(watsonMenu('tray')))
 }
 
 function createTray() {
@@ -355,6 +410,30 @@ function pushState(s: UIState) {
   for (const j of s.jobs) history.upsertJob(j)
 }
 store.on('change', pushState)
+
+/**
+ * Esc abandons a listen even when another app is in front (a listen started with the hotkey). The
+ * global Esc exists only while Watson is busy (listening, thinking, speaking) and is let go the
+ * moment it's idle, so Esc in other apps is never taken.
+ */
+let escHeld = false
+function syncEscape(s: UIState) {
+  const want = s.phase !== 'idle' && app.isReady()
+  if (want === escHeld) return
+  escHeld = want
+  if (!want) return globalShortcut.unregister('Escape')
+  if (!globalShortcut.register('Escape', globalEscape)) escHeld = false
+}
+store.on('change', syncEscape)
+
+/** The same as Esc in the overlay: its newest draft text is kept first, then everything is dismissed. */
+function globalEscape() {
+  const o = liveOverlay()
+  if (o) o.webContents.send('ui:escape')
+  else dismiss()
+}
+// Global keys can't be pressed in tests: the e2e run calls this instead.
+if (INVISIBLE) Object.assign(globalThis, { __watsonEscape: globalEscape })
 
 /** The draft open on screen. Words put away in the pill live separately in `parked`. */
 const activeDraft = () => store.state.draft
@@ -431,6 +510,8 @@ function setSettings(patch: Partial<Settings>): Settings {
 
 function registerHotkeys() {
   globalShortcut.unregisterAll()
+  escHeld = false
+  syncEscape(store.state)
   const s = getSettings()
   const bad: string[] = []
   const other = (m: InputMode): InputMode => (m === 'review' ? 'live' : 'review')
@@ -587,7 +668,7 @@ function syncWake() {
 function armCollapse() {
   clearTimer('collapse')
   timers.collapse = setTimeout(() => {
-    if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft()) return armCollapse()
+    if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft() || setup.active) return armCollapse()
     store.set({ panel: null, reply: '', expanded: false, activity: [] })
   }, 90_000)
 }
@@ -753,6 +834,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
   turnAbort = ac
   responding = true
   turnPanel = null
+  setup.pause()
+  // A dashboard tile asked about one widget: this turn reads that widget alone.
+  const focusWidget = widgetFocus?.question === text ? widgetFocus.id : undefined
+  widgetFocus = null
   clearTimer('collapse')
   store.set({ phase: 'thinking', reply: '', panel: null, activity: [], expanded: mode === 'text' || store.state.expanded })
   const thinking = store.activity('Thinking')
@@ -785,7 +870,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
       return wantShot && !screenshot ? `${note} (No screenshot was attached: the user didn't ask for one in so many words.)` : note
     },
     look: (app, wantShot) => lookAt(app, wantShot && asksToSee(text)),
-    desktopWidgets: async (app) => (await readDesktopWidgets(app)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' },
+    desktopWidgets: async (app) => (await readDesktopWidgets(app, focusWidget)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' },
     askSeveral: async (agents, prompt, sensitive, attachPrevious) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
@@ -802,6 +887,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false)
       pinned.removeKind(kind)
       buildTrayMenu()
     },
+    pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
   }
   try {
@@ -938,8 +1024,9 @@ async function widgetsInstead(name: string): Promise<{ text: string; image?: str
 }
 
 /** One numbered picture of the desktop widgets (read only), or null when there are none. */
-async function readDesktopWidgets(app?: string): Promise<{ text: string; image?: string } | null> {
+async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: string; image?: string } | null> {
   if (!helper.ready) throw new Error('Reading desktop widgets needs the voice helper running.')
+  if (only !== undefined) return readOneWidget(only)
   const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
   if (!list.length) return null
   const act = store.activity('Reading your desktop widgets')
@@ -954,6 +1041,91 @@ async function readDesktopWidgets(app?: string): Promise<{ text: string; image?:
     throw e
   }
 }
+
+/** The one widget the user picked in the dashboard: only its picture goes to the model. */
+async function readOneWidget(id: number): Promise<{ text: string; image?: string }> {
+  const act = store.activity('Reading the widget')
+  try {
+    const r = await macWidgets(helper, { ids: [id], format: 'jpeg', scale: 2, maxSide: 1024 })
+    const w = r.widgets.find((x) => x.id === id)
+    if (!r.allowed) throw new Error('Reading widgets needs Screen Recording. Turn it on for Watson in System Settings → Privacy & Security → Screen & System Audio Recording.')
+    if (!w?.image) throw new Error("That widget isn't on the desktop anymore.")
+    store.finishActivity(act, 'done')
+    console.log('[watson] read one desktop widget')
+    return { text: widgetText(w.name), image: w.image }
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    throw e
+  }
+}
+
+// ---------------- First-run setup ----------------
+
+const PANES: Record<PermKey, string> = { microphone: 'Microphone', speech: 'SpeechRecognition', accessibility: 'Accessibility', calendar: 'Calendars', screen: 'ScreenCapture' }
+
+const setup = new Setup({
+  settings: () => getSettings(),
+  save: (patch) => void setSettings(patch),
+  hasApiKey: () => secretStatus().anthropic,
+  saveApiKey: (key) => {
+    setSecret('anthropic', key)
+    store.set({ hasApiKey: secretStatus().anthropic })
+  },
+  foundApps: async () => {
+    const agents = getSettings().agents
+    return (await installedApps()).filter((a) => isAiApp(a) && !agents.some((g) => g.bundleId === a.bundleId))
+  },
+  addApp: (agents, a) => addAppAgent(agents, a),
+  permissions: async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null),
+  askPermission: async (which) => {
+    if (!helper.ready) return
+    const p = await helper.request<PermissionStatus>('permissions.ask', { which }, 120_000).catch(() => null)
+    const field = which === 'screen' ? 'screenRecording' : which
+    const v = p?.[field as keyof PermissionStatus]
+    // Answered "Don't allow" before: macOS won't ask again, so open the switch in System Settings.
+    if (v !== true && v !== 'granted') openPrivacy(PANES[which])
+  },
+  // The same sample as Settings' Test button (whatever voice code plays it).
+  sampleVoice: () => void ipcMain.emit('ui:testVoice', {}),
+  openWidgets: () => openWindow({ focus: { tab: 'widgets' } }),
+  show: (step) => {
+    clearTimer('collapse')
+    store.set({ panel: { title: 'Setup', blocks: [{ type: 'setup', data: step }] }, expanded: true, error: null })
+  },
+  finish: (text) => {
+    store.set({ panel: { title: 'Setup', blocks: [{ type: 'text', markdown: text }] }, expanded: true })
+    history.addTurn({ mode: 'text', you: '', watson: text })
+    armCollapse()
+  },
+})
+
+/** The question a tile click asks, and which widget it is about (consumed by that turn only). */
+let widgetFocus: { id: number; question: string } | null = null
+
+/**
+ * "Pin my Stocks widget" / "add my Canvas widget to the dashboard": every desktop widget is already
+ * mirrored in the dashboard, so that opens its Widgets tab; pinning floats the one widget whose name fits.
+ */
+async function pinMacWidget(app: string | undefined, where: ScreenWhere | 'dashboard'): Promise<string> {
+  if (!helper.ready) throw new Error('Desktop widgets need the voice helper running.')
+  const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
+  const hit = app ? findMacWidget(list, app) : list.length === 1 ? list[0] : null
+  if (!list.length) {
+    openWindow({ focus: { tab: 'widgets' } })
+    return 'There are no widgets on the desktop yet. Tell the user to right-click the desktop, choose Edit Widgets and drag the widget out; it then shows in the dashboard (opened on its Widgets tab).'
+  }
+  if (where === 'dashboard' || !hit) {
+    openWindow({ focus: { tab: 'widgets', widget: hit?.id } })
+    return hit || where === 'dashboard'
+      ? `Opened the dashboard's Widgets tab: every desktop widget${hit ? `, ${widgetLabel(hit.name)} included,` : ''} is mirrored there live. A click on one reads it; its pin floats it on the screen.`
+      : `Several desktop widgets could be ${app}, so the dashboard's Widgets tab is open: the pin on its tile floats it on the screen.`
+  }
+  await pinned.add('macWidget', macWidgetParams(hit), where)
+  buildTrayMenu()
+  return `Pinned the ${widgetLabel(hit.name)} desktop widget to the screen as a live mirror. It refreshes on its own and can be dragged anywhere.`
+}
+
+type ScreenWhere = Parameters<PinnedWidgets['add']>[2]
 
 /** A screenshot of the window the user was looking at, to paste into an AI's message box. */
 async function captureUserWindow(): Promise<{ image: string; of: string }> {
@@ -1025,6 +1197,9 @@ function onHotkey(mode: InputMode) {
 }
 
 function dismiss() {
+  setup.close()
+  // Dictated words heard so far are kept like a draft; a listen with no words leaves nothing.
+  const heard = listening && store.state.capture === 'review' ? store.state.transcript.trim() : ''
   turnAbort?.abort()
   helper.send('speak.stop')
   if (listening) helper.send('listen.cancel')
@@ -1050,9 +1225,11 @@ function dismiss() {
     capture: getSettings().inputMode,
   })
   // Esc never throws away your words: the draft goes into the pill (Discard deletes it).
-  if (store.state.draft) {
-    const text = store.state.draft.text.trim()
-    store.set({ draft: null, ...(text ? { parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${text}` : text, at: Date.now() } } : {}) })
+  if (store.state.draft || heard) {
+    const text = [store.state.draft?.text.trim(), heard].filter(Boolean).join(' ')
+    // Words from a listen stopped with Esc stay quietly: the island goes all the way back to rest.
+    const quiet = !store.state.draft && (store.state.parked?.quiet ?? true)
+    store.set({ draft: null, ...(text ? { parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${text}` : text, at: Date.now(), ...(quiet ? { quiet } : {}) } } : {}) })
   }
   syncWake()
 }
@@ -1351,7 +1528,14 @@ function registerIpc() {
     stopRinging()
     dismiss()
   })
-  ipcMain.on('ui:openWindow', () => openWindow())
+  ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))
+  ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
+  ipcMain.on('setup:start', () => void setup.start())
+  ipcMain.on('ui:setHidden', (_e, hidden: boolean) => setHidden(Boolean(hidden)))
+  ipcMain.on('ui:newConversation', () => {
+    brain.resetConversation()
+    dismiss()
+  })
   ipcMain.handle('history:get', () => history.get())
   ipcMain.on('history:clear', () => history.clear())
   ipcMain.on('pill:drag', (_e, phase: string) => (phase === 'start' ? startPillDrag() : endPillDrag()))
@@ -1395,17 +1579,7 @@ function registerIpc() {
     chatPicks.get(String(jobId))?.resolve(Number.isInteger(i) && i >= 0 ? i : null)
   })
   ipcMain.on('pill:menu', () => {
-    const s = getSettings()
-    Menu.buildFromTemplate([
-      { label: `Dictate, then send    ${keyLabel(s.inputMode === 'review' ? s.hotkey : s.reviewHotkey)}`, click: () => onHotkey('review') },
-      { label: `Talk live    ${keyLabel(s.inputMode === 'live' ? s.hotkey : s.reviewHotkey)}`, click: () => onHotkey('live') },
-      { type: 'separator' },
-      { label: 'Mute Watson', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
-      { label: 'Open dashboard', click: () => openWindow() },
-      { label: 'Move or change shape…', click: () => store.set({ arranging: true }) },
-      { label: 'Listen for “Hey Watson”', type: 'checkbox', checked: s.wakeWord, click: () => setSettings({ wakeWord: !getSettings().wakeWord }) },
-      { label: 'Settings…', click: () => openSettings() },
-    ]).popup({ window: liveOverlay() ?? undefined })
+    Menu.buildFromTemplate(watsonMenu('pill')).popup({ window: liveOverlay() ?? undefined })
   })
   ipcMain.on('timer:cancel', (_e, id: string) => timerStore.cancel(String(id)))
   ipcMain.on('timer:stopRinging', () => stopRinging())
@@ -1452,6 +1626,39 @@ function registerIpc() {
     } catch (e) {
       store.set({ error: `Couldn't pin it: ${e instanceof Error ? e.message : String(e)}`, expanded: true })
     }
+  })
+  ipcMain.handle('macWidgets:get', async (): Promise<MacWidgets> => {
+    try {
+      return await macWidgets(helper)
+    } catch (e) {
+      return { helper: helper.ready, allowed: true, widgets: [], error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('macWidgets:ask', async (_e, id: number) => {
+    const list = helper.ready ? await helper.request<DesktopWidget[]>('widgets.list', {}, 5000).catch(() => [] as DesktopWidget[]) : []
+    const w = list.find((x) => x.id === Number(id))
+    const question = w?.name ? `What does my ${widgetLabel(w.name)} widget show?` : 'What does this desktop widget show?'
+    widgetFocus = { id: Number(id), question }
+    if (listening) helper.send('listen.cancel')
+    listening = false
+    void handleUtterance(question, 'text')
+    return question
+  })
+  ipcMain.on('macWidgets:pin', async (_e, id: number) => {
+    try {
+      const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
+      const w = list.find((x) => x.id === Number(id))
+      if (!w) return
+      await pinned.add('macWidget', macWidgetParams(w), 'this')
+      buildTrayMenu()
+    } catch (e) {
+      console.warn('[watson] pin desktop widget:', e instanceof Error ? e.message : e)
+    }
+  })
+  ipcMain.handle('home:focus', () => {
+    const f = homeFocus
+    homeFocus = null
+    return f
   })
   ipcMain.on('widget:ready', (_e, id: string) => pinned.ready(id))
   ipcMain.on('widget:size', (_e, id: string, _w: number, h: number) => pinned.resize(id, h))
@@ -1503,19 +1710,21 @@ function registerIpc() {
     // Asked from Settings: Screen Recording is requested too (otherwise only when a screenshot is first taken).
     helper.ready ? helper.request<PermissionStatus>('permissions.request', { screen: true }, 120_000) : null,
   )
-  ipcMain.on('helper:openPrivacy', (_e, pane: string) => {
-    const anchors: Record<string, string> = {
-      Microphone: 'Privacy_Microphone',
-      SpeechRecognition: 'Privacy_SpeechRecognition',
-      Accessibility: 'Privacy_Accessibility',
-      Automation: 'Privacy_Automation',
-      Calendars: 'Privacy_Calendars',
-      Reminders: 'Privacy_Reminders',
-      ScreenCapture: 'Privacy_ScreenCapture',
-    }
-    const anchor = anchors[pane]
-    if (anchor) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
-  })
+  ipcMain.on('helper:openPrivacy', (_e, pane: string) => openPrivacy(pane))
+}
+
+function openPrivacy(pane: string) {
+  const anchors: Record<string, string> = {
+    Microphone: 'Privacy_Microphone',
+    SpeechRecognition: 'Privacy_SpeechRecognition',
+    Accessibility: 'Privacy_Accessibility',
+    Automation: 'Privacy_Automation',
+    Calendars: 'Privacy_Calendars',
+    Reminders: 'Privacy_Reminders',
+    ScreenCapture: 'Privacy_ScreenCapture',
+  }
+  const anchor = anchors[pane]
+  if (anchor) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
 }
 
 // ---------------- App lifecycle ----------------
@@ -1568,11 +1777,17 @@ app.whenReady().then(() => {
   timerStore.restore()
   store.set({ timers: timerStore.list() })
   pinned.restore()
+  // First run: setup happens as a short chat in the panel (it asks for the API key too).
+  void (async () => {
+    for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))
+    await new Promise((r) => setTimeout(r, 1200))
+    if (!getSettings().onboarded && !setup.active) void setup.start()
+  })()
   setTimeout(() => void refreshGlance(), 4000)
   setInterval(() => void refreshGlance(), 60_000)
   const keys = secretStatus()
   store.set({ hasApiKey: keys.anthropic })
-  if (!keys.anthropic) openSettings()
+  if (!keys.anthropic && getSettings().onboarded) openSettings()
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed'] as const) screen.on(ev as 'display-added', () => placeOverlay())
 })
 

@@ -79,6 +79,8 @@ export function startMockApi(port) {
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sam that the launch moved', sensitive: true } },
     ] }
     if (/what'?s on my screen/.test(t)) return { tools: [{ name: 'look', input: {} }] }
+    if (/^what does (my .+|this desktop) widget show/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: /my (.+) widget/.exec(text)?.[1] } }] }
+    if (/stop calling me sir/.test(t)) return { tools: [{ name: 'set_personality', input: { address: 'name', name: /call me (\w+)/i.exec(text)?.[1] ?? 'friend' } }] }
     if (/homework on canvas/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
     if (/due in canvas/.test(t)) return { tools: [{ name: 'look', input: { app: 'Canvas' } }] }
     if (/^look at robinhood/.test(t)) return { tools: [{ name: 'look', input: { app: 'Robinhood', screenshot: true } }] }
@@ -128,6 +130,7 @@ export function startMockApi(port) {
     if (results.some((x) => x.is_error)) return `Sorry, that didn't work: ${r.slice(0, 120)}`
     const t = text.toLowerCase()
     if (/turn off my mac at/.test(t)) return r.split(' Watson must')[0]
+    if (/stop calling me sir/.test(t)) return r.includes('calls the user: Dan') ? 'Very good, Dan.' : `(mock: ${r.slice(0, 80)})`
     if (/phone number|contact card/.test(t)) {
       const p = JSON.parse(r).people[0]
       return `${p.name}'s ${p.phones[0].split(' ')[0]} is ${p.phones[0].split(' ').slice(1).join(' ')}.`
@@ -176,6 +179,18 @@ export function startMockApi(port) {
       return {
         text: 'Your portfolio is at $12,480.55, up 2.1% today. Apple is your biggest holding.',
         tools: [{ name: 'show_panel', input: { title: 'Your portfolio', blocks: [{ type: 'stats', items: [{ label: 'Total', value: '$12,480.55', delta: '+2.10%', trend: 'up' }, { label: 'AAPL', value: '$2,940.00', delta: '+1.2%', trend: 'up' }, { label: 'TSLA', value: '$1,760.00', delta: '-0.8%', trend: 'down' }] }] } }],
+      }
+    }
+    // One widget picked in the dashboard: only its picture came back.
+    if (results.length && results.some((x) => JSON.stringify(x.content).includes('Desktop widget: '))) {
+      const r = JSON.stringify(results.map((x) => x.content))
+      if (!r.includes('To-do')) return { text: 'That widget shows nothing I can read.', tools: [] }
+      return {
+        text: 'This is your Canvas to-do: the Clubs and Organizations homework is due Friday at 11:59 PM.',
+        tools: [{ name: 'show_panel', input: { title: 'Canvas to-do', blocks: [{ type: 'list', items: [
+          { title: 'Class 10-28', detail: 'ECON 210-001', meta: 'Wed 4:00 PM' },
+          { title: 'HW - Clubs and Organizations', detail: 'ECON 210-001', meta: 'Fri 11:59 PM' },
+        ] }] } }],
       }
     }
     // Desktop widgets (desktop_widgets, or look falling back to them): read the Canvas to-do, draw it as a list.
@@ -308,7 +323,7 @@ export function startMockApi(port) {
         req.on('data', (c) => (b += c))
         req.on('end', () => r(b))
       }))
-      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
+      requests.push({ model: body.model, stream: Boolean(body.stream), tools: (body.tools ?? []).map((t) => t.name), text: lastUserText(body.messages ?? []).slice(0, 200), betas: req.headers['anthropic-beta'] ?? null, effort: body.output_config?.effort ?? null, images: imageCount(body.messages ?? []), system: (typeof body.system === 'string' ? body.system : JSON.stringify(body.system ?? '')).slice(0, 4000), firstUser: JSON.stringify(body.messages?.[0]?.content ?? '').slice(0, 120) })
       const r = respond(body)
       if (body.stream) return stream(res, body, r)
       res.writeHead(200, { 'Content-Type': 'application/json' })

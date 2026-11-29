@@ -1,5 +1,7 @@
 import { motion } from 'motion/react'
 import { PINNABLE, type Block } from '@shared/types'
+import { INSET, MacMirror } from './MacMirror'
+import { SetupCard } from './Setup'
 import { Pin } from '../components/Icons'
 import { BatteryWidget, CalendarWidget, ClockWidget, ContactsWidget, MailWidget, NotesWidget, RemindersWidget, ShortcutsWidget } from './Apple'
 import { BarChart, LineChart } from '../components/Charts'
@@ -125,6 +127,10 @@ export function BlockView({ block }: { block: Block }) {
       return <BatteryWidget data={block.data} />
     case 'timers':
       return <TimersWidget data={block.data} />
+    case 'setup':
+      return <SetupCard key={block.data.id} data={block.data} />
+    case 'macWidget':
+      return <MacMirror w={block.data} className="pinned-mirror" style={{ width: block.data.width - INSET * 2 }} />
   }
 }
 

@@ -28,3 +28,58 @@ export function widgetsText(names: string[], wanted?: string): string {
     'Read only: Watson cannot click or change widgets. Draw items, dates and numbers with show_panel (list, table or stats).',
   ].join('\n')
 }
+
+/** What the model reads next to the picture of the one widget the user picked in the dashboard. */
+export function widgetText(name: string): string {
+  return [
+    `Desktop widget: ${widgetLabel(name)} (the one the user picked; its picture is attached).`,
+    'Tell which app it belongs to from its logo and content, then answer from what it shows.',
+    'Read only: Watson cannot click or change widgets. Draw items, dates and numbers with show_panel (list, table or stats).',
+  ].join('\n')
+}
+
+/** The desktop widget the user means by an app or widget name ("Stocks", "Up Next"), if exactly one fits. */
+export function findMacWidget<T extends { name: string }>(list: T[], app: string): T | null {
+  const q = app.trim().toLowerCase()
+  if (!q) return null
+  const label = (w: T) => widgetLabel(w.name).toLowerCase()
+  const exact = list.filter((w) => label(w) === q)
+  if (exact.length === 1) return exact[0]
+  const near = list.filter((w) => label(w).includes(q) || q.includes(label(w)) || w.name.toLowerCase().includes(q))
+  return near.length === 1 ? near[0] : null
+}
+
+type HelperLike = { ready: boolean; request: <T>(cmd: string, args?: Record<string, unknown>, timeoutMs?: number) => Promise<T> }
+type RawWidget = DesktopWidget & { image?: string; format?: 'png' | 'jpeg' }
+
+/**
+ * Each desktop widget as its own picture: PNG at Retina size for the dashboard's mirrors, or a JPEG
+ * for the model. Nothing is logged or saved; without Screen Recording the list comes without pictures.
+ */
+export async function macWidgets(
+  helper: HelperLike,
+  opts: { ids?: number[]; format?: 'png' | 'jpeg'; scale?: number; maxSide?: number } = {},
+): Promise<{ helper: boolean; allowed: boolean; widgets: (RawWidget & { label: string })[] }> {
+  if (!helper.ready) return { helper: false, allowed: false, widgets: [] }
+  const r = await helper.request<{ allowed: boolean; widgets: RawWidget[] }>(
+    'widgets.images',
+    { ids: opts.ids ?? [], format: opts.format ?? 'png', scale: opts.scale ?? 2, maxSide: opts.maxSide ?? 800, quality: 0.8 },
+    15_000,
+  )
+  return { helper: true, allowed: r.allowed, widgets: r.widgets.map((w) => ({ ...w, label: widgetLabel(w.name) })) }
+}
+
+/**
+ * One widget by id. Window ids change when Notification Center restarts (a pinned mirror outlives
+ * that), so a widget with the same name and size stands in for a missing id.
+ */
+export async function macWidget(helper: HelperLike, id: number, name?: string, size?: { width: number; height: number }) {
+  const one = await macWidgets(helper, { ids: [id] })
+  const hit = one.widgets.find((w) => w.id === id)
+  if (hit || !one.allowed || name === undefined) return { allowed: one.allowed, widget: hit ?? null }
+  const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
+  const same = list.filter((w) => w.name === name && (!size || (w.width === size.width && w.height === size.height)))
+  if (same.length !== 1) return { allowed: true, widget: null }
+  const again = await macWidgets(helper, { ids: [same[0].id] })
+  return { allowed: again.allowed, widget: again.widgets[0] ?? null }
+}

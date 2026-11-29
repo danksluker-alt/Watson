@@ -1,7 +1,7 @@
 // The island: a black pill at the top of the screen that springs open into
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
 import { ArrowUp, Check, Close, Grid, InsertText, Keyboard, Mic, Pencil, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
@@ -362,18 +362,23 @@ export function Overlay() {
   useSounds(s)
   const live = useLive(s)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        flushOpenDraft?.()
-        window.watson.setArranging(false)
-        window.watson.dismiss()
-      }
+    const escape = () => {
+      flushOpenDraft?.()
+      window.watson.setArranging(false)
+      window.watson.dismiss()
     }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && escape()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // Esc while another app is in front (Watson holds a global Esc only while it's busy).
+    const off = window.watson.onEscape(escape)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      off()
+    }
   }, [])
   const mode: Mode = s ? modeOf(s) : 'pill'
   const hold = useHoldToMove(() => window.watson.toggleListen(), mode === 'pill')
+  const reduceMotion = useReducedMotion()
 
   if (!s) return null
 
@@ -419,6 +424,12 @@ export function Overlay() {
   // Typing goes into the same editor as dictation: one place for unsent words.
   const startTyping = () => window.watson.takeOver('')
 
+  // Hidden: the window glides up to the camera while the island narrows into a dark sliver and fades.
+  const veiled = s.veiled
+  const veil = reduceMotion
+    ? { left, width, height, borderRadius: 19, scale: 1, opacity: 0 }
+    : { left: s.layout.centerX - 14, width: 28, height: 5, borderRadius: 3, scale: 1, opacity: 0 }
+
   return (
     <div className="stage">
       <motion.div
@@ -429,10 +440,11 @@ export function Overlay() {
         onMouseEnter={enter}
         onMouseLeave={leave}
         initial={false}
-        style={up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: 4, bottom: 'auto', transformOrigin: '50% 0%' }}
-        animate={{ left, width, height, borderRadius: mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28, scale: hold.holding ? 1.08 : 1 }}
-        whileHover={mode === 'pill' && !hold.holding ? { scale: 1.04 } : undefined}
-        transition={islandTransition(growing)}
+        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled ? 'none' : undefined }}
+        animate={veiled ? veil : { left, width, height, borderRadius: mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
+        whileHover={mode === 'pill' && !hold.holding && !veiled ? { scale: 1.04 } : undefined}
+        transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing), opacity: { duration: 0.18 } }}
+        data-veiled={veiled ? '' : undefined}
       >
         <div className="island-content">
           <AnimatePresence initial={false}>
@@ -478,6 +490,7 @@ export function Overlay() {
                 </AnimatePresence>
                 <span className="pill-core">
                   <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 22 : 18} />
+                  {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
                   {!circle && (
                     <AnimatePresence mode="popLayout" initial={false}>
                       <motion.span

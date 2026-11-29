@@ -1551,11 +1551,11 @@ enum DesktopWidgets {
 
     /// One window at 1× point size: ScreenCaptureKit first, then the screencapture tool.
     @available(macOS 14.0, *)
-    static func capture(_ item: Item, _ sc: SCWindow?, done: @escaping (CGImage?, Bool) -> Void) {
+    static func capture(_ item: Item, _ sc: SCWindow?, scale: CGFloat = 1, done: @escaping (CGImage?, Bool) -> Void) {
         guard let sc else { return done(fallback(item), true) }
         let config = SCStreamConfiguration()
-        config.width = max(1, Int(item.frame.width))
-        config.height = max(1, Int(item.frame.height))
+        config.width = max(1, Int(item.frame.width * scale))
+        config.height = max(1, Int(item.frame.height * scale))
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
         SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: sc), configuration: config) { image, _ in
@@ -1574,6 +1574,35 @@ enum DesktopWidgets {
         // Read it into memory before the file is removed (images decode lazily).
         guard p.terminationStatus == 0, let data = try? Data(contentsOf: file), let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+
+    /// Each widget as its own clean JPEG (no number badge), for the dashboard's mirrors and for
+    /// reading one widget. `scale` 2 is Retina; the long side is kept at most `maxSide` pixels.
+    @available(macOS 14.0, *)
+    static func images(_ items: [Item], scale: CGFloat, maxSide: Int, quality: Double, png: Bool, done: @escaping ([[String: Any]]) -> Void) {
+        guard !items.isEmpty else { return done([]) }
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
+            let windows = content?.windows ?? []
+            var rows = [[String: Any]?](repeating: nil, count: items.count)
+            let lock = NSLock()
+            let group = DispatchGroup()
+            for (i, item) in items.enumerated() {
+                group.enter()
+                let s = min(scale, CGFloat(maxSide) / max(item.frame.width, item.frame.height, 1))
+                capture(item, windows.first { $0.windowID == item.id }, scale: max(0.25, s)) { img, _ in
+                    var row: [String: Any] = ["id": Int(item.id), "name": item.name, "width": Int(item.frame.width), "height": Int(item.frame.height)]
+                    // PNG keeps the widget's own rounded shape (the window around it is transparent).
+                    if let img, let data = png ? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
+                        : NSBitmapImageRep(cgImage: img).representation(using: .jpeg, properties: [.compressionFactor: quality]) {
+                        row["image"] = data.base64EncodedString()
+                        row["format"] = png ? "png" : "jpeg"
+                    }
+                    lock.lock(); rows[i] = row; lock.unlock()
+                    group.leave()
+                }
+            }
+            group.notify(queue: .global(qos: .userInitiated)) { done(rows.compactMap { $0 }) }
+        }
     }
 
     /// The requested widgets (all by default) as one numbered JPEG, long side at most `maxSide`.
@@ -1876,6 +1905,22 @@ func handle(_ msg: [String: Any]) {
                 }
             }
         }
+    case "permissions.ask":
+        // One permission at a time (first-run setup). macOS shows its own prompt, or nothing when it
+        // was answered before; the reply says where things stand.
+        let finish = { DispatchQueue.main.async { reply(id, data: permissions()) } }
+        switch msg["which"] as? String ?? "" {
+        case "microphone": AVCaptureDevice.requestAccess(for: .audio) { _ in finish() }
+        case "speech": SFSpeechRecognizer.requestAuthorization { _ in finish() }
+        case "accessibility":
+            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+            finish()
+        case "screen":
+            if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+            finish()
+        case "calendar": Apple.access(.event) { _ in Apple.access(.reminder) { _ in finish() } }
+        default: finish()
+        }
     case "apps.running":
         let apps = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular }
@@ -2033,6 +2078,21 @@ func handle(_ msg: [String: Any]) {
             }
         } else {
             reply(id, ok: false, error: "Reading desktop widgets needs macOS 14 or later.")
+        }
+    case "widgets.images":
+        // Each desktop widget (all, or the given ids) as its own picture: the dashboard's live mirrors
+        // and reading one widget. Without Screen Recording it lists them without pictures and never
+        // asks (the dashboard shows a button for it instead of a prompt every refresh). Read only.
+        let ids = (msg["ids"] as? [Any])?.compactMap { ($0 as? NSNumber)?.uint32Value }
+        let items = DesktopWidgets.list().filter { ids == nil || ids!.isEmpty || ids!.contains($0.id) }
+        let meta = items.map { ["id": Int($0.id), "name": $0.name, "width": Int($0.frame.width), "height": Int($0.frame.height)] as [String: Any] }
+        guard CGPreflightScreenCaptureAccess() else { return reply(id, data: ["allowed": false, "widgets": meta] as [String: Any]) }
+        if #available(macOS 14.0, *) {
+            DesktopWidgets.images(items, scale: CGFloat(msg["scale"] as? Double ?? 2), maxSide: msg["maxSide"] as? Int ?? 800, quality: msg["quality"] as? Double ?? 0.8, png: msg["format"] as? String == "png") { rows in
+                reply(id, data: ["allowed": true, "widgets": rows] as [String: Any])
+            }
+        } else {
+            reply(id, data: ["allowed": true, "widgets": meta] as [String: Any])
         }
     case "ax.insert":
         let bundleId = msg["bundleId"] as? String ?? ""

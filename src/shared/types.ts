@@ -217,6 +217,38 @@ export type Block =
   | { type: 'clock'; data: ClockData }
   | { type: 'battery'; data: BatteryData }
   | { type: 'timers'; data: TimersData }
+  | { type: 'macWidget'; data: MacWidget }
+  | { type: 'setup'; data: SetupStep }
+
+/** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
+export type SetupStep = {
+  id: string
+  /** Position for the progress dots. */
+  index: number
+  total: number
+  question: string
+  options: { value: string; label: string; on?: boolean }[]
+  multiple?: boolean
+  /** A text box (name, API key) instead of, or with, the options. */
+  input?: { placeholder: string; secret?: boolean }
+  /** Small pictures under the question. */
+  visual?: 'widgets' | 'permission'
+  /** A link shown with the step (e.g. where to get an API key). */
+  link?: { label: string; url: string }
+}
+
+/**
+ * A widget on the Mac's desktop (any app's, iPhone widgets included), mirrored as a picture: macOS
+ * draws widgets only in its own hosts, so Watson shows and reads a live capture. Pictures stay in
+ * memory (never in history or logs).
+ */
+export type MacWidget = { id: number; name: string; label: string; width: number; height: number; image?: string; format?: 'png' | 'jpeg' }
+
+/** The dashboard's mirrors: `allowed` is Screen Recording; `helper` is false when the voice helper isn't running. */
+export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
+
+/** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
+export type HomeFocus = { tab: 'chat' | 'handoffs' | 'widgets' | 'automations'; widget?: number }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -226,7 +258,7 @@ export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you:
 export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[] }
 
 /** Widgets that can be pinned to a screen. */
-export type WidgetKind = 'weather' | 'stock' | 'calendar' | 'reminders' | 'notes' | 'mail' | 'clock' | 'battery' | 'nowPlaying' | 'timers'
+export type WidgetKind = 'weather' | 'stock' | 'calendar' | 'reminders' | 'notes' | 'mail' | 'clock' | 'battery' | 'nowPlaying' | 'timers' | 'macWidget'
 
 export const PINNABLE: Block['type'][] = ['weather', 'stock', 'calendar', 'reminders', 'notes', 'mail', 'clock', 'battery', 'nowPlaying', 'timers']
 
@@ -281,8 +313,9 @@ export type UIState = {
   /** How the current listening session ends: answer right away, or fill the draft. */
   capture: InputMode
   draft: Draft | null
-  /** Unsent words put away in the pill (clicked away or Esc); a click brings them back. New dictation starts fresh. */
-  parked: { text: string; at: number } | null
+  /** Unsent words put away in the pill (clicked away or Esc); a click brings them back. New dictation starts fresh.
+   *  `quiet`: words from a listen stopped with Esc: the pill stays its resting size with a small dot. */
+  parked: { text: string; at: number; quiet?: boolean } | null
   insertTarget: string | null
   insertTargetName: string | null
   agents: { id: string; name: string }[]
@@ -301,6 +334,8 @@ export type UIState = {
   arranging: boolean
   /** The dashboard is in front: the panel folds back into the pill so they don't overlap. */
   tucked: boolean
+  /** "Hide Watson" is on and nothing needs the user: the island is tucked into the top of the screen. */
+  veiled: boolean
 }
 
 // ---------- Settings ----------
@@ -350,6 +385,16 @@ export type Settings = {
   openWindowOnConfirm: boolean
   /** null = top centre of the screen with the pointer. */
   pillPlace: PillPlace | null
+  /** The first-run setup was finished or skipped (Settings → Set up again runs it again). */
+  onboarded: boolean
+  /** Watson's manner: a refined butler (default), friendly, straight to the point, or the user's own words. */
+  personality: 'butler' | 'friendly' | 'direct' | 'custom'
+  customPersonality: string
+  /** How Watson addresses the user. */
+  address: 'sir' | 'maam' | 'name' | 'none'
+  userName: string
+  /** "Hide Watson": at rest the island hides at the top of the screen; it comes down when needed. */
+  hidden: boolean
 }
 
 export type SecretName = 'anthropic' | 'xai' | 'spotifyClientId' | 'spotifyClientSecret'
@@ -426,7 +471,18 @@ export type WatsonAPI = {
   openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture') => void
   testVoice: (voiceId?: string, gender?: string) => void
   installedApps: () => Promise<{ name: string; bundleId: string }[]>
-  openWindow: () => void
+  /** Opens the dashboard (on a tab, if given). */
+  openWindow: (tab?: HomeFocus['tab']) => void
+  /** Forget the short conversation memory ("New conversation"). */
+  newConversation: () => void
+  /** Answer the setup card's step: the chosen option values and any typed text. */
+  answerSetup: (stepId: string, values: string[], text?: string) => void
+  /** Run the first-run setup again. */
+  startSetup: () => void
+  /** Esc pressed while Watson was busy and another app was in front (a global Esc). */
+  onEscape: (cb: () => void) => () => void
+  /** Hide Watson (true) or show it again. */
+  setHidden: (hidden: boolean) => void
   getHistory: () => Promise<HistoryData>
   onHistory: (cb: (h: HistoryData) => void) => () => void
   clearHistory: () => void
@@ -436,4 +492,13 @@ export type WatsonAPI = {
   setArranging: (on: boolean) => void
   cancelTimer: (id: string) => void
   stopRinging: () => void
+  /** Live pictures of the desktop widgets for the dashboard (local only, no API calls). */
+  macWidgets: () => Promise<MacWidgets>
+  /** Ask Watson what one desktop widget shows (only that widget's picture is sent). Resolves to the question asked. */
+  askMacWidget: (id: number) => Promise<string>
+  /** Pin a desktop widget's live mirror as a floating window. */
+  pinMacWidget: (id: number) => void
+  /** The dashboard tab main wants shown (once), and later requests while it's open. */
+  homeFocus: () => Promise<HomeFocus | null>
+  onHomeFocus: (cb: (f: HomeFocus) => void) => () => void
 }

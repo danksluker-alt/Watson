@@ -12,6 +12,8 @@ type Entry = { widget: PinnedWidget; win: BrowserWindow; block: Block | null; up
 
 const WIDTH = 380
 const GAP = 16
+/** A desktop widget's mirror is as wide as the widget itself (its window has a 7.5 pt clear margin), plus the shell's padding. */
+const widthOf = (w: PinnedWidget) => (w.kind === 'macWidget' && Number(w.params.w) > 0 ? Math.round(Number(w.params.w) - 15 + 20) : WIDTH)
 
 export class PinnedWidgets {
   private entries = new Map<string, Entry>()
@@ -51,7 +53,7 @@ export class PinnedWidgets {
     // Pinning the same widget again moves it instead of duplicating it.
     for (const e of this.entries.values()) {
       if (e.widget.kind === kind && JSON.stringify(e.widget.params) === JSON.stringify(params)) {
-        const { x, y } = this.slot(display, e.widget.id)
+        const { x, y } = this.slot(display, e.widget.id, widthOf(e.widget))
         e.win.setPosition(x, y, true)
         e.win.showInactive()
         this.savePosition(e)
@@ -59,20 +61,20 @@ export class PinnedWidgets {
       }
     }
     const id = `w${Date.now().toString(36)}${++this.seq}`
-    const { x, y } = this.slot(display)
-    const widget: PinnedWidget = { id, kind, params, displayId: display.id, x, y }
+    const widget: PinnedWidget = { id, kind, params, displayId: display.id }
+    Object.assign(widget, this.slot(display, undefined, widthOf(widget)))
     this.open(widget)
     this.persist()
     return id
   }
 
   /** The next free spot down the right edge of a display. */
-  private slot(display: Display, ignore?: string) {
+  private slot(display: Display, ignore?: string, width = WIDTH) {
     const wa = display.workArea
     const taken = [...this.entries.values()].filter((e) => e.widget.id !== ignore && e.widget.displayId === display.id)
     const bottom = taken.reduce((max, e) => Math.max(max, e.win.getBounds().y + e.win.getBounds().height), wa.y)
     const y = taken.length ? bottom + GAP : wa.y + 24
-    return { x: wa.x + wa.width - WIDTH - 24, y: Math.min(y, wa.y + wa.height - 200) }
+    return { x: wa.x + wa.width - width - 24, y: Math.min(y, wa.y + wa.height - 200) }
   }
 
   private open(widget: PinnedWidget) {
@@ -81,10 +83,10 @@ export class PinnedWidgets {
       const b = d.workArea
       return widget.x !== undefined && widget.y !== undefined && widget.x >= b.x - 50 && widget.x < b.x + b.width && widget.y >= b.y - 50 && widget.y < b.y + b.height
     })
-    const pos = onScreen ? { x: widget.x!, y: widget.y! } : this.slot(screen.getPrimaryDisplay())
+    const pos = onScreen ? { x: widget.x!, y: widget.y! } : this.slot(screen.getPrimaryDisplay(), undefined, widthOf(widget))
     const win = this.createWindow(`widget=${widget.id}`, {
       ...pos,
-      width: WIDTH,
+      width: widthOf(widget),
       height: 220,
       frame: false,
       transparent: true,

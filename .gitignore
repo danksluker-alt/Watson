@@ -6,3 +6,4 @@ helper/build/
 *.log
 .env*
 screenshots/
+.claude/worktrees/
