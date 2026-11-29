@@ -271,3 +271,20 @@
   secure" page shows as `blocked` (no UA tricks).
 - Conversation tab: `history.breaks` (✎ = `history.newConversation()`); the tab shows turns after the last
   break, older ones under "Earlier conversations".
+- Watson's Brain: `src/shared/profile.ts` (pure: caps, `keepable` credential/health filter, `applyPatch`,
+  `promptLines`, `contextFor`/`matchArea`) and `src/main/profile.ts` (brain.json, `startBrain` IPC + the
+  digest timer, `handoffContext`). memory.json is folded in once (renamed memory.migrated.json); the
+  `brain` tool replaced `memory`. The digest is one `brain.oneShot` Haiku call, at most once a day after
+  `DIGEST_MIN_TURNS`; `promptLines` must stay byte-stable (no times/counters) for the prompt cache. Context
+  is added in index.ts host.delegate/askSeveral only (never free sites, never `chat: 'current'`).
+  `profile.nextSuggestion()` gives a daily brief one suggestion, once. e2e seams (fake OS only):
+  `globalThis.__watsonBrain.tick/clock/addTurns`.
+- Website widgets by voice: `pin_widget` widget `website` → `src/main/webWidgetVoice.ts` (`resolveSite` in
+  shared/webclips.ts) → `webclips.open(id, false, { auto: true })`: waits for a signed-in page
+  (`pageState`, `looksSignedOut` for presets with `signin`), picks the area (`areaScript`: preset
+  `selectors`, then a heading named like `area`), shows Added, closes; `onAutoAdded` announces it.
+- Orb: `components/Orb.tsx` is a canvas particle cloud (props phase, size, area, hold); shapes from
+  `src/shared/orbShapes.ts` (pure, tested). `UIState.turnArea` = the matched Brain area for the turn
+  (cleared in goIdle). It draws only while visible (`window:visible` from makeWindow, document.hidden,
+  IntersectionObserver), 30 fps at rest; `window.__watsonOrbFrames` counts frames for the e2e.
+

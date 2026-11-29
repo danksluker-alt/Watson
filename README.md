@@ -202,7 +202,7 @@ first, then Mac voices) and shows the download progress, with **Try again** if i
 | Reminders (read, add, check off) | Apple Reminders via EventKit | free |
 | Timers and alarms | Local; a countdown in the pill, a chime, a spoken alert and a notification | free |
 | Mac controls | Volume, mute, dark/light mode, sleep the display | free |
-| Memory | Facts you ask Watson to remember, kept in `memory.json` on this Mac | free |
+| Brain | What Watson knows about you (areas, facts, preferences) in `brain.json` on this Mac; "remember that…" saves at once | a daily digest: one Haiku call, well under 1¢ |
 | Clipboard | Reads copied text when you ask ("summarize what I copied") | free |
 | Find files | Spotlight (`mdfind`) in your home folder | free |
 | Notes (recent, search, read, create) | Apple Notes via AppleScript | free |
@@ -252,6 +252,33 @@ Refresh, Change Area, Open, Sign In Again). A click opens the site to use it you
 you to sign in again the tile says so. "What's due on Canvas?" reads the area's text (never a picture).
 Watson never clicks, types or buys anything there. Google blocks sign-in inside apps; its desktop widget
 (under On this Mac) is the alternative.
+
+Or say it: "add my Canvas widget", "a widget for GitHub notifications", "add tesla.com to my widgets".
+Watson adds the tile, opens its sign-in window in front of you ("Sign in to Canvas — I'll take it from
+there"), and once the page is signed in it picks the area itself (Canvas's To Do list, or the whole page),
+shows **Added**, closes the window and says so. Canvas asks which school first (or opens Canvas's school
+finder). "Change the area of my Canvas widget" opens the picker.
+
+### Watson's Brain
+
+Dashboard → **Brain** shows what Watson knows about you, grouped into areas of life (School, a project,
+Business, Finance, Health, Personal…), each with facts, people, goals and routines, plus your preferences
+and up to three gentle suggestions. Click anything to edit it, ⊖ to forget it, **Update now** to learn
+from recent conversations (shows the tiny cost), **Forget everything** to start over. It all stays in
+`brain.json` on this Mac.
+
+- **Learning is cheap:** at most once a day, and only after 8 new conversations, one Haiku call reads the
+  new turns (clipped to about 3k tokens) and the current profile and answers with small changes, which are
+  checked and capped (8 areas, 12 items each, 120 characters). Passwords, keys, card and account numbers are
+  never kept, and nothing medical unless you ask Watson to remember it. About $0.0005–0.001 a day.
+- **It helps:** a few lines about you go into Watson's system prompt (rebuilt only when the Brain changes,
+  so the prompt cache keeps working), and requests handed to your AI apps get a short "Context about me"
+  line about that area ("+ context" on the card). Never for free AI websites; **Share context with your AI
+  apps** turns it off.
+- **Its orb:** each area has a shape and colour (click its little orb to change them). Watson's orb — a
+  slowly turning cloud of dots — becomes that shape when a request is about the area, and goes back to a
+  sphere when it's done.
+- "What do you know about me?" · "That's wrong, I study at Utah State" · "Forget that I…"
 
 - Dashboard → **Widgets → On this Mac** shows every desktop widget at its real size, refreshed on this Mac
   every 90 s while the dashboard is open (no API calls; pictures stay in memory, never saved or logged).
@@ -339,7 +366,7 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 - "Good morning" (weather, calendar and reminders in one short briefing)
 - "Set a pasta timer for 9 minutes" · "Wake me up at 7" · "Cancel the pasta timer"
 - "Turn the volume down" · "Mute" · "Switch to dark mode"
-- "Remember I parked on level 3, spot B12" · "Where did I park?" · "What do you remember?"
+- "Remember I parked on level 3, spot B12" · "Where did I park?" · "What do you know about me?" · "Forget that I…"
 - "Summarize what I copied" · "Translate this to Spanish"
 - "Find my tax return PDF" · "Mark *buy milk* as done"
 - "What's the weather this weekend?" · "How's Tesla doing this month?"
@@ -352,6 +379,7 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 - "Play Midnight City" · "next song" · "pause"
 - "Pin the weather to my other screen" · "Remove the pinned widgets" · "Pin my Stocks widget"
 - "Add a weather widget for Tokyo to my dashboard" · "Add Tesla stock to my widgets" · "Remove the clock widget"
+- "Add my Canvas widget" · "Add a widget for GitHub notifications" · "Add tesla.com to my widgets"
 - "Stop calling me sir, call me Dan" · "Be more casual" · "Reset your personality"
 - "Ask Grok what people on X are saying about the new iPhone"
 - "Ask Claude and Grok which of these two flights is the better deal" · "Ask everyone…" (compared side by side)
