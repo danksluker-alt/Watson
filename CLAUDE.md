@@ -87,11 +87,42 @@
 - Hold-to-move ends on a page-wide pointerup and when the pill turns into the panel mid-press; the main
   process also stops following the cursor after 30 s. (A lost release once left the window glued to
   the mouse.) Code lines in agent answers are never rejoined (`CODE` in `extract.ts`).
+- Watson hearing itself: the voice plays on `outEngine`, which voice processing may not use as its echo
+  reference, so the mic can hear Watson even with echo cancellation on. The helper never stops speech on
+  its own: partials heard while speaking carry `speaking`/`voice` (sustained sound above an adaptive
+  playback floor)/`echo`, and the app decides with `bargeIn` (`src/shared/echo.ts`: echo cancellation on,
+  not in a sentence's first 600 ms, a voice above playback, ≥2 new words in the newest 8 that are ≥half of
+  them, or one "stop"/"wait"). Without echo cancellation (`echoCancel`, from `{ev:"mic"}` and listen.start's
+  `echo`) there is no talk-over listen at all: only the hotkey or a click interrupts. Words heard while
+  Watson's voice could reach the mic (`echoWindow`) are stripped from the final (`stripEcho`, never more
+  words than were heard then); nothing left = ignored and the follow-up listen restarts. `spokenLog` keeps
+  the last minute of sentences. Voice processing that failed is retried when the mic next starts for a new
+  listen (`vpRetryArmed`), backing off 0 → 5 → 30 → 60 min; a working start resets it.
+- Interruptions keep the answer: barge-in and the hotkey while speaking leave `reply` on screen
+  (`expanded`); turns are aborted with a reason (`stop` / `superseded` / `bargein`) and only `stop` calls
+  off the turn's hand-offs still waiting for Send or a chat pick.
+- Attention arbiter (`src/main/attention.ts`, `announce(spoken, panel, priority)`): nothing talks over
+  Watson. `turn` (a "which chat?" question) and `urgent` (timers) follow the current answer; `answer`
+  (hand-off and free answers, agents' questions) waits for the conversation to end + 4 s; `background`
+  (scheduled routines, automations that speak, other apps' messages) + 20 s. A quiet follow-up listen is
+  part of the conversation. The pill counts what waits (`UIState.queued`); a click says it now. Esc drops
+  only `turn` items (all, if one was being read). Update notices and the Brain digest also wait for
+  `attention.free('background')`. Automation shut-down cards are buttons-only (`quietCards`): a spoken
+  "yes" never answers them.
+- Claude Duet (Claude's agent mode; heard as "Claude Do It"/"Claude duet"): Claude 7.37095 has a sidebar
+  Mode switch "Claude"/"Code" (Go menu items too); in the Claude view the sidebar has an AXButton "Claude
+  Duet, Preview" that opens claude.ai/messages with a box "Message Claude Duet" (the Mode switch and Go →
+  Claude disappear there; Go → Back returns). `ASSISTANTS[claude].modes` → `withModes()` adds agent
+  `claude-duet` (`mode: {view, place}`, `aliases`, never stored); `matchAgent` resolves aliases. Hand-off:
+  helper `openPlace` (view, then the sidebar entry, then `inPlace` = box label or page title) or nothing is
+  pasted; a plain Claude hand-off sends `avoidPlaces` and leaves Duet first (Go → Back). Read-only
+  diagnostics: `ax.modes`, `ax.place`, `ax.controls`, `ax.top`; `ax.setMode`/`ax.openPlace`/`ax.menu` switch
+  views (restore after probing). A full-screen Claude on another Space shows no AX windows.
 - Unprompted speech (heard in a `watch` listen: the follow-up seconds or talking over Watson) is sent with
   a note on the user message (not the system prompt, to keep the cache); the model answers `<silent>`
   when it wasn't meant for Watson, and then nothing is spoken, saved or listened for. At most
-  `MAX_UNPROMPTED` (2) unprompted turns in a row re-arm follow-up listening. Barge-in and the hotkey no
-  longer drop `announceQueue` (agent answers waiting to be read); only dismiss does.
+  `MAX_UNPROMPTED` (2) unprompted turns in a row re-arm follow-up listening. Barge-in and the hotkey never
+  drop what waits in the arbiter.
 - `configure` sends the enabled agents' names as `vocabulary`; the helper adds them and "ask X"/"and X"
   phrases to the recognizer's `contextualStrings`.
 - Talking: `inputMode` (default `review`) is what a click and the main hotkey do; the second hotkey
@@ -249,7 +280,7 @@
   notarized (free cert): README says right-click → Open.
 - e2e isolation: `reset()` calls the main-process seam `globalThis.__watsonTestReset(keep)` (WATSON_FAKE_OS
   only): `delegations.cancelAll` (bumps a generation: queued hand-offs are never typed, waiting ones stop,
-  nothing late is announced or noted), clears announceQueue/draft/parked, capture = setting, and unless
+  nothing late is announced or noted), clears the arbiter queue (shorter quiet spells in tests)/draft/parked, capture = setting, and unless
   `keep` forgets remembered chats + brain conversation. Chained scenarios pass `{ keep: true }`. Fake
   helper: `privacy.open` and `fake.relaunch` are recorded (tests never open System Settings or relaunch).
 - Esc/dismiss sets `liveTalk = false`: a speech end (`speak.idle`, not stopped) arriving just after Esc used
