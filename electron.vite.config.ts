@@ -6,7 +6,8 @@ export default defineConfig({
   main: {
     resolve: { alias: { '@shared': resolve('src/shared') } },
     // The natural voice (Kokoro) runs in its own utility process: out/main/ttsWorker.js.
-    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), ttsWorker: resolve('src/main/tts/worker.ts') } } },
+    // Watson's MCP server entry for other AI apps (plain Node, no Electron): out/main/mcp.js.
+    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), ttsWorker: resolve('src/main/tts/worker.ts'), mcp: resolve('src/main/mcp.ts') } } },
   },
   preload: {
     resolve: { alias: { '@shared': resolve('src/shared') } },

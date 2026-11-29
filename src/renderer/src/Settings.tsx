@@ -6,6 +6,7 @@ import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, 
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
 import { Orb } from './components/Orb'
 import { FreeAnswersRow, FreeOrderRow } from './FreeSettings'
+import { AboutGroup, ConnectGroup, ToolServersGroup } from './ConnectSettings'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
   const [name, setName] = useState('')
@@ -418,6 +419,8 @@ export function SettingsPage() {
         <FreeAnswersRow s={s} save={(p) => void save(p)} Row={Row} Toggle={Toggle} />
       </Group>
 
+      <ConnectGroup ui={{ Group, Row, Toggle }} />
+
       <Group title="Widgets" icon={<Grid size={11} />} tone="orange">
         <Row label="Home city" hint="Empty: wherever your Mac is (Location Services). A city here is used instead.">
           <input
@@ -558,6 +561,8 @@ export function SettingsPage() {
           </Row>
         </Group>
 
+        <ToolServersGroup ui={{ Group, Row, Toggle }} />
+
         <Group title="Spotify">
           <Row label="Client ID" hint="From a free app at developer.spotify.com, to start a specific song">
             <SecretField name="spotifyClientId" saved={secrets.spotifyClientId} placeholder="Client ID" onSaved={setSecrets} />
@@ -585,6 +590,8 @@ export function SettingsPage() {
           </Group>
         )}
       </details>
+
+      <AboutGroup ui={{ Group, Row, Toggle }} />
     </div>
   )
 }
