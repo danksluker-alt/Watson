@@ -36,7 +36,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // Click or ⌥Space opens dictation: nothing is sent until you press Send.
   inputMode: 'review',
   wakeWord: false,
-  voiceGender: 'any',
+  // New installs get Watson's natural male voice; a saved choice is kept.
+  voiceGender: 'male',
   muted: false,
   sounds: true,
   musicApp: 'spotify',
@@ -47,6 +48,10 @@ export const DEFAULT_SETTINGS: Settings = {
   speechLocale: 'en-US',
   voiceId: '',
   speechRate: 0.52,
+  // The natural voice is used as soon as it's downloaded (once, about 90 MB); the Apple voice until then.
+  voiceEngine: 'neural',
+  neuralVoice: '',
+  neuralSpeed: 1,
   echoCancellation: true,
   followUpSeconds: 6,
   smartRouting: true,

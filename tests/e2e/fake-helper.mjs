@@ -17,7 +17,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], failedSends: [] }
+const log = { spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -220,6 +220,8 @@ function execFake(cmd, args) {
 
 function pumpSpeech() {
   if (speaking || !speakQueue.length) return
+  // Natural voice: a sentence waits for its audio (speak.audio.data) before it "plays".
+  if (speakQueue[0].neural && !speakQueue[0].ready) return
   speaking = true
   const gen = speakGen
   const item = speakQueue.shift()
@@ -291,6 +293,24 @@ async function handle(msg) {
       speakQueue.push({ id: msg.speakId, text: msg.text })
       pumpSpeech()
       return reply(id)
+    case 'speak.audio':
+      log.spoken.push(msg.text)
+      log.audio.push(msg.speakId)
+      speakQueue.push({ id: msg.speakId, text: msg.text, neural: true, ready: false })
+      pumpSpeech()
+      return reply(id)
+    case 'speak.audio.data': {
+      const item = speakQueue.find((q) => q.id === msg.speakId)
+      // Audio for a sentence that was stopped is dropped, as in the real helper.
+      if (!item) {
+        log.lateAudio.push(msg.speakId)
+        return reply(id)
+      }
+      log.audioData.push({ id: msg.speakId, bytes: msg.pcm ? Buffer.from(msg.pcm, 'base64').length : 0, fallback: Boolean(msg.fallback) })
+      item.ready = true
+      pumpSpeech()
+      return reply(id)
+    }
     case 'speak.stop':
       stopSpeech()
       return reply(id)

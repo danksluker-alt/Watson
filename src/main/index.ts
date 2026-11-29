@@ -1,6 +1,6 @@
 import { app, BrowserWindow, systemPreferences, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
-import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
+import type { Block, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
 import { Delegations, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
@@ -8,6 +8,8 @@ import { PinnedWidgets } from './pinned'
 import { installFileLog } from './log'
 import { getSettings, secretStatus, setSecret, updateSettings } from './settings'
 import { Speaker } from './speaker'
+import { ensureNeuralVoice, NeuralSpeech, neuralVoice } from './tts/neural'
+import { neuralSpeaks, pickNeuralVoice } from '@shared/neuralVoices'
 import { Store } from './store'
 import * as music from './tools/music'
 import { setExecBridge } from './tools/os'
@@ -38,6 +40,10 @@ if (!app.requestSingleInstanceLock()) app.quit()
 const store = new Store()
 const helper = new Helper()
 const brain = new Brain()
+/** Watson's natural voice (Kokoro): downloaded once, runs on this Mac; the Apple voice until it's ready. */
+const neural = neuralVoice()
+const neuralSpeech = new NeuralSpeech(neural, (cmd, args) => helper.send(cmd, args))
+let neuralStatusShown: NeuralStatus = neural.status
 
 let overlay: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
@@ -502,8 +508,26 @@ function setSettings(patch: Partial<Settings>): Settings {
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
   if (next.pillShape !== store.state.pillShape) store.set({ pillShape: next.pillShape })
+  syncNeural(next)
   buildTrayMenu()
   return next
+}
+
+/** With the natural voice chosen (and English), get its files: the model once, then each chosen voice. */
+function syncNeural(s: Settings) {
+  if (s.voiceEngine !== 'neural' || !neuralSpeaks(s.speechLocale)) return
+  const voice = pickNeuralVoice(s.voiceGender, s.neuralVoice, s.speechLocale)
+  // After a failed download only Retry (Settings) tries again, so a bad network isn't hammered.
+  if (neural.status.state === 'missing' || neural.status.state === 'downloading') neural.download(voice).catch(() => {})
+  else if (neural.ready) neural.ensureVoice(voice).catch(() => {})
+}
+
+function onNeuralStatus(st: NeuralStatus, before: NeuralStatus) {
+  store.set({ naturalVoice: st })
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('tts:status', st)
+  const settingsOpen = Boolean(settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible())
+  if (before.state === 'downloading' && st.state === 'ready' && !settingsOpen) store.set({ notice: 'Watson’s natural voice is ready.' })
+  if (before.state === 'downloading' && st.state === 'error' && !settingsOpen) store.set({ notice: `${st.error} Watson uses the Apple voice; try again in Settings → Voice.` })
 }
 
 // ---------------- Hotkeys ----------------
@@ -558,8 +582,31 @@ function say(sentence: string) {
     if (!store.state.expanded) store.set({ expanded: true })
     return
   }
-  helper.send('speak', { speakId: `s${++speakSeq}`, text: sentence })
+  speakSentence(sentence)
   speakingActive = true
+}
+
+/** The natural voice to speak with now, or null for the Apple voice (off, not English, not downloaded yet). */
+function neuralVoiceNow(): string | null {
+  const s = getSettings()
+  if (s.voiceEngine !== 'neural' || !neuralSpeaks(s.speechLocale) || !neural.ready) return null
+  const voice = pickNeuralVoice(s.voiceGender, s.neuralVoice, s.speechLocale)
+  if (neural.hasVoice(voice)) return voice
+  // A newly chosen voice is fetched (half a megabyte); the Apple voice speaks meanwhile.
+  neural.ensureVoice(voice).catch(() => {})
+  return null
+}
+
+function speakSentence(sentence: string) {
+  const voice = neuralVoiceNow()
+  if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed)
+  else helper.send('speak', { speakId: `s${++speakSeq}`, text: sentence })
+}
+
+/** Stops Watson's voice at once, including sentences the natural voice is still making. */
+function stopSpeech() {
+  neuralSpeech.cancel()
+  helper.send('speak.stop')
 }
 
 function speakText(text: string) {
@@ -575,7 +622,7 @@ function setMuted(muted: boolean) {
   setSettings({ muted })
   console.log(`[watson] voice ${muted ? 'muted' : 'unmuted'}`)
   if (muted && speakingActive) {
-    helper.send('speak.stop')
+    stopSpeech()
     speakingActive = false
     store.set({ expanded: true })
     afterSpeech()
@@ -590,7 +637,7 @@ function takeOver(current: string) {
   if (store.state.phase === 'thinking' || store.state.phase === 'speaking') {
     turnAbort?.abort()
     responding = false
-    helper.send('speak.stop')
+    stopSpeech()
     speakingActive = false
   }
   if (listening) helper.send('listen.cancel')
@@ -610,6 +657,8 @@ function startListening(kind: 'fresh' | 'watch') {
     return
   }
   listening = true
+  // An answer usually follows: have the natural voice loaded by then.
+  if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
   helper.request('listen.start', { silence: store.state.capture === 'review' ? 1.8 : 1.1 }).catch((e: Error) => {
     console.error('[watson] listen.start failed:', e.message)
@@ -743,6 +792,7 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'bargein':
       console.log('[watson] interrupted by the user')
+      neuralSpeech.cancel()
       if (store.state.ringing) stopRinging()
       turnAbort?.abort()
       responding = false
@@ -759,6 +809,7 @@ function onHelperEvent(e: HelperEvent) {
     case 'speak.idle':
       console.log(`[watson] finished speaking${e.stopped ? ' (stopped)' : ''}`)
       speakingActive = false
+      if (e.stopped) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
       break
@@ -828,7 +879,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
 
 async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false) {
   turnAbort?.abort()
-  if (speakingActive) helper.send('speak.stop')
+  if (speakingActive) stopSpeech()
   speakingActive = false
   const ac = new AbortController()
   turnAbort = ac
@@ -1183,13 +1234,13 @@ function onHotkey(mode: InputMode) {
       // press, not "cancel": keep the request.
       if (sinceLast < 1500) return console.log('[watson] ignored a quick second press while thinking')
       turnAbort?.abort()
-      helper.send('speak.stop')
+      stopSpeech()
       return goIdle()
     case 'speaking':
       // Stop talking and listen; answers from your AIs still waiting stay queued.
       turnAbort?.abort()
       responding = false
-      helper.send('speak.stop')
+      stopSpeech()
       store.set({ capture: mode })
       liveTalk = mode === 'live'
       return startListening('fresh')
@@ -1201,7 +1252,7 @@ function dismiss() {
   // Dictated words heard so far are kept like a draft; a listen with no words leaves nothing.
   const heard = listening && store.state.capture === 'review' ? store.state.transcript.trim() : ''
   turnAbort?.abort()
-  helper.send('speak.stop')
+  stopSpeech()
   if (listening) helper.send('listen.cancel')
   listening = false
   announceQueue.length = 0
@@ -1520,7 +1571,7 @@ function registerIpc() {
   ipcMain.on('ui:cancel', () => {
     turnAbort?.abort()
     responding = false
-    helper.send('speak.stop')
+    stopSpeech()
     stopListening(true)
     if (store.state.phase !== 'idle') goIdle() // a cancelled answer must not leave Watson "thinking"
   })
@@ -1682,10 +1733,16 @@ function registerIpc() {
       store.set({ error: e instanceof Error ? e.message : String(e) })
     }
   })
-  ipcMain.on('ui:testVoice', () => {
-    // A preview plays even when Watson is muted.
-    if (helper.ready) helper.send('speak', { speakId: `s${++speakSeq}`, text: "Hi, I'm Watson. This is how I sound." })
+  ipcMain.on('ui:testVoice', async () => {
+    // A preview plays even when Watson is muted (in the natural voice once it's ready).
+    if (!helper.ready) return
+    const st = getSettings()
+    // A natural voice chosen just now is fetched first (half a megabyte), so the sample is that voice.
+    if (st.voiceEngine === 'neural' && neuralSpeaks(st.speechLocale) && neural.ready) await neural.ensureVoice(pickNeuralVoice(st.voiceGender, st.neuralVoice, st.speechLocale)).catch(() => {})
+    speakSentence("Hi, I'm Watson. This is how I sound.")
   })
+  ipcMain.handle('tts:status', () => neural.status)
+  ipcMain.on('tts:download', () => void ensureNeuralVoice().catch(() => {}))
   ipcMain.on('automation:remove', (_e, id: string) => automations.remove(String(id)))
   ipcMain.on('automation:enabled', (_e, id: string, on: boolean) => automations.setEnabled(String(id), Boolean(on)))
   ipcMain.on('ui:setMuted', (_e, muted: boolean) => setMuted(Boolean(muted)))
@@ -1751,6 +1808,13 @@ app.whenReady().then(() => {
   createTray()
   registerHotkeys()
   syncFromSettings(getSettings())
+  store.set({ naturalVoice: neural.status })
+  neural.onStatus = (st) => {
+    const before = neuralStatusShown
+    neuralStatusShown = st
+    onNeuralStatus(st, before)
+  }
+  syncNeural(getSettings())
   helper.on('event', onHelperEvent)
   helper.on('exit', (code) => {
     if (quitting) return
@@ -1758,6 +1822,7 @@ app.whenReady().then(() => {
     // Whatever it was doing is gone: don't stay "listening" or "speaking" waiting for it.
     listening = false
     speakingActive = false
+    neuralSpeech.cancel()
     turnAbort?.abort()
     responding = false
     store.set({ helperReady: false })
@@ -1801,6 +1866,7 @@ app.on('will-quit', () => {
   timerStore.stop()
   pinned.stop()
   helper.stop()
+  neural.unload()
 })
 app.on('window-all-closed', () => {
   /* keep running in the menu bar */

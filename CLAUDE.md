@@ -185,3 +185,15 @@
   overlay window (`glideOverlay`, 16 ms steps, instant with Reduce Motion) to `veilBounds` (island top
   centre at the display's top edge; the overlay has `enableLargerThanScreen` so it can go over the menu
   bar). The renderer shrinks the island to a faded sliver with pointer-events off. Menu item in `watsonMenu`.
+- Natural voice (Kokoro-82M q8 ONNX, `src/main/tts/`): `onnxruntime-node` + `phonemizer` in a utility
+  process (`out/main/ttsWorker.js`, entry `src/main/tts/worker.ts`); text rules in `kokoroText.ts` (ported
+  from kokoro-js, which isn't used: it pulls transformers.js + sharp). Model downloaded once at first launch
+  from a pinned Hugging Face revision into `userData/models/kokoro` (size + SHA-256 checked; voices fetched
+  when chosen); never bundled or committed. `NeuralSpeech` sends `speak.audio` (holds the sentence's place)
+  then `speak.audio.data` (16-bit PCM base64, or `fallback`) to the helper, which plays it on `outEngine`
+  with the same events as `speak`. Every stop goes through `stopSpeech()` (drops sentences still being
+  made). Apple voice until ready, for non-English, and after 3 failures in a row. `ensureNeuralVoice()`
+  starts/retries the download; `UIState.naturalVoice` has its state. Male by default (`am_michael`; "any" =
+  male too). `WATSON_TTS=apple|fake|kokoro` (e2e uses `fake`; `WATSON_FAKE_OS` alone means off). Check a
+  build with `scripts/tts-smoke.mjs`. electron-builder unpacks `onnxruntime-node/bin` and drops its
+  Windows/Linux binaries.

@@ -336,6 +336,8 @@ export type UIState = {
   tucked: boolean
   /** "Hide Watson" is on and nothing needs the user: the island is tucked into the top of the screen. */
   veiled: boolean
+  /** Watson's natural voice: downloading (with percent), ready, or failed (the Apple voice speaks meanwhile). */
+  naturalVoice: NeuralStatus
 }
 
 // ---------- Settings ----------
@@ -371,6 +373,12 @@ export type Settings = {
   speechLocale: string
   voiceId: string
   speechRate: number
+  /** "neural": the natural voice (Kokoro, runs on this Mac, downloaded once); "apple": the Mac's own voices. */
+  voiceEngine: 'neural' | 'apple'
+  /** Kokoro voice id ('' = the best one for voiceGender). */
+  neuralVoice: string
+  /** Natural voice speed, 1 = normal. */
+  neuralSpeed: number
   echoCancellation: boolean
   followUpSeconds: number
   smartRouting: boolean
@@ -412,6 +420,9 @@ export type PermissionStatus = {
 }
 
 export type VoiceInfo = { id: string; name: string; language: string; quality: string; gender?: string }
+
+/** The natural voice's model: not downloaded, downloading (percent), ready, failed, or off (tests). */
+export type NeuralStatus = { state: 'off' | 'missing' | 'downloading' | 'ready' | 'error'; progress?: number; error?: string }
 
 export type RunningApp = { name: string; bundleId: string }
 
@@ -470,6 +481,10 @@ export type WatsonAPI = {
   requestPermissions: () => Promise<PermissionStatus | null>
   openPrivacyPane: (pane: 'Microphone' | 'SpeechRecognition' | 'Accessibility' | 'Automation' | 'Calendars' | 'Reminders' | 'ScreenCapture') => void
   testVoice: (voiceId?: string, gender?: string) => void
+  neuralStatus: () => Promise<NeuralStatus>
+  onNeuralStatus: (cb: (s: NeuralStatus) => void) => () => void
+  /** Downloads the natural voice (or retries after an error). */
+  downloadNeural: () => void
   installedApps: () => Promise<{ name: string; bundleId: string }[]>
   /** Opens the dashboard (on a tab, if given). */
   openWindow: (tab?: HomeFocus['tab']) => void
