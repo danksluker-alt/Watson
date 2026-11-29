@@ -535,4 +535,12 @@ export type WatsonAPI = {
   /** The dashboard tab main wants shown (once), and later requests while it's open. */
   homeFocus: () => Promise<HomeFocus | null>
   onHomeFocus: (cb: (f: HomeFocus) => void) => () => void
+  /** The menu bar popover (#tray). */
+  trayInfo: () => Promise<import('./tray').TrayInfo>
+  onTrayInfo: (cb: (i: import('./tray').TrayInfo) => void) => () => void
+  trayAction: (action: import('./tray').TrayAction) => void
+  trayAsk: (text: string) => void
+  traySize: (height: number) => void
+  /** Opens the popover without clicking the icon (tests). */
+  openTray: () => void
 }
