@@ -35,6 +35,8 @@ export type HelperEvent =
   | { ev: 'accessory'; name: string; kind: string }
   /** How loud the recording is (0..1), ~12 a second while recording. */
   | { ev: 'record.level'; value: number }
+  /** How loud Watson's own voice is as it plays (0..1), ~16 a second while speaking. */
+  | { ev: 'speak.level'; value: number }
   /** A full-screen app's menu bar came down (or went back up) while Watson is a notch. */
   | { ev: 'menubar'; shown: boolean; height: number }
   /** Watson is hidden and the pointer rests at the top edge. */

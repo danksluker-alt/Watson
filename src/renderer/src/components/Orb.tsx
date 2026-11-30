@@ -141,6 +141,14 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
     let recLevel = 0
     let waveW = s0.recording && !still.matches ? 1 : 0
     const offRec = window.watson?.onRecordLevel?.((v) => (recTarget = v)) ?? (() => {})
+    // Watson's own voice: speaking swells with the words (a steady beat when none come).
+    let voiceTarget = 0
+    let voice = 0
+    let voiceAt = 0
+    const offVoice = window.watson?.onSpeakLevel?.((v) => {
+      voiceTarget = v
+      voiceAt = performance.now()
+    }) ?? (() => {})
 
     const morph = (next: Look, now: number) => {
       if (next === shape) return
@@ -197,7 +205,11 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
       if (!reduce) {
         if (s.phase === 'idle') scale = 1 + 0.028 * Math.sin((now / 4200) * Math.PI * 2)
         else if (s.phase === 'listening') scale = 1 + Math.min(1, level) * 0.2
-        else if (s.phase === 'speaking') scale = 1 + 0.035 * Math.sin(now / 150) * (0.6 + 0.4 * Math.sin(now / 410))
+        else if (s.phase === 'speaking') {
+          voiceTarget *= 0.86
+          voice += (voiceTarget - voice) * 0.35
+          scale = now - voiceAt < 400 ? 1 + Math.min(1, voice) * 0.14 : 1 + 0.035 * Math.sin(now / 150) * (0.6 + 0.4 * Math.sin(now / 410))
+        }
       }
       wrap.current?.style.setProperty('--level', (s.phase === 'listening' ? Math.min(1, level) : 0).toFixed(3))
 
@@ -354,6 +366,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
       dprQuery?.removeEventListener('change', onDpr)
       offLevel()
       offRec()
+      offVoice()
       cancelAnimationFrame(raf)
       if (timer) clearTimeout(timer)
       document.removeEventListener('visibilitychange', wake)

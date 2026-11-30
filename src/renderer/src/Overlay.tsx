@@ -632,7 +632,7 @@ export function Overlay() {
         {mode === 'pill' && !circle && typeof shown?.progress === 'number' && (
           <span className="island-progress" aria-hidden style={{ '--p': shown.progress } as CSSProperties} />
         )}
-        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} notch={notch} intensity={s.lightIntensity ?? 'normal'} />
+        <Light mode={light} levelSource={window.watson.onLevel} speakSource={window.watson.onSpeakLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} notch={notch} intensity={s.lightIntensity ?? 'normal'} />
         <div className="island-content">
           <AnimatePresence initial={false}>
             {mode === 'pill' && (

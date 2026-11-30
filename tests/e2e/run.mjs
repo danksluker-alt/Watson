@@ -3444,6 +3444,8 @@ await scenario('Type into the app I’m in: spoken punctuation, scratch that, ca
       const n = (await helper('/state')).edits.length
       await ptt('down')
       await until(async () => (await helper('/state')).listening, 3000)
+      // A glow sits at the app's text cursor while the words go in.
+      await until(async () => app.evaluate(() => globalThis.__watsonCaret?.()), 2000)
       await helper('/partial', { text: words })
       await sleep(350)
       await ptt('up')
@@ -3462,7 +3464,8 @@ await scenario('Type into the app I’m in: spoken punctuation, scratch that, ca
     const ed = (await helper('/state')).edits
     assert(ed.at(-1).deleteCount === ' Meet At The Grand Hotel'.length && ed.every((e) => e.bundleId === 'com.apple.TextEdit'), 'edits went elsewhere')
     assert((await apiRequests()).length === before, 'dictation called the API')
-    return `typed into TextEdit with ${ed.length} edits, no API calls: ${JSON.stringify(last)}`
+    await until(async () => !(await app.evaluate(() => globalThis.__watsonCaret?.())), 3000)
+    return `typed into TextEdit with ${ed.length} edits, no API calls, a glow at the cursor while dictating: ${JSON.stringify(last)}`
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ holdKey: 'off', holdTarget: 'watson' }))
   }

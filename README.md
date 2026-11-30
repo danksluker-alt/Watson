@@ -229,6 +229,8 @@ or meeting name from your calendar, and the time.
 - **"Keep my Mac awake for 2 hours"** / **"Let my Mac sleep"**: the pill shows the time left.
 - The pill notes small things for a moment: **Copied** (how much, never what), **Screenshot saved**, **Charging**.
   Each can be turned off in Settings → Look.
+- Typing into another app by voice, a soft **glow sits at your text cursor** and swells as you speak; while Watson
+  speaks, its light and orb pulse with its own voice.
 - Settings → Look also has **Style** (Dark, or frosted Glass) and an **Accent** colour for buttons and highlights.
 
 ## Quick messages

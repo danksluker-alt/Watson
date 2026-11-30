@@ -12,6 +12,8 @@ type Props = {
   level?: number
   /** Or a subscription that pushes levels straight into the light (no React re-render per level). */
   levelSource?: (cb: (v: number) => void) => () => void
+  /** While speaking: Watson's own voice level (else the mic's). */
+  speakSource?: (cb: (v: number) => void) => () => void
   /** Which way the bleed spills: below the island (down) or above it (up, when it sits low). */
   dir?: 'down' | 'up'
   /** Live talk glows in colour; dictation (review) stays calm and pale. */
@@ -30,7 +32,7 @@ type Props = {
   style?: CSSProperties
 }
 
-export function Light({ mode, level, levelSource, dir = 'down', capture = 'live', radius = 19, intensity = 'normal', hearing, round, notch, className, style }: Props) {
+export function Light({ mode, level, levelSource, speakSource, dir = 'down', capture = 'live', radius = 19, intensity = 'normal', hearing, round, notch, className, style }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const cur = useRef(0)
   const set = (v: number) => {
@@ -43,15 +45,16 @@ export function Light({ mode, level, levelSource, dir = 'down', capture = 'live'
     if (typeof level === 'number') set(level)
   }, [level])
   const listens = mode === 'listening' || mode === 'speaking' || Boolean(hearing)
+  const source = mode === 'speaking' && speakSource ? speakSource : levelSource
   useEffect(() => {
-    if (!levelSource || !listens) return
-    const off = levelSource(set)
+    if (!source || !listens) return
+    const off = source(set)
     return () => {
       off()
       cur.current = 0
       ref.current?.style.setProperty('--lvl', '0')
     }
-  }, [levelSource, listens])
+  }, [source, listens])
 
   return (
     <div

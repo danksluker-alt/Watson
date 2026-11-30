@@ -242,6 +242,20 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         if player.engine == nil {
             outEngine.attach(player)
             outEngine.connect(player, to: outEngine.mainMixerNode, format: playFormat)
+            // How loud Watson's own voice is, as it plays (`{ev:"speak.level"}`, ~16 a second): the island's
+            // light and the orb pulse with the words. Read on the player's output, never the mic.
+            let lastSent = Locked<Double>(0)
+            player.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
+                let now = Date().timeIntervalSince1970
+                guard now - lastSent.get() > 0.06, let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+                lastSent.set(now)
+                var sum: Float = 0
+                for i in 0..<Int(buffer.frameLength) { sum += ch[i] * ch[i] }
+                let rms = (sum / Float(buffer.frameLength)).squareRoot()
+                let db = 20 * log10(max(rms, 1e-6))
+                let level = Double(max(0, min(1, (db + 50) / 38)))
+                DispatchQueue.main.async { emit(["ev": "speak.level", "value": level]) }
+            }
         }
         outEngine.prepare()
         try outEngine.start()
@@ -3609,6 +3623,36 @@ func handle(_ msg: [String: Any]) {
             MenuBarWatch.shown = false
         }
         reply(id, data: ["on": MenuBarWatch.enabled])
+    case "ax.caret":
+        // Where the text cursor is in the focused app (screen points, top-left origin), read only:
+        // the selection's bounds, else the focused field's lower-left corner.
+        let sys = AXUIElementCreateSystemWide()
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &focused) == .success, let el = focused else {
+            reply(id, data: ["found": false]); return
+        }
+        let field = el as! AXUIElement
+        var rangeRef: CFTypeRef?
+        var rect = CGRect.null
+        if AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success, let range = rangeRef {
+            var boundsRef: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute as CFString, range, &boundsRef) == .success, let b = boundsRef {
+                var r = CGRect.zero
+                if AXValueGetValue(b as! AXValue, .cgRect, &r), r.height > 0, r.origin.x > -10_000 { rect = r }
+            }
+        }
+        if rect.isNull {
+            var posRef: CFTypeRef?
+            var sizeRef: CFTypeRef?
+            var pos = CGPoint.zero
+            var size = CGSize.zero
+            if AXUIElementCopyAttributeValue(field, kAXPositionAttribute as CFString, &posRef) == .success, let pv = posRef, AXValueGetValue(pv as! AXValue, .cgPoint, &pos),
+               AXUIElementCopyAttributeValue(field, kAXSizeAttribute as CFString, &sizeRef) == .success, let sv = sizeRef, AXValueGetValue(sv as! AXValue, .cgSize, &size) {
+                rect = CGRect(x: pos.x + 8, y: pos.y + max(0, size.height - 24), width: 2, height: min(20, size.height))
+            }
+        }
+        guard !rect.isNull else { reply(id, data: ["found": false]); return }
+        reply(id, data: ["found": true, "x": rect.origin.x, "y": rect.origin.y, "w": max(2, rect.width), "h": max(12, rect.height)])
     case "screen.notch":
         // The camera housing's height per screen (0 = no notch), from the screen's safe area.
         var out: [[String: Any]] = []

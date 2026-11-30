@@ -208,8 +208,11 @@
 
 /* Speaking: the bleed pulses gently (and with the level, when the mic hears the voice). */
 .light[data-light='speaking'] .light-bleed {
-  opacity: calc(0.6 * var(--light-k));
-  animation: light-pulse var(--light-pulse-ms) var(--light-ease-inOut) infinite;
+  /* Follows Watson's own voice (--lvl from its output level), from a soft floor; no fixed beat. */
+  opacity: calc((0.32 + var(--lvl) * 0.6) * var(--light-k));
+  transition:
+    opacity 120ms var(--light-ease-out),
+    scale var(--light-level-ms) var(--light-ease-out);
 }
 .light[data-light='speaking'] .light-halo { opacity: calc(0.22 * var(--light-k)); --halo-color: color-mix(in srgb, var(--light-blue) 50%, transparent); }
 @keyframes light-pulse {

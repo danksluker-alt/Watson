@@ -665,6 +665,8 @@ async function handle(msg) {
       log.widgetCaptures.push({ ids, maxSide: msg.maxSide })
       return reply(id, { image: TINY_JPEG, width: 1, height: 1, names: shown.map((w) => w.name), widgets: shown.map((w, i) => ({ index: i + 1, ...w })), missing: 0, fallbacks: 0 })
     }
+    case 'ax.caret':
+      return reply(id, { found: true, x: 412, y: 300, w: 2, h: 18 })
     case 'ax.insert':
       log.inserted.push({ bundleId: msg.bundleId, text: msg.text })
       return reply(id)

@@ -550,4 +550,11 @@
   is clipped at the top, and `.light-shoulder` (rings on the shoulder curves) and `.light-edgeline` (1.5 px line +
   soft glow along the whole top edge, fading at the ends) follow every rim mode (approve/working/done/error/notice).
   `#lights=<mode>:notch` films it (record-lights).
+- Speaking pulse: helper taps Watson's `player` node (output only) → `{ev:"speak.level"}` (dB-scaled, ~16/s) →
+  `speak:level` → `Light speakSource` (the speaking bleed's opacity follows `--lvl`, no fixed beat) and the Orb
+  (speaking scale follows it; a steady beat only when no level came for 400 ms).
+- Caret glow: app dictation (`startAppDictation`/`endAppDictation`) runs `CaretGlow` (src/main/caretGlow.ts): helper
+  `ax.caret` (read only: the focused element's selection bounds via AXBoundsForRange, else the field's lower left)
+  every 160 ms → a 84 px see-through, click-through, unfocusable window centred on the cursor (a data: URL page),
+  swelling with the mic level. Test seam `__watsonCaret`; fake helper `ax.caret`.
 

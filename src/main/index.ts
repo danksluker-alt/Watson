@@ -77,6 +77,7 @@ import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
 import { keepStillAcrossSpaces } from './stationary'
+import { CaretGlow } from './caretGlow'
 import { duration, fileTitle, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
@@ -827,6 +828,9 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
 
 const pinned = new PinnedWidgets(helper, makeWindow)
 const creations = new Creations()
+/** The glow at the text cursor while dictating into another app. */
+const caretGlow = new CaretGlow(() => (helper.ready ? helper : null))
+if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonCaret?: () => unknown }).__watsonCaret = () => caretGlow.at
 /** The dashboard's Library has something new. */
 const libraryChanged = () => {
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('library:changed')
@@ -1554,9 +1558,13 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'level':
       liveOverlay()?.webContents.send('level', e.value)
+      if (caretGlow.running) caretGlow.level(e.value)
       break
     case 'record.level':
       liveOverlay()?.webContents.send('record:level', e.value)
+      break
+    case 'speak.level':
+      liveOverlay()?.webContents.send('speak:level', e.value)
       break
     case 'listening':
       // Emitted (in order) before the listen's words: the newest session is the one that counts.
@@ -3984,9 +3992,11 @@ function startAppDictation(handsFree: boolean) {
     if (dictateApp) store.set({ dictating: { app: store.state.insertTargetName ?? 'your app', handsFree: dictateApp.handsFree } })
   })
   startListening('fresh', { hold: true, punctuation: false })
+  caretGlow.start()
 }
 
 function endAppDictation() {
+  caretGlow.stop()
   dictateApp = null
   pttListen = false
   if (ptt.kind !== 'idle') ptt = pttIdle()
