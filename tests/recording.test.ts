@@ -13,6 +13,8 @@ test('spoken record commands', () => {
   assert.deepEqual(matchRecordCommand('Stop recording and make the action items in Apple Notes'), { action: 'stop' })
   assert.equal(matchRecordCommand('What did the lecture say about recording studios in the 1970s and why'), null)
   assert.equal(matchRecordCommand('record a reminder to call mom'), null)
+  assert.deepEqual(matchRecordCommand('Pause the recording'), { action: 'pause' })
+  assert.deepEqual(matchRecordCommand('Resume recording'), { action: 'resume' })
 })
 
 test('summary style and place from words', () => {

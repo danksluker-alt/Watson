@@ -40,8 +40,10 @@ export function placeFrom(text: string): SavePlace | null {
 }
 
 /** "Record this lecture", "start recording the meeting", "stop recording", "I'm done recording". */
-export function matchRecordCommand(text: string): { action: 'start'; kind?: RecordKind } | { action: 'stop' } | null {
+export function matchRecordCommand(text: string): { action: 'start'; kind?: RecordKind } | { action: 'stop' | 'pause' | 'resume' } | null {
   const t = text.toLowerCase().replace(/[.!?,]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?pause (?:the |this |my )?record(?:ing)?$/.test(t)) return { action: 'pause' }
+  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:resume|continue|unpause) (?:the |this |my )?record(?:ing)?$|^keep recording$/.test(t)) return { action: 'resume' }
   // Stopping may say more ("stop recording and make a study guide in Notes"); starting is a short command.
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:stop|finish|end) (?:the |this |my )?record(?:ing)?\b|^(?:i'?m |we'?re )?done recording\b|^(?:the )?(?:lecture|class|meeting|call) is over\b/.test(t)) return { action: 'stop' }
   if (t.split(' ').length > 9) return null

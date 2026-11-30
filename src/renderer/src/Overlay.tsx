@@ -4,7 +4,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
-import { ArrowUp, Check, Close, Grid, InsertText, Keyboard, Mic, Pencil, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { ArrowUp, Check, Close, Grid, InsertText, Keyboard, Mic, Pencil, Play, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { Markdown } from './components/Markdown'
 import { Bars, Orb } from './components/Orb'
 import { play } from './sounds'
@@ -463,7 +463,7 @@ export function Overlay() {
     }
   }, [])
   const mode: Mode = s ? modeOf(s) : 'pill'
-  const hold = useHoldToMove(() => window.watson.toggleListen(), mode === 'pill')
+  const hold = useHoldToMove(() => window.watson.toggleListen(), mode === 'pill', s?.pillShape !== 'notch')
   const reduceMotion = useReducedMotion()
   // The hover lift waits until the island has finished folding into the pill: closing with the
   // pointer on it (Discard, Send) used to puff it up 4% while it shrank.
@@ -486,13 +486,15 @@ export function Overlay() {
   const notch = s.pillShape === 'notch' && Boolean(s.layout.notch)
   const cap = notch ? (s.layout.cap ?? 0) : 0
   const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && !shown
+  // A notch answers the pointer like Apple's: a touch wider and deeper, its top never leaving the edge.
+  const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? 124 : 38) : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0) + (shown && ['timer', 'done', 'attention', 'event', 'unsent', 'recording'].includes(shown.tone) ? 18 : 0)) + (quick ? 64 + (canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(pillText, shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
-  const height = (circle ? (notch ? 32 : 38) : contentH || 38) + cap
+  const height = (circle ? (notch ? (notchHover ? 36 : 32) : 38) : contentH || 38) + cap
   const area = width * height
   // Re-renders at the same size keep the direction the island is already moving in.
   if (area !== prevArea.current) growDir.current = area > prevArea.current
@@ -509,7 +511,7 @@ export function Overlay() {
 
   // The pill instead stretches with the island itself, its orb and words held in the centre, so when
   // the hover buttons fade away the island narrows around them without anything sliding.
-  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: cap }), ...(notch && circle ? { height: 32 } : {}) }
+  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: cap }), ...(notch && circle ? { height: height - cap } : {}) }
 
   const enter = () => {
     setHover(true)
@@ -530,6 +532,9 @@ export function Overlay() {
     : { borderRadius: radius }
   const light = lightMode(s, Date.now())
 
+  // The dashboard hangs from the pill and draws it as its own tab: the floating pill steps aside.
+  const handedOver = Boolean(s.homeAttached) && mode === 'pill' && !notch
+
   // Hidden: the window glides up to the camera while the island narrows into a dark sliver and fades.
   const veiled = s.veiled
   const veil = reduceMotion
@@ -547,9 +552,9 @@ export function Overlay() {
         onMouseEnter={enter}
         onMouseLeave={leave}
         initial={false}
-        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled ? 'none' : undefined }}
-        animate={veiled ? veil : { left, width, height, ...corners, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
-        whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled ? { scale: 1.04 } : undefined}
+        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
+        animate={veiled ? veil : { left, width, height, ...corners, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}
+        whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled && !notch ? { scale: 1.04 } : undefined}
         transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing, area), opacity: { duration: 0.18 } }}
         data-veiled={veiled ? '' : undefined}
         data-light={light}
@@ -600,7 +605,13 @@ export function Overlay() {
                 </AnimatePresence>
                 <span className="pill-core">
                   <span className="pill-orb">
-                    <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={notch && circle ? 20 : circle ? 24 : 22} area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null} hold={Boolean(s.mode)} />
+                    <Orb
+                      phase={shown?.tone === 'job' ? 'thinking' : 'idle'}
+                      size={notch && circle ? 20 : circle ? 24 : 22}
+                      area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null}
+                      hold={Boolean(s.mode)}
+                      recording={s.recording?.state === 'recording' ? 'on' : s.recording?.state === 'paused' ? 'paused' : null}
+                    />
                   </span>
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
                   {waitingCount > 0 && (
@@ -613,12 +624,12 @@ export function Overlay() {
                       <motion.span
                         key={shown?.key ?? pillText}
                         className={`pill-label${shown ? ` live ${shown.tone}` : ''}`}
-                        initial={{ opacity: 0, y: up ? -8 : 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: up ? 8 : -8 }}
+                        // A hello comes in from a soft blur and leaves the same way; other notes slide.
+                        initial={shown?.tone === 'greet' ? { opacity: 0, filter: 'blur(8px)', x: -4 } : { opacity: 0, y: up ? -8 : 8 }}
+                        animate={shown?.tone === 'greet' ? { opacity: 1, filter: 'blur(0px)', x: 0, transition: { duration: 0.6, delay: 0.18, ease: EASE_OUT } } : { opacity: 1, y: 0 }}
+                        exit={shown?.tone === 'greet' ? { opacity: 0, filter: 'blur(6px)', transition: { duration: 0.35 } } : { opacity: 0, y: up ? 8 : -8 }}
                         transition={{ duration: 0.28 }}
                       >
-                        {shown?.tone === 'recording' && <span className="pill-rec-dot" />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
                         {shown?.tone === 'done' && <Check size={11} />}
                         {shown?.tone === 'attention' && <Warning size={11} />}
@@ -630,7 +641,25 @@ export function Overlay() {
                   )}
                 </span>
                 <AnimatePresence initial={false}>
-                  {quick && !circle && shown?.tone === 'recording' && s.recording?.state === 'recording' && (
+                  {quick && !circle && shown?.tone === 'recording' && s.recording?.state === 'paused' && (
+                    <motion.button
+                      key="resume-recording"
+                      className="pill-dismiss pill-resume"
+                      initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.watson.resumeRecording()
+                      }}
+                      aria-label="Resume recording"
+                      title="Resume recording"
+                    >
+                      <Play size={9} />
+                    </motion.button>
+                  )}
+                  {quick && !circle && shown?.tone === 'recording' && (s.recording?.state === 'recording' || s.recording?.state === 'paused') && (
                     <motion.button
                       key="finish-recording"
                       className="pill-dismiss pill-stop"

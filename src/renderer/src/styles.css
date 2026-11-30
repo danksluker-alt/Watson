@@ -107,8 +107,10 @@ html[data-view='overlay'] body {
   width: 100%;
   display: flex;
   align-items: center;
+  /* Centred, with even ends: the island is sized to its measured contents. */
+  justify-content: center;
   gap: 9px;
-  padding: 0 14px 0 11px;
+  padding: 0 14px;
 }
 
 .pill-label {
@@ -10378,6 +10380,10 @@ html[data-view='home'] #root,
   --tone: #2fa8e6;
 }
 
+.nav-icon.library {
+  --tone: #ff6a4d;
+}
+
 .nav-icon.widgets,
 .w-section-icon.mac {
   --tone: #f58a1f;
@@ -11512,4 +11518,441 @@ html[data-view='home'] #root,
 @media (prefers-reduced-motion: reduce) {
   .earbuds-stage, .bud svg, .acc-check { animation: none; }
   .earbuds-stage { transform: rotateY(18deg); }
+}
+
+/* ---- The dashboard hangs from the pill: one window, one shape ---- */
+html[data-view='home'],
+html[data-view='home'] body {
+  background: transparent;
+}
+.home {
+  /* The see-through band on top holds the tab (the pill itself) or the neck up to a notch. */
+  margin-top: 30px;
+  height: calc(100vh - 30px);
+  max-height: calc(100vh - 30px);
+  border-radius: 12px;
+  background: #141416;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.09);
+  overflow: visible;
+  --tab: 112px;
+  --neck: 100px;
+}
+.home > .home-side {
+  border-radius: 12px 0 0 12px;
+}
+.home > .home-main {
+  border-radius: 0 12px 12px 0;
+  overflow: hidden;
+}
+
+/* The tab: the pill, drawn by the dashboard in its own colour, flowing into its top edge. */
+.home-tab {
+  /* The main area's own colour (its translucent fill over the window), so the join doesn't show. */
+  --tab-bg: #111113;
+  position: absolute;
+  top: -30px;
+  left: 50%;
+  translate: -50% 0;
+  width: var(--tab);
+  height: 38px;
+  z-index: 7;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 14px 8px;
+  border-radius: 19px 19px 0 0;
+  background: var(--tab-bg);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  -webkit-app-region: no-drag;
+  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.home-tab.round {
+  padding: 0 0 8px;
+}
+.home-tab::before,
+.home-tab::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+.home-tab::before {
+  left: -12px;
+  background: radial-gradient(circle at 0 0, transparent 11.5px, var(--tab-bg) 12px);
+}
+.home-tab::after {
+  right: -12px;
+  background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--tab-bg) 12px);
+}
+.home-tab-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home[data-attached='tab'] .home-tab {
+  display: flex;
+}
+
+/* A notch stays on the screen's edge: a dark neck rises from the window to it. */
+.home-neck {
+  position: absolute;
+  top: -30px;
+  left: 50%;
+  width: var(--neck);
+  height: 31px;
+  translate: -50% 0;
+  background: linear-gradient(180deg, #000 0%, #0c0c0e 55%, #141416 100%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+  z-index: 6;
+}
+.home-neck::before,
+.home-neck::after {
+  content: '';
+  position: absolute;
+  bottom: 1px;
+  width: 12px;
+  height: 12px;
+}
+.home-neck::before {
+  left: -12px;
+  background: radial-gradient(circle at 0 0, transparent 11.5px, #121214 12px);
+}
+.home-neck::after {
+  right: -12px;
+  background: radial-gradient(circle at 100% 0, transparent 11.5px, #121214 12px);
+}
+.home[data-attached='neck'] .home-neck {
+  opacity: 1;
+}
+
+/* Growing out of the pill: from the tab's own shape to the whole window. */
+.home.emerge {
+  animation: home-emerge 0.56s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.home.emerge > .home-side,
+.home.emerge > .home-main {
+  animation: home-content-in 0.42s 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.home.fold {
+  animation: home-fold 0.24s cubic-bezier(0.5, 0, 0.75, 0) both;
+}
+@keyframes home-emerge {
+  from {
+    clip-path: inset(-30px calc(50% - var(--tab) / 2) calc(100% - 8px) calc(50% - var(--tab) / 2) round 19px);
+  }
+  to {
+    clip-path: inset(-30px -14px 0 -14px round 12px);
+  }
+}
+@keyframes home-fold {
+  from {
+    clip-path: inset(-30px -14px 0 -14px round 12px);
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(-30px calc(50% - var(--tab) / 2) calc(100% - 8px) calc(50% - var(--tab) / 2) round 19px);
+    opacity: 0.5;
+  }
+}
+@keyframes home-content-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(-10px) scale(0.985);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home.emerge,
+  .home.fold,
+  .home.emerge > .home-side,
+  .home.emerge > .home-main {
+    animation: none;
+  }
+}
+
+/* Paused: resume sits left of the stop square. */
+.pill-resume {
+  right: 62px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.pill-resume:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.rec-files {
+  display: flex;
+  gap: 6px;
+  margin-top: -4px;
+}
+.rec-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  transition: background 0.18s, color 0.18s;
+}
+.rec-file:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+/* ---- Library: what Watson made or kept ---- */
+.lib {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 20px;
+}
+.lib-filters {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+}
+.lib-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  transition: background 0.2s, color 0.2s;
+}
+.lib-filters button:hover {
+  color: var(--label);
+}
+.lib-filters button.on {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+}
+.lib-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+.lib-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lib-day {
+  margin: 0 2px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--label-2);
+}
+.lib-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.lib-row {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 13px;
+  padding: 11px 14px 11px 12px;
+  cursor: default;
+  transition: background 0.16s;
+}
+.lib-row + .lib-row {
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+}
+.lib-row:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+.lib-row:focus-visible {
+  outline: 2px solid rgba(10, 132, 255, 0.7);
+  outline-offset: -2px;
+}
+.lib-tile {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.25), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.lib-tile.rec {
+  display: flex;
+  gap: 2.5px;
+  justify-content: center;
+  background: linear-gradient(160deg, #ff7a66, #e8402f);
+}
+.lib-tile.rec.call {
+  background: linear-gradient(160deg, #7f8cff, #4b55e0);
+}
+.lib-tile.rec i {
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.92);
+}
+.lib-tile.rec i:nth-child(1) { height: 9px; }
+.lib-tile.rec i:nth-child(2) { height: 17px; }
+.lib-tile.rec i:nth-child(3) { height: 12px; }
+.lib-tile.rec i:nth-child(4) { height: 7px; }
+.lib-tile.note {
+  background: linear-gradient(180deg, #ffd84a 0 30%, #fffaf0 30%);
+}
+.lib-tile.file {
+  background: linear-gradient(160deg, #5aa9ff, #2a6fe8);
+}
+.lib-tile.link {
+  background: #fff;
+  color: #3a3a3c;
+}
+.lib-tile.link img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lib-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.lib-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-meta {
+  font-size: 12px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.lib-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #ffb340;
+  background: rgba(255, 179, 64, 0.12);
+}
+.lib-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.55;
+  transition: opacity 0.16s;
+}
+.lib-row:hover .lib-actions,
+.lib-row:focus-within .lib-actions {
+  opacity: 1;
+}
+.lib-act {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.16s;
+}
+.lib-act.wide {
+  width: auto;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lib-act:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.lib-open {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+.lib-row:hover .lib-open {
+  opacity: 1;
+}
+.lib-empty {
+  padding: 48px 12px;
+  text-align: center;
+}
+.lib-empty-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--label);
+}
+.lib-empty-sub {
+  max-width: 380px;
+  margin: 6px auto 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--label-2);
+}
+
+/* Notch: light never spills above the screen's edge (no glow line, no seam at the top). */
+.island.notch .light-halo,
+.island.notch .light-rim,
+.island.notch .light-trace {
+  clip-path: inset(1.5px -80px -80px -80px);
+}
+/* Its hover buttons sit inside it: a bit smaller, centred in its depth, evenly in from the ends. */
+.island.notch .pill-quick {
+  top: calc(50% - 12px);
+  left: 7px;
+  width: 24px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.09);
+}
+.island.notch .pill-quick.live {
+  left: auto;
+  right: 7px;
+}
+.island.notch .pill-quick svg {
+  width: 12px;
+  height: 12px;
 }

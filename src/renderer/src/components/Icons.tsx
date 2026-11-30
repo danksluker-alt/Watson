@@ -405,7 +405,7 @@ export const List = ({ size, ...p }: P) => (
  * The dashboard's section glyphs: one family, drawn on the same 24-pt grid with the same 1.8 stroke
  * and about the same optical size, so the sidebar squares all look alike.
  */
-export type TabKey = 'chat' | 'handoffs' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
+export type TabKey = 'chat' | 'handoffs' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
 
 export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
   const line = { ...base(size), stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -422,6 +422,14 @@ export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
         <svg {...line}>
           <path d="M11 4.5l1.5 4.3 4.3 1.5-4.3 1.5L11 16.1l-1.5-4.3-4.3-1.5 4.3-1.5z" />
           <path d="M17.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+        </svg>
+      )
+    case 'library':
+      return (
+        <svg {...line}>
+          <rect x="4.5" y="5" width="4" height="14" rx="1.2" />
+          <rect x="10" y="5" width="4" height="14" rx="1.2" />
+          <path d="M15.6 6.2l3.6-1 3 12.6-3.6 1z" />
         </svg>
       )
     case 'files':

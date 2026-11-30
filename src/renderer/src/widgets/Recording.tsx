@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { RecordAskData, RecordingCardData } from '@shared/types'
 import type { SavePlace, SummaryStyle } from '@shared/recording'
-import { Back, Check, Checklist, Chevron, List, Monitor, Note, Sparkle, Wave } from '../components/Icons'
+import { Back, Check, Checklist, Chevron, List, Monitor, Note, Play, Sparkle, Wave } from '../components/Icons'
 import { AgentMark } from '../components/AgentMark'
 
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -130,6 +130,16 @@ export function RecordingCard({ data }: { data: RecordingCardData }) {
       ) : (
         <>
           <blockquote className="rec-preview">{data.preview}</blockquote>
+          <div className="rec-files">
+            <button className="rec-file" onClick={() => window.watson.openRecordingFile(data.id, 'transcript')}>
+              <Note size={13} /> Transcript
+            </button>
+            {data.hasAudio && (
+              <button className="rec-file" onClick={() => window.watson.openRecordingFile(data.id, 'audio')}>
+                <Play size={11} /> Listen
+              </button>
+            )}
+          </div>
           <AnimatePresence mode="wait" initial={false}>
             {data.step === 'choose' && step >= 0 ? (
               <motion.div

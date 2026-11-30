@@ -23,7 +23,7 @@ const recClock = (ms: number) => {
 }
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording'
+export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet'
 export type LiveItem = { key: string; text: string; tone: LiveTone }
 
 const RECENT_MS = 12_000
@@ -80,7 +80,7 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 }
 
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
-export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording')
+export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet')
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -107,7 +107,8 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
     return () => clearInterval(r)
   }, [rotate])
   const recording = items.find((i) => i.tone === 'recording')
-  const item = items.length ? (attention ?? recording ?? items[turn % items.length]) : null
+  const greeting = items.find((i) => i.tone === 'greet')
+  const item = items.length ? (attention ?? greeting ?? recording ?? items[turn % items.length]) : null
   const dismiss = () => {
     if (item && canDismiss(item)) setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
   }
@@ -130,8 +131,10 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     : []
   // Recording a lecture or a call: always shown (with its time), never rotated away or hidden.
   const r = s.recording
-  const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : `${short(r.title, 20)} · ${recClock(now - r.startedAt)}`, tone: 'recording' as const }] : []
+  const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : r.state === 'paused' ? `Paused · ${recClock((r.pausedAt ?? now) - r.startedAt - (r.pausedMs ?? 0))}` : `${short(r.title, 20)} · ${recClock(now - r.startedAt - (r.pausedMs ?? 0))}`, tone: 'recording' as const }] : []
+  const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
   return [
+    ...greet,
     ...rec,
     ...ask,
     ...mode,
@@ -145,7 +148,19 @@ function liveItems(s: UIState, now: number): LiveItem[] {
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
 // Orb (22) + gap (8) + text + even side padding (14 each), so the pair sits centred with equal margins.
-export const pillWidth = (text: string) => Math.round(Math.max(112, Math.min(340, 58 + text.length * 7.6)))
+// The words are measured in the label's own font (tabular numbers, letter spacing), so the orb and the
+// words sit exactly in the middle whatever the text; the old per-character guess left uneven ends.
+let ctx: CanvasRenderingContext2D | null = null
+function textWidth(text: string): number {
+  if (typeof document === 'undefined') return text.length * 7.2
+  ctx ??= document.createElement('canvas').getContext('2d')
+  if (!ctx) return text.length * 7.2
+  ctx.font = `600 12.5px ${getComputedStyle(document.body).fontFamily || '-apple-system, system-ui, sans-serif'}`
+  // Digits are drawn tabular in the label: measure them as the widest digit.
+  return ctx.measureText(text.replace(/\d/g, '0')).width + text.length * 0.2
+}
+/** glyph: a dot or icon before the words (its width + the 7 px gap). */
+export const pillWidth = (text: string, glyph = 0) => Math.round(Math.max(112, Math.min(360, 22 + 9 + glyph + Math.ceil(textWidth(text)) + 28 + 6)))
 
 // ---------------- Hold to move ----------------
 
@@ -155,7 +170,8 @@ const HOLD_MS = 420
  * Press: a short press is a click (talk). Holding ~0.4 s lifts the pill so it can be dragged;
  * the main process moves the window with the pointer and saves the spot on release.
  */
-export function useHoldToMove(onClick: () => void, active: boolean) {
+/** movable false (the notch): a hold opens the shape picker but never lifts or moves the island. */
+export function useHoldToMove(onClick: () => void, active: boolean, movable = true) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [holding, setHolding] = useState(false)
   const held = useRef(false)
@@ -186,6 +202,12 @@ export function useHoldToMove(onClick: () => void, active: boolean) {
     window.addEventListener('pointerup', windowUp.current)
     timer.current = setTimeout(() => {
       if (!pressed.current) return
+      if (!movable) {
+        // Stays put against the screen's edge: just offer the shapes; the release isn't a click.
+        pressed.current = false
+        window.watson.setArranging(true)
+        return
+      }
       held.current = true
       setHolding(true)
       window.watson.setArranging(true)

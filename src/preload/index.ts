@@ -13,6 +13,11 @@ const api: WatsonAPI = {
     ipcRenderer.on('level', h)
     return () => ipcRenderer.removeListener('level', h)
   },
+  onRecordLevel: (cb) => {
+    const h = (_: unknown, v: number) => cb(v)
+    ipcRenderer.on('record:level', h)
+    return () => ipcRenderer.removeListener('record:level', h)
+  },
   setInteractive: (v) => ipcRenderer.send('ui:interactive', v),
   focus: () => ipcRenderer.send('ui:focus'),
   toggleListen: () => ipcRenderer.send('ui:toggleListen'),
@@ -46,6 +51,16 @@ const api: WatsonAPI = {
   finishRecording: () => ipcRenderer.send('recording:finish'),
   summarizeRecording: (id: string, style: string, place: string, agentId: string) => ipcRenderer.send('recording:summarize', id, style, place, agentId),
   openRecordingNotes: (id: string) => ipcRenderer.send('recording:open', id),
+  openRecordingFile: (id: string, which: 'transcript' | 'audio') => ipcRenderer.send('recording:file', id, which),
+  pauseRecording: () => ipcRenderer.send('recording:pause'),
+  library: () => ipcRenderer.invoke('library:get'),
+  openLibrary: (kind, id, what) => ipcRenderer.send('library:open', kind, id, what),
+  onLibrary: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('library:changed', h)
+    return () => ipcRenderer.removeListener('library:changed', h)
+  },
+  resumeRecording: () => ipcRenderer.send('recording:resume'),
   openVoiceSettings: () => ipcRenderer.send('ui:openVoiceSettings'),
   ask: (text) => ipcRenderer.send('ui:ask', text),
   cancel: () => ipcRenderer.send('ui:cancel'),
@@ -182,6 +197,19 @@ const api: WatsonAPI = {
   askMacWidget: (id) => ipcRenderer.invoke('macWidgets:ask', id),
   pinMacWidget: (id) => ipcRenderer.send('macWidgets:pin', id),
   homeFocus: () => ipcRenderer.invoke('home:focus'),
+  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'neck' }) => void) => {
+    const emerge = () => cb({ kind: 'emerge' })
+    const fold = () => cb({ kind: 'fold' })
+    const attached = (_e: unknown, a: { on: boolean; neck: number; mode: 'tab' | 'neck' }) => cb({ kind: 'attached', ...a })
+    ipcRenderer.on('home:emerge', emerge)
+    ipcRenderer.on('home:fold', fold)
+    ipcRenderer.on('home:attached', attached)
+    return () => {
+      ipcRenderer.removeListener('home:emerge', emerge)
+      ipcRenderer.removeListener('home:fold', fold)
+      ipcRenderer.removeListener('home:attached', attached)
+    }
+  },
   onHomeFocus: (cb) => {
     const h = (_: unknown, f: Parameters<typeof cb>[0]) => cb(f)
     ipcRenderer.on('home:focus', h)

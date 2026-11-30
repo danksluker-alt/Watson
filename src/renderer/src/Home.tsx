@@ -9,10 +9,12 @@ import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
+import { pillWidth, useLive } from './pill'
 import { Blocks } from './widgets/Blocks'
 import { BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
 import { FilesPage } from './Files'
+import { LibraryPage } from './Library'
 import { AgentsPage } from './Agents'
 import { FileChip } from './components/FileChip'
 
@@ -151,9 +153,9 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
+const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
-const NAV: Tab[] = ['chat', 'handoffs', 'files', 'widgets', 'automations', 'brain', 'modes']
+const NAV: Tab[] = ['chat', 'handoffs', 'library', 'files', 'widgets', 'automations', 'brain', 'modes']
 
 /** A section's icon: the same glassy rounded square everywhere (sidebar, page title). */
 export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
@@ -164,7 +166,38 @@ export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
   )
 }
 
+/** The dashboard's outline: hanging under the pill (with a neck as wide as the pill), growing out of it, folding back. */
+function useHomeShape() {
+  const [attached, setAttached] = useState<{ on: boolean; neck: number; mode: 'tab' | 'neck' }>({ on: false, neck: 0, mode: 'tab' })
+  const [anim, setAnim] = useState<{ kind: 'emerge' | 'fold' | null; n: number }>({ kind: 'emerge', n: 0 })
+  useEffect(
+    () =>
+      window.watson.onHomeShape((e) => {
+        if (e.kind === 'attached') setAttached({ on: e.on, neck: e.neck, mode: e.mode })
+        else setAnim((a) => ({ kind: e.kind, n: a.n + 1 }))
+      }),
+    [],
+  )
+  // The class comes off once the animation is over, so the next show can play it again.
+  useEffect(() => {
+    if (anim.kind !== 'emerge') return
+    const t = setTimeout(() => setAnim((a) => (a.kind === 'emerge' ? { ...a, kind: null } : a)), 700)
+    return () => clearTimeout(t)
+  }, [anim])
+  return { attached, anim }
+}
+
 export function HomePage() {
+  const shape = useHomeShape()
+  const [st, setSt] = useState<UIState | null>(null)
+  useEffect(() => {
+    void window.watson.getState().then(setSt)
+    return window.watson.onState(setSt)
+  }, [])
+  const tabLive = useLive(st).item
+  const tabRound = st?.pillShape === 'circle' && !tabLive
+  const tabText = tabLive?.text ?? 'Watson'
+  const tabW = tabRound ? 38 : pillWidth(tabText)
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
@@ -285,7 +318,17 @@ export function HomePage() {
   }
 
   return (
-    <div className="home">
+    <div
+      className={`home${shape.anim.kind ? ` ${shape.anim.kind}` : ''}`}
+      data-attached={shape.attached.on ? shape.attached.mode : undefined}
+      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px` } as React.CSSProperties}
+    >
+      <div className="home-neck" aria-hidden />
+      {/* The pill itself, as this window's tab: click to talk, like the pill. */}
+      <button className={tabRound ? 'home-tab round' : 'home-tab'} onClick={() => window.watson.toggleListen()} aria-label="Talk to Watson" tabIndex={shape.attached.on && shape.attached.mode === 'tab' ? 0 : -1}>
+        <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
+        {!tabRound && <span className="home-tab-text">{tabText}</span>}
+      </button>
       <aside className="home-side">
         <div className="home-brand">
           <Orb phase={s?.phase ?? 'idle'} size={24} />
@@ -418,6 +461,10 @@ export function HomePage() {
               </div>
             )}
             <div ref={bottom} />
+          </div>
+        ) : tab === 'library' ? (
+          <div key={tab} className="home-scroll">
+            <LibraryPage query={query} />
           </div>
         ) : tab === 'files' ? (
           <div key={tab} className="home-scroll">

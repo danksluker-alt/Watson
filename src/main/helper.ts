@@ -33,6 +33,10 @@ export type HelperEvent =
   | { ev: 'record.state'; state: 'downloading' | 'call-audio-lost' }
   /** Bluetooth headphones (AirPods…) just connected. */
   | { ev: 'accessory'; name: string; kind: string }
+  /** How loud the recording is (0..1), ~12 a second while recording. */
+  | { ev: 'record.level'; value: number }
+  /** A full-screen app's menu bar came down (or went back up) while Watson is a notch. */
+  | { ev: 'menubar'; shown: boolean; height: number }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 

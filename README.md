@@ -213,8 +213,20 @@ or meeting name from your calendar, and the time.
   it. Watson hands the transcript to that AI as a file, with its usual Send card first, so it uses your own
   plan, not Watson's API budget. The notes land as a formatted note with the date in its title.
 - All in one go: **"Stop recording and make a study guide in Apple Notes."**
+- While it records, the orb turns into sound waves that move with what it hears. Hover the pill for ■
+  (finish). If the Mac goes to sleep it pauses (▶ resumes); if Watson quits or the power goes, it keeps
+  everything heard so far and offers it back at the next start.
+- The sound is saved on your Mac with the transcript: **Listen** and **Transcript** on the card, and every
+  recording is in the dashboard's **Library**.
 - Recording a call needs Screen & System Audio Recording for Watson. Some places require everyone's
   consent to be recorded: the red dot stays on the pill the whole time.
+
+## Library
+
+The dashboard's **Library** keeps what Watson made or kept for you, grouped by day: recordings (listen,
+read the transcript, open their notes), the notes AIs wrote from them (Apple Notes or Markdown), and
+websites you asked it to keep (**"Save this page"**). Filter by Recordings, Notes or Websites, or search.
+When the dashboard is open it hangs from the pill as one shape, growing out of it.
 
 ## Modes
 

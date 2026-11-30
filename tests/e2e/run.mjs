@@ -1145,7 +1145,10 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   await shot('97-recording-saved')
   await overlay.click('.rec-card .btn.small')
   await until(async () => (await helper('/state')).notesShown.length > 0, 4000)
-  return 'mic only, nothing spoken, no API call to start or stop; transcript sent as a file after Send; key points saved as a formatted note'
+  // The Library lists the recording with its notes.
+  const lib = await overlay.evaluate(() => window.watson.library())
+  assert(lib.recordings.some((r) => r.title === 'Lecture') && lib.items.some((c) => c.kind === 'note' && c.recordingId), `library: ${JSON.stringify(lib).slice(0, 200)}`)
+  return 'mic only, nothing spoken, no API call to start or stop; transcript sent as a file after Send; key points saved as a formatted note, listed in the Library'
 })
 
 await scenario('Record a Zoom call: both sides, and one sentence picks the summary and the place', async () => {
@@ -1172,9 +1175,11 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     await until(async () => (await overlay.evaluate(() => window.watson.getState())).layout.notch, 4000)
     await overlay.mouse.move(5, 700)
     await sleep(900)
+    await overlay.waitForSelector('.island.notch', { timeout: 4000 })
     const top = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().top)
     assert(top === 0, `the notch sits ${top}px below the window's top`)
-    assert(await overlay.$('.island.notch-rest'), 'not resting as a notch')
+    // A note from an earlier scenario (an AI that just answered) may still be showing: wait for rest.
+    await overlay.waitForSelector('.island.notch-rest', { timeout: 15_000 })
     await shot('98-notch-rest')
     await talk('What is the weather in Lisbon this weekend?')
     await overlay.waitForSelector('.island.notch[data-mode="panel"] .weather', { timeout: 10_000 })
@@ -1290,7 +1295,8 @@ await scenario('Timer: counts down in the pill, rings, stops', async () => {
   }
   assert(x, 'no × on the hovered pill')
   await shot('22b-pill-dismiss')
-  await x.click()
+  // The countdown redraws the pill every second: find the button again when clicking.
+  await overlay.click('.pill-dismiss', { timeout: 5000 })
   await until(async () => !(await overlay.$$eval('.pill-label.live.timer', (els) => els.length)), 3000)
   await overlay.mouse.move(5, 700)
   assert((await overlay.evaluate(() => window.watson.getState())).timers.length === 1, 'hiding the note cancelled the timer')

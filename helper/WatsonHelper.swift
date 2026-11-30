@@ -2848,6 +2848,94 @@ final class RecordPipe: @unchecked Sendable {
     }
 }
 
+/// The recording's sound, saved as AAC (.m4a) on this Mac: the room, or a call mixed with your mic.
+/// Also reports how loud it is (`{ev:"record.level"}`, ~12 a second) for the pill's waves.
+@available(macOS 26.0, *)
+final class AudioOut: @unchecked Sendable {
+    private var file: AVAudioFile?
+    private let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
+    private var conv: [String: AVAudioConverter] = [:]
+    private var fifo: [String: [Float]] = [:]
+    private let sources: [String]
+    private let lock = NSLock()
+    private var lastLevel = Date.distantPast
+
+    init(path: String?, sources: [String]) {
+        self.sources = sources
+        for s in sources { fifo[s] = [] }
+        guard let path else { return }
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000]
+        do { file = try AVAudioFile(forWriting: URL(fileURLWithPath: path), settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false) } catch {
+            log("record: the sound can't be saved: \(error.localizedDescription)")
+        }
+    }
+
+    func push(_ src: String, _ buffer: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        if conv[src] == nil || conv[src]?.inputFormat != buffer.format { conv[src] = AVAudioConverter(from: buffer.format, to: fmt) }
+        guard let c = conv[src], let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(buffer.frameLength) * fmt.sampleRate / buffer.format.sampleRate) + 64) else { return }
+        var fed = false
+        var err: NSError?
+        c.convert(to: out, error: &err) { _, status in
+            if fed { status.pointee = .noDataNow; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard err == nil, out.frameLength > 0, let ch = out.floatChannelData?[0] else { return }
+        let samples = Array(UnsafeBufferPointer(start: ch, count: Int(out.frameLength)))
+        // How loud: the mic for a lecture, either side for a call.
+        if Date().timeIntervalSince(lastLevel) > 0.08 {
+            lastLevel = Date()
+            var sum: Float = 0
+            for x in samples { sum += x * x }
+            let rms = (sum / Float(max(1, samples.count))).squareRoot()
+            // As the ear hears it: -55 dB is silence, -15 dB is loud speech.
+            let db = 20 * log10(max(rms, 1e-6))
+            emit(["ev": "record.level", "value": Double(max(0, min(1, (db + 55) / 40)))])
+        }
+        fifo[src, default: []].append(contentsOf: samples)
+        drain(final: false)
+    }
+
+    /// Writes what's ready: one source as it comes; two mixed, sample by sample (a side that's silent for
+    /// two seconds, like a call with nothing playing, goes on alone).
+    private func drain(final: Bool) {
+        guard file != nil else { for s in sources { fifo[s] = [] }; return }
+        if sources.count == 1, let s = sources.first {
+            write(fifo[s] ?? [])
+            fifo[s] = []
+            return
+        }
+        let a = fifo["mic"] ?? [], b = fifo["call"] ?? []
+        let n = min(a.count, b.count)
+        if n > 0 {
+            var mixed = [Float](repeating: 0, count: n)
+            for i in 0..<n { mixed[i] = max(-1, min(1, (a[i] + b[i]) * 0.8)) }
+            write(mixed)
+        }
+        var restA = Array(a.dropFirst(n)), restB = Array(b.dropFirst(n))
+        if final || restA.count > 96_000 { write(restA.map { $0 * 0.8 }); restA = [] }
+        if final || restB.count > 96_000 { write(restB.map { $0 * 0.8 }); restB = [] }
+        fifo["mic"] = restA
+        fifo["call"] = restB
+    }
+
+    private func write(_ samples: [Float]) {
+        guard let file, !samples.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+        buf.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { p in buf.floatChannelData?[0].update(from: p.baseAddress!, count: samples.count) }
+        do { try file.write(from: buf) } catch { log("record: writing the sound failed: \(error.localizedDescription)") }
+    }
+
+    /// The rest is written and the file closed (AVAudioFile finishes the .m4a when released).
+    func finish() {
+        lock.lock(); defer { lock.unlock() }
+        drain(final: true)
+        file = nil
+    }
+}
+
 /// A CMSampleBuffer of audio (from the mic or ScreenCaptureKit) as an AVAudioPCMBuffer.
 /// Formats AVAudioPCMBuffer can't hold (seen: the M1 mic's 3-channel layout crashed its init) are skipped.
 func pcmBuffer(_ sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
@@ -2869,14 +2957,16 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, SC
     private var stream: SCStream?
     private var mic: RecordPipe?
     private var call: RecordPipe?
+    private var sound: AudioOut?
     private let queue = DispatchQueue(label: "watson.record")
     var startedAt: Date?
 
     var running: Bool { startedAt != nil }
 
     /// mic: the room (a lecture, your own voice on a call); system: what the Mac plays (the call).
-    func start(mic useMic: Bool, system: Bool, locale: String) async throws {
+    func start(mic useMic: Bool, system: Bool, locale: String, audio: String?) async throws {
         guard !running else { return }
+        sound = AudioOut(path: audio, sources: (system ? ["call"] : []) + (useMic ? ["mic"] : []))
         guard SpeechTranscriber.isAvailable else {
             throw NSError(domain: "watson", code: 40, userInfo: [NSLocalizedDescriptionKey: "On-device transcription isn't available on this Mac."])
         }
@@ -2954,12 +3044,16 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, SC
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        if let b = pcmBuffer(sampleBuffer) { mic?.append(b) }
+        if let b = pcmBuffer(sampleBuffer) {
+            mic?.append(b)
+            sound?.push("mic", b)
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sampleBuffer.isValid, let b = pcmBuffer(sampleBuffer) else { return }
         call?.append(b)
+        sound?.push("call", b)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -2974,6 +3068,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, SC
         if let st = stream { try? await st.stopCapture() }
         stream = nil
         let pipes = [mic, call].compactMap { $0 }
+        sound?.finish()
+        sound = nil
         for p in pipes { await p.finish() }
         let seconds = startedAt.map { Date().timeIntervalSince($0) } ?? 0
         let words = pipes.reduce(0) { $0 + $1.words }
@@ -3448,7 +3544,7 @@ func handle(_ msg: [String: Any]) {
         let lang = (msg["locale"] as? String) ?? voice.locale
         Task {
             do {
-                try await rec.start(mic: useMic, system: system, locale: lang)
+                try await rec.start(mic: useMic, system: system, locale: lang, audio: msg["audio"] as? String)
                 log("record: started (mic \(useMic), call sound \(system))")
                 reply(id, data: ["started": true])
             } catch {
@@ -3464,6 +3560,12 @@ func handle(_ msg: [String: Any]) {
             log("record: stopped")
             reply(id, data: r)
         }
+    case "menubar.watch":
+        MenuBarWatch.enabled = msg["on"] as? Bool ?? false
+        if !MenuBarWatch.enabled && MenuBarWatch.shown {
+            MenuBarWatch.shown = false
+        }
+        reply(id, data: ["on": MenuBarWatch.enabled])
     case "screen.notch":
         // The camera housing's height per screen (0 = no notch), from the screen's safe area.
         var out: [[String: Any]] = []
@@ -3536,6 +3638,66 @@ enum AccessoryWatch {
 }
 
 AccessoryWatch.start()
+
+// MARK: - The menu bar sliding down in full-screen apps (the notch style rides with it)
+
+/// In a full-screen app macOS reveals the menu bar when the pointer rests at the top edge. While Watson
+/// is a notch, that moment is reported (`{ev:"menubar", shown, height}`) so the notch slides down with
+/// the bar and back up after. Only the pointer's height is looked at; nothing is read from any app
+/// except whether its window is full screen.
+enum MenuBarWatch {
+    static var enabled = false
+    static var shown = false
+    static var atTop: Date?
+    static var lastBar: CGFloat = 0
+
+    static func barHeight(_ sc: NSScreen) -> CGFloat {
+        let h = sc.frame.maxY - sc.visibleFrame.maxY
+        if h > 10 { lastBar = h }
+        return lastBar > 10 ? lastBar : 30
+    }
+
+    static func frontFullScreen() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        var win: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &win) == .success, let w = win else { return false }
+        var fs: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(w as! AXUIElement, "AXFullScreen" as CFString, &fs) == .success else { return false }
+        return (fs as? Bool) ?? false
+    }
+
+    static func start() {
+        for sc in NSScreen.screens { _ = barHeight(sc) }
+        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in
+            guard enabled else { return }
+            let p = NSEvent.mouseLocation
+            guard let sc = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) else { return }
+            let fromTop = sc.frame.maxY - p.y
+            if !shown {
+                if fromTop <= 1.5 {
+                    guard atTop == nil else { return }
+                    atTop = Date()
+                    // macOS waits a beat before the bar comes down; so does the notch.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        let q = NSEvent.mouseLocation
+                        guard atTop != nil, sc.frame.maxY - q.y <= 3, frontFullScreen() else { atTop = nil; return }
+                        shown = true
+                        atTop = nil
+                        emit(["ev": "menubar", "shown": true, "height": Double(barHeight(sc))])
+                    }
+                } else {
+                    atTop = nil
+                }
+            } else if fromTop > barHeight(sc) + 8 {
+                shown = false
+                emit(["ev": "menubar", "shown": false, "height": Double(barHeight(sc))])
+            }
+        }
+    }
+}
+
+MenuBarWatch.start()
 
 // Read stdin on a background thread; handle commands on the main thread.
 Thread.detachNewThread {

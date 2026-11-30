@@ -85,6 +85,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
+  saveLink?: (url?: string, title?: string) => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
   capabilities?: () => Promise<{ text: string; data: CapabilitiesData }>
   helper: Helper
@@ -389,6 +391,11 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { cities: { type: 'array', items: { type: 'string' } } }, required: ['cities'] },
     },
     {
+      name: 'save_link',
+      description: 'Keep a website in the dashboard\'s Library for quick access ("save this page", "keep this site"). Leave url out for the page open in the user\'s browser.',
+      input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
+    },
+    {
       name: 'battery',
       description: 'Show the Mac\'s battery level and charging state.',
       input_schema: { type: 'object', properties: {} },
@@ -560,7 +567,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute', 'new_conversation'] },
-          tab: { type: 'string', enum: ['conversation', 'agents', 'files', 'widgets', 'automations', 'brain', 'modes'] },
+          tab: { type: 'string', enum: ['conversation', 'agents', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
       },
@@ -651,7 +658,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget',
+  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -694,7 +701,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     freeSites(settings).length
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge, summarizing the screen\'s text) go to ask_free; then just say in a few words which site you asked.'
       : '',
-    'Less common tools load on demand: search for them (tool_search_tool_bm25) for routines and the daily brief, automations, Mac health, tidying the desktop, planning the week, Mail triage and drafts, the Files library and finding files, contacts, notes, shortcuts, world clock, battery, the clipboard, your personality, pinning widgets, what Watson can do, a box to type a value, and the user\'s own tool servers.',
+    'Less common tools load on demand: search for them (tool_search_tool_bm25) for routines and the daily brief, automations, Mac health, tidying the desktop, planning the week, Mail triage and drafts, the Files library and finding files, contacts, notes, shortcuts, world clock, battery, the clipboard, your personality, pinning widgets, saving a website to the Library, what Watson can do, a box to type a value, and the user\'s own tool servers.',
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
     'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
     '"Can you…" questions about what Watson itself can do on this Mac use capabilities first.',
@@ -1192,6 +1199,11 @@ export class Brain {
         const c = await worldClock(cities)
         host.addBlocks([{ type: 'clock', data: c }])
         return JSON.stringify(clockForModel(c))
+      }
+      case 'save_link': {
+        const { url, title } = (input ?? {}) as { url?: string; title?: string }
+        if (!host.saveLink) return 'Saving websites isn\'t available here.'
+        return outcome({ tool: name, status: 'done', what: 'the website' }, await host.saveLink(url, title))
       }
       case 'battery': {
         const b = await battery()

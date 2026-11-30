@@ -75,6 +75,7 @@ import { bargeIn, echoWords, isEcho, stripEcho } from '@shared/echo'
 import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
+import { Creations } from './creations'
 import { duration, fileTitle, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
@@ -175,6 +176,63 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
   return win
 }
 
+// ---------------- The dashboard, attached under the pill ----------------
+
+/** The see-through band on top of the dashboard: its tab (the pill, drawn by the dashboard) or its neck
+ *  (reaching up to a notch) sits there. */
+const HOME_TOP = 30
+
+/**
+ * Where the dashboard hangs from the pill. A pill or circle: the dashboard's top edge lines up with the
+ * pill's top and the dashboard draws the pill itself as a tab (one window, one shape; the floating pill
+ * hides meanwhile). A notch stays on the screen's edge: the dashboard hangs under it with a neck.
+ */
+function pillAnchorOnScreen(): { x: number; top: number; bottom: number; notch: boolean; neck: number } | null {
+  const win = liveOverlay()
+  const { layout } = store.state
+  if (!win || layout.dir === 'up') return null
+  const b = win.getBounds()
+  const notch = getSettings().pillShape === 'notch' && Boolean(layout.notch)
+  const top = b.y + (notch ? 0 : EDGE)
+  const h = notch ? 32 + (layout.cap ?? 0) : PILL_H
+  return { x: b.x + layout.centerX, top, bottom: top + h, notch, neck: 100 }
+}
+
+/** Where the dashboard's window top should be (null = it doesn't hang from the pill). */
+function homeTarget(win: BrowserWindow): { x: number; y: number; notch: boolean; neck: number } | null {
+  const p = pillAnchorOnScreen()
+  if (!p) return null
+  const w = win.getSize()[0]
+  const wa = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.top) }).workArea
+  // A notch: the neck rises from the window's top through the band to the notch's bottom.
+  const y = Math.round(Math.max(wa.y, p.notch ? p.bottom - 1 - (HOME_TOP - 15) : p.top))
+  return { x: Math.round(clamp(p.x - w / 2, wa.x, wa.x + wa.width - w)), y, notch: p.notch, neck: p.neck }
+}
+
+/** Puts the dashboard under the pill, centred on it. */
+function attachHome(win: BrowserWindow) {
+  const t = homeTarget(win)
+  if (t) {
+    const [w, h] = win.getSize()
+    const wa = screen.getDisplayNearestPoint({ x: t.x + w / 2, y: t.y }).workArea
+    win.setBounds({ x: t.x, y: t.y, width: w, height: Math.max(480, Math.min(h, wa.y + wa.height - t.y)) })
+  }
+  sendAttached(win)
+}
+
+/** Tells the dashboard whether it hangs from the pill (and how), and the overlay whether to step aside. */
+function sendAttached(win: BrowserWindow) {
+  if (win.isDestroyed()) return
+  const t = homeTarget(win)
+  const b = win.getBounds()
+  const on = Boolean(t && win.isVisible() && !win.isMinimized() && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
+  win.webContents.send('home:attached', { on, neck: t?.neck ?? 0, mode: t?.notch ? 'neck' : 'tab' })
+  // The floating pill steps aside only while the dashboard is the window in front (behind other apps'
+  // windows the tab can't be seen, so the pill stays). Test windows can't take focus: never there.
+  const tab = on && !t?.notch && !INVISIBLE && win.isFocused()
+  if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
+}
+
 // ---------------- Where the pill sits ----------------
 
 /** Gap between the window edge and the island (matches .stage padding). */
@@ -193,6 +251,13 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   // Snug under the menu bar: the island's top sits EDGE points below it (room for its shadow only).
   return { display, x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + EDGE }
+}
+
+/** How far a full-screen app's menu bar has come down over the notch (0 = it's up). */
+let menubarDown = 0
+const syncMenubarWatch = () => {
+  if (helper.ready) helper.send('menubar.watch', { on: getSettings().pillShape === 'notch' })
+  if (getSettings().pillShape !== 'notch') menubarDown = 0
 }
 
 /** Each screen's camera notch height (0 = none), asked of the helper once it's up. */
@@ -229,7 +294,7 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
     const bar = display.workArea.y - b.y
     const wx = Math.round(b.x + b.width / 2 - OVERLAY_W / 2)
     const cap = notchInsets.get(display.id) ?? 0
-    return { bounds: { x: wx, y: b.y, width: OVERLAY_W, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: OVERLAY_W / 2, dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, bar) : 0 } }
+    return { bounds: { x: wx, y: b.y + menubarDown, width: OVERLAY_W, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: OVERLAY_W / 2, dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, bar) : 0 } }
   }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
@@ -446,6 +511,11 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
   if (homeWin && !homeWin.isDestroyed()) {
     if (opts.quiet) homeWin.showInactive()
     else {
+      // Hidden or behind other windows: it grows out of the pill again.
+      if (!homeWin.isVisible() || !homeWin.isFocused()) {
+        attachHome(homeWin)
+        homeWin.webContents.send('home:emerge')
+      }
       homeWin.show()
       homeWin.focus()
       if (!INVISIBLE) app.focus({ steal: true })
@@ -459,8 +529,26 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     minHeight: 480,
     title: 'Watson',
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#141416',
+    // See-through around its rounded body: the neck on top joins the pill, and it can grow out of it.
+    transparent: true,
+    backgroundColor: '#00000000',
+    trafficLightPosition: { x: 18, y: 18 + HOME_TOP },
     show: false,
+  })
+  attachHome(homeWin)
+  // The page may not be listening yet when it's first placed: tell it again once it has loaded.
+  homeWin.webContents.on('did-finish-load', () => homeWin && sendAttached(homeWin))
+  homeWin.on('moved', () => homeWin && sendAttached(homeWin))
+  for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) homeWin.on(ev as 'show', () => homeWin && sendAttached(homeWin))
+  homeWin.on('resized', () => homeWin && sendAttached(homeWin))
+  // Closing folds it back into the pill first.
+  let folding = false
+  homeWin.on('close', (e) => {
+    if (folding || quitting || INVISIBLE || !homeWin || homeWin.isDestroyed()) return
+    e.preventDefault()
+    folding = true
+    homeWin.webContents.send('home:fold')
+    setTimeout(() => homeWin?.destroy(), 260)
   })
   homeWin.once('ready-to-show', () => {
     if (INVISIBLE || opts.quiet) homeWin?.showInactive()
@@ -470,15 +558,26 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     }
   })
   // While the dashboard is in front, the panel folds back into the pill (the dashboard shows the same things).
-  homeWin.on('focus', () => store.set({ tucked: true }))
-  homeWin.on('blur', () => store.set({ tucked: false }))
+  homeWin.on('focus', () => {
+    store.set({ tucked: true })
+    if (homeWin) sendAttached(homeWin)
+  })
+  homeWin.on('blur', () => {
+    store.set({ tucked: false })
+    if (homeWin) sendAttached(homeWin)
+  })
   homeWin.on('closed', () => {
     homeWin = null
-    store.set({ tucked: false })
+    store.set({ tucked: false, homeAttached: false })
   })
 }
 
 const pinned = new PinnedWidgets(helper, makeWindow)
+const creations = new Creations()
+/** The dashboard's Library has something new. */
+const libraryChanged = () => {
+  if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('library:changed')
+}
 const recordings = new Recordings({ helper: () => (helper.ready ? helper : null), show: (r) => store.set({ recording: r }), dir: () => app.getPath('userData') })
 const dashboard = new Dashboard(helper, () => history.get().turns)
 const webclips = new WebClips(
@@ -1135,6 +1234,7 @@ function onHelperEvent(e: HelperEvent) {
       store.set({ helperReady: true })
       configureHelper(getSettings())
       void readNotches()
+      syncMenubarWatch()
       void maybeRequestPermissions()
       setTimeout(syncWake, 1500)
       void locator.refresh()
@@ -1151,6 +1251,14 @@ function onHelperEvent(e: HelperEvent) {
         if (store.state.accessory?.at === at) store.set({ accessory: null })
       }, 3600)
       console.log(`[watson] headphones connected (${kind})`)
+      break
+    }
+    case 'menubar': {
+      // The notch rides down with the menu bar, on the same quick curve, and back up after it.
+      const down = e.shown ? Math.round(e.height) : 0
+      if (down === menubarDown || getSettings().pillShape !== 'notch') break
+      menubarDown = down
+      if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, e.shown ? 250 : 220, (t) => 1 - Math.pow(1 - t, 3))
       break
     }
     case 'record.text':
@@ -1171,6 +1279,9 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'level':
       liveOverlay()?.webContents.send('level', e.value)
+      break
+    case 'record.level':
+      liveOverlay()?.webContents.send('record:level', e.value)
       break
     case 'listening':
       // Emitted (in order) before the listen's words: the newest session is the one that counts.
@@ -1374,6 +1485,11 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     const rc = matchRecordCommand(text)
     if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
+    if (rc?.action === 'pause' || rc?.action === 'resume') {
+      store.set({ reply: '' })
+      if (store.state.phase !== 'idle') goIdle()
+      return rc.action === 'pause' ? recordings.pause() : resumeRecording()
+    }
     // The finish card is up and the words name a summary and a place ("key points in Apple Notes").
     const card = recordingCardShown()
     const style = card ? styleFrom(text) : null
@@ -1653,8 +1769,24 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
+    saveLink: async (url, title) => {
+      let u = url?.trim()
+      let t = title?.trim()
+      if (!u) {
+        // The page open in the browser the user was in.
+        const target = await userApp()
+        if (!target) throw new Error('I don’t know which page you mean. Bring it to the front in your browser, then ask again.')
+        const r = await helper.request<{ url: string; title: string }>('screen.read', { bundleId: target.bundleId, match: target.match }, 12_000)
+        u = r.url
+        t ||= r.title
+      }
+      if (!u || !/^https?:\/\//i.test(u)) throw new Error('That page has no web address I can keep.')
+      const item = creations.add({ kind: 'link', title: (t || new URL(u).hostname).slice(0, 120), url: u })
+      libraryChanged()
+      return `Kept “${item.title}” in the Library (dashboard → Library).`
+    },
     self: (action, tab) => {
-      const tabs: Record<string, HomeFocus['tab']> = { conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
+      const tabs: Record<string, HomeFocus['tab']> = { conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
       // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
       const later = (fn: () => void) => setTimeout(fn, 600)
       switch (action) {
@@ -2487,6 +2619,21 @@ const delegations = new Delegations({
 
 // ---------------- Recording a lecture or a call (recorder.ts) ----------------
 
+async function resumeRecording() {
+  try {
+    await recordings.resume()
+  } catch (e) {
+    store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
+  }
+}
+
+/** On start: recordings Watson stopped without finishing (a crash, a quit, a power cut) come back. */
+function recoverRecordings() {
+  const back = recordings.recover()
+  const newest = back.sort((a, b) => b.startedAt - a.startedAt)[0]
+  if (newest) showRecordingCard(newest, `Watson stopped before this recording was finished, so here’s what it heard until then${newest.audio.length ? ', with the sound' : ''}.`)
+}
+
 /** Hand-offs carrying a recording's transcript: where their answer goes. */
 const recordingJobs = new Map<string, { id: string; style: SummaryStyle; place: SavePlace }>()
 /** Where each recording's notes were saved (to open them from the card). */
@@ -2557,6 +2704,8 @@ function recordingCard(f: Finished, over: Partial<RecordingCardData> = {}): Bloc
     type: 'recording',
     data: {
       id: f.id,
+      ...(f.recovered ? { recovered: true } : {}),
+      hasAudio: f.audio.length > 0,
       kind: f.kind,
       title: f.title,
       startedAt: f.startedAt,
@@ -2571,6 +2720,7 @@ function recordingCard(f: Finished, over: Partial<RecordingCardData> = {}): Bloc
 }
 
 function showRecordingCard(f: Finished, note?: string) {
+  libraryChanged()
   const blocks: Block[] = [...(note ? [{ type: 'text' as const, markdown: note }] : []), recordingCard(f)]
   turnPanel = { title: f.title, blocks }
   store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
@@ -2620,6 +2770,8 @@ async function takeRecordingAnswer(jobId: string, agent: string, reply: string):
     if (r.place === 'notes') {
       const noteId = await createNoteHtml(notesHtml(title, reply))
       recordingSaved.set(f.id, { noteId })
+      creations.add({ kind: 'note', title, noteId, recordingId: f.id, by: agent })
+      libraryChanged()
       over = { ...over, savedTo: 'Apple Notes' }
       spoken = `Your notes from ${f.title} are in Apple Notes.`
     } else if (r.place === 'file') {
@@ -2628,6 +2780,8 @@ async function takeRecordingAnswer(jobId: string, agent: string, reply: string):
       const file = path.join(dir, `${title}.md`)
       fs.writeFileSync(file, `# ${title}\n\n${reply.trim()}\n`)
       recordingSaved.set(f.id, { file })
+      creations.add({ kind: 'file', title, path: file, recordingId: f.id, by: agent })
+      libraryChanged()
       over = { ...over, savedTo: file }
       spoken = `Your notes from ${f.title} are saved in Documents, in Watson Notes.`
     }
@@ -2656,11 +2810,44 @@ async function exactAnswer(agentName: string, onScreen: string): Promise<string>
 }
 
 function registerRecordingIpc() {
+  ipcMain.handle('library:get', () => ({
+    recordings: recordings.list().map((f) => ({ id: f.id, kind: f.kind, title: f.title, startedAt: f.startedAt, ms: f.endedAt - f.startedAt, words: f.words, hasAudio: f.audio.length > 0, ...(f.recovered ? { recovered: true } : {}) })),
+    items: creations.list(),
+  }))
+  ipcMain.on('library:open', async (_e, kind: string, id: string, what?: string) => {
+    try {
+      if (kind === 'recording') {
+        const f = recordings.get(id)
+        if (!f) return
+        if (what === 'audio' && f.audio[0]) await shell.openPath(f.audio[0])
+        else if (what === 'transcript') await shell.openPath(f.file)
+        else showRecordingCard(f)
+        return
+      }
+      const c = creations.get(id)
+      if (!c) return
+      if (c.kind === 'note' && c.noteId) await showNote(c.noteId)
+      else if (c.kind === 'file' && c.path) await shell.openPath(c.path)
+      else if (c.kind === 'link' && c.url && /^https?:\/\//.test(c.url)) await shell.openExternal(c.url)
+    } catch (e) {
+      store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
+    }
+  })
   ipcMain.on('recording:start', (_e, kind: RecordKind) => void startRecording(kind === 'call' ? 'call' : 'lecture'))
   ipcMain.on('recording:finish', () => void finishRecording())
+  ipcMain.on('recording:pause', () => void recordings.pause())
+  ipcMain.on('recording:resume', () => void resumeRecording())
+  ipcMain.on('recording:file', (_e, id: string, which: string) => {
+    const f = recordings.get(id)
+    if (!f) return
+    const target = which === 'audio' ? f.audio[0] : f.file
+    if (target) void shell.openPath(target)
+  })
   ipcMain.on('recording:summarize', (_e, id: string, style: SummaryStyle, place: SavePlace, agentId: string) => void summarizeRecording(id, style, place, agentId))
   ipcMain.on('recording:open', async (_e, id: string) => {
-    const saved = recordingSaved.get(id)
+    // Remembered this run, or found in the Library (after a restart).
+    const made = creations.list().find((c) => c.recordingId === id)
+    const saved = recordingSaved.get(id) ?? (made ? { noteId: made.noteId, file: made.path } : undefined)
     const f = recordings.get(id)
     try {
       if (saved?.noteId) await showNote(saved.noteId)
@@ -2932,8 +3119,13 @@ function registerIpc() {
   ipcMain.on('pill:shape', (_e, shape: string) => {
     const pillShape = shape === 'circle' || shape === 'notch' ? shape : 'pill'
     updateSettings({ pillShape })
-    store.set({ pillShape })
-    placeOverlay()
+    syncMenubarWatch()
+    // The island reshapes while the window glides to its new spot (the top edge for a notch).
+    const { bounds, layout } = overlayPlacement()
+    store.set({ pillShape, layout })
+    const win = liveOverlay()
+    if (win && !store.state.veiled) glideOverlay(bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
+    else placeOverlay()
   })
   ipcMain.on('pill:reset', () => {
     updateSettings({ pillPlace: null })
@@ -3492,8 +3684,50 @@ function restorePendingHandoffs() {
   if (list.length) console.log(`[watson] picked up ${list.length} hand-off${list.length === 1 ? '' : 's'} still waiting for an answer`)
 }
 
+// ---------------- A hello after a while away ----------------
+
+const presenceFile = () => path.join(app.getPath('userData'), 'presence.json')
+function presence(): { greetedAt: number; awayAt: number } {
+  try {
+    return { greetedAt: 0, awayAt: 0, ...JSON.parse(fs.readFileSync(presenceFile(), 'utf8')) }
+  } catch {
+    return { greetedAt: 0, awayAt: 0 }
+  }
+}
+function savePresence(p: { greetedAt: number; awayAt: number }) {
+  try {
+    fs.writeFileSync(presenceFile(), JSON.stringify(p))
+  } catch {
+    // Only a nicety.
+  }
+}
+
+/** The first unlock of the day, or the first after 8 hours away: a short hello on the pill, nothing spoken. */
+function maybeGreet() {
+  const p = presence()
+  const now = Date.now()
+  const newDay = new Date(p.greetedAt).toDateString() !== new Date(now).toDateString()
+  const longAway = p.awayAt > 0 && now - p.awayAt >= 8 * 3600_000
+  savePresence({ ...p, awayAt: 0, ...(newDay || longAway ? { greetedAt: now } : {}) })
+  if (!(newDay || longAway)) return
+  const st = store.state
+  if (st.phase !== 'idle' || st.panel || st.draft || st.veiled || st.recording || INVISIBLE) return
+  const s = getSettings()
+  const name = s.address === 'name' && s.userName.trim() ? s.userName.trim().split(/\s+/)[0] : ''
+  const h = new Date(now).getHours()
+  const hello = newDay ? (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') : 'Welcome back'
+  const until = now + 3800
+  store.set({ greeting: { text: name ? `${hello}, ${name}` : hello, until } })
+  setTimeout(() => {
+    if (store.state.greeting?.until === until) store.set({ greeting: null })
+  }, 3900)
+  console.log('[watson] greeted after a while away')
+}
+
 function onSuspend() {
   awake.suspend()
+  // Sleep pauses a recording (nothing is lost); it waits on the pill to be resumed or finished.
+  void recordings.pause()
   console.log('[watson] the Mac is going to sleep')
 }
 
@@ -3659,11 +3893,12 @@ app.whenReady().then(() => {
     store.set({ helperReady: false, ...(store.state.reply ? { expanded: true } : {}) })
     if (store.state.phase !== 'idle') goIdle()
     // A recording ends with the helper: keep and offer what was heard so far.
-    const cut = recordings.helperGone()
+    const cut = recordings.saveNow()
     if (cut) showRecordingCard(cut, 'Recording stopped early because Watson’s voice helper quit. Here’s what it heard.')
   })
   helper.start()
   history.load()
+  setTimeout(recoverRecordings, 1500)
   history.on('change', (h) => {
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('history', h)
   })
@@ -3691,6 +3926,9 @@ app.whenReady().then(() => {
   )
   routines.restore()
   powerMonitor.on('suspend', onSuspend)
+  powerMonitor.on('lock-screen', () => savePresence({ ...presence(), awayAt: Date.now() }))
+  // A short delay: the screen is still fading in right after the password.
+  powerMonitor.on('unlock-screen', () => setTimeout(maybeGreet, 900))
   powerMonitor.on('resume', () => {
     onResume()
     automations.resume()
@@ -3735,6 +3973,8 @@ app.whenReady().then(() => {
 app.on('second-instance', () => openSettings())
 app.on('before-quit', () => {
   quitting = true
+  // A recording going on is finished and saved now (its transcript and sound), not lost.
+  recordings.saveNow()
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
 })

@@ -465,4 +465,31 @@
   "AirPods" device → `{ev:"accessory", name, kind}`, names only) → `UIState.accessory` for 3.6 s, only when
   idle with nothing shown → island mode `accessory` (`components/Earbuds.tsx`: our own drawing, 3D turn).
   Fake helper POST `/accessory`.
+- Recording safety: `<id>.jsonl` starts with a `{meta}` line and gets each sentence as it comes; `close()`
+  writes the .txt and `<id>.json` (the Library's record) and removes the .jsonl. `recover()` on start (a
+  crash, a quit, a power cut) rebuilds any .jsonl left. `before-quit` → `saveNow()`; `powerMonitor`
+  suspend → `pause()` (helper record.stop; the pill shows Paused with resume ▶ and stop ■), `resume()` starts
+  a new part (`<id>-2.m4a`, times offset). Sound: helper `AudioOut` writes AAC .m4a (one source as is; a
+  call's two sides mixed) and emits `record.level` (dB-scaled) → `record:level` → `RecWaves` (the orb
+  becomes five bars while recording).
+- Dashboard joined to the pill: transparent home window with a 30 px band (`HOME_TOP`). Pill/circle: the
+  window's top = the pill's top and the page draws the pill as `.home-tab` (`pillWidth`, same text via
+  `useLive`, colour `--tab-bg` = the main area's); `UIState.homeAttached` makes the overlay island step aside
+  (`handedOver`). Notch: the window hangs below with `.home-neck`. Opening grows out of the tab
+  (`home:emerge`, clip-path), closing folds into it (`home:fold`, then destroy). `sendAttached` on load,
+  move, resize, show/hide.
+- Pill width is measured (`pillWidth` uses canvas text metrics of the label font), contents centred.
+- Library tab (`Library.tsx`): recordings (`recordings.list()`), `creations.json` (`src/main/creations.ts`:
+  notes/files Watson wrote from recordings, links kept with brain tool `save_link` = `host.saveLink`, the
+  browser page via `screen.read` when no url). IPC `library:get`, `library:open`, `library:changed`.
+- Recording look: the orb's dots form a sound wave (`recording` prop → local 'wave' points; `onRecordLevel`
+  drives the amplitude; warm red, grey when paused). The tab pill only takes over while the dashboard is
+  focused (`homeAttached` needs `win.isFocused()`; never under WATSON_INVISIBLE).
+- Notch polish: never lifts or scales (hold opens the shape picker only; `useHoldToMove(..., movable)`),
+  hover grows it a little from the edge (`notchHover`), light clipped at the top, quick buttons 24 px
+  centred. Shape changes glide the window (`pill:shape` → `glideOverlay`). Full-screen menu bar: helper
+  `MenuBarWatch` (global mouseMoved, only while notch; pointer at the top edge 0.28 s + the front window
+  AXFullScreen) → `{ev:"menubar", shown, height}` → `menubarDown` offsets the notch, glided 250/220 ms.
+- Hello after a while away: powerMonitor lock/unlock → `maybeGreet` (first unlock of the day or after 8 h;
+  presence.json) → `UIState.greeting` 3.8 s → pill note tone `greet` (blur-in), nothing spoken.
 

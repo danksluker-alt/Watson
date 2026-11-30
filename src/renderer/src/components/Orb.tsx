@@ -26,12 +26,33 @@ const rgb = (hex: string): [number, number, number] => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
+/** What the dots can form: an area's shape, or (while recording) a sound wave. */
+type Look = OrbShape | 'wave'
+
+/** Three soft strands across the middle, a little apart in depth: the dots ripple along them with the sound. */
+function wavePoints(n: number): Float32Array {
+  const out = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) {
+    const strand = i % 3
+    const t = Math.floor(i / 3) / Math.max(1, Math.ceil(n / 3) - 1)
+    out[i * 3] = -1.05 + 2.1 * t
+    out[i * 3 + 1] = 0
+    out[i * 3 + 2] = (strand - 1) * 0.35
+  }
+  return out
+}
+
 /** Points sorted top to bottom, then around: dots travel to nearby places when shapes change. */
 const cache = new Map<string, Float32Array>()
-function points(shape: OrbShape, n: number): Float32Array {
+function points(shape: Look, n: number): Float32Array {
   const key = `${shape}:${n}`
   const hit = cache.get(key)
   if (hit) return hit
+  if (shape === 'wave') {
+    const w = wavePoints(n)
+    cache.set(key, w)
+    return w
+  }
   const raw = shapePoints(shape, n)
   const idx = Array.from({ length: n }, (_, i) => i)
   const k = (i: number) => raw[i * 3 + 1] * 4 + Math.atan2(raw[i * 3 + 2], raw[i * 3]) / Math.PI / 2
@@ -47,7 +68,7 @@ let orbSeq = 0
 type Frames = { __watsonOrbFrames?: number; __watsonOrbTrace?: number[][] }
 
 /** Where the dots were when the loop last stopped (a size change restarts it): it carries on from there. */
-type Carry = { n: number; cur: Float32Array; from: Float32Array; to: Float32Array; shape: OrbShape; morphAt: number; color: [number, number, number]; colorFrom: [number, number, number]; colorTo: [number, number, number]; colorAt: number; rot: number; thinkAt: number; thinkStep: number }
+type Carry = { n: number; cur: Float32Array; from: Float32Array; to: Float32Array; shape: Look; morphAt: number; color: [number, number, number]; colorFrom: [number, number, number]; colorTo: [number, number, number]; colorAt: number; rot: number; thinkAt: number; thinkStep: number }
 
 /** Whether this window is shown (main says so on hide/show; document.hidden covers occlusion). */
 let windowShown = true
@@ -58,12 +79,13 @@ window.watson?.onWindowVisible?.((on) => {
 })
 
 /** `hold`: show the area's shape even at rest (the Brain page's area cards). */
-export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }: { phase: Phase; size?: number; area?: OrbArea | null; level?: number; hold?: boolean }) {
+/** `recording`: the dots become a sound wave that moves with what's heard ('paused': still and grey). */
+export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, recording }: { phase: Phase; size?: number; area?: OrbArea | null; level?: number; hold?: boolean; recording?: 'on' | 'paused' | null }) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   // What the loop reads each frame (props change without restarting it).
-  const live = useRef({ phase, area: area ?? null, fixedLevel, hold })
-  live.current = { phase, area: area ?? null, fixedLevel, hold }
+  const live = useRef({ phase, area: area ?? null, fixedLevel, hold, recording: recording ?? null })
+  live.current = { phase, area: area ?? null, fixedLevel, hold, recording: recording ?? null }
   const carry = useRef<Carry | null>(null)
   const disc = size <= 64
 
@@ -87,12 +109,12 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
     // straight at the shape it should show (no morph from a sphere on every mount).
     const prev = carry.current
     const s0 = live.current
-    const first: OrbShape = !still.matches && s0.hold && s0.area ? s0.area.shape : 'sphere'
+    const first: Look = s0.recording && !still.matches ? 'wave' : !still.matches && s0.hold && s0.area ? s0.area.shape : 'sphere'
     const same = prev && prev.n === n
     const cur = same ? new Float32Array(prev.cur) : new Float32Array(points(prev?.shape ?? first, n))
     let from = same ? prev.from : new Float32Array(cur)
     let to = same ? prev.to : points(prev?.shape ?? first, n)
-    let shape: OrbShape = prev?.shape ?? first
+    let shape: Look = prev?.shape ?? first
     let morphAt = same ? prev.morphAt : -1e9
     const delay = new Float32Array(n)
     for (let i = 0; i < n; i++) delay[i] = ((i * 0.618034) % 1) * STAGGER_MS
@@ -114,8 +136,13 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
     let disposed = false
 
     const offLevel = window.watson?.onLevel?.((v) => (target = v)) ?? (() => {})
+    // The recording's loudness (the wave's height), its own source.
+    let recTarget = 0
+    let recLevel = 0
+    let waveW = s0.recording && !still.matches ? 1 : 0
+    const offRec = window.watson?.onRecordLevel?.((v) => (recTarget = v)) ?? (() => {})
 
-    const morph = (next: OrbShape, now: number) => {
+    const morph = (next: Look, now: number) => {
       if (next === shape) return
       shape = next
       from = new Float32Array(cur)
@@ -127,7 +154,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       const s = live.current
       const reduce = still.matches
       // Where the dots are headed and in which colour.
-      const want = rgb(s.area?.color ?? ORB_DEFAULT_COLOR)
+      const want = rgb(s.recording === 'on' ? '#ff7a6b' : s.recording === 'paused' ? '#c4c8d2' : (s.area?.color ?? ORB_DEFAULT_COLOR))
       if (want.join() !== colorTo.join()) {
         colorFrom = color
         colorTo = want
@@ -135,8 +162,9 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       }
       const ct = Math.min(1, (now - colorAt) / COLOR_MS)
       color = colorFrom.map((c, i) => c + (colorTo[i] - c) * ease(ct)) as [number, number, number]
-      let next: OrbShape = 'sphere'
-      if (!reduce && s.hold && s.area) next = s.area.shape
+      let next: Look = 'sphere'
+      if (!reduce && s.recording) next = 'wave'
+      else if (!reduce && s.hold && s.area) next = s.area.shape
       else if (!reduce && s.phase !== 'idle' && s.phase !== 'listening') {
         if (s.area) next = s.area.shape
         else if (s.phase === 'thinking') {
@@ -159,6 +187,10 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       const dt = Math.min(0.05, (now - (last || now)) / 1000)
       target *= 0.93
       level += ((s.fixedLevel ?? target) - level) * 0.22
+      // The wave faces you: the turn and tilt ease away while it forms, and come back after.
+      waveW += ((s.recording && !reduce ? 1 : 0) - waveW) * Math.min(1, dt * 5)
+      recTarget *= 0.9
+      recLevel += ((s.recording === 'on' ? recTarget : 0) - recLevel) * 0.3
       const spin = reduce ? 0 : s.phase === 'thinking' ? 0.75 : s.phase === 'speaking' ? 0.32 : s.phase === 'listening' ? 0.26 : 0.16
       rot += spin * dt
       let scale = 1
@@ -183,9 +215,10 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       ctx.fillStyle = haze
       ctx.fillRect(0, 0, W, W)
       ctx.globalCompositeOperation = light.matches && !disc ? 'source-over' : 'lighter'
-      const cy = Math.cos(rot)
-      const sy = Math.sin(rot)
-      const tilt = 0.38
+      const flat = waveW
+      const cy = Math.cos(rot * (1 - flat))
+      const sy = Math.sin(rot * (1 - flat))
+      const tilt = 0.38 * (1 - flat)
       const cx = Math.cos(tilt)
       const sx = Math.sin(tilt)
       const swirl = s.phase === 'thinking' && !reduce
@@ -203,6 +236,14 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
           const ca = Math.cos(a)
           const sa = Math.sin(a)
           ;[x, z] = [x * ca - z * sa, x * sa + z * ca]
+        }
+        if (flat > 0.01) {
+          // Each strand ripples at its own pace; louder = taller, quiet = a calm line. Ends taper.
+          const strand = i % 3
+          const env = Math.max(0, 1 - x * x * 0.85)
+          const amp = (0.08 + recLevel * 0.85) * env * flat
+          y += amp * Math.sin(x * (4.2 + strand * 1.3) - now / (230 - strand * 40) + strand * 2.1)
+          y += amp * 0.35 * Math.sin(x * 9 + now / 170 + strand)
         }
         if (jitter) {
           const k = 1 + jitter * Math.sin(now / 110 + i * 1.7)
@@ -244,14 +285,14 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       ;(window as Frames).__watsonOrbFrames = ((window as Frames).__watsonOrbFrames ?? 0) + 1
       // Test seam (e2e): where one dot is each frame, to check morphs move it without jumps.
       ;(window as Frames).__watsonOrbTrace?.push([now, size, cur[0], cur[1], cur[2], traceId])
-      return moving || ct < 1 || s.phase !== 'idle'
+      return moving || ct < 1 || s.phase !== 'idle' || s.recording === 'on' || (waveW > 0.01 && waveW < 0.99)
     }
 
     const visible = () => !document.hidden && onScreen && windowShown
     const loop = (now: number) => {
       raf = 0
       if (disposed || !visible()) return
-      const busy = live.current.phase !== 'idle'
+      const busy = live.current.phase !== 'idle' || live.current.recording === 'on'
       // 60 fps while something changes, 30 at rest (and for the little pill dots).
       // 60 fps while the dots travel, at every size (a morph at half rate looks steppy even when small).
       // At rest the dots barely move (a slow turn, a gentle breath): a small orb needs ~8 frames a
@@ -312,6 +353,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       carry.current = { n, cur: new Float32Array(cur), from, to, shape, morphAt, color, colorFrom, colorTo, colorAt, rot, thinkAt, thinkStep }
       dprQuery?.removeEventListener('change', onDpr)
       offLevel()
+      offRec()
       cancelAnimationFrame(raf)
       if (timer) clearTimeout(timer)
       document.removeEventListener('visibilitychange', wake)
@@ -323,7 +365,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
 
   useEffect(() => {
     ;(canvas.current as (HTMLCanvasElement & { __wake?: () => void }) | null)?.__wake?.()
-  }, [phase, area?.shape, area?.color])
+  }, [phase, area?.shape, area?.color, recording])
 
   return (
     <div ref={wrap} className={disc ? 'porb disc' : 'porb'} data-phase={phase} data-shape={area?.shape ?? 'sphere'} style={{ width: size, height: size }}>

@@ -305,7 +305,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'chat' | 'handoffs' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
+export type HomeFocus = { tab: 'chat' | 'handoffs' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -422,6 +422,10 @@ export type UIState = {
   /** A lecture or call being recorded (the pill shows it with its time; tap Finish to end it). */
   recording?: RecordingState | null
   /** Headphones that just connected: the island shows them for a few seconds. */
+  /** The dashboard hangs from the pill and draws it as its tab: the floating pill steps aside. */
+  homeAttached?: boolean
+  /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
+  greeting?: { text: string; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   layout: IslandLayout
   pillShape: PillShape
@@ -593,6 +597,8 @@ export type WatsonAPI = {
   onState: (cb: (s: UIState) => void) => () => void
   getState: () => Promise<UIState>
   onLevel: (cb: (level: number) => void) => () => void
+  /** The recording's loudness (0..1), for the pill's waves. */
+  onRecordLevel: (cb: (level: number) => void) => () => void
   setInteractive: (interactive: boolean) => void
   focus: () => void
   toggleListen: () => void
@@ -618,6 +624,15 @@ export type WatsonAPI = {
   summarizeRecording: (id: string, style: import('./recording').SummaryStyle, place: import('./recording').SavePlace, agentId: string) => void
   /** Opens the saved note (or file) for a recording. */
   openRecordingNotes: (id: string) => void
+  /** The dashboard's Library: recordings, notes Watson wrote, websites you kept. */
+  library: () => Promise<LibraryData>
+  /** Opens a Library entry: a recording's card, transcript or sound; a note; a file; a website. */
+  openLibrary: (kind: 'recording' | 'note' | 'file' | 'link', id: string, what?: 'card' | 'transcript' | 'audio') => void
+  onLibrary: (cb: () => void) => () => void
+  /** Opens the transcript, or plays the sound, in the Mac's own apps. */
+  openRecordingFile: (id: string, which: 'transcript' | 'audio') => void
+  pauseRecording: () => void
+  resumeRecording: () => void
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
   ask: (text: string) => void
@@ -739,6 +754,8 @@ export type WatsonAPI = {
   clearHistory: () => void
   pillDrag: (phase: 'start' | 'end') => void
   setPillShape: (shape: PillShape) => void
+  /** The dashboard's shape: grow out of the pill, fold back into it, and whether it hangs under it. */
+  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'neck' }) => void) => () => void
   resetPillPlace: () => void
   setArranging: (on: boolean) => void
   cancelTimer: (id: string) => void
@@ -904,7 +921,10 @@ export type RecordingState = {
   startedAt: number
   words: number
   /** downloading = macOS is fetching the on-device speech model (first time only). */
-  state: 'starting' | 'downloading' | 'recording' | 'stopping'
+  state: 'starting' | 'downloading' | 'recording' | 'paused' | 'stopping'
+  /** Time spent paused so far, and since when it's paused now (the clock leaves both out). */
+  pausedMs?: number
+  pausedAt?: number | null
 }
 
 /** The card after a recording: pick a summary and a place, then hand the transcript to an AI. */
@@ -922,7 +942,43 @@ export type RecordingCardData = {
   style?: import('./recording').SummaryStyle
   place?: import('./recording').SavePlace
   agent?: string
+  /** Brought back after Watson stopped without finishing it. */
+  recovered?: boolean
+  /** The sound and the transcript are on this Mac. */
+  hasAudio?: boolean
   /** Where the notes went ("Apple Notes", a file path), once saved. */
   savedTo?: string
   error?: string
 }
+
+/** Something Watson made or kept for you, listed in the dashboard's Library. */
+export type Creation = {
+  id: string
+  kind: 'note' | 'file' | 'link'
+  title: string
+  at: number
+  /** A note in Apple Notes. */
+  noteId?: string
+  /** A Markdown file. */
+  path?: string
+  /** A website. */
+  url?: string
+  /** Made from a recording (its notes). */
+  recordingId?: string
+  /** Who wrote it ("Claude"). */
+  by?: string
+}
+
+/** A finished recording, as the Library lists it. */
+export type LibraryRecording = {
+  id: string
+  kind: import('./recording').RecordKind
+  title: string
+  startedAt: number
+  ms: number
+  words: number
+  hasAudio: boolean
+  recovered?: boolean
+}
+
+export type LibraryData = { recordings: LibraryRecording[]; items: Creation[] }
