@@ -299,12 +299,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'music',
-      description: `Control Spotify or Apple Music on this Mac and show what's playing. Default app: ${settings.musicApp === 'music' ? 'apple_music' : 'spotify'}.`,
+      description: `Play and control Spotify or Apple Music in the background (the app never comes forward) and show what's playing. "Play music"/"play something" with nothing named = play with no query (resumes what was playing). Only fill query when the user names a song, artist, album, playlist or genre. Default app: ${settings.musicApp === 'music' ? 'apple_music' : 'spotify'}.`,
       input_schema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'now_playing'] },
-          query: { type: 'string', description: 'For play: song, album, artist or playlist name' },
+          query: { type: 'string', description: 'For play: only what the user named (song, album, artist, playlist or genre); leave out to resume' },
           kind: { type: 'string', enum: ['track', 'album', 'playlist', 'artist'] },
           app: { type: 'string', enum: ['spotify', 'apple_music'] },
         },
@@ -1038,6 +1038,7 @@ export class Brain {
           const np = await music.nowPlaying(which).catch(() => null)
           if (np) host.addBlocks([{ type: 'nowPlaying', data: np }])
           host.finishActivity(a, true)
+          // Never "open Spotify and press play": Watson plays it, or says it couldn't.
           return np ? `${result} Now ${np.state}: ${np.title} by ${np.artist}.` : result
         } catch (e) {
           host.finishActivity(a, false)

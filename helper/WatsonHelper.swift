@@ -1340,36 +1340,59 @@ enum AX {
     /// Spotify without keys: after `spotify:search:<query>` opened its search, presses the first result's
     /// own Play button ("Play <name>", in page order; the player's bare "Play"/"Pause" is skipped). Up to 8 s
     /// for the results to appear. Never types anything; returns the label it pressed.
-    static func spotifyPlayTop(seconds: Double) throws -> [String: Any] {
-        try requireTrust()
-        let bundleId = "com.spotify.client"
-        let start = Date()
-        while Date().timeIntervalSince(start) < seconds {
-            if let pair = appElement(bundleId) {
-                var first: (AXUIElement, String)?
-                var visited = 0
-                func walk(_ el: AXUIElement, depth: Int) {
-                    visited += 1
-                    if first != nil || visited > 40_000 || depth > 90 { return }
-                    if string(el, kAXRoleAttribute) == "AXButton" {
-                        let label = buttonLabel(el)
-                        let lower = label.lowercased()
-                        if lower.hasPrefix("play ") && lower.count > 6 && !lower.hasPrefix("play next") && !lower.hasPrefix("play previous") {
-                            first = (el, label)
-                            return
-                        }
-                    }
-                    for kid in children(el) { walk(kid, depth: depth + 1) }
-                }
-                for w in windows(pair.1).prefix(2) { walk(w, depth: 0) }
-                if let (el, label) = first {
-                    guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing Play in Spotify didn't work.") }
-                    return ["pressed": label]
+    /// Every "Play …" button Spotify shows now (labels only), so a search can tell its new results apart.
+    static func spotifyPlayButtons(_ bundleId: String) -> [(AXUIElement, String)] {
+        guard let pair = appElement(bundleId) else { return [] }
+        var found: [(AXUIElement, String)] = []
+        var visited = 0
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if visited > 40_000 || depth > 90 || found.count > 80 { return }
+            if string(el, kAXRoleAttribute) == "AXButton" {
+                let label = buttonLabel(el)
+                let lower = label.lowercased()
+                if lower.hasPrefix("play ") && lower.count > 6 && !lower.hasPrefix("play next") && !lower.hasPrefix("play previous") {
+                    found.append((el, label))
                 }
             }
-            usleep(500_000)
+            for kid in children(el) { walk(kid, depth: depth + 1) }
         }
-        throw fail(31, "Spotify's search showed no Play button.")
+        for w in windows(pair.1).prefix(2) { walk(w, depth: 0) }
+        return found
+    }
+
+    /// Plays the top result of a Spotify search without bringing Spotify forward: the search opens in the
+    /// background (`open -g`), the app you were using is put back in front if Spotify takes it, and only a
+    /// Play button that came with the new results is pressed (never the sidebar's or the old page's).
+    static func spotifySearchPlay(query: String, seconds: Double) throws -> [String: Any] {
+        try requireTrust()
+        let bundleId = "com.spotify.client"
+        let front = NSWorkspace.shared.frontmostApplication
+        let wasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty
+        let before = Set(wasRunning ? spotifyPlayButtons(bundleId).map { $0.1 } : [])
+        let q = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? query
+        run("/usr/bin/open", ["-g", "spotify:search:\(q)"])
+        func putBack() {
+            guard let f = front, f.bundleIdentifier != bundleId,
+                  NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId else { return }
+            f.activate()
+        }
+        let start = Date()
+        var pick: (AXUIElement, String)?
+        while Date().timeIntervalSince(start) < seconds {
+            usleep(350_000)
+            putBack()
+            let now = spotifyPlayButtons(bundleId)
+            if let fresh = now.first(where: { !before.contains($0.1) }) { pick = fresh; break }
+            // The same search again: its results were already there. After a while, take the page's first.
+            if Date().timeIntervalSince(start) > 4.5, let first = now.first(where: { _ in !before.isEmpty }) { pick = first; break }
+        }
+        putBack()
+        guard let (el, label) = pick else { throw fail(31, "Spotify's search showed no Play button.") }
+        guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing Play in Spotify didn't work.") }
+        usleep(300_000)
+        putBack()
+        return ["pressed": label]
     }
 
     /// Presses the agent's own button labelled `label` (an approval the user picked in Watson), the
@@ -3391,11 +3414,12 @@ func handle(_ msg: [String: Any]) {
                 reply(id, data: try AX.press(bundleId: bundleId, label: label))
             } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
-    case "spotify.playTop":
-        // Presses Play on the top result of the Spotify search Watson just opened (see AX.spotifyPlayTop).
-        let seconds = msg["seconds"] as? Double ?? 8
+    case "spotify.searchPlay":
+        // Searches Spotify in the background and presses Play on the top result (see AX.spotifySearchPlay).
+        let query = msg["query"] as? String ?? ""
+        let seconds = msg["seconds"] as? Double ?? 9
         axQueue.async {
-            do { reply(id, data: try AX.spotifyPlayTop(seconds: seconds)) } catch { reply(id, ok: false, error: error.localizedDescription) }
+            do { reply(id, data: try AX.spotifySearchPlay(query: query, seconds: seconds)) } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "ax.fileDialog":
         // Types a file the user picked in Watson into the agent's open file dialog.

@@ -319,8 +319,10 @@
   Don't name a page container after a section (`.modes` once restyled `.nav-icon.modes`). A click on a Watson tile
   opens its app (`dash:openKind`, recorded in `__watsonOpened` in tests). Gallery previews: a drag that ends where it
   began counts as a click (Chromium eats wobbly clicks on draggable buttons).
-- Spotify needs no keys: `music.play` opens `spotify:search:` and helper `spotify.playTop` presses the first result's
-  "Play …" button; Watson only says "Playing" once Spotify's now-playing changed, else it leaves the search open.
+- Spotify needs no keys and never comes forward: helper `spotify.searchPlay {query}` opens `spotify:search:` with
+  `open -g`, re-activates the app you were in if Spotify took the front, and presses the first "Play …" button that
+  wasn't there before the search (never the sidebar's/old page's); Watson says "Playing" only once now-playing
+  changed, else "couldn't start". "Play music" with nothing named = resume (no query).
 - Website widgets (`kind: 'web'`, params url/preset/name/rect): `src/main/webclips.ts`. Partition
   `persist:webclips` (no downloads, permissions or popups). Sign-in window = `#webclip` bar (`WebClipBar.tsx`)
   + a `WebContentsView`, fixed 1100×700 viewport (areas are page pixels; `rect` "x,y,w,h" or "page"; unset =
@@ -464,7 +466,7 @@
   the room; `openCallApp` marks a running call app), then style → place → AI; the last answer submits.
 - Headphones moment: helper `AccessoryWatch` (CoreAudio device list listener; a new Bluetooth output or any
   "AirPods" device → `{ev:"accessory", name, kind}`, names only) → `UIState.accessory` for 3.6 s, only when
-  idle with nothing shown → island mode `accessory` (`components/Earbuds.tsx`: our own drawing, 3D turn).
+  idle (an answer left open doesn't block it; it shows over it for 4.2 s) → island mode `accessory` (`components/Earbuds.tsx`: our own drawing, 3D turn).
   Fake helper POST `/accessory`.
 - Recording safety: `<id>.jsonl` starts with a `{meta}` line and gets each sentence as it comes; `close()`
   writes the .txt and `<id>.json` (the Library's record) and removes the .jsonl. `recover()` on start (a

@@ -1221,7 +1221,19 @@ await scenario('AirPods connecting: a short 3D moment in the island, then back t
   await sleep(1300)
   await overlay.screenshot({ path: path.join(shots, '99-airpods.png') })
   await until(async () => !(await overlay.$('.accessory')), 6000)
-  return 'shown with its name, then gone by itself'
+  // The same in notch style.
+  await overlay.evaluate(() => window.watson.setPillShape('notch'))
+  try {
+    await overlay.waitForSelector('.island.notch', { timeout: 4000 })
+    await sleep(900)
+    await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro' })
+    await overlay.waitForSelector('.accessory .bud.left', { timeout: 4000 })
+    await sleep(1300)
+    await overlay.screenshot({ path: path.join(shots, '99b-airpods-notch.png') })
+  } finally {
+    await overlay.evaluate(() => window.watson.setPillShape('pill'))
+  }
+  return 'shown with its name, then gone by itself, in the pill and the notch'
 })
 
 await scenario('Text someone: their contact on a card, sent with Messages only after Send', async () => {

@@ -1,7 +1,6 @@
 // Music: Spotify and Apple Music, driven by AppleScript (no account linking, no keys).
-// A specific song on Spotify: Spotify's own search opens and the helper presses the top result's Play
-// button (Accessibility), like a person would; if that doesn't start it, the search stays open.
-import { shell } from 'electron'
+// A specific song on Spotify: Spotify's own search opens in the background and the helper presses the top
+// result's Play button (Accessibility). Spotify is never brought to the front.
 import type { MusicApp, NowPlayingData } from '@shared/types'
 import { asString, osascript } from './os'
 import type { Helper } from '../helper'
@@ -27,20 +26,20 @@ export async function play(app: MusicApp, query: string, kind: MusicKind, helper
     if (out === 'none') return `I couldn't find "${query}" in your Music library.`
     return out ? `Playing ${out}.` : `Playing ${query}.`
   }
-  // Spotify, no keys: its own search, then the top result's Play button (helper `spotify.playTop`).
-  // Checked afterwards: only a song that is actually playing is announced.
+  // Spotify, no keys: its own search, opened in the background, then the top result's Play button (helper
+  // `spotify.searchPlay`). Spotify never comes to the front. Only a song that is actually playing is announced.
   const before = await nowPlaying('spotify').catch(() => null)
-  // Tests never open the real Spotify.
-  if (!process.env.WATSON_FAKE_OS) await shell.openExternal(`spotify:search:${encodeURIComponent(query)}`)
-  const pressed = await helper?.request('spotify.playTop', { seconds: 9 }).then(() => true, () => false)
+  const pressed = await helper
+    ?.request('spotify.searchPlay', { query, seconds: 9 }, 15000)
+    .then(() => true, () => false)
   if (pressed) {
-    for (let i = 0; i < 6; i++) {
-      await new Promise((r) => setTimeout(r, 500))
+    for (let i = 0; i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 400))
       const now = await nowPlaying('spotify').catch(() => null)
       if (now?.state === 'playing' && (now.title !== before?.title || before?.state !== 'playing')) return `Playing ${now.title} by ${now.artist}.`
     }
   }
-  return `I opened Spotify's search for "${query}". Press play on the top result.`
+  return `I couldn't start "${query}" in Spotify.`
 }
 
 export async function control(app: MusicApp, action: MusicAction): Promise<void> {

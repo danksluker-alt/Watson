@@ -1512,14 +1512,15 @@ function onHelperEvent(e: HelperEvent) {
     case 'accessory': {
       // A short "connected" moment in the island, only when Watson isn't busy showing something else.
       const st = store.state
-      if (st.phase !== 'idle' || st.panel || st.confirm || st.draft || st.veiled || st.recording) break
+      // An answer left open doesn't block it: the moment shows over it, then the answer is back.
+      if (st.phase !== 'idle' || st.confirm || st.draft || st.veiled || st.recording || st.dropTarget) break
       const kinds = ['airpods', 'airpods-pro', 'airpods-max', 'beats', 'headphones'] as const
       const kind = (kinds as readonly string[]).includes(e.kind) ? (e.kind as (typeof kinds)[number]) : 'headphones'
       const at = Date.now()
       store.set({ accessory: { name: e.name.slice(0, 40), kind, at } })
       setTimeout(() => {
         if (store.state.accessory?.at === at) store.set({ accessory: null })
-      }, 3600)
+      }, 4200)
       console.log(`[watson] headphones connected (${kind})`)
       break
     }

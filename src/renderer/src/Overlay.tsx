@@ -41,7 +41,7 @@ const contentMotion = {
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
-const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 320, drop: 360, shelf: 460 }
+const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 340, drop: 360, shelf: 460 }
 type Mode = keyof typeof WIDTH
 
 function useMeasuredHeight() {
@@ -381,11 +381,12 @@ function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
+  // Headphones just connected: a short moment, even over an answer left open (it comes back after).
+  if (s.accessory && s.phase === 'idle' && !s.confirm && !s.ringing && !s.draft && !s.homeAttached) return 'accessory'
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
   if (s.dropTarget && !s.confirm) return 'drop'
   if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'
-  if (!hasPanel && s.phase === 'idle' && s.accessory) return 'accessory'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }
 
