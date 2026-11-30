@@ -112,6 +112,17 @@ async function talk(text, { review = false } = {}) {
 
 async function shot(name) {
   await sleep(450)
+  // Wait for the island to stop moving, so screenshots show settled shapes, not a frame mid-spring.
+  let last = ''
+  for (let i = 0; i < 20; i++) {
+    const r = await overlay.evaluate(() => {
+      const b = document.querySelector('.island')?.getBoundingClientRect()
+      return b ? `${Math.round(b.width)}x${Math.round(b.height)}` : ''
+    }).catch(() => '')
+    if (r === last) break
+    last = r
+    await sleep(120)
+  }
   await overlay.screenshot({ path: path.join(shots, `${name}.png`) })
 }
 
@@ -1071,6 +1082,21 @@ await scenario('Reminders: a shopping list goes into a new Groceries list in one
   return '3 items, one call, one widget, list “Groceries” made'
 })
 
+await scenario('Reminders: one item that fails doesn’t sink the rest or get re-added', async () => {
+  await reset()
+  const before = (await helper('/state')).reminderAdds.length
+  await talk('Add bread, fail me and eggs to my pantry list')
+  await overlay.waitForSelector('.reminders-w', { timeout: 10_000 })
+  const adds = (await helper('/state')).reminderAdds.slice(before).map((r) => r.title)
+  assert(adds.join() === 'Bread,Eggs', `adds: ${adds}`)
+  const said = await until(async () => {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    return st.phase !== 'thinking' && /Fail me/.test(st.reply ?? '') ? st.reply : null
+  }, 10_000).catch(async () => (await overlay.evaluate(() => window.watson.getState())).reply ?? '')
+  assert(!/didn.t go through|couldn.t confirm/i.test(said) && /Bread, Eggs/.test(said) && /Fail me/.test(said), `said "${said}"`)
+  return `Bread and Eggs went in; said: "${said.slice(0, 120)}"`
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })
@@ -1151,6 +1177,23 @@ await scenario('Timer: counts down in the pill, rings, stops', async () => {
   await until(async () => (await overlay.$$eval('.pill-label.live.timer', (els) => els.map((e) => e.textContent))).some((t) => /tea · 0:\d\d/i.test(t)), 9000)
   await sleep(700)
   await overlay.screenshot({ path: path.join(shots, '22-pill-timer.png') })
+  // Hovering shows a small × that hides the note; the timer itself keeps running and still rings.
+  const at = await overlay.$eval('.island', (el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  })
+  let x = null
+  for (let attempt = 1; attempt <= 3 && !x; attempt++) {
+    await overlay.mouse.move(at.x - 6 + attempt, at.y, { steps: 3 })
+    await overlay.mouse.move(at.x, at.y, { steps: 3 })
+    x = await overlay.waitForSelector('.pill-dismiss', { timeout: 2500 }).catch(() => null)
+  }
+  assert(x, 'no × on the hovered pill')
+  await shot('22b-pill-dismiss')
+  await x.click()
+  await until(async () => !(await overlay.$$eval('.pill-label.live.timer', (els) => els.length)), 3000)
+  await overlay.mouse.move(5, 700)
+  assert((await overlay.evaluate(() => window.watson.getState())).timers.length === 1, 'hiding the note cancelled the timer')
   await overlay.waitForSelector('.card.ringing', { timeout: 15_000 })
   await shot('23-timer-ringing')
   await until(async () => (await helper('/state')).spoken.some((x) => /tea timer is done/i.test(x)), 8000)

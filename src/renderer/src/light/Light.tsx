@@ -74,13 +74,7 @@ export function Light({ mode, level, levelSource, dir = 'down', capture = 'live'
       <svg className="light-trace">
         <rect pathLength={100} />
       </svg>
-      <div className="light-sparkle">
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-      </div>
+      <div className="light-sheen" />
     </div>
   )
 }

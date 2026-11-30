@@ -1090,9 +1090,10 @@ export class Brain {
           host.addBlocks([{ type: 'reminders', data: list }])
           const seen = new Set(list.items.map((i) => i.title.trim().toLowerCase()))
           // The read-back shows at most 40 open reminders; a long list may hide some that were added.
-          const missing = list.items.length >= 40 ? [] : r.all.filter((t) => !seen.has(t.toLowerCase()))
+          const missing = list.items.length >= 40 ? [] : msg.added.filter((t) => !seen.has(t.toLowerCase()))
+          // The ones that went in were read back, so they count as done; the text names any that didn't.
           const there = missing.length === 0
-          host.finishActivity(a, there)
+          host.finishActivity(a, there && msg.failed.length === 0)
           return outcome({ tool: name, status: there ? 'done' : 'unverified', what: label, ...(there ? {} : { why: `${missing.slice(0, 3).join(', ')} wasn't in the list when read back` }) }, msg.text)
         } catch (e) {
           host.finishActivity(a, false)

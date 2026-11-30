@@ -2085,17 +2085,24 @@ enum Apple {
         }
     }
 
-    static func addReminder(title: String, due: Date?, list: String?) throws -> [String: Any] {
+    static func addReminder(title: String, due: Date?, list: String?, listId: String? = nil) throws -> [String: Any] {
         let r = EKReminder(eventStore: eventStore)
         r.title = title
-        let (cal, created) = try reminderList(named: list)
+        // listId: the exact list an earlier item of the same request went to (two accounts can both
+        // have a list called "Reminders"; a name alone could split one request across them).
+        let (cal, created): (EKCalendar, Bool)
+        if let listId, let c = eventStore.calendar(withIdentifier: listId), c.allowsContentModifications {
+            (cal, created) = (c, false)
+        } else {
+            (cal, created) = try reminderList(named: list)
+        }
         r.calendar = cal
         if let due {
             r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
             r.addAlarm(EKAlarm(absoluteDate: due))
         }
         try eventStore.save(r, commit: true)
-        return ["title": title, "list": cal.title, "created": created]
+        return ["title": title, "list": cal.title, "listId": cal.calendarIdentifier, "created": created]
     }
 
     /// The list a new reminder goes to. A named list: an exact (case-insensitive) title, then one
@@ -2108,6 +2115,10 @@ enum Apple {
         if !name.isEmpty {
             if let c = all.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) ?? all.first(where: { $0.title.localizedCaseInsensitiveContains(name) }) {
                 return (c, false)
+            }
+            // A shared list you can only view: say so rather than quietly making a second one.
+            if let ro = eventStore.calendars(for: .reminder).first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
+                throw NSError(domain: "watson", code: 6, userInfo: [NSLocalizedDescriptionKey: "The \(ro.title) list is shared with you as view-only, so nothing can be added to it. Ask its owner to let you edit it, or name another list."])
             }
         } else if let c = eventStore.defaultCalendarForNewReminders(), c.allowsContentModifications {
             return (c, false)
@@ -3190,7 +3201,7 @@ func handle(_ msg: [String: Any]) {
     case "reminders.add":
         Apple.access(.reminder) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders."); return }
-            do { reply(id, data: try Apple.addReminder(title: msg["title"] as? String ?? "", due: date(msg["due"]), list: msg["list"] as? String)) }
+            do { reply(id, data: try Apple.addReminder(title: msg["title"] as? String ?? "", due: date(msg["due"]), list: msg["list"] as? String, listId: msg["listId"] as? String)) }
             catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "echo.test":

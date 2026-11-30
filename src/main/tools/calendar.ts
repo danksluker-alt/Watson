@@ -108,19 +108,33 @@ export async function getReminders(helper: Helper, list?: string, highlight?: st
 }
 
 /** Adds each title to one list (the named one, made if missing, else the default). */
-export async function addReminders(helper: Helper, r: { titles: string[]; due?: string; list?: string }): Promise<{ text: string; list: string }> {
+/** Adds each title; later items go to the exact list the first one landed in. One that fails doesn't
+ *  stop the rest, and the result says which went in, so a retry never duplicates the ones that did. */
+export async function addReminders(helper: Helper, r: { titles: string[]; due?: string; list?: string }): Promise<{ text: string; list: string; added: string[]; failed: string[] }> {
   const due = r.due ? parseLocal(r.due) : undefined
   let list = r.list
+  let listId: string | undefined
   let made = false
+  const added: string[] = []
+  const failed: string[] = []
+  let why = ''
   for (const title of r.titles) {
-    const res = await helper.request<{ title: string; list: string; created?: boolean }>('reminders.add', { title, due: due ? due.getTime() / 1000 : undefined, list }, 60_000)
-    // Later items go to the list the first one landed in (a list made for the first is found by name).
-    list = res.list
-    made ||= Boolean(res.created)
+    try {
+      const res = await helper.request<{ title: string; list: string; listId?: string; created?: boolean }>('reminders.add', { title, due: due ? due.getTime() / 1000 : undefined, list, listId }, 60_000)
+      list = res.list
+      listId = res.listId ?? listId
+      made ||= Boolean(res.created)
+      added.push(title)
+    } catch (e) {
+      failed.push(title)
+      why ||= e instanceof Error ? e.message : String(e)
+    }
   }
+  if (!added.length) throw new Error(why || 'Reminders didn’t take them.')
   const when = due ? ` for ${due.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''
-  const what = r.titles.length === 1 ? `"${r.titles[0]}"` : `${r.titles.length} reminders (${r.titles.join(', ')})`
-  return { list: list ?? 'Reminders', text: `Added ${what} to ${made ? 'a new list called ' : ''}${list}${when}.` }
+  const what = added.length === 1 ? `"${added[0]}"` : `${added.length} reminders (${added.join(', ')})`
+  const missed = failed.length ? ` Couldn't add ${failed.join(', ')}: ${why.replace(/[.\s]+$/, '')}. Say which didn't go in; never add the others again.` : ''
+  return { list: list ?? 'Reminders', added, failed, text: `Added ${what} to ${made ? 'a new list called ' : ''}${list}${when}.${missed}` }
 }
 
 export async function completeReminder(helper: Helper, title: string): Promise<string> {

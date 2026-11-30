@@ -37,8 +37,9 @@ async function page(): Promise<ReactElement> {
     }
     case 'lights': {
       const { LightsPage } = await import('./light/LightPreview')
-      const only = hash.split('=')[1] as import('@shared/light').LightMode | undefined
-      return <LightsPage only={only} />
+      // #lights=<mode> or #lights=<mode>:circle (the resting circle instead of the bar it is in use).
+      const [only, shape] = (hash.split('=')[1] ?? '').split(':') as [import('@shared/light').LightMode | '', string | undefined]
+      return <LightsPage only={only || undefined} circle={shape === 'circle'} />
     }
     default: {
       const { Overlay } = await import('./Overlay')

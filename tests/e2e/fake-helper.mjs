@@ -665,7 +665,8 @@ async function handle(msg) {
       const r = { id: `r${++reminderSeq}`, title: msg.title, list: known ?? want.charAt(0).toUpperCase() + want.slice(1), color: '#0A84FF', priority: 0, due: msg.due }
       reminders.unshift(r)
       log.reminderAdds.push(r)
-      return reply(id, { title: msg.title, list: r.list, created: !known })
+      if (/fail me/i.test(String(msg.title))) { reminders.shift(); log.reminderAdds.pop(); return reply(id, undefined, false, 'Reminders refused that one.') }
+      return reply(id, { title: msg.title, list: r.list, listId: `list-${r.list.toLowerCase()}`, created: !known })
     }
     case 'reminders.complete': {
       const i = reminders.findIndex((r) => r.title.toLowerCase().includes(String(msg.title).toLowerCase()))

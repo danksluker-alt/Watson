@@ -2863,7 +2863,9 @@ html[data-view='widget'] body {
   height: 6px;
   border-radius: 50%;
   background: #ff9f0a;
-  box-shadow: 0 0 8px rgba(255, 159, 10, 0.8);
+  /* A tight ring, not a wide glow: the label clips anything wider into a square. */
+  box-shadow: 0 0 0 2.5px rgba(255, 159, 10, 0.2);
+  flex: none;
   animation: timer-pulse 1s ease-in-out infinite;
 }
 
@@ -4608,6 +4610,29 @@ html[data-view='home'] body {
 
 .pill-quick.live:hover {
   background: linear-gradient(135deg, #bf5af2, #0a84ff);
+}
+
+/* Hide the pill's note: a small, quiet ×, there only while the pointer is on the pill. */
+.pill-dismiss {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-left: -3px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.pill-dismiss:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 0 10px rgba(255, 255, 255, 0.12);
+}
+.pill-dismiss:active {
+  transform: scale(0.9);
 }
 
 /* ---- Dashboard: automations ---- */
@@ -10131,7 +10156,37 @@ html[data-view='home'] #root,
   min-height: 0;
   padding-left: var(--gutter);
   padding-right: var(--gutter);
+  padding-top: 18px;
+  padding-bottom: 26px;
   overscroll-behavior: contain;
+}
+
+/* Content fades out under the title and above the ask box instead of being cut off by a hard edge.
+   (Overlays, not a mask: a mask on the scroll area would also catch the fixed sheets inside it.) */
+.home-head,
+.home-ask {
+  position: relative;
+  z-index: 3;
+}
+.home-head::after,
+.home-ask::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  pointer-events: none;
+}
+.home-head::after {
+  top: 100%;
+  background: linear-gradient(rgba(16, 16, 18, 0.92), rgba(16, 16, 18, 0));
+}
+.home-ask::before {
+  /* The ask box sits inside the page gutters; its fade spans the whole page. */
+  left: calc(var(--gutter) * -1);
+  right: calc(var(--gutter) * -1);
+  bottom: calc(100% + 8px);
+  background: linear-gradient(rgba(16, 16, 18, 0), rgba(16, 16, 18, 0.92));
 }
 
 .needs-you {
@@ -10975,7 +11030,9 @@ html[data-view='home'] #root,
 /* Each new word (components/Words.tsx) and each new title fades in from a soft blur. */
 .word {
   display: inline-block;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
   animation: word-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .blur-in {

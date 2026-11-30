@@ -963,7 +963,9 @@ function attentionNow(): Now {
 /** Keeps the pill's count of waiting things, and a timer for when the next one may be said. */
 function syncAttention() {
   const n = attention.size
-  if ((store.state.queued ?? 0) !== n) store.set({ queued: n })
+  const only = n === 1 ? attention.list()[0] : null
+  const from = only?.spoken.match(/^(?:.*?\.\s)?([^.]{1,40}?) answered\./)?.[1] ?? null
+  if ((store.state.queued ?? 0) !== n || (store.state.queuedFrom ?? null) !== from) store.set({ queued: n, queuedFrom: from })
   if (attentionTimer) clearTimeout(attentionTimer)
   attentionTimer = null
   const wait = attention.nextCheck()

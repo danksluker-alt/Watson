@@ -175,13 +175,17 @@ export function HomePage() {
   const [showEarlier, setShowEarlier] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
   // Tab changes slide the way the sidebar goes (down the list = from the right), with a soft sweep of light.
+  // Worked out once per tab change, during render, so a later re-render can't flip it back to 'next'.
   const prevTab = useRef(tab)
-  const tabDir = NAV.indexOf(tab) >= NAV.indexOf(prevTab.current) ? 'next' : 'prev'
-  const [sweeps, setSweeps] = useState(0)
-  useEffect(() => {
-    if (prevTab.current !== tab) setSweeps((n) => n + 1)
+  const dir = useRef<'next' | 'prev'>('next')
+  const sweepCount = useRef(0)
+  if (prevTab.current !== tab) {
+    dir.current = NAV.indexOf(tab) >= NAV.indexOf(prevTab.current) ? 'next' : 'prev'
+    sweepCount.current += 1
     prevTab.current = tab
-  }, [tab])
+  }
+  const tabDir = dir.current
+  const sweeps = sweepCount.current
 
   useEffect(() => {
     void window.watson.getHistory().then(setH)

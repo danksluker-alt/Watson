@@ -109,8 +109,8 @@ types into your other AIs (that stays in your own words).
   it while it listens (it swells with your voice; pale when you're dictating), a dimmer glow with a line of
   light running along its edge while it thinks, a gentle pulse while it speaks, a fine white line circling
   it while an AI works, a slowly breathing amber edge when something needs your OK, a mint flash with a
-  little sparkle when an AI answers, a short red edge for an error, and a soft glow when an answer is
-  waiting ("Claude answered · tap to hear"). At rest it's dark and costs nothing. With Reduce Motion on,
+  sheen of light when an AI answers, a short red edge for an error, and a soft glow when an answer is
+  waiting ("Claude answered · tap to hear"). Hover the pill and a small × hides a note you don't want there. At rest it's dark and costs nothing. With Reduce Motion on,
   the light holds still.
 - **Click** it to talk. **Hold** it for half a second to lift it and drag it anywhere, on any screen;
   when you let go, choose **Circle** or **Pill** (a pill that says "Watson" at rest), or **Reset** it

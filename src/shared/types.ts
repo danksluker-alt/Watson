@@ -413,6 +413,8 @@ export type UIState = {
   ringing: TimerItem | null
   /** Things waiting to be said until the conversation is over (routines, answers, notices): the pill counts them. */
   queued?: number
+  /** The AI whose answer is the one thing waiting (its announcement starts "<name> answered."). */
+  queuedFrom?: string | null
   layout: IslandLayout
   pillShape: PillShape
   glance: Glance

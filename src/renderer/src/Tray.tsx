@@ -54,7 +54,7 @@ export function TrayPage() {
   const [text, setText] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const live = useLive(s)
+  const live = useLive(s).item
   const solid = location.hash.includes('solid')
 
   useEffect(() => {

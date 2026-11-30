@@ -267,6 +267,8 @@ export const Person = ({ size, ...p }: P) => (
 const SUN = '#FFD60A'
 const CLOUD = '#FFFFFF'
 const RAIN = '#64D2FF'
+// Moonlight, so a moon behind a white cloud still reads as a moon.
+const MOON = '#FFE7A3'
 
 function SunShape({ cx = 12, cy = 12, r = 4.5 }) {
   return (
@@ -290,10 +292,10 @@ export function WeatherIcon({ code, isDay = true, size = 24 }: { code: number; i
   const sky: Sky = skyOf(code)
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      {sky === 'clear' && (isDay ? <SunShape /> : <path d="M15.5 3.5A8.5 8.5 0 1 0 20.5 15a7 7 0 0 1-5-11.5z" fill="#FFFFFF" />)}
+      {sky === 'clear' && (isDay ? <SunShape /> : <path d="M15.5 3.5A8.5 8.5 0 1 0 20.5 15a7 7 0 0 1-5-11.5z" fill={MOON} />)}
       {sky === 'partly' && (
         <>
-          {isDay ? <SunShape cx={15} cy={8} r={3.4} /> : <path d="M17.5 2.5a5.5 5.5 0 1 0 4 8 4.6 4.6 0 0 1-4-8z" fill="#FFFFFF" opacity={0.9} />}
+          {isDay ? <SunShape cx={15} cy={8} r={3.4} /> : <path d="M17.5 2.5a5.5 5.5 0 1 0 4 8 4.6 4.6 0 0 1-4-8z" fill={MOON} />}
           <CloudShape y={2} />
         </>
       )}

@@ -15,9 +15,13 @@ export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
   }, [data.positionSec, data.state, data.durationSec, data.title])
   const pct = data.durationSec ? (pos / data.durationSec) * 100 : 0
   // A skip: the new track slides in from the side it came from (a brief peek), instead of popping in.
-  const skipped = useRef<'next' | 'prev' | null>(null)
+  // Only the first new title after a click peeks; the old title and later natural changes don't.
+  const skipped = useRef<{ dir: 'next' | 'prev'; from: string; to?: string } | null>(null)
+  if (skipped.current && !skipped.current.to && data.title !== skipped.current.from) skipped.current.to = data.title
+  if (skipped.current?.to && data.title !== skipped.current.to) skipped.current = null
+  const peek = skipped.current?.to === data.title ? skipped.current.dir : null
   const skip = (dir: 'next' | 'prev') => {
-    skipped.current = dir
+    skipped.current = { dir, from: data.title }
     window.watson.music(data.app, dir === 'next' ? 'next' : 'previous')
   }
   return (
@@ -30,7 +34,7 @@ export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
             <span className="np-source-dot" />
             {data.app === 'music' ? 'Music' : 'Spotify'}
           </div>
-          <div key={data.title} className={skipped.current ? `np-track-info peek-${skipped.current}` : 'np-track-info'}>
+          <div key={data.title} className={peek ? `np-track-info peek-${peek}` : 'np-track-info'}>
             <div className="np-title">{data.title}</div>
             <div className="np-artist">{data.artist}</div>
           </div>

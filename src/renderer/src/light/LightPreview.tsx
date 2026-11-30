@@ -16,7 +16,11 @@ const LABEL: Record<LightMode, string> = {
   error: 'Error',
   notice: 'Answer waiting',
 }
+// What the island says in each state, as in the app: listening, thinking and speaking are the wide bar.
 const PILL_TEXT: Partial<Record<LightMode, string>> = {
+  listening: 'How tall is the Eiffel Tower',
+  thinking: 'Checking the weather in Lisbon',
+  speaking: 'It’s 71° and mostly sunny',
   working: 'Claude · 0:42',
   approve: 'Claude · needs your OK',
   done: 'Claude answered',
@@ -42,7 +46,7 @@ function useFakeLevel(on: boolean) {
   return lvl
 }
 
-export function SampleIsland({ mode, intensity, big }: { mode: LightMode; intensity?: LightIntensity; big?: boolean }) {
+export function SampleIsland({ mode, intensity, big, circle }: { mode: LightMode; intensity?: LightIntensity; big?: boolean; circle?: boolean }) {
   const [round, setRound] = useState(0)
   useEffect(() => {
     if (!ONE_SHOT.has(mode)) return
@@ -50,7 +54,7 @@ export function SampleIsland({ mode, intensity, big }: { mode: LightMode; intens
     return () => clearInterval(id)
   }, [mode])
   const level = useFakeLevel(mode === 'listening' || mode === 'speaking')
-  const text = PILL_TEXT[mode]
+  const text = circle ? undefined : PILL_TEXT[mode]
   return (
     <div className={`sample-island${big ? ' big' : ''}${text ? '' : ' circle'}`}>
       <Light key={ONE_SHOT.has(mode) ? round : 0} mode={mode} level={level} intensity={intensity} radius={19} round={!text} />
@@ -74,6 +78,6 @@ export function LightPreview({ intensity }: { intensity?: LightIntensity }) {
 }
 
 /** #lights (all modes) or #lights=<mode> (one, large): for review videos. */
-export function LightsPage({ only }: { only?: LightMode }) {
-  return <div className="lights-page">{only ? <SampleIsland mode={only} big /> : <LightPreview />}</div>
+export function LightsPage({ only, circle }: { only?: LightMode; circle?: boolean }) {
+  return <div className="lights-page">{only ? <SampleIsland mode={only} big circle={circle} /> : <LightPreview />}</div>
 }

@@ -13,7 +13,7 @@ import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
 import { FileChip } from './components/FileChip'
 import { Words } from './components/Words'
-import { pillWidth, useHoldToMove, useLive } from './pill'
+import { canDismiss, pillWidth, useHoldToMove, useLive } from './pill'
 import { Light } from './light/Light'
 import { lightMode } from '@shared/light'
 
@@ -444,7 +444,7 @@ export function Overlay() {
     return off
   }, [])
   useSounds(s)
-  const live = useLive(s)
+  const { item: live, dismiss: dismissLive } = useLive(s)
   useEffect(() => {
     const escape = () => {
       flushOpenDraft?.()
@@ -483,7 +483,7 @@ export function Overlay() {
   const circle = mode === 'pill' && s.pillShape === 'circle' && !shown
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0)) + (quick ? 64 : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0) + (shown && ['timer', 'done', 'attention', 'event', 'unsent'].includes(shown.tone) ? 18 : 0)) + (quick ? 64 + (canDismiss(shown) ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -618,6 +618,26 @@ export function Overlay() {
                       </motion.span>
                     </AnimatePresence>
                   )}
+                  <AnimatePresence initial={false}>
+                    {quick && !circle && canDismiss(shown) && (
+                      <motion.button
+                        key="hide-note"
+                        className="pill-dismiss"
+                        initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
+                        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                        exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          dismissLive()
+                        }}
+                        aria-label="Hide this note"
+                        title="Hide"
+                      >
+                        <Close size={9} />
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
                 </span>
                 <AnimatePresence initial={false}>
                   {quick && (

@@ -69,11 +69,16 @@ function timerItems(timers: TimerItem[], now: number): LiveItem[] {
 function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem | null {
   const min = Math.round((e.start - now) / 60_000)
   if (min > 10 || now - e.start > 5 * 60_000 || e.end < now) return null
-  return { key: 'event', text: `${short(e.title, 22)} · ${min < 1 ? 'now' : `in ${min}m`}`, tone: 'event' }
+  return { key: `event-${e.start}-${e.title}`, text: `${short(e.title, 22)} · ${min < 1 ? 'now' : `in ${min}m`}`, tone: 'event' }
 }
 
-/** What the pill should say right now, or null to rest as a circle. Several things take turns. */
-export function useLive(s: UIState | null): LiveItem | null {
+/** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
+export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention')
+
+/** What the pill should say right now, or null to rest as a circle. Several things take turns.
+ *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
+export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: () => void } {
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const [now, setNow] = useState(() => Date.now())
   const [turn, setTurn] = useState(0)
   const busy = Boolean(s && (s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
@@ -85,7 +90,7 @@ export function useLive(s: UIState | null): LiveItem | null {
     const t = setInterval(() => setNow(Date.now()), tick)
     return () => clearInterval(t)
   }, [tick])
-  const items = s ? liveItems(s, now) : []
+  const items = (s ? liveItems(s, now) : []).filter((i) => !hidden.has(i.key))
   const attention = items.find((i) => i.tone === 'attention')
   // Several things take turns every 4 s; one (or one that needs the user) stays put.
   const rotate = items.length > 1 && !attention
@@ -94,12 +99,15 @@ export function useLive(s: UIState | null): LiveItem | null {
     const r = setInterval(() => setTurn((n) => n + 1), 4000)
     return () => clearInterval(r)
   }, [rotate])
-  if (!items.length) return null
-  return attention ?? items[turn % items.length]
+  const item = items.length ? (attention ?? items[turn % items.length]) : null
+  const dismiss = () => {
+    if (item && canDismiss(item)) setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
+  }
+  return { item, dismiss }
 }
 
 function liveItems(s: UIState, now: number): LiveItem[] {
-  const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: 'draft', text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
+  const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: `draft-${s.parked.text.length}`, text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
   // A mode just switched on says so for a moment (after that the orb's shape and colour show it).
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
   // Your AIs waiting on you come first: the attention tone, with how many are waiting.
@@ -109,9 +117,8 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     : []
   // Things waiting for the conversation to be over (a routine, an answer): a click says them.
   // An AI that answered while you were busy says who, and that a tap reads it.
-  const answered = [...s.jobs].filter((j) => j.status === 'done' && j.endedAt && now - j.endedAt < 15 * 60_000).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0]
   const queued = s.queued
-    ? [{ key: 'queued', text: s.queued === 1 && answered ? `${answered.agent} answered · tap to hear` : s.queued > 1 ? `${s.queued} things to tell you` : 'Something to tell you', tone: 'job' as const }]
+    ? [{ key: `queued-${s.queued}-${s.queuedFrom ?? ''}`, text: s.queued === 1 && s.queuedFrom ? `${s.queuedFrom} answered · tap to hear` : s.queued > 1 ? `${s.queued} things to tell you` : 'Something to tell you', tone: 'job' as const }]
     : []
   return [
     ...ask,
@@ -126,7 +133,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
 // Orb (22) + gap (8) + text + even side padding (14 each), so the pair sits centred with equal margins.
-export const pillWidth = (text: string) => Math.round(Math.max(112, Math.min(320, 58 + text.length * 7.3)))
+export const pillWidth = (text: string) => Math.round(Math.max(112, Math.min(340, 58 + text.length * 7.6)))
 
 // ---------------- Hold to move ----------------
 

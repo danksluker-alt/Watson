@@ -9,7 +9,8 @@ export function Words({ text, maxChars, className }: { text: string; maxChars?: 
     for (let i = all.length - 1; i >= 0; i--) {
       n += all[i].length + 1
       if (n > maxChars) {
-        start = i + 1
+        // Always keep the last word, even one longer than maxChars (a long link at the end).
+        start = Math.min(i + 1, all.length - 1)
         break
       }
     }

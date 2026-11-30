@@ -67,6 +67,8 @@
   → `pill:drag` start/end; main follows the cursor and saves the spot.
 - Pill: a circle at rest (`pillShape` default `circle`); `useLive` in `src/renderer/src/pill.tsx` turns it
   into a status pill for active/just-finished hand-offs, comparisons, timers and an event within 10 min.
+  Hover shows `.pill-dismiss` (×): hides that note by its key (renderer memory) until it changes; never
+  for `attention` notes, and it never cancels the timer/hand-off itself.
   `refreshGlance` only reads the next Calendar event each minute (no weather, no API calls).
 - Several AIs at once: brain tool `ask_several` → `Delegations.startGroup` (jobs share `groupId`; typing
   is serialized by `oneAtATime`, waiting is parallel) → `brain.compare` (one Haiku call, JSON parsed by
@@ -109,7 +111,8 @@
   Watson. `turn` (a "which chat?" question) and `urgent` (timers) follow the current answer; `answer`
   (hand-off and free answers, agents' questions) waits for the conversation to end + 4 s; `background`
   (scheduled routines, automations that speak, other apps' messages) + 20 s. A quiet follow-up listen is
-  part of the conversation. The pill counts what waits (`UIState.queued`); a click says it now. Esc drops
+  part of the conversation. The pill counts what waits (`UIState.queued`; `queuedFrom` = the AI when the one waiting thing is its
+  answer, for "Claude answered · tap to hear"); a click says it now. Esc drops
   only `turn` items (all, if one was being read). Update notices and the Brain digest also wait for
   `attention.free('background')`. Automation shut-down cards are buttons-only (`quietCards`): a spoken
   "yes" never answers them.
@@ -415,7 +418,9 @@
 - Reminders: `add_reminder` takes `titles` (a whole shopping list in one call → one widget) and `list`;
   helper `reminderList` picks the named list (exact, then contains), else makes it, and with no default
   list set falls back to the first writable list or makes "Reminders" (macOS once refused every save with
-  "No calendar has been set"). `calendar.add` falls back the same way. Notes reads guard `name of
+  "No calendar has been set"). Later items of one request go by the first one's `listId` (two accounts can
+  both have "Reminders"); one failing item doesn't stop the rest (`added`/`failed`, outcome `unverified`,
+  never re-add). A view-only list with the asked name is an error, not a second list. `calendar.add` falls back the same way. Notes reads guard `name of
   container` (some notes' container has no name: -1700); errors are cleaned by `notesError`; a one-word
   search retries its stem (`noteStem`, "grocery" → "grocer"). A failed Notes *read* is not a failed action
   (no "That didn't go through").
