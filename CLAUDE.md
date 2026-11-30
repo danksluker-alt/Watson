@@ -522,11 +522,15 @@
   ✓/✕ in the pill → `answerAgentAsk` button, same checks as the card). Several separate jobs merge into one
   "N AIs working" note. Notch: hides by sliding up into the edge in one piece (`y`, `veiledBounds` = its own spot), closes in one
   smooth spring, rounder (bottom radius half its depth, 14 px shoulders). Full-screen menu bar: the notch goes
-  up only after the pointer has been out of the bar 0.55 s with no menu open (`menuOpen`: a window at the
+  up only after the pointer has been out of the bar 0.3 s with no menu open (`menuOpen`: a window at the
   pop-up menu level whose top is right under the bar) and no button held; never held more than 6 s, and main's
   `watchMenubarStuck` brings it up when the pointer is 120 px+ below the top for 3 s.
 - Spaces: `src/main/stationary.ts` sets the overlay NSWindow's collectionBehavior (canJoinAllSpaces + stationary +
   ignoresCycle + fullScreenAuxiliary) through koffi/objc_msgSend, so a desktop swipe doesn't slide the island
   away. Off under WATSON_FAKE_OS; any failure leaves Electron's defaults. electron-builder unpacks koffi's
   darwin_arm64 binary and drops the other platforms.
+- Notch + full-screen menu bar: the notch never moves; `menubarDown` adds to `layout.cap`, so it grows taller from
+  the top edge while the bar is down and shrinks after (its views slide via a CSS `top` transition). A late
+  shrink still looks joined to the edge. A pill (hidden peek) still glides. The peek is held by the pointer's
+  real position only (`pointerNearPill`), never the hover flag.
 

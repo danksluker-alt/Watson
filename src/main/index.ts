@@ -277,7 +277,8 @@ function watchMenubarStuck() {
     else if (!awaySince) awaySince = Date.now()
     else if (Date.now() - awaySince > 3000) {
       menubarDown = 0
-      if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 220, (t) => 1 - Math.pow(1 - t, 3))
+      if (getSettings().pillShape === 'notch') placeOverlay()
+      else if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 220, (t) => 1 - Math.pow(1 - t, 3))
     }
   }, 500)
 }
@@ -362,7 +363,8 @@ function startPeek() {
   if (peekPoll) return
   // While it peeks: the pointer near it (or the menu bar down) keeps it out; 7 s after, it hides again.
   peekPoll = setInterval(() => {
-    if (pointerNearPill() || hovered || menubarDown > 0) peekUntil = Date.now() + PEEK_MS
+    // The pointer itself, not the hover flag (which can be left set when the island changes under it).
+    if (pointerNearPill() || menubarDown > 0) peekUntil = Date.now() + PEEK_MS
     if (Date.now() >= peekUntil || !getSettings().hidden) {
       if (peekPoll) clearInterval(peekPoll)
       peekPoll = null
@@ -405,8 +407,10 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
     const b = display.bounds
     const bar = display.workArea.y - b.y
     const wx = Math.round(b.x + b.width / 2 - OVERLAY_W / 2)
-    const cap = notchInsets.get(display.id) ?? 0
-    return { bounds: { x: wx, y: b.y + menubarDown, width: OVERLAY_W, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: OVERLAY_W / 2, dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, bar) : 0 } }
+    // A full-screen menu bar that came down: the notch doesn't move, it grows taller from the top edge
+    // (its extra depth is `cap`), so it is always joined to the edge, even if the bar goes up first.
+    const cap = (notchInsets.get(display.id) ?? 0) + menubarDown
+    return { bounds: { x: wx, y: b.y, width: OVERLAY_W, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: OVERLAY_W / 2, dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0 } }
   }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
@@ -1393,7 +1397,9 @@ function onHelperEvent(e: HelperEvent) {
       if (down === menubarDown) break
       if (getSettings().pillShape !== 'notch' && !getSettings().hidden) break
       menubarDown = down
-      if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, e.shown ? 250 : 220, (t) => 1 - Math.pow(1 - t, 3))
+      // A notch grows or shrinks from the edge (layout.cap); a peeking pill glides with the bar.
+      if (getSettings().pillShape === 'notch') placeOverlay()
+      else if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, e.shown ? 250 : 220, (t) => 1 - Math.pow(1 - t, 3))
       if (down) watchMenubarStuck()
       break
     }

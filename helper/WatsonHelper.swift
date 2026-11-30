@@ -3746,7 +3746,7 @@ enum MenuBarWatch {
                 return
             }
             if outSince == nil { outSince = Date() }
-            if let t = outSince, Date().timeIntervalSince(t) >= 0.55 {
+            if let t = outSince, Date().timeIntervalSince(t) >= 0.3 {
                 shown = false
                 outSince = nil
                 emit(["ev": "menubar", "shown": false, "height": Double(barHeight(sc))])

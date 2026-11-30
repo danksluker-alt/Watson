@@ -12182,3 +12182,8 @@ html[data-view='home'] body {
 .pill-ask-btn.allow:hover {
   box-shadow: 0 0 16px rgba(255, 179, 64, 0.6);
 }
+
+/* The notch's views slide with its depth (a menu bar coming down) instead of jumping. */
+.island.notch .island-content > * {
+  transition: top 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}

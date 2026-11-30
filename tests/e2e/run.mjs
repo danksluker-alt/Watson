@@ -59,7 +59,7 @@ async function until(check, timeout = 8000, step = 100) {
   for (;;) {
     const v = await check()
     if (v) return v
-    if (Date.now() - start > timeout) throw new Error('timed out')
+    if (Date.now() - start > timeout) throw new Error(process.env.E2E_TRACE ? `timed out at ${new Error().stack.split('\n')[2]?.trim()}` : 'timed out')
     await sleep(step)
   }
 }
@@ -1188,6 +1188,21 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     // A note from an earlier scenario (an AI that just answered) may still be showing: wait for rest.
     await overlay.waitForSelector('.island.notch-rest', { timeout: 15_000 })
     await shot('98-notch-rest')
+    // A full-screen menu bar comes down: the notch grows from the edge (never leaves it), then shrinks back.
+    const notchBox = () => overlay.evaluate(() => {
+      const r = document.querySelector('.island').getBoundingClientRect()
+      return { top: Math.round(r.top), h: Math.round(r.height), y: window.screenY }
+    })
+    const rest = await notchBox()
+    await helper('/menubar', { shown: true })
+    const grown = await until(async () => {
+      const b = await notchBox()
+      return b.h >= rest.h + 25 ? b : null
+    }, 3000, 50)
+    assert(grown.top === 0 && grown.y === rest.y, `the notch left the edge: ${JSON.stringify({ rest, grown })}`)
+    await shot('98a-notch-menubar-down')
+    await helper('/menubar', { shown: false })
+    await until(async () => (await notchBox()).h <= rest.h + 1, 3000, 50)
     await talk('What is the weather in Lisbon this weekend?')
     await overlay.waitForSelector('.island.notch[data-mode="panel"] .weather', { timeout: 10_000 })
     await shot('98b-notch-panel')
@@ -2285,8 +2300,11 @@ await scenario('Hidden: the pointer at the top brings it down, it follows the me
   const winY = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds().y)
   try {
     await reset()
+    // A shape change just before (the notch scenario) is still gliding the window back: let it land.
+    await sleep(900)
     await overlay.evaluate(() => window.watson.setHidden(true))
     await until(async () => (await state()).veiled, 3000)
+    await sleep(700)
     // The pointer rests at the top, above where it sleeps: it comes down.
     const top = await app.evaluate(({ BrowserWindow, screen }) => {
       const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#'))
