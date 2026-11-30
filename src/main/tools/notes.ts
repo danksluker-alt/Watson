@@ -1,6 +1,7 @@
-// Apple Notes through AppleScript. Watson can list, search, read and create notes,
-// never edit or delete them.
+// Apple Notes through AppleScript. Watson can list, search, read and create notes, and add lines to the
+// end of one; it never rewrites or deletes what's there.
 import type { NotesData } from '@shared/types'
+import { noteLinesHtml, pickNote, type NoteCandidate } from '@shared/notePick'
 import { notesError, noteStem } from './appleParse'
 import { asString, FS, osascript as run, RS } from './os'
 
@@ -119,33 +120,106 @@ export async function searchNotes(query: string): Promise<NotesData> {
 }
 
 
-export async function readNote(query: string): Promise<NotesData> {
-  const q = asString(query)
-  const out = await osascript(`
+/** Notes whose title has the words (then the stem: "grocery" finds "Groceries"), newest first. */
+async function candidates(query: string): Promise<NoteCandidate[]> {
+  const find = async (words: string) => {
+    const out = await osascript(`-- watson:candidates
+      set fs to character id 31
+      set rs to character id 30
+      set out to ""
+      tell application "Notes"
+        set found to (notes whose name contains ${asString(words)})
+        set n to count of found
+        if n > 20 then set n to 20
+        repeat with i from 1 to n
+          set x to item i of found
+          set out to out & (id of x) & fs & (name of x) & fs & ((modification date of x) as «class isot» as string) & rs
+        end repeat
+      end tell
+      return out`, 20_000)
+    return out
+      .split(RS)
+      .filter((r) => r.includes(FS))
+      .map((r) => {
+        const [id, title, modified] = r.split(FS)
+        return { id, title, modified: Date.parse(modified) || 0 }
+      })
+  }
+  const found = await find(query)
+  const stem = noteStem(query)
+  return found.length || stem === query.trim() ? found : find(stem)
+}
+
+async function readById(id: string): Promise<{ title: string; body: string; modified: number }> {
+  const out = await osascript(`-- watson:readid
     set fs to character id 31
     tell application "Notes"
-      set found to (notes whose name contains ${q})
-      if found is {} then set found to (notes whose plaintext contains ${q})
-      if found is {} then set found to (notes whose name contains ${asString(noteStem(query))})
-      if found is {} then return ""
-      set x to item 1 of found
+      set x to note id ${asString(id)}
       return (name of x) & fs & ((modification date of x) as «class isot» as string) & fs & (plaintext of x)
     end tell`, 20_000)
-  if (!out.includes(FS)) throw new Error(`I couldn't find a note about "${query}".`)
-  const [title, modified, body] = out.split(FS)
+  const [title, modified, body = ''] = out.split(FS)
   const text = body.startsWith(title) ? body.slice(title.length).trim() : body
-  return { query, notes: [], open: { title, body: text.slice(0, 6000), modified: Date.parse(modified) || 0 } }
+  return { title, body: text, modified: Date.parse(modified) || 0 }
+}
+
+/** One note to read: the exact title, else the newest whose title matches, else one whose text has the words. */
+export async function readNote(query: string): Promise<NotesData> {
+  const pick = pickNote(query, await candidates(query))
+  let id = 'note' in pick ? pick.note.id : ''
+  if (!id) {
+    const inText = (await searchNotes(query)).notes
+    id = inText[0]?.id ?? ''
+  }
+  if (!id) throw new Error(`I couldn't find a note about "${query}".`)
+  const n = await readById(id)
+  return { query, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
+}
+
+/**
+ * Adds lines to the end of an existing note ("add eggs to my grocery note"): the exact title or the only
+ * match. Several close ones, or none, are an error the model asks about (never a guess, never a new note).
+ */
+export async function appendToNote(query: string, text: string): Promise<NotesData & { id: string }> {
+  if (!text.trim()) throw new Error('Say what to add to the note.')
+  const pick = pickNote(query, await candidates(query), true)
+  if ('none' in pick) throw new Error(`There's no note called "${query}". Ask whether to create one; nothing was added.`)
+  if ('several' in pick) throw new Error(`Several notes match "${query}": ${pick.several.map((n) => `“${n.title}”`).join(', ')}. Ask which one; nothing was added.`)
+  await osascript(`-- watson:append
+    tell application "Notes"
+      set x to note id ${asString(pick.note.id)}
+      set body of x to (body of x) & ${asString(noteLinesHtml(text))}
+    end tell`, 20_000)
+  const n = await readById(pick.note.id)
+  return { id: pick.note.id, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
+}
+
+/** Whether a note with this id exists (an add read back by id). */
+export async function noteExists(id: string): Promise<boolean> {
+  const out = await osascript(`-- watson:exists
+    tell application "Notes" to return (exists note id ${asString(id)}) as text`, 15_000)
+  return out.trim() === 'true'
 }
 
 const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-export async function createNote(title: string, body: string): Promise<NotesData> {
+/**
+ * A new note; `id` for the read-back. A slow iCloud library can time out after Notes did make it: then a
+ * note with this title made in the last minute counts as made (so a retry never makes a second one).
+ */
+export async function createNote(title: string, body: string): Promise<NotesData & { id: string }> {
   const content = `<div><h1>${html(title)}</h1></div>${body
     .split('\n')
     .map((l) => `<div>${html(l) || '<br>'}</div>`)
     .join('')}`
-  await osascript(`tell application "Notes" to make new note with properties {body:${asString(content)}}`, 20_000)
-  return { notes: [], open: { title, body, modified: Date.now() } }
+  const started = Date.now()
+  try {
+    const id = await osascript(`tell application "Notes" to get id of (make new note with properties {body:${asString(content)}})`, 20_000)
+    return { id: String(id).trim(), notes: [], open: { title, body, modified: Date.now() } }
+  } catch (e) {
+    const made = (await candidates(title).catch(() => [])).find((n) => n.title.trim() === title.trim() && n.modified >= started - 60_000)
+    if (made) return { id: made.id, notes: [], open: { title, body, modified: made.modified } }
+    throw e
+  }
 }
 
 /** A new note from ready-made Notes HTML (headings, lists): its id, to open it later. */

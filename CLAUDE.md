@@ -590,3 +590,9 @@
   `query` = events whose title/place has those words (60 days ahead by default). `add_calendar_event` dedupes
   (`dedupeEvents`), an all-day end date is inclusive, and a failure part-way returns a `failed` outcome naming what was
   already added ("never add these again"). Picking a calendar by name still needs a helper command that lists them.
+- Reminders: a list name finds the existing list (`existingList` in shared/reminderList.ts: "grocery" → "Groceries",
+  among lists with open reminders) before the helper may make one; a date-only due is 9:00 (`dueTime`), not midnight.
+- Notes: `append` action (`appendToNote`: exact title or the only match, `pickNote` in shared/notePick.ts; several or
+  none = an error the model asks about, never a new note); read = exact title, else newest match (`readById`);
+  create returns its id and is read back with `noteExists`; a timeout after Notes made it counts as made. AppleScript
+  bodies are tagged (`-- watson:candidates|readid|append|exists`) for the fake helper.

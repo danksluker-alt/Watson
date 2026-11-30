@@ -28,7 +28,7 @@ import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved,
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
 import { profile } from './profile'
-import { createNote, notesForModel, readNote, recentNotes, searchNotes } from './tools/notes'
+import { appendToNote, createNote, noteExists, notesForModel, readNote, recentNotes, searchNotes } from './tools/notes'
 import { contactsForModel, findContacts } from './tools/contacts'
 import { mailForModel, searchMail, unreadMail } from './tools/mail'
 import { findShortcut, listShortcuts, runShortcut } from './tools/shortcuts'
@@ -192,7 +192,7 @@ const AddReminderInput = z
   .object({ title: z.string().optional(), titles: z.array(z.string()).max(40).optional(), due: z.string().optional(), list: z.string().optional() })
   .transform((r) => ({ ...r, all: [...(r.titles ?? []), ...(r.title ? [r.title] : [])].map((t) => t.trim()).filter((t, i, a) => t && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i) }))
   .refine((r) => r.all.length > 0, 'Give the reminder a title.')
-const NotesInput = z.object({ action: z.enum(['recent', 'search', 'read', 'create']), query: z.string().optional(), title: z.string().optional(), body: z.string().optional() })
+const NotesInput = z.object({ action: z.enum(['recent', 'search', 'read', 'create', 'append']), query: z.string().optional(), title: z.string().optional(), body: z.string().optional() })
 const ContactsInput = z.object({ action: z.enum(['find']).optional(), query: z.string().min(1) })
 const MailInput = z.object({ action: z.enum(['unread', 'search']), query: z.string().optional() })
 const ShortcutsInput = z.object({ action: z.enum(['list', 'run']), name: z.string().optional() })
@@ -349,11 +349,11 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'notes',
-      description: 'Apple Notes: list recent notes, search them, read one, or create a new note. Draws a notes widget.',
+      description: 'Apple Notes: list recent notes, search them, read one, create a new note, or append lines to the end of an existing note ("add eggs to my grocery note": action append, query = the note\'s name, body = the lines; never create a second note for that). Draws a notes widget.',
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['recent', 'search', 'read', 'create'] },
+          action: { type: 'string', enum: ['recent', 'search', 'read', 'create', 'append'] },
           query: { type: 'string', description: 'For search/read: words in the title or text' },
           title: { type: 'string', description: 'For create' },
           body: { type: 'string', description: 'For create: plain text, new lines allowed' },
@@ -1129,8 +1129,17 @@ export class Brain {
       }
       case 'notes': {
         const n = NotesInput.parse(input)
-        const a = host.activity(n.action === 'create' ? 'Creating a note' : n.action === 'recent' ? 'Opening your notes' : `Looking for “${n.query ?? ''}” in Notes`)
+        const a = host.activity(n.action === 'create' ? 'Creating a note' : n.action === 'append' ? `Adding to “${n.query ?? n.title ?? ''}”` : n.action === 'recent' ? 'Opening your notes' : `Looking for “${n.query ?? ''}” in Notes`)
         try {
+          if (n.action === 'append') {
+            const r = await appendToNote(n.query ?? n.title ?? '', n.body ?? '')
+            host.addBlocks([{ type: 'notes', data: r }])
+            host.finishActivity(a, true)
+            // Read back: the note's text now ends with what was added.
+            const lastLine = (n.body ?? '').trim().split('\n').pop()?.trim() ?? ''
+            const there = Boolean(lastLine) && (r.open?.body ?? '').includes(lastLine)
+            return outcome({ tool: name, status: there ? 'done' : 'unverified', what: r.open?.title ?? 'the note', ...(there ? {} : { why: 'the note didn’t show the new lines when read back' }) }, `Added to “${r.open?.title}”.`)
+          }
           const data =
             n.action === 'recent'
               ? await recentNotes()
@@ -1142,10 +1151,11 @@ export class Brain {
           host.addBlocks([{ type: 'notes', data }])
           host.finishActivity(a, true)
           if (n.action !== 'create') return JSON.stringify(notesForModel(data))
-          // Read back: a search for its title finds it.
+          // Read back by its id.
           const title = n.title ?? 'New note'
-          const found = await searchNotes(title).then((r) => r.notes.some((x) => x.title.trim() === title.trim())).catch(() => false)
-          return outcome({ tool: name, status: found ? 'done' : 'unverified', what: title, ...(found ? {} : { why: 'a search for it found nothing' }) }, `Created the note “${title}”.`)
+          const id = 'id' in data ? String(data.id) : ''
+          const found = id ? await noteExists(id).catch(() => false) : false
+          return outcome({ tool: name, status: found ? 'done' : 'unverified', what: title, ...(found ? {} : { why: 'Notes didn’t show it when read back' }) }, `Created the note “${title}”.`)
         } catch (e) {
           host.finishActivity(a, false)
           throw e instanceof Error ? e : new Error(String(e))

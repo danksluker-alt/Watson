@@ -340,12 +340,31 @@ function execFake(cmd, args) {
   if (script.includes('application "Notes"')) {
     if (script.includes('make new note')) {
       const title = /<h1>(.*?)<\/h1>/.exec(script)?.[1] ?? 'New note'
-      notes.unshift([`n${notes.length + 1}`, title, new Date().toISOString().replace(/\.\d+Z$/, 'Z'), 'Notes', title])
+      const nid = `n${notes.length + 1}`
+      notes.unshift([nid, title, new Date().toISOString().replace(/\.\d+Z$/, 'Z'), 'Notes', title])
       log.notesMade.push(script.slice(script.indexOf('<div>'), script.indexOf('<div>') + 600))
-      return script.includes('get id of') ? `x-coredata://notes/n${notes.length}` : ''
+      return script.includes('get id of') ? `x-coredata://notes/${nid}` : ''
     }
     if (script.includes('show note id')) {
       log.notesShown.push(/show note id "([^"]*)"/.exec(script)?.[1] ?? '')
+      return ''
+    }
+    // Notes whose title has the words; one note by id; lines added; does it exist.
+    if (script.includes('-- watson:candidates')) {
+      const q = (/name contains "([^"]*)"/.exec(script)?.[1] ?? '').toLowerCase()
+      return notes.filter((n) => n[1].toLowerCase().includes(q)).map((n) => [n[0], n[1], n[2]].join(FS)).join(RS) + RS
+    }
+    const byId = /note id "([^"]*)"/.exec(script)?.[1]
+    const note = byId ? notes.find((n) => n[0] === byId || byId.endsWith(`/${n[0]}`)) : undefined
+    if (script.includes('-- watson:exists')) return note ? 'true' : 'false'
+    if (script.includes('-- watson:readid')) return note ? [note[1], note[2], note[4]].join(FS) : ''
+    if (script.includes('-- watson:append')) {
+      const added = [...script.matchAll(/<div>(.*?)<\/div>/g)].map((m) => m[1].replace('<br>', ''))
+      if (note) {
+        note[4] += `\n${added.join('\n')}`
+        note[2] = new Date().toISOString().replace(/\.\d+Z$/, 'Z')
+      }
+      log.notesAppended = [...(log.notesAppended ?? []), { id: byId, added }]
       return ''
     }
     if (script.includes('set ids to id of notes')) return notes.map((n) => [n[0], n[2]].join(FS)).join(RS) + RS

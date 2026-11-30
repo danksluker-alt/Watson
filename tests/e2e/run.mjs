@@ -1363,6 +1363,15 @@ await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })
   await shot('13-notes')
+  // Lines go to the end of the existing note, never into a second one.
+  await reset()
+  const made = (await helper('/state')).notesMade.length
+  await talk('Add eggs and butter to my grocery note')
+  await until(async () => ((await helper('/state')).notesAppended ?? []).length === 1, 10_000)
+  const app1 = (await helper('/state')).notesAppended[0]
+  assert(app1.id === 'n2' && app1.added.join(',') === 'eggs,butter', `appended ${JSON.stringify(app1)}`)
+  assert((await helper('/state')).notesMade.length === made, 'a new note was made')
+  await overlay.waitForSelector('.notes-w', { timeout: 5000 })
   await reset()
   await talk('What time is it in Tokyo and London?')
   await overlay.waitForSelector('.clock-w .clock-cell:nth-child(3)', { timeout: 10_000 })

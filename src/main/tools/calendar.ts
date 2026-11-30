@@ -2,6 +2,7 @@
 import type { CalEvent, CalendarData, RemindersData } from '@shared/types'
 import type { Helper } from '../helper'
 import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
+import { dueTime, existingList } from '@shared/reminderList'
 
 const DAY = 86_400_000
 
@@ -110,8 +111,13 @@ export async function getReminders(helper: Helper, list?: string, highlight?: st
 /** Adds each title; later items go to the exact list the first one landed in. One that fails doesn't
  *  stop the rest, and the result says which went in, so a retry never duplicates the ones that did. */
 export async function addReminders(helper: Helper, r: { titles: string[]; due?: string; list?: string }): Promise<{ text: string; list: string; added: string[]; failed: string[] }> {
-  const due = r.due ? parseLocal(r.due) : undefined
+  const due = r.due ? parseLocal(dueTime(r.due)) : undefined
   let list = r.list
+  // "grocery" goes to the user's "Groceries" (lists that have open reminders), not into a new list beside it.
+  if (list) {
+    const open = await helper.request<RawReminder[]>('reminders.list', {}, 30_000).catch(() => [] as RawReminder[])
+    list = existingList(list, open.map((x) => x.list)) ?? list
+  }
   let listId: string | undefined
   let made = false
   const added: string[] = []

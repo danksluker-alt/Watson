@@ -211,6 +211,9 @@ export function startMockApi(port) {
     if (t.includes('to my groceries list')) return { tools: [{ name: 'add_reminder', input: { titles: ['Lettuce', 'Garlic', 'Avocado'], list: 'groceries' } }] }
     if (t.startsWith('remind me')) return { tools: [{ name: 'add_reminder', input: { title: 'Call Mom', due: todayAt(18) } }] }
     if (t.includes('reminders')) return { tools: [{ name: 'get_reminders', input: {} }] }
+    // "Add eggs and butter to my grocery note": lines added to the existing note.
+    const addTo = /^add (.+) to my (\w+) note/.exec(t)
+    if (addTo) return { tools: [{ name: 'notes', input: { action: 'append', query: addTo[2], body: addTo[1].split(/,? and |, /).join('\n') } }] }
     if (t.includes('note')) return { tools: [{ name: 'notes', input: { action: 'recent' } }] }
     if (/\btime\b.*\bin\b/.test(t)) return { tools: [{ name: 'world_clock', input: { cities: ['Tokyo', 'London'] } }] }
     if (t.includes('battery')) return { tools: [{ name: 'battery', input: {} }] }
