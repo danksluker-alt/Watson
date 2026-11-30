@@ -8,6 +8,8 @@ export type ChatMode = 'new' | 'current' | 'ask' | 'auto'
 export type ChatRead = {
   /** Title of the chat open now, if it could be read. */
   current: string | null
+  /** A website's address in the front tab (only read when it's the agent's own site). */
+  url?: string
   /** Recent chats in the sidebar, top first. */
   chats: { title: string; current?: boolean }[]
   /** The app's selected mode ("Claude" or "Code" in the Claude app), if it has one. */
@@ -15,7 +17,8 @@ export type ChatRead = {
 }
 
 /** The chat Watson last used with an agent. */
-export type RememberedChat = { title: string; at: number }
+/** `url`: a website's own address for that conversation (grok.com/chat/…), so it can be opened again exactly. */
+export type RememberedChat = { title: string; at: number; url?: string }
 
 /** A picked chat: start a new one, or open (and check) the one with this title. */
 export type ChatPick = { kind: 'new' } | { kind: 'open'; title: string }

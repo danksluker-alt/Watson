@@ -579,3 +579,9 @@
   is shorter), a hand-off's own `confirming` card is hidden meanwhile, and editable cards show an Edit button.
   Finished steps read in the past tense (`pastTense` in shared/activityText.ts, applied in `store.finishActivity`).
   Hand-off status words: one `STATUS` map in widgets/Delegation.tsx, also used by Agents.tsx.
+- Web agents' "same chat" (`sameWebChat` in delegate.ts): typed into the front tab only when `readChats` sees the agent's
+  own site there; else the remembered conversation address (`RememberedChat.url`, noted after each answer) is opened;
+  else a new chat. Never into whatever tab is in front. Send card: `handoffLooksRisky` (src/shared/handoffRisk.ts) looks
+  for an action asked for, not the word (questions/explanations go without a card unless they add "and send it").
+- Routing: Apple Calendar/Reminders/Notes/Mail/Messages/Contacts/music always use Watson's own tools; `delegate` is for
+  coding, documents and online-only accounts (system prompt + delegate tool description).

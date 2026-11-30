@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import { chatOptions, currentChat, decideAuto, RECENT_CHAT_MS, type ChatMode, type ChatRead, type RememberedChat } from './chats'
 import { newText, replyFromWindows, type WindowRead, type WindowSnapshot } from './extract'
 import { joinNames, withAttachment, type Attachment } from './handoffText'
+import { handoffLooksRisky } from '@shared/handoffRisk'
 
 export { joinNames }
 import type { Helper } from './helper'
@@ -111,7 +112,8 @@ export function askLine(agent: string, ask: AskRead): string {
 const fullPrompt = (prompt: string, opts: StartOptions) => [withAttachment(prompt, opts.attach), opts.context].filter(Boolean).join('\n\n')
 
 /** Where the text goes: a new chat, or the chat with this title (checked before anything is pasted). */
-type ChatTarget = { newChat: boolean; openChat?: string }
+/** `url`: open this address (a website's remembered conversation) instead of the agent's start page. */
+type ChatTarget = { newChat: boolean; openChat?: string; url?: string }
 
 type HandOffOptions = {
   /** Opens this page instead of the agent's own (a website agent only). */
@@ -135,9 +137,6 @@ const hostOf = (url?: string) => {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-// "Reply with one word" is an instruction to the AI; "reply to Sarah" sends something.
-// Also writing to someone ("email Sarah that…", "text him"), booking, inviting, submitting and committing.
-const RISKY = /\b(send|reply (to|all)|forward|post|publish|tweet|delete|remove|trash|cancel|buy|purchase|order|pay|transfer|merge|deploy|push|submit|commit|invite|e-?mail (him|her|them|back|everyone|\w+ (that|about|saying|to say))|(text|message|dm) (him|her|them|\w+ (that|about|saying))|book (a|an|the|me|my|it|us))\b/i
 
 /** An enabled agent (or a mode of one, like Claude Duet) by id, name or another name people say. */
 export function findAgent(idOrName: string): AgentTarget | undefined {
@@ -292,7 +291,7 @@ export class Delegations {
     const agent = this.preflight(agentId)
     // Only the user's own words decide whether to ask first, not the answer passed along. Personal
     // files going to an AI app are always shown first.
-    const needsConfirm = Boolean(opts.files?.length) || (!opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs))
+    const needsConfirm = Boolean(opts.files?.length) || (!opts.reviewed && (sensitive || handoffLooksRisky(prompt) || getSettings().confirmHandoffs))
     const chat: ChatMode = opts.chat ?? (opts.newChat === false ? 'current' : 'new')
     this.stopWatching(agent.id)
     this.deps.asks?.moveOn(agent.id)
@@ -320,7 +319,7 @@ export class Delegations {
       const { note, job } = await this.start(agents[0]?.id ?? agentIds[0], prompt, sensitive, opts)
       return { note, jobs: [job] }
     }
-    const needsConfirm = Boolean(opts.files?.length) || (!opts.reviewed && (sensitive || RISKY.test(prompt) || getSettings().confirmHandoffs))
+    const needsConfirm = Boolean(opts.files?.length) || (!opts.reviewed && (sensitive || handoffLooksRisky(prompt) || getSettings().confirmHandoffs))
     const groupId = `grp${Date.now().toString(36)}${++this.seq}`
     for (const a of agents) {
       this.stopWatching(a.id)
@@ -361,7 +360,7 @@ export class Delegations {
       const host = hostOf(agent.url)
       if (!host || !hostOf(r.url).endsWith(host)) return null
     }
-    return { current: r.current ?? null, chats: r.chats ?? [], mode: r.mode ?? null }
+    return { current: r.current ?? null, chats: r.chats ?? [], mode: r.mode ?? null, ...(agent.kind === 'web' && r.url ? { url: r.url } : {}) }
   }
 
   /** Decides the chat, asking the user when needed. Null: nothing is to be sent. */
@@ -372,13 +371,14 @@ export class Delegations {
     if (agent.mode) return { newChat: true }
     if (mode === 'new') return { newChat: true }
     // The same conversation: the one Watson used last (opened again if the user moved on), else whatever is open.
-    if (mode === 'current') return { newChat: false, openChat: agent.kind === 'app' && remembered && Date.now() - remembered.at < 12 * 3600_000 ? remembered.title : undefined }
+    if (mode === 'current' && agent.kind === 'app') return { newChat: false, openChat: remembered && Date.now() - remembered.at < 12 * 3600_000 ? remembered.title : undefined }
     const read = await this.readChats(agent).catch(() => null)
     // Cancelled while reading the chats: no picker, nothing kept or sent.
     if (this.stale(gen)) return null
+    if (mode === 'current') return this.sameWebChat(read, remembered)
     if (mode === 'auto') {
       const d = decideAuto(remembered, read, Date.now(), chatMode)
-      if (d === 'current' && remembered) return { newChat: false, openChat: remembered.title }
+      if (d === 'current' && remembered) return agent.kind === 'web' ? this.sameWebChat(read, remembered) : { newChat: false, openChat: remembered.title }
       if (d === 'new') return { newChat: true }
     }
     // A website's remembered chat can only be opened while its page is in front.
@@ -399,6 +399,17 @@ export class Delegations {
     return pick.kind === 'new' ? { newChat: true } : { newChat: false, openChat: pick.title }
   }
 
+  /**
+   * A website's same conversation. Typed into the front tab only when that tab is the agent's own site
+   * (`read` is null otherwise); else its remembered address is opened again; else a new chat. Never
+   * into whatever page happens to be in front (a Slack or Gmail tab would get the words and the Return).
+   */
+  private sameWebChat(read: ChatRead | null, remembered: RememberedChat | undefined): ChatTarget {
+    if (read) return { newChat: false }
+    if (remembered?.url && Date.now() - remembered.at < 12 * 3600_000) return { newChat: true, url: remembered.url }
+    return { newChat: true }
+  }
+
   /** After an answer: remember which chat it was, so a follow-up can go back to it. */
   private async noteChat(agent: AgentTarget, target: ChatTarget, at: number, retry = true, gen = this.gen) {
     if (this.stale(gen)) return
@@ -407,6 +418,8 @@ export class Delegations {
     const title = currentChat(read, agent.chatMenu?.[agent.chatMenu.length - 1]) ?? target.openChat
     const newer = (this.lastChat.get(agent.id)?.at ?? 0) > at
     if (newer) return // a later hand-off to this agent already noted its chat
+    // A website: its address is what opens that conversation again (the title may not be readable).
+    if (agent.kind === 'web' && read?.url) return void this.lastChat.set(agent.id, { title: title ?? '', at, url: read.url })
     if (title) return void this.lastChat.set(agent.id, { title, at })
     // A new chat may get its title a moment after the answer; until then don't point at an older chat.
     this.lastChat.delete(agent.id)
@@ -446,7 +459,7 @@ export class Delegations {
             'ax.send',
             {
               bundleId: agent.kind === 'app' ? agent.bundleId : undefined,
-              url: agent.kind === 'web' ? (opts.url ?? agent.url) : undefined,
+              url: agent.kind === 'web' ? (target.url ?? opts.url ?? agent.url) : undefined,
               browser: settings.browserBundleId,
               newChat: target.newChat,
               openChat: target.newChat ? undefined : target.openChat,
