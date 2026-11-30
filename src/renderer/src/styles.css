@@ -11417,3 +11417,99 @@ html[data-view='home'] #root,
 .island.notch-rest .pill {
   height: 32px;
 }
+
+/* ---- Headphones connected: a short 3D moment in the island ---- */
+.accessory {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 62px;
+  padding: 0 18px 0 12px;
+}
+.earbuds {
+  width: 54px;
+  height: 46px;
+  perspective: 240px;
+  flex: none;
+}
+.earbuds-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: buds-turn 2.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bud {
+  position: absolute;
+  top: 2px;
+  width: 26px;
+  height: 42px;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+}
+.bud svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bud.left {
+  left: 2px;
+  transform: translateZ(10px) rotateZ(-8deg);
+}
+.bud.right {
+  right: 2px;
+  transform: translateZ(-8px) scaleX(-1) rotateZ(-8deg);
+}
+.bud.solo {
+  left: 3px;
+  width: 48px;
+  height: 44px;
+  transform: translateZ(6px);
+}
+@keyframes buds-turn {
+  0% { transform: rotateY(-70deg) rotateX(10deg) translateY(6px) scale(0.7); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: rotateY(18deg) rotateX(4deg) translateY(0) scale(1); opacity: 1; }
+}
+/* The light catches them once as they turn. */
+.bud svg {
+  animation: buds-glint 1.6s 0.4s ease-in-out both;
+}
+@keyframes buds-glint {
+  0%, 100% { filter: brightness(1); }
+  45% { filter: brightness(1.22) contrast(1.05); }
+}
+.acc-text {
+  flex: 1;
+  min-width: 0;
+}
+.acc-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acc-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--label-2);
+}
+.acc-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #0b2a1c;
+  background: #5eeac0;
+  box-shadow: 0 0 12px rgba(94, 234, 192, 0.4);
+  animation: acc-pop 0.5s 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes acc-pop {
+  from { transform: scale(0.3); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .earbuds-stage, .bud svg, .acc-check { animation: none; }
+  .earbuds-stage { transform: rotateY(18deg); }
+}

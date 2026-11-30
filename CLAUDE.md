@@ -461,4 +461,8 @@
   Mistral; ChatGPT, Grok, Copilot use their site's icon via `siteIcon`), used everywhere `AgentMark` is.
 - Recording questions are one at a time (`widgets/Recording.tsx`): `recordAsk` block (meeting on this Mac or
   the room; `openCallApp` marks a running call app), then style → place → AI; the last answer submits.
+- Headphones moment: helper `AccessoryWatch` (CoreAudio device list listener; a new Bluetooth output or any
+  "AirPods" device → `{ev:"accessory", name, kind}`, names only) → `UIState.accessory` for 3.6 s, only when
+  idle with nothing shown → island mode `accessory` (`components/Earbuds.tsx`: our own drawing, 3D turn).
+  Fake helper POST `/accessory`.
 

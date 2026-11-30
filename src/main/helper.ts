@@ -31,6 +31,8 @@ export type HelperEvent =
   /** A finished sentence of a recording: `src` mic (the room, you) or call (what the Mac played). */
   | { ev: 'record.text'; src: 'mic' | 'call'; text: string; at: number }
   | { ev: 'record.state'; state: 'downloading' | 'call-audio-lost' }
+  /** Bluetooth headphones (AirPods…) just connected. */
+  | { ev: 'accessory'; name: string; kind: string }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 

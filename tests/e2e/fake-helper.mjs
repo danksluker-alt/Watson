@@ -791,6 +791,10 @@ http
       fields[body.bundleId ?? USER_APP] = body.text ?? ''
       return res.end('{}')
     }
+    if (req.url === '/accessory') {
+      out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro' })
+      return res.end('{}')
+    }
     if (req.url === '/wake') {
       if (!waking) return res.end(JSON.stringify({ ok: false }))
       waking = false

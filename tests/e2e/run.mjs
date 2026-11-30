@@ -1185,6 +1185,18 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
   return 'flush with the top edge at rest; the answer panel grows down from it'
 })
 
+await scenario('AirPods connecting: a short 3D moment in the island, then back to rest', async () => {
+  await reset()
+  await overlay.mouse.move(5, 700)
+  await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro' })
+  await overlay.waitForSelector('.accessory .bud.left', { timeout: 4000 })
+  assert((await overlay.textContent('.acc-name')).includes('AirPods Pro'), 'no name')
+  await sleep(1300)
+  await overlay.screenshot({ path: path.join(shots, '99-airpods.png') })
+  await until(async () => !(await overlay.$('.accessory')), 6000)
+  return 'shown with its name, then gone by itself'
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })

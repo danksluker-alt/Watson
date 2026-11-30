@@ -18,6 +18,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import CoreAudio
 import CoreLocation
 import EventKit
 import Foundation
@@ -3479,6 +3480,62 @@ func handle(_ msg: [String: Any]) {
         reply(id, ok: false, error: "Unknown command \(cmd)")
     }
 }
+
+// MARK: - Headphones connecting (for a short animation in the island)
+
+/// Watches the Mac's audio devices; a Bluetooth output that wasn't there before (AirPods, Beats, other
+/// headphones) is announced once as `{ev:"accessory", name, kind}`. Names only; nothing else is read.
+enum AccessoryWatch {
+    static var known = Set<AudioObjectID>()
+
+    static func outputs() -> [(AudioObjectID, String, UInt32)] {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.compactMap { id in
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            var n: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &n) == noErr, n > 0 else { return nil }
+            var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var name: Unmanaged<CFString>?
+            var nsz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &nsz, &name) == noErr, let nm = name?.takeRetainedValue() as String? else { return nil }
+            var tAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var transport: UInt32 = 0
+            var tsz = UInt32(MemoryLayout<UInt32>.size)
+            _ = AudioObjectGetPropertyData(id, &tAddr, 0, nil, &tsz, &transport)
+            return (id, nm, transport)
+        }
+    }
+
+    static func kind(_ name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("airpods max") { return "airpods-max" }
+        if n.contains("airpods pro") { return "airpods-pro" }
+        if n.contains("airpods") { return "airpods" }
+        if n.contains("beats") { return "beats" }
+        return "headphones"
+    }
+
+    static func start() {
+        known = Set(outputs().map { $0.0 })
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, DispatchQueue.main) { _, _ in
+            let now = outputs()
+            for (id, name, transport) in now where !known.contains(id) {
+                let bt = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+                if bt || name.lowercased().contains("airpods") {
+                    emit(["ev": "accessory", "name": name, "kind": kind(name)])
+                }
+            }
+            known = Set(now.map { $0.0 })
+        }
+    }
+}
+
+AccessoryWatch.start()
 
 // Read stdin on a background thread; handle commands on the main thread.
 Thread.detachNewThread {

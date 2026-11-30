@@ -14,6 +14,7 @@ import { RingingCard } from './widgets/Timers'
 import { FileChip } from './components/FileChip'
 import { Words } from './components/Words'
 import { canDismiss, pillWidth, useHoldToMove, useLive } from './pill'
+import { Earbuds } from './components/Earbuds'
 import { Light } from './light/Light'
 import { lightMode } from '@shared/light'
 
@@ -40,7 +41,7 @@ const contentMotion = {
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
-const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680 }
+const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 320 }
 type Mode = keyof typeof WIDTH
 
 function useMeasuredHeight() {
@@ -351,6 +352,7 @@ function modeOf(s: UIState): Mode {
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
+  if (!hasPanel && s.phase === 'idle' && s.accessory) return 'accessory'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }
 
@@ -521,7 +523,7 @@ export function Overlay() {
   // Typing goes into the same editor as dictation: one place for unsent words.
   const startTyping = () => window.watson.takeOver('')
 
-  const radius = notch ? (mode === 'pill' ? 16 : mode === 'compact' ? 24 : 26) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? 16 : mode === 'compact' || mode === 'accessory' ? 24 : 26) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' ? 31 : mode === 'dictate' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -723,6 +725,19 @@ export function Overlay() {
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
+              </motion.div>
+            )}
+
+            {mode === 'accessory' && s.accessory && (
+              <motion.div key="accessory" ref={contentRef} style={layer(WIDTH.accessory)} className="accessory" {...contentMotion}>
+                <Earbuds kind={s.accessory.kind} />
+                <div className="acc-text">
+                  <div className="acc-name">{s.accessory.name}</div>
+                  <div className="acc-sub">Connected</div>
+                </div>
+                <span className="acc-check">
+                  <Check size={12} />
+                </span>
               </motion.div>
             )}
 

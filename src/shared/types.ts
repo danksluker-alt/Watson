@@ -421,6 +421,8 @@ export type UIState = {
   queuedFrom?: string | null
   /** A lecture or call being recorded (the pill shows it with its time; tap Finish to end it). */
   recording?: RecordingState | null
+  /** Headphones that just connected: the island shows them for a few seconds. */
+  accessory?: { name: string; kind: AccessoryKind; at: number } | null
   layout: IslandLayout
   pillShape: PillShape
   glance: Glance
@@ -891,6 +893,8 @@ export type WeekData = {
 
 /** Before recording: what to record. `detected` = a call app that's open ("Zoom"). */
 export type RecordAskData = { detected?: string }
+
+export type AccessoryKind = 'airpods' | 'airpods-pro' | 'airpods-max' | 'beats' | 'headphones'
 
 /** A recording going on now. */
 export type RecordingState = {

@@ -1139,6 +1139,20 @@ function onHelperEvent(e: HelperEvent) {
       setTimeout(syncWake, 1500)
       void locator.refresh()
       break
+    case 'accessory': {
+      // A short "connected" moment in the island, only when Watson isn't busy showing something else.
+      const st = store.state
+      if (st.phase !== 'idle' || st.panel || st.confirm || st.draft || st.veiled || st.recording) break
+      const kinds = ['airpods', 'airpods-pro', 'airpods-max', 'beats', 'headphones'] as const
+      const kind = (kinds as readonly string[]).includes(e.kind) ? (e.kind as (typeof kinds)[number]) : 'headphones'
+      const at = Date.now()
+      store.set({ accessory: { name: e.name.slice(0, 40), kind, at } })
+      setTimeout(() => {
+        if (store.state.accessory?.at === at) store.set({ accessory: null })
+      }, 3600)
+      console.log(`[watson] headphones connected (${kind})`)
+      break
+    }
     case 'record.text':
       recordings.onText(e)
       break

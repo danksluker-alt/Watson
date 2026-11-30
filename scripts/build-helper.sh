@@ -9,7 +9,7 @@ if [[ "$(uname)" != "Darwin" ]]; then
 fi
 mkdir -p helper/build
 swiftc -O -swift-version 5 \
-  -target arm64-apple-macos13.0 -framework CoreMedia \
+  -target arm64-apple-macos13.0 -framework CoreMedia -framework CoreAudio \
   helper/WatsonHelper.swift \
   -o helper/build/watson-helper \
   -framework AppKit -framework AVFoundation -framework Speech -framework CoreLocation -framework EventKit -framework ApplicationServices -framework ScreenCaptureKit -framework CoreGraphics \
