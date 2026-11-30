@@ -452,4 +452,13 @@
   (Send card first); `Delegations.deps.takeAnswer` skips the Haiku summary, the Copy button gives the Markdown
   (`exactAnswer`), `notesHtml` → `createNoteHtml` (or a .md in Documents/Watson Notes). Fake helper: record.*,
   `notesMade`, `notesShown`, `recordings`.
+- Notch style (`pillShape: 'notch'`): `overlayPlacement` puts the window's top on the display's top edge
+  (top centre, never dragged); `layout.notch`/`cap` (cap = the real camera housing from helper
+  `screen.notch` = NSScreen.safeAreaInsets.top, read on ready; a tall macOS 26+ menu bar alone is not a
+  notch). Island: flat top, rounded bottom (`corners`), concave shoulders (`.island.notch::before/after`),
+  content below `cap`. Picker: right-click → Move or reshape.
+- AI logos: `components/AgentMark.tsx` (simple-icons for Claude, Gemini, Perplexity, DeepSeek, Meta,
+  Mistral; ChatGPT, Grok, Copilot use their site's icon via `siteIcon`), used everywhere `AgentMark` is.
+- Recording questions are one at a time (`widgets/Recording.tsx`): `recordAsk` block (meeting on this Mac or
+  the room; `openCallApp` marks a running call app), then style → place → AI; the last answer submits.
 

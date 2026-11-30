@@ -1165,6 +1165,26 @@ await scenario('Record a Zoom call: both sides, and one sentence picks the summa
   return 'mic + call sound; "action items in Apple Notes" went straight to the Send card; Cancel sent nothing'
 })
 
+await scenario('Notch style: hangs from the top edge, grows down from it', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setPillShape('notch'))
+  try {
+    await until(async () => (await overlay.evaluate(() => window.watson.getState())).layout.notch, 4000)
+    await overlay.mouse.move(5, 700)
+    await sleep(900)
+    const top = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().top)
+    assert(top === 0, `the notch sits ${top}px below the window's top`)
+    assert(await overlay.$('.island.notch-rest'), 'not resting as a notch')
+    await shot('98-notch-rest')
+    await talk('What is the weather in Lisbon this weekend?')
+    await overlay.waitForSelector('.island.notch[data-mode="panel"] .weather', { timeout: 10_000 })
+    await shot('98b-notch-panel')
+  } finally {
+    await overlay.evaluate(() => window.watson.setPillShape('circle'))
+  }
+  return 'flush with the top edge at rest; the answer panel grows down from it'
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })

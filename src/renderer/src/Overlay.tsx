@@ -480,14 +480,17 @@ export function Overlay() {
   const shown = s.arranging ? null : live
   // Hovering the pill shows two small shortcuts beside it: the dashboard and live talk.
   const quick = mode === 'pill' && hoverLong && !s.arranging && !hold.holding
-  const circle = mode === 'pill' && s.pillShape === 'circle' && !shown
+  // Notch: hangs from the screen's top edge; at rest a wide dark tab with the orb, like a camera notch.
+  const notch = s.pillShape === 'notch' && Boolean(s.layout.notch)
+  const cap = notch ? (s.layout.cap ?? 0) : 0
+  const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && !shown
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0) + (shown && ['timer', 'done', 'attention', 'event', 'unsent', 'recording'].includes(shown.tone) ? 18 : 0)) + (quick ? 64 + (canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? 124 : 38) : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0) + (shown && ['timer', 'done', 'attention', 'event', 'unsent', 'recording'].includes(shown.tone) ? 18 : 0)) + (quick ? 64 + (canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
-  const height = circle ? 38 : contentH || 38
+  const height = (circle ? (notch ? 32 : 38) : contentH || 38) + cap
   const area = width * height
   // Re-renders at the same size keep the direction the island is already moving in.
   if (area !== prevArea.current) growDir.current = area > prevArea.current
@@ -499,12 +502,12 @@ export function Overlay() {
   const layer = (w: number): CSSProperties => ({
     width: w,
     marginLeft: -w / 2,
-    ...(up ? { bottom: 0, transformOrigin: '50% 100%' } : { top: 0, transformOrigin: '50% 0%' })
+    ...(up ? { bottom: 0, transformOrigin: '50% 100%' } : { top: cap, transformOrigin: '50% 0%' })
   })
 
   // The pill instead stretches with the island itself, its orb and words held in the centre, so when
   // the hover buttons fade away the island narrows around them without anything sliding.
-  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: 0 }) }
+  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: cap }), ...(notch && circle ? { height: 32 } : {}) }
 
   const enter = () => {
     setHover(true)
@@ -518,7 +521,11 @@ export function Overlay() {
   // Typing goes into the same editor as dictation: one place for unsent words.
   const startTyping = () => window.watson.takeOver('')
 
-  const radius = circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? 16 : mode === 'compact' ? 24 : 26) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28
+  // A notch is flat where it meets the screen's edge and rounded below.
+  const corners = notch
+    ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
+    : { borderRadius: radius }
   const light = lightMode(s, Date.now())
 
   // Hidden: the window glides up to the camera while the island narrows into a dark sliver and fades.
@@ -530,7 +537,7 @@ export function Overlay() {
   return (
     <div className="stage">
       <motion.div
-        className={`island${hold.holding ? ' lifted' : ''}${circle ? ' circle' : ''}`}
+        className={`island${hold.holding ? ' lifted' : ''}${circle && !notch ? ' circle' : ''}${notch ? ' notch' : ''}${notch && circle ? ' notch-rest' : ''}`}
         data-mode={mode}
         data-phase={s.phase}
         data-capture={s.capture}
@@ -538,15 +545,15 @@ export function Overlay() {
         onMouseEnter={enter}
         onMouseLeave={leave}
         initial={false}
-        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled ? 'none' : undefined }}
-        animate={veiled ? veil : { left, width, height, borderRadius: radius, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
+        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled ? 'none' : undefined }}
+        animate={veiled ? veil : { left, width, height, ...corners, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
         whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled ? { scale: 1.04 } : undefined}
         transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing, area), opacity: { duration: 0.18 } }}
         data-veiled={veiled ? '' : undefined}
         data-light={light}
         data-near={near ? '' : undefined}
       >
-        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle} />
+        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} />
         <div className="island-content">
           <AnimatePresence initial={false}>
             {mode === 'pill' && (
@@ -591,7 +598,7 @@ export function Overlay() {
                 </AnimatePresence>
                 <span className="pill-core">
                   <span className="pill-orb">
-                    <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={circle ? 24 : 22} area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null} hold={Boolean(s.mode)} />
+                    <Orb phase={shown?.tone === 'job' ? 'thinking' : 'idle'} size={notch && circle ? 20 : circle ? 24 : 22} area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null} hold={Boolean(s.mode)} />
                   </span>
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
                   {waitingCount > 0 && (
@@ -858,6 +865,9 @@ export function Overlay() {
               </button>
               <button className={s.pillShape === 'circle' ? 'on' : ''} onClick={() => window.watson.setPillShape('circle')}>
                 Circle
+              </button>
+              <button className={s.pillShape === 'notch' ? 'on' : ''} onClick={() => window.watson.setPillShape('notch')}>
+                Notch
               </button>
             </div>
             <button className="arrange-link" onClick={() => window.watson.resetPillPlace()}>

@@ -11382,3 +11382,38 @@ html[data-view='home'] #root,
   color: #ff6961;
   justify-content: space-between;
 }
+
+/* ---- Notch style: hangs from the top edge of the screen ---- */
+.island.notch {
+  background: #000;
+  /* No hairline along the top: it should look like part of the screen's edge. */
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.island.notch[data-mode='panel'] {
+  background: linear-gradient(180deg, #000 0%, #0b0b0d 40%, rgba(13, 13, 15, 0.98) 100%);
+}
+/* Small concave shoulders where it meets the edge, so it flows out of the screen's top. */
+.island.notch::before,
+.island.notch::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+.island.notch::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
+}
+.island.notch::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px);
+}
+.island.notch-rest .pill {
+  justify-content: center;
+  padding: 0;
+}
+.island.notch-rest .pill {
+  height: 32px;
+}

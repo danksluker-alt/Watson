@@ -3463,6 +3463,16 @@ func handle(_ msg: [String: Any]) {
             log("record: stopped")
             reply(id, data: r)
         }
+    case "screen.notch":
+        // The camera housing's height per screen (0 = no notch), from the screen's safe area.
+        var out: [[String: Any]] = []
+        for sc in NSScreen.screens {
+            let num = (sc.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            var top: CGFloat = 0
+            if #available(macOS 12.0, *) { top = sc.safeAreaInsets.top }
+            out.append(["id": num, "top": top])
+        }
+        reply(id, data: ["screens": out])
     case "ping":
         reply(id, data: ["pong": true])
     default:

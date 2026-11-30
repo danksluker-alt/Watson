@@ -361,13 +361,15 @@ export type ActiveMode = { id: string; name: string; shape: import('./orbShapes'
 
 export type InputMode = 'live' | 'review'
 
-export type PillShape = 'pill' | 'circle'
+/** notch: hangs from the top edge of the screen (flat top, rounded bottom), like a camera notch. */
+export type PillShape = 'pill' | 'circle' | 'notch'
 
 /** Where the pill sits: a display and a point on it, as fractions of its work area (survives resolution changes). */
 export type PillPlace = { displayId: number; fx: number; fy: number }
 
 /** Where the island sits inside the overlay window, and which way the panel opens. */
-export type IslandLayout = { centerX: number; dir: 'down' | 'up' }
+/** notch: the island hangs from the screen's top edge; cap = the height of a real camera notch (0 if none). */
+export type IslandLayout = { centerX: number; dir: 'down' | 'up'; notch?: boolean; cap?: number }
 
 /** Short facts for the idle pill, refreshed in the background from free local sources. */
 /** What the pill can show on its own: the next event, when it's close. */

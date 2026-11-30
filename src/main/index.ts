@@ -27,7 +27,7 @@ import { macControl } from './tools/mac'
 import { osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
 import { timerName, timers as timerStore } from './timers'
-import type { TimerItem } from '@shared/types'
+import type { IslandLayout, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
@@ -195,13 +195,42 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
   return { display, x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + EDGE }
 }
 
+/** Each screen's camera notch height (0 = none), asked of the helper once it's up. */
+const notchInsets = new Map<number, number>()
+async function readNotches() {
+  try {
+    const r = await helper.request<{ screens: { id: number; top: number }[] }>('screen.notch', {}, 5000)
+    for (const sc of r.screens ?? []) notchInsets.set(sc.id, Math.round(sc.top))
+    placeOverlay()
+  } catch {
+    // An older helper: no notch known, the island hangs from the top edge as if there's none.
+  }
+}
+
+/** The display a notch-style island hangs from: the saved one, else the built-in screen, else the main one. */
+function settingsNotchDisplay(): Electron.Display {
+  const place = getSettings().pillPlace
+  const all = screen.getAllDisplays()
+  return all.find((d) => d.id === place?.displayId) ?? all.find((d) => d.internal) ?? screen.getPrimaryDisplay()
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 
 /**
  * The overlay window for the current anchor. It stays on screen: near an edge the window is
  * pushed inside and the island is offset within it; in the lower half the panel opens upward.
  */
-function overlayPlacement(): { bounds: Electron.Rectangle; layout: { centerX: number; dir: 'down' | 'up' } } {
+function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout } {
+  // Notch: always the top centre of the screen, the window's top on the screen's very edge (over the
+  // menu bar, which the overlay may cover). A taller menu bar means a real camera notch to sit under.
+  if (getSettings().pillShape === 'notch') {
+    const display = settingsNotchDisplay()
+    const b = display.bounds
+    const bar = display.workArea.y - b.y
+    const wx = Math.round(b.x + b.width / 2 - OVERLAY_W / 2)
+    const cap = notchInsets.get(display.id) ?? 0
+    return { bounds: { x: wx, y: b.y, width: OVERLAY_W, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: OVERLAY_W / 2, dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, bar) : 0 } }
+  }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
   const dir: 'down' | 'up' = y > wa.y + wa.height / 2 ? 'up' : 'down'
@@ -221,7 +250,7 @@ function placeOverlay() {
   const { bounds, layout } = overlayPlacement()
   if (!glide) win.setBounds(store.state.veiled ? veiledBounds() : bounds)
   const cur = store.state.layout
-  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir) store.set({ layout })
+  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap) store.set({ layout })
 }
 
 // ---------------- Hide Watson ----------------
@@ -1105,6 +1134,7 @@ function onHelperEvent(e: HelperEvent) {
     case 'ready':
       store.set({ helperReady: true })
       configureHelper(getSettings())
+      void readNotches()
       void maybeRequestPermissions()
       setTimeout(syncWake, 1500)
       void locator.refresh()
@@ -2883,11 +2913,13 @@ function registerIpc() {
   })
   ipcMain.handle('history:get', () => history.get())
   ipcMain.on('history:clear', () => history.clear())
-  ipcMain.on('pill:drag', (_e, phase: string) => (phase === 'start' ? startPillDrag() : endPillDrag()))
+  // A notch stays at the top centre: holding it doesn't move it.
+  ipcMain.on('pill:drag', (_e, phase: string) => (getSettings().pillShape === 'notch' ? undefined : phase === 'start' ? startPillDrag() : endPillDrag()))
   ipcMain.on('pill:shape', (_e, shape: string) => {
-    const pillShape = shape === 'circle' ? 'circle' : 'pill'
+    const pillShape = shape === 'circle' || shape === 'notch' ? shape : 'pill'
     updateSettings({ pillShape })
     store.set({ pillShape })
+    placeOverlay()
   })
   ipcMain.on('pill:reset', () => {
     updateSettings({ pillPlace: null })

@@ -110,7 +110,7 @@ types into your other AIs (that stays in your own words).
   light running along its edge while it thinks, a gentle pulse while it speaks, a fine white line circling
   it while an AI works, a slowly breathing amber edge when something needs your OK, a mint flash with a
   sheen of light when an AI answers, a short red edge for an error, and a soft glow when an answer is
-  waiting ("Claude answered · tap to hear"). Hover the pill and a small × hides a note you don't want there. At rest it's dark and costs nothing. With Reduce Motion on,
+  waiting ("Claude answered · tap to hear"). Hover the pill and a small × hides a note you don't want there. Right-click → Move or reshape picks its look: a pill, a circle, or a **notch** that hangs from the top edge of the screen and grows down from it. At rest it's dark and costs nothing. With Reduce Motion on,
   the light holds still.
 - **Click** it to talk. **Hold** it for half a second to lift it and drag it anywhere, on any screen;
   when you let go, choose **Circle** or **Pill** (a pill that says "Watson" at rest), or **Reset** it
