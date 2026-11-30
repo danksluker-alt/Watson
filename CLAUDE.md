@@ -431,3 +431,9 @@
   `.blur-in`; the island's grow bounce fades out for big shapes (`growFor`); `useApproach` (pointer within
   120 px and closing in) cuts the hover delay to 60 ms; dashboard tabs slide by direction (`data-dir`)
   with one `.tab-sweep`; the music widget's prev/next unfold on hover and a skip slides the new track in.
+- Idle cost on the real Mac (M1, measured with `top`): an endless CSS animation anywhere on the visible
+  overlay keeps the GPU process drawing 60 fps (`pill-breathe` cost ~16%); the orb's rest frames wait on a
+  `setTimeout`, not a skipping 60 Hz requestAnimationFrame. e2e can't see this (invisible test windows don't
+  paint), so the light scenario asserts no running animation on the resting island. "Hey Watson" (on-device
+  recognition) is the helper's main idle cost. To inspect the installed app: `open -a /Applications/Watson.app
+  --args --remote-debugging-port=9334` and connect Playwright over CDP.

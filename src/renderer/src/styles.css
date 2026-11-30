@@ -8945,24 +8945,14 @@ html[data-view='webclip'] body {
   inset: -7px;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(175, 165, 255, 0.5) 0%, rgba(140, 150, 255, 0.18) 45%, transparent 70%);
-  animation: pill-breathe 4.2s ease-in-out infinite;
+  /* Still: the orb's own dots already breathe. An endless CSS animation here kept the GPU process
+     drawing 60 frames a second while Watson sat idle (~16% CPU on an M1). */
+  opacity: 0.75;
   pointer-events: none;
 }
 
 .pill-orb > * {
   position: relative;
-}
-
-@keyframes pill-breathe {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.9);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.08);
-  }
 }
 
 .island-content > .pill .pill-label {

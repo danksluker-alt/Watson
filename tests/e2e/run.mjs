@@ -953,15 +953,15 @@ await scenario('Light: every state shows its own light on the island', async () 
   await until(async () => (await overlay.getAttribute('.island', 'data-light')) === 'idle', 15_000).catch(async () => {
     throw new Error(`not idle at rest: ${await overlay.getAttribute('.island', 'data-light')}`)
   })
-  // At rest no light layer animates (no CPU spent while idle).
+  // At rest nothing on the island animates: an endless CSS animation keeps the GPU process drawing 60 fps.
   await sleep(700) // the fade to rest (a CSS transition) ends
   const running = await overlay.evaluate(() =>
     document
       .getAnimations()
-      .filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.light'))
+      .filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.island'))
       .map((a) => `${a.constructor.name}:${a.animationName ?? a.transitionProperty}`),
   )
-  assert(running.length === 0, `light animations running at rest: ${running.join(', ')}`)
+  assert(running.length === 0, `animations running on the resting island (each keeps the GPU drawing): ${running.join(', ')}`)
   await talk('Ask Claude to email Sarah that the launch moved to Friday')
   await overlay.waitForSelector('.confirm', { timeout: 10_000 })
   await until(async () => (await overlay.getAttribute('.island', 'data-light')) === 'approve', 3000)
@@ -969,7 +969,9 @@ await scenario('Light: every state shows its own light on the island', async () 
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   const seen = await overlay.evaluate(() => window.__lights)
   await overlay.evaluate(() => window.__lightObs?.disconnect())
-  const order = ['listening', 'thinking', 'approve', 'working', 'done']
+  // "working" shows only while Watson itself is quiet (its own speaking or follow-up listen outranks it),
+  // so in this quick flow it may never show; the rest always come in this order.
+  const order = ['listening', 'thinking', 'approve', 'done']
   let at = -1
   for (const m of order) {
     const i = seen.indexOf(m, at + 1)

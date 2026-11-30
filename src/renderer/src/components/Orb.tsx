@@ -107,6 +107,9 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
     let thinkStep = prev?.thinkStep ?? 0
     let last = 0
     let raf = 0
+    // At rest the next frame waits on a timer, not a 60 Hz requestAnimationFrame spin that skips
+    // frames: the spin alone kept the renderer and GPU process waking 60 times a second.
+    let timer: ReturnType<typeof setTimeout> | 0 = 0
     let onScreen = true
     let disposed = false
 
@@ -260,9 +263,21 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
         // Reduced motion and at rest: one still frame is enough.
         if (still.matches && !more) return
       }
+      if (gap > 16) {
+        timer = setTimeout(() => {
+          timer = 0
+          if (!disposed && visible()) raf = requestAnimationFrame(loop)
+        }, Math.max(0, gap - (performance.now() - last) - 4))
+        return
+      }
       raf = requestAnimationFrame(loop)
     }
     const wake = () => {
+      // A change (new phase, area, size) starts at once, even if a rest frame was waiting.
+      if (timer) {
+        clearTimeout(timer)
+        timer = 0
+      }
       if (!raf && visible() && !disposed) raf = requestAnimationFrame(loop)
     }
     document.addEventListener('visibilitychange', wake)
@@ -298,6 +313,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false }:
       dprQuery?.removeEventListener('change', onDpr)
       offLevel()
       cancelAnimationFrame(raf)
+      if (timer) clearTimeout(timer)
       document.removeEventListener('visibilitychange', wake)
       wakers.delete(wake)
       still.removeEventListener('change', wake)
