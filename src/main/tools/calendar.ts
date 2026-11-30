@@ -1,14 +1,10 @@
 // Calendar and Reminders through EventKit in the native helper.
 import type { CalEvent, CalendarData, RemindersData } from '@shared/types'
 import type { Helper } from '../helper'
+import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
 
 const DAY = 86_400_000
 
-function startOfDay(d: Date) {
-  const x = new Date(d)
-  x.setHours(0, 0, 0, 0)
-  return x
-}
 
 /** "2026-11-28T15:00" → local Date. A bare "2026-11-28" means local midnight, not UTC. */
 export function parseLocal(s: string): Date {
@@ -20,34 +16,30 @@ export function parseLocal(s: string): Date {
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-function dayLabel(d: Date): string {
-  const today = startOfDay(new Date()).getTime()
-  const t = startOfDay(d).getTime()
-  if (t === today) return 'Today'
-  if (t === today + DAY) return 'Tomorrow'
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
-}
-
 type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string }
 
-export async function getCalendar(helper: Helper, range: string, highlight?: string): Promise<CalendarData> {
-  let from = startOfDay(new Date())
-  let days = 1
-  if (range === 'tomorrow') from = new Date(from.getTime() + DAY)
-  else if (range === 'week') days = 7
-  else if (/^\d{4}-\d{2}-\d{2}$/.test(range)) from = parseLocal(range)
-  const to = new Date(from.getTime() + days * DAY)
-  const raw = await helper.request<RawEvent[]>('calendar.events', { from: from.getTime() / 1000, to: to.getTime() / 1000 }, 60_000)
-  const events: CalEvent[] = raw.map((e) => ({ ...e, start: e.start * 1000, end: e.end * 1000 }))
+/**
+ * The events of the days asked for ("today", "friday", "next week", a date or a span; see calendarRange).
+ * `query`: only events whose title or place has those words ("dentist"), over the next 60 days by default.
+ */
+export async function getCalendar(helper: Helper, range: string, highlight?: string, query?: string): Promise<CalendarData> {
+  const now = new Date()
+  const q = query?.trim() || undefined
+  const span = calendarRange(range, now, { search: Boolean(q) })
+  const day = (i: number) => new Date(span.from.getFullYear(), span.from.getMonth(), span.from.getDate() + i)
+  const to = day(span.days)
+  const raw = await helper.request<RawEvent[]>('calendar.events', { from: span.from.getTime() / 1000, to: to.getTime() / 1000 }, 60_000)
+  const events: CalEvent[] = raw.map((e) => ({ ...e, start: e.start * 1000, end: e.end * 1000 })).filter((e) => !q || eventMatches(q, e))
   const out: CalendarData['days'] = []
-  for (let i = 0; i < days; i++) {
-    const d = new Date(from.getTime() + i * DAY)
-    const next = d.getTime() + DAY
+  for (let i = 0; i < span.days; i++) {
+    const d = day(i)
+    const next = day(i + 1).getTime()
     const list = events.filter((e) => e.start < next && e.end > d.getTime())
-    if (list.length || days === 1 || i === 0) out.push({ label: dayLabel(d), date: ymd(d), events: list })
+    // A week shows its first day even when empty; longer spans and searches only the days with events.
+    if (list.length || (!q && (span.days === 1 || (i === 0 && span.days <= 7)))) out.push({ label: dayTitle(d, now), date: ymd(d), events: list })
   }
-  const title = days === 7 ? 'Next 7 days' : dayLabel(from)
-  return { range, title, days: out, highlight }
+  const title = q ? `“${q}” · ${span.title}` : span.title
+  return { range: range || 'today', title, days: out, highlight: highlight ?? q }
 }
 
 export async function addEvent(
@@ -55,7 +47,12 @@ export async function addEvent(
   e: { title: string; start: string; end?: string; allDay?: boolean; location?: string },
 ): Promise<{ date: string; summary: string; id: string; title: string; start: number }> {
   const start = parseLocal(e.start)
-  const end = e.end ? parseLocal(e.end) : new Date(start.getTime() + (e.allDay ? DAY : 3_600_000))
+  let end = e.end ? parseLocal(e.end) : new Date(start.getTime() + (e.allDay ? DAY : 3_600_000))
+  // All-day: "Dec 4 to Dec 4" is that whole day, "Dec 4 to Dec 6" three days (the end date counts).
+  if (e.allDay && e.end) {
+    const last = parseLocal(e.end.slice(0, 10))
+    end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
+  }
   if (end <= start) throw new Error('The event ends before it starts.')
   const saved = await helper.request<{ id?: string }>('calendar.add', {
     title: e.title,
@@ -85,8 +82,10 @@ export async function eventSaved(helper: Helper, added: { id: string; title: str
 
 export function calendarForModel(c: CalendarData) {
   const time = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const found = c.days.reduce((n, d) => n + d.events.length, 0)
   return {
     title: c.title,
+    ...(c.days.length === 0 ? { found: 0, note: 'no matching events in this range' } : { found }),
     days: c.days.map((d) => ({
       day: d.label,
       events: d.events.length ? d.events.map((e) => `${e.allDay ? 'all day' : `${time(e.start)}–${time(e.end)}`} ${e.title}${e.location ? ` @ ${e.location}` : ''}`) : ['nothing scheduled'],

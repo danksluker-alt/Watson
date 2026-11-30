@@ -1110,7 +1110,13 @@ await scenario('Calendar: today, then add an event', async () => {
   const added = (await helper('/state')).calendarAdds[0]
   assert(added?.title === 'Dentist', 'event not added')
   await shot('11-calendar-added')
-  return `${n} events today; added “Dentist” tomorrow 3 PM`
+  // Found again by a word from its title, weeks ahead by default.
+  await reset()
+  await talk('When is my dentist appointment?')
+  await overlay.waitForSelector('.calendar-w .cal-title:has-text("dentist")', { timeout: 10_000 })
+  const found = await overlay.$$eval('.calendar-w .cal-event', (els) => els.map((e) => e.textContent))
+  assert(found.length === 1 && found[0].includes('Dentist'), `search found ${JSON.stringify(found)}`)
+  return `${n} events today; added “Dentist” tomorrow 3 PM; found it again by searching “dentist”`
 })
 
 await scenario('Reminders: add one', async () => {

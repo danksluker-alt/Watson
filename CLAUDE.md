@@ -585,3 +585,8 @@
   for an action asked for, not the word (questions/explanations go without a card unless they add "and send it").
 - Routing: Apple Calendar/Reminders/Notes/Mail/Messages/Contacts/music always use Watson's own tools; `delegate` is for
   coding, documents and online-only accounts (system prompt + delegate tool description).
+- Calendar ranges: `calendarRange` (src/shared/calendarRange.ts, pure, tested): today/tomorrow/week/next week/weekend/a
+  weekday/YYYY-MM-DD/YYYY-MM-DD..YYYY-MM-DD (≤92 days); anything else throws (never a silent "today"). `get_calendar`
+  `query` = events whose title/place has those words (60 days ahead by default). `add_calendar_event` dedupes
+  (`dedupeEvents`), an all-day end date is inclusive, and a failure part-way returns a `failed` outcome naming what was
+  already added ("never add these again"). Picking a calendar by name still needs a helper command that lists them.

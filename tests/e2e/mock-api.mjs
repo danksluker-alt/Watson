@@ -202,6 +202,8 @@ export function startMockApi(port) {
     }
     if (t.includes('stock')) return { tools: [{ name: 'get_stock', input: { symbol: t.includes('tesla') ? 'TSLA' : 'AAPL', range: '1D' } }] }
     if (t.startsWith('play ')) return { tools: [{ name: 'music', input: { action: 'play', query: text.slice(5).replace(/[.?!]$/, ''), kind: 'track' } }] }
+    // "When is my dentist appointment?": a calendar search by a word from the title.
+    if (/^when is my /.test(t)) return { tools: [{ name: 'get_calendar', input: { query: t.replace(/^when is my /, '').split(/\s+/)[0] } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }
     if (t.includes('text anabel')) return { tools: [{ name: 'message_person', input: { to: 'Anabel Costa', text: "I'm on my way" } }] }

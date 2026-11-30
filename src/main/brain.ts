@@ -23,6 +23,7 @@ import { regionName } from '@shared/place'
 import { getStock, stockForModel } from './tools/stocks'
 import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
+import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
@@ -183,7 +184,7 @@ const ATTACH_FILES = {
   items: { type: 'string' },
   description: 'Files to attach, as the user named them ("my resume", "the budget spreadsheet") or a path. Watson finds each one (their Files library, then Spotlight) and opens a picker when unsure; the user sees the files before anything is sent. Never describe the files in request.',
 }
-const CalendarInput = z.object({ range: z.string().optional() })
+const CalendarInput = z.object({ range: z.string().optional(), query: z.string().optional() })
 const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
 const RemindersInput = z.object({ list: z.string().optional() })
@@ -313,8 +314,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'get_calendar',
-      description: 'Show events from the user\'s Apple Calendar (all their accounts). Draws a calendar widget.',
-      input_schema: { type: 'object', properties: { range: { type: 'string', description: '"today", "tomorrow", "week", or a date YYYY-MM-DD' } } },
+      description: 'Show events from the user\'s Apple Calendar (all their accounts). Draws a calendar widget. To find one event ("when is my dentist appointment?") pass `query` with a word from its title; it looks 60 days ahead unless you give a range.',
+      input_schema: { type: 'object', properties: { range: { type: 'string', description: '"today", "tomorrow", "week" (next 7 days), "next week", "weekend", a weekday name ("friday"), a date YYYY-MM-DD, or a span YYYY-MM-DD..YYYY-MM-DD (up to 92 days)' }, query: { type: 'string', description: 'Words from an event\'s title or place, to find it' } } },
     },
     {
       name: 'add_calendar_event',
@@ -1046,10 +1047,10 @@ export class Brain {
         }
       }
       case 'get_calendar': {
-        const { range } = CalendarInput.parse(input)
-        const a = host.activity('Checking your calendar')
+        const { range, query } = CalendarInput.parse(input)
+        const a = host.activity(query ? `Looking for “${query}” in your calendar` : 'Checking your calendar')
         try {
-          const c = await getCalendar(host.helper, range || 'today')
+          const c = await getCalendar(host.helper, range ?? '', undefined, query)
           host.addBlocks([{ type: 'calendar', data: c }])
           host.finishActivity(a, true)
           return JSON.stringify(calendarForModel(c))
@@ -1060,12 +1061,23 @@ export class Brain {
       }
       case 'add_calendar_event': {
         const p = AddEventInput.parse(input)
-        const list = [...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location }] : [])]
+        const list = dedupeEvents([...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location }] : [])])
         if (!list.length) throw new Error('An event needs a title and a start time.')
         const a = host.activity(list.length === 1 ? `Adding “${list[0].title}” to your calendar` : `Adding ${list.length} events to your calendar`)
         try {
           const done: Awaited<ReturnType<typeof addEvent>>[] = []
-          for (const e of list) done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location }))
+          for (const e of list) {
+            try {
+              done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location }))
+            } catch (err) {
+              const why = err instanceof Error ? err.message : String(err)
+              if (!done.length) throw err
+              // Some went in: say which, so nothing is added twice by trying again.
+              host.finishActivity(a, false)
+              const left = list.slice(done.length).map((x) => x.title)
+              return outcome({ tool: name, status: 'failed', what: left.join(', '), why: `${why} Already added (never add these again): ${done.map((d) => d.title).join(', ')}.` }, `Added ${done.map((d) => d.summary.replace(/^Added /, '').replace(/\.$/, '')).join(' and ')}, but not ${left.join(', ')}.`)
+            }
+          }
           // One widget: the day, or the week when they're on different days.
           const days = new Set(done.map((d) => d.date))
           const c = await getCalendar(host.helper, days.size === 1 ? done[0].date : 'week', list[list.length - 1].title)
