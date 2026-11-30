@@ -63,7 +63,7 @@ import { capabilities } from './capabilities'
 import { dialog } from 'electron'
 import fs from 'node:fs'
 import { startConnect, stopConnect } from './connect'
-import { FileLibrary, openFile, pickFiles, revealFile } from './library'
+import { attachedFile, FileLibrary, openFile, pickFiles, revealFile } from './library'
 import { resolveAttachments } from './attachFiles'
 import { AgentAsks } from './agentAsks'
 import { cleanAnswer, parseAskAnswer } from '@shared/agentAsk'
@@ -262,6 +262,55 @@ const syncMenubarWatch = () => {
   if (helper.ready) helper.send('menubar.watch', { on: s.pillShape === 'notch' || s.hidden, peek: s.hidden })
   if (s.pillShape !== 'notch' && !s.hidden) menubarDown = 0
 }
+
+// ---------------- Files dropped on the pill ----------------
+
+let dropPoll: NodeJS.Timeout | null = null
+
+/** A file drag is going on: while the pointer is near the pill, its window catches the drop. */
+function startDropWatch() {
+  if (dropPoll || store.state.veiled) return
+  dropPoll = setInterval(() => {
+    const win = liveOverlay()
+    if (!win) return
+    const p = screen.getCursorScreenPoint()
+    const b = win.getBounds()
+    const cx = b.x + store.state.layout.centerX
+    const top = b.y + 4
+    const near = Math.abs(p.x - cx) < 190 && p.y >= top - 30 && p.y <= top + 150
+    if (near !== Boolean(store.state.dropTarget)) {
+      store.set({ dropTarget: near })
+      win.setIgnoreMouseEvents(!near && !hovered, { forward: true })
+    }
+  }, 60)
+}
+
+function endDropWatch() {
+  if (dropPoll) clearInterval(dropPoll)
+  dropPoll = null
+  // A beat later, after the drop itself has landed.
+  setTimeout(() => {
+    if (dropPoll) return
+    if (store.state.dropTarget) store.set({ dropTarget: false })
+    liveOverlay()?.setIgnoreMouseEvents(!hovered, { forward: true })
+  }, 400)
+}
+
+/** Dropped files open the text box with them attached: say what to do with them. */
+function dropFiles(paths: string[]) {
+  const files = paths.map((p) => attachedFile(String(p))).filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir)).map(({ isDir: _d, ...f }) => f)
+  store.set({ dropTarget: false })
+  if (!files.length) return store.set({ notice: 'Only files can be dropped here (not folders).', expanded: true })
+  const cur = store.state.draft
+  const all = [...(cur?.files ?? []), ...files].filter((f, i, a) => a.findIndex((x) => x.path === f.path) === i).slice(0, 5)
+  if (store.state.phase !== 'idle') goIdle()
+  store.set({ draft: { id: ++draftSeq, text: cur?.text ?? '', files: all }, tucked: false, panel: null })
+  liveOverlay()?.focus()
+  console.log(`[watson] ${files.length} file(s) dropped on the pill`)
+}
+
+/** Files that go along with the next request to Watson (said once, in that turn's note). */
+let droppedForTurn: AttachedFile[] = []
 
 /** Hidden, but the pointer came to the top: Watson stays down until this time (7 s after it left). */
 let peekUntil = 0
@@ -1041,7 +1090,7 @@ function takeOver(current: string) {
   const base = String(current ?? '').trim() || store.state.draft?.text.trim() || ''
   const joined = [base, heard].filter(Boolean).join(' ')
   attention.touch()
-  store.set({ draft: { id: ++draftSeq, text: joined }, tucked: false, phase: 'idle', transcript: '', capture: 'review', expanded: true, error: null })
+  store.set({ draft: { id: ++draftSeq, text: joined, ...(store.state.draft?.files ? { files: store.state.draft.files } : {}) }, tucked: false, phase: 'idle', transcript: '', capture: 'review', expanded: true, error: null })
   liveOverlay()?.focus()
 }
 
@@ -1265,7 +1314,7 @@ function cardAnswered() {
 function appendDraft(text: string) {
   const prev = store.state.draft?.text.trim()
   const joined = prev ? `${prev} ${text.trim()}` : text.trim()
-  store.set({ draft: { id: ++draftSeq, text: joined }, phase: 'idle', transcript: '', capture: 'review', expanded: true })
+  store.set({ draft: { id: ++draftSeq, text: joined, ...(store.state.draft?.files ? { files: store.state.draft.files } : {}) }, phase: 'idle', transcript: '', capture: 'review', expanded: true })
   clearTimer('noSpeech')
   liveOverlay()?.focus() // so the text can be edited right away
 }
@@ -1297,6 +1346,10 @@ function onHelperEvent(e: HelperEvent) {
     }
     case 'topedge':
       startPeek()
+      break
+    case 'drag':
+      if (e.state === 'start') startDropWatch()
+      else endDropWatch()
       break
     case 'menubar': {
       // The notch (or a peeking hidden Watson) rides down with the menu bar, on the same quick curve,
@@ -1883,7 +1936,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host,
       unprompted,
       noFree,
-      context: delegations.recentContext(),
+      context: [delegations.recentContext(), droppedNote()].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -2363,12 +2416,24 @@ function dismiss() {
 }
 
 /** The user edited their dictated words and chose where they go. */
+/** The files the user dropped with this request: their exact paths, for attach_files. Said once. */
+function droppedNote(): string {
+  if (!droppedForTurn.length) return ''
+  const list = droppedForTurn.map((f) => `${f.name} (${f.path})`).join('; ')
+  droppedForTurn = []
+  return `The user dropped these files on Watson with this request: ${list}. To give them to an AI, pass these exact paths in attach_files.`
+}
+
 async function submitDraft(text: string, target: string) {
   const t = text.trim()
+  const files = store.state.draft?.files ?? []
   store.set({ draft: null, capture: getSettings().inputMode })
   if (!t) return goIdle()
   liveTalk = false
-  if (target === 'watson') return handleUtterance(t, helper.ready ? 'voice' : 'text')
+  if (target === 'watson') {
+    droppedForTurn = files
+    return handleUtterance(t, helper.ready ? 'voice' : 'text')
+  }
   if (target === 'insert') {
     const to = store.state.insertTarget
     if (!to) {
@@ -2389,12 +2454,12 @@ async function submitDraft(text: string, target: string) {
   }
   try {
     // The chat Watson just used with that agent if it's still open, else ask (when there's a choice), else new.
-    const { job } = await delegations.start(target, t, false, { reviewed: true, chat: 'auto' })
+    const { job } = await delegations.start(target, t, false, { reviewed: true, chat: 'auto', ...(files.length ? { files } : {}) })
     store.set({ transcript: t, reply: '', panel: { title: `To ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true, phase: 'idle' })
     syncWake()
     armCollapse()
   } catch (e) {
-    store.set({ error: e instanceof Error ? e.message : String(e), draft: { id: ++draftSeq, text: t } })
+    store.set({ error: e instanceof Error ? e.message : String(e), draft: { id: ++draftSeq, text: t, files } })
   }
 }
 
@@ -3123,7 +3188,7 @@ function registerIpc() {
   ipcMain.on('ui:openDraft', () => openDraft())
   ipcMain.on('ui:draftText', (_e, text: string) => {
     const d = store.state.draft
-    if (d) store.set({ draft: { id: d.id, text: String(text ?? '').slice(0, 8000) } })
+    if (d) store.set({ draft: { ...d, text: String(text ?? '').slice(0, 8000) } })
   })
   ipcMain.on('ui:ask', (_e, text: string) => askTyped(text))
   // The menu bar popover.
@@ -3297,7 +3362,7 @@ function registerIpc() {
   })
   ipcMain.on('ui:dictate', (_e, text: string) => {
     // Keep the user's edits, then listen for more words to add.
-    store.set({ draft: { id: store.state.draft?.id ?? ++draftSeq, text: String(text ?? '') }, capture: 'review' })
+    store.set({ draft: { ...(store.state.draft ?? {}), id: store.state.draft?.id ?? ++draftSeq, text: String(text ?? '') }, capture: 'review' })
     // "Done" with no new words: stop listening now (no words are coming back from the mic).
     if (store.state.phase === 'listening') return stopListening(!store.state.transcript)
     startListening('fresh')
@@ -3306,6 +3371,11 @@ function registerIpc() {
     if (listening) helper.send('listen.cancel')
     listening = false
     void submitDraft(String(text ?? '').slice(0, 8000), String(target || 'watson'))
+  })
+  ipcMain.on('drop:files', (_e, paths: unknown) => dropFiles(Array.isArray(paths) ? paths.map(String).slice(0, 10) : []))
+  ipcMain.on('draft:removeFile', (_e, p: string) => {
+    const d = store.state.draft
+    if (d?.files) store.set({ draft: { ...d, files: d.files.filter((f) => f.path !== p) } })
   })
   ipcMain.on('ui:cancelDraft', () => {
     if (listening) helper.send('listen.cancel')

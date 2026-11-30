@@ -4,7 +4,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
-import { ArrowUp, Check, Close, Grid, InsertText, Keyboard, Mic, Pencil, Play, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { ArrowUp, Check, Close, Grid, InsertText, Keyboard, Mic, Pencil, Play, Plus, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { Markdown } from './components/Markdown'
 import { Bars, Orb } from './components/Orb'
 import { play } from './sounds'
@@ -41,7 +41,7 @@ const contentMotion = {
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
-const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 320 }
+const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 320, drop: 300 }
 type Mode = keyof typeof WIDTH
 
 function useMeasuredHeight() {
@@ -262,6 +262,18 @@ function DraftEditor({ s }: { s: UIState }) {
   return (
     <div className="draft">
       <div className="composer">
+        {Boolean(s.draft?.files?.length) && (
+          <div className="draft-files">
+            {s.draft!.files!.map((f) => (
+              <span key={f.path} className="draft-file">
+                <FileChip name={f.name} kind={f.kind} size={f.size} />
+                <button className="draft-file-x" onClick={() => window.watson.removeDraftFile(f.path)} aria-label={`Remove ${f.name}`} title="Remove">
+                  <Close size={8} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <textarea
           ref={area}
           value={text}
@@ -352,6 +364,7 @@ function modeOf(s: UIState): Mode {
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
+  if (s.dropTarget && !s.confirm) return 'drop'
   if (!hasPanel && s.phase === 'idle' && s.accessory) return 'accessory'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }
@@ -427,6 +440,7 @@ function useApproach(): boolean {
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
   const [hover, setHover] = useState(false)
+  const [dropOver, setDropOver] = useState(false)
   const [hoverLong, setHoverLong] = useState(false)
   const near = useApproach()
   useEffect(() => {
@@ -527,7 +541,7 @@ export function Overlay() {
   // Typing goes into the same editor as dictation: one place for unsent words.
   const startTyping = () => window.watson.takeOver('')
 
-  const radius = notch ? (mode === 'pill' ? 16 : mode === 'compact' || mode === 'accessory' ? 24 : 26) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' ? 31 : mode === 'dictate' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? 16 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 24 : 26) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 31 : mode === 'dictate' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -553,6 +567,24 @@ export function Overlay() {
         data-attention={waitingCount > 0 && mode === 'pill' ? '' : undefined}
         onMouseEnter={enter}
         onMouseLeave={leave}
+        // Files dropped anywhere on the island go to the text box, attached.
+        onDragEnter={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDropOver(true)
+        }}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }}
+        onDragLeave={() => setDropOver(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDropOver(false)
+          const paths = Array.from(e.dataTransfer.files).map((f) => window.watson.files.pathFor(f)).filter(Boolean)
+          if (paths.length) window.watson.dropFiles(paths)
+        }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
         animate={veiled ? veil : { left, width, height, ...corners, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}
@@ -756,6 +788,18 @@ export function Overlay() {
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
+              </motion.div>
+            )}
+
+            {mode === 'drop' && (
+              <motion.div key="drop" ref={contentRef} style={layer(WIDTH.drop)} className={dropOver ? 'drop-zone over' : 'drop-zone'} {...contentMotion}>
+                <span className="drop-icon" aria-hidden>
+                  <Plus size={16} />
+                </span>
+                <span className="drop-text">
+                  <span className="drop-title">Drop for Watson</span>
+                  <span className="drop-sub">Then say what to do with it</span>
+                </span>
               </motion.div>
             )}
 

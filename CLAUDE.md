@@ -497,4 +497,10 @@
   down until it passes; a 250 ms poll keeps extending it while the pointer is near, the island hovered or
   the menu bar down, then hides 7 s after. A full-screen menu bar offsets pill and notch (`menubarDown`).
   Fake helper POST `/topedge`, `/menubar`.
+- Drop files on the pill: the overlay window ignores the mouse, so drags pass through it. Helper `DragWatch`
+  (global leftMouseDragged + the drag pasteboard's changeCount, file URLs only) → `{ev:"drag"}` → main polls
+  the pointer every 60 ms and, near the pill, stops ignoring the mouse and sets `dropTarget` (island mode
+  `drop`). The page's drop gives paths (`files.pathFor`) → `dropFiles` → `draft.files` (chips in the
+  composer). Send to an AI: `delegations.start(..., { files })`; to Watson: `droppedNote()` on that turn's
+  context with the exact paths for attach_files. Fake helper POST `/drag`.
 

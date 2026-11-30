@@ -39,6 +39,8 @@ export type HelperEvent =
   | { ev: 'menubar'; shown: boolean; height: number }
   /** Watson is hidden and the pointer rests at the top edge. */
   | { ev: 'topedge' }
+  /** Files are being dragged somewhere on screen (start), or the drag ended. */
+  | { ev: 'drag'; state: 'start' | 'end' }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 

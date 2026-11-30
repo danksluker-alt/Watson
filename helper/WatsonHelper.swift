@@ -3708,6 +3708,37 @@ enum MenuBarWatch {
 
 MenuBarWatch.start()
 
+// MARK: - Files being dragged (so the pill can catch a drop)
+
+/// The pill's window lets clicks through to what's behind it, which also lets drags through. When a drag
+/// of files starts anywhere, Watson is told (`{ev:"drag", state:"start"}`) so it can open the pill to drops
+/// while the pointer is near it, and told again when the button is let go. Only the drag's having files
+/// is looked at, not which files.
+enum DragWatch {
+    static var lastChange = NSPasteboard(name: .drag).changeCount
+    static var active = false
+
+    static func start() {
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { _ in
+            guard !active else { return }
+            let pb = NSPasteboard(name: .drag)
+            guard pb.changeCount != lastChange else { return }
+            lastChange = pb.changeCount
+            let files = pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            guard files else { return }
+            active = true
+            emit(["ev": "drag", "state": "start"])
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { _ in
+            guard active else { return }
+            active = false
+            emit(["ev": "drag", "state": "end"])
+        }
+    }
+}
+
+DragWatch.start()
+
 // Read stdin on a background thread; handle commands on the main thread.
 Thread.detachNewThread {
     while let line = readLine(strippingNewline: true) {

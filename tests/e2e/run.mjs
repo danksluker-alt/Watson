@@ -2213,6 +2213,32 @@ const pointer = (where) =>
     return pt
   }, where)
 
+await scenario('Drop a file on the pill: it opens for the drop, the text box carries the file to Claude', async () => {
+  await reset()
+  const file = path.join(userData, 'Docs', 'dropped-notes.txt')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'Quiz on Friday: chapters 3 and 4.')
+  // A file drag starts and comes near the pill: it opens up to catch it.
+  const near = await app.evaluate(({ BrowserWindow }) => {
+    const b = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds()
+    return { x: b.x + 380, y: b.y + 30 }
+  })
+  await pointer(near)
+  await helper('/drag', { state: 'start' })
+  await overlay.waitForSelector('.drop-zone', { timeout: 3000 })
+  await shot('100-drop-zone')
+  // The drop (the page gets the file's path; a real drag can't be made in a test).
+  await overlay.evaluate((p) => window.watson.dropFiles([p]), file)
+  await helper('/drag', { state: 'end' })
+  await overlay.waitForSelector('.draft-files .file-chip:has-text("dropped-notes.txt")', { timeout: 3000 })
+  await shot('101-dropped-draft')
+  await overlay.evaluate(() => window.watson.submitDraft('Make me flashcards from this', 'claude'))
+  await overlay.waitForSelector('.confirm .file-chip:has-text("dropped-notes.txt")', { timeout: 8000 })
+  await overlay.click('.confirm .btn:not(.primary)')
+  await pointer('away')
+  return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
+})
+
 await scenario('Hidden: the pointer at the top brings it down, it follows the menu bar, then hides again', async () => {
   const state = () => overlay.evaluate(() => window.watson.getState())
   const winY = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds().y)

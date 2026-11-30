@@ -376,7 +376,8 @@ export type IslandLayout = { centerX: number; dir: 'down' | 'up'; notch?: boolea
 export type Glance = { nextEvent?: { title: string; start: number; end: number } }
 
 /** Words dictated in review mode, waiting for the user to edit and send. */
-export type Draft = { id: number; text: string }
+/** files: dropped on the pill, going along with the words (their paths, never a copy). */
+export type Draft = { id: number; text: string; files?: import('./files').AttachedFile[] }
 
 export type UIState = {
   phase: Phase
@@ -424,6 +425,8 @@ export type UIState = {
   /** Headphones that just connected: the island shows them for a few seconds. */
   /** The dashboard hangs from the pill and draws it as its tab: the floating pill steps aside. */
   homeAttached?: boolean
+  /** Files are being dragged near the pill: it opens up to catch them. */
+  dropTarget?: boolean
   /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
   greeting?: { text: string; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
@@ -632,6 +635,10 @@ export type WatsonAPI = {
   /** Opens the transcript, or plays the sound, in the Mac's own apps. */
   openRecordingFile: (id: string, which: 'transcript' | 'audio') => void
   pauseRecording: () => void
+  /** Files dropped on the pill (their paths). */
+  dropFiles: (paths: string[]) => void
+  /** Take one dropped file off the draft. */
+  removeDraftFile: (path: string) => void
   resumeRecording: () => void
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
