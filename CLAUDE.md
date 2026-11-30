@@ -412,3 +412,10 @@
 - Watson controls itself through brain tool `watson` (`host.self` in index.ts): dashboard on a tab, widget_gallery
   (`HomeFocus.gallery`), settings, hide, mute/unmute, new_conversation; windows open 600 ms after the answer. The
   `capabilities` card is only for "what can you do"/missing permissions, never for "can you <do X>".
+- Reminders: `add_reminder` takes `titles` (a whole shopping list in one call → one widget) and `list`;
+  helper `reminderList` picks the named list (exact, then contains), else makes it, and with no default
+  list set falls back to the first writable list or makes "Reminders" (macOS once refused every save with
+  "No calendar has been set"). `calendar.add` falls back the same way. Notes reads guard `name of
+  container` (some notes' container has no name: -1700); errors are cleaned by `notesError`; a one-word
+  search retries its stem (`noteStem`, "grocery" → "grocer"). A failed Notes *read* is not a failed action
+  (no "That didn't go through").

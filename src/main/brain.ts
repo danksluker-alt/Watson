@@ -23,7 +23,7 @@ import { regionName } from '@shared/place'
 import { getStock, stockForModel } from './tools/stocks'
 import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
-import { addEvent, addReminder, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
+import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
 import { profile } from './profile'
@@ -183,7 +183,10 @@ const CalendarInput = z.object({ range: z.string().optional() })
 const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
 const RemindersInput = z.object({ list: z.string().optional() })
-const AddReminderInput = z.object({ title: z.string().min(1), due: z.string().optional(), list: z.string().optional() })
+const AddReminderInput = z
+  .object({ title: z.string().optional(), titles: z.array(z.string()).max(40).optional(), due: z.string().optional(), list: z.string().optional() })
+  .transform((r) => ({ ...r, all: [...(r.titles ?? []), ...(r.title ? [r.title] : [])].map((t) => t.trim()).filter((t, i, a) => t && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i) }))
+  .refine((r) => r.all.length > 0, 'Give the reminder a title.')
 const NotesInput = z.object({ action: z.enum(['recent', 'search', 'read', 'create']), query: z.string().optional(), title: z.string().optional(), body: z.string().optional() })
 const ContactsInput = z.object({ action: z.enum(['find']).optional(), query: z.string().min(1) })
 const MailInput = z.object({ action: z.enum(['unread', 'search']), query: z.string().optional() })
@@ -331,8 +334,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'add_reminder',
-      description: 'Add a reminder to Apple Reminders. Due time is local, format YYYY-MM-DDTHH:mm.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' }, due: { type: 'string' }, list: { type: 'string' } }, required: ['title'] },
+      description: 'Add reminders to Apple Reminders. Several items (a shopping list) go in ONE call with `titles`. `list` = the list the user named (e.g. "Groceries"; made if missing), else the default list. Due time is local, format YYYY-MM-DDTHH:mm.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, titles: { type: 'array', items: { type: 'string' }, description: 'Several reminders at once' }, due: { type: 'string' }, list: { type: 'string' } } },
     },
     {
       name: 'complete_reminder',
@@ -882,7 +885,9 @@ export class Brain {
             return { type: 'tool_result', tool_use_id: call.id, content: result }
           } catch (e) {
             console.warn(`[watson] tool ${call.name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
-            if (ACTING.has(call.name)) outcomes.push({ tool: call.name, status: 'failed', what: call.name, why: e instanceof Error ? e.message.slice(0, 160) : String(e) })
+            // Reading notes isn't an action: a failed search mustn't make the reply say "That didn't go through".
+            const reading = call.name === 'notes' && (call.input as { action?: string })?.action !== 'create'
+            if (ACTING.has(call.name) && !reading) outcomes.push({ tool: call.name, status: 'failed', what: call.name, why: e instanceof Error ? e.message.slice(0, 160) : String(e) })
             return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: e instanceof Error ? e.message : String(e) }
           }
         }),
@@ -1077,14 +1082,18 @@ export class Brain {
       }
       case 'add_reminder': {
         const r = AddReminderInput.parse(input)
-        const a = host.activity(`Adding “${r.title}” to Reminders`)
+        const label = r.all.length === 1 ? `“${r.all[0]}”` : `${r.all.length} items`
+        const a = host.activity(`Adding ${label} to ${r.list ? `“${r.list}”` : 'Reminders'}`)
         try {
-          const msg = await addReminder(host.helper, r)
-          const list = await getReminders(host.helper, r.list, r.title)
+          const msg = await addReminders(host.helper, { titles: r.all, due: r.due, list: r.list })
+          const list = await getReminders(host.helper, msg.list, r.all.length === 1 ? r.all[0] : undefined)
           host.addBlocks([{ type: 'reminders', data: list }])
-          const there = list.items.some((i) => i.title.trim().toLowerCase() === r.title.trim().toLowerCase())
+          const seen = new Set(list.items.map((i) => i.title.trim().toLowerCase()))
+          // The read-back shows at most 40 open reminders; a long list may hide some that were added.
+          const missing = list.items.length >= 40 ? [] : r.all.filter((t) => !seen.has(t.toLowerCase()))
+          const there = missing.length === 0
           host.finishActivity(a, there)
-          return outcome({ tool: name, status: there ? 'done' : 'unverified', what: r.title, ...(there ? {} : { why: 'it wasn\'t in the list when read back' }) }, msg)
+          return outcome({ tool: name, status: there ? 'done' : 'unverified', what: label, ...(there ? {} : { why: `${missing.slice(0, 3).join(', ')} wasn't in the list when read back` }) }, msg.text)
         } catch (e) {
           host.finishActivity(a, false)
           throw e
@@ -1111,7 +1120,7 @@ export class Brain {
           return outcome({ tool: name, status: found ? 'done' : 'unverified', what: title, ...(found ? {} : { why: 'a search for it found nothing' }) }, `Created the note “${title}”.`)
         } catch (e) {
           host.finishActivity(a, false)
-          throw new Error(`Notes: ${e instanceof Error ? e.message : e}`)
+          throw e instanceof Error ? e : new Error(String(e))
         }
       }
       case 'contacts': {

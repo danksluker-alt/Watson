@@ -1,6 +1,7 @@
 // Apple Notes through AppleScript. Watson can list, search, read and create notes,
 // never edit or delete them.
 import type { NotesData } from '@shared/types'
+import { notesError, noteStem } from './appleParse'
 import { asString, FS, osascript as run, RS } from './os'
 
 /** Notes hangs (rather than failing) while macOS waits for you to allow Watson to control it. */
@@ -8,12 +9,18 @@ const osascript = (script: string, timeoutMs?: number) =>
   run(script, timeoutMs).catch((e: Error) => {
     if (/took too long/.test(e.message)) throw new Error('Apple Notes didn’t answer. If macOS is asking whether Watson may control Notes, click OK, then try again.')
     if (/-1743|not allowed/i.test(e.message)) throw new Error('macOS blocked Watson from reading Notes. Allow it in System Settings → Privacy & Security → Automation → Watson → Notes.')
-    throw e
+    throw new Error(notesError(e.message))
   })
 
 type Note = NotesData['notes'][number]
 
-const LIST_FIELDS = `(id of x) & fs & (name of x) & fs & ((modification date of x) as «class isot» as string) & fs & (name of container of x) & fs & p`
+/** Needs `x`, `p` and `fn` (the folder: set by FOLDER, since some notes' container has no name). */
+const LIST_FIELDS = `(id of x) & fs & (name of x) & fs & ((modification date of x) as «class isot» as string) & fs & fn & fs & p`
+const FOLDER = `
+        set fn to ""
+        try
+          set fn to (name of container of x) as text
+        end try`
 
 function listScript(filter: string, limit: number) {
   return `
@@ -27,7 +34,7 @@ function listScript(filter: string, limit: number) {
       repeat with i from 1 to n
         set x to item i of found
         set p to plaintext of x
-        if length of p > 160 then set p to text 1 thru 160 of p
+        if length of p > 160 then set p to text 1 thru 160 of p${FOLDER}
         set out to out & ${LIST_FIELDS} & rs
       end repeat
       return out
@@ -89,7 +96,7 @@ export async function recentNotes(limit = 8): Promise<NotesData> {
         repeat with nid in ${list}
           set x to note id nid
           set p to plaintext of x
-          if length of p > 160 then set p to text 1 thru 160 of p
+          if length of p > 160 then set p to text 1 thru 160 of p${FOLDER}
           set out to out & ${LIST_FIELDS} & rs
         end repeat
       end tell
@@ -100,10 +107,17 @@ export async function recentNotes(limit = 8): Promise<NotesData> {
 }
 
 export async function searchNotes(query: string): Promise<NotesData> {
-  const q = asString(query)
-  const out = await osascript(listScript(`(notes whose name contains ${q} or plaintext contains ${q})`, 12), 20_000)
-  return { query, notes: parse(out) }
+  const find = async (words: string) => {
+    const q = asString(words)
+    return parse(await osascript(listScript(`(notes whose name contains ${q} or plaintext contains ${q})`, 12), 20_000))
+  }
+  let notes = await find(query)
+  // "grocery" doesn't contain-match "Groceries": try the word's stem once.
+  const stem = noteStem(query)
+  if (!notes.length && stem !== query.trim()) notes = await find(stem)
+  return { query, notes }
 }
+
 
 export async function readNote(query: string): Promise<NotesData> {
   const q = asString(query)
@@ -112,6 +126,7 @@ export async function readNote(query: string): Promise<NotesData> {
     tell application "Notes"
       set found to (notes whose name contains ${q})
       if found is {} then set found to (notes whose plaintext contains ${q})
+      if found is {} then set found to (notes whose name contains ${asString(noteStem(query))})
       if found is {} then return ""
       set x to item 1 of found
       return (name of x) & fs & ((modification date of x) as «class isot» as string) & fs & (plaintext of x)

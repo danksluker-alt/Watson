@@ -161,3 +161,17 @@ export function isAppLink(url: string): boolean {
     /^message:%3C[A-Za-z0-9._~!$*'+=@%-]{1,400}%3E$/.test(url)
   )
 }
+
+/** AppleScript's own words without the script, offsets and error number ("547:551: execution error: … (-1700)"). */
+export function notesError(message: string): string {
+  const m = /execution error:\s*([\s\S]*?)\s*\(-?\d+\)\s*$/.exec(message.trim())
+  const why = (m ? m[1] : message.split('\n')[0]).replace(/«class \w+»/g, 'item').replace(/\s+/g, ' ').trim()
+  return `Apple Notes couldn't read that (${why.slice(0, 120)}).`
+}
+
+/** One word's stem for a second search ("groceries"/"grocery" → "grocer", "lists" → "list"); phrases stay. */
+export function noteStem(query: string): string {
+  const q = query.trim()
+  if (/\s/.test(q) || q.length < 5) return q
+  return q.replace(/(ies|y|es|s)$/i, '') || q
+}

@@ -991,6 +991,17 @@ await scenario('Reminders: add one', async () => {
   return 'added and highlighted in the list'
 })
 
+await scenario('Reminders: a shopping list goes into a new Groceries list in one go', async () => {
+  await reset()
+  await talk('Add lettuce, garlic and avocado to my groceries list')
+  await overlay.waitForSelector('.reminders-w', { timeout: 10_000 })
+  const adds = (await helper('/state')).reminderAdds.filter((r) => ['Lettuce', 'Garlic', 'Avocado'].includes(r.title))
+  assert(adds.length === 3 && adds.every((r) => r.list === 'Groceries'), `adds: ${JSON.stringify(adds)}`)
+  const blocks = await overlay.locator('.reminders-w').count()
+  assert(blocks === 1, `${blocks} reminder widgets`)
+  return '3 items, one call, one widget, list “Groceries” made'
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })

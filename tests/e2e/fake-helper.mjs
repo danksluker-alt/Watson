@@ -660,10 +660,12 @@ async function handle(msg) {
     case 'reminders.list':
       return reply(id, msg.list ? reminders.filter((r) => r.list.toLowerCase().includes(String(msg.list).toLowerCase())) : reminders)
     case 'reminders.add': {
-      const r = { id: `r${++reminderSeq}`, title: msg.title, list: msg.list || 'Reminders', color: '#0A84FF', priority: 0, due: msg.due }
+      const want = String(msg.list || '').trim()
+      const known = want ? reminders.find((x) => x.list.toLowerCase() === want.toLowerCase())?.list : 'Reminders'
+      const r = { id: `r${++reminderSeq}`, title: msg.title, list: known ?? want.charAt(0).toUpperCase() + want.slice(1), color: '#0A84FF', priority: 0, due: msg.due }
       reminders.unshift(r)
       log.reminderAdds.push(r)
-      return reply(id, { title: msg.title, list: r.list })
+      return reply(id, { title: msg.title, list: r.list, created: !known })
     }
     case 'reminders.complete': {
       const i = reminders.findIndex((r) => r.title.toLowerCase().includes(String(msg.title).toLowerCase()))
@@ -705,6 +707,15 @@ http
       if (!listening) return res.end(JSON.stringify({ ok: false }))
       lastPartial = body.text
       out({ ev: 'partial', text: body.text, session })
+      return res.end(JSON.stringify({ ok: true }))
+    }
+    if (req.url === '/levels') {
+      // A voice level stream like the mic's (20 a second) for `ms`, while listening.
+      const until = Date.now() + (body.ms ?? 3000)
+      const t = setInterval(() => {
+        if (!listening || Date.now() > until) return clearInterval(t)
+        out({ ev: 'level', value: Math.abs(Math.sin(Date.now() / 180)) * 0.8 })
+      }, 50)
       return res.end(JSON.stringify({ ok: true }))
     }
     if (req.url === '/say') {

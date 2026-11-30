@@ -34,7 +34,7 @@ import { toolServers } from './toolServers'
 import { checkForUpdate, skipUpdate } from './updates'
 import { getSettings } from './settings'
 import { profile } from './profile'
-import { addEvent, addReminder, calendarForModel, getCalendar, getReminders, parseLocal, remindersForModel } from './tools/calendar'
+import { addEvent, addReminders, calendarForModel, getCalendar, getReminders, parseLocal, remindersForModel } from './tools/calendar'
 import { getWeather, weatherForModel } from './tools/weather'
 import { weatherHere } from './location'
 import { searchMail, unreadForTriage } from './tools/mail'
@@ -286,7 +286,7 @@ async function mcpCall(tool: string, args: Record<string, unknown>, rawClient: s
       const body = `“${title}”${due ? `\nDue ${when(parseLocal(due), false)}` : ''}${list ? `\nList: ${list}` : ''}`
       const ok = await deps.confirmWithin(`${who} wants to add a reminder`, body, 'Add reminder', 55_000)
       if (!ok) return 'The user didn’t OK it on Watson’s card, so nothing was added.'
-      return addReminder(helper, { title, due: due || undefined, list: list || undefined })
+      return (await addReminders(helper, { titles: [title], due: due || undefined, list: list || undefined })).text
     }
     case 'weather': {
       const units = getSettings().units

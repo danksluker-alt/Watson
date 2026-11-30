@@ -107,11 +107,20 @@ export async function getReminders(helper: Helper, list?: string, highlight?: st
   }
 }
 
-export async function addReminder(helper: Helper, r: { title: string; due?: string; list?: string }): Promise<string> {
+/** Adds each title to one list (the named one, made if missing, else the default). */
+export async function addReminders(helper: Helper, r: { titles: string[]; due?: string; list?: string }): Promise<{ text: string; list: string }> {
   const due = r.due ? parseLocal(r.due) : undefined
-  const res = await helper.request<{ title: string; list: string }>('reminders.add', { title: r.title, due: due ? due.getTime() / 1000 : undefined, list: r.list }, 60_000)
+  let list = r.list
+  let made = false
+  for (const title of r.titles) {
+    const res = await helper.request<{ title: string; list: string; created?: boolean }>('reminders.add', { title, due: due ? due.getTime() / 1000 : undefined, list }, 60_000)
+    // Later items go to the list the first one landed in (a list made for the first is found by name).
+    list = res.list
+    made ||= Boolean(res.created)
+  }
   const when = due ? ` for ${due.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''
-  return `Added "${r.title}" to ${res.list}${when}.`
+  const what = r.titles.length === 1 ? `"${r.titles[0]}"` : `${r.titles.length} reminders (${r.titles.join(', ')})`
+  return { list: list ?? 'Reminders', text: `Added ${what} to ${made ? 'a new list called ' : ''}${list}${when}.` }
 }
 
 export async function completeReminder(helper: Helper, title: string): Promise<string> {

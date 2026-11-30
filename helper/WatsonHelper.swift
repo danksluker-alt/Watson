@@ -2018,7 +2018,10 @@ enum Apple {
         e.isAllDay = allDay
         e.location = location
         e.notes = notes
+        // No default calendar set (like Reminders' "No calendar has been set"): the first one that can be written to.
         e.calendar = (calendar.flatMap { $0.isEmpty ? nil : namedCalendar($0) }) ?? eventStore.defaultCalendarForNewEvents
+            ?? eventStore.calendars(for: .event).first(where: { $0.allowsContentModifications })
+        guard e.calendar != nil else { throw NSError(domain: "watson", code: 5, userInfo: [NSLocalizedDescriptionKey: "Calendar has no calendar Watson can add to. Open the Calendar app once, then try again."]) }
         try eventStore.save(e, span: .thisEvent, commit: true)
         return ["id": e.eventIdentifier ?? "", "title": title, "start": start.timeIntervalSince1970, "end": end.timeIntervalSince1970, "allDay": allDay, "calendar": e.calendar?.title ?? "", "color": hex(e.calendar?.cgColor)]
     }
@@ -2027,7 +2030,7 @@ enum Apple {
     /// Falls back to the default calendar when it can't be made.
     static func namedCalendar(_ name: String) -> EKCalendar? {
         if let found = eventStore.calendars(for: .event).first(where: { $0.title == name && $0.allowsContentModifications }) { return found }
-        guard let source = eventStore.defaultCalendarForNewEvents?.source else { return eventStore.defaultCalendarForNewEvents }
+        guard let source = (eventStore.defaultCalendarForNewEvents ?? eventStore.calendars(for: .event).first(where: { $0.allowsContentModifications }))?.source else { return eventStore.defaultCalendarForNewEvents }
         let cal = EKCalendar(for: .event, eventStore: eventStore)
         cal.title = name
         cal.source = source
@@ -2085,17 +2088,43 @@ enum Apple {
     static func addReminder(title: String, due: Date?, list: String?) throws -> [String: Any] {
         let r = EKReminder(eventStore: eventStore)
         r.title = title
-        var cal = eventStore.defaultCalendarForNewReminders()
-        if let list, !list.isEmpty, let match = eventStore.calendars(for: .reminder).first(where: { $0.title.localizedCaseInsensitiveContains(list) }) {
-            cal = match
-        }
+        let (cal, created) = try reminderList(named: list)
         r.calendar = cal
         if let due {
             r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
             r.addAlarm(EKAlarm(absoluteDate: due))
         }
         try eventStore.save(r, commit: true)
-        return ["title": title, "list": cal?.title ?? "Reminders"]
+        return ["title": title, "list": cal.title, "created": created]
+    }
+
+    /// The list a new reminder goes to. A named list: an exact (case-insensitive) title, then one
+    /// containing the words; none = a new list with that name. No name: the default list, else the
+    /// first list that can be written to, else a new "Reminders" list (seen: macOS with no default
+    /// set refused every save with "No calendar has been set").
+    static func reminderList(named list: String?) throws -> (EKCalendar, Bool) {
+        let all = eventStore.calendars(for: .reminder).filter { $0.allowsContentModifications }
+        let name = (list ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty {
+            if let c = all.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) ?? all.first(where: { $0.title.localizedCaseInsensitiveContains(name) }) {
+                return (c, false)
+            }
+        } else if let c = eventStore.defaultCalendarForNewReminders(), c.allowsContentModifications {
+            return (c, false)
+        } else if let c = all.first {
+            return (c, false)
+        }
+        let c = EKCalendar(for: .reminder, eventStore: eventStore)
+        c.title = name.isEmpty ? "Reminders" : name.prefix(1).uppercased() + name.dropFirst()
+        let sources = eventStore.sources
+        guard let source = eventStore.defaultCalendarForNewReminders()?.source
+            ?? all.first?.source
+            ?? sources.first(where: { $0.sourceType == .calDAV && $0.title.localizedCaseInsensitiveContains("icloud") })
+            ?? sources.first(where: { $0.sourceType == .local })
+        else { throw NSError(domain: "watson", code: 5, userInfo: [NSLocalizedDescriptionKey: "Reminders has no account to make a list in. Open the Reminders app once, then try again."]) }
+        c.source = source
+        try eventStore.saveCalendar(c, commit: true)
+        return (c, true)
     }
 
     /// Marks one incomplete reminder done: an exact title match wins, otherwise a single
