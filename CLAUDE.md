@@ -475,7 +475,7 @@
 - Dashboard joined to the pill: transparent home window with a 30 px band (`HOME_TOP`). Pill/circle: the
   window's top = the pill's top and the page draws the pill as `.home-tab` (`pillWidth`, same text via
   `useLive`, colour `--tab-bg` = the main area's); `UIState.homeAttached` makes the overlay island step aside
-  (`handedOver`). Notch: the window hangs below with `.home-neck`. Opening grows out of the tab
+  (`handedOver`). Notch: the window's top is the screen's top (`enableLargerThanScreen`) and the page draws the notch as its black tab with `.home-notch-flare` shoulders and a dark glow (`data-attached='notch'`). Opening grows out of the tab
   (`home:emerge`, clip-path), closing folds into it (`home:fold`, then destroy). `sendAttached` on load,
   move, resize, show/hide.
 - Pill width is measured (`pillWidth` uses canvas text metrics of the label font), contents centred.
@@ -492,4 +492,9 @@
   AXFullScreen) → `{ev:"menubar", shown, height}` → `menubarDown` offsets the notch, glided 250/220 ms.
 - Hello after a while away: powerMonitor lock/unlock → `maybeGreet` (first unlock of the day or after 8 h;
   presence.json) → `UIState.greeting` 3.8 s → pill note tone `greet` (blur-in), nothing spoken.
+- Hidden peek: helper `MenuBarWatch.peek` (on while `hidden`) emits `{ev:"topedge"}` when the pointer rests at
+  the top edge → `startPeek` (pointer within 170 px of the sleeping island) sets `peekUntil`; `syncVeil` stays
+  down until it passes; a 250 ms poll keeps extending it while the pointer is near, the island hovered or
+  the menu bar down, then hides 7 s after. A full-screen menu bar offsets pill and notch (`menubarDown`).
+  Fake helper POST `/topedge`, `/menubar`.
 

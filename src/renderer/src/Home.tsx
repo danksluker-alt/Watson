@@ -168,7 +168,7 @@ export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
 
 /** The dashboard's outline: hanging under the pill (with a neck as wide as the pill), growing out of it, folding back. */
 function useHomeShape() {
-  const [attached, setAttached] = useState<{ on: boolean; neck: number; mode: 'tab' | 'neck' }>({ on: false, neck: 0, mode: 'tab' })
+  const [attached, setAttached] = useState<{ on: boolean; neck: number; mode: 'tab' | 'notch' }>({ on: false, neck: 0, mode: 'tab' })
   const [anim, setAnim] = useState<{ kind: 'emerge' | 'fold' | null; n: number }>({ kind: 'emerge', n: 0 })
   useEffect(
     () =>
@@ -195,9 +195,10 @@ export function HomePage() {
     return window.watson.onState(setSt)
   }, [])
   const tabLive = useLive(st).item
-  const tabRound = st?.pillShape === 'circle' && !tabLive
+  const tabNotch = st?.pillShape === 'notch'
+  const tabRound = (st?.pillShape === 'circle' || tabNotch) && !tabLive
   const tabText = tabLive?.text ?? 'Watson'
-  const tabW = tabRound ? 38 : pillWidth(tabText)
+  const tabW = tabNotch && tabRound ? 124 : tabRound ? 38 : pillWidth(tabText)
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
@@ -323,9 +324,11 @@ export function HomePage() {
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
       style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px` } as React.CSSProperties}
     >
-      <div className="home-neck" aria-hidden />
+      {/* A notch's flared shoulders where it meets the screen's top edge. */}
+      <span className="home-notch-flare left" aria-hidden />
+      <span className="home-notch-flare right" aria-hidden />
       {/* The pill itself, as this window's tab: click to talk, like the pill. */}
-      <button className={tabRound ? 'home-tab round' : 'home-tab'} onClick={() => window.watson.toggleListen()} aria-label="Talk to Watson" tabIndex={shape.attached.on && shape.attached.mode === 'tab' ? 0 : -1}>
+      <button className={tabRound ? 'home-tab round' : 'home-tab'} onClick={() => window.watson.toggleListen()} aria-label="Talk to Watson" tabIndex={shape.attached.on ? 0 : -1}>
         <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
         {!tabRound && <span className="home-tab-text">{tabText}</span>}
       </button>

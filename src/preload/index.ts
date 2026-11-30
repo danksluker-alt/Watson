@@ -197,10 +197,10 @@ const api: WatsonAPI = {
   askMacWidget: (id) => ipcRenderer.invoke('macWidgets:ask', id),
   pinMacWidget: (id) => ipcRenderer.send('macWidgets:pin', id),
   homeFocus: () => ipcRenderer.invoke('home:focus'),
-  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'neck' }) => void) => {
+  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => {
     const emerge = () => cb({ kind: 'emerge' })
     const fold = () => cb({ kind: 'fold' })
-    const attached = (_e: unknown, a: { on: boolean; neck: number; mode: 'tab' | 'neck' }) => cb({ kind: 'attached', ...a })
+    const attached = (_e: unknown, a: { on: boolean; neck: number; mode: 'tab' | 'notch' }) => cb({ kind: 'attached', ...a })
     ipcRenderer.on('home:emerge', emerge)
     ipcRenderer.on('home:fold', fold)
     ipcRenderer.on('home:attached', attached)

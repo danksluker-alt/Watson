@@ -37,6 +37,8 @@ export type HelperEvent =
   | { ev: 'record.level'; value: number }
   /** A full-screen app's menu bar came down (or went back up) while Watson is a notch. */
   | { ev: 'menubar'; shown: boolean; height: number }
+  /** Watson is hidden and the pointer rests at the top edge. */
+  | { ev: 'topedge' }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 

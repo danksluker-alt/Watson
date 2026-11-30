@@ -755,7 +755,7 @@ export type WatsonAPI = {
   pillDrag: (phase: 'start' | 'end') => void
   setPillShape: (shape: PillShape) => void
   /** The dashboard's shape: grow out of the pill, fold back into it, and whether it hangs under it. */
-  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'neck' }) => void) => () => void
+  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => () => void
   resetPillPlace: () => void
   setArranging: (on: boolean) => void
   cancelTimer: (id: string) => void

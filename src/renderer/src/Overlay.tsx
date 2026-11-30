@@ -511,7 +511,9 @@ export function Overlay() {
 
   // The pill instead stretches with the island itself, its orb and words held in the centre, so when
   // the hover buttons fade away the island narrows around them without anything sliding.
-  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: cap }), ...(notch && circle ? { height: height - cap } : {}) }
+  // A resting notch: the layer stretches with the island as it springs (top and bottom pinned), so the orb
+  // glides with the hover instead of jumping to the new middle.
+  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: cap }), ...(notch && circle ? { bottom: 0, height: 'auto' } : {}) }
 
   const enter = () => {
     setHover(true)
@@ -533,7 +535,7 @@ export function Overlay() {
   const light = lightMode(s, Date.now())
 
   // The dashboard hangs from the pill and draws it as its own tab: the floating pill steps aside.
-  const handedOver = Boolean(s.homeAttached) && mode === 'pill' && !notch
+  const handedOver = Boolean(s.homeAttached) && mode === 'pill'
 
   // Hidden: the window glides up to the camera while the island narrows into a dark sliver and fades.
   const veiled = s.veiled

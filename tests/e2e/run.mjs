@@ -2213,6 +2213,43 @@ const pointer = (where) =>
     return pt
   }, where)
 
+await scenario('Hidden: the pointer at the top brings it down, it follows the menu bar, then hides again', async () => {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  const winY = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds().y)
+  try {
+    await reset()
+    await overlay.evaluate(() => window.watson.setHidden(true))
+    await until(async () => (await state()).veiled, 3000)
+    // The pointer rests at the top, above where it sleeps: it comes down.
+    const top = await app.evaluate(({ BrowserWindow, screen }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#'))
+      const d = screen.getDisplayMatching(w.getBounds())
+      return { x: Math.round(d.bounds.x + d.bounds.width / 2), y: d.bounds.y }
+    })
+    await pointer(top)
+    await helper('/topedge')
+    await until(async () => !(await state()).veiled, 3000)
+    const down = await until(async () => {
+      await sleep(700)
+      return winY()
+    }, 3000)
+    // A full-screen menu bar comes down: it rides down with it, and back up.
+    await helper('/menubar', { shown: true })
+    await until(async () => (await winY()) >= down + 25, 2000, 50)
+    await helper('/menubar', { shown: false })
+    await until(async () => (await winY()) <= down + 2, 2000, 50)
+    // The pointer leaves: still there for a while, then it hides again.
+    await pointer('away')
+    await sleep(2500)
+    assert(!(await state()).veiled, 'hid again right away')
+    await until(async () => (await state()).veiled, 9000)
+    return 'came down for the pointer, rode with the menu bar, hid again ~7 s after the pointer left'
+  } finally {
+    await overlay.evaluate(() => window.watson.setHidden(false))
+    await pointer('away')
+  }
+})
+
 await enableFree(true)
 
 await scenario('Free AI: math homework goes to ChatGPT; the steps open on the right with real math', async () => {

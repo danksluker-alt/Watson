@@ -11421,7 +11421,7 @@ html[data-view='home'] #root,
   padding: 0;
 }
 .island.notch-rest .pill {
-  height: 32px;
+  height: auto;
 }
 
 /* ---- Headphones connected: a short 3D moment in the island ---- */
@@ -11600,38 +11600,46 @@ html[data-view='home'] body {
   display: flex;
 }
 
-/* A notch stays on the screen's edge: a dark neck rises from the window to it. */
-.home-neck {
-  position: absolute;
-  top: -30px;
-  left: 50%;
-  width: var(--neck);
-  height: 31px;
-  translate: -50% 0;
-  background: linear-gradient(180deg, #000 0%, #0c0c0e 55%, #141416 100%);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  pointer-events: none;
-  z-index: 6;
+/* A notch: the dashboard's top is the screen's top; its tab is the notch itself, black and flush with the
+   edge, flowing into a dark glow at the top of the window, with the notch's own flared shoulders above. */
+.home[data-attached='notch'] .home-tab {
+  --tab-bg: #000;
+  display: flex;
+  height: 40px;
+  border-radius: 0;
+  box-shadow: none;
 }
-.home-neck::before,
-.home-neck::after {
+.home[data-attached='notch']::after {
   content: '';
   position: absolute;
-  bottom: 1px;
-  width: 12px;
-  height: 12px;
+  top: 0;
+  left: 50%;
+  width: calc(var(--tab) + 260px);
+  height: 46px;
+  translate: -50% 0;
+  background: radial-gradient(ellipse 50% 100% at 50% 0, #000 22%, rgba(0, 0, 0, 0.55) 55%, transparent 100%);
+  pointer-events: none;
+  z-index: 5;
 }
-.home-neck::before {
-  left: -12px;
-  background: radial-gradient(circle at 0 0, transparent 11.5px, #121214 12px);
+.home-notch-flare {
+  display: none;
+  position: absolute;
+  top: -30px;
+  width: 10px;
+  height: 10px;
+  z-index: 7;
+  pointer-events: none;
 }
-.home-neck::after {
-  right: -12px;
-  background: radial-gradient(circle at 100% 0, transparent 11.5px, #121214 12px);
+.home-notch-flare.left {
+  left: calc(50% - var(--tab) / 2 - 10px);
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
 }
-.home[data-attached='neck'] .home-neck {
-  opacity: 1;
+.home-notch-flare.right {
+  left: calc(50% + var(--tab) / 2);
+  background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px);
+}
+.home[data-attached='notch'] .home-notch-flare {
+  display: block;
 }
 
 /* Growing out of the pill: from the tab's own shape to the whole window. */

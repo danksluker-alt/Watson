@@ -3562,6 +3562,7 @@ func handle(_ msg: [String: Any]) {
         }
     case "menubar.watch":
         MenuBarWatch.enabled = msg["on"] as? Bool ?? false
+        MenuBarWatch.peek = msg["peek"] as? Bool ?? false
         if !MenuBarWatch.enabled && MenuBarWatch.shown {
             MenuBarWatch.shown = false
         }
@@ -3647,6 +3648,9 @@ AccessoryWatch.start()
 /// except whether its window is full screen.
 enum MenuBarWatch {
     static var enabled = false
+    /// Watson is hidden: the pointer resting at the top edge is reported (`{ev:"topedge"}`) so it can peek.
+    static var peek = false
+    static var lastPoke = Date.distantPast
     static var shown = false
     static var atTop: Date?
     static var lastBar: CGFloat = 0
@@ -3670,10 +3674,15 @@ enum MenuBarWatch {
     static func start() {
         for sc in NSScreen.screens { _ = barHeight(sc) }
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in
-            guard enabled else { return }
+            guard enabled || peek else { return }
             let p = NSEvent.mouseLocation
             guard let sc = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) else { return }
             let fromTop = sc.frame.maxY - p.y
+            if peek && fromTop <= 2 && Date().timeIntervalSince(lastPoke) > 0.15 {
+                lastPoke = Date()
+                emit(["ev": "topedge"])
+            }
+            guard enabled else { return }
             if !shown {
                 if fromTop <= 1.5 {
                     guard atTop == nil else { return }

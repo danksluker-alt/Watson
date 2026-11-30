@@ -203,9 +203,10 @@ function homeTarget(win: BrowserWindow): { x: number; y: number; notch: boolean;
   const p = pillAnchorOnScreen()
   if (!p) return null
   const w = win.getSize()[0]
-  const wa = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.top) }).workArea
-  // A notch: the neck rises from the window's top through the band to the notch's bottom.
-  const y = Math.round(Math.max(wa.y, p.notch ? p.bottom - 1 - (HOME_TOP - 15) : p.top))
+  const d = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.top) })
+  const wa = d.workArea
+  // A notch: the window's top is the screen's top (its band holds the notch, drawn by the page).
+  const y = Math.round(p.notch ? d.bounds.y : Math.max(wa.y, p.top))
   return { x: Math.round(clamp(p.x - w / 2, wa.x, wa.x + wa.width - w)), y, notch: p.notch, neck: p.neck }
 }
 
@@ -226,10 +227,10 @@ function sendAttached(win: BrowserWindow) {
   const t = homeTarget(win)
   const b = win.getBounds()
   const on = Boolean(t && win.isVisible() && !win.isMinimized() && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
-  win.webContents.send('home:attached', { on, neck: t?.neck ?? 0, mode: t?.notch ? 'neck' : 'tab' })
-  // The floating pill steps aside only while the dashboard is the window in front (behind other apps'
-  // windows the tab can't be seen, so the pill stays). Test windows can't take focus: never there.
-  const tab = on && !t?.notch && !INVISIBLE && win.isFocused()
+  win.webContents.send('home:attached', { on, neck: t?.neck ?? 0, mode: t?.notch ? 'notch' : 'tab' })
+  // The floating pill (or notch) steps aside only while the dashboard is the window in front (behind other
+  // apps' windows its tab can't be seen, so the pill stays). Test windows can't take focus: never there.
+  const tab = on && !INVISIBLE && win.isFocused()
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
 }
 
@@ -256,8 +257,45 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
 /** How far a full-screen app's menu bar has come down over the notch (0 = it's up). */
 let menubarDown = 0
 const syncMenubarWatch = () => {
-  if (helper.ready) helper.send('menubar.watch', { on: getSettings().pillShape === 'notch' })
-  if (getSettings().pillShape !== 'notch') menubarDown = 0
+  const s = getSettings()
+  // Follow a full-screen menu bar as a notch, or while hidden (a peek rides down with it too).
+  if (helper.ready) helper.send('menubar.watch', { on: s.pillShape === 'notch' || s.hidden, peek: s.hidden })
+  if (s.pillShape !== 'notch' && !s.hidden) menubarDown = 0
+}
+
+/** Hidden, but the pointer came to the top: Watson stays down until this time (7 s after it left). */
+let peekUntil = 0
+let peekPoll: NodeJS.Timeout | null = null
+const PEEK_MS = 7000
+
+/** The pointer near where the hidden island sleeps (top centre of its display), or over the island now. */
+function pointerNearPill(): boolean {
+  const p = screen.getCursorScreenPoint()
+  const win = liveOverlay()
+  if (!win) return false
+  const b = win.getBounds()
+  const cx = b.x + store.state.layout.centerX
+  const islandBottom = b.y + 4 + PILL_H + menubarDown + 24
+  return Math.abs(p.x - cx) < 170 && p.y <= Math.max(islandBottom, screen.getDisplayNearestPoint(p).bounds.y + 6)
+}
+
+function startPeek() {
+  const s = getSettings()
+  if (!s.hidden || !atRest(store.state)) return
+  if (!pointerNearPill()) return
+  peekUntil = Date.now() + PEEK_MS
+  syncVeil()
+  if (peekPoll) return
+  // While it peeks: the pointer near it (or the menu bar down) keeps it out; 7 s after, it hides again.
+  peekPoll = setInterval(() => {
+    if (pointerNearPill() || hovered || menubarDown > 0) peekUntil = Date.now() + PEEK_MS
+    if (Date.now() >= peekUntil || !getSettings().hidden) {
+      if (peekPoll) clearInterval(peekPoll)
+      peekPoll = null
+      peekUntil = 0
+      syncVeil()
+    }
+  }, 250)
 }
 
 /** Each screen's camera notch height (0 = none), asked of the helper once it's up. */
@@ -301,7 +339,8 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
   const dir: 'down' | 'up' = y > wa.y + wa.height / 2 ? 'up' : 'down'
   const wx = Math.round(clamp(x - OVERLAY_W / 2, wa.x, wa.x + wa.width - OVERLAY_W))
   const wy = Math.round(dir === 'down' ? clamp(y - EDGE, wa.y, wa.y + wa.height - OVERLAY_H) : clamp(y + PILL_H + EDGE - OVERLAY_H, wa.y, wa.y + wa.height - OVERLAY_H))
-  return { bounds: { x: wx, y: wy, width: OVERLAY_W, height: Math.min(OVERLAY_H, wa.height) }, layout: { centerX: Math.round(x - wx), dir } }
+  // A full-screen app's menu bar that came down over it: below the bar for now.
+  return { bounds: { x: wx, y: wy + (dir === 'down' ? menubarDown : 0), width: OVERLAY_W, height: Math.min(OVERLAY_H, wa.height) }, layout: { centerX: Math.round(x - wx), dir } }
 }
 
 function overlayBounds() {
@@ -367,7 +406,7 @@ function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
  */
 function syncVeil() {
   const s = store.state
-  const want = getSettings().hidden && atRest(s)
+  const want = getSettings().hidden && atRest(s) && Date.now() >= peekUntil
   if (want === s.veiled || dragging) return
   store.set({ veiled: want })
   if (want) glideOverlay(veiledBounds(), 600, easeUp)
@@ -378,6 +417,7 @@ store.on('change', () => setImmediate(syncVeil))
 
 function setHidden(hidden: boolean) {
   setSettings({ hidden })
+  syncMenubarWatch()
   syncVeil()
 }
 
@@ -529,8 +569,10 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     minHeight: 480,
     title: 'Watson',
     titleBarStyle: 'hiddenInset',
-    // See-through around its rounded body: the neck on top joins the pill, and it can grow out of it.
+    // See-through around its rounded body: its tab on top is the pill (or the notch), and it grows out of it.
     transparent: true,
+    // A notch: the window's top goes up to the screen's edge, over the menu bar's middle.
+    enableLargerThanScreen: true,
     backgroundColor: '#00000000',
     trafficLightPosition: { x: 18, y: 18 + HOME_TOP },
     show: false,
@@ -1253,10 +1295,15 @@ function onHelperEvent(e: HelperEvent) {
       console.log(`[watson] headphones connected (${kind})`)
       break
     }
+    case 'topedge':
+      startPeek()
+      break
     case 'menubar': {
-      // The notch rides down with the menu bar, on the same quick curve, and back up after it.
+      // The notch (or a peeking hidden Watson) rides down with the menu bar, on the same quick curve,
+      // and back up after it.
       const down = e.shown ? Math.round(e.height) : 0
-      if (down === menubarDown || getSettings().pillShape !== 'notch') break
+      if (down === menubarDown) break
+      if (getSettings().pillShape !== 'notch' && !getSettings().hidden) break
       menubarDown = down
       if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, e.shown ? 250 : 220, (t) => 1 - Math.pow(1 - t, 3))
       break

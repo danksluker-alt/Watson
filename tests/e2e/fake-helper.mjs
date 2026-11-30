@@ -791,6 +791,14 @@ http
       fields[body.bundleId ?? USER_APP] = body.text ?? ''
       return res.end('{}')
     }
+    if (req.url === '/topedge') {
+      out({ ev: 'topedge' })
+      return res.end('{}')
+    }
+    if (req.url === '/menubar') {
+      out({ ev: 'menubar', shown: Boolean(body.shown), height: 30 })
+      return res.end('{}')
+    }
     if (req.url === '/accessory') {
       out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro' })
       return res.end('{}')
