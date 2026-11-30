@@ -1,0 +1,162 @@
+// Recording a lecture or a call: pure rules (titles, summary styles, the transcript text, and the
+// AI's answer turned into an Apple Note). The audio never leaves the Mac; only this text does.
+
+export type RecordKind = 'lecture' | 'call'
+/** mic = the room (a lecture, or your side of a call); call = what the Mac played (everyone else). */
+export type RecordSegment = { src: 'mic' | 'call'; text: string; at: number }
+
+export type SummaryStyle = 'key' | 'notes' | 'study' | 'actions'
+export type SavePlace = 'notes' | 'file' | 'none'
+
+export const SUMMARY_STYLES: { id: SummaryStyle; label: string }[] = [
+  { id: 'key', label: 'Key points' },
+  { id: 'notes', label: 'Detailed notes' },
+  { id: 'study', label: 'Study guide' },
+  { id: 'actions', label: 'Action items' },
+]
+
+export const SAVE_PLACES: { id: SavePlace; label: string }[] = [
+  { id: 'notes', label: 'Apple Notes' },
+  { id: 'file', label: 'A Markdown file' },
+  { id: 'none', label: 'Just show me' },
+]
+
+/** What the user said, as a style or a place ("study guide", "in my notes"), or null. */
+export function styleFrom(text: string): SummaryStyle | null {
+  const t = text.toLowerCase()
+  if (/\bstudy\b|\bflash ?cards?\b|\bquiz\b|\breview sheet\b/.test(t)) return 'study'
+  if (/\baction items?\b|\bto-?dos?\b|\bnext steps\b|\btasks?\b/.test(t)) return 'actions'
+  if (/\bdetailed\b|\bfull notes\b|\bthorough\b|\bin depth\b|\bcomplete notes\b/.test(t)) return 'notes'
+  if (/\bkey (points|takeaways)\b|\bmain points\b|\bsummary\b|\bsummar|\btakeaways\b|\bhighlights\b/.test(t)) return 'key'
+  return null
+}
+
+export function placeFrom(text: string): SavePlace | null {
+  const t = text.toLowerCase()
+  if (/\bmarkdown\b|\b(a |text )file\b|\bdocuments\b|\bobsidian\b/.test(t)) return 'file'
+  if (/\bapple notes\b|\b(my |in |to )notes\b|\bnotes app\b|\bnote\b/.test(t)) return 'notes'
+  if (/\bjust show\b|\bdon.t save\b|\bno need to save\b/.test(t)) return 'none'
+  return null
+}
+
+/** "Record this lecture", "start recording the meeting", "stop recording", "I'm done recording". */
+export function matchRecordCommand(text: string): { action: 'start'; kind: RecordKind } | { action: 'stop' } | null {
+  const t = text.toLowerCase().replace(/[.!?,]/g, ' ').replace(/\s+/g, ' ').trim()
+  // Stopping may say more ("stop recording and make a study guide in Notes"); starting is a short command.
+  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:stop|finish|end) (?:the |this |my )?record(?:ing)?\b|^(?:i'?m |we'?re )?done recording\b|^(?:the )?(?:lecture|class|meeting|call) is over\b/.test(t)) return { action: 'stop' }
+  if (t.split(' ').length > 9) return null
+  const start = /^(?:(?:hey |ok |okay )?watson )?(?:please |can you |could you )?(?:start )?record(?:ing)? (?:this |the |my )?(lecture|class|lesson|talk|meeting|call|zoom(?: call| meeting)?|teams(?: call)?|google meet|meet)\b/.exec(t)
+  if (start) return { action: 'start', kind: /lecture|class|lesson|talk/.test(start[1]) ? 'lecture' : 'call' }
+  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?start recording$/.test(t)) return { action: 'start', kind: 'lecture' }
+  return null
+}
+
+/** A name for the recording: the calendar event going on now, else "Lecture" / "Call" and the date. */
+export function recordingTitle(kind: RecordKind, at: number, event?: { title: string; start: number; end: number } | null): string {
+  if (event && event.start - 10 * 60_000 <= at && at < event.end && event.title.trim()) return event.title.trim().slice(0, 80)
+  return kind === 'lecture' ? 'Lecture' : 'Call'
+}
+
+export const dateLabel = (at: number) => new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = s % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${m}:${String(ss).padStart(2, '0')}`
+}
+
+export const wordCount = (segs: RecordSegment[]) => segs.reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0)
+
+/** The transcript as plain text. A call labels whose side each stretch is ("Me" / "Call"). */
+export function transcriptText(segs: RecordSegment[], kind: RecordKind): string {
+  const sorted = [...segs].sort((a, b) => a.at - b.at)
+  const both = kind === 'call' && sorted.some((s) => s.src === 'mic') && sorted.some((s) => s.src === 'call')
+  const out: string[] = []
+  let last: RecordSegment['src'] | null = null
+  let para: string[] = []
+  const flush = () => {
+    if (!para.length) return
+    out.push(both ? `${last === 'mic' ? 'Me' : 'Call'}: ${para.join(' ')}` : para.join(' '))
+    para = []
+  }
+  for (const s of sorted) {
+    // A new paragraph when the side changes, or every ~8 sentences, so it stays readable.
+    if ((both && s.src !== last) || para.length >= 8) flush()
+    last = s.src
+    para.push(s.text.trim())
+  }
+  flush()
+  return out.join('\n\n')
+}
+
+/** What the AI is asked to do with the attached transcript. */
+export function summaryPrompt(style: SummaryStyle, kind: RecordKind, title: string, at: number, ms: number): string {
+  const what = kind === 'lecture' ? 'a lecture' : 'a call'
+  const head = `The attached file is the transcript of ${what} ("${title}", ${dateLabel(at)}, ${duration(ms)} long), transcribed automatically, so some words may be misheard: fix obvious ones from context.`
+  const ask: Record<SummaryStyle, string> = {
+    key:
+      kind === 'lecture'
+        ? 'Give me the main points as a short bulleted list under a few clear headings. Include definitions, formulas, dates, and anything the lecturer said will be on an exam or is due.'
+        : 'Give me the key takeaways as a short bulleted list: decisions made, important points, open questions, and who is doing what next.',
+    notes:
+      kind === 'lecture'
+        ? 'Write detailed class notes in the order the topics came up, with headings, bullets, definitions, formulas and examples, as a careful student would.'
+        : 'Write detailed meeting notes in the order things came up, with headings and bullets, and end with decisions and next steps.',
+    study: 'Make a study guide: the key concepts with short explanations, important terms and definitions, then 5–10 practice questions with answers at the end.',
+    actions: 'List every action item, deadline and commitment, with who owns it and when it is due if that was said, then a two-line summary.',
+  }
+  return `${head} ${ask[style]} Use Markdown headings and bullets. Start straight with the notes: no introduction, and no offer of more help at the end.`
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const inline = (s: string) =>
+  esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<i>$2</i>')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)')
+
+/** The AI's Markdown answer as the HTML Apple Notes keeps: headings, bullets, numbered lists, bold. */
+export function notesHtml(title: string, markdown: string): string {
+  const out: string[] = [`<div><h1>${esc(title)}</h1></div>`]
+  let list: 'ul' | 'ol' | null = null
+  const close = () => {
+    if (list) out.push(`</${list}>`)
+    list = null
+  }
+  for (const raw of markdown.replace(/\r/g, '').split('\n')) {
+    const line = raw.trimEnd()
+    const h = /^(#{1,6})\s+(.*)$/.exec(line.trim())
+    const ul = /^\s*[-*•]\s+(.*)$/.exec(line)
+    const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line)
+    if (h) {
+      close()
+      // The note's own title is the only h1; the answer's headings sit one level below.
+      out.push(`<div><h${Math.min(3, h[1].length + 1)}>${inline(h[2].replace(/^#+\s*/, ''))}</h${Math.min(3, h[1].length + 1)}></div>`)
+    } else if (ul || ol) {
+      const want = ul ? 'ul' : 'ol'
+      if (list !== want) {
+        close()
+        out.push(`<${want}>`)
+        list = want
+      }
+      out.push(`<li>${inline((ul ?? ol)![1])}</li>`)
+    } else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+      close()
+      out.push('<div><br></div>')
+    } else {
+      close()
+      out.push(`<div>${line.trim() ? inline(line.trim()) : '<br>'}</div>`)
+    }
+  }
+  close()
+  return out.join('')
+}
+
+/** A file name that is safe on macOS: "MATH 112 Section 002 — Nov 30, 2026". */
+export function fileTitle(title: string, at: number): string {
+  const d = new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  return `${title.replace(/[/:\\]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 70)} — ${d}`
+}

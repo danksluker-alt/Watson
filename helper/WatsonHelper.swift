@@ -2766,6 +2766,225 @@ func screenRecordingAllowed(_ id: String?) -> Bool {
     return false
 }
 
+// MARK: - Recording a lecture or a call (transcribed on this Mac)
+
+/// Records the room (the mic) and, for calls, what the Mac plays (Zoom, Meet: everyone else on the
+/// call) and turns each into text on this Mac with SpeechTranscriber. No audio is kept or sent:
+/// only finished sentences leave the helper, as `{ev:"record.text"}`. The mic is read through
+/// AVCaptureSession, never Watson's own talking engine, so the two never fight over it.
+@available(macOS 26.0, *)
+final class RecordPipe: @unchecked Sendable {
+    let src: String
+    let started: Date
+    private let transcriber: SpeechTranscriber
+    private let analyzer: SpeechAnalyzer
+    private let builder: AsyncStream<AnalyzerInput>.Continuation
+    private let input: AsyncStream<AnalyzerInput>
+    private var format: AVAudioFormat?
+    private var converter: AVAudioConverter?
+    private var reader: Task<Void, Never>?
+    private let lock = NSLock()
+    private var closed = false
+    var words = 0
+
+    init(src: String, locale: String) {
+        self.src = src
+        started = Date()
+        transcriber = SpeechTranscriber(locale: Locale(identifier: locale), transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+        analyzer = SpeechAnalyzer(modules: [transcriber])
+        (input, builder) = AsyncStream<AnalyzerInput>.makeStream()
+    }
+
+    /// Gets the on-device model (downloaded once by macOS if missing) and starts listening.
+    func start() async throws {
+        if let req = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            emit(["ev": "record.state", "state": "downloading"])
+            try await req.downloadAndInstall()
+        }
+        format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+        try await analyzer.start(inputSequence: input)
+        let src = self.src, t0 = started, results = transcriber.results
+        reader = Task { [weak self] in
+            do {
+                for try await r in results {
+                    let text = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { continue }
+                    self?.words += text.split(separator: " ").count
+                    let at = r.range.start.seconds.isFinite ? r.range.start.seconds : Date().timeIntervalSince(t0)
+                    emit(["ev": "record.text", "src": src, "text": text, "at": at])
+                }
+            } catch {
+                log("record \(src): transcription stopped: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// One captured piece of sound, in whatever format it came: converted to the model's format.
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed, let format else { return }
+        if converter == nil || converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: format) }
+        guard let converter else { return }
+        let ratio = format.sampleRate / buffer.format.sampleRate
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64) else { return }
+        var fed = false
+        var err: NSError?
+        converter.convert(to: out, error: &err) { _, status in
+            if fed { status.pointee = .noDataNow; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        if err == nil, out.frameLength > 0 { builder.yield(AnalyzerInput(buffer: out)) }
+    }
+
+    /// No more sound: the last sentences are finished and sent before this returns.
+    func finish() async {
+        lock.withLock { closed = true }
+        builder.finish()
+        try? await analyzer.finalizeAndFinishThroughEndOfInput()
+        await reader?.value
+    }
+}
+
+/// A CMSampleBuffer of audio (from the mic or ScreenCaptureKit) as an AVAudioPCMBuffer.
+/// Formats AVAudioPCMBuffer can't hold (seen: the M1 mic's 3-channel layout crashed its init) are skipped.
+func pcmBuffer(_ sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
+    guard let desc = CMSampleBufferGetFormatDescription(sample),
+          let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc),
+          asbd.pointee.mFormatID == kAudioFormatLinearPCM,
+          (1...2).contains(asbd.pointee.mChannelsPerFrame),
+          let format = AVAudioFormat(streamDescription: asbd) else { return nil }
+    let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+    guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+    buf.frameLength = frames
+    let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buf.mutableAudioBufferList)
+    return status == noErr ? buf : nil
+}
+
+@available(macOS 26.0, *)
+final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private var session: AVCaptureSession?
+    private var stream: SCStream?
+    private var mic: RecordPipe?
+    private var call: RecordPipe?
+    private let queue = DispatchQueue(label: "watson.record")
+    var startedAt: Date?
+
+    var running: Bool { startedAt != nil }
+
+    /// mic: the room (a lecture, your own voice on a call); system: what the Mac plays (the call).
+    func start(mic useMic: Bool, system: Bool, locale: String) async throws {
+        guard !running else { return }
+        guard SpeechTranscriber.isAvailable else {
+            throw NSError(domain: "watson", code: 40, userInfo: [NSLocalizedDescriptionKey: "On-device transcription isn't available on this Mac."])
+        }
+        guard await SpeechTranscriber.supportedLocales.contains(where: { $0.identifier(.bcp47) == Locale(identifier: locale).identifier(.bcp47) }) || locale.hasPrefix("en") else {
+            throw NSError(domain: "watson", code: 41, userInfo: [NSLocalizedDescriptionKey: "Transcribing \(locale) on this Mac isn't supported yet."])
+        }
+        if system {
+            let pipe = RecordPipe(src: "call", locale: locale)
+            try await pipe.start()
+            call = pipe
+            do { try await startSystemAudio() } catch {
+                call = nil
+                await pipe.finish()
+                throw error
+            }
+        }
+        if useMic {
+            let pipe = RecordPipe(src: "mic", locale: locale)
+            try await pipe.start()
+            mic = pipe
+            try startMic()
+        }
+        startedAt = Date()
+    }
+
+    private func startMic() throws {
+        guard let device = AVCaptureDevice.default(for: .audio) else {
+            throw NSError(domain: "watson", code: 42, userInfo: [NSLocalizedDescriptionKey: "There's no microphone to record with."])
+        }
+        let s = AVCaptureSession()
+        let input = try AVCaptureDeviceInput(device: device)
+        guard s.canAddInput(input) else { throw NSError(domain: "watson", code: 43, userInfo: [NSLocalizedDescriptionKey: "The microphone is busy."]) }
+        s.addInput(input)
+        let out = AVCaptureAudioDataOutput()
+        // Plain mono float, whatever the mic's own layout (the M1 mic has 3 channels).
+        out.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: true,
+            AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: 48_000,
+        ]
+        out.setSampleBufferDelegate(self, queue: queue)
+        guard s.canAddOutput(out) else { throw NSError(domain: "watson", code: 43, userInfo: [NSLocalizedDescriptionKey: "The microphone is busy."]) }
+        s.addOutput(out)
+        s.startRunning()
+        session = s
+    }
+
+    private func startSystemAudio() async throws {
+        let content: SCShareableContent
+        do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) } catch {
+            throw NSError(domain: "watson", code: 44, userInfo: [NSLocalizedDescriptionKey: "Recording a call needs Screen & System Audio Recording for Watson (System Settings → Privacy & Security)."])
+        }
+        guard let display = content.displays.first else {
+            throw NSError(domain: "watson", code: 45, userInfo: [NSLocalizedDescriptionKey: "There's no display to capture the call's sound from."])
+        }
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let config = SCStreamConfiguration()
+        config.capturesAudio = true
+        config.excludesCurrentProcessAudio = true
+        config.sampleRate = 48_000
+        config.channelCount = 1
+        // Sound only: the picture is the smallest and slowest ScreenCaptureKit allows, and ignored.
+        config.width = 2
+        config.height = 2
+        config.minimumFrameInterval = CMTime(value: 10, timescale: 1)
+        config.queueDepth = 3
+        let st = SCStream(filter: filter, configuration: config, delegate: self)
+        try st.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        try st.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        try await st.startCapture()
+        stream = st
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if let b = pcmBuffer(sampleBuffer) { mic?.append(b) }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .audio, sampleBuffer.isValid, let b = pcmBuffer(sampleBuffer) else { return }
+        call?.append(b)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        log("record: call sound stopped: \(error.localizedDescription)")
+        emit(["ev": "record.state", "state": "call-audio-lost"])
+    }
+
+    /// Stops capturing, waits for the last sentences, and says how much was heard.
+    func stop() async -> [String: Any] {
+        session?.stopRunning()
+        session = nil
+        if let st = stream { try? await st.stopCapture() }
+        stream = nil
+        let pipes = [mic, call].compactMap { $0 }
+        for p in pipes { await p.finish() }
+        let seconds = startedAt.map { Date().timeIntervalSince($0) } ?? 0
+        let words = pipes.reduce(0) { $0 + $1.words }
+        mic = nil
+        call = nil
+        startedAt = nil
+        return ["seconds": seconds, "words": words]
+    }
+}
+
+var recorderBox: AnyObject?
+
 func handle(_ msg: [String: Any]) {
     let id = msg["id"] as? String
     let cmd = msg["cmd"] as? String ?? ""
@@ -3218,6 +3437,31 @@ func handle(_ msg: [String: Any]) {
                 case .failure(let error): reply(id, ok: false, error: error.localizedDescription)
                 }
             }
+        }
+    case "record.start":
+        guard #available(macOS 26.0, *) else { reply(id, ok: false, error: "Recording and transcribing needs macOS 26 or later."); return }
+        let rec = (recorderBox as? Recorder) ?? Recorder()
+        recorderBox = rec
+        let useMic = msg["mic"] as? Bool ?? true
+        let system = msg["system"] as? Bool ?? false
+        let lang = (msg["locale"] as? String) ?? voice.locale
+        Task {
+            do {
+                try await rec.start(mic: useMic, system: system, locale: lang)
+                log("record: started (mic \(useMic), call sound \(system))")
+                reply(id, data: ["started": true])
+            } catch {
+                _ = await rec.stop()
+                log("record: couldn't start: \(error.localizedDescription)")
+                reply(id, ok: false, error: error.localizedDescription)
+            }
+        }
+    case "record.stop":
+        guard #available(macOS 26.0, *), let rec = recorderBox as? Recorder else { reply(id, data: ["seconds": 0, "words": 0]); return }
+        Task {
+            let r = await rec.stop()
+            log("record: stopped")
+            reply(id, data: r)
         }
     case "ping":
         reply(id, data: ["pong": true])

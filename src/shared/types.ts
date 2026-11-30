@@ -232,6 +232,7 @@ export type Block =
   | { type: 'choices'; data: ChoicesData }
   | { type: 'ask'; data: AskData }
   | { type: 'agentAsk'; data: import('./agentAsk').AgentAsk }
+  | { type: 'recording'; data: RecordingCardData }
   | { type: 'calendar'; data: CalendarData }
   | { type: 'reminders'; data: RemindersData }
   | { type: 'notes'; data: NotesData }
@@ -415,6 +416,8 @@ export type UIState = {
   queued?: number
   /** The AI whose answer is the one thing waiting (its announcement starts "<name> answered."). */
   queuedFrom?: string | null
+  /** A lecture or call being recorded (the pill shows it with its time; tap Finish to end it). */
+  recording?: RecordingState | null
   layout: IslandLayout
   pillShape: PillShape
   glance: Glance
@@ -604,6 +607,12 @@ export type WatsonAPI = {
   answerAsk: (id: string, value: string | null) => void
   /** Answer the "which chat?" card of a hand-off: an option's index, or -1 to send nothing. */
   pickChat: (jobId: string, index: number) => void
+  /** Start recording a lecture (the room) or a call (what the Mac plays, and the mic). */
+  startRecording: (kind: 'lecture' | 'call') => void
+  finishRecording: () => void
+  summarizeRecording: (id: string, style: import('./recording').SummaryStyle, place: import('./recording').SavePlace, agentId: string) => void
+  /** Opens the saved note (or file) for a recording. */
+  openRecordingNotes: (id: string) => void
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
   ask: (text: string) => void
@@ -875,4 +884,35 @@ export type WeekData = {
   added?: string[]
   calendar?: string
   note?: string
+}
+
+/** A recording going on now. */
+export type RecordingState = {
+  id: string
+  kind: import('./recording').RecordKind
+  title: string
+  startedAt: number
+  words: number
+  /** downloading = macOS is fetching the on-device speech model (first time only). */
+  state: 'starting' | 'downloading' | 'recording' | 'stopping'
+}
+
+/** The card after a recording: pick a summary and a place, then hand the transcript to an AI. */
+export type RecordingCardData = {
+  id: string
+  kind: import('./recording').RecordKind
+  title: string
+  startedAt: number
+  endedAt: number
+  words: number
+  /** The first lines of the transcript, to see it heard right. */
+  preview: string
+  agents: { id: string; name: string }[]
+  step: 'choose' | 'sending' | 'saved' | 'failed'
+  style?: import('./recording').SummaryStyle
+  place?: import('./recording').SavePlace
+  agent?: string
+  /** Where the notes went ("Apple Notes", a file path), once saved. */
+  savedTo?: string
+  error?: string
 }

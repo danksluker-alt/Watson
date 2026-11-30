@@ -483,7 +483,7 @@ export function Overlay() {
   const circle = mode === 'pill' && s.pillShape === 'circle' && !shown
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0) + (shown && ['timer', 'done', 'attention', 'event', 'unsent'].includes(shown.tone) ? 18 : 0)) + (quick ? 64 + (canDismiss(shown) ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? 38 : pillWidth(pillText) + (waitingCount > 0 ? 22 : 0) + (shown && ['timer', 'done', 'attention', 'event', 'unsent', 'recording'].includes(shown.tone) ? 18 : 0)) + (quick ? 64 + (canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -609,6 +609,7 @@ export function Overlay() {
                         exit={{ opacity: 0, y: up ? 8 : -8 }}
                         transition={{ duration: 0.28 }}
                       >
+                        {shown?.tone === 'recording' && <span className="pill-rec-dot" />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
                         {shown?.tone === 'done' && <Check size={11} />}
                         {shown?.tone === 'attention' && <Warning size={11} />}
@@ -618,27 +619,45 @@ export function Overlay() {
                       </motion.span>
                     </AnimatePresence>
                   )}
-                  <AnimatePresence initial={false}>
-                    {quick && !circle && canDismiss(shown) && (
-                      <motion.button
-                        key="hide-note"
-                        className="pill-dismiss"
-                        initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
-                        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
-                        exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          dismissLive()
-                        }}
-                        aria-label="Hide this note"
-                        title="Hide"
-                      >
-                        <Close size={9} />
-                      </motion.button>
-                    )}
-                  </AnimatePresence>
                 </span>
+                <AnimatePresence initial={false}>
+                  {quick && !circle && shown?.tone === 'recording' && s.recording?.state === 'recording' && (
+                    <motion.button
+                      key="finish-recording"
+                      className="pill-dismiss pill-stop"
+                      initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.watson.finishRecording()
+                      }}
+                      aria-label="Finish recording"
+                      title="Finish recording"
+                    >
+                      <span className="stop-square" />
+                    </motion.button>
+                  )}
+                  {quick && !circle && canDismiss(shown) && (
+                    <motion.button
+                      key="hide-note"
+                      className="pill-dismiss"
+                      initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        dismissLive()
+                      }}
+                      aria-label="Hide this note"
+                      title="Hide"
+                    >
+                      <Close size={9} />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
                 <AnimatePresence initial={false}>
                   {quick && (
                     <motion.button

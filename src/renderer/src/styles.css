@@ -4372,8 +4372,15 @@ html[data-view='home'] body {
 
 .live-switch.on {
   color: #fff;
-  background: linear-gradient(135deg, #bf5af2, #0a84ff);
-  box-shadow: 0 0 14px rgba(191, 90, 242, 0.6);
+  /* Frosted glass lit from inside: soft lavender and sky, a bright top edge, a gentle glow. */
+  background:
+    radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.05) 62%),
+    linear-gradient(160deg, rgba(178, 160, 255, 0.42), rgba(120, 190, 255, 0.3));
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.6),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    0 0 12px rgba(170, 160, 255, 0.4),
+    0 0 26px rgba(120, 190, 255, 0.2);
 }
 
 /* ---- Composer ---- */
@@ -4608,16 +4615,30 @@ html[data-view='home'] body {
   color: #fff;
 }
 
+/* Live talk: frosted glass with a soft, cool glow (not a solid gradient). */
+.pill-quick.live {
+  transition: background 0.25s, color 0.25s, box-shadow 0.3s;
+}
 .pill-quick.live:hover {
-  background: linear-gradient(135deg, #bf5af2, #0a84ff);
+  color: #fff;
+  background:
+    radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.06) 60%),
+    linear-gradient(160deg, rgba(178, 160, 255, 0.35), rgba(120, 190, 255, 0.25));
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    0 0 10px rgba(170, 160, 255, 0.45),
+    0 0 22px rgba(120, 190, 255, 0.22);
 }
 
 /* Hide the pill's note: a small, quiet ×, there only while the pointer is on the pill. */
 .pill-dismiss {
-  flex: none;
+  /* Placed beside the live button, outside the label's row: showing it never moves the note. */
+  position: absolute;
+  top: calc(50% - 8.5px);
+  right: 40px;
   width: 17px;
   height: 17px;
-  margin-left: -3px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -4633,6 +4654,45 @@ html[data-view='home'] body {
 }
 .pill-dismiss:active {
   transform: scale(0.9);
+}
+
+/* Recording: a small red dot that breathes slowly (only while recording), and a stop square on hover. */
+.pill-rec-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 2.5px rgba(255, 69, 58, 0.18);
+  animation: rec-breathe 2.4s ease-in-out infinite;
+}
+@keyframes rec-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+.pill-label.live.recording .pill-text {
+  font-variant-numeric: tabular-nums;
+}
+.pill-stop {
+  color: #ff6961;
+  background: rgba(255, 69, 58, 0.14);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.3);
+}
+.pill-stop:hover {
+  background: rgba(255, 69, 58, 0.3);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 105, 97, 0.6), 0 0 12px rgba(255, 69, 58, 0.35);
+}
+.stop-square {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-rec-dot {
+    animation: none;
+  }
 }
 
 /* ---- Dashboard: automations ---- */
@@ -11055,4 +11115,154 @@ html[data-view='home'] #root,
   .blur-in {
     animation: none;
   }
+}
+
+/* ---- After a recording: pick a summary and a place ---- */
+.rec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px 14px;
+}
+.rec-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.rec-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+.rec-wave i {
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, #ff6961, #ff9f0a);
+}
+.rec-wave i:nth-child(1) { height: 5px; }
+.rec-wave i:nth-child(2) { height: 11px; }
+.rec-wave i:nth-child(3) { height: 7px; }
+.rec-wave i:nth-child(4) { height: 9px; }
+.rec-preview {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--label-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rec-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+.rec-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-3, rgba(255, 255, 255, 0.45));
+}
+.rec-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rec-chips .chip {
+  padding: 0 12px;
+}
+.rec-chips .chip:disabled:not(.on) {
+  opacity: 0.35;
+}
+.rec-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 2px;
+}
+.rec-status {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--label-2);
+}
+.rec-card[data-step='failed'] .rec-status {
+  color: #ff6961;
+}
+.rec-card[data-step='sending'] .rec-status::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+  animation: rec-breathe 1.6s ease-in-out infinite;
+}
+.rec-done {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rec-done-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #0b2a1c;
+  background: #5eeac0;
+  box-shadow: 0 0 12px rgba(94, 234, 192, 0.35);
+}
+.rec-done-text {
+  flex: 1;
+}
+.rec-empty {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--label-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec-card[data-step='sending'] .rec-status::before {
+    animation: none;
+  }
+}
+
+/* AI marks with their real logo: an app-icon tile with a hairline edge and a soft top light. */
+.agent-mark.logo {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.agent-mark.logo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 45%);
+  pointer-events: none;
+}
+.agent-mark.logo svg {
+  display: block;
+}
+.agent-mark.logo.site {
+  background: #fff;
+}
+.agent-mark.logo.site img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }

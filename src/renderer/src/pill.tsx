@@ -14,9 +14,16 @@ const elapsed = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
+/** A recording's running time: 0:07, 12:34, 1:02:05. */
+const recClock = (ms: number) => {
+  const t = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`
+}
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode'
+export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording'
 export type LiveItem = { key: string; text: string; tone: LiveTone }
 
 const RECENT_MS = 12_000
@@ -73,7 +80,7 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 }
 
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
-export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention')
+export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording')
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -81,7 +88,7 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const [now, setNow] = useState(() => Date.now())
   const [turn, setTurn] = useState(0)
-  const busy = Boolean(s && (s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
+  const busy = Boolean(s && (s.recording || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
   const tick = busy ? 1000 : s?.glance.nextEvent ? 15_000 : 0
   useEffect(() => {
@@ -93,13 +100,14 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const items = (s ? liveItems(s, now) : []).filter((i) => !hidden.has(i.key))
   const attention = items.find((i) => i.tone === 'attention')
   // Several things take turns every 4 s; one (or one that needs the user) stays put.
-  const rotate = items.length > 1 && !attention
+  const rotate = items.length > 1 && !attention && !items.some((i) => i.tone === 'recording')
   useEffect(() => {
     if (!rotate) return
     const r = setInterval(() => setTurn((n) => n + 1), 4000)
     return () => clearInterval(r)
   }, [rotate])
-  const item = items.length ? (attention ?? items[turn % items.length]) : null
+  const recording = items.find((i) => i.tone === 'recording')
+  const item = items.length ? (attention ?? recording ?? items[turn % items.length]) : null
   const dismiss = () => {
     if (item && canDismiss(item)) setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
   }
@@ -120,7 +128,11 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const queued = s.queued
     ? [{ key: `queued-${s.queued}-${s.queuedFrom ?? ''}`, text: s.queued === 1 && s.queuedFrom ? `${s.queuedFrom} answered · tap to hear` : s.queued > 1 ? `${s.queued} things to tell you` : 'Something to tell you', tone: 'job' as const }]
     : []
+  // Recording a lecture or a call: always shown (with its time), never rotated away or hidden.
+  const r = s.recording
+  const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : `${short(r.title, 20)} · ${recClock(now - r.startedAt)}`, tone: 'recording' as const }] : []
   return [
+    ...rec,
     ...ask,
     ...mode,
     ...draft,

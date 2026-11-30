@@ -3,6 +3,7 @@ import type { DelegationData } from '@shared/types'
 import { Check, Chevron, Warning } from '../components/Icons'
 import { Markdown } from '../components/Markdown'
 import { FileChip } from '../components/FileChip'
+import { AgentMark } from '../components/AgentMark'
 
 const STATUS: Record<DelegationData['status'], string> = {
   confirming: 'Waiting for your OK',
@@ -14,14 +15,7 @@ const STATUS: Record<DelegationData['status'], string> = {
   failed: 'Didn’t finish',
 }
 
-export function AgentMark({ name, small }: { name: string; small?: boolean }) {
-  const key = name.toLowerCase().split(/[\s(]/)[0]
-  return (
-    <span className={small ? 'agent-mark small' : 'agent-mark'} data-agent={key}>
-      {name.slice(0, 1)}
-    </span>
-  )
-}
+export { AgentMark }
 
 export function DelegationCard({ data }: { data: DelegationData }) {
   const [open, setOpen] = useState(false)

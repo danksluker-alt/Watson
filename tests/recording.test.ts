@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, transcriptText, duration, fileTitle } from '../src/shared/recording.ts'
+
+test('spoken record commands', () => {
+  assert.deepEqual(matchRecordCommand('Record this lecture'), { action: 'start', kind: 'lecture' })
+  assert.deepEqual(matchRecordCommand('Hey Watson, record the Zoom call.'), { action: 'start', kind: 'call' })
+  assert.deepEqual(matchRecordCommand('start recording the meeting'), { action: 'start', kind: 'call' })
+  assert.deepEqual(matchRecordCommand('Start recording'), { action: 'start', kind: 'lecture' })
+  assert.deepEqual(matchRecordCommand('Stop recording'), { action: 'stop' })
+  assert.deepEqual(matchRecordCommand("I'm done recording"), { action: 'stop' })
+  assert.deepEqual(matchRecordCommand('The lecture is over'), { action: 'stop' })
+  assert.deepEqual(matchRecordCommand('Stop recording and make the action items in Apple Notes'), { action: 'stop' })
+  assert.equal(matchRecordCommand('What did the lecture say about recording studios in the 1970s and why'), null)
+  assert.equal(matchRecordCommand('record a reminder to call mom'), null)
+})
+
+test('summary style and place from words', () => {
+  assert.equal(styleFrom('make me a study guide'), 'study')
+  assert.equal(styleFrom('just the key points'), 'key')
+  assert.equal(styleFrom('the action items please'), 'actions')
+  assert.equal(styleFrom('detailed notes'), 'notes')
+  assert.equal(placeFrom('save it in Apple Notes'), 'notes')
+  assert.equal(placeFrom('as a markdown file'), 'file')
+  assert.equal(styleFrom('hello'), null)
+})
+
+test('the title comes from the event going on now', () => {
+  const at = Date.parse('2026-11-30T16:05:00Z')
+  const ev = { title: 'MATH 112 Section 002', start: Date.parse('2026-11-30T16:00:00Z'), end: Date.parse('2026-11-30T16:50:00Z') }
+  assert.equal(recordingTitle('lecture', at, ev), 'MATH 112 Section 002')
+  assert.equal(recordingTitle('lecture', at + 3600_000, ev), 'Lecture')
+  assert.equal(recordingTitle('call', at, null), 'Call')
+})
+
+test('a call transcript says whose side each stretch is', () => {
+  const t = transcriptText(
+    [
+      { src: 'call', text: 'Can you send the deck?', at: 1 },
+      { src: 'mic', text: 'Sure, by Friday.', at: 3 },
+      { src: 'call', text: 'Great.', at: 5 },
+      { src: 'call', text: 'Thanks.', at: 6 },
+    ],
+    'call',
+  )
+  assert.equal(t, 'Call: Can you send the deck?\n\nMe: Sure, by Friday.\n\nCall: Great. Thanks.')
+  // A lecture (or a call heard only one way) has no labels.
+  assert.equal(transcriptText([{ src: 'mic', text: 'Demand slopes down.', at: 1 }], 'lecture'), 'Demand slopes down.')
+})
+
+test('the prompt says what was recorded and asks for the chosen style', () => {
+  const p = summaryPrompt('study', 'lecture', 'ECON 110', Date.parse('2026-11-30T16:00:00Z'), 50 * 60_000)
+  assert.match(p, /transcript of a lecture \("ECON 110"/)
+  assert.match(p, /50:00 long/)
+  assert.match(p, /practice questions/)
+})
+
+test('Markdown becomes a tidy Apple Note', () => {
+  const html = notesHtml('ECON 110 — Nov 30', '## Supply\n- **Demand** slopes down\n- Supply slopes up\n\n1. First\n2. Second\nThe exam is <Tuesday>.')
+  assert.equal(
+    html,
+    '<div><h1>ECON 110 — Nov 30</h1></div><div><h3>Supply</h3></div><ul><li><b>Demand</b> slopes down</li><li>Supply slopes up</li></ul><div><br></div><ol><li>First</li><li>Second</li></ol><div>The exam is &lt;Tuesday&gt;.</div>',
+  )
+})
+
+test('durations and file names', () => {
+  assert.equal(duration(65_000), '1:05')
+  assert.equal(duration(3_725_000), '1:02:05')
+  assert.ok(!/[/:]/.test(fileTitle('A/B: notes', Date.parse('2026-11-30T16:00:00Z'))))
+})

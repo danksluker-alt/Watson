@@ -45,6 +45,9 @@ type Deps = {
   announce: (spoken: string, panel: Panel | null) => void
   /** An AI's answer came back: kept in the chat history and in Watson's short memory. */
   answered: (a: { agent: string; prompt: string; reply: string; spoken: string; panel: Panel | null }) => void
+  /** A job started for a purpose of its own (a recording's notes): it takes the answer as written,
+   *  with no summary call, and says what to show and say. null = the usual summary. */
+  takeAnswer?: (jobId: string, agent: string, reply: string) => Promise<{ spoken: string; panel: Panel } | null>
   /** Shows the "which chat?" card; resolves with the option picked, or null when it was dismissed. */
   chooseChat: (job: DelegationData, question: string, options: { title: string; detail?: string }[], speak: boolean, signal?: AbortSignal) => Promise<number | null>
   /** A request that wasn't sent stays in the pill as unsent words. */
@@ -625,6 +628,19 @@ export class Delegations {
   /** The answer is in: summarize it, show it and say it. */
   private async finish(jobId: string, agent: AgentTarget, prompt: string, reply: string, gen: number) {
     const { store } = this.deps
+    const taken = this.deps.takeAnswer ? await this.deps.takeAnswer(jobId, agent.name, reply).catch((e) => {
+      console.warn('[watson] taking the answer failed:', e instanceof Error ? e.message.slice(0, 160) : e)
+      return null
+    }) : null
+    if (taken) {
+      if (this.stale(gen)) return
+      this.update(jobId, { status: 'done', summary: taken.spoken })
+      this.deps.answered({ agent: agent.name, prompt, reply, spoken: taken.spoken, panel: taken.panel })
+      const job = this.job(jobId)
+      if (job) this.deps.asks?.finished(job, `${agent.name} finished`, taken.spoken)
+      this.deps.announce(taken.spoken, taken.panel)
+      return
+    }
     if (this.askLocally(jobId, agent, prompt, reply, gen)) return
     let read: string | null = store.activity(`Reading ${agent.name}'s answer`)
     try {

@@ -17,7 +17,8 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [] }
+const log = { presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+let recording = null
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -89,6 +90,13 @@ const permissionState = () => ({ microphone: 'granted', speech: 'granted', acces
 const TINY_JPEG = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='
 
 const REPLIES = {
+  notes: [
+    '## Supply and demand',
+    '- **Demand** slopes down: higher price, less bought',
+    '- Supply slopes up',
+    '## Due',
+    '- Problem set 4, Friday',
+  ],
   grok: [
     'People on X are mostly excited about the new iPhone camera.',
     'The top posts praise low-light photos and the titanium frame.',
@@ -217,7 +225,7 @@ function simulateFree(target, text, url) {
 function simulateAnswer(target, text, url) {
   if (url && FREE_HOSTS.some((h) => new URL(url).hostname.endsWith(h))) return simulateFree(target, text, url)
   const app = (apps[target] ??= { windows: [] })
-  const agent = url?.includes('grok') ? 'grok' : /marketing agent/i.test(text) ? 'agentq' : /^I choose: \d\. (UX Designer|Product Designer|Design Intern)/.test(text) ? 'apply' : /^I choose/.test(text) ? 'chose' : /apply (for|to)/i.test(text) ? 'jobs' : /email|sarah/i.test(text) ? 'email' : 'claude'
+  const agent = url?.includes('grok') ? 'grok' : /attached file is the transcript/i.test(text) ? 'notes' : /marketing agent/i.test(text) ? 'agentq' : /^I choose: \d\. (UX Designer|Product Designer|Design Intern)/.test(text) ? 'apply' : /^I choose/.test(text) ? 'chose' : /apply (for|to)/i.test(text) ? 'jobs' : /email|sarah/i.test(text) ? 'email' : 'claude'
   let win
   if (url) {
     win = { title: new URL(url).hostname, lines: [new URL(url).hostname.replace(/\..*/, '').toUpperCase(), 'New chat'], busy: false }
@@ -229,6 +237,8 @@ function simulateAnswer(target, text, url) {
   if (agent === 'apply') return simulateApproval(win)
   if (/upload my portfolio/i.test(text)) return simulateUpload(win)
   const lines = REPLIES[agent]
+  // Its Copy button gives the Markdown as written (headings and all).
+  if (agent === 'notes') copyText[target] = lines.join('\n')
   setTimeout(() => {
     win.busy = true
     win.lines.push(lines[0])
@@ -331,6 +341,11 @@ function execFake(cmd, args) {
     if (script.includes('make new note')) {
       const title = /<h1>(.*?)<\/h1>/.exec(script)?.[1] ?? 'New note'
       notes.unshift([`n${notes.length + 1}`, title, new Date().toISOString().replace(/\.\d+Z$/, 'Z'), 'Notes', title])
+      log.notesMade.push(script.slice(script.indexOf('<div>'), script.indexOf('<div>') + 600))
+      return script.includes('get id of') ? `x-coredata://notes/n${notes.length}` : ''
+    }
+    if (script.includes('show note id')) {
+      log.notesShown.push(/show note id "([^"]*)"/.exec(script)?.[1] ?? '')
       return ''
     }
     if (script.includes('set ids to id of notes')) return notes.map((n) => [n[0], n[2]].join(FS)).join(RS) + RS
@@ -532,6 +547,23 @@ async function handle(msg) {
       const app = apps[msg.bundleId]
       if (!app) return reply(id, undefined, false, "That app isn't open.")
       return reply(id, { windows: app.windows.map((w) => ({ title: w.title, lines: [...w.lines], busy: w.busy, buttons: [...(w.buttons ?? []), 'Copy'], ...(w.dialog ? { dialog: w.dialog } : {}) })) })
+    }
+    case 'record.start': {
+      if (recording) return reply(id, undefined, false, 'Already recording.')
+      log.recordings.push({ mic: msg.mic, system: msg.system })
+      recording = { t0: Date.now(), timers: [] }
+      const lines = msg.system
+        ? [['call', 'Thanks for joining, can you send the deck by Friday?'], ['mic', 'Sure, I will send it Thursday.'], ['call', 'Great, then we review it Monday.']]
+        : [['mic', 'Today we cover supply and demand.'], ['mic', 'Demand slopes down and supply slopes up.'], ['mic', 'Problem set four is due Friday.']]
+      lines.forEach(([src, text], i) => recording.timers.push(setTimeout(() => out({ ev: 'record.text', src, text, at: i * 2 + 1 }), 300 + i * 250)))
+      return reply(id, { started: true })
+    }
+    case 'record.stop': {
+      if (!recording) return reply(id, { seconds: 0, words: 0 })
+      recording.timers.forEach(clearTimeout)
+      const seconds = (Date.now() - recording.t0) / 1000
+      recording = null
+      return reply(id, { seconds, words: 0 })
     }
     case 'ax.send': {
       const target = msg.url ? msg.browser || BROWSER : msg.bundleId

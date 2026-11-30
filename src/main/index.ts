@@ -74,6 +74,12 @@ import { ANSWER_QUIET_MS, Attention, QUIET_MS, type Now, type Priority } from '.
 import { bargeIn, echoWords, isEcho, stripEcho } from '@shared/echo'
 import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
+import { Recordings, type Finished } from './recorder'
+import { duration, fileTitle, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
+import type { RecordingCardData } from '@shared/types'
+import { createNoteHtml, showNote } from './tools/notes'
+import { homeDir as recordHome } from './tuneup'
+import { copiedMatches } from './freeLimits'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -444,6 +450,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
 }
 
 const pinned = new PinnedWidgets(helper, makeWindow)
+const recordings = new Recordings({ helper: () => (helper.ready ? helper : null), show: (r) => store.set({ recording: r }), dir: () => app.getPath('userData') })
 const dashboard = new Dashboard(helper, () => history.get().turns)
 const webclips = new WebClips(
   makeWindow,
@@ -498,6 +505,8 @@ function trayAction(action: TrayAction) {
       return setMuted(!getSettings().muted)
     case 'hide':
       return setHidden(!getSettings().hidden)
+    case 'record':
+      return store.state.recording ? void finishRecording() : void callOrLecture().then((k) => startRecording(k))
     case 'draft':
       store.set({ tucked: false })
       return openDraft()
@@ -517,6 +526,12 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
     { label: 'Dictate', accelerator: s.inputMode === 'review' ? s.hotkey : s.reviewHotkey, registerAccelerator: false, click: () => onHotkey('review') },
     { label: 'Talk live', accelerator: s.inputMode === 'live' ? s.hotkey : s.reviewHotkey, registerAccelerator: false, click: () => onHotkey('live') },
     { label: 'Type into the app I’m in', click: () => startAppDictation(true) },
+    store.state.recording
+      ? { label: 'Finish recording', click: () => void finishRecording() }
+      : { label: 'Record', submenu: [
+          { label: 'A lecture or class', click: () => void startRecording('lecture') },
+          { label: 'A call (Zoom, Meet, Teams)', click: () => void startRecording('call') },
+        ] },
     { type: 'separator' },
     { label: 'Dashboard', click: () => openWindow() },
     { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
@@ -1097,6 +1112,13 @@ function onHelperEvent(e: HelperEvent) {
       setTimeout(syncWake, 1500)
       void locator.refresh()
       break
+    case 'record.text':
+      recordings.onText(e)
+      break
+    case 'record.state':
+      if (e.state === 'call-audio-lost') store.set({ notice: 'The call’s sound stopped coming through, so only the mic is being recorded now.' })
+      else recordings.onState(e.state)
+      break
     case 'location':
       // Location Services were turned on or off for Watson: look again.
       locator.invalidate()
@@ -1305,6 +1327,20 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   if (!store.state.confirm) {
     const mc = matchModeCommand(text, modes.list())
     if (mc && (!unprompted || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
+  }
+  // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
+  if (!unprompted && !store.state.confirm) {
+    const rc = matchRecordCommand(text)
+    if (rc?.action === 'start') return startRecording(rc.kind)
+    if (rc?.action === 'stop') return finishRecording(text)
+    // The finish card is up and the words name a summary and a place ("key points in Apple Notes").
+    const card = recordingCardShown()
+    const style = card ? styleFrom(text) : null
+    const place = card ? placeFrom(text) : null
+    if (card && style && place) {
+      store.set({ reply: '' })
+      return summarizeRecording(card.id, style, place, card.agents[0]?.id ?? '')
+    }
   }
   // A routine's key phrase on its own ("Good morning, Watson", "Brief me") runs it here: no API call to decide.
   if (!unprompted && !store.state.confirm) {
@@ -2381,6 +2417,7 @@ function chooseChat(job: DelegationData, question: string, options: { title: str
 }
 
 const delegations = new Delegations({
+  takeAnswer: (jobId, agent, reply) => takeRecordingAnswer(jobId, agent, reply),
   helper,
   store,
   confirm,
@@ -2406,6 +2443,173 @@ const delegations = new Delegations({
   },
   clock: awake,
 })
+
+// ---------------- Recording a lecture or a call (recorder.ts) ----------------
+
+/** Hand-offs carrying a recording's transcript: where their answer goes. */
+const recordingJobs = new Map<string, { id: string; style: SummaryStyle; place: SavePlace }>()
+/** Where each recording's notes were saved (to open them from the card). */
+const recordingSaved = new Map<string, { noteId?: string; file?: string }>()
+const enabledAgents = () => getSettings().agents.filter((a) => a.enabled)
+
+/** A call app open (Zoom, Teams, Webex, FaceTime, Slack huddles aside): record the call; else the room. */
+async function callOrLecture(): Promise<RecordKind> {
+  try {
+    const ps = await runOs('/bin/ps', ['-Axo', 'comm'], 3000)
+    return /zoom\.us|MSTeams|Microsoft Teams|Webex|FaceTime\.app/i.test(ps) ? 'call' : 'lecture'
+  } catch {
+    return 'lecture'
+  }
+}
+
+async function startRecording(kind: RecordKind) {
+  store.set({ reply: '' })
+  if (store.state.phase !== 'idle') goIdle()
+  if (recordings.active) return
+  const title = recordingTitle(kind, Date.now(), store.state.glance?.nextEvent)
+  try {
+    await recordings.start(kind, title)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.warn('[watson] recording did not start:', msg.slice(0, 160))
+    store.set({ error: msg, expanded: true, tucked: false })
+    if (/Screen & System Audio Recording/.test(msg)) openPrivacy('ScreenCapture')
+  }
+}
+
+/** Ends the recording and shows the card; words said with it ("…and make a study guide in Notes") go straight on. */
+async function finishRecording(said = '') {
+  store.set({ reply: '' })
+  if (store.state.phase !== 'idle') goIdle()
+  const f = await recordings.stop()
+  if (!f) return
+  showRecordingCard(f)
+  const style = styleFrom(said.replace(/^.*?record(ing)?\b/i, ''))
+  const place = placeFrom(said.replace(/^.*?record(ing)?\b/i, ''))
+  const agent = enabledAgents()[0]
+  if (style && place && agent && f.words) await summarizeRecording(f.id, style, place, agent.id)
+}
+
+function recordingCard(f: Finished, over: Partial<RecordingCardData> = {}): Block {
+  const text = f.segments.map((x) => x.text).join(' ')
+  return {
+    type: 'recording',
+    data: {
+      id: f.id,
+      kind: f.kind,
+      title: f.title,
+      startedAt: f.startedAt,
+      endedAt: f.endedAt,
+      words: f.words,
+      preview: text.length > 280 ? `${text.slice(0, 279).replace(/\s+\S*$/, '')}…` : text,
+      agents: enabledAgents().map((a) => ({ id: a.id, name: a.name })),
+      step: 'choose',
+      ...over,
+    },
+  }
+}
+
+function showRecordingCard(f: Finished, note?: string) {
+  const blocks: Block[] = [...(note ? [{ type: 'text' as const, markdown: note }] : []), recordingCard(f)]
+  turnPanel = { title: f.title, blocks }
+  store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
+  history.addTurn({ mode: 'voice', you: '', watson: `Recorded ${f.title} (${duration(f.endedAt - f.startedAt)}).`, title: turnPanel.title, blocks })
+}
+
+/** The recording card on screen still waiting for a choice, if any. */
+function recordingCardShown(): RecordingCardData | null {
+  const b = store.state.panel?.blocks.find((x) => x.type === 'recording')
+  return b?.type === 'recording' && b.data.step !== 'saved' ? b.data : null
+}
+
+function updateRecordingCard(id: string, over: Partial<RecordingCardData>) {
+  const f = recordings.get(id)
+  if (f) replaceEverywhere((b) => b.type === 'recording' && b.data.id === id, recordingCard(f, over))
+}
+
+/** Hands the transcript (as a file) to the chosen AI; its usual Send card comes first. */
+async function summarizeRecording(id: string, style: SummaryStyle, place: SavePlace, agentId: string) {
+  const f = recordings.get(id)
+  const agent = enabledAgents().find((a) => a.id === agentId) ?? enabledAgents()[0]
+  if (!f || !agent) return store.set({ error: agent ? 'That recording isn’t here anymore.' : 'Turn on an AI app in Settings → AI apps first.' })
+  const prompt = summaryPrompt(style, f.kind, f.title, f.startedAt, f.endedAt - f.startedAt)
+  const file: AttachedFile = { name: path.basename(f.file), path: f.file, size: fs.statSync(f.file).size, kind: 'text' }
+  updateRecordingCard(id, { step: 'sending', style, place, agent: agent.name })
+  try {
+    const { job } = await delegations.start(agent.id, prompt, false, { files: [file], chat: 'new' })
+    recordingJobs.set(job.jobId, { id, style, place })
+  } catch (e) {
+    updateRecordingCard(id, { step: 'failed', style, place, agent: agent.name, error: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+/** The AI's notes for a recording: saved where the user chose, shown as written (no summary call). */
+async function takeRecordingAnswer(jobId: string, agent: string, reply: string): Promise<{ spoken: string; panel: Panel } | null> {
+  const r = recordingJobs.get(jobId)
+  if (!r) return null
+  recordingJobs.delete(jobId)
+  const f = recordings.get(r.id)
+  if (!f) return null
+  const title = fileTitle(f.title, f.startedAt)
+  reply = await exactAnswer(agent, reply)
+  const base = { style: r.style, place: r.place, agent }
+  let over: Partial<RecordingCardData> = { ...base, step: 'saved' }
+  let spoken = `${agent} wrote up ${f.title}. It's on screen.`
+  try {
+    if (r.place === 'notes') {
+      const noteId = await createNoteHtml(notesHtml(title, reply))
+      recordingSaved.set(f.id, { noteId })
+      over = { ...over, savedTo: 'Apple Notes' }
+      spoken = `Your notes from ${f.title} are in Apple Notes.`
+    } else if (r.place === 'file') {
+      const dir = path.join(recordHome(), 'Documents', 'Watson Notes')
+      fs.mkdirSync(dir, { recursive: true })
+      const file = path.join(dir, `${title}.md`)
+      fs.writeFileSync(file, `# ${title}\n\n${reply.trim()}\n`)
+      recordingSaved.set(f.id, { file })
+      over = { ...over, savedTo: file }
+      spoken = `Your notes from ${f.title} are saved in Documents, in Watson Notes.`
+    }
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e)
+    over = { ...base, step: 'failed', error: why }
+    spoken = `${agent} wrote up ${f.title}, but I couldn't save it: ${why.replace(/[.\s]+$/, '')}. It's on screen.`
+  }
+  console.log(`[watson] recording notes from ${agent}: ${over.step === 'saved' ? `saved (${r.place})` : 'not saved'}`)
+  return { spoken, panel: { title: f.title, subtitle: `Notes by ${agent}`, blocks: [recordingCard(f, over), { type: 'text', markdown: reply }] } }
+}
+
+/** The answer exactly as the AI wrote it (its Copy button gives the Markdown: headings, lists), else
+ *  the text read off the window. Only for a Mac app; the clipboard is put back by the helper. */
+async function exactAnswer(agentName: string, onScreen: string): Promise<string> {
+  const a = enabledAgents().find((x) => x.name === agentName)
+  if (!a || a.kind !== 'app' || !a.bundleId || !helper.ready) return onScreen
+  try {
+    const r = await helper.request<{ text?: string | null }>('ax.copyLast', { bundleId: a.bundleId, front: true, returnFocus: getSettings().returnFocusAfterHandoff }, 12_000)
+    const text = (r.text ?? '').replace(/\r/g, '').trim()
+    if (text && copiedMatches(onScreen, text)) return text
+  } catch {
+    // No Copy button: the window's text it is.
+  }
+  return onScreen
+}
+
+function registerRecordingIpc() {
+  ipcMain.on('recording:start', (_e, kind: RecordKind) => void startRecording(kind === 'call' ? 'call' : 'lecture'))
+  ipcMain.on('recording:finish', () => void finishRecording())
+  ipcMain.on('recording:summarize', (_e, id: string, style: SummaryStyle, place: SavePlace, agentId: string) => void summarizeRecording(id, style, place, agentId))
+  ipcMain.on('recording:open', async (_e, id: string) => {
+    const saved = recordingSaved.get(id)
+    const f = recordings.get(id)
+    try {
+      if (saved?.noteId) await showNote(saved.noteId)
+      else if (saved?.file) await shell.openPath(saved.file)
+      else if (f) shell.showItemInFolder(f.file)
+    } catch (e) {
+      store.set({ error: e instanceof Error ? e.message : String(e) })
+    }
+  })
+}
 
 // ---------------- Files library, questions from your AIs, alerts ----------------
 
@@ -2604,6 +2808,7 @@ function askTyped(text: string) {
 }
 
 function registerIpc() {
+  registerRecordingIpc()
   ipcMain.on('ui:interactive', (_e, interactive: boolean) => {
     hovered = interactive
     liveOverlay()?.setIgnoreMouseEvents(!interactive, { forward: true })
@@ -3390,6 +3595,9 @@ app.whenReady().then(() => {
     pttListen = false
     store.set({ helperReady: false, ...(store.state.reply ? { expanded: true } : {}) })
     if (store.state.phase !== 'idle') goIdle()
+    // A recording ends with the helper: keep and offer what was heard so far.
+    const cut = recordings.helperGone()
+    if (cut) showRecordingCard(cut, 'Recording stopped early because Watson’s voice helper quit. Here’s what it heard.')
   })
   helper.start()
   history.load()

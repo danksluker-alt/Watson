@@ -1097,6 +1097,64 @@ await scenario('Reminders: one item that fails doesn’t sink the rest or get re
   return `Bread and Eggs went in; said: "${said.slice(0, 120)}"`
 })
 
+await scenario('Record a lecture: on-device transcript, then key points into Apple Notes', async () => {
+  await reset()
+  const notesBefore = (await helper('/state')).notesMade.length
+  await talk('Record this lecture')
+  const rec = await until(async () => {
+    const r = (await overlay.evaluate(() => window.watson.getState())).recording
+    return r?.state === 'recording' && r.words >= 15 ? r : null
+  }, 8000)
+  assert(rec.kind === 'lecture', `kind ${rec.kind}`)
+  const started = (await helper('/state')).recordings.at(-1)
+  assert(started.mic && !started.system, `a lecture records the mic only: ${JSON.stringify(started)}`)
+  // Nothing was spoken over the class, and no model call was made to start it.
+  assert(!(await helper('/state')).spoken.some((x) => /record/i.test(x)), 'Watson talked over the lecture')
+  await overlay.mouse.move(5, 700)
+  await overlay.waitForSelector('.pill-label.live.recording', { timeout: 4000 })
+  await shot('95-recording-pill')
+  const apiBefore = (await apiRequests()).length
+  await talk('Stop recording')
+  await overlay.waitForSelector('.rec-card', { timeout: 8000 })
+  assert((await overlay.textContent('.rec-preview')).includes('supply and demand'), 'the transcript preview is missing')
+  assert((await apiRequests()).length === apiBefore, 'stopping cost an API call')
+  // Nothing is chosen for you: Summarize waits for a summary and a place.
+  assert(await overlay.isDisabled('.rec-card .btn.primary'), 'Summarize was ready before anything was picked')
+  await shot('96-recording-card')
+  await overlay.click('.rec-card .chip:has-text("Key points")')
+  await overlay.click('.rec-card .chip:has-text("Apple Notes")')
+  await overlay.click('.rec-card .btn.primary')
+  // The transcript goes as a file, after the usual Send card.
+  await overlay.waitForSelector('.confirm .file-chip', { timeout: 10_000 })
+  await overlay.click('.confirm .btn.primary')
+  const sent = await until(async () => (await helper('/state')).sent.find((x) => /transcript of a lecture/.test(x.text)), 10_000)
+  assert(sent.files.length === 1 && sent.files[0].endsWith('.txt'), `files ${JSON.stringify(sent.files)}`)
+  await overlay.waitForSelector('.rec-card[data-step="saved"]', { timeout: 20_000 })
+  const made = (await helper('/state')).notesMade.slice(notesBefore)
+  assert(made.length === 1 && /<h1>Lecture — /.test(made[0]) && /<li><b>Demand<\/b>/.test(made[0]) && /<h3>Due<\/h3>/.test(made[0]), `note: ${made[0]?.slice(0, 300)}`)
+  await shot('97-recording-saved')
+  await overlay.click('.rec-card .btn.small')
+  await until(async () => (await helper('/state')).notesShown.length > 0, 4000)
+  return 'mic only, nothing spoken, no API call to start or stop; transcript sent as a file after Send; key points saved as a formatted note'
+})
+
+await scenario('Record a Zoom call: both sides, and one sentence picks the summary and the place', async () => {
+  await reset()
+  await talk('Record the Zoom call')
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).recording?.words >= 15, 8000)
+  const started = (await helper('/state')).recordings.at(-1)
+  assert(started.mic && started.system, `a call records the Mac's sound and the mic: ${JSON.stringify(started)}`)
+  const sentBefore = (await helper('/state')).sent.length
+  await talk('Stop recording and make the action items in Apple Notes')
+  // Straight to the Send card with the transcript attached; declining sends nothing.
+  await overlay.waitForSelector('.confirm .file-chip', { timeout: 10_000 })
+  assert((await overlay.textContent('.rec-card .chip.on >> nth=0')).includes('Action items'), 'the spoken style is not shown as picked')
+  await overlay.click('.confirm .btn:not(.primary)')
+  await sleep(800)
+  assert((await helper('/state')).sent.length === sentBefore, 'sent without Send')
+  return 'mic + call sound; "action items in Apple Notes" went straight to the Send card; Cancel sent nothing'
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })
@@ -2038,7 +2096,7 @@ await scenario('Menu bar popover: round actions, Mute toggles, a typed question 
   await pop.waitForSelector('.tray-action[data-action="mute"]', { timeout: 10_000 })
   await until(visible, 5000)
   const labels = await pop.$$eval('.tray-action-label', (els) => els.map((e) => e.textContent))
-  assert(labels.join(',') === 'Dictate,Talk live,Dashboard,Mute,Hide', `actions: ${labels.join(', ')}`)
+  assert(labels.join(',') === 'Dictate,Talk live,Dashboard,Mute,Record', `actions: ${labels.join(', ')}`)
   assert((await pop.textContent('.tray-status')) === 'Ready', `status: ${await pop.textContent('.tray-status')}`)
   assert(await pop.$('.tray-input[placeholder="Ask Watson…"]'), 'no Ask box')
   assert((await pop.$$('.tray-chip')).length >= 2, 'no suggestions')

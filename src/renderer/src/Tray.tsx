@@ -16,6 +16,14 @@ const Eye = ({ off, size = 20 }: { off?: boolean; size?: number }) => (
   </svg>
 )
 
+/** Record: a ring with a dot; while recording, a stop square. */
+const RecordIcon = ({ on, size = 20 }: { on?: boolean; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden stroke="currentColor" strokeWidth={1.9}>
+    <circle cx="12" cy="12" r="8.5" />
+    {on ? <rect x="9" y="9" width="6" height="6" rx="1.2" fill="currentColor" stroke="none" /> : <circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none" />}
+  </svg>
+)
+
 type ActionDef = { id: TrayAction; label: string; icon: React.ReactNode; on?: boolean; keys?: string; title: string }
 
 /** Arrow keys move between buttons: left/right within a row, up/down between rows. */
@@ -109,6 +117,7 @@ export function TrayPage() {
 
   const muted = info?.muted ?? s?.muted ?? false
   const hidden = info?.hidden ?? false
+  const recording = Boolean(s?.recording)
   const phase = s?.phase ?? 'idle'
   const listening = phase === 'listening'
   const status = trayStatus({ phase, muted, hidden, live: live?.text, helperReady: s?.helperReady })
@@ -122,7 +131,10 @@ export function TrayPage() {
     { id: 'live', label: 'Talk live', icon: <Wave size={20} />, on: listening && s?.capture === 'live', keys: liveKeys, title: 'Talk live' },
     { id: 'dashboard', label: 'Dashboard', icon: <Grid size={19} />, title: 'Open the dashboard' },
     { id: 'mute', label: muted ? 'Muted' : 'Mute', icon: <Speaker size={20} off={muted} />, on: muted, title: muted ? 'Unmute Watson' : 'Mute Watson' },
-    { id: 'hide', label: hidden ? 'Hidden' : 'Hide', icon: <Eye off={hidden} />, on: hidden, title: hidden ? 'Show Watson' : 'Hide Watson' },
+    // Hide Watson lives in the right-click menu; this spot records a lecture or a call.
+    hidden
+      ? { id: 'hide', label: 'Hidden', icon: <Eye off />, on: true, title: 'Show Watson' }
+      : { id: 'record', label: recording ? 'Finish' : 'Record', icon: <RecordIcon on={recording} />, on: recording, title: recording ? 'Finish recording' : 'Record a lecture or a call' },
   ]
 
   const send = () => {

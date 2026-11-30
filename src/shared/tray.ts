@@ -13,7 +13,7 @@ export type TrayInfo = {
   shown: number
 }
 
-export type TrayAction = 'dictate' | 'live' | 'dashboard' | 'mute' | 'hide' | 'draft' | 'settings' | 'quit' | 'close'
+export type TrayAction = 'dictate' | 'live' | 'dashboard' | 'mute' | 'hide' | 'record' | 'draft' | 'settings' | 'quit' | 'close'
 
 export type TrayIconState = 'idle' | 'listening' | 'muted' | 'hidden'
 

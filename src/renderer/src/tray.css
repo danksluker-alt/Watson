@@ -425,3 +425,10 @@ html[data-view='tray'] #root {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Recording: the badge turns red while it records. */
+.tray-action[data-action='record'][data-on='true'] .tray-badge {
+  background: linear-gradient(160deg, #ff6961, #ff3b30);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(255, 59, 48, 0.4);
+}

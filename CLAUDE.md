@@ -442,3 +442,14 @@
   paint), so the light scenario asserts no running animation on the resting island. "Hey Watson" (on-device
   recognition) is the helper's main idle cost. To inspect the installed app: `open -a /Applications/Watson.app
   --args --remote-debugging-port=9334` and connect Playwright over CDP.
+- Recording (`src/main/recorder.ts`, pure rules in `src/shared/recording.ts`): helper `record.start {mic, system}` /
+  `record.stop`; mic via AVCaptureSession forced to mono float (the M1 mic's 3-channel buffers crashed
+  `AVAudioPCMBuffer`), call sound via SCStream audio (`excludesCurrentProcessAudio`), each through its own
+  SpeechTranscriber (macOS 26+, on device) → `{ev:"record.text", src, text, at}`. No audio kept; segments go to
+  userData/recordings/<id>.jsonl as they come, the transcript .txt at stop. Start/stop by voice is local
+  (`matchRecordCommand`, no API call, nothing spoken); tray Record picks call vs lecture by running call apps
+  (`callOrLecture`). `recording` block → `summarizeRecording` = `delegations.start` with the .txt in `files`
+  (Send card first); `Delegations.deps.takeAnswer` skips the Haiku summary, the Copy button gives the Markdown
+  (`exactAnswer`), `notesHtml` → `createNoteHtml` (or a .md in Documents/Watson Notes). Fake helper: record.*,
+  `notesMade`, `notesShown`, `recordings`.
+

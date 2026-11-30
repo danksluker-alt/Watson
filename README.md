@@ -196,6 +196,26 @@ to Watson's model. Say "comma", "period", "question mark", "colon", "new line", 
 **"scratch that"** removes the last thing you dictated, **"capitalize that"** and **"all caps that"** change
 it. Handled on this Mac, free.
 
+## Record a lecture or a call
+
+Be in the room, not in your notes. Say **"Record this lecture"** or **"Record the Zoom call"**, or press
+**Record** in the menu bar popover (or right-click the pill → Record). The pill shows a red dot, the class
+or meeting name from your calendar, and the time.
+
+- **A lecture** records the room through the mic. **A call** also records what your Mac plays (Zoom, Meet,
+  Teams: everyone else on the call), so both sides are in the transcript. The menu bar button picks a call
+  when a call app is open.
+- It's turned into text **on your Mac** by Apple's speech recognition as it goes. The audio is never kept
+  or sent anywhere. The first time, macOS may download its speech model.
+- When it's over, hover the pill and press the red square, or say **"Stop recording"**. A card shows what
+  was heard; pick a **summary** (key points, detailed notes, study guide, action items), where to **save**
+  it (Apple Notes, a Markdown file in Documents › Watson Notes, or just on screen) and **which AI** writes
+  it. Watson hands the transcript to that AI as a file, with its usual Send card first, so it uses your own
+  plan, not Watson's API budget. The notes land as a formatted note with the date in its title.
+- All in one go: **"Stop recording and make a study guide in Apple Notes."**
+- Recording a call needs Screen & System Audio Recording for Watson. Some places require everyone's
+  consent to be recorded: the red dot stays on the pill the whole time.
+
 ## Modes
 
 The dashboard's **Modes** tab has starters that give Watson a job for a while, each with the orb in its

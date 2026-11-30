@@ -148,6 +148,17 @@ export async function createNote(title: string, body: string): Promise<NotesData
   return { notes: [], open: { title, body, modified: Date.now() } }
 }
 
+/** A new note from ready-made Notes HTML (headings, lists): its id, to open it later. */
+export async function createNoteHtml(html: string): Promise<string> {
+  const id = await osascript(`tell application "Notes" to get id of (make new note with properties {body:${asString(html)}})`, 20_000)
+  return String(id).trim()
+}
+
+/** Shows a note in Notes (brings Notes forward). */
+export async function showNote(id: string): Promise<void> {
+  await osascript(`tell application "Notes"\nshow note id ${asString(id)}\nactivate\nend tell`, 10_000)
+}
+
 export function notesForModel(n: NotesData) {
   if (n.open) return { title: n.open.title, text: n.open.body.slice(0, 2500), widget: 'shown to the user already' }
   return { count: n.notes.length, notes: n.notes.map((x) => `${x.title} — ${x.snippet.slice(0, 80)}`), widget: 'shown to the user already' }
