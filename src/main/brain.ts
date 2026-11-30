@@ -87,6 +87,8 @@ export type ToolHost = {
   self?: (action: string, tab?: string) => string
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
+  /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
+  sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp') => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
   capabilities?: () => Promise<{ text: string; data: CapabilitiesData }>
   helper: Helper
@@ -389,6 +391,11 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       name: 'world_clock',
       description: 'Show the time in other cities as clock widgets.',
       input_schema: { type: 'object', properties: { cities: { type: 'array', items: { type: 'string' } } }, required: ['cities'] },
+    },
+    {
+      name: 'send_message',
+      description: 'Text a person with Messages (default) or WhatsApp: "text Mom I\'m on my way", "WhatsApp Sam the address". to = their name as in Contacts, or a phone number. Watson shows a card with their photo, number and the words; nothing is sent until the user presses Send. Write the message as the user would, in first person, without quotes.',
+      input_schema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' }, via: { type: 'string', enum: ['messages', 'whatsapp'] } }, required: ['to', 'text'] },
     },
     {
       name: 'save_link',
@@ -1199,6 +1206,13 @@ export class Brain {
         const c = await worldClock(cities)
         host.addBlocks([{ type: 'clock', data: c }])
         return JSON.stringify(clockForModel(c))
+      }
+      case 'send_message': {
+        const { to, text, via } = (input ?? {}) as { to?: string; text?: string; via?: 'messages' | 'whatsapp' }
+        if (!host.sendMessage) return 'Messages aren\'t available here.'
+        const said = await host.sendMessage(String(to ?? ''), String(text ?? ''), via)
+        // Sent, or nothing to send yet (who is it?): the words stand. Declined: not sent.
+        return outcome({ tool: name, status: /^Not sent/.test(said) ? 'failed' : 'done', what: 'the message', ...(/^Not sent/.test(said) ? { why: 'you didn’t send it' } : {}) }, said)
       }
       case 'save_link': {
         const { url, title } = (input ?? {}) as { url?: string; title?: string }

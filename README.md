@@ -221,6 +221,13 @@ or meeting name from your calendar, and the time.
 - Recording a call needs Screen & System Audio Recording for Watson. Some places require everyone's
   consent to be recorded: the red dot stays on the pill the whole time.
 
+## Quick messages
+
+**"Text Mom I'm on my way"** or **"WhatsApp Sam the address"**: Watson finds them in Contacts and shows a
+card with their photo, number and the message as it will look (click it to edit). Nothing goes until you
+press **Send**. Messages sends it (iMessage, or a text message); WhatsApp opens the chat with the words in
+and sends. Several people with that name: Watson asks which.
+
 ## Library
 
 The dashboard's **Library** keeps what Watson made or kept for you, grouped by day: recordings (listen,

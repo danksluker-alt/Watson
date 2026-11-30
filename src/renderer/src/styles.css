@@ -12033,3 +12033,74 @@ html[data-view='home'] body {
 .draft-file:hover .draft-file-x {
   opacity: 1;
 }
+
+/* ---- A message to someone: who, their number, and the app ---- */
+.msg-to {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.msg-photo {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #a3a8b5, #6e7380);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.msg-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.msg-initials {
+  font-size: 16px;
+  font-weight: 650;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+.msg-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.msg-name {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--label);
+}
+.msg-detail {
+  font-size: 12px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.msg-via {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #fff;
+}
+.msg-via.im {
+  background: linear-gradient(180deg, #5ad06a, #2fb34a);
+}
+.msg-via.wa {
+  background: linear-gradient(180deg, #3ad16b, #1aa952);
+}
+/* The words, as the bubble they'll be. */
+.card.confirm.message .confirm-body,
+.card.confirm.message .confirm-edit {
+  align-self: flex-end;
+  max-width: 88%;
+  margin-left: auto;
+  padding: 9px 13px;
+  border-radius: 18px 18px 6px 18px;
+  color: #fff;
+  background: linear-gradient(180deg, #3a9bff, #0a7cff);
+}

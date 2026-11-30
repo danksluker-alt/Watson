@@ -81,6 +81,8 @@ import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
+import { contactPhoto, pickPhone, sendIMessage, sendWhatsApp } from './tools/messaging'
+import { findContacts } from './tools/contacts'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -1869,6 +1871,36 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
+    sendMessage: async (to, text, via) => {
+      const words = text.trim()
+      if (!words) return 'Say what the message should say.'
+      // Who: a number as given, else the Contacts match (one clear person, or ask which).
+      let name = to.trim()
+      let number = /^[+\d][\d\s().-]{5,}$/.test(name) ? name : ''
+      let photo: string | undefined
+      if (!number) {
+        const found = await findContacts(name)
+        const exact = found.people.filter((p) => p.name.toLowerCase() === name.toLowerCase())
+        const people = (exact.length ? exact : found.people).filter((p) => pickPhone(p))
+        if (!people.length) return found.people.length ? `${found.people[0].name} has no phone number in Contacts.` : `There's no one called “${name}” in Contacts. Say their full name, or the number.`
+        if (people.length > 1) return `Several contacts match: ${people.slice(0, 5).map((p) => p.name).join(', ')}. Ask which one (nothing was sent).`
+        const p = people[0]
+        name = p.name
+        number = pickPhone(p) ?? ''
+        photo = await contactPhoto(p.id)
+      }
+      const app = via === 'whatsapp' ? 'WhatsApp' : 'Messages'
+      const ok = await approve(`Send to ${name}?`, words, 'Send', { text: words, to: number, via: app }, { contact: { name, detail: number, photo, via: app } })
+      if (!ok) return 'Not sent: the user didn’t send it.'
+      try {
+        if (app === 'WhatsApp') await sendWhatsApp(number, ok.text)
+        else await sendIMessage(number, ok.text)
+        console.log(`[watson] message sent with ${app}`)
+        return `Sent to ${name} with ${app}.`
+      } catch (e) {
+        throw new Error(`${app} didn't send it: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    },
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -2523,8 +2555,8 @@ function confirm(title: string, body: string, actionLabel: string, opts: { paylo
  * An OK for exactly this payload; resolves with the approved, frozen copy (null: declined). The card
  * shows `body` (the payload's text, editable): an edit becomes the new payload, which is what runs.
  */
-async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string; signal?: AbortSignal }): Promise<T | null> {
-  const { id, done } = openConfirm(title, body, actionLabel, { payload, editable: true, files: extra?.files, warning: extra?.warning })
+async function approve<T extends { text: string }>(title: string, body: string, actionLabel: string, payload: T, extra?: { files?: AttachedFile[]; warning?: string; signal?: AbortSignal; contact?: PendingConfirm['contact'] }): Promise<T | null> {
+  const { id, done } = openConfirm(title, body, actionLabel, { payload, editable: true, files: extra?.files, warning: extra?.warning, contact: extra?.contact })
   // Called off while the card is up (the turn was stopped): the card goes, as a No.
   const withdraw = () => confirms.get(id)?.(false)
   if (extra?.signal?.aborted) withdraw()
@@ -2580,7 +2612,7 @@ function editConfirm(id: string, text: string): string | null {
   return hash
 }
 
-function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean; files?: AttachedFile[]; warning?: string } = {}): { id: string; done: Promise<boolean> } {
+function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean; files?: AttachedFile[]; warning?: string; contact?: PendingConfirm['contact'] } = {}): { id: string; done: Promise<boolean> } {
   const id = `c${++confirmSeq}`
   const hash = approvals.bind(id, opts.payload ?? { title, body, actionLabel })
   const item: PendingConfirm = {
@@ -2593,6 +2625,7 @@ function openConfirm(title: string, body: string, actionLabel: string, opts: { p
     // Names only on the card (the paths are in the approved payload).
     ...(opts.files?.length ? { files: opts.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind })) } : {}),
     ...(opts.warning ? { warning: opts.warning } : {}),
+    ...(opts.contact ? { contact: opts.contact } : {}),
   }
   if (store.state.confirm) confirmQueue.push(item)
   else store.set({ confirm: item, expanded: true })

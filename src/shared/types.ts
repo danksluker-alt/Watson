@@ -350,6 +350,8 @@ export type PendingConfirm = {
   files?: { name: string; size: number; kind: import('./files').FileKind }[]
   /** A caution under the body ("Over 25 MB: Claude may not take it"). */
   warning?: string
+  /** A message to someone: who (their Contacts photo), their number and the app it goes through. */
+  contact?: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' }
 }
 
 /** What Watson can do on this Mac right now (the capabilities tool and its card). */

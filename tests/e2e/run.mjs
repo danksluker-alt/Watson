@@ -1202,6 +1202,22 @@ await scenario('AirPods connecting: a short 3D moment in the island, then back t
   return 'shown with its name, then gone by itself'
 })
 
+await scenario('Text someone: their contact on a card, sent with Messages only after Send', async () => {
+  await reset()
+  const before = (await helper('/state')).exec.length
+  await talk("Text Anabel I'm on my way")
+  await overlay.waitForSelector('.confirm.message .msg-to', { timeout: 10_000 })
+  assert((await overlay.textContent('.msg-name')).includes('Anabel Costa'), 'wrong person')
+  assert((await overlay.textContent('.msg-detail')).includes('+351'), 'no number')
+  const early = (await helper('/state')).exec.slice(before).filter((e) => /application "Messages"/.test(e.script))
+  assert(!early.length, 'sent before Send')
+  await shot('102-message-card')
+  await overlay.click('.confirm .btn.primary')
+  const sent = await until(async () => (await helper('/state')).exec.slice(before).find((e) => /application "Messages"/.test(e.script) && /send/.test(e.script)), 8000)
+  assert(sent.script.includes("I'm on my way") && sent.script.includes('+351 912 345 678'), sent.script)
+  return 'Anabel Costa’s card (name, number, Messages); sent the words to her iPhone number only after Send'
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })

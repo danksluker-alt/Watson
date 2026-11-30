@@ -114,6 +114,14 @@ function useSounds(s: UIState | null) {
  * A card waiting for an OK. Its OK is bound to the exact payload (the hash on the card). An editable
  * card (a hand-off's text) can be changed in place; Send then approves the text as it stands.
  */
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('')
+
 function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
   const [text, setText] = useState(c.body)
   const [editing, setEditing] = useState(false)
@@ -121,8 +129,19 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
   useEffect(() => setText(c.body), [c.hash]) // eslint-disable-line react-hooks/exhaustive-deps
   const ok = () => window.watson.answerConfirm(c.id, true, c.hash, c.editable && text !== c.body ? text : undefined)
   return (
-    <motion.div className={`card confirm${c.changed ? ' changed' : ''}`} data-hash={c.hash} initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
-      <div className="confirm-title">{c.title}</div>
+    <motion.div className={`card confirm${c.changed ? ' changed' : ''}${c.contact ? ' message' : ''}`} data-hash={c.hash} initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
+      {c.contact ? (
+        <div className="msg-to">
+          <span className="msg-photo">{c.contact.photo ? <img src={c.contact.photo} alt="" draggable={false} /> : <span className="msg-initials">{initials(c.contact.name)}</span>}</span>
+          <span className="msg-who">
+            <span className="msg-name">{c.contact.name}</span>
+            <span className="msg-detail">{c.contact.detail}</span>
+          </span>
+          <span className={`msg-via ${c.contact.via === 'WhatsApp' ? 'wa' : 'im'}`}>{c.contact.via}</span>
+        </div>
+      ) : (
+        <div className="confirm-title">{c.title}</div>
+      )}
       {c.editable && editing ? (
         <textarea className="confirm-edit" value={text} rows={Math.min(8, Math.max(2, text.split('\n').length + 1))} autoFocus onFocus={() => window.watson.focus()} onChange={(e) => setText(e.target.value)} onBlur={() => text !== c.body && window.watson.editConfirm(c.id, text)} />
       ) : (

@@ -503,4 +503,10 @@
   `drop`). The page's drop gives paths (`files.pathFor`) → `dropFiles` → `draft.files` (chips in the
   composer). Send to an AI: `delegations.start(..., { files })`; to Watson: `droppedNote()` on that turn's
   context with the exact paths for attach_files. Fake helper POST `/drag`.
+- Quick messages: brain tool `send_message {to, text, via}` → `host.sendMessage` (index.ts): a number as given,
+  else `findContacts` (an exact name wins; several = ask which, nothing sent), `pickPhone` (mobile first),
+  `contactPhoto` (Contacts image → sips → small JPEG data URL; off under WATSON_FAKE_OS) → `approve` with
+  `contact` (the card shows photo, number, app, the words as a bubble; editable) → `sendIMessage`
+  (Messages scripting, iMessage else SMS) or `sendWhatsApp` (whatsapp://send link, then Return in
+  WhatsApp). Never sent without the card's Send. `src/main/tools/messaging.ts`.
 
