@@ -8,9 +8,13 @@ files:
   # The natural voice (onnxruntime-node): only the macOS arm64 binaries, not Windows/Linux ones.
   - "!node_modules/onnxruntime-node/bin/napi-v*/{win32,linux}/**"
   - "!node_modules/onnxruntime-node/bin/napi-v*/darwin/x64/**"
+  # koffi (native calls for the island window): only the Apple Silicon build ships.
+  - "!node_modules/koffi/build/koffi/{darwin_x64,freebsd_*,linux_*,openbsd_*,win32_*,musl_*}/**"
+  - "!node_modules/koffi/src/**"
 # Native code can't load from inside app.asar.
 asarUnpack:
   - node_modules/onnxruntime-node/bin/**
+  - node_modules/koffi/build/koffi/darwin_arm64/**
 extraResources:
   - from: helper/build/watson-helper
     to: watson-helper

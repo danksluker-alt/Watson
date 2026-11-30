@@ -11404,18 +11404,18 @@ html[data-view='home'] #root,
   content: '';
   position: absolute;
   top: 0;
-  width: 14px;
-  height: 14px;
+  width: 7px;
+  height: 7px;
   pointer-events: none;
 }
-/* Wide, soft curves where it flows out of the edge (antialiased: a half-pixel feather). */
+/* Small soft curves where it meets the edge, like the camera notch (antialiased: a half-pixel feather). */
 .island.notch::before {
-  left: -14px;
-  background: radial-gradient(circle at 0 100%, transparent 13.4px, #000 14px);
+  left: -7px;
+  background: radial-gradient(circle at 0 100%, transparent 6.5px, #000 7px);
 }
 .island.notch::after {
-  right: -14px;
-  background: radial-gradient(circle at 100% 100%, transparent 13.4px, #000 14px);
+  right: -7px;
+  background: radial-gradient(circle at 100% 100%, transparent 6.5px, #000 7px);
 }
 .island.notch-rest .pill {
   justify-content: center;

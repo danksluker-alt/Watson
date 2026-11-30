@@ -76,6 +76,7 @@ import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
+import { keepStillAcrossSpaces } from './stationary'
 import { duration, fileTitle, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
@@ -258,6 +259,28 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
 
 /** How far a full-screen app's menu bar has come down over the notch (0 = it's up). */
 let menubarDown = 0
+let menubarGuard: NodeJS.Timeout | null = null
+
+/** A safety net: the pointer well below the top for 3 s means the bar is up, whatever was last heard. */
+function watchMenubarStuck() {
+  if (menubarGuard) return
+  let awaySince = 0
+  menubarGuard = setInterval(() => {
+    if (!menubarDown) {
+      if (menubarGuard) clearInterval(menubarGuard)
+      menubarGuard = null
+      return
+    }
+    const p = screen.getCursorScreenPoint()
+    const top = screen.getDisplayNearestPoint(p).bounds.y
+    if (p.y - top < 120) awaySince = 0
+    else if (!awaySince) awaySince = Date.now()
+    else if (Date.now() - awaySince > 3000) {
+      menubarDown = 0
+      if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 220, (t) => 1 - Math.pow(1 - t, 3))
+    }
+  }, 500)
+}
 const syncMenubarWatch = () => {
   const s = getSettings()
   // Follow a full-screen menu bar as a notch, or while hidden (a peek rides down with it too).
@@ -544,6 +567,8 @@ function createOverlay() {
   })
   overlay.setAlwaysOnTop(true, 'screen-saver')
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  // Swiping between desktops: the island stays where it is instead of sliding away and back.
+  void keepStillAcrossSpaces(overlay)
   overlay.setIgnoreMouseEvents(true, { forward: true })
   // Clicking away (to read a message, say) puts an unsent draft away in the pill instead of losing it.
   overlay.on('blur', () =>
@@ -1369,6 +1394,7 @@ function onHelperEvent(e: HelperEvent) {
       if (getSettings().pillShape !== 'notch' && !getSettings().hidden) break
       menubarDown = down
       if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, e.shown ? 250 : 220, (t) => 1 - Math.pow(1 - t, 3))
+      if (down) watchMenubarStuck()
       break
     }
     case 'record.text':

@@ -578,8 +578,9 @@ export function Overlay() {
   const veil = reduceMotion
     ? { left, width, height, borderRadius: 19, scale: 1, opacity: 0 }
     : notch
-      ? { left: s.layout.centerX - 44, width: 88, height: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, scale: 1, opacity: 0 }
-      : { left: s.layout.centerX - 14, width: 28, height: 5, borderRadius: 3, scale: 1, opacity: 0 }
+      ? // The whole notch (its curves, light and orb with it) slides up into the edge in one piece.
+        { left, width, height, ...corners, y: -(height + 12), scale: 1, opacity: 1 }
+      : { left: s.layout.centerX - 14, width: 28, height: 5, borderRadius: 3, y: 0, scale: 1, opacity: 0 }
 
   return (
     <div className="stage">
@@ -611,12 +612,12 @@ export function Overlay() {
         }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
-        animate={veiled ? veil : { left, width, height, ...corners, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}
+        animate={veiled ? veil : { left, width, height, ...corners, y: 0, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}
         whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled && !notch ? { scale: 1.04 } : undefined}
         transition={
           veiled
             ? notch
-              ? { type: 'spring', visualDuration: 0.42, bounce: 0, opacity: { duration: 0.3, delay: 0.12, ease: [0.4, 0, 1, 1] } }
+              ? { type: 'spring', visualDuration: 0.5, bounce: 0 }
               : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
             : notch && !growing
               ? // A notch closes in one smooth motion (width and depth together), no folding in two steps.

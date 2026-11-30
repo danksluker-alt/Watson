@@ -520,8 +520,13 @@
 - AI hand-offs in the pill: `LiveItem` carries `agents` (logos via `AgentMark`, stacked), `sub` (the AI's latest
   line from `job.reply`, `latestLine`) and `ask` (one open approval with a clear allow/deny among its own buttons:
   ✓/✕ in the pill → `answerAgentAsk` button, same checks as the card). Several separate jobs merge into one
-  "N AIs working" note. Notch: hides by folding up in place (`veiledBounds` = its own spot), closes in one
+  "N AIs working" note. Notch: hides by sliding up into the edge in one piece (`y`, `veiledBounds` = its own spot), closes in one
   smooth spring, rounder (bottom radius half its depth, 14 px shoulders). Full-screen menu bar: the notch goes
   up only after the pointer has been out of the bar 0.55 s with no menu open (`menuOpen`: a window at the
-  pop-up menu level) and no button held.
+  pop-up menu level whose top is right under the bar) and no button held; never held more than 6 s, and main's
+  `watchMenubarStuck` brings it up when the pointer is 120 px+ below the top for 3 s.
+- Spaces: `src/main/stationary.ts` sets the overlay NSWindow's collectionBehavior (canJoinAllSpaces + stationary +
+  ignoresCycle + fullScreenAuxiliary) through koffi/objc_msgSend, so a desktop swipe doesn't slide the island
+  away. Off under WATSON_FAKE_OS; any failure leaves Electron's defaults. electron-builder unpacks koffi's
+  darwin_arm64 binary and drops the other platforms.
 

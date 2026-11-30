@@ -3739,8 +3739,10 @@ enum MenuBarWatch {
         } else {
             // macOS keeps the bar down while the pointer is in it, while one of its menus is open, and a
             // moment after the pointer leaves: the notch goes up only when the bar does.
-            if fromTop <= barHeight(sc) + 8 || NSEvent.pressedMouseButtons & 1 == 1 || menuOpen() {
-                outSince = nil
+            // Never held down for long by a menu: 6 s away from the bar and it goes up regardless.
+            let away = outSince.map { Date().timeIntervalSince($0) } ?? 0
+            if fromTop <= barHeight(sc) + 8 || (away < 6 && (NSEvent.pressedMouseButtons & 1 == 1 || menuOpen())) {
+                if fromTop <= barHeight(sc) + 8 { outSince = nil } else if outSince == nil { outSince = Date() }
                 return
             }
             if outSince == nil { outSince = Date() }
@@ -3754,11 +3756,18 @@ enum MenuBarWatch {
 
     static var outSince: Date?
 
-    /// A menu from the menu bar is open (its window sits at the pop-up menu level).
+    /// A menu dropped down from the menu bar is open: a window at the pop-up menu level whose top sits right
+    /// under the bar (other apps keep windows at that level elsewhere all the time; those don't count).
     static func menuOpen() -> Bool {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        return list.contains { ($0[kCGWindowLayer as String] as? Int) == menuLevel }
+        let bar = lastBar > 10 ? lastBar : 30
+        return list.contains { w in
+            guard (w[kCGWindowLayer as String] as? Int) == menuLevel, let b = w[kCGWindowBounds as String] as? [String: Any] else { return false }
+            let y = (b["Y"] as? Double) ?? Double((b["Y"] as? Int) ?? -1)
+            let h = (b["Height"] as? Double) ?? Double((b["Height"] as? Int) ?? 0)
+            return y >= bar - 4 && y <= bar + 6 && h > 20
+        }
     }
 }
 
