@@ -3,6 +3,7 @@
 // safeStorage and written to secrets.json as ciphertext only.
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
+import { cleanWordbook } from '@shared/wordbook'
 import path from 'node:path'
 import type { AgentTarget, SecretName, SecretStatus, Settings } from '@shared/types'
 import { ASSISTANTS, assistantAgent, foldAgents } from '@shared/aiApps'
@@ -80,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Hold-to-talk is off until chosen (a held key that suddenly listens would be a surprise).
   holdKey: 'off',
   holdTarget: 'watson',
+  wordbook: { words: [], replacements: [], snippets: [] },
 }
 
 const SECRET_NAMES: SecretName[] = ['anthropic', 'xai']
@@ -105,6 +107,7 @@ export function getSettings(): Settings {
   if (!cached) {
     const saved = readJson<Partial<Settings>>('settings.json', {})
     cached = { ...DEFAULT_SETTINGS, ...saved }
+    cached.wordbook = cleanWordbook(saved.wordbook)
     // The old default filled in the time-zone guess ("Denver" for Utah): that means automatic.
     cached.homeCity = migrateHomeCity(saved.homeCity)
     // Older settings files have agents without a kind. "Claude" and "Claude (web)" fold into one
@@ -119,6 +122,7 @@ export function getSettings(): Settings {
 
 export function updateSettings(patch: Partial<Settings>): Settings {
   cached = { ...getSettings(), ...patch }
+  if (patch.wordbook) cached.wordbook = cleanWordbook(patch.wordbook)
   writeJson('settings.json', cached)
   return cached
 }

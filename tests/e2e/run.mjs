@@ -313,6 +313,48 @@ await scenario('Click opens dictation: nothing is sent until Send', async () => 
   }
 })
 
+await scenario('Your words: spellings, replacements and a snippet in dictation; the recognizer expects them', async () => {
+  // Added in Settings → Your words, the way a person would.
+  const set = await openSettingsWin()
+  await set.fill('.wordbook .wb-add-word', 'Supabase')
+  await set.press('.wordbook .wb-add-word', 'Enter')
+  await set.waitForSelector('.wb-chip:has-text("Supabase")', { timeout: 3000 })
+  await set.click('.wb-new:has-text("Add a replacement")')
+  await set.fill('.wb-pair input[aria-label="When I say"]', 'cloud code')
+  await set.fill('.wb-pair input[aria-label="Write"]', 'Claude Code')
+  await set.press('.wb-pair input[aria-label="Write"]', 'Enter')
+  await set.click('.wb-new:has-text("Add a snippet")')
+  await set.fill('.wb-snippet input[aria-label="Say"]', 'my signature')
+  await set.fill('.wb-snippet textarea', 'Best,\nDan')
+  await set.click('.wb-head:has-text("Snippets")')
+  await until(async () => {
+    const b = (await overlay.evaluate(() => window.watson.getSettings())).wordbook
+    return b.words.includes('Supabase') && b.replacements.length === 1 && b.snippets[0]?.text === 'Best,\nDan'
+  }, 4000)
+  await sleep(300)
+  await set.$eval('.wordbook', (el) => el.closest('.group')?.scrollIntoView({ block: 'start' }))
+  await set.screenshot({ path: path.join(shots, '11w-settings-your-words.png') })
+  await set.close()
+  const vocab = (await helper('/state')).vocabulary ?? []
+  assert(['Supabase', 'Claude Code', 'my signature'].every((w) => vocab.includes(w)), `vocabulary ${JSON.stringify(vocab)}`)
+  await setMode('review')
+  try {
+    await overlay.mouse.move(5, 700)
+    await overlay.click('.pill')
+    await until(async () => (await helper('/state')).listening, 4000)
+    await helper('/say', { text: 'Tell Ana the supabase fix is in cloud code my signature' })
+    await overlay.waitForSelector('.draft textarea', { timeout: 8000 })
+    await until(async () => (await overlay.inputValue('.draft textarea')).includes('Dan'), 4000)
+    const draft = await overlay.inputValue('.draft textarea')
+    assert(draft === 'Tell Ana the Supabase fix is in Claude Code Best,\nDan', `draft: ${JSON.stringify(draft)}`)
+    await overlay.evaluate(() => window.watson.cancelDraft())
+    return 'added in Settings; heard words came out spelled your way, the replacement and the snippet filled in; all three sent to the recognizer'
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ wordbook: { words: [], replacements: [], snippets: [] } }))
+    await setMode('live')
+  }
+})
+
 await scenario('While talking only your words show; click them to type', async () => {
   await setMode('review')
   try {

@@ -12504,3 +12504,109 @@ html[data-appearance='glass'] .card {
   background: rgba(var(--accent-rgb), 0.3);
 }
 
+
+/* ---- Settings → Your words (spellings, replacements, snippets) ---- */
+.wordbook {
+  display: flex;
+  flex-direction: column;
+}
+.wb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 11px 14px;
+}
+.wb-section + .wb-section {
+  border-top: 0.5px solid var(--s-line);
+}
+.wb-head {
+  font-size: 13px;
+  color: var(--s-text);
+  margin-bottom: 2px;
+  cursor: default;
+}
+.wb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.wb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 9px;
+  border-radius: 12px;
+  background: var(--s-field);
+  font-size: 12.5px;
+  color: var(--s-text);
+}
+.wb-chip button,
+.wb-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--s-text-2);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.wb-chip button:hover,
+.wb-remove:hover {
+  background: var(--s-line);
+  color: var(--s-text);
+}
+.settings .wordbook input.text.wb-add-word {
+  width: 130px;
+  height: 24px;
+  padding: 3px 9px;
+  border-radius: 12px;
+}
+.wb-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings .wb-pair input.text {
+  flex: 1;
+  width: auto;
+}
+.wb-arrow {
+  color: var(--s-text-2);
+  font-size: 12px;
+}
+.wb-snippet {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+.wb-snippet + .wb-snippet {
+  padding-top: 6px;
+  border-top: 0.5px dashed var(--s-line);
+}
+.settings .wb-snippet textarea {
+  margin-right: 26px;
+  resize: vertical;
+  min-height: 44px;
+  background: var(--s-field);
+  border: 0;
+  border-radius: 7px;
+  padding: 6px 9px;
+  color: var(--s-text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.settings .wb-snippet textarea:focus {
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.45);
+}
+.wb-new {
+  align-self: flex-start;
+  padding: 2px 0;
+  cursor: pointer;
+}

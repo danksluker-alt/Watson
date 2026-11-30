@@ -9,6 +9,7 @@ import { Orb } from './components/Orb'
 import { FreeAnswersRow, FreeOrderRow } from './FreeSettings'
 import { HOLD_KEYS } from '@shared/holdToTalk'
 import { AboutGroup, ConnectGroup, ToolServersGroup } from './ConnectSettings'
+import { WordbookEditor } from './WordbookSettings'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
   const [name, setName] = useState('')
@@ -358,6 +359,10 @@ export function SettingsPage() {
           </Row>
         )}
         {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}
+      </Group>
+
+      <Group title="Your words" icon={<Checklist size={12} />} tone="gray">
+        <WordbookEditor value={s.wordbook} onSave={(wordbook) => void save({ wordbook })} />
       </Group>
 
       <Group title="Look" icon={<Sparkle size={11} />} tone="purple">

@@ -565,6 +565,8 @@ export type Settings = {
   holdKey: import('./holdToTalk').HoldKey
   /** What holding the key does: talk to Watson, or type the words into the app you're in. */
   holdTarget: 'watson' | 'app'
+  /** Dictation words: spellings, replacements and snippets (src/shared/wordbook.ts). */
+  wordbook: import('./wordbook').Wordbook
 }
 
 /** A change made on the Brain page. */

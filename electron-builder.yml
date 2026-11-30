@@ -5,6 +5,8 @@ directories:
 files:
   - out/**
   - package.json
+  # Licenses of code Watson adapts (MIT notices must ship with the app).
+  - THIRD_PARTY_NOTICES.md
   # The natural voice (onnxruntime-node): only the macOS arm64 binaries, not Windows/Linux ones.
   - "!node_modules/onnxruntime-node/bin/napi-v*/{win32,linux}/**"
   - "!node_modules/onnxruntime-node/bin/napi-v*/darwin/x64/**"

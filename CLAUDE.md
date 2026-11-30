@@ -565,3 +565,8 @@
   `UIState.shelf`/`shelfOpen` → pill note tone `shelf` (not dismissable; hover shows `.pill-shelf`) and island mode
   `shelf` (tiles; a tile's dragstart → `shelf:drag` → `webContents.startDrag`). Ask = shelf → draft files; a
   discarded draft (`ui:cancelDraft`) puts its files back. Esc and click-away close it.
+- Word book (`src/shared/wordbook.ts`, ported from Coucou's FlowText, MIT: THIRD_PARTY_NOTICES.md, shipped in the app):
+  setting `wordbook` {words, replacements, snippets} (`cleanWordbook` on load/save), edited in Settings → Your words
+  (`WordbookEditor`). On each final: spellings + replacements always; snippets only for dictation (review drafts and
+  typing into an app, where `prepareText` marks ⟦n⟧ survive `applyDictation` and are filled per phrase). Its words go
+  to the recognizer `vocabulary`. Coucou: code only, never its name, Mochi, icons, sounds or media (LICENSE-ASSETS).

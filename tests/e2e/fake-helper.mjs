@@ -442,6 +442,7 @@ async function handle(msg) {
   log.commands.push(cmd)
   switch (cmd) {
     case 'configure':
+      log.vocabulary = msg.vocabulary ?? []
       return reply(id)
     case 'wake.start':
       if (!listening) waking = true

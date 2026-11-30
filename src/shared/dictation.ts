@@ -87,14 +87,21 @@ export function graphemes(s: string): number {
   return Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(s)].length : [...s].length
 }
 
-/** Applies one utterance: the new session and the one edit that gets the app's text there. */
-export function applyDictation(state: DictationState, utterance: string): { state: DictationState; edit: DictationEdit } {
+/** The snippet marks (⟦1⟧, from the word book's `prepareText`) replaced by their text. */
+const withSnippets = (s: string, snippets: Record<string, string>) => Object.entries(snippets).reduce((out, [mark, body]) => out.split(mark).join(body), s)
+
+/**
+ * Applies one utterance: the new session and the one edit that gets the app's text there.
+ * `snippets`: marks left in the utterance by the word book, filled in once the phrase is laid out
+ * (so spoken commands and capitals never touch a snippet's own text).
+ */
+export function applyDictation(state: DictationState, utterance: string, snippets: Record<string, string> = {}): { state: DictationState; edit: DictationEdit } {
   const old = state.phrases
   const phrases = [...old]
   let pending: Piece[] = []
   const flush = () => {
     if (!pending.length) return
-    phrases.push(render(pending, phrases.join('')))
+    phrases.push(withSnippets(render(pending, phrases.join('')), snippets))
     pending = []
   }
   for (const c of parseUtterance(utterance)) {

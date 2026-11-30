@@ -58,6 +58,7 @@ import { modes } from './modes'
 import { exportMode, matchModeCommand } from '@shared/modes'
 import { pttIdle, pttStep, type PttEvent } from '@shared/holdToTalk'
 import { applyDictation, emptyDictation, type DictationState } from '@shared/dictation'
+import { applyWordbook, prepareText, wordbookVocabulary } from '@shared/wordbook'
 import { AwakeClock, PendingHandoffs } from './durableHandoffs'
 import { capabilities } from './capabilities'
 import { dialog } from 'electron'
@@ -1636,12 +1637,16 @@ function onHelperEvent(e: HelperEvent) {
       console.log(`[watson] heard ${e.text.split(/\s+/).filter(Boolean).length} words (${dictateApp ? 'into app' : store.state.capture})`)
       attention.touch()
       listening = false
+      // The word book: your spellings and replacements always; snippets only when dictating.
+      const book = getSettings().wordbook
       if (dictateApp) {
-        void typeIntoApp(e.text)
+        const p = prepareText(e.text, book)
+        void typeIntoApp(p.text, p.snippets)
         break
       }
       if (pttListen && ptt.kind !== 'idle') ptt = pttIdle()
       pttListen = false
+      e = { ...e, text: applyWordbook(e.text, book, { snippets: store.state.capture === 'review' }) }
       if (store.state.capture === 'review') appendDraft(e.text)
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
       else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !modes.active()?.live)
@@ -3323,6 +3328,7 @@ function previousAnswer(): { from: string; text: string } | undefined {
 function configureHelper(s: Settings) {
   // The names people say for their AIs, modes included ("Claude Duet", heard as "Claude Do It").
   const vocabulary = [...new Set(withModes(s.agents).flatMap((a) => [a.name, a.name.split(/[\s(]/)[0], ...(a.aliases ?? []).filter((x) => x.includes(' ')).slice(0, 2)]))]
+  vocabulary.push(...wordbookVocabulary(s.wordbook))
   helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
   if (s.holdKey === 'off') helper.send('keys.unwatch')
@@ -4027,7 +4033,7 @@ function endAppDictation() {
 }
 
 /** Types one utterance into the app (one edit: backspaces, then text). Hands-free keeps listening. */
-async function typeIntoApp(text: string) {
+async function typeIntoApp(text: string, snippets: Record<string, string> = {}) {
   const to = store.state.insertTarget
   const now = Date.now()
   if (!to) {
@@ -4037,7 +4043,7 @@ async function typeIntoApp(text: string) {
   }
   // A new app, or a long pause: a new session ("scratch that" never reaches into older text).
   if (!dictation || dictation.target !== to || now - dictation.at > 120_000) dictation = { target: to, state: emptyDictation(), at: now }
-  const { state, edit } = applyDictation(dictation.state, text)
+  const { state, edit } = applyDictation(dictation.state, text, snippets)
   try {
     if (edit.deleteCount || edit.text) await helper.request('ax.edit', { bundleId: to, deleteCount: edit.deleteCount, text: edit.text }, 20_000)
     dictation = { target: to, state, at: Date.now() }
