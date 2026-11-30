@@ -601,3 +601,6 @@
   several different people = an error that asks which. It answers their latest mail ("Re:") only with `reply: true`.
 - Music: an unnamed app for pause/next/resume/now playing = the one playing, else one with a paused track, else the
   default (`activeMusicApp`, never launches an app); a song to play goes to the default app.
+- Panel: a new `.card.choices` / open `.card.agent-ask` is scrolled fully into view in `.panel-scroll` (scrollRef effect
+  in Overlay.tsx), so options and Send never sit under the fade. Clear history lives in Settings → Advanced → History
+  (`ClearHistoryButton`: a second click within 4 s deletes), not in the dashboard sidebar.

@@ -1285,6 +1285,15 @@ td.num {
   font-size: 12px;
 }
 
+/* A button that deletes, armed by a first click: red, so the second click is a clear choice. */
+.btn.danger {
+  background: rgba(255, 69, 58, 0.16);
+  color: #ff453a;
+}
+.btn.danger:hover {
+  background: rgba(255, 69, 58, 0.26);
+}
+
 .error-card {
   display: flex;
   align-items: center;
@@ -10035,6 +10044,8 @@ html[data-view='webclip'] body {
 .file-tile:focus-within .file-actions,
 .file-actions.on { opacity: 1; }
 .file-tile.row .file-actions { margin-top: 0; }
+/* A missing file's fixes wrap onto a second line instead of being cut off mid-word. */
+.file-actions.wrap { flex-wrap: wrap; overflow: visible; }
 
 .file-act {
   height: 22px;

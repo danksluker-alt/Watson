@@ -76,6 +76,31 @@ function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode;
   )
 }
 
+/** Delete all history: a second click within a few seconds confirms (no native dialog, nothing at one click). */
+function ClearHistoryButton() {
+  const [armed, setArmed] = useState(false)
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+  if (done) return <span className="saved"><Check size={12} /> Deleted</span>
+  return (
+    <button
+      className={armed ? 'btn small danger' : 'btn small'}
+      onClick={() => {
+        if (!armed) return setArmed(true)
+        window.watson.clearHistory()
+        setArmed(false)
+        setDone(true)
+      }}
+    >
+      {armed ? 'Click again to delete all' : 'Delete all history…'}
+    </button>
+  )
+}
+
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return <button role="switch" aria-checked={on} className={on ? 'toggle on' : 'toggle'} onClick={() => onChange(!on)} />
 }
@@ -583,7 +608,7 @@ export function SettingsPage() {
         <Row label="Sounds" hint="Soft chimes when Watson listens and answers">
           <Toggle on={s.sounds} onChange={(v) => save({ sounds: v })} />
         </Row>
-        <Row label="Echo cancellation" hint="Lets you interrupt Watson on speakers">
+        <Row label="Let me talk over Watson on speakers" hint="Echo cancellation: the mic ignores Watson's own voice">
           <Toggle on={s.echoCancellation} onChange={(v) => save({ echoCancellation: v })} />
         </Row>
         <Row label="Keep listening after answers" hint="Seconds to wait for a follow-up">
@@ -592,17 +617,23 @@ export function SettingsPage() {
         </Group>
 
         <Group title="Cost">
-          <Row label="Smart model choice" hint="Sonnet only when it’s needed">
+          <Row label="Use the stronger model only when needed" hint="Sonnet for hard requests, the cheaper Haiku for the rest">
             <Toggle on={s.smartRouting} onChange={(v) => save({ smartRouting: v })} />
           </Row>
           <Row label="Web search" hint="About $0.01 per search">
             <Toggle on={s.webSearch} onChange={(v) => save({ webSearch: v })} />
           </Row>
-          <Row label="Daily budget" hint="Watson stops calling the API after this">
+          <Row label="Spend at most, per day" hint="Watson stops calling the Claude API after this">
             <span className="money">
               $
               <input type="number" min={0} step={0.1} value={s.dailyBudgetUsd} onChange={(e) => save({ dailyBudgetUsd: Number(e.target.value) })} />
             </span>
+          </Row>
+        </Group>
+
+        <Group title="History">
+          <Row label="Conversation history" hint="Your conversation with Watson and the AI agents' answers, kept on this Mac">
+            <ClearHistoryButton />
           </Row>
         </Group>
 

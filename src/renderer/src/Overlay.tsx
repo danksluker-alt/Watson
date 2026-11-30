@@ -479,6 +479,30 @@ export function Overlay() {
     return () => clearTimeout(t)
   }, [hover, near])
   const [contentRef, contentH] = useMeasuredHeight()
+  // A card that waits for a pick (choices, an AI's question) is scrolled fully into view when it appears:
+  // its options and Send button must never sit under the fade at the bottom.
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const panelBlocks = s?.panel?.blocks
+  useEffect(() => {
+    const area = scrollRef.current
+    if (!area) return
+    const show = () => {
+      const cards = area.querySelectorAll<HTMLElement>('.card.choices, .card.agent-ask[data-state="open"]')
+      const card = cards[cards.length - 1]
+      if (!card) return
+      const box = area.getBoundingClientRect()
+      const r = card.getBoundingClientRect()
+      // Its bottom in view (a little room for the fade); a tall card shows from its top instead.
+      const by = r.height + 24 > box.height ? r.top - box.top - 8 : r.bottom - box.bottom + 24
+      if (by > 0 || r.top < box.top) area.scrollTop += r.height + 24 > box.height ? r.top - box.top - 8 : Math.max(0, by)
+    }
+    const raf = requestAnimationFrame(show)
+    const later = setTimeout(show, 420) // after the island has grown
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(later)
+    }
+  }, [panelBlocks])
   const prevArea = useRef(0)
   const growDir = useRef(true)
 
@@ -1055,7 +1079,7 @@ export function Overlay() {
                       </div>
                     )}
 
-                    <div className={s.confirm ? 'panel-scroll with-confirm' : 'panel-scroll'}>
+                    <div ref={scrollRef} className={s.confirm ? 'panel-scroll with-confirm' : 'panel-scroll'}>
                       {s.transcript && s.phase !== 'listening' && <div className="you-bubble">{s.transcript}</div>}
                       {s.phase === 'listening' && s.transcript && (
                         <div className="listening-row">

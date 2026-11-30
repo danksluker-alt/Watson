@@ -353,16 +353,6 @@ export function HomePage() {
           <button className="foot-btn" aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
             <Gear size={15} />
           </button>
-          <button
-            className="foot-btn"
-            aria-label="Clear history"
-            title="Clear history"
-            onClick={() => {
-              if (confirm('Clear Watson’s history on this Mac? This can’t be undone.')) window.watson.clearHistory()
-            }}
-          >
-            <Trash size={15} />
-          </button>
         </div>
       </aside>
 

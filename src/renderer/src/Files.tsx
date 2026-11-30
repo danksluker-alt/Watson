@@ -99,10 +99,10 @@ function FileTile({ f, view, agents, list }: { f: LibraryFile; view: FilesView; 
           )}
         </div>
         {f.missing ? (
-          <div className="file-actions on">
+          <div className="file-actions on wrap">
             {f.movedTo && (
               <button className="file-act primary" onClick={() => void window.watson.files.relink(f.id, f.movedTo)} title={f.movedTo}>
-                Found in {folderName(f.movedTo)} · Use it
+                Use the copy in {folderName(f.movedTo)}
               </button>
             )}
             <button className="file-act relink" onClick={() => void window.watson.files.relink(f.id)}>
