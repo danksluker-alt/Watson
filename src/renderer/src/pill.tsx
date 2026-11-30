@@ -24,7 +24,20 @@ const recClock = (ms: number) => {
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
 export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet'
-export type LiveItem = { key: string; text: string; tone: LiveTone }
+/** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
+ *  approval answered right in the pill (its own button labels). */
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string } }
+
+/** The newest line of what an AI is writing, plain and short. */
+function latestLine(reply?: string): string | undefined {
+  const line = (reply ?? '')
+    .split('\n')
+    .map((l) => l.replace(/[*_`#>]+/g, '').replace(/^\s*[-•\d.)]+\s+/, '').trim())
+    .filter((l) => l.length > 2 && !/^(copy|retry|stop)$/i.test(l))
+    .at(-1)
+  if (!line) return undefined
+  return line.length > 40 ? `…${line.slice(-39)}` : line
+}
 
 const RECENT_MS = 12_000
 
@@ -44,20 +57,27 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
       if (active.some((j) => j.status === 'confirming')) items.push({ key, text: `${names} · needs your OK`, tone: 'attention' })
       else if (active.length) {
         const inCount = g.filter((j) => j.status === 'reading' || j.status === 'done').length
-        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : `${names} · ${inCount} of ${g.length} in · ${since}`, tone: 'job' })
+        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : `${inCount} of ${g.length} in · ${since}`, tone: 'job', agents: g.map((x) => x.agent) })
       } else if (recent) items.push({ key, text: `${names} compared`, tone: 'done' })
       continue
     }
     const j = g[0]
     if (j.status === 'confirming') items.push({ key, text: `${j.agent} · needs your OK`, tone: 'attention' })
     else if (j.status === 'choosing') items.push({ key, text: `${j.agent} · pick a chat`, tone: 'attention' })
-    else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job' })
+    else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job', agents: [j.agent] })
     // Picked up again after the Mac slept or Watson restarted: still waiting, nothing was sent twice.
     else if (j.status === 'waiting' && j.resumed && !j.reply) items.push({ key, text: `Waiting for ${j.agent}…`, tone: 'job' })
-    else if (j.status === 'waiting') items.push({ key, text: `${j.agent} is ${j.reply ? 'writing' : 'thinking'} · ${since}`, tone: 'job' })
-    else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job' })
+    else if (j.status === 'waiting') items.push({ key, text: `${j.agent} · ${since}`, tone: 'job', agents: [j.agent], sub: latestLine(j.reply) ?? (j.reply ? 'writing' : 'thinking') })
+    else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job', agents: [j.agent] })
     // Called off before anything was typed (declined, or no chat picked): nothing to report.
     else if (recent && !/^(Cancelled|Not sent)/.test(j.error ?? '')) items.push({ key, text: j.status === 'done' ? `${j.agent} answered` : `${j.agent} didn’t answer`, tone: j.status === 'done' ? 'done' : 'attention' })
+  }
+  // Several AIs working on separate things: one note with their logos stacked, not a carousel.
+  const working = items.filter((i) => i.tone === 'job')
+  if (working.length > 1) {
+    const agents = [...new Set(working.flatMap((i) => i.agents ?? []))]
+    const oldest = Math.min(...jobs.filter((j) => !['done', 'failed'].includes(j.status)).map((j) => j.startedAt ?? now))
+    return [...items.filter((i) => i.tone !== 'job'), { key: `working-${agents.join('+')}`, text: `${agents.length > 1 ? `${agents.length} AIs` : agents[0]} working · ${elapsed(now - oldest)}`, tone: 'job' as const, agents }]
   }
   return items
 }
@@ -121,8 +141,20 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
   // Your AIs waiting on you come first: the attention tone, with how many are waiting.
   const waiting = (s.asks ?? []).filter((a) => a.state === 'open')
+  const one = waiting.length === 1 ? waiting[0] : null
+  // One approval with a clear yes and no among its own buttons: answered right here.
+  const allow = one?.kind === 'approval' ? (one.buttons ?? []).find((b) => /^allow once$/i.test(b)) ?? (one.buttons ?? []).find((b) => /^(allow|approve|yes|continue|ok|run|accept)\b/i.test(b) && !/always/i.test(b)) : undefined
+  const deny = one?.kind === 'approval' ? (one.buttons ?? []).find((b) => /^(deny|don.t allow|no|cancel|reject|decline|stop)\b/i.test(b)) : undefined
   const ask = waiting.length
-    ? [{ key: `ask-${waiting[waiting.length - 1].id}`, text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} · ${waiting[0].kind === 'approval' ? 'needs approval' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`, tone: 'attention' as const }]
+    ? [
+        {
+          key: `ask-${waiting[waiting.length - 1].id}`,
+          text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} · ${waiting[0].kind === 'approval' ? 'needs approval' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`,
+          tone: 'attention' as const,
+          ...(one ? { agents: [one.agent] } : {}),
+          ...(one && allow && deny ? { ask: { id: one.id, hash: one.hash, allow, deny } } : {}),
+        },
+      ]
     : []
   // Things waiting for the conversation to be over (a routine, an answer): a click says them.
   // An AI that answered while you were busy says who, and that a tap reads it.

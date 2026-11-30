@@ -413,6 +413,8 @@ function placeOverlay() {
 /** Where the window sits while Watson is hidden: the island tucked into the top centre of its display. */
 function veiledBounds(): Rect {
   const { bounds, layout } = overlayPlacement()
+  // A notch already touches the edge: it folds up in place, the window doesn't move.
+  if (layout.notch) return bounds
   return veilBounds(pillAnchor().display.bounds, bounds, layout, EDGE, PILL_H)
 }
 

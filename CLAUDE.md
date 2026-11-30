@@ -517,4 +517,11 @@
 - Settings → Look: shape (pill/circle/notch, glides there) and light strength (`lightIntensity` subtle/normal/vivid
   → `Light intensity`), with `LightPreview` on a dark stage. light.css is scoped to `.light[data-light]` (the
   Settings page's `.segmented.light` controls share the class name).
+- AI hand-offs in the pill: `LiveItem` carries `agents` (logos via `AgentMark`, stacked), `sub` (the AI's latest
+  line from `job.reply`, `latestLine`) and `ask` (one open approval with a clear allow/deny among its own buttons:
+  ✓/✕ in the pill → `answerAgentAsk` button, same checks as the card). Several separate jobs merge into one
+  "N AIs working" note. Notch: hides by folding up in place (`veiledBounds` = its own spot), closes in one
+  smooth spring, rounder (bottom radius half its depth, 14 px shoulders). Full-screen menu bar: the notch goes
+  up only after the pointer has been out of the bar 0.55 s with no menu open (`menuOpen`: a window at the
+  pop-up menu level) and no button held.
 

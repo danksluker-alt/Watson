@@ -523,7 +523,7 @@ export function Overlay() {
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(pillText, shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -560,7 +560,8 @@ export function Overlay() {
   // Typing goes into the same editor as dictation: one place for unsent words.
   const startTyping = () => window.watson.takeOver('')
 
-  const radius = notch ? (mode === 'pill' ? 16 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 24 : 26) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 31 : mode === 'dictate' ? 26 : 28
+  // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
+  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 31 : mode === 'dictate' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -572,9 +573,13 @@ export function Overlay() {
 
   // Hidden: the window glides up to the camera while the island narrows into a dark sliver and fades.
   const veiled = s.veiled
+  // Hiding: a notch folds straight up into the screen's edge (narrowing a little, its top staying flat);
+  // a pill or circle narrows into a dark sliver at the top centre.
   const veil = reduceMotion
     ? { left, width, height, borderRadius: 19, scale: 1, opacity: 0 }
-    : { left: s.layout.centerX - 14, width: 28, height: 5, borderRadius: 3, scale: 1, opacity: 0 }
+    : notch
+      ? { left: s.layout.centerX - 44, width: 88, height: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, scale: 1, opacity: 0 }
+      : { left: s.layout.centerX - 14, width: 28, height: 5, borderRadius: 3, scale: 1, opacity: 0 }
 
   return (
     <div className="stage">
@@ -608,7 +613,16 @@ export function Overlay() {
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
         animate={veiled ? veil : { left, width, height, ...corners, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}
         whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled && !notch ? { scale: 1.04 } : undefined}
-        transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing, area), opacity: { duration: 0.18 } }}
+        transition={
+          veiled
+            ? notch
+              ? { type: 'spring', visualDuration: 0.42, bounce: 0, opacity: { duration: 0.3, delay: 0.12, ease: [0.4, 0, 1, 1] } }
+              : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
+            : notch && !growing
+              ? // A notch closes in one smooth motion (width and depth together), no folding in two steps.
+                { type: 'spring', visualDuration: 0.46, bounce: 0, opacity: { duration: 0.18 } }
+              : { ...islandTransition(growing, area), opacity: { duration: 0.18 } }
+        }
         data-veiled={veiled ? '' : undefined}
         data-light={light}
         data-near={near ? '' : undefined}
@@ -667,6 +681,32 @@ export function Overlay() {
                     />
                   </span>
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
+                  {shown?.ask && (
+                    <span className="pill-ask" onPointerDown={(e) => e.stopPropagation()}>
+                      <button
+                        className="pill-ask-btn deny"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          window.watson.answerAgentAsk(shown.ask!.id, shown.ask!.hash, { type: 'button', label: shown.ask!.deny })
+                        }}
+                        aria-label={shown.ask.deny}
+                        title={shown.ask.deny}
+                      >
+                        <Close size={9} />
+                      </button>
+                      <button
+                        className="pill-ask-btn allow"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          window.watson.answerAgentAsk(shown.ask!.id, shown.ask!.hash, { type: 'button', label: shown.ask!.allow })
+                        }}
+                        aria-label={shown.ask.allow}
+                        title={shown.ask.allow}
+                      >
+                        <Check size={10} />
+                      </button>
+                    </span>
+                  )}
                   {waitingCount > 0 && (
                     <span className="pill-badge" aria-label={`${waitingCount} waiting on you`}>
                       {waitingCount}
@@ -683,12 +723,20 @@ export function Overlay() {
                         exit={shown?.tone === 'greet' ? { opacity: 0, filter: 'blur(6px)', transition: { duration: 0.35 } } : { opacity: 0, y: up ? 8 : -8 }}
                         transition={{ duration: 0.28 }}
                       >
+                        {Boolean(shown?.agents?.length) && (
+                          <span className="pill-agents" aria-hidden>
+                            {shown!.agents!.slice(0, 3).map((a) => (
+                              <AgentMark key={a} name={a} size={16} />
+                            ))}
+                          </span>
+                        )}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
                         {shown?.tone === 'done' && <Check size={11} />}
-                        {shown?.tone === 'attention' && <Warning size={11} />}
+                        {shown?.tone === 'attention' && !shown.agents?.length && <Warning size={11} />}
                         {shown?.tone === 'event' && <span className="pill-event-dot" />}
                         {shown?.tone === 'unsent' && <Pencil size={11} />}
                         <span className="pill-text">{pillText}</span>
+                        {shown?.sub && <span className="pill-sub">{shown.sub}</span>}
                       </motion.span>
                     </AnimatePresence>
                   )}

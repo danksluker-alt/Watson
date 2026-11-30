@@ -11404,17 +11404,18 @@ html[data-view='home'] #root,
   content: '';
   position: absolute;
   top: 0;
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
   pointer-events: none;
 }
+/* Wide, soft curves where it flows out of the edge (antialiased: a half-pixel feather). */
 .island.notch::before {
-  left: -10px;
-  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
+  left: -14px;
+  background: radial-gradient(circle at 0 100%, transparent 13.4px, #000 14px);
 }
 .island.notch::after {
-  right: -10px;
-  background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px);
+  right: -14px;
+  background: radial-gradient(circle at 100% 100%, transparent 13.4px, #000 14px);
 }
 .island.notch-rest .pill {
   justify-content: center;
@@ -11625,18 +11626,18 @@ html[data-view='home'] body {
   display: none;
   position: absolute;
   top: -30px;
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
   z-index: 7;
   pointer-events: none;
 }
 .home-notch-flare.left {
-  left: calc(50% - var(--tab) / 2 - 10px);
-  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
+  left: calc(50% - var(--tab) / 2 - 14px);
+  background: radial-gradient(circle at 0 100%, transparent 13.4px, #000 14px);
 }
 .home-notch-flare.right {
   left: calc(50% + var(--tab) / 2);
-  background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px);
+  background: radial-gradient(circle at 100% 100%, transparent 13.4px, #000 14px);
 }
 .home[data-attached='notch'] .home-notch-flare {
   display: block;
@@ -12123,4 +12124,61 @@ html[data-view='home'] body {
 }
 .look-preview .sample-island {
   transform: scale(0.82);
+}
+
+/* ---- AI hand-offs in the pill ---- */
+.pill-agents {
+  display: inline-flex;
+  flex: none;
+}
+.pill-agents .agent-mark {
+  border-radius: 5px !important;
+  box-shadow: 0 0 0 1.5px #000, 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.pill-agents .agent-mark + .agent-mark {
+  margin-left: -7px;
+}
+.pill-agents .agent-mark.logo::after {
+  display: none;
+}
+.pill-sub {
+  margin-left: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.45);
+}
+.pill-ask {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+  margin-left: 2px;
+}
+.pill-ask-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  transition: transform 0.15s, background 0.18s, box-shadow 0.2s;
+}
+.pill-ask-btn:active {
+  transform: scale(0.9);
+}
+.pill-ask-btn.deny {
+  background: rgba(255, 255, 255, 0.12);
+}
+.pill-ask-btn.deny:hover {
+  background: rgba(255, 69, 58, 0.55);
+}
+.pill-ask-btn.allow {
+  background: linear-gradient(160deg, #ffc35c, #ff9f0a);
+  color: #241500;
+  box-shadow: 0 0 10px rgba(255, 179, 64, 0.35);
+}
+.pill-ask-btn.allow:hover {
+  box-shadow: 0 0 16px rgba(255, 179, 64, 0.6);
 }

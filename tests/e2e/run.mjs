@@ -780,6 +780,13 @@ await scenario('Send my resume to Claude: from the Files library, a question ans
   const ap = (await askState()).asks.find((a) => a.kind === 'approval')
   assert(JSON.stringify(ap.buttons) === JSON.stringify(['Allow once', 'Always allow', 'Deny']), `buttons ${ap.buttons}`)
   assert((await notes()).some((n) => n.title === 'Claude needs your approval'), 'no approval alert')
+  // With the panel closed, the pill offers the same yes and no (Claude's own Allow once / Deny), Claude's logo first.
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.mouse.move(5, 700)
+  await overlay.waitForSelector('.pill-ask .pill-ask-btn.allow[title="Allow once"]', { timeout: 6000 })
+  assert(await overlay.$('.pill-ask .pill-ask-btn.deny[title="Deny"]'), 'no Deny in the pill')
+  assert(await overlay.$('.pill-agents .agent-mark[data-agent="claude"]'), 'no Claude logo in the pill')
+  await shot('83b-approval-in-pill')
   if (!(await overlay.$('.agent-ask.approval'))) await overlay.evaluate((id) => window.watson.showAsk(id), ap.id)
   await overlay.waitForSelector('.agent-ask.approval .ask-btn', { timeout: 5000 })
   assert(!(await overlay.$('.agent-ask .ask-btn.on')) && !(await overlay.$('.ask-press-btn')), 'a button was picked in advance')
@@ -1455,8 +1462,12 @@ await scenario('Ask two AIs at once; live pill; side-by-side comparison', async 
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 15_000)
   await overlay.evaluate(() => window.watson.dismiss())
   await overlay.mouse.move(5, 700)
-  const live = await until(async () => (await overlay.$('.pill-label.live')) && (await overlay.textContent('.pill-label.live')), 5000)
-  assert(/Claude \+ Grok|Grok \+ Claude/.test(live), `pill said "${live}"`)
+  // Notes take turns (an earlier answer may still be showing): wait for the comparison's.
+  const live = await until(async () => {
+    const t = (await overlay.$('.pill-label.live')) && (await overlay.textContent('.pill-label.live'))
+    return t && /of 2 in|Comparing/.test(t) ? t : null
+  }, 12_000)
+  assert(/of 2 in|Comparing/.test(live) && (await overlay.$$('.pill-agents .agent-mark')).length === 2, `pill said "${live}"`)
   await shot('29-pill-live')
   await until(async () => (await spokenText()).includes('more complete'), 40_000)
   await overlay.waitForSelector('.compare-grid', { timeout: 5000 })

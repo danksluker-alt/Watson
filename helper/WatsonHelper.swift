@@ -3736,10 +3736,29 @@ enum MenuBarWatch {
             } else {
                 atTop = nil
             }
-        } else if fromTop > barHeight(sc) + 8 {
-            shown = false
-            emit(["ev": "menubar", "shown": false, "height": Double(barHeight(sc))])
+        } else {
+            // macOS keeps the bar down while the pointer is in it, while one of its menus is open, and a
+            // moment after the pointer leaves: the notch goes up only when the bar does.
+            if fromTop <= barHeight(sc) + 8 || NSEvent.pressedMouseButtons & 1 == 1 || menuOpen() {
+                outSince = nil
+                return
+            }
+            if outSince == nil { outSince = Date() }
+            if let t = outSince, Date().timeIntervalSince(t) >= 0.55 {
+                shown = false
+                outSince = nil
+                emit(["ev": "menubar", "shown": false, "height": Double(barHeight(sc))])
+            }
         }
+    }
+
+    static var outSince: Date?
+
+    /// A menu from the menu bar is open (its window sits at the pop-up menu level).
+    static func menuOpen() -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        return list.contains { ($0[kCGWindowLayer as String] as? Int) == menuLevel }
     }
 }
 
