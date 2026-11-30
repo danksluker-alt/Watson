@@ -1024,7 +1024,8 @@ export class Brain {
       }
       case 'music': {
         const { action, query, kind, app } = MusicInput.parse(input)
-        const which: MusicApp = app === 'apple_music' ? 'music' : app === 'spotify' ? 'spotify' : settings.musicApp
+        // Named: that app. Not named: a song goes to the default app; pause/next/resume to the one that's playing.
+        const which: MusicApp = app === 'apple_music' ? 'music' : app === 'spotify' ? 'spotify' : action === 'play' && query ? settings.musicApp : await music.activeMusicApp(settings.musicApp)
         const label = which === 'music' ? 'Music' : 'Spotify'
         const a = host.activity(action === 'play' && query ? `Finding ${query} on ${label}` : `Talking to ${label}`)
         try {

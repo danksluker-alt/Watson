@@ -191,6 +191,18 @@ export function parseTriage(raw: string, messages: { id: string; sender: string;
   return { unread, groups }
 }
 
+/**
+ * Whether a name the user said is this sender or person: each of its words is a whole word of the name
+ * ("Sam" is "Sam Okafor", never "Samsung" or "Sam's Club"); an address matches its part before the @.
+ */
+export function nameMatches(said: string, name: string): boolean {
+  const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+(?:[’'][\p{L}]+)?/gu) ?? []
+  const want = words(said.replace(/[’']s\b/gi, ''))
+  if (!want.length) return false
+  const have = new Set([...words(senderName(name)), ...words(senderAddress(name).split('@')[0] ?? '')])
+  return want.every((w) => have.has(w))
+}
+
 /** "Ana Lima <ana@x.com>" → "Ana Lima"; a bare address stays. */
 export const senderName = (s: string) => s.replace(/<[^>]*>/, '').replace(/^"|"$/g, '').trim().replace(/^"|"$/g, '') || s.trim()
 /** The address in "Ana Lima <ana@x.com>", or the text itself when it's an address. */

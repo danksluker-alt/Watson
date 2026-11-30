@@ -596,3 +596,8 @@
   none = an error the model asks about, never a new note); read = exact title, else newest match (`readById`);
   create returns its id and is read back with `noteExists`; a timeout after Notes made it counts as made. AppleScript
   bodies are tagged (`-- watson:candidates|readid|append|exists`) for the fake helper.
+- Mail drafts: `resolveRecipient` (connect.ts) = an address; else a Contacts card with exactly that name; else senders
+  and contacts whose name has those whole words (`nameMatches` in shared/connect.ts: "Sam" is never "Samsung");
+  several different people = an error that asks which. It answers their latest mail ("Re:") only with `reply: true`.
+- Music: an unnamed app for pause/next/resume/now playing = the one playing, else one with a paused track, else the
+  default (`activeMusicApp`, never launches an app); a song to play goes to the default app.

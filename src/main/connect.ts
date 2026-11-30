@@ -12,19 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
 import type { MailMessage, Panel } from '@shared/types'
-import {
-  mergeClaudeConfig,
-  parseTriage,
-  serverId,
-  newerVersion,
-  splitCommand,
-  TRIAGE_LABELS,
-  senderAddress,
-  type ConnectStatus,
-  type McpServerEntry,
-  type ToolServer,
-  type TriageData,
-} from '@shared/connect'
+import { mergeClaudeConfig, parseTriage, serverId, newerVersion, splitCommand, TRIAGE_LABELS, senderAddress, type ConnectStatus, type McpServerEntry, type ToolServer, type TriageData, nameMatches, senderName } from '@shared/connect'
 import { contextFor, promptLines } from '@shared/profile'
 import type { ToolHost } from './brain'
 import type { Helper } from './helper'
@@ -61,7 +49,7 @@ const bridge = new McpBridge((tool, args, client) => mcpCall(tool, args, client)
 // ---------------- Brain tools ----------------
 
 const TriageInput = z.object({ count: z.number().int().min(3).max(25).optional() })
-const DraftInput = z.object({ to: z.string().min(1), body: z.string().min(1), subject: z.string().optional() })
+const DraftInput = z.object({ to: z.string().min(1), body: z.string().min(1), subject: z.string().optional(), reply: z.boolean().optional() })
 const UseServerInput = z.object({ server: z.string().min(1), action: z.enum(['list', 'call']), tool: z.string().optional(), arguments: z.record(z.string(), z.unknown()).optional() })
 
 const MAIL_TOOLS: Anthropic.Beta.BetaTool[] = [
@@ -74,10 +62,10 @@ const MAIL_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'mail_draft',
     description:
-      '"Draft a reply to Ana saying…", "write an email to sam@x.com about…": writes the email yourself and leaves it as a DRAFT open in Apple Mail, shown on a card. It is never sent: the user sends it from Mail. to: a name (matched to their latest email or Contacts) or an address. A reply to someone\'s latest email gets "Re: <subject>" when subject is left out.',
+      '"Draft a reply to Ana saying…", "write an email to sam@x.com about…": writes the email yourself and leaves it as a DRAFT open in Apple Mail, shown on a card. It is never sent: the user sends it from Mail. to: a name (matched to Contacts or their recent email; several matches = ask which) or an address. reply: true only when the user said to reply to that person\'s email; it then answers their latest one ("Re: <subject>" when subject is left out).',
     input_schema: {
       type: 'object',
-      properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string', description: 'The full email text, in the user\'s voice, with a greeting and sign-off' } },
+      properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string', description: 'The full email text, in the user\'s voice, with a greeting and sign-off' }, reply: { type: 'boolean', description: 'The user asked to reply to this person\'s email' } },
       required: ['to', 'body'],
     },
   },
@@ -150,25 +138,43 @@ async function triage(p: z.infer<typeof TriageInput>, host: ToolHost): Promise<s
 }
 
 /** A name or address → an address, and the email it replies to (if found). */
-async function resolveRecipient(to: string): Promise<{ address: string; name?: string; replyTo?: MailMessage }> {
+/**
+ * Who "to" is. An address as given; else a Contacts card with exactly that name; else senders of recent mail
+ * and Contacts whose name has those whole words ("Sam" is never "Samsung"). Several different people: an
+ * error that asks which (no draft is written). `reply`: their latest message, to answer it.
+ */
+async function resolveRecipient(to: string, reply = false): Promise<{ address: string; name?: string; replyTo?: MailMessage }> {
   const t = to.trim()
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { address: t }
-  const q = t.toLowerCase()
-  const fromRecent = recentMail.find((m) => m.sender.toLowerCase().includes(q) && m.address)
-  if (fromRecent) return { address: fromRecent.address!, name: fromRecent.sender, replyTo: fromRecent }
-  const found = await searchMail(t).catch(() => null)
-  const latest = found?.messages.find((m) => m.sender.toLowerCase().includes(q) && (m.address || senderAddress(m.sender)))
-  if (latest) return { address: latest.address ?? senderAddress(latest.sender), name: latest.sender, replyTo: latest }
-  const people = await findContacts(t).catch(() => null)
-  const person = people?.people.find((x) => x.emails.length)
-  if (person) return { address: person.emails[0].value, name: person.name }
+  const addr = (m: MailMessage) => m.address || senderAddress(m.sender)
+  const mailFrom = async () => {
+    const recent = recentMail.filter((m) => nameMatches(t, m.sender) && addr(m))
+    if (recent.length) return recent
+    const found = await searchMail(t).catch(() => null)
+    return (found?.messages ?? []).filter((m) => nameMatches(t, m.sender) && addr(m))
+  }
+  const people = ((await findContacts(t).catch(() => null))?.people ?? []).filter((p) => p.emails.length)
+  const exact = people.filter((p) => p.name.trim().toLowerCase() === t.toLowerCase())
+  const mails = await mailFrom()
+  const latestFrom = (address: string) => mails.find((m) => addr(m).toLowerCase() === address.toLowerCase())
+  if (exact.length === 1) {
+    const address = exact[0].emails[0].value
+    return { address, name: exact[0].name, ...(reply ? { replyTo: latestFrom(address) } : {}) }
+  }
+  // Every different person it could be (by address), mail senders first (the newest is first).
+  const options = new Map<string, string>()
+  for (const m of mails) if (!options.has(addr(m).toLowerCase())) options.set(addr(m).toLowerCase(), senderName(m.sender))
+  for (const p of people.filter((x) => nameMatches(t, x.name))) for (const e of p.emails.slice(0, 1)) if (!options.has(e.value.toLowerCase())) options.set(e.value.toLowerCase(), p.name)
+  if (options.size > 1) throw new Error(`Several people match “${t}”: ${[...options].slice(0, 5).map(([a, n]) => `${n} <${a}>`).join(', ')}. Ask which one; no draft was written.`)
+  const [only] = [...options]
+  if (only) return { address: only[0], name: only[1], ...(reply ? { replyTo: latestFrom(only[0]) } : {}) }
   throw new Error(`I couldn't find an email address for ${t}. Say the address, or add them to Contacts.`)
 }
 
 async function draft(p: z.infer<typeof DraftInput>, host: ToolHost): Promise<string> {
   const a = host.activity('Writing a draft in Mail')
   try {
-    const r = await resolveRecipient(p.to)
+    const r = await resolveRecipient(p.to, p.reply === true)
     const subject = p.subject?.trim() || (r.replyTo ? (/^re:/i.test(r.replyTo.subject) ? r.replyTo.subject : `Re: ${r.replyTo.subject}`) : '')
     await createDraft({ to: r.address, subject, body: p.body })
     host.addBlocks([{ type: 'mailDraft', data: { to: r.address, toName: r.name, subject, body: p.body, replyTo: r.replyTo?.id } }], { title: 'Draft' })

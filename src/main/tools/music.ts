@@ -42,6 +42,20 @@ export async function play(app: MusicApp, query: string, kind: MusicKind, helper
   return `I couldn't start "${query}" in Spotify.`
 }
 
+/**
+ * The app "pause", "next" or "what's playing" means when none was named: the one playing now, else one with
+ * a paused track, else the user's default. Apps that aren't open are never launched to find out.
+ */
+export async function activeMusicApp(preferred: MusicApp): Promise<MusicApp> {
+  const other: MusicApp = preferred === 'spotify' ? 'music' : 'spotify'
+  const [a, b] = await Promise.all([nowPlaying(preferred).catch(() => null), nowPlaying(other).catch(() => null)])
+  if (a?.state === 'playing') return preferred
+  if (b?.state === 'playing') return other
+  if (a) return preferred
+  if (b) return other
+  return preferred
+}
+
 export async function control(app: MusicApp, action: MusicAction): Promise<void> {
   const cmd = { pause: 'pause', resume: 'play', next: 'next track', previous: 'previous track', playpause: 'playpause' }[action]
   await osascript(`tell application "${APP_NAME[app]}" to ${cmd}`)

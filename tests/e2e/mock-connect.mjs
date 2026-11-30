@@ -28,7 +28,7 @@ export function connectReply(body, text, results) {
   }
   const draft = /^draft a reply to ana saying (.*)$/i.exec(text.trim())
   if (draft) {
-    if (!results.length) return call('mail_draft', { to: 'Ana', body: `Hi Ana,\n\n${draft[1].replace(/^./, (c) => c.toUpperCase())}. I'll send the notes after.\n\nDan` })
+    if (!results.length) return call('mail_draft', { to: 'Ana', reply: true, body: `Hi Ana,\n\n${draft[1].replace(/^./, (c) => c.toUpperCase())}. I'll send the notes after.\n\nDan` })
     return { text: failed ? `Sorry, that didn't work: ${r.slice(0, 120)}` : 'Your reply to Ana is ready in Mail for you to send.', tools: [] }
   }
   // Tools from other apps: list first, then call.

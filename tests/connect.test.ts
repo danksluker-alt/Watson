@@ -103,3 +103,14 @@ test('other servers’ tools that act in ways the verb lists miss still ask; pla
   for (const [n, d] of [['weather', 'Gets the forecast for a city.'], ['forecast', 'Returns the forecast.'], ['get_page', ''], ['listPosts', '']])
     assert.ok(!needsConfirm(n, d), `${n} should not ask`)
 })
+
+test('a spoken name matches whole words of a sender, never part of one', async () => {
+  const { nameMatches } = await import('../src/shared/connect.ts')
+  assert.ok(nameMatches('Sam', 'Sam Okafor <sam@acme.com>'))
+  assert.ok(nameMatches('sam okafor', 'Sam Okafor'))
+  assert.ok(nameMatches('ana', 'ana@studionorte.com'))
+  assert.ok(!nameMatches('Sam', 'Samsung <news@samsung.com>'))
+  assert.ok(!nameMatches('Sam', "Sam's Club <deals@samsclub.com>"))
+  assert.ok(!nameMatches('Ana', 'Anabel Costa'))
+  assert.ok(!nameMatches('', 'Anyone'))
+})
