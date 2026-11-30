@@ -5,7 +5,9 @@ Watson adapts code from these projects. Their licenses apply to the adapted part
 ## Coucou
 
 <https://github.com/Louis-CFM/coucou>. Used for: the dictation word book (`src/shared/wordbook.ts`,
-from `NotchBuddy/Sources/App/FlowText.swift`). Only code is used; Coucou's name, its Mochi
+from `NotchBuddy/Sources/App/FlowText.swift`) and the helper's paste (`vKeyCode`, the transient
+clipboard markers and the restore that yields to a newer copy in `helper/WatsonHelper.swift`, from
+`FlowPaste` in `NotchBuddy/Sources/App/FlowDictation.swift`). Only code is used; Coucou's name, its Mochi
 character, icons, sounds and media are not (they are not covered by its MIT License).
 
 ```
