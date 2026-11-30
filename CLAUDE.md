@@ -557,4 +557,8 @@
   `ax.caret` (read only: the focused element's selection bounds via AXBoundsForRange, else the field's lower left)
   every 160 ms → a 84 px see-through, click-through, unfocusable window centred on the cursor (a data: URL page),
   swelling with the mic level. Test seam `__watsonCaret`; fake helper `ax.caret`.
-
+- File shelf (`src/main/shelf.ts`, shelf.json, references only, max 12, thumbnails via `createThumbnailFromPath`/
+  `getFileIcon`, off under WATSON_FAKE_OS): the drop zone has two halves (left = `dropFiles`, right = `shelfAdd`);
+  `UIState.shelf`/`shelfOpen` → pill note tone `shelf` (not dismissable; hover shows `.pill-shelf`) and island mode
+  `shelf` (tiles; a tile's dragstart → `shelf:drag` → `webContents.startDrag`). Ask = shelf → draft files; a
+  discarded draft (`ui:cancelDraft`) puts its files back. Esc and click-away close it.

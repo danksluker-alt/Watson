@@ -11,7 +11,7 @@ import { play } from './sounds'
 import { Blocks } from './widgets/Blocks'
 import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
-import { FileChip } from './components/FileChip'
+import { FileChip, KindBadge } from './components/FileChip'
 import { Words } from './components/Words'
 import { canDismiss, pillWidth, useHoldToMove, useLive } from './pill'
 import { Earbuds } from './components/Earbuds'
@@ -41,7 +41,7 @@ const contentMotion = {
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
-const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 320, drop: 300 }
+const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 320, drop: 360, shelf: 460 }
 type Mode = keyof typeof WIDTH
 
 function useMeasuredHeight() {
@@ -384,6 +384,7 @@ function modeOf(s: UIState): Mode {
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
   if (s.dropTarget && !s.confirm) return 'drop'
+  if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'
   if (!hasPanel && s.phase === 'idle' && s.accessory) return 'accessory'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }
@@ -460,6 +461,7 @@ export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
   const [hover, setHover] = useState(false)
   const [dropOver, setDropOver] = useState(false)
+  const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
   const [hoverLong, setHoverLong] = useState(false)
   const near = useApproach()
   useEffect(() => {
@@ -523,7 +525,7 @@ export function Overlay() {
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -561,7 +563,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 31 : mode === 'dictate' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'accessory' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -602,13 +604,20 @@ export function Overlay() {
           if (!e.dataTransfer.types.includes('Files')) return
           e.preventDefault()
           e.dataTransfer.dropEffect = 'copy'
+          // Left half: ask Watson about them; right half: keep them on the shelf.
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+          const side = e.clientX > r.left + r.width / 2 ? 'shelf' : 'ask'
+          if (side !== dropSide) setDropSide(side)
         }}
         onDragLeave={() => setDropOver(false)}
         onDrop={(e) => {
           e.preventDefault()
           setDropOver(false)
           const paths = Array.from(e.dataTransfer.files).map((f) => window.watson.files.pathFor(f)).filter(Boolean)
-          if (paths.length) window.watson.dropFiles(paths)
+          if (paths.length) {
+            if (dropSide === 'shelf') window.watson.shelfAdd(paths)
+            else window.watson.dropFiles(paths)
+          }
         }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
@@ -791,6 +800,24 @@ export function Overlay() {
                       <span className="stop-square" />
                     </motion.button>
                   )}
+                  {quick && !circle && shown?.tone === 'shelf' && (
+                    <motion.button
+                      key="open-shelf"
+                      className="pill-dismiss pill-shelf"
+                      initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.watson.shelfOpen(true)
+                      }}
+                      aria-label="Open the shelf"
+                      title="Open the shelf"
+                    >
+                      <Grid size={9} />
+                    </motion.button>
+                  )}
                   {quick && !circle && canDismiss(shown) && (
                     <motion.button
                       key="hide-note"
@@ -872,14 +899,65 @@ export function Overlay() {
             )}
 
             {mode === 'drop' && (
-              <motion.div key="drop" ref={contentRef} style={layer(WIDTH.drop)} className={dropOver ? 'drop-zone over' : 'drop-zone'} {...contentMotion}>
-                <span className="drop-icon" aria-hidden>
-                  <Plus size={16} />
+              <motion.div key="drop" ref={contentRef} style={layer(WIDTH.drop)} className={dropOver ? 'drop-zone over' : 'drop-zone'} data-side={dropSide} {...contentMotion}>
+                <span className={dropOver && dropSide === 'ask' ? 'drop-half on' : 'drop-half'}>
+                  <span className="drop-icon" aria-hidden>
+                    <Sparkle size={15} />
+                  </span>
+                  <span className="drop-text">
+                    <span className="drop-title">Ask Watson</span>
+                    <span className="drop-sub">Say what to do</span>
+                  </span>
                 </span>
-                <span className="drop-text">
-                  <span className="drop-title">Drop for Watson</span>
-                  <span className="drop-sub">Then say what to do with it</span>
+                <span className="drop-divider" aria-hidden />
+                <span className={dropOver && dropSide === 'shelf' ? 'drop-half on' : 'drop-half'}>
+                  <span className="drop-icon" aria-hidden>
+                    <Plus size={15} />
+                  </span>
+                  <span className="drop-text">
+                    <span className="drop-title">Shelf</span>
+                    <span className="drop-sub">Keep for later</span>
+                  </span>
                 </span>
+              </motion.div>
+            )}
+
+            {mode === 'shelf' && s.shelf && (
+              <motion.div key="shelf" ref={contentRef} style={layer(WIDTH.shelf)} className="shelf" {...contentMotion}>
+                <div className="shelf-head">
+                  <span className="shelf-title">Shelf</span>
+                  <span className="shelf-actions">
+                    <button className="shelf-btn primary" onClick={() => window.watson.shelfAsk()}>
+                      <Sparkle size={11} /> Ask Watson
+                    </button>
+                    <button className="shelf-btn" onClick={() => window.watson.shelfClear()}>
+                      Clear
+                    </button>
+                    <button className="shelf-close" onClick={() => window.watson.shelfOpen(false)} aria-label="Close the shelf">
+                      <Close size={9} />
+                    </button>
+                  </span>
+                </div>
+                <div className="shelf-tiles">
+                  {s.shelf.map((f) => (
+                    <div
+                      key={f.path}
+                      className="shelf-tile"
+                      draggable
+                      title={f.name}
+                      onDragStart={(e) => {
+                        e.preventDefault()
+                        window.watson.shelfDrag(f.path)
+                      }}
+                    >
+                      <span className="shelf-thumb">{f.thumb ? <img src={f.thumb} alt="" draggable={false} /> : <KindBadge kind={f.kind} large />}</span>
+                      <span className="shelf-name">{f.name}</span>
+                      <button className="shelf-x" onClick={() => window.watson.shelfRemove(f.path)} aria-label={`Take ${f.name} off the shelf`}>
+                        <Close size={8} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </motion.div>
             )}
 

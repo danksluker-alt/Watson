@@ -23,7 +23,7 @@ const recClock = (ms: number) => {
 }
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake'
+export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf'
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
 export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging'; progress?: number }
@@ -102,7 +102,7 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 }
 
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
-export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet')
+export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf')
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -183,6 +183,8 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...jobItems(s.jobs, now),
     ...timerItems(s.timers, now),
     ...awake,
+    // Files kept on the shelf: last in line, there until they're dragged out or cleared.
+    ...(s.shelf?.length ? [{ key: 'shelf', text: `${s.shelf.length} on the shelf`, tone: 'shelf' as const }] : []),
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
 }

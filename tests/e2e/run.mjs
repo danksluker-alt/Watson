@@ -2354,6 +2354,40 @@ await scenario('Drop a file on the pill: it opens for the drop, the text box car
   return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
 })
 
+await scenario('File shelf: files kept on the pill show as tiles, Ask moves them to the text box, Discard puts them back', async () => {
+  await reset()
+  const dir = path.join(userData, 'Docs')
+  fs.mkdirSync(dir, { recursive: true })
+  const a = path.join(dir, 'shelf-essay.txt')
+  const b = path.join(dir, 'shelf-chart.png')
+  fs.writeFileSync(a, 'Draft essay.')
+  fs.writeFileSync(b, 'not really a png')
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  // The right half of the drop zone keeps them on the shelf.
+  await overlay.evaluate((ps) => window.watson.shelfAdd(ps), [a, b])
+  await until(async () => (await state()).shelf?.length === 2, 3000)
+  await overlay.waitForSelector('.pill-text:has-text("2 on the shelf"), .island:has-text("2 on the shelf")', { timeout: 3000 })
+  assert(JSON.parse(fs.readFileSync(path.join(userData, 'shelf.json'), 'utf8')).items.length === 2, 'shelf.json not saved')
+  await overlay.evaluate(() => window.watson.shelfOpen(true))
+  await overlay.waitForSelector('.shelf .shelf-tile:has-text("shelf-essay.txt")', { timeout: 3000 })
+  await overlay.waitForSelector('.shelf .shelf-tile:has-text("shelf-chart.png")', { timeout: 3000 })
+  await sleep(500)
+  await shot('102-shelf')
+  // Take one off.
+  await overlay.evaluate((p) => window.watson.shelfRemove(p), b)
+  await until(async () => (await state()).shelf?.length === 1, 3000)
+  // Ask Watson: the files move into the text box, the shelf empties.
+  await overlay.click('.shelf-btn.primary')
+  await overlay.waitForSelector('.draft-files .file-chip:has-text("shelf-essay.txt")', { timeout: 3000 })
+  assert(!(await state()).shelf?.length, 'shelf not emptied by Ask')
+  // Discard: the file isn't lost, it goes back on the shelf.
+  await overlay.evaluate(() => window.watson.cancelDraft())
+  await until(async () => (await state()).shelf?.length === 1, 3000)
+  await overlay.evaluate(() => window.watson.shelfClear())
+  await until(async () => !(await state()).shelf?.length, 3000)
+  return 'two files kept, tiles shown, one taken off, Ask moved the other into the text box, Discard put it back, Clear emptied it'
+})
+
 await scenario('Hidden: the pointer at the top brings it down, it follows the menu bar, then hides again', async () => {
   const state = () => overlay.evaluate(() => window.watson.getState())
   const winY = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds().y)

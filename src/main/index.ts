@@ -78,6 +78,7 @@ import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
 import { keepStillAcrossSpaces } from './stationary'
 import { CaretGlow } from './caretGlow'
+import { Shelf } from './shelf'
 import { duration, fileTitle, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
@@ -707,11 +708,14 @@ function createOverlay() {
   // Clicking away (to read a message, say) puts an unsent draft away in the pill instead of losing it.
   overlay.on('blur', () =>
     setTimeout(() => {
-      if (overlay && !overlay.isDestroyed() && !overlay.isFocused() && !hovered) parkDraft()
+      if (overlay && !overlay.isDestroyed() && !overlay.isFocused() && !hovered) {
+        parkDraft()
+        if (store.state.shelfOpen) store.set({ shelfOpen: false })
+      }
     }, 800),
   )
   overlay.once('ready-to-show', () => {
-    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent })
+    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list() })
     syncVeil()
     overlay?.showInactive()
     pushState(store.state)
@@ -828,6 +832,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
 
 const pinned = new PinnedWidgets(helper, makeWindow)
 const creations = new Creations()
+/** Files kept on the pill to drag out later. */
+const shelf = new Shelf((items) => store.set({ shelf: items, ...(items.length ? {} : { shelfOpen: false }) }))
 /** The glow at the text cursor while dictating into another app. */
 const caretGlow = new CaretGlow(() => (helper.ready ? helper : null))
 if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonCaret?: () => unknown }).__watsonCaret = () => caretGlow.at
@@ -3452,6 +3458,7 @@ function registerIpc() {
   })
   ipcMain.on('ui:dismiss', () => {
     stopRinging()
+    if (store.state.shelfOpen) store.set({ shelfOpen: false })
     dismiss()
   })
   ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))
@@ -3612,11 +3619,35 @@ function registerIpc() {
     void submitDraft(String(text ?? '').slice(0, 8000), String(target || 'watson'))
   })
   ipcMain.on('drop:files', (_e, paths: unknown) => dropFiles(Array.isArray(paths) ? paths.map(String).slice(0, 10) : []))
+  // The shelf on the pill.
+  ipcMain.on('shelf:add', async (_e, paths: unknown) => {
+    store.set({ dropTarget: false })
+    const n = await shelf.add(Array.isArray(paths) ? paths.map(String).slice(0, 12) : [])
+    if (n) console.log(`[watson] ${n} file(s) kept on the shelf`)
+  })
+  ipcMain.on('shelf:open', (_e, open: boolean) => store.set({ shelfOpen: Boolean(open) && shelf.list().length > 0, ...(open ? { tucked: false } : {}) }))
+  ipcMain.on('shelf:remove', (_e, p: string) => shelf.remove(String(p)))
+  ipcMain.on('shelf:clear', () => shelf.clear())
+  ipcMain.on('shelf:ask', () => {
+    const paths = shelf.list().map((i) => i.path)
+    shelf.clear()
+    store.set({ shelfOpen: false })
+    dropFiles(paths)
+  })
+  // A tile dragged out of the shelf: the real file goes wherever it's dropped (Mail, a chat, a folder).
+  ipcMain.on('shelf:drag', (e, p: string) => {
+    const it = shelf.list().find((i) => i.path === p)
+    if (!it || !fs.existsSync(it.path)) return
+    e.sender.startDrag({ file: it.path, icon: shelf.dragIcon(it.path) })
+  })
   ipcMain.on('draft:removeFile', (_e, p: string) => {
     const d = store.state.draft
     if (d?.files) store.set({ draft: { ...d, files: d.files.filter((f) => f.path !== p) } })
   })
   ipcMain.on('ui:cancelDraft', () => {
+    // Files dropped with words that never went: kept on the shelf, not lost.
+    const kept = store.state.draft?.files?.map((f) => f.path) ?? []
+    if (kept.length) void shelf.add(kept)
     if (listening) helper.send('listen.cancel')
     listening = false
     store.set({ draft: null, error: null })

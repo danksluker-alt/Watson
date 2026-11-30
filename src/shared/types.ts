@@ -429,6 +429,9 @@ export type UIState = {
   homeAttached?: boolean
   /** Files are being dragged near the pill: it opens up to catch them. */
   dropTarget?: boolean
+  /** Files kept on the pill's shelf, and whether the shelf is open. */
+  shelf?: ShelfItem[]
+  shelfOpen?: boolean
   /** Keeping the Mac awake (caffeinate) until this time; 0 = until told otherwise. */
   awake?: { until: number; since: number } | null
   /** A short moment on the pill: "Copied", "Screenshot saved", "Charging · 76%". */
@@ -660,6 +663,13 @@ export type WatsonAPI = {
   dropFiles: (paths: string[]) => void
   /** Take one dropped file off the draft. */
   removeDraftFile: (path: string) => void
+  /** The shelf: keep dropped files, open or close it, drag a file out, take one off, empty it, ask about them. */
+  shelfAdd: (paths: string[]) => void
+  shelfOpen: (open: boolean) => void
+  shelfDrag: (path: string) => void
+  shelfRemove: (path: string) => void
+  shelfClear: () => void
+  shelfAsk: () => void
   resumeRecording: () => void
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
@@ -978,6 +988,9 @@ export type RecordingCardData = {
   savedTo?: string
   error?: string
 }
+
+/** A file kept on the pill's shelf (a reference, never a copy), with a small picture for its tile. */
+export type ShelfItem = import('./files').AttachedFile & { at: number; thumb?: string }
 
 /** Something Watson made or kept for you, listed in the dashboard's Library. */
 export type Creation = {
