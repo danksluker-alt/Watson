@@ -1188,7 +1188,7 @@ export class Brain {
           return `No shortcut matches "${s.name ?? ''}"; nothing was run. ${close.length ? `Similar: ${close.join(', ')}.` : `The user has ${all.length} shortcuts.`} Ask which one.`
         }
         // A shortcut can send messages, delete files or change settings: the user says yes first.
-        const ok = await host.confirm(`Run the shortcut “${name}”?`, 'Shortcuts can send messages, change settings or delete things. It runs only if you say yes.', 'Run it')
+        const ok = await host.confirm(`Run the shortcut “${name}”?`, 'Shortcuts can send messages, change settings or delete things.', 'Run it')
         if (!ok) return `The user said no, so "${name}" was not run.`
         const a = host.activity(`Running “${name}”`)
         try {

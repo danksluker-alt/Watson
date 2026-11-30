@@ -323,6 +323,19 @@ html[data-view='overlay'] body {
   width: 0;
 }
 
+/* More below: the last lines fade out instead of being cut by the reply bar; at the end the fade goes.
+   (A scroll-driven animation: when nothing overflows there's no timeline, so no fade at all.) */
+@supports (animation-timeline: scroll()) {
+  .panel-scroll {
+    animation: panel-more linear both;
+    animation-timeline: scroll(self);
+  }
+}
+@keyframes panel-more {
+  0%, 97% { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+  100% { mask-image: none; }
+}
+
 .you-bubble {
   align-self: flex-end;
   max-width: 80%;
@@ -851,6 +864,10 @@ td.num {
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 10px;
+}
+/* Room for the pin button that shows on hover. */
+.pinnable .stock-head {
+  padding-right: 34px;
 }
 
 .stock-symbol {
@@ -2653,7 +2670,8 @@ html[data-view='settings'] body {
 
 .clock .clock-num {
   fill: #000;
-  font: 600 10.5px var(--display);
+  font: 600 9px var(--display);
+  letter-spacing: -0.3px;
 }
 
 .clock .clock-hour,
@@ -4116,7 +4134,7 @@ html[data-view='home'] body {
 
 .choice {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 11px;
   width: 100%;
   text-align: left;
@@ -4156,7 +4174,6 @@ html[data-view='home'] body {
   font-weight: 700;
   background: rgba(255, 255, 255, 0.1);
   color: var(--label-2);
-  margin-top: 1px;
 }
 
 .choice.on .choice-mark {
@@ -4848,6 +4865,12 @@ html[data-view='home'] body {
   color: var(--label-3);
   font-variant-numeric: tabular-nums;
   padding-right: 6px;
+  /* Today's API spend: there when you look for it (hover the reply bar), not part of every answer. */
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.panel-foot:hover .cost {
+  opacity: 1;
 }
 
 /* ================= Dashboard: sections and desktop widget mirrors ================= */
@@ -6967,8 +6990,7 @@ html[data-view='sheet'] body {
   display: grid;
   place-items: center;
   padding: 28px;
-  background: rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(10px) saturate(1.2);
+  background: rgba(6, 6, 10, 0.62);
   animation: fade-in 0.18s ease-out;
   transition: opacity 0.2s, background 0.2s;
 }
@@ -8131,8 +8153,8 @@ html[data-view='webclip'] body {
   z-index: 50;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(6px);
+  /* A plain dim, no backdrop blur: blurring the see-through dashboard window mirrors its edges. */
+  background: rgba(6, 6, 10, 0.62);
   animation: r-fade 0.18s ease-out;
 }
 
@@ -9877,7 +9899,7 @@ html[data-view='webclip'] body {
 
 .files-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
   gap: 12px;
 }
 .files-list {
@@ -9905,7 +9927,7 @@ html[data-view='webclip'] body {
 }
 
 .file-thumb {
-  height: 104px;
+  height: 84px;
   display: grid;
   place-items: center;
   background: rgba(255, 255, 255, 0.035);
@@ -9954,6 +9976,8 @@ html[data-view='webclip'] body {
   font-size: 11.5px;
   color: var(--label-3);
   font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 .file-missing {
   display: inline-flex;
@@ -9964,7 +9988,8 @@ html[data-view='webclip'] body {
 
 .file-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
   gap: 4px;
   margin-top: 8px;
   opacity: 0;
@@ -10182,20 +10207,9 @@ html[data-view='home'] #root,
   /* One column for the title, the page and the ask box. Its width grows with the window (cqw: the
      main area's width) up to a comfortable measure per tab. */
   container-type: inline-size;
-  --col: 1120px;
+  /* The same column on every tab, so the title, the page and the ask box never jump sideways. */
+  --col: clamp(640px, 80cqw, 1040px);
   --gutter: max(28px, calc((100cqw - var(--col)) / 2));
-}
-
-.home-main[data-tab='chat'] {
-  --col: clamp(640px, 74cqw, 980px);
-}
-
-.home-main[data-tab='handoffs'] {
-  --col: clamp(640px, 78cqw, 1000px);
-}
-
-.home-main[data-tab='automations'] {
-  --col: 860px;
 }
 
 .home-side {
@@ -10237,12 +10251,12 @@ html[data-view='home'] #root,
   position: absolute;
   left: 0;
   right: 0;
-  height: 22px;
+  height: 40px;
   pointer-events: none;
 }
 .home-head::after {
   top: 100%;
-  background: linear-gradient(rgba(16, 16, 18, 0.92), rgba(16, 16, 18, 0));
+  background: linear-gradient(rgba(16, 16, 18, 0.92) 0%, rgba(16, 16, 18, 0.8) 40%, rgba(16, 16, 18, 0));
 }
 .home-ask::before {
   /* The ask box sits inside the page gutters; its fade spans the whole page. */
@@ -10804,7 +10818,8 @@ html[data-view='home'] #root,
 
 .brain-grid {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  grid-auto-rows: 196px;
+  /* Rows fit what they hold (no 70%-empty cards, nothing cut off); short cards keep a calm minimum. */
+  grid-auto-rows: minmax(150px, auto);
   align-items: stretch;
   gap: 12px;
 }
@@ -12033,7 +12048,7 @@ html[data-view='home'] body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 10px 12px 0;
+  padding: 10px 0 0;
 }
 .draft-file {
   position: relative;
@@ -12159,7 +12174,7 @@ html[data-view='home'] body {
   box-shadow: 0 0 0 1.5px #000, 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 .pill-agents .agent-mark + .agent-mark {
-  margin-left: -7px;
+  margin-left: -4px;
 }
 .pill-agents .agent-mark.logo::after {
   display: none;
@@ -12486,4 +12501,60 @@ html[data-appearance='glass'] .card {
 .pill-shelf {
   color: #fff;
   background: rgba(var(--accent-rgb), 0.3);
+}
+
+/* ---- Past conversations in the dashboard's sidebar ---- */
+.side-convs {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--hairline);
+  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+}
+.side-convs-head {
+  padding: 0 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--label-3);
+}
+.side-conv {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--label-2);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.side-conv:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+}
+.side-conv.on {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+.side-conv-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-conv-day {
+  font-size: 10.5px;
+  color: var(--label-3);
+}
+.side-convs + .home-side-foot {
+  margin-top: 8px;
 }

@@ -93,7 +93,6 @@ export function ModesPage({ s }: { s: UIState | null }) {
                 <Plus size={14} />
               </span>
               <span className="mode-name">Your own</span>
-              <span className="mode-desc">Describe a mode in your words.</span>
             </button>
             <button className="btn small ghost mode-import" onClick={() => void add()}>
               Add from file…

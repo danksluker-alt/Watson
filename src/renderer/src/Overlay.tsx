@@ -157,7 +157,7 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
         </div>
       )}
       {c.warning && <div className="confirm-warning">{c.warning}</div>}
-      {c.changed && <div className="confirm-changed">Changed · check it, then approve again</div>}
+      {c.changed && <div className="confirm-changed">Changed</div>}
       <div className="confirm-actions">
         <button className="btn" onClick={() => window.watson.answerConfirm(c.id, false)}>
           Cancel
@@ -907,7 +907,6 @@ export function Overlay() {
                   </span>
                   <span className="drop-text">
                     <span className="drop-title">Ask Watson</span>
-                    <span className="drop-sub">Say what to do</span>
                   </span>
                 </span>
                 <span className="drop-divider" aria-hidden />
@@ -917,7 +916,6 @@ export function Overlay() {
                   </span>
                   <span className="drop-text">
                     <span className="drop-title">Shelf</span>
-                    <span className="drop-sub">Keep for later</span>
                   </span>
                 </span>
               </motion.div>

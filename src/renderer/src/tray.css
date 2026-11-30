@@ -8,12 +8,13 @@ html[data-view='tray'] {
   --t-fill-hover: rgba(0, 0, 0, 0.09);
   --t-fill-press: rgba(0, 0, 0, 0.13);
   --t-sep: rgba(0, 0, 0, 0.09);
-  --t-accent: #5856d6;
-  --t-accent-2: #7a5af8;
+  /* The same accent as every other Watson surface (Settings → Look). */
+  --t-accent: rgb(var(--accent-rgb, 10, 132, 255));
+  --t-accent-2: rgba(var(--accent-rgb, 10, 132, 255), 0.82);
   --t-on-accent: #fff;
-  --t-ring: rgba(88, 86, 214, 0.5);
-  --t-ring-soft: rgba(88, 86, 214, 0.45);
-  --t-ring-faint: rgba(88, 86, 214, 0.14);
+  --t-ring: rgba(var(--accent-rgb, 10, 132, 255), 0.5);
+  --t-ring-soft: rgba(var(--accent-rgb, 10, 132, 255), 0.45);
+  --t-ring-faint: rgba(var(--accent-rgb, 10, 132, 255), 0.14);
   --t-solid: linear-gradient(180deg, rgba(252, 252, 253, 0.99), rgba(243, 243, 246, 0.99));
   --t-edge: rgba(0, 0, 0, 0.12);
   --t-highlight: rgba(255, 255, 255, 0.9);
@@ -32,11 +33,11 @@ html[data-view='tray'] {
     --t-fill-hover: rgba(255, 255, 255, 0.14);
     --t-fill-press: rgba(255, 255, 255, 0.19);
     --t-sep: rgba(255, 255, 255, 0.09);
-    --t-accent: #6e6cf0;
-    --t-accent-2: #9b6cff;
-    --t-ring: rgba(130, 128, 255, 0.6);
-    --t-ring-soft: rgba(150, 140, 255, 0.5);
-    --t-ring-faint: rgba(130, 128, 255, 0.16);
+    --t-accent: rgb(var(--accent-rgb, 10, 132, 255));
+    --t-accent-2: rgba(var(--accent-rgb, 10, 132, 255), 0.8);
+    --t-ring: rgba(var(--accent-rgb, 10, 132, 255), 0.6);
+    --t-ring-soft: rgba(var(--accent-rgb, 10, 132, 255), 0.5);
+    --t-ring-faint: rgba(var(--accent-rgb, 10, 132, 255), 0.16);
     --t-solid: linear-gradient(180deg, rgba(44, 44, 49, 0.99), rgba(30, 30, 34, 0.99));
     --t-edge: rgba(255, 255, 255, 0.13);
     --t-highlight: rgba(255, 255, 255, 0.1);

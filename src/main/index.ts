@@ -4183,6 +4183,8 @@ function startConnections() {
 if (process.env.WATSON_FAKE_OS) {
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
     dismiss()
+    // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
+    store.set({ tucked: false, shelfOpen: false })
     delegations.cancelAll(!keep)
     agentAsks.clear()
     ;(globalThis as NoteSeam).__watsonNotes = []

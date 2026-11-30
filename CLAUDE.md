@@ -331,7 +331,8 @@
   returns for a matching name; never an image. Never fill or submit forms there; Google's "browser may not be
   secure" page shows as `blocked` (no UA tricks).
 - Conversation tab: `history.breaks` (✎ = `history.newConversation()`); the tab shows turns after the last
-  break, older ones under "Earlier conversations".
+  break; older ones are listed in the sidebar (`.side-convs`: Now + each earlier conversation) and open in place
+  (`viewing` in Home.tsx, "Back to now"). One `--col` for every dashboard tab (no per-tab widths).
 - Watson's Brain: `src/shared/profile.ts` (pure: caps, `keepable` credential/health filter, `applyPatch`,
   `promptLines`, `contextFor`/`matchArea`) and `src/main/profile.ts` (brain.json, `startBrain` IPC + the
   digest timer, `handoffContext`). memory.json is folded in once (renamed memory.migrated.json); the

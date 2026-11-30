@@ -62,7 +62,6 @@ export function RecordAskCard({ data }: { data: RecordAskData }) {
           { id: 'lecture', title: 'The room around me', detail: 'A lecture or a class, through the microphone', icon: <Wave size={16} /> },
         ]}
       />
-      <div className="rq-foot">Turned into text on this Mac. The audio isn’t kept.</div>
     </div>
   )
 }

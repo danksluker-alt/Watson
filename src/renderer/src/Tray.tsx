@@ -191,7 +191,7 @@ export function TrayPage() {
           className="tray-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Ask Watson…"
+          placeholder="Ask Watson"
           aria-label="Ask Watson"
           spellCheck={false}
           autoComplete="off"

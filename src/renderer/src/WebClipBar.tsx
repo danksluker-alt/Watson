@@ -58,7 +58,9 @@ export function WebClipBar() {
       </div>
       <div className="clipbar-actions">
         {picking ? (
-          <span className="clipbar-hint">Drag over the part to show · Esc cancels</span>
+          <span className="clipbar-hint">
+            <Crop size={12} /> Selecting…
+          </span>
         ) : (
           <>
             <button className={picked === 'area' ? 'clipbar-btn on' : 'clipbar-btn'} onClick={() => void select()}>

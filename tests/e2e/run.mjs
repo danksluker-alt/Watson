@@ -1843,7 +1843,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed in edit mode, for good; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
-await scenario('New conversation: the chat starts fresh; earlier ones fold away on top', async () => {
+await scenario('New conversation: the chat starts fresh; earlier ones are listed in the sidebar and open in place', async () => {
   const win = await openHome()
   await win.click('nav button:has-text("Conversation")')
   await win.waitForSelector('.bubble.you', { timeout: 10_000 })
@@ -1851,25 +1851,28 @@ await scenario('New conversation: the chat starts fresh; earlier ones fold away 
   await win.click('.home-head .icon-btn[aria-label="New conversation"]')
   await win.waitForSelector('.home-empty.new-conv', { timeout: 5000 })
   assert((await win.$$('.bubble.you')).length === 0, 'old turns still showing')
-  assert((await win.textContent('.earlier-btn')).includes('Earlier conversations'), 'no Earlier row')
+  await win.waitForSelector('.side-convs .side-conv:not(.on)', { timeout: 3000 })
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '27p-new-conversation.png') })
   await win.fill('.home-ask input', 'How tall is the Eiffel Tower?')
   await win.press('.home-ask input', 'Enter')
   await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
   assert((await win.$$('.bubble.you')).length === 1, 'more than the new turn shows')
-  await win.click('.earlier-btn')
-  await win.waitForSelector('.earlier-conv .bubble.you', { timeout: 3000 })
-  const old = await win.$$eval('.earlier-conv .bubble.you', (els) => els.length)
+  // The earlier conversation, from the sidebar: its turns in place of the current one, then back.
+  await win.click('.side-convs .side-conv:not(.on) >> nth=0')
+  await win.waitForSelector('.home-head .btn:has-text("Back to now")', { timeout: 3000 })
+  await sleep(400)
+  const old = await win.$$eval('.bubble.you', (els) => els.length)
   assert(old === before, `earlier shows ${old} of ${before}`)
+  await win.screenshot({ path: path.join(shots, '27q-earlier-conversations.png') })
+  await win.click('.home-head .btn:has-text("Back to now")')
+  await until(async () => (await win.$$('.bubble.you')).length === 1, 3000)
   // Search still looks through everything.
   await win.fill('.home-search input', 'Eiffel')
   await until(async () => (await win.$$('.bubble.you')).length >= 2, 3000)
   await win.fill('.home-search input', '')
-  await sleep(400)
-  await win.screenshot({ path: path.join(shots, '27q-earlier-conversations.png') })
   await win.close()
-  return `cleared to an empty state, one new turn, ${old} earlier turns under “Earlier conversations”`
+  return `cleared to an empty state, one new turn, ${old} earlier turns opened from the sidebar, back to now`
 })
 
 async function openHome() {
@@ -3041,7 +3044,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     assert(text.every((th) => th.w >= 150), `${w}px: text columns ${text.map((th) => `${th.text} ${Math.round(th.w)}`).join(', ')}`)
     // The chat column grows with the window, up to a comfortable width.
     const col = await win.$eval('.home-scroll.chat > section', (el) => Math.round(el.getBoundingClientRect().width))
-    assert(col >= 640 && col <= 980, `${w}px: chat column ${col}`)
+    assert(col >= 640 && col <= 1040, `${w}px: chat column ${col}`)
     await win.$eval('.bubble.watson .md-tbl', (el) => el.scrollIntoView({ block: 'center' }))
     await sleep(400)
     await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
