@@ -12,19 +12,11 @@ import { FileChip } from './components/FileChip'
 import { CompareCard } from './widgets/Compare'
 import { AgentMark } from './widgets/Delegation'
 import { AgentAskCard } from './widgets/AgentAsk'
+import { STATUS } from './widgets/Delegation'
 
 type Job = DelegationData & { at: number }
 type Entry = { kind: 'job'; key: string; job: Job; at: number } | { kind: 'group'; key: string; jobs: Job[]; compare?: CompareData; at: number }
 
-const STATUS: Record<string, string> = {
-  confirming: 'Waiting for your OK',
-  choosing: 'Waiting for a chat pick',
-  sending: 'Sending',
-  waiting: 'Working',
-  reading: 'Reading the answer',
-  done: 'Answered',
-  failed: 'Didn’t go through',
-}
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 

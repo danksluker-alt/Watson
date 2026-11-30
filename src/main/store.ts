@@ -1,6 +1,7 @@
 // The single UI state object. Every change is pushed to the renderer.
 import { EventEmitter } from 'node:events'
 import type { Activity, UIState } from '@shared/types'
+import { pastTense } from '@shared/activityText'
 
 export class Store extends EventEmitter {
   state: UIState = {
@@ -60,7 +61,8 @@ export class Store extends EventEmitter {
 
   finishActivity(id: string, status: Activity['status'] = 'done', text?: string) {
     this.set({
-      activity: this.state.activity.map((a) => (a.id === id ? { ...a, status, text: text ?? a.text } : a)),
+      // A finished step says it in the past tense ("Checked the weather"); a failed one keeps its words.
+      activity: this.state.activity.map((a) => (a.id === id ? { ...a, status, text: text ?? (status === 'done' ? pastTense(a.text) : a.text) } : a)),
     })
   }
 }

@@ -5,14 +5,15 @@ import { Markdown } from '../components/Markdown'
 import { FileChip } from '../components/FileChip'
 import { AgentMark } from '../components/AgentMark'
 
-const STATUS: Record<DelegationData['status'], string> = {
+/** A hand-off's state in words: one set for the panel's card and the dashboard's AI agents tab. */
+export const STATUS: Record<DelegationData['status'], string> = {
   confirming: 'Waiting for your OK',
   choosing: 'Pick a chat',
   sending: 'Typing your request',
   waiting: 'Working on it',
   reading: 'Reading the answer',
   done: 'Answered',
-  failed: 'Didn’t finish',
+  failed: 'Didn’t go through',
 }
 
 export { AgentMark }
@@ -28,7 +29,7 @@ export function DelegationCard({ data }: { data: DelegationData }) {
         <div className="delegation-title">
           <strong>{data.agent}</strong>
           <span className={`status ${data.status}`}>
-            {busy ? <span className="spinner" /> : data.status === 'done' ? <Check size={12} /> : <Warning size={12} />}
+            {data.status === 'confirming' || data.status === 'choosing' ? <span className="wait-dot" /> : busy ? <span className="spinner" /> : data.status === 'done' ? <Check size={12} /> : <Warning size={12} />}
             {/* Called off before anything was typed (a No on the Send card, Esc): it isn't a failure. */}
             {data.status === 'failed' && /^(Cancelled|Not sent)/.test(data.error ?? '') ? 'Not sent' : STATUS[data.status]}
           </span>

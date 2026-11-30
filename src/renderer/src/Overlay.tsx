@@ -60,6 +60,8 @@ function useMeasuredHeight() {
 }
 
 function statusText(s: UIState): string {
+  // A card waits for you: say so, never "Thinking…" (the card itself asks the question; a message card has none).
+  if (s.confirm) return s.confirm.contact ? `Send to ${s.confirm.contact.name}?` : 'Needs your OK'
   const running = [...s.activity].reverse().find((a) => a.status === 'running')
   switch (s.phase) {
     case 'listening':
@@ -145,7 +147,7 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
       {c.editable && editing ? (
         <textarea className="confirm-edit" value={text} rows={Math.min(8, Math.max(2, text.split('\n').length + 1))} autoFocus onFocus={() => window.watson.focus()} onChange={(e) => setText(e.target.value)} onBlur={() => text !== c.body && window.watson.editConfirm(c.id, text)} />
       ) : (
-        <div className={`confirm-body${c.editable ? ' editable' : ''}`} onClick={() => c.editable && setEditing(true)} title={c.editable ? 'Click to edit' : undefined}>
+        <div className={`confirm-body${c.editable ? ' editable' : ''}`} onClick={() => c.editable && setEditing(true)}>
           {text}
         </div>
       )}
@@ -157,8 +159,13 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
         </div>
       )}
       {c.warning && <div className="confirm-warning">{c.warning}</div>}
-      {c.changed && <div className="confirm-changed">Changed</div>}
+      {c.changed && <div className="confirm-changed">Updated: check it before you OK</div>}
       <div className="confirm-actions">
+        {c.editable && !editing && (
+          <button className="btn ghost confirm-edit-btn" onClick={() => setEditing(true)}>
+            <Pencil size={12} /> Edit
+          </button>
+        )}
         <button className="btn" onClick={() => window.watson.answerConfirm(c.id, false)}>
           Cancel
         </button>
@@ -1002,7 +1009,7 @@ export function Overlay() {
                     <Orb phase={s.phase} size={30} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                   </button>
                   <div className="panel-titles">
-                    <div key={statusText(s)} className={s.phase === 'thinking' ? 'panel-title shimmer' : 'panel-title blur-in'}>{statusText(s)}</div>
+                    <div key={statusText(s)} className={s.phase === 'thinking' && !s.confirm ? 'panel-title shimmer' : 'panel-title blur-in'}>{statusText(s)}</div>
                     {s.panel?.subtitle && s.phase === 'idle' && <div className="panel-sub">{s.panel.subtitle}</div>}
                   </div>
                   <div className="panel-actions">
@@ -1034,7 +1041,7 @@ export function Overlay() {
                               exit={{ opacity: 0, scale: 0.9 }}
                               transition={SPRING}
                             >
-                              {a.status === 'running' ? <span className="spinner" /> : a.status === 'done' ? <Check size={11} /> : <Warning size={11} />}
+                              {a.status === 'running' ? s.confirm ? <span className="wait-dot" /> : <span className="spinner" /> : a.status === 'done' ? <Check size={11} /> : <Warning size={11} />}
                               {a.text}
                             </motion.span>
                           ))}
@@ -1048,7 +1055,7 @@ export function Overlay() {
                       </div>
                     )}
 
-                    <div className="panel-scroll">
+                    <div className={s.confirm ? 'panel-scroll with-confirm' : 'panel-scroll'}>
                       {s.transcript && s.phase !== 'listening' && <div className="you-bubble">{s.transcript}</div>}
                       {s.phase === 'listening' && s.transcript && (
                         <div className="listening-row">
@@ -1063,12 +1070,10 @@ export function Overlay() {
                         </div>
                       )}
 
-                      {s.confirm && <ConfirmCard key={s.confirm.id} c={s.confirm} />}
-
                       {s.ringing && <RingingCard t={s.ringing} />}
                       {s.error && <ErrorCard message={s.error} />}
                       {s.notice && <div className="card notice">{s.notice}</div>}
-                      {s.panel && <Blocks blocks={s.panel.blocks} />}
+                      {s.panel && <Blocks blocks={s.confirm ? s.panel.blocks.filter((b) => !(b.type === 'delegation' && b.data.status === 'confirming')) : s.panel.blocks} />}
 
                       {jobs.length > 0 && !s.panel?.blocks.some((b) => b.type === 'delegation') && (
                         <div className="jobs">
@@ -1084,6 +1089,12 @@ export function Overlay() {
                     </div>
 
                 </>
+
+                {s.confirm && (
+                  <div className="confirm-dock">
+                    <ConfirmCard key={s.confirm.id} c={s.confirm} />
+                  </div>
+                )}
 
                 <footer className="panel-foot">
                   <button className="reply-bar" onClick={startTyping} aria-label="Type a reply">

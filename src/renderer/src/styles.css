@@ -1233,6 +1233,32 @@ td.num {
   justify-content: flex-end;
 }
 
+/* A card that needs you sits below what it's about, pinned above the reply bar: its buttons never
+   scroll away, and what it approves (moves, a message, a request) is read first, above it. */
+.confirm-dock {
+  padding: 4px 14px 10px;
+}
+.panel-scroll.with-confirm {
+  max-height: 330px;
+}
+.confirm-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  padding-left: 10px;
+}
+
+/* Waiting on you (an OK, a chat to pick): a still amber dot, never a spinner. */
+.wait-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--orange);
+  box-shadow: 0 0 0 3px rgba(255, 159, 10, 0.18);
+}
+
 .btn {
   padding: 6px 16px;
   border-radius: 999px;
