@@ -15,10 +15,14 @@ const SIZE_NAME: Record<TileSize, string> = { small: 'Small', medium: 'Medium', 
 
 type Menu = { id: string; x: number; y: number }
 
-export function WatsonTilesSection({ query, version }: { query: string; version: number }) {
+export function WatsonTilesSection({ query, version, openGallery }: { query: string; version: number; openGallery?: boolean }) {
   const [tiles, setTiles] = useState<DashTile[] | null>(null)
   const [editing, setEditing] = useState(false)
   const [gallery, setGallery] = useState<{ edit?: DashWidget } | null>(null)
+  // "Open the widget gallery": Watson opened the Widgets tab asking for it.
+  useEffect(() => {
+    if (openGallery) setGallery({})
+  }, [openGallery])
   const [menu, setMenu] = useState<Menu | null>(null)
   const [pinned, setPinned] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)

@@ -108,6 +108,8 @@ export function startMockApi(port) {
     if (/^put my desktop back/.test(t)) return { tools: [{ name: 'tidy_desktop', input: { action: 'undo' } }] }
     if (/^add the stock market to my brief/.test(t)) return { tools: [{ name: 'routine', input: { action: 'update', name: 'Daily brief', enable_steps: ['stocks'] } }] }
     // Website widgets by voice: Canvas asks for the school first.
+    if (/^show me the watson dashboard/.test(t)) return { tools: [{ name: 'watson', input: { action: 'dashboard', tab: 'brain' } }] }
+    if (/^open the widget gallery/.test(t)) return { tools: [{ name: 'watson', input: { action: 'widget_gallery' } }] }
     if (/^add my canvas (website )?widget/.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', screen: 'dashboard' } }] }
     if (/^my school is /.test(t)) return { tools: [{ name: 'pin_widget', input: { action: 'pin', widget: 'website', site: 'canvas', address: text.replace(/^my school is /i, '').trim(), screen: 'dashboard' } }] }
     // Watson's Brain by voice.

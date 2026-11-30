@@ -412,7 +412,7 @@ export function HomePage() {
           </div>
         ) : tab === 'widgets' ? (
           <div key={tab} className="home-scroll">
-            <WatsonTilesSection query={query} version={h.turns.length} />
+            <WatsonTilesSection query={query} version={h.turns.length} openGallery={Boolean(focus?.gallery)} />
             <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
           </div>
         ) : (

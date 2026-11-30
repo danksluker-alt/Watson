@@ -1574,6 +1574,36 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
+    self: (action, tab) => {
+      const tabs: Record<string, HomeFocus['tab']> = { conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
+      // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
+      const later = (fn: () => void) => setTimeout(fn, 600)
+      switch (action) {
+        case 'dashboard':
+          later(() => openWindow({ focus: { tab: tabs[tab ?? ''] ?? 'chat' } }))
+          return `Opened the dashboard${tab ? ` on ${tab}` : ''}.`
+        case 'widget_gallery':
+          later(() => openWindow({ focus: { tab: 'widgets', gallery: true } }))
+          return 'Opened the widget gallery.'
+        case 'settings':
+          later(openSettings)
+          return 'Opened Settings.'
+        case 'hide':
+          later(() => setHidden(true))
+          return 'Hidden. Press the shortcut or say "Hey Watson" to bring me back.'
+        case 'mute':
+          setMuted(true)
+          return 'Muted my voice; answers show on screen.'
+        case 'unmute':
+          setMuted(false)
+          return 'Voice is back on.'
+        case 'new_conversation':
+          brain.resetConversation()
+          history.newConversation()
+          return 'Started a new conversation.'
+      }
+      return 'Nothing to do.'
+    },
     ...(noFree
       ? {}
       : {

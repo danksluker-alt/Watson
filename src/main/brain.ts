@@ -83,6 +83,8 @@ export type ToolHost = {
   askFree?: (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => Promise<string>
   /** Routines, the Mac check-up, Desktop tidy and week planning (chores.ts). */
   chore?: (name: string, input: unknown) => Promise<string>
+  /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
+  self?: (action: string, tab?: string) => string
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
   capabilities?: () => Promise<{ text: string; data: CapabilitiesData }>
   helper: Helper
@@ -548,8 +550,21 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'watson',
+      description:
+        'Control Watson itself: dashboard (opens Watson\'s window on a tab: conversation, agents, files, widgets, automations, brain, modes), widget_gallery (the gallery to add a dashboard widget), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice), new_conversation. For automations, routines, reminders and widgets use their own tools.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute', 'new_conversation'] },
+          tab: { type: 'string', enum: ['conversation', 'agents', 'files', 'widgets', 'automations', 'brain', 'modes'] },
+        },
+        required: ['action'],
+      },
+    },
+    {
       name: 'capabilities',
-      description: 'What Watson can and can\'t do on this Mac right now: permissions, the voice, AI agents, hold-to-talk. Use it for "can you…" questions about Watson itself before answering; anything that needs setup is shown with a one-tap fix.',
+      description: 'A card of what Watson can and can\'t do on this Mac right now (permissions, voice, AI agents), each with a one-tap fix. Only when the user asks broadly what you can do or what is set up, or a request failed for a missing permission. Never for "can you <do something>": just do it (ask for what is missing, e.g. which song).',
       input_schema: { type: 'object', properties: {} },
     },
   ]
@@ -1345,6 +1360,11 @@ export class Brain {
         if (kind === 'nowPlaying') params.app = settings.musicApp
         await host.pin(kind, params, p.screen ?? 'this')
         return `Pinned the ${name} widget to the ${typeof p.screen === 'number' ? `screen ${p.screen}` : p.screen === 'other' ? 'other screen' : p.screen === 'main' ? 'main screen' : 'screen'}. It refreshes on its own and can be dragged anywhere.`
+      }
+      case 'watson': {
+        const { action, tab } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute', 'new_conversation']), tab: z.string().optional() }).parse(input)
+        if (!host.self) throw new Error('Not available here.')
+        return host.self(action, tab)
       }
       case 'open': {
         const { kind, target } = OpenInput.parse(input)

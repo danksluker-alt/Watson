@@ -409,3 +409,6 @@
   prints the in-context tokens per conversation call, startup time and idle CPU / pill fps.
 - Idle work: the pill orb draws ~8 fps at rest (60 while it changes), `useLive` ticks only when something
   counts down, each window loads only its own page's code, and the MCP client library loads on first use.
+- Watson controls itself through brain tool `watson` (`host.self` in index.ts): dashboard on a tab, widget_gallery
+  (`HomeFocus.gallery`), settings, hide, mute/unmute, new_conversation; windows open 600 ms after the answer. The
+  `capabilities` card is only for "what can you do"/missing permissions, never for "can you <do X>".

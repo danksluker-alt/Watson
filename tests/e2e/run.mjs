@@ -1656,6 +1656,17 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   return `gallery with ${kinds.length} kinds; added Lisbon weather (medium) and TSLA (small); reordered by drag, made large, removed one; kept after reload`
 })
 
+await scenario('Watson opens its own dashboard tab and the widget gallery by voice', async () => {
+  await overlay.evaluate(() => window.watson.ask('Show me the Watson dashboard brain page'))
+  const win = await until(async () => app.windows().find((w) => w.url().includes('#home')), 8000)
+  await win.waitForSelector('nav button.on:has-text("Brain")', { timeout: 8000 })
+  await overlay.evaluate(() => window.watson.ask('Open the widget gallery'))
+  await win.waitForSelector('.wg[aria-label="Widget gallery"]', { timeout: 8000 })
+  await win.keyboard.press('Escape')
+  await until(async () => (await win.$('.wg')) === null, 3000)
+  return 'dashboard opened on Brain; widget gallery opened'
+})
+
 await scenario('“Add a weather widget for Tokyo to my dashboard” and “remove the clock widget”', async () => {
   const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
   await overlay.evaluate(() => window.watson.ask('Add a weather widget for Tokyo to my dashboard'))
