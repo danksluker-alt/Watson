@@ -505,7 +505,7 @@
   `drop`). The page's drop gives paths (`files.pathFor`) → `dropFiles` → `draft.files` (chips in the
   composer). Send to an AI: `delegations.start(..., { files })`; to Watson: `droppedNote()` on that turn's
   context with the exact paths for attach_files. Fake helper POST `/drag`.
-- Quick messages: brain tool `send_message {to, text, via}` → `host.sendMessage` (index.ts): a number as given,
+- Quick messages: brain tool `message_person {to, text, via}` → `host.sendMessage` (index.ts): a number as given,
   else `findContacts` (an exact name wins; several = ask which, nothing sent), `pickPhone` (mobile first),
   `contactPhoto` (Contacts image → sips → small JPEG data URL; off under WATSON_FAKE_OS) → `approve` with
   `contact` (the card shows photo, number, app, the words as a bubble; editable) → `sendIMessage`
@@ -533,4 +533,21 @@
   the top edge while the bar is down and shrinks after (its views slide via a CSS `top` transition). A late
   shrink still looks joined to the edge. A pill (hidden peek) still glides. The peek is held by the pointer's
   real position only (`pointerNearPill`), never the hover flag.
+- Little moments (`UIState.flash`, 2.4 s, only when nothing else shows; toggles `feedbackCopy/Screenshots/Charging`
+  in Settings → Look): helper `ClipboardWatch` (on the `PointerWatch` timer; kind + size only, never content;
+  ignores 20 s after any `ax.`/`screen.read` command, Watson's own copy/paste) → "Copied · N characters";
+  `watchScreenshots` (fs.watch on the screencapture folder) → "Screenshot saved"; `powerMonitor` on-ac →
+  "Charging · N%". Fake helper POST `/clipboard`.
+- Quick things with no model call (`src/shared/quick.ts`, `quickAction` in index.ts, before routines):
+  `calculate` (spoken arithmetic, a small recursive-descent parser, never eval) → a stats card; `matchFocus` →
+  a "Focus" timer (a "Break" of 5 min starts when it ends); `matchAwake` → `/usr/bin/caffeinate -di -t` (12 h
+  cap, `UIState.awake`, stopped on quit). Any countdown draws `.island-progress` along the pill's lower edge.
+  Dashboard Conversation shows `TodayLine` (date, today's next event).
+- Look: `appearance` dark | glass (glass = translucent island and panels with a lit top edge; a notch stays black)
+  and `accent` (blue/purple/pink/orange/green/graphite → `html[data-accent]` sets `--accent-rgb`; every former
+  hard-coded blue in styles.css reads it, `--blue` too). main.tsx applies both on every window from UIState.
+- Notch light: the overlay window is as wide as the screen in notch style (clicks still pass through); the rim
+  is clipped at the top, and `.light-shoulder` (rings on the shoulder curves) and `.light-edgeline` (1.5 px line +
+  soft glow along the whole top edge, fading at the ends) follow every rim mode (approve/working/done/error/notice).
+  `#lights=<mode>:notch` films it (record-lights).
 

@@ -1240,6 +1240,65 @@ await scenario('Text someone: their contact on a card, sent with Messages only a
   return 'Anabel Costa’s card (name, number, Messages); sent the words to her iPhone number only after Send'
 })
 
+await scenario('Quick things on the Mac: arithmetic, a focus session with its edge light, keeping awake, a copy noticed', async () => {
+  await reset()
+  // By the hotkey (the pill counting down is a moving target for a test's click).
+  const talkHotkey = async (text) => {
+    await overlay.evaluate(() => window.watson.toggleListen())
+    await until(async () => (await helper('/state')).listening, 4000)
+    await helper('/say', { text })
+  }
+  const before = (await apiRequests()).length
+  await talkHotkey("What's 18% of 64?")
+  await overlay.waitForSelector('.stats-item:has-text("11.52"), .stat:has-text("11.52"), :text("11.52")', { timeout: 6000 })
+  await talkHotkey('Start a focus session')
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).timers.some((t) => t.label === 'Focus' && t.durationSec === 1500), 5000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.mouse.move(5, 700)
+  await overlay.waitForSelector('.island-progress', { timeout: 6000 })
+  await shot('103-focus-edge')
+  // The countdown ticks every second: the pill must not change size with it.
+  const widths = []
+  for (let i = 0; i < 6; i++) {
+    widths.push(await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().width)))
+    await sleep(500)
+  }
+  assert(new Set(widths).size === 1, `the pill changes size as it counts: ${widths.join(', ')}`)
+  await talkHotkey('Stop the focus session')
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).timers.some((t) => /focus|break/i.test(t.label)), 5000)
+  await talkHotkey('Keep my Mac awake for 2 hours')
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).awake?.until > Date.now() + 7_000_000, 5000)
+  await overlay.waitForSelector('.pill-label.live.awake', { timeout: 6000 })
+  await talkHotkey('Let my Mac sleep')
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).awake, 5000)
+  // Copying something shows a short note on the pill (its size, never what).
+  await sleep(1500)
+  await helper('/clipboard', { kind: 'text', size: 42 })
+  await overlay.waitForSelector('.pill-label.live.flash:has-text("Copied · 42 characters")', { timeout: 4000 })
+  await shot('104-copied')
+  assert((await apiRequests()).length === before, 'a quick thing cost an API call')
+  return '18% of 64 = 11.52, a 25-minute focus with its edge line, awake for 2 h and back, "Copied · 42 characters"; 0 API calls'
+})
+
+await scenario('Glass look and an accent colour: the island frosted, buttons in the accent', async () => {
+  await reset()
+  try {
+    await overlay.evaluate(() => window.watson.setSettings({ appearance: 'glass', accent: 'purple' }))
+    await until(async () => (await overlay.evaluate(() => document.documentElement.dataset.appearance)) === 'glass', 4000)
+    assert((await overlay.evaluate(() => document.documentElement.dataset.accent)) === 'purple', 'accent not applied')
+    const bg = await overlay.evaluate(() => getComputedStyle(document.querySelector('.island')).backgroundColor)
+    assert(/rgba\(22, 22, 28, 0\.66\)|0\.66/.test(bg) || bg.includes('0.66'), `island background ${bg}`)
+    await talk('What is the weather in Lisbon this weekend?')
+    await overlay.waitForSelector('.weather', { timeout: 10_000 })
+    await shot('105-glass-panel')
+    const blue = await overlay.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--blue').trim())
+    assert(/175, 82, 222/.test(blue) || blue.includes('var(--accent-rgb)'), `accent ${blue}`)
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ appearance: 'dark', accent: 'blue' }))
+  }
+  return 'glass island and panel; the accent recolours buttons'
+})
+
 await scenario('Notes, world clock and battery widgets', async () => {
   await talk('Show my recent notes')
   await overlay.waitForSelector('.notes-w .note-row', { timeout: 10_000 })

@@ -3116,6 +3116,8 @@ var recorderBox: AnyObject?
 func handle(_ msg: [String: Any]) {
     let id = msg["id"] as? String
     let cmd = msg["cmd"] as? String ?? ""
+    // Watson's own work in other apps may copy and paste: not the user's copying.
+    if cmd.hasPrefix("ax.") || cmd == "screen.read" { ClipboardWatch.axAt = Date() }
     switch cmd {
     case "configure":
         if let l = msg["locale"] as? String { voice.locale = l }
@@ -3800,6 +3802,30 @@ enum DragWatch {
     }
 }
 
+/// Something new was copied (by the user): what kind and how big, never what. Watson's own copy and paste
+/// (hand-offs, reading an answer through its Copy button) is ignored: anything within 20 s of an `ax.` command.
+enum ClipboardWatch {
+    static var last = NSPasteboard.general.changeCount
+    static var axAt = Date.distantPast
+
+    static func tick() {
+        let pb = NSPasteboard.general
+        let n = pb.changeCount
+        guard n != last else { return }
+        last = n
+        guard Date().timeIntervalSince(axAt) > 20 else { return }
+        let types = pb.types ?? []
+        if types.contains(.fileURL) {
+            let count = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ?? []).count
+            emit(["ev": "clipboard", "kind": "file", "size": count])
+        } else if types.contains(.png) || types.contains(.tiff) {
+            emit(["ev": "clipboard", "kind": "image", "size": 0])
+        } else if let t = pb.string(forType: .string) {
+            emit(["ev": "clipboard", "kind": "text", "size": t.count])
+        }
+    }
+}
+
 /// One light timer for the pointer: the hidden island's peek, a full-screen menu bar, and file drags.
 enum PointerWatch {
     static var timer: Timer?
@@ -3813,6 +3839,7 @@ enum PointerWatch {
             let p = NSEvent.mouseLocation
             MenuBarWatch.tick(p)
             DragWatch.tick()
+            ClipboardWatch.tick()
             // Quicker while something is happening (at the top edge, the button held), calm otherwise.
             let topNear = NSScreen.screens.contains { NSMouseInRect(p, $0.frame, false) && $0.frame.maxY - p.y < 40 }
             let busy = DragWatch.active || NSEvent.pressedMouseButtons & 1 == 1 || ((MenuBarWatch.enabled || MenuBarWatch.peek) && topNear)

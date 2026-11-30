@@ -204,7 +204,7 @@ export function startMockApi(port) {
     if (t.startsWith('play ')) return { tools: [{ name: 'music', input: { action: 'play', query: text.slice(5).replace(/[.?!]$/, ''), kind: 'track' } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }
-    if (t.includes('text anabel')) return { tools: [{ name: 'send_message', input: { to: 'Anabel Costa', text: "I'm on my way" } }] }
+    if (t.includes('text anabel')) return { tools: [{ name: 'message_person', input: { to: 'Anabel Costa', text: "I'm on my way" } }] }
     if (t.includes('to my pantry list')) return { tools: [{ name: 'add_reminder', input: { titles: ['Bread', 'Fail me', 'Eggs'], list: 'groceries' } }] }
     if (t.includes('to my groceries list')) return { tools: [{ name: 'add_reminder', input: { titles: ['Lettuce', 'Garlic', 'Avocado'], list: 'groceries' } }] }
     if (t.startsWith('remind me')) return { tools: [{ name: 'add_reminder', input: { title: 'Call Mom', due: todayAt(18) } }] }

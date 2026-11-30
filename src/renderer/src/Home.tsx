@@ -187,6 +187,26 @@ function useHomeShape() {
   return { attached, anim }
 }
 
+/** Today, under the Conversation title: the date, and the next event when there is one today. */
+function TodayLine({ s }: { s: UIState | null }) {
+  const now = new Date()
+  const date = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+  const e = s?.glance.nextEvent
+  const today = e && new Date(e.start).toDateString() === now.toDateString() && e.end > now.getTime()
+  const at = e ? new Date(e.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''
+  return (
+    <div className="today-line">
+      <span>{date}</span>
+      {today && (
+        <span className="today-next">
+          <i aria-hidden />
+          {e!.start <= now.getTime() ? `${e!.title} · now` : `${e!.title} · ${at}`}
+        </span>
+      )}
+    </div>
+  )
+}
+
 export function HomePage() {
   const shape = useHomeShape()
   const [st, setSt] = useState<UIState | null>(null)
@@ -402,7 +422,10 @@ export function HomePage() {
 
         <header className="home-head">
           <TabIcon tab={tab} large />
-          <h2>{TITLES[tab]}</h2>
+          <div className="home-head-titles">
+            <h2>{TITLES[tab]}</h2>
+            {tab === 'chat' && <TodayLine s={s} />}
+          </div>
           {tab === 'chat' && (
             <button className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startOver}>
               <Pencil size={15} />

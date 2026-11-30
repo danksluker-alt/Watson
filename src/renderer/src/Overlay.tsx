@@ -4,7 +4,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
-import { ArrowUp, Check, Close, Grid, InsertText, Keyboard, Mic, Pencil, Play, Plus, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { ArrowUp, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { Markdown } from './components/Markdown'
 import { Bars, Orb } from './components/Orb'
 import { play } from './sounds'
@@ -523,9 +523,9 @@ export function Overlay() {
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
-  const left = Math.max(8, Math.min(760 - width - 8, s.layout.centerX - width / 2))
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
   const height = (circle ? (notch ? (notchHover ? 36 : 32) : 38) : contentH || 38) + cap
   const area = width * height
@@ -628,7 +628,11 @@ export function Overlay() {
         data-light={light}
         data-near={near ? '' : undefined}
       >
-        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} intensity={s.lightIntensity ?? 'normal'} />
+        {/* A countdown fills a fine line of light along the island's lower edge. */}
+        {mode === 'pill' && !circle && typeof shown?.progress === 'number' && (
+          <span className="island-progress" aria-hidden style={{ '--p': shown.progress } as CSSProperties} />
+        )}
+        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} notch={notch} intensity={s.lightIntensity ?? 'normal'} />
         <div className="island-content">
           <AnimatePresence initial={false}>
             {mode === 'pill' && (
@@ -719,9 +723,9 @@ export function Overlay() {
                         key={shown?.key ?? pillText}
                         className={`pill-label${shown ? ` live ${shown.tone}` : ''}`}
                         // A hello comes in from a soft blur and leaves the same way; other notes slide.
-                        initial={shown?.tone === 'greet' ? { opacity: 0, filter: 'blur(8px)', x: -4 } : { opacity: 0, y: up ? -8 : 8 }}
-                        animate={shown?.tone === 'greet' ? { opacity: 1, filter: 'blur(0px)', x: 0, transition: { duration: 0.6, delay: 0.18, ease: EASE_OUT } } : { opacity: 1, y: 0 }}
-                        exit={shown?.tone === 'greet' ? { opacity: 0, filter: 'blur(6px)', transition: { duration: 0.35 } } : { opacity: 0, y: up ? 8 : -8 }}
+                        initial={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 0, filter: 'blur(8px)', x: -4 } : { opacity: 0, y: up ? -8 : 8 }}
+                        animate={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 1, filter: 'blur(0px)', x: 0, transition: { duration: shown.tone === 'flash' ? 0.4 : 0.6, delay: shown.tone === 'flash' ? 0.1 : 0.18, ease: EASE_OUT } } : { opacity: 1, y: 0 }}
+                        exit={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 0, filter: 'blur(6px)', transition: { duration: 0.3 } } : { opacity: 0, y: up ? 8 : -8 }}
                         transition={{ duration: 0.28 }}
                       >
                         {Boolean(shown?.agents?.length) && (
@@ -731,7 +735,15 @@ export function Overlay() {
                             ))}
                           </span>
                         )}
+                        {shown?.tone === 'flash' && (
+                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : <Check size={11} />}</span>
+                        )}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
+                        {shown?.tone === 'awake' && (
+                          <span className="pill-flash-icon awake">
+                            <Power size={10} />
+                          </span>
+                        )}
                         {shown?.tone === 'done' && <Check size={11} />}
                         {shown?.tone === 'attention' && !shown.agents?.length && <Warning size={11} />}
                         {shown?.tone === 'event' && <span className="pill-event-dot" />}
@@ -1009,7 +1021,7 @@ export function Overlay() {
         {s.arranging && !hold.holding && (
           <motion.div
             className="arrange-bar"
-            style={{ left: Math.max(8, Math.min(760 - 300 - 8, s.layout.centerX - 150)), ...(up ? { bottom: 52 } : { top: 52 }) }}
+            style={{ left: Math.max(8, Math.min(window.innerWidth - 300 - 8, s.layout.centerX - 150)), ...(up ? { bottom: 52 } : { top: 52 }) }}
             initial={{ opacity: 0, y: up ? 6 : -6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}

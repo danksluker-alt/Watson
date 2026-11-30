@@ -379,6 +379,37 @@ export function SettingsPage() {
             ))}
           </div>
         </Row>
+        <Row label="Style" hint="Dark, or frosted glass you can see through (a notch stays black, to match the screen's edge).">
+          <div className="segmented light">
+            {(['dark', 'glass'] as const).map((k) => (
+              <button key={k} className={(s.appearance ?? 'dark') === k ? 'on' : ''} onClick={() => void save({ appearance: k })}>
+                {k === 'dark' ? 'Dark' : 'Glass'}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row label="Accent" hint="The colour of Watson's buttons, selections and highlights.">
+          <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
+            {(['blue', 'purple', 'pink', 'orange', 'green', 'graphite'] as const).map((k) => (
+              <button key={k} role="radio" aria-checked={(s.accent ?? 'blue') === k} aria-label={k} title={k.charAt(0).toUpperCase() + k.slice(1)} className={`swatch ${k}${(s.accent ?? 'blue') === k ? ' on' : ''}`} onClick={() => void save({ accent: k })} />
+            ))}
+          </div>
+        </Row>
+        <Row label="Little moments" hint="A short note on the pill when you copy something, save a screenshot or plug in.">
+          <div className="segmented light">
+            {(
+              [
+                ['feedbackCopy', 'Copy'],
+                ['feedbackScreenshots', 'Screenshots'],
+                ['feedbackCharging', 'Charging'],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} className={s[k] ? 'on' : ''} onClick={() => void save({ [k]: !s[k] })} aria-pressed={s[k]}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
         <div className="look-preview">
           <LightPreview intensity={s.lightIntensity ?? 'normal'} />
         </div>

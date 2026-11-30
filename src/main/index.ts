@@ -82,6 +82,9 @@ import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
+import { battery } from './tools/battery'
+import { calculate, formatNumber, matchAwake, matchFocus } from '@shared/quick'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { contactPhoto, pickPhone, sendIMessage, sendWhatsApp } from './tools/messaging'
 import { findContacts } from './tools/contacts'
 
@@ -289,6 +292,130 @@ const syncMenubarWatch = () => {
   if (s.pillShape !== 'notch' && !s.hidden) menubarDown = 0
 }
 
+// ---------------- Quick things done right here (shared/quick.ts) ----------------
+
+let awakeProc: ChildProcess | null = null
+let awakeTimer: NodeJS.Timeout | null = null
+
+/** Keeps the Mac (and its display) awake with macOS's own caffeinate; minutes 0 = 12 hours at most. */
+function keepAwake(minutes: number) {
+  stopAwake(true)
+  const secs = Math.round((minutes || 12 * 60) * 60)
+  if (!process.env.WATSON_FAKE_OS) {
+    awakeProc = spawn('/usr/bin/caffeinate', ['-di', '-t', String(secs)], { stdio: 'ignore' })
+    awakeProc.on('exit', () => {
+      awakeProc = null
+      if (store.state.awake) store.set({ awake: null })
+    })
+  }
+  const until = minutes ? Date.now() + secs * 1000 : 0
+  store.set({ awake: { until, since: Date.now() } })
+  awakeTimer = setTimeout(() => stopAwake(), secs * 1000)
+  console.log(`[watson] keeping the Mac awake (${minutes ? `${minutes} min` : 'until told otherwise'})`)
+}
+
+function stopAwake(quiet = false) {
+  if (awakeTimer) clearTimeout(awakeTimer)
+  awakeTimer = null
+  awakeProc?.kill()
+  awakeProc = null
+  if (store.state.awake) store.set({ awake: null })
+  if (!quiet) console.log('[watson] the Mac may sleep again')
+}
+
+/** Arithmetic, focus sessions and keeping awake, recognised and done on this Mac. True when handled. */
+function quickAction(text: string, mode: 'voice' | 'text'): boolean {
+  const done = (said: string, panel: Panel | null) => {
+    if (store.state.phase !== 'idle') goIdle()
+    if (panel) {
+      turnPanel = panel
+      store.set({ panel, expanded: true, tucked: false, reply: said })
+    } else store.set({ reply: '' })
+    history.addTurn({ mode, you: text, watson: said, ...(panel ? { title: panel.title, blocks: panel.blocks } : {}) })
+    if (mode === 'voice') speakText(said)
+    return true
+  }
+  const calc = calculate(text)
+  if (calc) {
+    const result = formatNumber(calc.value)
+    console.log('[watson] answered arithmetic on this Mac')
+    return done(`${result}.`, { title: calc.expression, blocks: [{ type: 'stats', items: [{ label: calc.expression, value: result }] }] })
+  }
+  const focus = matchFocus(text)
+  if (focus) {
+    if (focus.action === 'stop') {
+      timerStore.cancel('focus')
+      timerStore.cancel('break')
+      return done('Focus session stopped.', null)
+    }
+    timerStore.cancel('focus')
+    timerStore.start(focus.minutes * 60, 'Focus')
+    return done(`Focus for ${focus.minutes} minutes.`, null)
+  }
+  const awake = matchAwake(text)
+  if (awake) {
+    if (awake.action === 'stop') {
+      stopAwake()
+      return done('Your Mac can sleep again.', null)
+    }
+    keepAwake(awake.minutes)
+    return done(awake.minutes ? `Keeping your Mac awake for ${awake.minutes >= 60 && awake.minutes % 60 === 0 ? `${awake.minutes / 60} hour${awake.minutes === 60 ? '' : 's'}` : `${awake.minutes} minutes`}.` : 'Keeping your Mac awake.', null)
+  }
+  return false
+}
+
+// ---------------- Little moments on the pill ----------------
+
+/** A short note on the pill (2.4 s), only when Watson isn't showing anything else. */
+function flashPill(kind: 'copy' | 'screenshot' | 'charging', text: string) {
+  const st = store.state
+  if (st.phase !== 'idle' || st.panel || st.confirm || st.draft || st.veiled) return
+  const until = Date.now() + 2400
+  store.set({ flash: { kind, text, until } })
+  setTimeout(() => {
+    if (store.state.flash?.until === until) store.set({ flash: null })
+  }, 2500)
+}
+
+/** Where macOS saves screenshots (the Screenshot app's setting, else the Desktop). */
+async function screenshotFolder(): Promise<string> {
+  try {
+    const out = await runOs('/usr/bin/defaults', ['read', 'com.apple.screencapture', 'location'], 3000)
+    const p = out.trim().replace(/^~/, os.homedir())
+    if (p && fs.existsSync(p)) return p
+  } catch {
+    // Not set: the Desktop.
+  }
+  return path.join(recordHome(), 'Desktop')
+}
+
+let shotWatcher: fs.FSWatcher | null = null
+/** A new screenshot or screen recording file appears: "Screenshot saved". */
+async function watchScreenshots() {
+  if (shotWatcher) return
+  try {
+    const dir = await screenshotFolder()
+    const seen = new Set<string>()
+    shotWatcher = fs.watch(dir, (_ev, name) => {
+      const n = String(name ?? '')
+      if (!/^(screenshot|screen shot|screen recording|captura de tela|gravação de tela|capture d.écran)/i.test(n) || n.startsWith('.') || seen.has(n)) return
+      const p = path.join(dir, n)
+      setTimeout(() => {
+        try {
+          const st = fs.statSync(p)
+          if (Date.now() - st.birthtimeMs > 15_000 || seen.has(n)) return
+          seen.add(n)
+          if (getSettings().feedbackScreenshots) flashPill('screenshot', /record|gravação/i.test(n) ? 'Screen recording saved' : 'Screenshot saved')
+        } catch {
+          // Gone again (a temporary file).
+        }
+      }, 400)
+    })
+  } catch (e) {
+    console.warn('[watson] screenshots not watched:', e instanceof Error ? e.message.slice(0, 120) : e)
+  }
+}
+
 // ---------------- Files dropped on the pill ----------------
 
 let dropPoll: NodeJS.Timeout | null = null
@@ -406,11 +533,13 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
     const display = settingsNotchDisplay()
     const b = display.bounds
     const bar = display.workArea.y - b.y
-    const wx = Math.round(b.x + b.width / 2 - OVERLAY_W / 2)
+    // As wide as the screen: the notch's light runs along the whole top edge. Clicks still pass through
+    // everywhere but the notch itself.
+    const wx = b.x
     // A full-screen menu bar that came down: the notch doesn't move, it grows taller from the top edge
     // (its extra depth is `cap`), so it is always joined to the edge, even if the bar goes up first.
     const cap = (notchInsets.get(display.id) ?? 0) + menubarDown
-    return { bounds: { x: wx, y: b.y, width: OVERLAY_W, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: OVERLAY_W / 2, dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0 } }
+    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0 } }
   }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
@@ -581,7 +710,7 @@ function createOverlay() {
     }, 800),
   )
   overlay.once('ready-to-show', () => {
-    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity })
+    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent })
     syncVeil()
     overlay?.showInactive()
     pushState(store.state)
@@ -928,6 +1057,7 @@ function setSettings(patch: Partial<Settings>): Settings {
     if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
   }
   if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
+  if (next.appearance !== store.state.appearance || next.accent !== store.state.accent) store.set({ appearance: next.appearance, accent: next.accent })
   syncNeural(next)
   buildTrayMenu()
   return next
@@ -1386,6 +1516,9 @@ function onHelperEvent(e: HelperEvent) {
     case 'topedge':
       startPeek()
       break
+    case 'clipboard':
+      if (getSettings().feedbackCopy) flashPill('copy', e.kind === 'image' ? 'Copied an image' : e.kind === 'file' ? `Copied ${e.size === 1 ? 'a file' : `${e.size} files`}` : `Copied · ${e.size.toLocaleString('en-US')} ${e.size === 1 ? 'character' : 'characters'}`)
+      break
     case 'drag':
       if (e.state === 'start') startDropWatch()
       else endDropWatch()
@@ -1622,6 +1755,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     const mc = matchModeCommand(text, modes.list())
     if (mc && (!unprompted || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
   }
+  // Arithmetic, a focus session, keeping the Mac awake: right here, no API call.
+  if (!unprompted && !store.state.confirm && (quickAction(text, mode))) return
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
   if (!unprompted && !store.state.confirm) {
     const rc = matchRecordCommand(text)
@@ -2746,6 +2881,14 @@ function stopRinging() {
 }
 
 function onTimerFire(t: TimerItem) {
+  // A focus session ends: a 5-minute break starts on its own (said once, with the ring).
+  if (t.kind === 'timer' && /^focus$/i.test(t.label)) {
+    try {
+      timerStore.start(5 * 60, 'Break')
+    } catch {
+      // Only a nicety.
+    }
+  }
   const name = timerName(t)
   console.log(`[watson] ${t.kind} went off`)
   store.set({ ringing: t, expanded: true })
@@ -4131,6 +4274,14 @@ app.whenReady().then(() => {
   )
   routines.restore()
   powerMonitor.on('suspend', onSuspend)
+  // Plugged in: "Charging · 76%".
+  powerMonitor.on('on-ac', () => {
+    if (!getSettings().feedbackCharging) return
+    void battery()
+      .then((b) => flashPill('charging', b.percent === null ? 'Charging' : `Charging · ${b.percent}%`))
+      .catch(() => flashPill('charging', 'Charging'))
+  })
+  void watchScreenshots()
   powerMonitor.on('lock-screen', () => savePresence({ ...presence(), awayAt: Date.now() }))
   // A short delay: the screen is still fading in right after the password.
   powerMonitor.on('unlock-screen', () => setTimeout(maybeGreet, 900))
@@ -4180,6 +4331,7 @@ app.on('before-quit', () => {
   quitting = true
   // A recording going on is finished and saved now (its transcript and sound), not lost.
   recordings.saveNow()
+  stopAwake(true)
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
 })

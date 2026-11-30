@@ -23,11 +23,14 @@ type Props = {
   hearing?: boolean
   /** The island is a circle (no straight edge for the thinking highlight). */
   round?: boolean
+  /** A notch: no light across its top (it stays joined to the screen); its shoulders and the screen's top edge
+   *  carry the outline light instead. */
+  notch?: boolean
   className?: string
   style?: CSSProperties
 }
 
-export function Light({ mode, level, levelSource, dir = 'down', capture = 'live', radius = 19, intensity = 'normal', hearing, round, className, style }: Props) {
+export function Light({ mode, level, levelSource, dir = 'down', capture = 'live', radius = 19, intensity = 'normal', hearing, round, notch, className, style }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const cur = useRef(0)
   const set = (v: number) => {
@@ -58,6 +61,7 @@ export function Light({ mode, level, levelSource, dir = 'down', capture = 'live'
       data-dir={dir}
       data-capture={capture}
       data-round={round ? '' : undefined}
+      data-notch={notch ? '' : undefined}
       data-hearing={hearing && mode !== 'listening' ? '' : undefined}
       aria-hidden
       style={{ ...lightVars(intensity), '--r': `${radius}px`, ...style } as CSSProperties}
@@ -75,6 +79,13 @@ export function Light({ mode, level, levelSource, dir = 'down', capture = 'live'
         <rect pathLength={100} />
       </svg>
       <div className="light-sheen" />
+      {notch && (
+        <>
+          <div className="light-shoulder l" />
+          <div className="light-shoulder r" />
+          <div className="light-edgeline" />
+        </>
+      )}
     </div>
   )
 }

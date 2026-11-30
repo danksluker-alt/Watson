@@ -23,10 +23,10 @@ const recClock = (ms: number) => {
 }
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet'
+export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake'
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string } }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging'; progress?: number }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -88,6 +88,8 @@ function timerItems(timers: TimerItem[], now: number): LiveItem[] {
     .slice(0, 2)
     .map((t) => ({
       key: t.id,
+      // How much of a countdown has gone (the light filling the island's edge).
+      ...(t.kind === 'timer' ? { progress: Math.max(0, Math.min(1, 1 - (t.endsAt - now) / (t.durationSec * 1000))) } : {}),
       text: t.kind === 'timer' ? `${t.label ? short(t.label, 14) : 'Timer'} · ${countdown(t.endsAt - now)}` : `${t.label ? short(t.label, 14) : 'Alarm'} at ${clock(t.endsAt)}`,
       tone: 'timer' as const,
     }))
@@ -110,7 +112,7 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const [turn, setTurn] = useState(0)
   const busy = Boolean(s && (s.recording || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
-  const tick = busy ? 1000 : s?.glance.nextEvent ? 15_000 : 0
+  const tick = busy ? 1000 : s?.glance.nextEvent || s?.awake ? 15_000 : 0
   useEffect(() => {
     if (!tick) return
     setNow(Date.now()) // after a quiet spell, start from the real time
@@ -128,7 +130,8 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   }, [rotate])
   const recording = items.find((i) => i.tone === 'recording')
   const greeting = items.find((i) => i.tone === 'greet')
-  const item = items.length ? (attention ?? greeting ?? recording ?? items[turn % items.length]) : null
+  const flash = items.find((i) => i.tone === 'flash')
+  const item = items.length ? (attention ?? greeting ?? flash ?? recording ?? items[turn % items.length]) : null
   const dismiss = () => {
     if (item && canDismiss(item)) setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
   }
@@ -164,9 +167,14 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   // Recording a lecture or a call: always shown (with its time), never rotated away or hidden.
   const r = s.recording
   const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : r.state === 'paused' ? `Paused · ${recClock((r.pausedAt ?? now) - r.startedAt - (r.pausedMs ?? 0))}` : `${short(r.title, 20)} · ${recClock(now - r.startedAt - (r.pausedMs ?? 0))}`, tone: 'recording' as const }] : []
+  // Keeping the Mac awake: how long is left, in minutes.
+  const left = s.awake?.until ? Math.max(0, s.awake.until - now) : 0
+  const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(left / 3600_000)} h ${Math.round((left % 3600_000) / 60_000)} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
+  const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   return [
     ...greet,
+    ...flash,
     ...rec,
     ...ask,
     ...mode,
@@ -174,6 +182,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...queued,
     ...jobItems(s.jobs, now),
     ...timerItems(s.timers, now),
+    ...awake,
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
 }

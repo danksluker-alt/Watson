@@ -221,6 +221,16 @@ or meeting name from your calendar, and the time.
 - Recording a call needs Screen & System Audio Recording for Watson. Some places require everyone's
   consent to be recorded: the red dot stays on the pill the whole time.
 
+## Little things, right on your Mac
+
+- **"What's 18% of 64?"**, "12 times 7", "square root of 144": answered instantly, no AI.
+- **"Start a focus session"** (or "focus for 50 minutes"): a timer whose light fills the pill's lower edge; a
+  5-minute break starts when it ends.
+- **"Keep my Mac awake for 2 hours"** / **"Let my Mac sleep"**: the pill shows the time left.
+- The pill notes small things for a moment: **Copied** (how much, never what), **Screenshot saved**, **Charging**.
+  Each can be turned off in Settings → Look.
+- Settings → Look also has **Style** (Dark, or frosted Glass) and an **Accent** colour for buttons and highlights.
+
 ## Quick messages
 
 **"Text Mom I'm on my way"** or **"WhatsApp Sam the address"**: Watson finds them in Contacts and shows a

@@ -46,7 +46,7 @@ function useFakeLevel(on: boolean) {
   return lvl
 }
 
-export function SampleIsland({ mode, intensity, big, circle }: { mode: LightMode; intensity?: LightIntensity; big?: boolean; circle?: boolean }) {
+export function SampleIsland({ mode, intensity, big, circle, notch }: { mode: LightMode; intensity?: LightIntensity; big?: boolean; circle?: boolean; notch?: boolean }) {
   const [round, setRound] = useState(0)
   useEffect(() => {
     if (!ONE_SHOT.has(mode)) return
@@ -54,10 +54,10 @@ export function SampleIsland({ mode, intensity, big, circle }: { mode: LightMode
     return () => clearInterval(id)
   }, [mode])
   const level = useFakeLevel(mode === 'listening' || mode === 'speaking')
-  const text = circle ? undefined : PILL_TEXT[mode]
+  const text = circle || notch ? undefined : PILL_TEXT[mode]
   return (
-    <div className={`sample-island${big ? ' big' : ''}${text ? '' : ' circle'}`}>
-      <Light key={ONE_SHOT.has(mode) ? round : 0} mode={mode} level={level} intensity={intensity} radius={19} round={!text} />
+    <div className={`sample-island${big ? ' big' : ''}${notch ? ' notch' : text ? '' : ' circle'}`}>
+      <Light key={ONE_SHOT.has(mode) ? round : 0} mode={mode} level={level} intensity={intensity} radius={notch ? 18 : 19} round={!text && !notch} notch={notch} />
       <span className="sample-orb" data-mode={mode} />
       {text && <span className="sample-text">{text}</span>}
     </div>
@@ -78,6 +78,6 @@ export function LightPreview({ intensity }: { intensity?: LightIntensity }) {
 }
 
 /** #lights (all modes) or #lights=<mode> (one, large): for review videos. */
-export function LightsPage({ only, circle }: { only?: LightMode; circle?: boolean }) {
-  return <div className="lights-page">{only ? <SampleIsland mode={only} big circle={circle} /> : <LightPreview />}</div>
+export function LightsPage({ only, circle, notch }: { only?: LightMode; circle?: boolean; notch?: boolean }) {
+  return <div className={notch ? 'lights-page notch-stage' : 'lights-page'}>{only ? <SampleIsland mode={only} big={!notch} circle={circle} notch={notch} /> : <LightPreview />}</div>
 }

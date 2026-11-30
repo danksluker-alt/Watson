@@ -429,12 +429,18 @@ export type UIState = {
   homeAttached?: boolean
   /** Files are being dragged near the pill: it opens up to catch them. */
   dropTarget?: boolean
+  /** Keeping the Mac awake (caffeinate) until this time; 0 = until told otherwise. */
+  awake?: { until: number; since: number } | null
+  /** A short moment on the pill: "Copied", "Screenshot saved", "Charging · 76%". */
+  flash?: { kind: 'copy' | 'screenshot' | 'charging'; text: string; until: number } | null
   /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
   greeting?: { text: string; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   layout: IslandLayout
   pillShape: PillShape
   lightIntensity?: 'subtle' | 'normal' | 'vivid'
+  appearance?: 'dark' | 'glass'
+  accent?: 'blue' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite'
   glance: Glance
   /** The user is holding/moving the pill. */
   arranging: boolean
@@ -514,6 +520,14 @@ export type Settings = {
   pillShape: PillShape
   /** How strong Watson's light is around the island. */
   lightIntensity: 'subtle' | 'normal' | 'vivid'
+  /** dark: solid black; glass: frosted and see-through with a lit edge (a notch stays black). */
+  appearance: 'dark' | 'glass'
+  /** The colour of buttons, selections and highlights. */
+  accent: 'blue' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite'
+  /** Little moments on the pill: something copied, a screenshot saved, charging started. */
+  feedbackCopy: boolean
+  feedbackScreenshots: boolean
+  feedbackCharging: boolean
   /** Bring the Watson window forward when something needs the user's OK. */
   openWindowOnConfirm: boolean
   /** null = top centre of the screen with the pointer. */

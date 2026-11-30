@@ -8,6 +8,16 @@ const widgetId = hash.startsWith('widget=') ? hash.slice('widget='.length) : nul
 const view = hash.startsWith('lights') ? 'lights' : hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : widgetId ? 'widget' : 'overlay'
 document.documentElement.dataset.view = view
 
+// The look chosen in Settings (accent colour, glass or dark) applies to every Watson window.
+const applyLook = (st: { accent?: string; appearance?: string } | null) => {
+  if (!st) return
+  const de = document.documentElement
+  if (st.accent) de.dataset.accent = st.accent
+  if (st.appearance) de.dataset.appearance = st.appearance
+}
+void window.watson?.getState?.().then(applyLook).catch(() => {})
+window.watson?.onState?.(applyLook)
+
 /** Each window loads only its own page's code (the pill starts faster; Settings' code stays out of it). */
 async function page(): Promise<ReactElement> {
   switch (view) {
@@ -39,7 +49,7 @@ async function page(): Promise<ReactElement> {
       const { LightsPage } = await import('./light/LightPreview')
       // #lights=<mode> or #lights=<mode>:circle (the resting circle instead of the bar it is in use).
       const [only, shape] = (hash.split('=')[1] ?? '').split(':') as [import('@shared/light').LightMode | '', string | undefined]
-      return <LightsPage only={only || undefined} circle={shape === 'circle'} />
+      return <LightsPage only={only || undefined} circle={shape === 'circle'} notch={shape === 'notch'} />
     }
     default: {
       const { Overlay } = await import('./Overlay')

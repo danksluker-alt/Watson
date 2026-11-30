@@ -393,7 +393,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { cities: { type: 'array', items: { type: 'string' } } }, required: ['cities'] },
     },
     {
-      name: 'send_message',
+      name: 'message_person',
       description: 'Text a person with Messages (default) or WhatsApp: "text Mom I\'m on my way", "WhatsApp Sam the address". to = their name as in Contacts, or a phone number. Watson shows a card with their photo, number and the words; nothing is sent until the user presses Send. Write the message as the user would, in first person, without quotes.',
       input_schema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' }, via: { type: 'string', enum: ['messages', 'whatsapp'] } }, required: ['to', 'text'] },
     },
@@ -1207,7 +1207,7 @@ export class Brain {
         host.addBlocks([{ type: 'clock', data: c }])
         return JSON.stringify(clockForModel(c))
       }
-      case 'send_message': {
+      case 'message_person': {
         const { to, text, via } = (input ?? {}) as { to?: string; text?: string; via?: 'messages' | 'whatsapp' }
         if (!host.sendMessage) return 'Messages aren\'t available here.'
         const said = await host.sendMessage(String(to ?? ''), String(text ?? ''), via)

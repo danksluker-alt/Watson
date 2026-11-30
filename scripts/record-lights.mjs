@@ -5,7 +5,7 @@ import path from 'node:path'
 import { _electron } from 'playwright'
 
 // <mode> = as it looks in use; <mode>:circle = on the resting circle.
-const MODES = ['listening', 'thinking', 'speaking', 'working', 'approve', 'done', 'error', 'notice', 'listening:circle', 'done:circle', 'approve:circle']
+const MODES = ['listening', 'thinking', 'speaking', 'working', 'approve', 'done', 'error', 'notice', 'listening:circle', 'done:circle', 'approve:circle', 'approve:notch', 'working:notch', 'done:notch', 'notice:notch']
 const out = path.resolve('screenshots/lights')
 fs.mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

@@ -791,6 +791,10 @@ http
       fields[body.bundleId ?? USER_APP] = body.text ?? ''
       return res.end('{}')
     }
+    if (req.url === '/clipboard') {
+      out({ ev: 'clipboard', kind: body.kind ?? 'text', size: body.size ?? 42 })
+      return res.end('{}')
+    }
     if (req.url === '/drag') {
       out({ ev: 'drag', state: body.state === 'end' ? 'end' : 'start' })
       return res.end('{}')
