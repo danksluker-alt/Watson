@@ -238,7 +238,7 @@ holds until you switch.
 | Shortcuts (list, run) | `/usr/bin/shortcuts`; running one always asks you first | free |
 | World clock | Time zones from Open-Meteo | free |
 | Battery | `pmset` | free |
-| Music | Spotify or Apple Music via AppleScript | free |
+| Music | Spotify or Apple Music via AppleScript; a named song on Spotify via its own search (no developer key) | free |
 | Open apps, sites and files | macOS `open` | free |
 | `show_panel` | Cards, lists, tables, stats and charts | — |
 | `pin_widget` | Floating widget windows on any screen | — |

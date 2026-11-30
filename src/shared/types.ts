@@ -540,7 +540,7 @@ export type BrainEdit =
   | { type: 'styleArea'; id: string; shape?: string; color?: string }
   | { type: 'dismissSuggestion'; id: string }
 
-export type SecretName = 'anthropic' | 'xai' | 'spotifyClientId' | 'spotifyClientSecret'
+export type SecretName = 'anthropic' | 'xai'
 
 export type SecretStatus = Record<SecretName, boolean>
 
@@ -677,6 +677,10 @@ export type WatsonAPI = {
   setDashboard: (layout: DashWidget[]) => Promise<DashTile[]>
   /** Live data for a gallery preview (null: no such place / symbol, or nothing to show). */
   dashPreview: (kind: DashKind, params: Record<string, string>) => Promise<Block | null>
+  /** A website's own icon as a data URL (fetched once per site), or null. */
+  siteIcon: (url: string) => Promise<string | null>
+  /** Opens the app a Watson tile comes from (Weather, Calendar, Stocks, …). */
+  openKind: (kind: DashKind) => void
   /** The layout changed elsewhere (Watson added or removed a widget). */
   onDashboard: (cb: () => void) => () => void
   /** Pins a widget kind with its parameters as a floating window. */

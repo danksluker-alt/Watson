@@ -180,7 +180,9 @@ export function WatsonTilesSection({ query, version }: { query: string; version:
                 setMenu({ id: w.id, x: e.clientX, y: e.clientY })
               }}
               onClick={() => {
-                if (!editing && w.kind === 'web') window.watson.openWebClip(w.id)
+                if (editing) return
+                if (w.kind === 'web') window.watson.openWebClip(w.id)
+                else window.watson.openKind(w.kind)
               }}
             >
               <TileBody kind={w.kind} b={t.block} size={w.size} k={k} onSignIn={() => window.watson.openWebClip(w.id)} />

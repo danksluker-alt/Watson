@@ -996,7 +996,7 @@ export class Brain {
           let result = 'Done.'
           if (action === 'play') {
             if (!query) await music.control(which, 'resume')
-            else result = await music.play(which, query, kind ?? 'track')
+            else result = await music.play(which, query, kind ?? 'track', host.helper)
           } else if (action !== 'now_playing') {
             await music.control(which, action)
           }

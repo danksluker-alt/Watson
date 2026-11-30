@@ -72,6 +72,8 @@ import type { CategoryEdit } from '@shared/types'
 import os from 'node:os'
 import { ANSWER_QUIET_MS, Attention, QUIET_MS, type Now, type Priority } from './attention'
 import { bargeIn, echoWords, isEcho, stripEcho } from '@shared/echo'
+import { siteIcon } from './siteIcon'
+import { execFile } from 'node:child_process'
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -2951,6 +2953,16 @@ function registerIpc() {
   ipcMain.handle('location:get', () => locator.info())
   ipcMain.handle('dash:get', () => dashboard.tiles())
   ipcMain.handle('dash:set', (_e, layout: unknown) => dashboard.tiles(dashboard.save(layout)))
+  // A click on a Watson tile opens the app it comes from (Weather, Calendar, …). Tests only record it.
+  ipcMain.on('dash:openKind', (_e, kind: unknown) => {
+    const apps: Record<string, string> = { weather: 'com.apple.weather', calendar: 'com.apple.iCal', reminders: 'com.apple.reminders', stock: 'com.apple.stocks', clock: 'com.apple.clock', notes: 'com.apple.Notes', mail: 'com.apple.mail', nowPlaying: getSettings().musicApp === 'music' ? 'com.apple.Music' : 'com.spotify.client' }
+    const target = typeof kind === 'string' ? (kind === 'battery' ? 'x-apple.systempreferences:com.apple.Battery-Settings.extension' : apps[kind]) : undefined
+    if (!target) return
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(target)
+    if (target.includes(':')) void shell.openExternal(target)
+    else execFile('/usr/bin/open', ['-b', target], () => undefined)
+  })
+  ipcMain.handle('site:icon', (_e, url: unknown) => (typeof url === 'string' ? siteIcon(url) : null))
   ipcMain.handle('dash:preview', (_e, kind: unknown, params: Record<string, string>) => (isDashKind(kind) ? dashboard.block(kind, Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))) : null))
   ipcMain.handle('dash:refresh', async (_e, id: string) => {
     const w = dashboard.layout().find((x) => x.id === id)

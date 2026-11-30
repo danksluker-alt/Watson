@@ -87,3 +87,17 @@ test('voice: the site named → a preset and its page, or what it still needs', 
   assert.ok(!looksSignedOut('Portfolio $12,480  Account  Log out'))
   assert.ok(!looksSignedOut('To Do  Essay due Friday'))
 })
+
+test('a site icon: apple-touch-icon first, then the largest icon, then the usual fallbacks', async () => {
+  const { iconCandidates } = await import('../src/shared/webclips.ts')
+  const html = `<link rel="icon" href="/favicon-16.png" sizes="16x16"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" href="https://cdn.example.com/touch.png?a=1&amp;b=2"><link rel="mask-icon" href="/mask.svg"><link rel="icon" href="data:image/png;base64,AA">`
+  assert.deepEqual(iconCandidates(html, 'https://hills.example/home'), [
+    'https://cdn.example.com/touch.png?a=1&b=2',
+    'https://hills.example/icon-192.png',
+    'https://hills.example/favicon-16.png',
+    'https://hills.example/apple-touch-icon.png',
+    'https://hills.example/favicon.ico',
+  ])
+  assert.deepEqual(iconCandidates('', 'not a url'), [])
+})

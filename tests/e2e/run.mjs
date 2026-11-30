@@ -1586,6 +1586,12 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   const kinds = await win.$$eval('.wg-kind[data-kind]', (els) => els.map((e) => e.getAttribute('data-kind')))
   assert(['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail', 'timers'].every((k) => kinds.includes(k)), `gallery kinds: ${kinds.join(',')}`)
   assert((await win.$$('.wg-kind[data-preset]')).length >= 6, 'website presets')
+  // Real logos for known sites; Hills is offered; an address typed in the search is offered as a website.
+  assert(await win.$('.wg-kind[data-preset="gmail"] .kind-icon.brand svg path'), 'Gmail has no logo')
+  assert(await win.$('.wg-kind[data-preset="hills"]'), 'Hills not in the gallery')
+  await win.fill('.wg-search input', 'example.org')
+  await win.waitForSelector('.wg-addsite:has-text("example.org")', { timeout: 3000 })
+  await win.fill('.wg-search input', '')
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27g-widget-gallery.png') })
   // Weather for a city, medium.
@@ -1641,6 +1647,9 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"][data-size="large"]`, { timeout: 10_000 })
   const order = await win.$$eval('.wt-tile', (els) => els.map((e) => e.getAttribute('data-id')))
   assert(order[0] === tsla.id && !order.includes(city.id), `order after reload: ${order.join(',')}`)
+  // A click on a Watson tile opens its app (recorded in tests).
+  await win.click(`.wt-tile[data-id="${tsla.id}"]`, { position: { x: 30, y: 30 } })
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('com.apple.stocks'), 3000)
   await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
   await sleep(600)
   await win.screenshot({ path: path.join(shots, '27k-widgets-arranged.png') })

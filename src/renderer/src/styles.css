@@ -3288,31 +3288,10 @@ html[data-view='home'] body {
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-.nav-icon.chat,
-.w-section-icon.chat {
-  background: linear-gradient(180deg, #3d9bff, #0a6cff);
-}
 
-.nav-icon.handoffs,
-.w-section-icon.handoffs,
-.w-section-icon.watson {
-  background: linear-gradient(180deg, #c07cff, #8e44f0);
-}
 
-.nav-icon.widgets,
-.w-section-icon.mac {
-  background: linear-gradient(180deg, #ffb340, #ff8a00);
-}
 
-.nav-icon.automations,
-.w-section-icon.auto {
-  background: linear-gradient(180deg, #ffd84d, #ffb800);
-  color: #4a3500;
-}
 
-.w-section-icon.timer {
-  background: linear-gradient(180deg, #ff7a6e, #ff453a);
-}
 
 .home-side nav button .nav-label {
   flex: 1;
@@ -4699,19 +4678,8 @@ html[data-view='home'] body {
   display: grid;
   place-items: center;
   margin-bottom: 6px;
-  color: #ffd60a;
-  background: rgba(255, 214, 10, 0.12);
 }
 
-.empty-icon.handoffs {
-  color: #c07cff;
-  background: rgba(191, 90, 242, 0.14);
-}
-
-.empty-icon.search {
-  color: var(--label-2);
-  background: rgba(255, 255, 255, 0.07);
-}
 
 .auto-page {
   display: flex;
@@ -6291,6 +6259,33 @@ html[data-view='sheet'] body {
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
+.kind-icon {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.2),
+    0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.kind-icon.brand.light,
+.kind-icon.site {
+  background: #fff;
+}
+
+.kind-icon.site img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A plain 16-32 px favicon: centred on the white tile rather than blown up. */
+.kind-icon.site img.small {
+  width: 62%;
+  height: 62%;
+  object-fit: contain;
+}
+
 .kind-glyph {
   font-family: var(--display);
   font-weight: 800;
@@ -7140,8 +7135,8 @@ html[data-view='sheet'] body {
   flex: 1;
   display: flex;
   flex-wrap: nowrap;
-  align-items: flex-end;
-  align-content: flex-end;
+  align-items: center;
+  align-content: center;
   justify-content: center;
   gap: 22px;
   padding: 22px 0 6px;
@@ -8479,9 +8474,6 @@ html[data-view='webclip'] body {
 }
 
 /* ---- Brain tab ---- */
-.nav-icon.brain {
-  background: linear-gradient(180deg, #a9b4ff, #7c6cf0);
-}
 
 .brain-page {
   max-width: 980px;
@@ -8610,13 +8602,10 @@ html[data-view='webclip'] body {
   flex: none;
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   font-size: 17px;
-  color: #c9c4ff;
-  background: radial-gradient(circle at 50% 42%, #1e1a3a, #0c0a17);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
 }
 
 .brain-card-title {
@@ -9153,7 +9142,7 @@ html[data-view='webclip'] body {
   color: var(--label);
 }
 
-.modes {
+.modes-page {
   padding: 4px 2px 24px;
 }
 
@@ -9288,10 +9277,6 @@ html[data-view='webclip'] body {
   min-width: 0;
 }
 
-.nav-icon.modes {
-  background: linear-gradient(180deg, #7fe0c4, #2fb39a);
-  color: #053b31;
-}
 
 /* ---- Connections (widgets/Connect.tsx, ConnectSettings.tsx) ---- */
 
@@ -10068,11 +10053,6 @@ html[data-view='webclip'] body {
   font-size: 13px;
 }
 .files-empty p { margin: 0; }
-.nav-icon.files,
-.w-section-icon.files {
-  color: #fff;
-  background: linear-gradient(180deg, #5ac8fa, #1a8fe0);
-}
 
 .files-drop-hint {
   position: absolute;

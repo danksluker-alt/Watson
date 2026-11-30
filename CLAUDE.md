@@ -309,6 +309,14 @@
   spans, Edit = wiggle + drag reorder + ⊖, right-click menu), `WidgetGallery.tsx`, size variants in
   `widgets/DashTile.tsx`. Brain: `pin_widget` with screen "dashboard" adds/removes (no extra tool); unpin
   with nothing floating falls back to the dashboard.
+- Widget icons: presets draw real logos (`BRAND` in `widgets/DashTile.tsx`, simple-icons CC0, only the imported
+  ones are bundled); other sites show their own icon (`siteIcon` in `src/main/siteIcon.ts`: apple-touch-icon / largest
+  `<link rel=icon>` / favicon.ico via `iconCandidates`, cached in userData/site-icons; off under WATSON_FAKE_OS).
+  Don't name a page container after a section (`.modes` once restyled `.nav-icon.modes`). A click on a Watson tile
+  opens its app (`dash:openKind`, recorded in `__watsonOpened` in tests). Gallery previews: a drag that ends where it
+  began counts as a click (Chromium eats wobbly clicks on draggable buttons).
+- Spotify needs no keys: `music.play` opens `spotify:search:` and helper `spotify.playTop` presses the first result's
+  "Play …" button; Watson only says "Playing" once Spotify's now-playing changed, else it leaves the search open.
 - Website widgets (`kind: 'web'`, params url/preset/name/rect): `src/main/webclips.ts`. Partition
   `persist:webclips` (no downloads, permissions or popups). Sign-in window = `#webclip` bar (`WebClipBar.tsx`)
   + a `WebContentsView`, fixed 1100×700 viewport (areas are page pixels; `rect` "x,y,w,h" or "page"; unset =

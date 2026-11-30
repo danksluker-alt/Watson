@@ -21,7 +21,7 @@ export type WebPreset = {
   selectors?: string[]
   /** Other names people say for it ("calendar", "email"). */
   aliases?: string[]
-  /** Icon: two gradient stops and a short glyph (no logos). */
+  /** Fallback icon (the gallery draws real logos for known sites, and the site's own icon for others): two gradient stops and a short glyph. */
   colors: [string, string]
   glyph: string
 }
@@ -33,6 +33,7 @@ export const WEB_PRESETS: WebPreset[] = [
   { id: 'github', name: 'GitHub', url: 'https://github.com/notifications', area: 'Notifications', signin: true, selectors: ['.notifications-list', '.js-notifications-list'], aliases: ['git hub'], colors: ['#3a3f47', '#16191d'], glyph: 'GH' },
   { id: 'notion', name: 'Notion', url: '{}', ask: { kind: 'url', placeholder: 'notion.so/your-page' }, signin: true, colors: ['#ffffff', '#e8e8e8'], glyph: 'N' },
   { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com/feed/subscriptions', area: 'Subscriptions', signin: true, aliases: ['you tube'], colors: ['#ff4b42', '#d20f0f'], glyph: '▶' },
+  { id: 'hills', name: 'Hills', url: 'https://hills-app-production.up.railway.app/home', area: 'Overview', signin: true, aliases: ['hills app', 'hills finances'], colors: ['#3fbf8f', '#1f8a64'], glyph: 'H' },
   { id: 'tesla', name: 'Tesla', url: 'https://www.tesla.com/teslaaccount', area: 'Your car', signin: true, more: true, colors: ['#e82127', '#a8141a'], glyph: 'T' },
   { id: 'robinhood', name: 'Robinhood', url: 'https://robinhood.com/', area: 'Portfolio', signin: true, more: true, colors: ['#35d07f', '#0f9d58'], glyph: 'R' },
   { id: 'strava', name: 'Strava', url: 'https://www.strava.com/dashboard', area: 'Your week', signin: true, more: true, colors: ['#ff7a2f', '#e8530e'], glyph: 'S' },
@@ -225,3 +226,39 @@ export const areaScript = (selectors: string[], label: string) => `((sels, label
   }
   return null
 })(${JSON.stringify(selectors)}, ${JSON.stringify(label)})`
+
+/**
+ * A site's own icons from its home page's <link> tags, best first: apple-touch-icon (a full square),
+ * then sized icons (largest first), then any other icon; SVG next to PNG of the same rank. Absolute https/http
+ * URLs only; data: URLs and other schemes are dropped. The fallbacks /apple-touch-icon.png and /favicon.ico end the list.
+ */
+export function iconCandidates(html: string, pageUrl: string): string[] {
+  let base: URL
+  try {
+    base = new URL(pageUrl)
+  } catch {
+    return []
+  }
+  const found: { url: string; score: number }[] = []
+  for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
+    const attr = (name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(2).find((v) => v !== undefined) ?? ''
+    const rel = attr('rel').toLowerCase()
+    if (!/\b(icon|apple-touch-icon(-precomposed)?|mask-icon)\b/.test(rel) || rel.includes('mask-icon')) continue
+    const href = attr('href').trim()
+    if (!href) continue
+    let url: URL
+    try {
+      url = new URL(href.replace(/&amp;/g, '&'), base)
+    } catch {
+      continue
+    }
+    if (!/^https?:$/.test(url.protocol)) continue
+    const size = Math.max(0, ...attr('sizes').split(/\s+/).map((s) => Number(s.split(/x/i)[0]) || 0))
+    const svg = /\.svg(\?|$)/i.test(url.pathname) || /svg/i.test(attr('type'))
+    const score = rel.includes('apple-touch-icon') ? 1000 + size : svg ? 900 : size >= 64 ? 500 + size : 100 + size
+    found.push({ url: url.toString(), score })
+  }
+  const list = found.sort((a, b) => b.score - a.score).map((f) => f.url)
+  for (const p of ['/apple-touch-icon.png', '/favicon.ico']) list.push(new URL(p, base).toString())
+  return [...new Set(list)]
+}

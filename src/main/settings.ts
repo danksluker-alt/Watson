@@ -76,7 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   holdTarget: 'watson',
 }
 
-const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotifyClientId', 'spotifyClientSecret']
+const SECRET_NAMES: SecretName[] = ['anthropic', 'xai']
 
 const file = (name: string) => path.join(app.getPath('userData'), name)
 

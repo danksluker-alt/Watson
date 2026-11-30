@@ -44,7 +44,7 @@ export function ModesPage({ s }: { s: UIState | null }) {
   }
 
   return (
-    <div className="modes">
+    <div className="modes-page">
       <div className="modes-grid">
         {list.map((m) => {
           const isOn = on === m.id

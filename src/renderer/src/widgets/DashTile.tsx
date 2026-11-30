@@ -6,6 +6,7 @@ import { skyLabel } from '@shared/weather'
 import { hostName, presetOf } from '@shared/webclips'
 import { BatteryIcon, Bolt, Calendar, Chart, Checklist, Clock, Envelope, Globe, Hourglass, Location, Lock, MusicNote, Next, Note, Pause, Play, Prev, Sparkle, WeatherIcon } from '../components/Icons'
 import { background } from './Weather'
+import { siCanvas, siDuolingo, siFlightaware, siGithub, siGmail, siGooglecalendar, siNotion, siRobinhood, siStrava, siTesla, siYcombinator, siYoutube, type SimpleIcon } from 'simple-icons'
 
 export function useNow(ms: number) {
   const [now, setNow] = useState(Date.now())
@@ -59,13 +60,80 @@ export const KIND_LOOK: Record<DashKind, { colors: [string, string]; icon: (s: n
   web: { colors: ['#8e8e93', '#5a5a5f'], icon: (s) => <Globe size={s} /> },
 }
 
-export function KindIcon({ kind, size = 28, preset }: { kind: DashKind; size?: number; preset?: string }) {
+/** Real logos (simple-icons, CC0) for the website presets: a light tile with the logo in its colour, or the
+ *  brand's colour with a white (or given) logo, like the apps' own icons. */
+const BRAND: Record<string, { icon: SimpleIcon; tile: 'light' | 'brand' | 'dark'; fg?: string }> = {
+  canvas: { icon: siCanvas, tile: 'brand' },
+  gcal: { icon: siGooglecalendar, tile: 'light' },
+  gmail: { icon: siGmail, tile: 'light' },
+  github: { icon: siGithub, tile: 'dark' },
+  notion: { icon: siNotion, tile: 'light' },
+  youtube: { icon: siYoutube, tile: 'light' },
+  tesla: { icon: siTesla, tile: 'brand' },
+  robinhood: { icon: siRobinhood, tile: 'dark', fg: '#ccff00' },
+  strava: { icon: siStrava, tile: 'brand' },
+  duolingo: { icon: siDuolingo, tile: 'brand' },
+  hn: { icon: siYcombinator, tile: 'brand' },
+  flight: { icon: siFlightaware, tile: 'brand' },
+}
+
+const shade = (hex: string, amt: number) => {
+  const n = parseInt(hex, 16)
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v + (amt > 0 ? (255 - v) * amt : v * amt))))
+  return `rgb(${ch(n >> 16)}, ${ch((n >> 8) & 255)}, ${ch(n & 255)})`
+}
+
+/** A site's own icon (fetched once per site by the main process), shared by every tile showing that site. */
+const siteIcons = new Map<string, string | null | Promise<string | null>>()
+function useSiteIcon(url: string | undefined): string | null {
+  const key = url ? (() => { try { return new URL(url).origin } catch { return '' } })() : ''
+  const known = key ? siteIcons.get(key) : null
+  const [icon, setIcon] = useState<string | null>(typeof known === 'string' ? known : null)
+  useEffect(() => {
+    if (!key) return setIcon(null)
+    let live = true
+    let job = siteIcons.get(key)
+    if (job === undefined) {
+      job = window.watson.siteIcon(key).catch(() => null)
+      siteIcons.set(key, job)
+      void job.then((v) => siteIcons.set(key, v))
+    }
+    void Promise.resolve(job).then((v) => live && setIcon(v))
+    return () => {
+      live = false
+    }
+  }, [key])
+  return icon
+}
+
+export function KindIcon({ kind, size = 28, preset, url }: { kind: DashKind; size?: number; preset?: string; url?: string }) {
   const p = kind === 'web' ? presetOf(preset) : undefined
+  const brand = p ? BRAND[p.id] : undefined
+  const site = useSiteIcon(kind === 'web' && !brand ? url ?? (p && !p.ask && p.url.startsWith('http') ? p.url : undefined) : undefined)
+  const radius = size * 0.27
+  if (brand) {
+    const hex = brand.icon.hex
+    const bg = brand.tile === 'light' ? 'linear-gradient(180deg, #ffffff, #e9e9ee)' : brand.tile === 'dark' ? 'linear-gradient(180deg, #34383f, #15171b)' : `linear-gradient(180deg, ${shade(hex, 0.18)}, ${shade(hex, -0.18)})`
+    const fg = brand.fg ?? (brand.tile === 'light' ? `#${hex}` : '#fff')
+    return (
+      <span className="kind-icon brand" style={{ width: size, height: size, borderRadius: radius, background: bg }}>
+        <svg viewBox="0 0 24 24" width={Math.round(size * 0.56)} height={Math.round(size * 0.56)} fill={fg} aria-hidden>
+          <path d={brand.icon.path} />
+        </svg>
+      </span>
+    )
+  }
+  if (site)
+    return (
+      <span className="kind-icon site" style={{ width: size, height: size, borderRadius: radius }}>
+        <img src={site} alt="" draggable={false} onLoad={(e) => e.currentTarget.naturalWidth < 96 && e.currentTarget.classList.add('small')} />
+      </span>
+    )
   const [a, b] = p?.colors ?? KIND_LOOK[kind].colors
   const light = p && p.colors[0] === '#ffffff'
   return (
-    <span className="kind-icon" style={{ width: size, height: size, borderRadius: size * 0.27, background: `linear-gradient(180deg, ${a}, ${b})`, color: light ? '#111' : '#fff' }}>
-      {p ? <span className="kind-glyph" style={{ fontSize: size * (p.glyph.length > 1 ? 0.38 : 0.5) }}>{p.glyph}</span> : KIND_LOOK[kind].icon(Math.round(size * 0.58))}
+    <span className="kind-icon" style={{ width: size, height: size, borderRadius: radius, background: `linear-gradient(180deg, ${a}, ${b})`, color: light ? '#111' : '#fff' }}>
+      {p && p.id !== 'any' ? <span className="kind-glyph" style={{ fontSize: size * (p.glyph.length > 1 ? 0.38 : 0.5) }}>{p.glyph}</span> : KIND_LOOK[kind].icon(Math.round(size * 0.58))}
     </span>
   )
 }
@@ -611,14 +679,14 @@ export function TileBody({ kind, b, size, k, onSignIn }: Props) {
           <div className="wt wt-web">
             <img src={d.image} alt="" draggable={false} />
             <div className="wt-web-tag">
-              <KindIcon kind="web" preset={d.preset} size={Math.round(14 * k)} />
+              <KindIcon kind="web" preset={d.preset} url={d.url} size={Math.round(14 * k)} />
               <span>{d.name}</span>
             </div>
           </div>
         )
       return (
         <div className={`wt wt-web-state wt-${size}`}>
-          <KindIcon kind="web" preset={d.preset} size={Math.round(30 * k)} />
+          <KindIcon kind="web" preset={d.preset} url={d.url} size={Math.round(30 * k)} />
           <div className="wt-grow" />
           <div className="wt-web-name">{d.name}</div>
           {d.state === 'signin' || d.state === 'new' ? (

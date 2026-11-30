@@ -1322,6 +1322,41 @@ enum AX {
         return out
     }
 
+    /// Spotify without keys: after `spotify:search:<query>` opened its search, presses the first result's
+    /// own Play button ("Play <name>", in page order; the player's bare "Play"/"Pause" is skipped). Up to 8 s
+    /// for the results to appear. Never types anything; returns the label it pressed.
+    static func spotifyPlayTop(seconds: Double) throws -> [String: Any] {
+        try requireTrust()
+        let bundleId = "com.spotify.client"
+        let start = Date()
+        while Date().timeIntervalSince(start) < seconds {
+            if let pair = appElement(bundleId) {
+                var first: (AXUIElement, String)?
+                var visited = 0
+                func walk(_ el: AXUIElement, depth: Int) {
+                    visited += 1
+                    if first != nil || visited > 40_000 || depth > 90 { return }
+                    if string(el, kAXRoleAttribute) == "AXButton" {
+                        let label = buttonLabel(el)
+                        let lower = label.lowercased()
+                        if lower.hasPrefix("play ") && lower.count > 6 && !lower.hasPrefix("play next") && !lower.hasPrefix("play previous") {
+                            first = (el, label)
+                            return
+                        }
+                    }
+                    for kid in children(el) { walk(kid, depth: depth + 1) }
+                }
+                for w in windows(pair.1).prefix(2) { walk(w, depth: 0) }
+                if let (el, label) = first {
+                    guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing Play in Spotify didn't work.") }
+                    return ["pressed": label]
+                }
+            }
+            usleep(500_000)
+        }
+        throw fail(31, "Spotify's search showed no Play button.")
+    }
+
     /// Presses the agent's own button labelled `label` (an approval the user picked in Watson), the
     /// newest one if there are several, and says whether it went away afterwards (it was taken).
     static func press(bundleId: String, label: String) throws -> [String: Any] {
@@ -2952,6 +2987,12 @@ func handle(_ msg: [String: Any]) {
                 guard !label.isEmpty else { throw AX.fail(31, "No button to press.") }
                 reply(id, data: try AX.press(bundleId: bundleId, label: label))
             } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "spotify.playTop":
+        // Presses Play on the top result of the Spotify search Watson just opened (see AX.spotifyPlayTop).
+        let seconds = msg["seconds"] as? Double ?? 8
+        axQueue.async {
+            do { reply(id, data: try AX.spotifyPlayTop(seconds: seconds)) } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "ax.fileDialog":
         // Types a file the user picked in Watson into the agent's open file dialog.

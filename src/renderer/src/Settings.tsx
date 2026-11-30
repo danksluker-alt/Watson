@@ -592,20 +592,6 @@ export function SettingsPage() {
 
         <ToolServersGroup ui={{ Group, Row, Toggle }} />
 
-        <Group title="Spotify">
-          <Row label="Client ID" hint="From a free app at developer.spotify.com, to start a specific song">
-            <SecretField name="spotifyClientId" saved={secrets.spotifyClientId} placeholder="Client ID" onSaved={setSecrets} />
-          </Row>
-          <Row label="Client Secret">
-            <SecretField name="spotifyClientSecret" saved={secrets.spotifyClientSecret} placeholder="Client secret" onSaved={setSecrets} />
-          </Row>
-          <Row label="Create an app">
-            <button className="link" onClick={() => window.watson.openExternal('https://developer.spotify.com/dashboard')}>
-              developer.spotify.com
-            </button>
-          </Row>
-        </Group>
-
         {perm && (
           <Group title="All permissions">
             {PERMS.map((p) => (

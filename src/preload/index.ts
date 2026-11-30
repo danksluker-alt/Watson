@@ -115,6 +115,8 @@ const api: WatsonAPI = {
   dashboard: () => ipcRenderer.invoke('dash:get'),
   setDashboard: (layout) => ipcRenderer.invoke('dash:set', layout),
   dashPreview: (kind, params) => ipcRenderer.invoke('dash:preview', kind, params),
+  siteIcon: (url) => ipcRenderer.invoke('site:icon', url),
+  openKind: (kind) => ipcRenderer.send('dash:openKind', kind),
   onDashboard: (cb) => {
     const h = () => cb()
     ipcRenderer.on('dash:changed', h)
