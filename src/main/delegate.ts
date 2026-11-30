@@ -137,6 +137,8 @@ const hostOf = (url?: string) => {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** How long (awake) a request may stay unseen, with no answer and no sign of work, before Watson says it didn't go through. */
+const NOT_SEEN_MS = Number(process.env.WATSON_NOT_SEEN_MS) || 75_000
 
 /** An enabled agent (or a mode of one, like Claude Duet) by id, name or another name people say. */
 export function findAgent(idOrName: string): AgentTarget | undefined {
@@ -890,6 +892,11 @@ export class Delegations {
       } else if (!seen && polls === 6) {
         this.update(jobId, { verified: false })
         console.log(`[watson] outcome: hand-off to ${agentName} unverified (the request wasn't seen in its window yet)`)
+      }
+      // Nothing at all after a while awake: the request isn't in its window, no answer has started and the
+      // agent isn't working (no Stop button). It most likely never went out: say so now, not in 20 minutes.
+      if (!seen && !reply && !busy && !held && !opts.requireFound && clock.now() - started >= NOT_SEEN_MS) {
+        throw new Error(`I typed it into ${agentName}, but the request doesn't show there and nothing has started, so it probably wasn't sent. Check ${agentName}, or ask me to try again.`)
       }
       // After a restart only a reply under our own request counts (the window has other chats too).
       if (opts.requireFound && !found) continue
