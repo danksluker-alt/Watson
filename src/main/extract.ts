@@ -18,6 +18,12 @@ const CHROME = [
   /^use the up and down arrow keys/i,
   /^((today|yesterday|mon|tue|wed|thu|fri|sat|sun)\w*,? )?\d{1,2}:\d{2}( ?[ap]m)?$/i,
   /^[\w .'-]{1,24} (replied|responded|is typing…?)$/i,
+  // Gemini's account and apps panel (any language), and upgrade prompts.
+  /^\S+@\S+\.\w+\b/,
+  /\b(apps? (are|is) connected|apps? estão conectados)\b|\b(google|gemini|workspace|youtube|fotos|photos|contatos|contacts|pesquisa|search)\b.*\b(conectad[oa]s?|connected)$/i,
+  /^(inclui|includes?|incluem) (serviços|services|os contatos|the contacts|a própria)/i,
+  /^(fazer upgrade|upgrade|try gemini advanced|get gemini pro|peça ao gemini|ask gemini)$/i,
+  /^gemini (can|pode) (make mistakes|cometer erros)/i,
 ]
 
 // Screen-reader copies of each message ("You said: …", "Claude responded: …"); the visible copy follows.

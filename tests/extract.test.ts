@@ -114,3 +114,17 @@ test('newText: only what a watched chat added', async () => {
   assert.equal(newText('Step one.\nAllow Claude to use Chrome?', 'Step one.\nApplied to the first role.'), 'Applied to the first role.')
   assert.equal(newText('', 'Hello'), 'Hello')
 })
+
+test("Gemini's account and apps panel is not part of the answer", () => {
+  const lines = [
+    'Explain the derivative of x^2',
+    'The derivative of x² is 2x.',
+    'Use the power rule: bring the 2 down and lower the exponent by one.',
+    'someone@example.com Seus apps estão conectados ao Gemini Google Workspace conectado',
+    'Inclui serviços como Gmail, Agenda e Drive',
+    'Serviços da Pesquisa conectados',
+    'Fazer upgrade',
+  ]
+  const r = extractReply(['Gemini', 'Hello, Daniel'], lines, 'Explain the derivative of x^2')
+  assert.equal(r, 'The derivative of x² is 2x.\nUse the power rule: bring the 2 down and lower the exponent by one.')
+})

@@ -1707,7 +1707,15 @@ function startFreeAnswer(question: string, opts: { screen?: { text: string; of: 
  * screen) go straight to a free AI website: no model call at all. Returns false to let Watson's
  * model answer (free answers off, no site available, a private screen, or not that kind of request).
  */
+/** Words that point at something on the screen ("the problem on my screen", "this question", "number 2"). */
+const ON_SCREEN = /\b(on|in) (my|the) (screen|window|page|pdf|document|slide)\b|\b(shown|showing|displayed) (on|in)\b|\bwhat'?s on (my|the) screen\b|\b(this|that|these) (problem|question|exercise|equation|graph|diagram|picture|image|photo|chart|table|slide)s?\b|\b(problem|question|exercise) (number |#)?\d+\b/i
+
+/** A specific thing on screen (a problem, an equation, a graph), which may be in a picture or another window. */
+const POINTS_AT = /\b(problem|question|exercise|equation|graph|diagram|picture|image|photo|chart|table|slide)s?\b.*\b(on|in) (my|the) (screen|page|pdf|document|slide)\b|\b(problem|question|exercise) (number |#)?\d+\b|\b(this|that) (problem|question|exercise|equation|graph|diagram|chart)\b/i
+
 async function tryFreeAnswer(text: string, mode: 'voice' | 'text'): Promise<boolean> {
+  // About something on the screen: Watson looks (text, and a picture when needed) and answers itself.
+  if (ON_SCREEN.test(text) && !/^(please )?(summari[sz]e|sum up|tl;?dr)/i.test(text.trim())) return false
   const route = freeRoute(text)
   if (!route || !free.available()) return false
   try {
@@ -1825,7 +1833,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return wantShot && !screenshot ? `${said} (No screenshot was attached: the user didn't ask for one in so many words.)` : said
     },
     look: async (app, wantShot) => {
-      const r = await lookAt(app, wantShot && asksToSee(text))
+      // "The problem on my screen" with no app named: one picture of the whole screen (the PDF beside the
+      // app you were in counts), with the front window's text.
+      const whole = !app && POINTS_AT.test(text)
+      const r = await lookAt(app, (wantShot || whole) && (asksToSee(text) || whole), whole)
       // Only when the app wasn't open and its desktop widget was read instead.
       return 'desktop' in r ? withWebOffer(app, r, (b) => offers.push(...b)) : r
     },
@@ -1952,9 +1963,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       : {
           askFree: async (request: string, includeScreen: boolean, show: 'side' | 'panel' | undefined) => {
             if (!free.available()) throw new Error('No free AI website is available right now: answer it yourself.')
-            const screenText = includeScreen ? await screenForFree() : undefined
-            if (ac.signal.aborted) throw new Error('Stopped')
-            if (includeScreen && !screenText) throw new Error("The screen's text can't go to a website (it's private or unreadable): use look and answer it yourself.")
+            // A question about what's on the screen (a problem, a picture, a page) is never sent to a free
+            // site: it can't see the screen, and the window read may not be the one the user means. Watson
+            // reads it itself (look: the text, and one picture when the text isn't enough) and answers.
+            if (includeScreen || ON_SCREEN.test(request) || ON_SCREEN.test(text)) {
+              throw new Error('Free AI websites can’t see the screen. Use look (it adds a picture when the text isn’t enough), then answer it yourself, step by step.')
+            }
+            const screenText = undefined
             const { provider, job } = startFreeAnswer(request, { screen: screenText ?? undefined, hint: show ?? placeHint(text) })
             host.addBlocks([{ type: 'delegation', data: job }])
             return `Sent to ${provider.name} (a free AI website). Its answer is shown on its own when it arrives (long ones on the right side of the screen). Just say in a few words that you're asking ${provider.name}.`
@@ -2053,7 +2068,7 @@ async function findOpenApp(name: string): Promise<LookTarget | null> {
  * Reads a window's text for the model. A screenshot is taken only when the user's words asked to
  * look/see (`shotAsked`) or the window has too little text to answer from. Nothing is clicked.
  */
-async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ text: string; image?: string; desktop?: true }> {
+async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen = false): Promise<{ text: string; image?: string; desktop?: true }> {
   if (!helper.ready) throw new Error('Reading the screen needs the voice helper running.')
   const target = name ? await findOpenApp(name) : await userApp()
   if (!target && name) return widgetsInstead(name)
@@ -2070,7 +2085,7 @@ async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ t
     let shotNote = ''
     if (shotAsked || textTooThin(text)) {
       try {
-        image = (await helper.request<{ image: string }>('screen.capture', { bundleId: target.bundleId, match: target.match, maxSide: 1280, quality: 0.7 }, 20_000)).image
+        image = (await helper.request<{ image: string }>('screen.capture', { bundleId: target.bundleId, match: target.match, maxSide: 1280, quality: 0.7, ...(wholeScreen ? { display: true } : {}) }, 20_000)).image
       } catch (e) {
         shotNote = `\n(No screenshot: ${e instanceof Error ? e.message : String(e)})`
       }
@@ -2079,7 +2094,7 @@ async function lookAt(name: string | undefined, shotAsked: boolean): Promise<{ t
     console.log(`[watson] looked at a window: ${text.length} characters${image ? ', with a screenshot' : ''}`)
     const where = [`App: ${r.app || target.name}`, r.title ? `Window: ${r.title}` : '', r.url ? `Page: ${r.url}` : ''].filter(Boolean).join(' · ')
     return {
-      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? '\nA screenshot of the window is attached.' : ''}${shotNote}\n${nowLine(new Date())} Place any dates on it against today: earlier ones are past, not "tonight".\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
+      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? (wholeScreen ? '\nA picture of the whole screen is attached (the text above is only the front window; what the user means may be elsewhere on screen).' : '\nA screenshot of the window is attached.') : ''}${shotNote}\n${nowLine(new Date())} Place any dates on it against today: earlier ones are past, not "tonight".\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
       image,
     }
   } catch (e) {

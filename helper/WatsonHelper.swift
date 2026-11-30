@@ -2209,6 +2209,37 @@ enum Capture {
     }
 }
 
+@available(macOS 14.0, *)
+extension Capture {
+    /// The whole screen under the pointer, as the user sees it, minus Watson's own windows. Downscaled JPEG.
+    static func display(maxSide: Int, quality: Double, done: @escaping (Result<[String: Any], Error>) -> Void) {
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+            let p = NSEvent.mouseLocation
+            let screenId = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) })?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            guard let content, let display = content.displays.first(where: { $0.displayID == screenId?.uint32Value }) ?? content.displays.first else {
+                return done(.failure(AX.fail(22, error?.localizedDescription ?? "I couldn't capture the screen.")))
+            }
+            let mine = content.windows.filter { ($0.owningApplication?.applicationName ?? "").localizedCaseInsensitiveContains("Watson") }
+            let filter = SCContentFilter(display: display, excludingWindows: mine)
+            let px = Double(filter.pointPixelScale)
+            let pw = Double(display.width) * px, ph = Double(display.height) * px
+            let scale = min(1.0, Double(maxSide) / max(pw, ph, 1))
+            let config = SCStreamConfiguration()
+            config.width = max(1, Int(pw * scale))
+            config.height = max(1, Int(ph * scale))
+            config.showsCursor = false
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
+                guard let image else { return done(.failure(AX.fail(23, error?.localizedDescription ?? "The screenshot didn't work."))) }
+                let rep = NSBitmapImageRep(cgImage: image)
+                guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+                    return done(.failure(AX.fail(24, "The screenshot couldn't be saved as a picture.")))
+                }
+                done(.success(["image": jpeg.base64EncodedString(), "width": image.width, "height": image.height, "title": "screen", "app": "screen"]))
+            }
+        }
+    }
+}
+
 // MARK: - Desktop widgets (read only)
 
 /// The widgets on the desktop (Calendar, Stocks, third-party iPhone widgets like Canvas). They are
@@ -3420,6 +3451,15 @@ func handle(_ msg: [String: Any]) {
         let maxSide = msg["maxSide"] as? Int ?? 1280
         let quality = msg["quality"] as? Double ?? 0.7
         guard screenRecordingAllowed(id) else { return }
+        if #available(macOS 14.0, *), msg["display"] as? Bool == true {
+            Capture.display(maxSide: maxSide, quality: quality) { result in
+                switch result {
+                case .success(let data): reply(id, data: data)
+                case .failure(let error): reply(id, ok: false, error: error.localizedDescription)
+                }
+            }
+            return
+        }
         if #available(macOS 14.0, *) {
             Capture.window(bundleId: bundleId, match: match, maxSide: maxSide, quality: quality) { result in
                 switch result {

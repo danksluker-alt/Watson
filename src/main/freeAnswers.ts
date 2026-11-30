@@ -135,6 +135,11 @@ export class FreeAnswers {
         if (msg === 'Cancelled') return console.log('[watson] free answers: cancelled')
         console.warn(`[watson] free answers: ${agent.name} failed: ${msg.slice(0, 200)}`)
         // Couldn't type (no message box: a sign-in page, a closed browser) or it never answered.
+        // Its Mac app isn't there (uninstalled since setup): its website instead, once.
+        if (agent.kind === 'app' && /couldn.t open|installed/i.test(msg) && FREE_URLS[agent.id] && !sites.some((x) => x.kind === 'web' && x.id === agent.id)) {
+          sites.splice(i + 1, 0, { ...agent, kind: 'web', url: FREE_URLS[agent.id], bundleId: undefined })
+          continue
+        }
         const why = /message box|signed in/i.test(msg) ? 'wants you to sign in' : /didn't answer/i.test(msg) ? 'took too long' : "couldn't be reached"
         this.setAside(agent, Date.now() + ERROR_COOLDOWN, why)
         skipped.push({ agent, why })

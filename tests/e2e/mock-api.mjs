@@ -156,6 +156,7 @@ export function startMockApi(port) {
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sam that the launch moved', sensitive: true } },
     ] }
     if (/what'?s on my screen/.test(t)) return { tools: [{ name: 'look', input: {} }] }
+    if (/problem number 2/.test(t)) return { tools: [{ name: 'look', input: {} }] }
     if (/^give me the gist of/.test(t)) return { tools: [{ name: 'ask_free', input: { request: text.replace(/^give me the gist of/i, 'Explain').trim() } }] }
     if (/^what does (my .+|this desktop) widget show/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: /my (.+) widget/.exec(text)?.[1] } }] }
     if (/stop calling me sir/.test(t)) return { tools: [{ name: 'set_personality', input: { address: 'name', name: /call me (\w+)/i.exec(text)?.[1] ?? 'friend' } }] }

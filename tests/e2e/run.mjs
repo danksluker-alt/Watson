@@ -1492,6 +1492,20 @@ await scenario('What’s on my screen: read as text, no screenshot', async () =>
   return `read ${USER_APP}'s window as text; no screenshot, no image sent`
 })
 
+await scenario('A problem on the screen: never a free site; one picture of the whole screen to Watson’s model', async () => {
+  await reset()
+  const st0 = await helper('/state')
+  const sent0 = st0.sent.length
+  const caps0 = st0.captures.length
+  const before = (await apiRequests()).length
+  await talk('How would you solve problem number 2 on my screen? Work through it step by step')
+  const cap = await until(async () => (await helper('/state')).captures.slice(caps0).find((c) => c.display), 10_000)
+  assert(cap, 'no picture of the whole screen')
+  await until(async () => (await apiRequests()).slice(before).some((r) => r.images === 1), 10_000)
+  assert((await helper('/state')).sent.length === sent0, 'it went to a free AI website')
+  return 'the whole screen went to Watson’s model as one picture; nothing was typed into a free site'
+})
+
 await scenario('Look at Robinhood: page text plus one screenshot, drawn as stats', async () => {
   const before = (await apiRequests()).length
   await talk('Look at Robinhood and summarize my portfolio')

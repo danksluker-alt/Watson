@@ -8,8 +8,9 @@
 - Models: `claude-haiku-5-5` by default, `claude-sonnet-5-5` for hard requests (`pickModel` in
   `src/main/brain.ts`). The owner is on a tight budget: keep context short, keep widgets local.
   Screenshots go to the model only from the `look` tool, only when the user's own words ask to
-  look/see/screenshot (`asksToSee` in `src/main/chats.ts`) or the window's text is too thin to answer
-  from (`textTooThin`); one window, ≤1280 px JPEG q0.7, as an image block in that turn's tool result
+  look/see/screenshot (`asksToSee` in `src/main/chats.ts`), point at a specific thing on screen (`POINTS_AT`:
+  "problem number 2", "this equation": then one picture of the whole screen, minus Watson, helper `screen.capture
+  {display}`), or the window's text is too thin to answer from (`textTooThin`); one window, ≤1280 px JPEG q0.7, as an image block in that turn's tool result
   only (history keeps text), never logged. Screen text goes first and is clipped to ~7k chars.
 - Anything that sends, deletes, buys or publishes must go through `confirm()` in `src/main/index.ts`.
 - Keys only via `setSecret`/`getSecret` (safeStorage). Never in code, logs or settings.json.
@@ -509,4 +510,7 @@
   `contact` (the card shows photo, number, app, the words as a bubble; editable) → `sendIMessage`
   (Messages scripting, iMessage else SMS) or `sendWhatsApp` (whatsapp://send link, then Return in
   WhatsApp). Never sent without the card's Send. `src/main/tools/messaging.ts`.
+- Free sites never get screen questions: `ON_SCREEN` (index.ts) keeps `tryFreeAnswer` off them and `askFree`
+  refuses with "use look"; the system prompt says the same. A free provider whose Mac app is gone is
+  retried as its website. `extract.ts` drops Gemini's account/apps panel lines.
 
