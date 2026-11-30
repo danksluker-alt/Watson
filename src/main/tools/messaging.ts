@@ -17,8 +17,6 @@ export function pickPhone(p: ContactPerson): string | null {
   return (mobile ?? p.phones[0])?.value ?? null
 }
 
-/** Digits only (with the country code if the number had one), for WhatsApp's link. */
-export const digits = (n: string) => n.replace(/[^\d]/g, '')
 
 /** The person's picture from Contacts, small, as a data URL (none if they have no picture). */
 export async function contactPhoto(id: string): Promise<string | undefined> {
@@ -56,16 +54,31 @@ end tell`,
   )
 }
 
-/** Opens WhatsApp on the person's chat with the words filled in, then presses its send. */
-export async function sendWhatsApp(to: string, text: string): Promise<void> {
-  const url = `whatsapp://send?phone=${digits(to)}&text=${encodeURIComponent(text)}`
+/**
+ * Opens WhatsApp on the person's chat (`phone`: digits with the country code) with the words filled in,
+ * then presses Return, but only once WhatsApp itself is in front (a slow launch or another app taking the
+ * front never gets the keystroke). 'ready': the words wait in WhatsApp for the user's Return.
+ */
+export async function sendWhatsApp(phone: string, text: string): Promise<'sent' | 'ready'> {
+  const url = `whatsapp://send?phone=${phone}&text=${encodeURIComponent(text)}`
   if (process.env.WATSON_FAKE_OS) await runOs('/usr/bin/open', [url], 5000)
   else await shell.openExternal(url)
-  await new Promise((r) => setTimeout(r, 1800))
-  await osascript(
+  const out = await osascript(
     `tell application "WhatsApp" to activate
-delay 0.5
-tell application "System Events" to keystroke return`,
-    10_000,
+set front to ""
+repeat 40 times
+  delay 0.2
+  tell application "System Events" to set front to name of first application process whose frontmost is true
+  if front is "WhatsApp" then exit repeat
+end repeat
+if front is not "WhatsApp" then return "ready"
+delay 0.8
+tell application "System Events"
+  if name of first application process whose frontmost is true is not "WhatsApp" then return "ready"
+  keystroke return
+end tell
+return "sent"`,
+    20_000,
   )
+  return out.trim() === 'ready' ? 'ready' : 'sent'
 }

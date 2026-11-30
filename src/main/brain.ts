@@ -1224,8 +1224,10 @@ export class Brain {
         const { to, text, via } = (input ?? {}) as { to?: string; text?: string; via?: 'messages' | 'whatsapp' }
         if (!host.sendMessage) return 'Messages aren\'t available here.'
         const said = await host.sendMessage(String(to ?? ''), String(text ?? ''), via)
-        // Sent, or nothing to send yet (who is it?): the words stand. Declined: not sent.
-        return outcome({ tool: name, status: /^Not sent/.test(said) ? 'failed' : 'done', what: 'the message', ...(/^Not sent/.test(said) ? { why: 'you didn’t send it' } : {}) }, said)
+        // Sent: done (WhatsApp can't be read back: unverified). Waiting in WhatsApp for Return, or a question
+        // first (who? which one?): pending. Declined or impossible: failed. Never a "sent" that wasn't.
+        const status = /^Sent to /.test(said) ? (via === 'whatsapp' ? 'unverified' : 'done') : /^(Not sent|Messages aren)/.test(said) ? 'failed' : 'pending'
+        return outcome({ tool: name, status, what: 'the message', ...(status === 'failed' ? { why: said.replace(/^Not sent:\s*/, '') } : status === 'pending' ? { why: 'nothing was sent yet' } : {}) }, said)
       }
       case 'save_link': {
         const { url, title } = (input ?? {}) as { url?: string; title?: string }

@@ -5,7 +5,7 @@ import { appScript, asString } from './os'
 
 const osascript = appScript('Contacts')
 
-/** Up to 5 people whose name contains the query (12 are read so the best matches can be put first). */
+/** Up to 5 people whose name or nickname ("Mom") contains the query (12 are read so the best matches can be put first). */
 export async function findContacts(query: string): Promise<ContactsData> {
   const q = query.trim()
   if (!q) throw new Error('Say whose contact card to look up.')
@@ -16,7 +16,7 @@ export async function findContacts(query: string): Promise<ContactsData> {
     set gs to character id 29
     set us to character id 28
     tell application "Contacts"
-      set found to (people whose name contains ${asString(q)})
+      set found to (people whose name contains ${asString(q)} or nickname contains ${asString(q)})
       set n to count of found
       if n > 12 then set n to 12
       set out to ""

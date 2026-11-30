@@ -89,7 +89,11 @@ import { battery } from './tools/battery'
 import { calculate, formatNumber, matchAwake, matchFocus } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { contactPhoto, pickPhone, sendIMessage, sendWhatsApp } from './tools/messaging'
+import { looksLikePhone, whatsAppNumber } from '@shared/phone'
 import { findContacts } from './tools/contacts'
+
+/** The Mac's region ("US", "PT"), for numbers saved without a country code. */
+const macRegion = () => app.getLocaleCountryCode() || undefined
 
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
@@ -2082,7 +2086,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (!words) return 'Say what the message should say.'
       // Who: a number as given, else the Contacts match (one clear person, or ask which).
       let name = to.trim()
-      let number = /^[+\d][\d\s().-]{5,}$/.test(name) ? name : ''
+      let number = looksLikePhone(name) ? name : ''
       let photo: string | undefined
       if (!number) {
         const found = await findContacts(name)
@@ -2096,11 +2100,19 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         photo = await contactPhoto(p.id)
       }
       const app = via === 'whatsapp' ? 'WhatsApp' : 'Messages'
+      // WhatsApp's link needs the country code: a number saved without one gets the Mac's region's.
+      const waNumber = app === 'WhatsApp' ? whatsAppNumber(number, macRegion()) : null
+      if (app === 'WhatsApp' && !waNumber) return `Not sent: ${name}'s number (${number}) has no country code, so WhatsApp can't find them. Add it in Contacts (like +1 801…), or say the whole number.`
       const ok = await approve(`Send to ${name}?`, words, 'Send', { text: words, to: number, via: app }, { contact: { name, detail: number, photo, via: app } })
       if (!ok) return 'Not sent: the user didn’t send it.'
       try {
-        if (app === 'WhatsApp') await sendWhatsApp(number, ok.text)
-        else await sendIMessage(number, ok.text)
+        if (app === 'WhatsApp') {
+          const r = await sendWhatsApp(waNumber!, ok.text)
+          console.log(`[watson] WhatsApp message ${r}`)
+          if (r === 'ready') return `Ready in WhatsApp: the message to ${name} is written; press Return there to send it.`
+          return `Sent to ${name} with WhatsApp.`
+        }
+        await sendIMessage(number, ok.text)
         console.log(`[watson] message sent with ${app}`)
         return `Sent to ${name} with ${app}.`
       } catch (e) {
