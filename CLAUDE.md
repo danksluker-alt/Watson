@@ -493,13 +493,14 @@
   AXFullScreen) → `{ev:"menubar", shown, height}` → `menubarDown` offsets the notch, glided 250/220 ms.
 - Hello after a while away: powerMonitor lock/unlock → `maybeGreet` (first unlock of the day or after 8 h;
   presence.json) → `UIState.greeting` 3.8 s → pill note tone `greet` (blur-in), nothing spoken.
-- Hidden peek: helper `MenuBarWatch.peek` (on while `hidden`) emits `{ev:"topedge"}` when the pointer rests at
+- Hidden peek: helper `MenuBarWatch.peek` (on while `hidden`; checked by `PointerWatch`, a light timer: the helper
+  has no NSApplication event loop, so global NSEvent monitors never fire there) emits `{ev:"topedge"}` when the pointer rests at
   the top edge → `startPeek` (pointer within 170 px of the sleeping island) sets `peekUntil`; `syncVeil` stays
   down until it passes; a 250 ms poll keeps extending it while the pointer is near, the island hovered or
   the menu bar down, then hides 7 s after. A full-screen menu bar offsets pill and notch (`menubarDown`).
   Fake helper POST `/topedge`, `/menubar`.
 - Drop files on the pill: the overlay window ignores the mouse, so drags pass through it. Helper `DragWatch`
-  (global leftMouseDragged + the drag pasteboard's changeCount, file URLs only) → `{ev:"drag"}` → main polls
+  (`PointerWatch` timer: button down + a new drag pasteboard changeCount with file URLs) → `{ev:"drag"}` → main polls
   the pointer every 60 ms and, near the pill, stops ignoring the mouse and sets `dropTarget` (island mode
   `drop`). The page's drop gives paths (`files.pathFor`) → `dropFiles` → `draft.files` (chips in the
   composer). Send to an AI: `delegations.start(..., { files })`; to Watson: `droppedNote()` on that turn's
@@ -513,4 +514,7 @@
 - Free sites never get screen questions: `ON_SCREEN` (index.ts) keeps `tryFreeAnswer` off them and `askFree`
   refuses with "use look"; the system prompt says the same. A free provider whose Mac app is gone is
   retried as its website. `extract.ts` drops Gemini's account/apps panel lines.
+- Settings → Look: shape (pill/circle/notch, glides there) and light strength (`lightIntensity` subtle/normal/vivid
+  → `Light intensity`), with `LightPreview` on a dark stage. light.css is scoped to `.light[data-light]` (the
+  Settings page's `.segmented.light` controls share the class name).
 

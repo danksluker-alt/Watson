@@ -613,7 +613,7 @@ export function Overlay() {
         data-light={light}
         data-near={near ? '' : undefined}
       >
-        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} />
+        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} intensity={s.lightIntensity ?? 'normal'} />
         <div className="island-content">
           <AnimatePresence initial={false}>
             {mode === 'pill' && (

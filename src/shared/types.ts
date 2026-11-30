@@ -434,6 +434,7 @@ export type UIState = {
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   layout: IslandLayout
   pillShape: PillShape
+  lightIntensity?: 'subtle' | 'normal' | 'vivid'
   glance: Glance
   /** The user is holding/moving the pill. */
   arranging: boolean
@@ -511,6 +512,8 @@ export type Settings = {
   defaultAgent: string
   agents: AgentTarget[]
   pillShape: PillShape
+  /** How strong Watson's light is around the island. */
+  lightIntensity: 'subtle' | 'normal' | 'vivid'
   /** Bring the Watson window forward when something needs the user's OK. */
   openWindowOnConfirm: boolean
   /** null = top centre of the screen with the pointer. */

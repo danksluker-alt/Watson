@@ -55,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultAgent: 'claude',
   agents: AGENT_PRESETS,
   pillShape: 'circle',
+  lightIntensity: 'normal',
   openWindowOnConfirm: true,
   pillPlace: null,
   onboarded: false,

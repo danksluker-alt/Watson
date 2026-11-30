@@ -3711,42 +3711,39 @@ enum MenuBarWatch {
         return (fs as? Bool) ?? false
     }
 
-    static func start() {
-        for sc in NSScreen.screens { _ = barHeight(sc) }
-        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in
-            guard enabled || peek else { return }
-            let p = NSEvent.mouseLocation
-            guard let sc = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) else { return }
-            let fromTop = sc.frame.maxY - p.y
-            if peek && fromTop <= 2 && Date().timeIntervalSince(lastPoke) > 0.15 {
-                lastPoke = Date()
-                emit(["ev": "topedge"])
-            }
-            guard enabled else { return }
-            if !shown {
-                if fromTop <= 1.5 {
-                    guard atTop == nil else { return }
-                    atTop = Date()
-                    // macOS waits a beat before the bar comes down; so does the notch.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                        let q = NSEvent.mouseLocation
-                        guard atTop != nil, sc.frame.maxY - q.y <= 3, frontFullScreen() else { atTop = nil; return }
+    /// The pointer, checked on a light timer (the helper has no app event loop, so global event monitors
+    /// never fire here): ~8 times a second, faster while it's at the top edge.
+    static func tick(_ p: NSPoint) {
+        guard enabled || peek else { atTop = nil; return }
+        guard let sc = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) else { return }
+        let fromTop = sc.frame.maxY - p.y
+        if peek && fromTop <= 2 && Date().timeIntervalSince(lastPoke) > 0.15 {
+            lastPoke = Date()
+            emit(["ev": "topedge"])
+        }
+        guard enabled else { return }
+        if !shown {
+            if fromTop <= 1.5 {
+                if atTop == nil { atTop = Date() }
+                // macOS waits a beat before the bar comes down; so does the notch.
+                if let t = atTop, Date().timeIntervalSince(t) >= 0.28 {
+                    atTop = nil
+                    if frontFullScreen() {
                         shown = true
-                        atTop = nil
                         emit(["ev": "menubar", "shown": true, "height": Double(barHeight(sc))])
                     }
-                } else {
-                    atTop = nil
                 }
-            } else if fromTop > barHeight(sc) + 8 {
-                shown = false
-                emit(["ev": "menubar", "shown": false, "height": Double(barHeight(sc))])
+            } else {
+                atTop = nil
             }
+        } else if fromTop > barHeight(sc) + 8 {
+            shown = false
+            emit(["ev": "menubar", "shown": false, "height": Double(barHeight(sc))])
         }
     }
 }
 
-MenuBarWatch.start()
+for sc in NSScreen.screens { _ = MenuBarWatch.barHeight(sc) }
 
 // MARK: - Files being dragged (so the pill can catch a drop)
 
@@ -3758,26 +3755,45 @@ enum DragWatch {
     static var lastChange = NSPasteboard(name: .drag).changeCount
     static var active = false
 
-    static func start() {
-        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { _ in
-            guard !active else { return }
+    /// With the button held, a new drag pasteboard holding file URLs = files being dragged.
+    static func tick() {
+        let down = NSEvent.pressedMouseButtons & 1 == 1
+        if down && !active {
             let pb = NSPasteboard(name: .drag)
             guard pb.changeCount != lastChange else { return }
             lastChange = pb.changeCount
-            let files = pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-            guard files else { return }
+            guard pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return }
             active = true
             emit(["ev": "drag", "state": "start"])
-        }
-        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { _ in
-            guard active else { return }
+        } else if !down && active {
             active = false
             emit(["ev": "drag", "state": "end"])
         }
     }
 }
 
-DragWatch.start()
+/// One light timer for the pointer: the hidden island's peek, a full-screen menu bar, and file drags.
+enum PointerWatch {
+    static var timer: Timer?
+    static var interval: TimeInterval = 0.125
+
+    static func schedule(_ every: TimeInterval) {
+        guard timer == nil || interval != every else { return }
+        timer?.invalidate()
+        interval = every
+        timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { _ in
+            let p = NSEvent.mouseLocation
+            MenuBarWatch.tick(p)
+            DragWatch.tick()
+            // Quicker while something is happening (at the top edge, the button held), calm otherwise.
+            let topNear = NSScreen.screens.contains { NSMouseInRect(p, $0.frame, false) && $0.frame.maxY - p.y < 40 }
+            let busy = DragWatch.active || NSEvent.pressedMouseButtons & 1 == 1 || ((MenuBarWatch.enabled || MenuBarWatch.peek) && topNear)
+            schedule(busy ? 0.04 : 0.125)
+        }
+    }
+}
+
+PointerWatch.schedule(0.125)
 
 // Read stdin on a background thread; handle commands on the main thread.
 Thread.detachNewThread {

@@ -12104,3 +12104,23 @@ html[data-view='home'] body {
   color: #fff;
   background: linear-gradient(180deg, #3a9bff, #0a7cff);
 }
+
+/* Settings → Look: the lights on a dark stage, two to a row. */
+.look-preview {
+  margin: 4px 12px 12px;
+  padding: 18px 8px 4px;
+  border-radius: 12px;
+  background: radial-gradient(120% 140% at 20% 0%, #3b2f6e 0%, #1b1730 55%, #121018 100%);
+  overflow: hidden;
+}
+.look-preview .light-preview {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 30px 8px;
+  padding: 8px 0 22px;
+}
+.look-preview .light-preview-cell {
+  gap: 34px;
+}
+.look-preview .sample-island {
+  transform: scale(0.82);
+}

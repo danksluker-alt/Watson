@@ -550,7 +550,7 @@ function createOverlay() {
     }, 800),
   )
   overlay.once('ready-to-show', () => {
-    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape })
+    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity })
     syncVeil()
     overlay?.showInactive()
     pushState(store.state)
@@ -890,7 +890,13 @@ function setSettings(patch: Partial<Settings>): Settings {
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
-  if (next.pillShape !== store.state.pillShape) store.set({ pillShape: next.pillShape })
+  if (next.pillShape !== store.state.pillShape) {
+    // Changed in Settings: the island reshapes as the window glides there (same as the shape picker).
+    store.set({ pillShape: next.pillShape, layout: overlayPlacement().layout })
+    syncMenubarWatch()
+    if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
+  }
+  if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
   syncNeural(next)
   buildTrayMenu()
   return next

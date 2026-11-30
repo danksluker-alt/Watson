@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
+import { LightPreview } from './light/LightPreview'
 import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
 import { Orb } from './components/Orb'
@@ -357,6 +358,30 @@ export function SettingsPage() {
           </Row>
         )}
         {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}
+      </Group>
+
+      <Group title="Look" icon={<Sparkle size={11} />} tone="purple">
+        <Row label="Shape" hint="At rest: a pill, a small circle, or a notch hanging from the top of the screen.">
+          <div className="segmented light">
+            {(['pill', 'circle', 'notch'] as const).map((k) => (
+              <button key={k} className={s.pillShape === k ? 'on' : ''} onClick={() => void save({ pillShape: k })}>
+                {k === 'pill' ? 'Pill' : k === 'circle' ? 'Circle' : 'Notch'}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row label="Light" hint="How strongly Watson glows while it listens, works or needs you.">
+          <div className="segmented light">
+            {(['subtle', 'normal', 'vivid'] as const).map((k) => (
+              <button key={k} className={s.lightIntensity === k ? 'on' : ''} onClick={() => void save({ lightIntensity: k })}>
+                {k === 'subtle' ? 'Subtle' : k === 'normal' ? 'Normal' : 'Vivid'}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <div className="look-preview">
+          <LightPreview intensity={s.lightIntensity ?? 'normal'} />
+        </div>
       </Group>
 
       <Group title="Voice" icon={<Speaker size={12} />} tone="pink">

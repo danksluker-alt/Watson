@@ -1,4 +1,4 @@
-/* The island's light. Every value comes from tokens.ts (lightVars) on .light itself.
+/* The island's light. Every value comes from tokens.ts (lightVars) on .light[data-light] itself.
    Only opacity, transforms and one small SVG stroke ever animate, and only outside "idle". */
 
 @property --rim-color {
@@ -12,7 +12,7 @@
   inherits: false;
 }
 
-.light {
+.light[data-light] {
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -20,7 +20,7 @@
   --lvl: 0;
 }
 
-.light > * {
+:where(.light[data-light]) > * {
   position: absolute;
   pointer-events: none;
   opacity: 0;
@@ -47,24 +47,24 @@
   mask: var(--fade-y), var(--fade-x);
   mask-composite: intersect;
 }
-.light[data-dir='up'] .light-bleed {
+.light[data-light][data-dir='up'] .light-bleed {
   top: auto;
   bottom: calc(100% - 6px);
   transform-origin: 50% 100%;
   --fade-y: linear-gradient(0deg, transparent 0, #000 10%, #000 30%, transparent 100%);
 }
 /* A circle: a small round pool of light right under it, not a band. */
-.light[data-round] .light-bleed {
+.light[data-light][data-round] .light-bleed {
   left: -4px;
   right: -4px;
   height: 26px;
   --fade-x: radial-gradient(closest-side, #000 45%, transparent 100%);
 }
-.light[data-round] .light-bleed > i { width: 70%; }
-.light[data-round] .light-bleed > .b1 { left: -8%; }
-.light[data-round] .light-bleed > .b2 { left: 6%; }
-.light[data-round] .light-bleed > .b3 { left: 24%; }
-.light[data-round] .light-bleed > .b4 { left: 38%; width: 70%; }
+.light[data-light][data-round] .light-bleed > i { width: 70%; }
+.light[data-light][data-round] .light-bleed > .b1 { left: -8%; }
+.light[data-light][data-round] .light-bleed > .b2 { left: 6%; }
+.light[data-light][data-round] .light-bleed > .b3 { left: 24%; }
+.light[data-light][data-round] .light-bleed > .b4 { left: 38%; width: 70%; }
 
 .light-bleed > i {
   position: absolute;
@@ -80,9 +80,9 @@
 .light-bleed > .b2 { --c: var(--light-violet); left: 18%; }
 .light-bleed > .b3 { --c: var(--light-pink); left: 34%; }
 .light-bleed > .b4 { --c: var(--light-teal); left: 51%; width: 48%; }
-.light[data-capture='review'] .light-bleed > i { --c: var(--light-ice); opacity: 0.45; }
-.light[data-capture='review'] .light-bleed > .b2,
-.light[data-capture='review'] .light-bleed > .b4 { --c: var(--light-white); opacity: 0.3; }
+.light[data-light][data-capture='review'] .light-bleed > i { --c: var(--light-ice); opacity: 0.45; }
+.light[data-light][data-capture='review'] .light-bleed > .b2,
+.light[data-light][data-capture='review'] .light-bleed > .b4 { --c: var(--light-white); opacity: 0.3; }
 
 /* ---------- Rim, halo, edge highlight, the running line, the sheen ---------- */
 
@@ -119,7 +119,7 @@
   border-radius: 1px;
   overflow: hidden;
 }
-.light[data-dir='up'] .light-edge {
+.light[data-light][data-dir='up'] .light-edge {
   bottom: auto;
   top: 0;
 }
@@ -190,17 +190,17 @@
 }
 
 /* Another light is up but the mic is on (approve while listening for "send"): a softer bleed too. */
-.light[data-hearing] .light-bleed { opacity: calc(0.6 * var(--light-k)); }
-.light[data-hearing] .light-bleed > i { animation: light-drift var(--light-drift-ms) var(--light-ease-inOut) infinite alternate; }
+.light[data-light][data-hearing] .light-bleed { opacity: calc(0.6 * var(--light-k)); }
+.light[data-light][data-hearing] .light-bleed > i { animation: light-drift var(--light-drift-ms) var(--light-ease-inOut) infinite alternate; }
 
 /* Thinking: the bleed dims and a highlight travels along the lower edge. */
 .light[data-light='thinking'] .light-bleed { opacity: calc(0.3 * var(--light-k)); }
 .light[data-light='thinking'] .light-edge { opacity: calc(0.9 * var(--light-k)); }
 .light[data-light='thinking'] .light-edge::before { animation: light-travel var(--light-travel-ms) var(--light-ease-inOut) infinite; }
 /* A circle has no straight edge: the highlight circles it instead. */
-.light[data-round][data-light='thinking'] .light-edge { opacity: 0; }
-.light[data-round][data-light='thinking'] .light-trace { opacity: calc(0.75 * var(--light-k)); }
-.light[data-round][data-light='thinking'] .light-trace rect { stroke-dasharray: 24 76; animation: light-trace var(--light-travel-ms) linear infinite; }
+.light[data-light][data-round][data-light='thinking'] .light-edge { opacity: 0; }
+.light[data-light][data-round][data-light='thinking'] .light-trace { opacity: calc(0.75 * var(--light-k)); }
+.light[data-light][data-round][data-light='thinking'] .light-trace rect { stroke-dasharray: 24 76; animation: light-trace var(--light-travel-ms) linear infinite; }
 @keyframes light-travel {
   from { transform: translateX(-100%); }
   to { transform: translateX(265%); }
@@ -265,20 +265,20 @@
 
 /* Reduce motion: nothing drifts, travels or breathes; states still show, as steady light or a plain fade. */
 @media (prefers-reduced-motion: reduce) {
-  .light *,
-  .light *::before {
+  .light[data-light] *,
+  .light[data-light] *::before {
     animation-iteration-count: 1 !important;
   }
-  .light .light-bleed > i,
-  .light .light-edge::before,
-  .light .light-trace rect,
-  .light .light-halo,
+  .light[data-light] .light-bleed > i,
+  .light[data-light] .light-edge::before,
+  .light[data-light] .light-trace rect,
+  .light[data-light] .light-halo,
   .light[data-light='speaking'] .light-bleed {
     animation: none !important;
   }
   .light[data-light='thinking'] .light-edge::before { width: 100%; opacity: 0.5; }
   .light[data-light='working'] .light-trace rect { stroke-dasharray: none; stroke-opacity: 0.45; }
-  .light .light-sheen { display: none; }
+  .light[data-light] .light-sheen { display: none; }
   /* A steady glow: no resizing with the mic level either. */
   .light-bleed { transition: opacity var(--light-crossfade-ms) linear; scale: 1 0.85; }
 }
