@@ -518,6 +518,8 @@ export function Overlay() {
   const shown = s.arranging ? null : live
   // Hovering the pill shows two small shortcuts beside it: the dashboard and live talk.
   const quick = mode === 'pill' && hoverLong && !s.arranging && !hold.holding
+  // The panel is open and Watson waits for more (no words heard yet).
+  const followUp = s.phase === 'listening' && !s.transcript
   // Notch: hangs from the screen's top edge; at rest a wide dark tab with the orb, like a camera notch.
   const notch = s.pillShape === 'notch' && Boolean(s.layout.notch)
   const cap = notch ? (s.layout.cap ?? 0) : 0
@@ -1019,7 +1021,7 @@ export function Overlay() {
                 </header>
 
                 <>
-                    {s.activity.length > 0 && (
+                    {(s.activity.length > 0 || followUp) && (
                       <div className="steps">
                         {/* popLayout: a finished step that fades out no longer holds its place (the next one used to sit indented). */}
                         <AnimatePresence initial={false} mode="popLayout">
@@ -1037,22 +1039,23 @@ export function Overlay() {
                             </motion.span>
                           ))}
                         </AnimatePresence>
+                        {/* Listening for a follow-up sits beside the steps, on the same line. */}
+                        {followUp && (
+                          <span className="follow-up">
+                            <span className="follow-dot" /> Listening for a follow-up…
+                          </span>
+                        )}
                       </div>
                     )}
 
                     <div className="panel-scroll">
                       {s.transcript && s.phase !== 'listening' && <div className="you-bubble">{s.transcript}</div>}
-                      {s.phase === 'listening' &&
-                        (s.transcript ? (
-                          <div className="listening-row">
-                            <Bars />
-                            <span className="transcript"><Words text={s.transcript} /></span>
-                          </div>
-                        ) : (
-                          <div className="follow-up">
-                            <span className="follow-dot" /> Listening for a follow-up…
-                          </div>
-                        ))}
+                      {s.phase === 'listening' && s.transcript && (
+                        <div className="listening-row">
+                          <Bars />
+                          <span className="transcript"><Words text={s.transcript} /></span>
+                        </div>
+                      )}
 
                       {s.reply && (
                         <div className="reply">

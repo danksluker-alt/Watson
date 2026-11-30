@@ -4860,11 +4860,20 @@ html[data-view='home'] body {
   color: var(--label-2);
 }
 
+.panel-foot {
+  position: relative;
+}
+/* Shown inside the reply bar's right end, so the hidden label doesn't leave a gap beside the bar. */
 .panel-foot .cost {
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  margin-top: -2px;
+  translate: 0 -50%;
+  pointer-events: none;
   font-size: 10.5px;
   color: var(--label-3);
   font-variant-numeric: tabular-nums;
-  padding-right: 6px;
   /* Today's API spend: there when you look for it (hover the reply bar), not part of every answer. */
   opacity: 0;
   transition: opacity 0.2s;
