@@ -12,7 +12,10 @@ import { Blocks } from './widgets/Blocks'
 import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
 import { FileChip } from './components/FileChip'
+import { Words } from './components/Words'
 import { pillWidth, useHoldToMove, useLive } from './pill'
+import { Light } from './light/Light'
+import { lightMode } from '@shared/light'
 
 const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9 }
 // The island's shape: opening has a little life in it, closing settles softly with no bounce.
@@ -20,10 +23,14 @@ const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9
 const GROW = { type: 'spring' as const, visualDuration: 0.5, bounce: 0.2 }
 // No bounce at all: frame sampling showed bounce 0.04 overshooting the circle by ~5 px before settling.
 const SHRINK = { type: 'spring' as const, visualDuration: 0.52, bounce: 0 }
-const islandTransition = (growing: boolean) =>
-  growing
+// Big shapes don't wobble: the bounce fades out as the island's target area grows (a panel ~0).
+const growFor = (area: number) => ({ ...GROW, bounce: Math.max(0, 0.2 - Math.max(0, area - 20_000) / 600_000) })
+const islandTransition = (growing: boolean, area = 0) => {
+  const GROW = growFor(area)
+  return growing
     ? { default: GROW, left: GROW, width: GROW, height: { ...GROW, delay: 0.05 }, borderRadius: GROW, scale: SPRING }
     : { default: SHRINK, left: { ...SHRINK, delay: 0.07 }, width: { ...SHRINK, delay: 0.07 }, height: SHRINK, borderRadius: SHRINK, scale: SPRING }
+}
 // What's inside cross-fades: the old view leaves quickly, the new one arrives once the shape is on its way.
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 const contentMotion = {
@@ -234,7 +241,7 @@ function DraftEditor({ s }: { s: UIState }) {
         <Orb phase="listening" size={26} />
         <div className="dictation-text">
           {text.trim() && <span className="prior">{text.trim()} </span>}
-          <span className={s.transcript ? '' : 'placeholder'}>{s.transcript || (text.trim() ? '' : 'Listening…')}</span>
+          <span className={s.transcript ? '' : 'placeholder'}>{s.transcript ? <Words text={s.transcript} /> : text.trim() ? '' : 'Listening…'}</span>
           <span className="caret" />
         </div>
         <Bars />
@@ -385,15 +392,47 @@ function MuteButton({ s }: { s: UIState }) {
   )
 }
 
+/**
+ * True while the pointer is within ~120 px of the island and getting closer (the overlay forwards
+ * mouse moves even while it lets clicks through). Sampled at most every 50 ms; state changes only
+ * when the answer does, so moving the mouse around costs next to nothing.
+ */
+function useApproach(): boolean {
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    let last = 0
+    let prev = Infinity
+    let cur = false
+    const onMove = (e: MouseEvent) => {
+      const now = performance.now()
+      if (now - last < 50) return
+      last = now
+      const r = document.querySelector('.island')?.getBoundingClientRect()
+      if (!r) return
+      const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right)
+      const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)
+      const d = Math.hypot(dx, dy)
+      const next = d < 120 && (d <= prev || d === 0)
+      prev = d
+      if (next !== cur) setNear((cur = next))
+    }
+    window.addEventListener('mousemove', onMove, { passive: true })
+    return () => window.removeEventListener('mousemove', onMove)
+  }, [])
+  return near
+}
+
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
   const [hover, setHover] = useState(false)
   const [hoverLong, setHoverLong] = useState(false)
+  const near = useApproach()
   useEffect(() => {
     if (!hover) return setHoverLong(false)
-    const t = setTimeout(() => setHoverLong(true), 220)
+    // Heading for the pill: the shortcuts are ready almost at once.
+    const t = setTimeout(() => setHoverLong(true), near ? 60 : 220)
     return () => clearTimeout(t)
-  }, [hover])
+  }, [hover, near])
   const [contentRef, contentH] = useMeasuredHeight()
   const prevArea = useRef(0)
   const growDir = useRef(true)
@@ -479,6 +518,9 @@ export function Overlay() {
   // Typing goes into the same editor as dictation: one place for unsent words.
   const startTyping = () => window.watson.takeOver('')
 
+  const radius = circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28
+  const light = lightMode(s, Date.now())
+
   // Hidden: the window glides up to the camera while the island narrows into a dark sliver and fades.
   const veiled = s.veiled
   const veil = reduceMotion
@@ -497,11 +539,14 @@ export function Overlay() {
         onMouseLeave={leave}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled ? 'none' : undefined }}
-        animate={veiled ? veil : { left, width, height, borderRadius: mode === 'pill' ? 19 : mode === 'compact' ? 31 : mode === 'dictate' ? 26 : 28, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
+        animate={veiled ? veil : { left, width, height, borderRadius: radius, scale: hold.holding ? 1.08 : 1, opacity: 1 }}
         whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled ? { scale: 1.04 } : undefined}
-        transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing), opacity: { duration: 0.18 } }}
+        transition={veiled ? { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } } : { ...islandTransition(growing, area), opacity: { duration: 0.18 } }}
         data-veiled={veiled ? '' : undefined}
+        data-light={light}
+        data-near={near ? '' : undefined}
       >
+        <Light mode={light} levelSource={window.watson.onLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle} />
         <div className="island-content">
           <AnimatePresence initial={false}>
             {mode === 'pill' && (
@@ -618,7 +663,7 @@ export function Overlay() {
                 >
                   {s.phase === 'listening' && (
                     <div className={s.transcript ? 'transcript' : 'transcript placeholder'}>
-                      {s.transcript || 'Listening…'}
+                      {s.transcript ? <Words text={s.transcript} /> : 'Listening…'}
                     </div>
                   )}
                   {s.phase === 'thinking' && (
@@ -627,7 +672,7 @@ export function Overlay() {
                       <div className="shimmer">{statusText(s)}</div>
                     </>
                   )}
-                  {s.phase === 'speaking' && <div className="caption">{tail(s.reply, 160)}</div>}
+                  {s.phase === 'speaking' && <div className="caption"><Words text={s.reply} maxChars={160} /></div>}
                 </div>
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
@@ -662,7 +707,7 @@ export function Overlay() {
                     <Orb phase={s.phase} size={30} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                   </button>
                   <div className="panel-titles">
-                    <div className={s.phase === 'thinking' ? 'panel-title shimmer' : 'panel-title'}>{statusText(s)}</div>
+                    <div key={statusText(s)} className={s.phase === 'thinking' ? 'panel-title shimmer' : 'panel-title blur-in'}>{statusText(s)}</div>
                     {s.panel?.subtitle && s.phase === 'idle' && <div className="panel-sub">{s.panel.subtitle}</div>}
                   </div>
                   <div className="panel-actions">
@@ -708,7 +753,7 @@ export function Overlay() {
                         (s.transcript ? (
                           <div className="listening-row">
                             <Bars />
-                            <span className="transcript">{s.transcript}</span>
+                            <span className="transcript"><Words text={s.transcript} /></span>
                           </div>
                         ) : (
                           <div className="follow-up">
@@ -803,7 +848,3 @@ function ErrorCard({ message }: { message: string }) {
   )
 }
 
-function tail(text: string, n: number) {
-  const t = text.replace(/\s+/g, ' ').trim()
-  return t.length > n ? `…${t.slice(-n)}` : t
-}

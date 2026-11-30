@@ -937,6 +937,73 @@ await scenario('Sensitive request waits for “send”', async () => {
   return `nothing went out until Send was pressed; then "${sent.text.slice(0, 40)}…"`
 })
 
+await scenario('Light: every state shows its own light on the island', async () => {
+  // Every light the island shows, in order (a MutationObserver in the page, so short ones count too).
+  await overlay.evaluate(() => {
+    const island = document.querySelector('.island')
+    window.__lights = [island.dataset.light]
+    window.__lightObs?.disconnect()
+    window.__lightObs = new MutationObserver(() => {
+      const l = document.querySelector('.island')?.dataset.light
+      if (l && window.__lights[window.__lights.length - 1] !== l) window.__lights.push(l)
+    })
+    window.__lightObs.observe(island, { attributes: true, attributeFilter: ['data-light'] })
+  })
+  // An earlier scenario's answer may still be flashing or waiting to be read.
+  await until(async () => (await overlay.getAttribute('.island', 'data-light')) === 'idle', 15_000).catch(async () => {
+    throw new Error(`not idle at rest: ${await overlay.getAttribute('.island', 'data-light')}`)
+  })
+  // At rest no light layer animates (no CPU spent while idle).
+  await sleep(700) // the fade to rest (a CSS transition) ends
+  const running = await overlay.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.light'))
+      .map((a) => `${a.constructor.name}:${a.animationName ?? a.transitionProperty}`),
+  )
+  assert(running.length === 0, `light animations running at rest: ${running.join(', ')}`)
+  await talk('Ask Claude to email Sarah that the launch moved to Friday')
+  await overlay.waitForSelector('.confirm', { timeout: 10_000 })
+  await until(async () => (await overlay.getAttribute('.island', 'data-light')) === 'approve', 3000)
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
+  const seen = await overlay.evaluate(() => window.__lights)
+  await overlay.evaluate(() => window.__lightObs?.disconnect())
+  const order = ['listening', 'thinking', 'approve', 'working', 'done']
+  let at = -1
+  for (const m of order) {
+    const i = seen.indexOf(m, at + 1)
+    assert(i > at, `"${m}" missing or out of order in ${seen.join(' → ')}`)
+    at = i
+  }
+  return seen.join(' → ')
+})
+
+await scenario('Light: CPU while listening stays low', async () => {
+  const cpu = async (ms) => {
+    await app.evaluate(({ app }) => app.getAppMetrics())
+    await sleep(ms)
+    return app.evaluate(({ app, webContents }) => {
+      const pid = webContents.getAllWebContents().find((w) => !/#/.test(w.getURL()) && w.getURL().startsWith('file'))?.getOSProcessId()
+      const m = app.getAppMetrics()
+      return { overlay: m.find((x) => x.pid === pid)?.cpu.percentCPUUsage ?? -1, gpu: m.find((x) => x.type === 'GPU')?.cpu.percentCPUUsage ?? -1 }
+    })
+  }
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => (await helper('/state')).listening, 4000)
+  await until(async () => (await overlay.getAttribute('.island', 'data-light')) === 'listening', 3000)
+  await helper('/levels', { ms: 5000 })
+  await sleep(400)
+  const lvl = await overlay.evaluate(() => getComputedStyle(document.querySelector('.light')).getPropertyValue('--lvl'))
+  assert(Number(lvl) > 0, `the light didn't follow the voice level (--lvl ${lvl})`)
+  const listening = await cpu(3000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await until(async () => (await overlay.getAttribute('.island', 'data-light')) === 'idle', 3000)
+  await sleep(600)
+  const rest = await cpu(3000)
+  return `listening: overlay ${listening.overlay.toFixed(1)} %, GPU ${listening.gpu.toFixed(1)} %; at rest: overlay ${rest.overlay.toFixed(1)} %, GPU ${rest.gpu.toFixed(1)} %`
+})
+
 await scenario('Dictate, edit, then send to Claude (review mode)', async () => {
   await talk('draft a tweet about our launch on friday', { review: true })
   await overlay.waitForSelector('.draft textarea', { timeout: 8000 })

@@ -1,0 +1,343 @@
+/* The island's light. Every value comes from tokens.ts (lightVars) on .light itself.
+   Only opacity, transforms and one small SVG stroke ever animate, and only outside "idle". */
+
+@property --rim-color {
+  syntax: '<color>';
+  initial-value: rgba(255, 255, 255, 0);
+  inherits: false;
+}
+@property --halo-color {
+  syntax: '<color>';
+  initial-value: rgba(255, 255, 255, 0);
+  inherits: false;
+}
+
+.light {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  --lvl: 0;
+}
+
+.light > * {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--light-crossfade-ms) var(--light-ease-out);
+}
+
+/* ---------- The bleed: soft colour spilling out from under the island ---------- */
+
+.light-bleed {
+  /* Wider than the island (a circle's bleed would otherwise be thin streaks), centred under it. */
+  left: 50%;
+  width: max(calc(100% + 48px), 132px);
+  translate: -50% 0;
+  top: calc(100% - 6px);
+  height: 52px;
+  transform-origin: 50% 0;
+  scale: 1 calc(0.55 + var(--lvl) * 0.8);
+  transition:
+    opacity var(--light-crossfade-ms) var(--light-ease-out),
+    scale var(--light-level-ms) var(--light-ease-out);
+  -webkit-mask: linear-gradient(180deg, transparent 0, #000 9%, #000 32%, transparent 100%);
+  mask: linear-gradient(180deg, transparent 0, #000 9%, #000 32%, transparent 100%);
+}
+.light[data-dir='up'] .light-bleed {
+  top: auto;
+  bottom: calc(100% - 4px);
+  transform-origin: 50% 100%;
+  -webkit-mask: linear-gradient(0deg, transparent 0, #000 9%, #000 32%, transparent 100%);
+  mask: linear-gradient(0deg, transparent 0, #000 9%, #000 32%, transparent 100%);
+}
+
+.light-bleed > i {
+  position: absolute;
+  top: -55%;
+  height: 140%;
+  width: 50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--c) 0%, color-mix(in srgb, var(--c) 40%, transparent) 45%, transparent 100%);
+  opacity: 0.75;
+}
+.light-bleed > .b1 { --c: var(--light-blue); left: 4%; }
+.light-bleed > .b2 { --c: var(--light-violet); left: 22%; }
+.light-bleed > .b3 { --c: var(--light-pink); left: 40%; }
+.light-bleed > .b4 { --c: var(--light-teal); left: 50%; width: 46%; }
+.light[data-capture='review'] .light-bleed > i { --c: var(--light-ice); opacity: 0.45; }
+.light[data-capture='review'] .light-bleed > .b2,
+.light[data-capture='review'] .light-bleed > .b4 { --c: var(--light-white); opacity: 0.3; }
+
+/* ---------- Rim, halo, edge highlight, the running line, sparkles ---------- */
+
+.light-rim {
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--rim-color);
+  transition:
+    opacity var(--light-crossfade-ms) var(--light-ease-out),
+    --rim-color var(--light-crossfade-ms) var(--light-ease-out);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.light-halo {
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 18px 1px var(--halo-color), 0 0 2px 0.5px var(--halo-color);
+  transition:
+    opacity var(--light-crossfade-ms) var(--light-ease-out),
+    --halo-color var(--light-crossfade-ms) var(--light-ease-out);
+}
+
+.light-edge {
+  /* The straight part of the lower edge, between the rounded ends. */
+  left: calc(var(--r) * 0.8);
+  right: calc(var(--r) * 0.8);
+  bottom: 0;
+  height: 1.5px;
+  border-radius: 1px;
+  overflow: hidden;
+}
+.light[data-dir='up'] .light-edge {
+  bottom: auto;
+  top: 0;
+}
+.light-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95) 50%, transparent);
+}
+
+.light-trace {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.light-trace rect {
+  x: 0.75px;
+  y: 0.75px;
+  width: calc(100% - 1.5px);
+  height: calc(100% - 1.5px);
+  rx: calc(var(--r) - 0.75px);
+  fill: none;
+  stroke: var(--light-white);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-dasharray: 16 84;
+  stroke-dashoffset: 100;
+}
+
+.light-sparkle {
+  inset: 0;
+  border-radius: inherit;
+}
+.light-sparkle > i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #fff, color-mix(in srgb, var(--light-mint) 70%, transparent) 60%, transparent);
+  opacity: 0;
+}
+.light-sparkle > i:nth-child(1) { left: 14%; top: 0; }
+.light-sparkle > i:nth-child(2) { left: 38%; top: 100%; }
+.light-sparkle > i:nth-child(3) { left: 61%; top: 0; }
+.light-sparkle > i:nth-child(4) { left: 84%; top: 100%; }
+.light-sparkle > i:nth-child(5) { left: 100%; top: 50%; }
+
+/* ---------- Modes ---------- */
+
+/* Listening: the bleed drifts and swells with the voice. */
+.light[data-light='listening'] .light-bleed { opacity: calc(0.92 * var(--light-k)); }
+.light[data-light='listening'] .light-halo { opacity: calc(0.35 * var(--light-k)); --halo-color: color-mix(in srgb, var(--light-violet) 55%, transparent); }
+.light[data-light='listening'][data-capture='review'] .light-halo { --halo-color: color-mix(in srgb, var(--light-ice) 35%, transparent); }
+.light[data-light='listening'] .light-bleed > i,
+.light[data-light='speaking'] .light-bleed > i,
+.light[data-light='thinking'] .light-bleed > i {
+  animation: light-drift var(--light-drift-ms) var(--light-ease-inOut) infinite alternate;
+}
+.light-bleed > .b2 { animation-delay: -2.3s !important; animation-duration: calc(var(--light-drift-ms) * 1.3) !important; }
+.light-bleed > .b3 { animation-delay: -4.1s !important; animation-direction: alternate-reverse !important; }
+.light-bleed > .b4 { animation-delay: -6.7s !important; animation-duration: calc(var(--light-drift-ms) * 0.8) !important; }
+
+@keyframes light-drift {
+  from { transform: translateX(-14%) scaleX(0.92); }
+  to { transform: translateX(14%) scaleX(1.08); }
+}
+
+/* Another light is up but the mic is on (approve while listening for "send"): a softer bleed too. */
+.light[data-hearing] .light-bleed { opacity: calc(0.6 * var(--light-k)); }
+.light[data-hearing] .light-bleed > i { animation: light-drift var(--light-drift-ms) var(--light-ease-inOut) infinite alternate; }
+
+/* Thinking: the bleed dims and a highlight travels along the lower edge. */
+.light[data-light='thinking'] .light-bleed { opacity: calc(0.3 * var(--light-k)); }
+.light[data-light='thinking'] .light-edge { opacity: calc(0.9 * var(--light-k)); }
+.light[data-light='thinking'] .light-edge::before { animation: light-travel var(--light-travel-ms) var(--light-ease-inOut) infinite; }
+/* A circle has no straight edge: the highlight circles it instead. */
+.light[data-round][data-light='thinking'] .light-edge { opacity: 0; }
+.light[data-round][data-light='thinking'] .light-trace { opacity: calc(0.75 * var(--light-k)); }
+.light[data-round][data-light='thinking'] .light-trace rect { stroke-dasharray: 24 76; animation: light-trace var(--light-travel-ms) linear infinite; }
+@keyframes light-travel {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(265%); }
+}
+
+/* Speaking: the bleed pulses gently (and with the level, when the mic hears the voice). */
+.light[data-light='speaking'] .light-bleed {
+  opacity: calc(0.6 * var(--light-k));
+  animation: light-pulse var(--light-pulse-ms) var(--light-ease-inOut) infinite;
+}
+.light[data-light='speaking'] .light-halo { opacity: calc(0.22 * var(--light-k)); --halo-color: color-mix(in srgb, var(--light-blue) 50%, transparent); }
+@keyframes light-pulse {
+  0%, 100% { opacity: calc(0.42 * var(--light-k)); }
+  50% { opacity: calc(0.75 * var(--light-k)); }
+}
+
+/* Working: a fine white line runs around the edge. */
+.light[data-light='working'] .light-trace { opacity: calc(0.85 * var(--light-k)); }
+.light[data-light='working'] .light-trace rect { animation: light-trace var(--light-trace-ms) linear infinite; }
+.light[data-light='working'] .light-rim { opacity: calc(0.14 * var(--light-k)); --rim-color: var(--light-white); }
+@keyframes light-trace {
+  to { stroke-dashoffset: 0; }
+}
+
+/* Approve: a warm amber rim, slowly breathing. */
+.light[data-light='approve'] .light-rim { opacity: calc(0.9 * var(--light-k)); --rim-color: var(--light-amber); }
+.light[data-light='approve'] .light-halo {
+  opacity: calc(0.5 * var(--light-k));
+  --halo-color: color-mix(in srgb, var(--light-amber) 55%, transparent);
+  animation: light-breathe var(--light-breathe-ms) var(--light-ease-inOut) infinite;
+}
+@keyframes light-breathe {
+  0%, 100% { opacity: calc(0.3 * var(--light-k)); }
+  50% { opacity: calc(0.85 * var(--light-k)); }
+}
+
+/* Done: a mint flash with a faint shimmer, gone after ~1.2 s. */
+.light[data-light='done'] .light-rim { --rim-color: var(--light-mint); animation: light-flash var(--light-done-ms) var(--light-ease-out) forwards; }
+.light[data-light='done'] .light-halo { --halo-color: color-mix(in srgb, var(--light-mint) 60%, transparent); animation: light-flash var(--light-done-ms) var(--light-ease-out) forwards; }
+.light[data-light='done'] .light-sparkle { opacity: 1; }
+.light[data-light='done'] .light-sparkle > i { animation: light-twinkle var(--light-done-ms) var(--light-ease-out) forwards; }
+.light[data-light='done'] .light-sparkle > i:nth-child(2) { animation-delay: 80ms; }
+.light[data-light='done'] .light-sparkle > i:nth-child(3) { animation-delay: 160ms; }
+.light[data-light='done'] .light-sparkle > i:nth-child(4) { animation-delay: 240ms; }
+.light[data-light='done'] .light-sparkle > i:nth-child(5) { animation-delay: 320ms; }
+@keyframes light-flash {
+  0% { opacity: 0; }
+  18% { opacity: var(--light-k); }
+  100% { opacity: 0; }
+}
+@keyframes light-twinkle {
+  0% { opacity: 0; transform: scale(0.4); }
+  30% { opacity: 1; transform: scale(1.3); }
+  100% { opacity: 0; transform: scale(0.6); }
+}
+
+/* Error: a brief red rim, settling to a faint one while the error card shows. */
+.light[data-light='error'] .light-rim { --rim-color: var(--light-red); animation: light-alarm var(--light-error-ms) var(--light-ease-out) forwards; }
+.light[data-light='error'] .light-halo { --halo-color: color-mix(in srgb, var(--light-red) 50%, transparent); animation: light-flash var(--light-error-ms) var(--light-ease-out) forwards; }
+@keyframes light-alarm {
+  0% { opacity: 0; }
+  20% { opacity: var(--light-k); }
+  100% { opacity: calc(0.3 * var(--light-k)); }
+}
+
+/* Notice: something waits to be said (an AI answered while you were busy): a short glow, then a faint rim. */
+.light[data-light='notice'] .light-rim { --rim-color: var(--light-ice); animation: light-alarm var(--light-notice-ms) var(--light-ease-out) forwards; }
+.light[data-light='notice'] .light-halo { --halo-color: color-mix(in srgb, var(--light-blue) 55%, transparent); animation: light-flash var(--light-notice-ms) var(--light-ease-out) forwards; }
+
+/* Reduce motion: nothing drifts, travels or breathes; states still show, as steady light or a plain fade. */
+@media (prefers-reduced-motion: reduce) {
+  .light *,
+  .light *::before {
+    animation-iteration-count: 1 !important;
+  }
+  .light .light-bleed > i,
+  .light .light-edge::before,
+  .light .light-trace rect,
+  .light .light-halo,
+  .light[data-light='speaking'] .light-bleed {
+    animation: none !important;
+  }
+  .light[data-light='thinking'] .light-edge::before { width: 100%; opacity: 0.5; }
+  .light[data-light='working'] .light-trace rect { stroke-dasharray: none; stroke-opacity: 0.45; }
+  .light .light-sparkle { display: none; }
+  .light-bleed { transition: opacity var(--light-crossfade-ms) linear; }
+}
+
+/* ---------- Sample islands (Settings preview, #lights) ---------- */
+
+.light-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 30px 16px;
+  padding: 14px 4px 34px;
+}
+.light-preview-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+}
+.light-preview-label {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.01em;
+}
+.sample-island {
+  position: relative;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 14px 0 11px;
+  border-radius: 19px;
+  background: #050506;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+.sample-island.circle {
+  width: 38px;
+  padding: 0;
+  justify-content: center;
+}
+.sample-island.big {
+  transform: scale(2);
+}
+.sample-orb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  background: radial-gradient(circle at 35% 30%, #fff 0, #c8d6ff 25%, #6f7cff 60%, #2b2f6b 100%);
+  opacity: 0.9;
+}
+.sample-text {
+  position: relative;
+  font: 500 12.5px/1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+}
+.lights-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  background:
+    radial-gradient(1200px 700px at 20% 10%, #6b5bd6 0%, transparent 60%),
+    radial-gradient(1000px 800px at 90% 30%, #e0607e 0%, transparent 55%),
+    linear-gradient(160deg, #1f3b73 0%, #3b2a66 45%, #b4577a 100%);
+}
+.lights-page .light-preview {
+  width: min(760px, 100%);
+}

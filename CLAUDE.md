@@ -419,3 +419,15 @@
   container` (some notes' container has no name: -1700); errors are cleaned by `notesError`; a one-word
   search retries its stem (`noteStem`, "grocery" → "grocer"). A failed Notes *read* is not a failed action
   (no "That didn't go through").
+- Light (`src/renderer/src/light/`): `<Light mode level levelSource dir capture radius intensity>` inside
+  the island (the island is `overflow: visible`; `.island-content` clips). Mode from `lightMode`
+  (`src/shared/light.ts`, pure): error > approve (with `hearing` = the bleed too while the mic is on) >
+  listening > done (an AI answered, 2 s) > thinking/speaking > notice > working > idle; the island carries `data-light`. Tokens (colours, durations, easings)
+  only in `light/tokens.ts` → CSS variables (`lightVars`). CSS/SVG only: at rest nothing animates (e2e
+  checks `document.getAnimations()`); Reduce Motion = steady light. Mic level goes straight into `--lvl`
+  (no re-render). `#lights` / `#lights=<mode>` shows sample islands (`LightPreview`, also for Settings);
+  `node scripts/record-lights.mjs` films each mode to screenshots/lights/ (hidden windows, nothing shown).
+- Motion: new words fade in from a blur (`components/Words.tsx`, keyed by absolute position); titles use
+  `.blur-in`; the island's grow bounce fades out for big shapes (`growFor`); `useApproach` (pointer within
+  120 px and closing in) cuts the hover delay to 60 ms; dashboard tabs slide by direction (`data-dir`)
+  with one `.tab-sweep`; the music widget's prev/next unfold on hover and a skip slides the new track in.

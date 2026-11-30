@@ -174,6 +174,14 @@ export function HomePage() {
   const [clearing, setClearing] = useState(false)
   const [showEarlier, setShowEarlier] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
+  // Tab changes slide the way the sidebar goes (down the list = from the right), with a soft sweep of light.
+  const prevTab = useRef(tab)
+  const tabDir = NAV.indexOf(tab) >= NAV.indexOf(prevTab.current) ? 'next' : 'prev'
+  const [sweeps, setSweeps] = useState(0)
+  useEffect(() => {
+    if (prevTab.current !== tab) setSweeps((n) => n + 1)
+    prevTab.current = tab
+  }, [tab])
 
   useEffect(() => {
     void window.watson.getHistory().then(setH)
@@ -316,7 +324,8 @@ export function HomePage() {
         </div>
       </aside>
 
-      <main className="home-main" data-tab={tab}>
+      <main className="home-main" data-tab={tab} data-dir={tabDir}>
+        {sweeps > 0 && <div key={sweeps} className="tab-sweep" aria-hidden />}
         {s?.confirm && (
           <div className="needs-you">
             <div className="needs-title">

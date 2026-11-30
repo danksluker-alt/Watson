@@ -5,7 +5,7 @@ import './styles.css'
 
 const hash = location.hash.replace('#', '')
 const widgetId = hash.startsWith('widget=') ? hash.slice('widget='.length) : null
-const view = hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : widgetId ? 'widget' : 'overlay'
+const view = hash.startsWith('lights') ? 'lights' : hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : widgetId ? 'widget' : 'overlay'
 document.documentElement.dataset.view = view
 
 /** Each window loads only its own page's code (the pill starts faster; Settings' code stays out of it). */
@@ -34,6 +34,11 @@ async function page(): Promise<ReactElement> {
     case 'widget': {
       const { WidgetWindow } = await import('./WidgetWindow')
       return <WidgetWindow id={widgetId!} />
+    }
+    case 'lights': {
+      const { LightsPage } = await import('./light/LightPreview')
+      const only = hash.split('=')[1] as import('@shared/light').LightMode | undefined
+      return <LightsPage only={only} />
     }
     default: {
       const { Overlay } = await import('./Overlay')

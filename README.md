@@ -105,6 +105,13 @@ types into your other AIs (that stays in your own words).
   on your request and for how long ("Grok is writing · 0:18"), a comparison in progress, a running
   timer ("Tea · 3:12"), an event about to start ("MATH 112 · in 8m"), or an answer that just came in.
   Several things take turns; anything that needs your OK stays put.
+- **Its light tells you what's going on** without reading anything: soft colour spilling out from under
+  it while it listens (it swells with your voice; pale when you're dictating), a dimmer glow with a line of
+  light running along its edge while it thinks, a gentle pulse while it speaks, a fine white line circling
+  it while an AI works, a slowly breathing amber edge when something needs your OK, a mint flash with a
+  little sparkle when an AI answers, a short red edge for an error, and a soft glow when an answer is
+  waiting ("Claude answered · tap to hear"). At rest it's dark and costs nothing. With Reduce Motion on,
+  the light holds still.
 - **Click** it to talk. **Hold** it for half a second to lift it and drag it anywhere, on any screen;
   when you let go, choose **Circle** or **Pill** (a pill that says "Watson" at rest), or **Reset** it
   to the top centre. Near an edge or

@@ -108,7 +108,11 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ? [{ key: `ask-${waiting[waiting.length - 1].id}`, text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} · ${waiting[0].kind === 'approval' ? 'needs approval' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`, tone: 'attention' as const }]
     : []
   // Things waiting for the conversation to be over (a routine, an answer): a click says them.
-  const queued = s.queued ? [{ key: 'queued', text: s.queued > 1 ? `${s.queued} things to tell you` : 'Something to tell you', tone: 'job' as const }] : []
+  // An AI that answered while you were busy says who, and that a tap reads it.
+  const answered = [...s.jobs].filter((j) => j.status === 'done' && j.endedAt && now - j.endedAt < 15 * 60_000).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0]
+  const queued = s.queued
+    ? [{ key: 'queued', text: s.queued === 1 && answered ? `${answered.agent} answered · tap to hear` : s.queued > 1 ? `${s.queued} things to tell you` : 'Something to tell you', tone: 'job' as const }]
+    : []
   return [
     ...ask,
     ...mode,

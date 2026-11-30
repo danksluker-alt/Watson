@@ -63,7 +63,7 @@ html[data-view='overlay'] body {
 
 .island {
   background: var(--island);
-  overflow: hidden;
+  overflow: visible;
   position: relative;
   box-shadow:
     0 0 0 0.5px rgba(255, 255, 255, 0.07),
@@ -88,60 +88,11 @@ html[data-view='overlay'] body {
     0 10px 30px rgba(0, 0, 0, 0.3);
 }
 
-/* A slowly turning glow on the island's edge while Watson listens or thinks. */
-@property --glow-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-
-.island::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(from var(--glow-angle), #0a84ff, #5e5ce6, #bf5af2, #ff375f, #ff9f0a, #ffd60a, #30d158, #64d2ff, #0a84ff);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.45s ease;
-  pointer-events: none;
-}
-
-.island[data-phase='listening']::after {
-  opacity: 0.95;
-  animation: glow-turn 3.2s linear infinite;
-}
-
-.island[data-phase='thinking']::after {
-  opacity: 0.6;
-  animation: glow-turn 1.6s linear infinite;
-}
-
-.island[data-phase='speaking']::after {
-  opacity: 0.35;
-  animation: glow-turn 5s linear infinite;
-}
-
-@keyframes glow-turn {
-  to {
-    --glow-angle: 360deg;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .island::after {
-    animation: none !important;
-  }
-}
-
 .island-content {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
 }
 
 .island-content > * {
@@ -1080,6 +1031,38 @@ td.num {
 .np-controls .np-main {
   width: 42px;
   height: 42px;
+}
+
+/* Previous / next fold away beside play and unfold on hover (or keyboard focus). */
+.np-controls .np-side {
+  width: 0;
+  opacity: 0;
+  transform: scale(0.6);
+  margin: 0 -5px;
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), margin 0.32s cubic-bezier(0.22, 1, 0.36, 1), background 0.15s;
+}
+.now-playing:hover .np-controls .np-side,
+.np-controls:focus-within .np-side {
+  width: 34px;
+  opacity: 1;
+  transform: none;
+  margin: 0;
+}
+.np-track-info.peek-next {
+  animation: np-peek-next 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.np-track-info.peek-prev {
+  animation: np-peek-prev 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes np-peek-next {
+  from { opacity: 0; transform: translateX(18px); filter: blur(4px); }
+}
+@keyframes np-peek-prev {
+  from { opacity: 0; transform: translateX(-18px); filter: blur(4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-track-info { animation: none !important; }
+  .np-controls .np-side { transition: opacity 0.2s; }
 }
 
 /* ---- delegation, confirm, errors ---- */
@@ -4362,49 +4345,7 @@ html[data-view='home'] body {
   text-overflow: ellipsis;
 }
 
-/* ---- Live talk vs dictation: live glows, dictation stays calm ---- */
-
-.island[data-phase='listening'][data-capture='review']::after {
-  opacity: 0.55;
-  background: conic-gradient(from var(--glow-angle), rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.6), rgba(100, 210, 255, 0.5), rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0.05));
-  animation: glow-turn 3.6s linear infinite;
-}
-
-.island[data-capture='live'][data-phase='listening']::after,
-.island[data-capture='live'][data-phase='speaking']::after {
-  opacity: 1;
-  padding: 2px;
-  animation: glow-turn 2.6s linear infinite;
-}
-
-.island[data-capture='live'][data-phase='listening'],
-.island[data-capture='live'][data-phase='speaking'] {
-  animation: live-aura 4s ease-in-out infinite;
-}
-
-@keyframes live-aura {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 0.5px rgba(255, 255, 255, 0.08),
-      0 0 22px 2px rgba(191, 90, 242, 0.55),
-      0 0 46px 6px rgba(10, 132, 255, 0.28),
-      0 12px 40px rgba(0, 0, 0, 0.3);
-  }
-  50% {
-    box-shadow:
-      0 0 0 0.5px rgba(255, 255, 255, 0.08),
-      0 0 26px 3px rgba(255, 55, 95, 0.5),
-      0 0 54px 8px rgba(100, 210, 255, 0.3),
-      0 12px 40px rgba(0, 0, 0, 0.3);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .island[data-capture='live'] {
-    animation: none !important;
-  }
-}
+/* Live talk vs dictation: the light (light/light.css) glows in colour or stays pale. */
 
 .live-switch {
   flex: none;
@@ -9423,13 +9364,61 @@ html[data-view='webclip'] body {
 
 /* Dashboard tabs: the new page settles in instead of snapping (each tab's scroll area is keyed by tab). */
 .home-scroll {
-  animation: tab-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: tab-in 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.home-main[data-dir='prev'] .home-scroll {
+  animation-name: tab-in-prev;
 }
 
 @keyframes tab-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateX(22px);
+    filter: blur(3px);
+  }
+}
+@keyframes tab-in-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+    filter: blur(3px);
+  }
+}
+
+/* A soft band of light crossing the page once when the tab changes. */
+.home-main {
+  position: relative;
+}
+.tab-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+.tab-sweep::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 60%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.045) 45%, rgba(170, 190, 255, 0.06) 50%, rgba(255, 255, 255, 0.045) 55%, transparent 100%);
+  animation: tab-sweep 0.7s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+.home-main[data-dir='prev'] .tab-sweep::before {
+  animation-direction: reverse;
+}
+@keyframes tab-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(270%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-sweep {
+    display: none;
   }
 }
 
@@ -9680,24 +9669,7 @@ html[data-view='webclip'] body {
 
 /* ---- Pill: an AI is waiting on you ---- */
 
-.island[data-attention] {
-  box-shadow:
-    0 0 0 0.5px rgba(255, 179, 64, 0.55),
-    0 0 18px rgba(255, 159, 10, 0.28),
-    0 12px 40px rgba(0, 0, 0, 0.28);
-  animation: attention-breathe 2.8s ease-in-out infinite;
-}
-@keyframes attention-breathe {
-  50% {
-    box-shadow:
-      0 0 0 0.5px rgba(255, 179, 64, 0.75),
-      0 0 26px rgba(255, 159, 10, 0.4),
-      0 12px 40px rgba(0, 0, 0, 0.28);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .island[data-attention] { animation: none; }
-}
+/* An AI waiting on you: the amber "approve" light (light/light.css). */
 
 .pill-badge {
   flex: none;
@@ -11007,4 +10979,33 @@ html[data-view='home'] #root,
   width: 52px;
   height: 52px;
   border-radius: 15px;
+}
+
+/* ================= Text never pops in ================= */
+/* Each new word (components/Words.tsx) and each new title fades in from a soft blur. */
+.word {
+  display: inline-block;
+  white-space: pre;
+  animation: word-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.blur-in {
+  animation: word-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes word-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .word,
+  .blur-in {
+    animation: none;
+  }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { NowPlayingData } from '@shared/types'
 import { Next, Pause, Play, Prev } from '../components/Icons'
 
@@ -14,6 +14,12 @@ export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
     return () => clearInterval(t)
   }, [data.positionSec, data.state, data.durationSec, data.title])
   const pct = data.durationSec ? (pos / data.durationSec) * 100 : 0
+  // A skip: the new track slides in from the side it came from (a brief peek), instead of popping in.
+  const skipped = useRef<'next' | 'prev' | null>(null)
+  const skip = (dir: 'next' | 'prev') => {
+    skipped.current = dir
+    window.watson.music(data.app, dir === 'next' ? 'next' : 'previous')
+  }
   return (
     <div className="now-playing">
       {data.artworkUrl && <img className="np-backdrop" src={data.artworkUrl} alt="" />}
@@ -24,8 +30,10 @@ export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
             <span className="np-source-dot" />
             {data.app === 'music' ? 'Music' : 'Spotify'}
           </div>
-          <div className="np-title">{data.title}</div>
-          <div className="np-artist">{data.artist}</div>
+          <div key={data.title} className={skipped.current ? `np-track-info peek-${skipped.current}` : 'np-track-info'}>
+            <div className="np-title">{data.title}</div>
+            <div className="np-artist">{data.artist}</div>
+          </div>
           <div className="np-progress">
             <span>{time(pos)}</span>
             <div className="np-track">
@@ -35,13 +43,13 @@ export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
           </div>
         </div>
         <div className="np-controls">
-          <button onClick={() => window.watson.music(data.app, 'previous')} aria-label="Previous">
+          <button className="np-side" onClick={() => skip('prev')} aria-label="Previous">
             <Prev size={20} />
           </button>
           <button className="np-main" onClick={() => window.watson.music(data.app, 'playpause')} aria-label={data.state === 'playing' ? 'Pause' : 'Play'}>
             {data.state === 'playing' ? <Pause size={24} /> : <Play size={24} />}
           </button>
-          <button onClick={() => window.watson.music(data.app, 'next')} aria-label="Next">
+          <button className="np-side" onClick={() => skip('next')} aria-label="Next">
             <Next size={20} />
           </button>
         </div>
