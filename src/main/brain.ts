@@ -569,11 +569,11 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'watson',
       description:
-        'Control Watson itself: dashboard (opens Watson\'s window on a tab: conversation, agents, files, widgets, automations, brain, modes), widget_gallery (the gallery to add a dashboard widget), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice), new_conversation. For automations, routines, reminders and widgets use their own tools.',
+        'Control Watson itself: dashboard (opens Watson\'s window on a tab: conversation, agents, files, widgets, automations, brain, modes), widget_gallery (the gallery to add a dashboard widget), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute', 'new_conversation'] },
+          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
           tab: { type: 'string', enum: ['conversation', 'agents', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
@@ -1399,7 +1399,7 @@ export class Brain {
         return `Pinned the ${name} widget to the ${typeof p.screen === 'number' ? `screen ${p.screen}` : p.screen === 'other' ? 'other screen' : p.screen === 'main' ? 'main screen' : 'screen'}. It refreshes on its own and can be dragged anywhere.`
       }
       case 'watson': {
-        const { action, tab } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute', 'new_conversation']), tab: z.string().optional() }).parse(input)
+        const { action, tab } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute']), tab: z.string().optional() }).parse(input)
         if (!host.self) throw new Error('Not available here.')
         return host.self(action, tab)
       }

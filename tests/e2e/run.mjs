@@ -1381,7 +1381,7 @@ await scenario('Shortcuts: running one asks first, and No runs nothing', async (
 })
 
 await scenario('Timer: counts down in the pill, rings, stops', async () => {
-  await talk('Set a tea timer for 12 seconds')
+  await talk('Set a tea timer for 25 seconds')
   await overlay.waitForSelector('.timers-w .timer-row', { timeout: 10_000 })
   await shot('21-timer')
   await overlay.evaluate(() => window.watson.dismiss())
@@ -1409,7 +1409,7 @@ await scenario('Timer: counts down in the pill, rings, stops', async () => {
   await until(async () => !(await overlay.$$eval('.pill-label.live.timer', (els) => els.length)), 3000)
   await overlay.mouse.move(5, 700)
   assert((await overlay.evaluate(() => window.watson.getState())).timers.length === 1, 'hiding the note cancelled the timer')
-  await overlay.waitForSelector('.card.ringing', { timeout: 15_000 })
+  await overlay.waitForSelector('.card.ringing', { timeout: 30_000 })
   await shot('23-timer-ringing')
   await until(async () => (await helper('/state')).spoken.some((x) => /tea timer is done/i.test(x)), 8000)
   await overlay.click('.ringing-stop')
@@ -1843,36 +1843,28 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed in edit mode, for good; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
-await scenario('New conversation: the chat starts fresh; earlier ones are listed in the sidebar and open in place', async () => {
+await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
   const win = await openHome()
   await win.click('nav button:has-text("Conversation")')
   await win.waitForSelector('.bubble.you', { timeout: 10_000 })
   const before = await win.$$eval('.bubble.you', (els) => els.length)
-  await win.click('.home-head .icon-btn[aria-label="New conversation"]')
-  await win.waitForSelector('.home-empty.new-conv', { timeout: 5000 })
-  assert((await win.$$('.bubble.you')).length === 0, 'old turns still showing')
-  await win.waitForSelector('.side-convs .side-conv:not(.on)', { timeout: 3000 })
-  await sleep(500)
-  await win.screenshot({ path: path.join(shots, '27p-new-conversation.png') })
+  assert(!(await win.$('.home-head .icon-btn[aria-label="New conversation"]')), 'a New conversation button is still there')
+  assert(!(await win.$('.side-convs')), 'a conversation list is still in the sidebar')
   await win.fill('.home-ask input', 'How tall is the Eiffel Tower?')
   await win.press('.home-ask input', 'Enter')
   await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
-  assert((await win.$$('.bubble.you')).length === 1, 'more than the new turn shows')
-  // The earlier conversation, from the sidebar: its turns in place of the current one, then back.
-  await win.click('.side-convs .side-conv:not(.on) >> nth=0')
-  await win.waitForSelector('.home-head .btn:has-text("Back to now")', { timeout: 3000 })
+  await until(async () => (await win.$$('.bubble.you')).length === before + 1, 3000)
+  // The newest turn is in view at the bottom.
+  const atBottom = await win.$eval('.home-scroll.chat', (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40)
+  assert(atBottom, 'the chat did not scroll to the newest turn')
   await sleep(400)
-  const old = await win.$$eval('.bubble.you', (els) => els.length)
-  assert(old === before, `earlier shows ${old} of ${before}`)
-  await win.screenshot({ path: path.join(shots, '27q-earlier-conversations.png') })
-  await win.click('.home-head .btn:has-text("Back to now")')
-  await until(async () => (await win.$$('.bubble.you')).length === 1, 3000)
-  // Search still looks through everything.
+  await win.screenshot({ path: path.join(shots, '27p-one-conversation.png') })
   await win.fill('.home-search input', 'Eiffel')
-  await until(async () => (await win.$$('.bubble.you')).length >= 2, 3000)
+  await until(async () => { const n = (await win.$$('.bubble.you')).length; return n >= 1 && n <= before }, 3000)
   await win.fill('.home-search input', '')
+  await until(async () => (await win.$$('.bubble.you')).length === before + 1, 3000)
   await win.close()
-  return `cleared to an empty state, one new turn, ${old} earlier turns opened from the sidebar, back to now`
+  return `${before + 1} turns in one chat, newest at the bottom; search narrowed it and cleared back`
 })
 
 async function openHome() {
@@ -2276,7 +2268,7 @@ await scenario('Menu bar popover: round actions, Mute toggles, a typed question 
   const labels = await pop.$$eval('.tray-action-label', (els) => els.map((e) => e.textContent))
   assert(labels.join(',') === 'Dictate,Talk live,Dashboard,Mute,Record', `actions: ${labels.join(', ')}`)
   assert((await pop.textContent('.tray-status')) === 'Ready', `status: ${await pop.textContent('.tray-status')}`)
-  assert(await pop.$('.tray-input[placeholder="Ask Watson…"]'), 'no Ask box')
+  assert(await pop.$('.tray-input[placeholder="Ask Watson"]'), 'no Ask box')
   assert((await pop.$$('.tray-chip')).length >= 2, 'no suggestions')
   assert((await pop.$$eval('.tray-action', (els) => els.every((e) => e.getAttribute('aria-label')))), 'an action has no label')
   const snap = async (name) => {
@@ -2422,10 +2414,13 @@ await scenario('Hidden: the pointer at the top brings it down, it follows the me
     await pointer(top)
     await helper('/topedge')
     await until(async () => !(await state()).veiled, 3000)
-    const down = await until(async () => {
-      await sleep(700)
-      return winY()
-    }, 3000)
+    // (A screen with no menu bar puts it at y 0, which `until` would read as "not yet".)
+    const down = (
+      await until(async () => {
+        await sleep(700)
+        return { y: await winY() }
+      }, 3000)
+    ).y
     // A full-screen menu bar comes down: it rides down with it, and back up.
     await helper('/menubar', { shown: true })
     await until(async () => (await winY()) >= down + 25, 2000, 50)

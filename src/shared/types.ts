@@ -312,8 +312,7 @@ export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 /** One request and Watson's answer, for the Watson window. */
 export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you: string; watson: string; title?: string; blocks?: Block[] }
 
-/** breaks: when the user started a new conversation (the Conversation tab shows what came after the last one). */
-export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[]; breaks?: number[] }
+export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[] }
 
 /** Widgets that can be pinned to a screen. */
 export type WidgetKind = 'weather' | 'stock' | 'calendar' | 'reminders' | 'notes' | 'mail' | 'clock' | 'battery' | 'nowPlaying' | 'timers' | 'macWidget'
@@ -778,7 +777,6 @@ export type WatsonAPI = {
   /** Opens the dashboard (on a tab, if given). */
   openWindow: (tab?: HomeFocus['tab']) => void
   /** Forget the short conversation memory ("New conversation"). */
-  newConversation: () => void
   /** Answer the setup card's step: the chosen option values and any typed text. */
   answerSetup: (stepId: string, values: string[], text?: string) => void
   /** Run the first-run setup again. */

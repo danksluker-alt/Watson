@@ -2141,10 +2141,6 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         case 'unmute':
           setMuted(false)
           return 'Voice is back on.'
-        case 'new_conversation':
-          brain.resetConversation()
-          history.newConversation()
-          return 'Started a new conversation.'
       }
       return 'Nothing to do.'
     },
@@ -3466,11 +3462,6 @@ function registerIpc() {
   ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
   ipcMain.on('setup:start', () => void setup.start())
   ipcMain.on('ui:setHidden', (_e, hidden: boolean) => setHidden(Boolean(hidden)))
-  ipcMain.on('ui:newConversation', () => {
-    brain.resetConversation()
-    history.newConversation()
-    dismiss()
-  })
   ipcMain.handle('history:get', () => history.get())
   ipcMain.on('history:clear', () => history.clear())
   // A notch stays at the top centre: holding it doesn't move it.

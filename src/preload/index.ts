@@ -184,7 +184,6 @@ const api: WatsonAPI = {
   brainDigest: () => ipcRenderer.invoke('brain:digest'),
   brainForgetAll: () => ipcRenderer.invoke('brain:forgetAll'),
   openWindow: (tab) => ipcRenderer.send('ui:openWindow', tab),
-  newConversation: () => ipcRenderer.send('ui:newConversation'),
   answerSetup: (stepId, values, text) => ipcRenderer.send('setup:answer', stepId, values, text),
   startSetup: () => ipcRenderer.send('setup:start'),
   setHidden: (hidden) => ipcRenderer.send('ui:setHidden', hidden),

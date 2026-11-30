@@ -7438,18 +7438,8 @@ html[data-view='webclip'] body {
   color: var(--label-3);
 }
 
-/* Conversation tab: a new conversation clears the view (nothing is deleted); earlier ones fold away on top. */
-.home-scroll.chat > * {
-  transition: opacity 0.22s ease, transform 0.24s ease, filter 0.22s ease;
-}
-
-.home-scroll.chat.clearing > * {
-  opacity: 0;
-  transform: translateY(-14px) scale(0.99);
-  filter: blur(2px);
-}
-
-.home-empty.new-conv {
+/* Conversation tab: the very first visit, before anything was said. */
+.home-empty.first-chat {
   animation: conv-in 0.4s cubic-bezier(0.2, 1, 0.3, 1);
 }
 
@@ -9833,12 +9823,23 @@ html[data-view='webclip'] body {
   margin-bottom: 14px;
 }
 
+/* One row of categories that scrolls sideways (fading at the right), so the tools stay level with it. */
 .files-cats {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   flex: 1;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-right: 24px;
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.files-cats::-webkit-scrollbar {
+  display: none;
+}
+.files-cats > * {
+  flex: none;
 }
 
 .files-cat {
@@ -11088,7 +11089,7 @@ html[data-view='home'] #root,
   .brain-card,
   .mode-card,
   .agents-dot.live,
-  .home-empty.new-conv {
+  .home-empty.first-chat {
     animation: none !important;
   }
 
@@ -12503,58 +12504,3 @@ html[data-appearance='glass'] .card {
   background: rgba(var(--accent-rgb), 0.3);
 }
 
-/* ---- Past conversations in the dashboard's sidebar ---- */
-.side-convs {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 2px;
-  padding-top: 12px;
-  border-top: 0.5px solid var(--hairline);
-  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
-}
-.side-convs-head {
-  padding: 0 8px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--label-3);
-}
-.side-conv {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: 8px;
-  text-align: left;
-  color: var(--label-2);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.side-conv:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--label);
-}
-.side-conv.on {
-  background: rgba(255, 255, 255, 0.09);
-  color: #fff;
-}
-.side-conv-title {
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.side-conv-day {
-  font-size: 10.5px;
-  color: var(--label-3);
-}
-.side-convs + .home-side-foot {
-  margin-top: 8px;
-}

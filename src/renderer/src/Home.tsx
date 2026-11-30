@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
-import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Pencil, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
+import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
 import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
@@ -40,18 +40,6 @@ function byDay(turns: HistoryTurn[]) {
     groups[groups.length - 1].turns.push(t)
   }
   return groups
-}
-
-/** Earlier turns split at each "New conversation", newest first, titled by their first question. */
-function conversations(turns: HistoryTurn[], breaks: number[]) {
-  const out = new Map<number, HistoryTurn[]>()
-  for (const t of turns) {
-    const n = breaks.filter((b) => b < t.at).length
-    out.set(n, [...(out.get(n) ?? []), t])
-  }
-  return [...out.values()]
-    .map((ts) => ({ at: ts[0].at, turns: ts, title: (ts.find((t) => t.you.trim())?.you ?? ts[0].title ?? 'Conversation').slice(0, 80) }))
-    .reverse()
 }
 
 /** An icon and one short line. */
@@ -225,9 +213,6 @@ export function HomePage() {
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   const [focus, setFocus] = useState<HomeFocus | null>(null)
-  const [clearing, setClearing] = useState(false)
-  // A past conversation picked in the sidebar (its first turn's time), shown instead of the current one.
-  const [viewing, setViewing] = useState<number | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   // Tab changes slide the way the sidebar goes (down the list = from the right), with a soft sweep of light.
   // Worked out once per tab change, during render, so a later re-render can't flip it back to 'next'.
@@ -277,7 +262,7 @@ export function HomePage() {
     // Scroll the chat itself (scrollIntoView would also scroll the window if anything let it).
     const area = bottom.current?.closest<HTMLElement>('.home-scroll')
     if (tab === 'chat' && area) area.scrollTop = area.scrollHeight
-  }, [turns.length, tab, viewing])
+  }, [turns.length, tab])
 
   const send = () => {
     const t = text.trim()
@@ -285,7 +270,6 @@ export function HomePage() {
     window.watson.ask(t)
     setText('')
     setTab('chat')
-    setViewing(null)
   }
 
   const scheduled = (s?.automations.filter((a) => a.enabled).length ?? 0) + (s?.timers.length ?? 0)
@@ -298,13 +282,8 @@ export function HomePage() {
       return now ? { type: 'delegation', data: now } : b
     })
 
-  // The current conversation (after the last ✎); a search looks through everything.
-  const breaks = h.breaks ?? []
-  const lastBreak = breaks[breaks.length - 1] ?? 0
-  const current = query ? turns : turns.filter((t) => t.at > lastBreak)
-  const earlier = useMemo(() => (query ? [] : conversations(h.turns.filter((t) => t.at <= lastBreak), breaks)), [h.turns, breaks, lastBreak, query])
-  const opened = viewing !== null ? earlier.find((c) => c.at === viewing) : undefined
-  const groups = byDay(opened ? opened.turns : current)
+  // One long conversation, grouped by day; a search narrows it.
+  const groups = byDay(turns)
 
   const renderTurn = (t: HistoryTurn) => (
                   <div key={t.id} className="turn">
@@ -330,16 +309,6 @@ export function HomePage() {
                     )}
                   </div>
   )
-
-  const startOver = () => {
-    if (clearing) return
-    setClearing(true)
-    setViewing(null)
-    setTimeout(() => {
-      window.watson.newConversation()
-      setClearing(false)
-    }, 240)
-  }
 
   return (
     <div
@@ -380,28 +349,6 @@ export function HomePage() {
             </button>
           ))}
         </nav>
-        {earlier.length > 0 && (
-          <div className="side-convs">
-            <div className="side-convs-head">Conversations</div>
-            <button className={tab === 'chat' && viewing === null ? 'side-conv on' : 'side-conv'} onClick={() => { setTab('chat'); setViewing(null) }}>
-              <span className="side-conv-title">Now</span>
-            </button>
-            {earlier.map((c) => (
-              <button
-                key={c.at}
-                className={tab === 'chat' && viewing === c.at ? 'side-conv on' : 'side-conv'}
-                title={c.title}
-                onClick={() => {
-                  setTab('chat')
-                  setViewing(c.at)
-                }}
-              >
-                <span className="side-conv-title">{c.title}</span>
-                <span className="side-conv-day">{dayLabel(c.at)}</span>
-              </button>
-            ))}
-          </div>
-        )}
         <div className="home-side-foot">
           <button className="foot-btn" aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
             <Gear size={15} />
@@ -449,18 +396,8 @@ export function HomePage() {
           <TabIcon tab={tab} large />
           <div className="home-head-titles">
             <h2>{TITLES[tab]}</h2>
-            {tab === 'chat' && (opened ? <div className="today-line">{dayLabel(opened.at)} · {opened.turns.length} {opened.turns.length === 1 ? 'request' : 'requests'}</div> : <TodayLine s={s} />)}
+            {tab === 'chat' && <TodayLine s={s} />}
           </div>
-          {tab === 'chat' && opened && (
-            <button className="btn small" onClick={() => setViewing(null)}>
-              Back to now
-            </button>
-          )}
-          {tab === 'chat' && !opened && (
-            <button className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startOver}>
-              <Pencil size={15} />
-            </button>
-          )}
         </header>
 
         {tab === 'modes' ? (
@@ -476,15 +413,17 @@ export function HomePage() {
             <Automations s={s} />
           </div>
         ) : tab === 'chat' ? (
-          <div key={tab} className={clearing ? 'home-scroll chat clearing' : 'home-scroll chat'}>
+          <div key={tab} className="home-scroll chat">
             {groups.length === 0 &&
               !(s && s.phase !== 'idle') &&
               (query ? (
                 <Empty icon={<Search size={20} />} tone="search" text="No matches" />
               ) : (
-                <div className="home-empty new-conv">
+                <div className="home-empty first-chat">
                   <Orb phase="idle" size={48} />
-                  <p>{earlier.length ? 'New conversation' : <><kbd>⌥</kbd> <kbd>Space</kbd></>}</p>
+                  <p>
+                    <kbd>⌥</kbd> <kbd>Space</kbd>
+                  </p>
                 </div>
               ))}
             {groups.map((g) => (
@@ -493,7 +432,7 @@ export function HomePage() {
                 {g.turns.map(renderTurn)}
               </section>
             ))}
-            {s && s.phase !== 'idle' && !opened && (
+            {s && s.phase !== 'idle' && !query && (
               <div className="turn">
                 {s.transcript && <div className="bubble you pending">{s.transcript}</div>}
                 <div className="bubble watson pending">{s.reply ? <Markdown text={s.reply} /> : <span className="shimmer">{s.phase === 'listening' ? 'Listening…' : 'Thinking…'}</span>}</div>

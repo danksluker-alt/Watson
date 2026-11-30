@@ -330,9 +330,9 @@
   Text of the area (`textInRect`, presets, `pageState` in `src/shared/webclips.ts`) is what `desktop_widgets`
   returns for a matching name; never an image. Never fill or submit forms there; Google's "browser may not be
   secure" page shows as `blocked` (no UA tricks).
-- Conversation tab: `history.breaks` (✎ = `history.newConversation()`); the tab shows turns after the last
-  break; older ones are listed in the sidebar (`.side-convs`: Now + each earlier conversation) and open in place
-  (`viewing` in Home.tsx, "Back to now"). One `--col` for every dashboard tab (no per-tab widths).
+- Conversation tab: one long chat (owner's choice, like Grok Bot): every turn, grouped by day, newest at the
+  bottom; no "new conversation" and no list of past ones. Search narrows it; Clear history is the only reset.
+  One `--col` for every dashboard tab (no per-tab widths).
 - Watson's Brain: `src/shared/profile.ts` (pure: caps, `keepable` credential/health filter, `applyPatch`,
   `promptLines`, `contextFor`/`matchArea`) and `src/main/profile.ts` (brain.json, `startBrain` IPC + the
   digest timer, `handoffContext`). memory.json is folded in once (renamed memory.migrated.json); the
@@ -417,7 +417,7 @@
 - Idle work: the pill orb draws ~8 fps at rest (60 while it changes), `useLive` ticks only when something
   counts down, each window loads only its own page's code, and the MCP client library loads on first use.
 - Watson controls itself through brain tool `watson` (`host.self` in index.ts): dashboard on a tab, widget_gallery
-  (`HomeFocus.gallery`), settings, hide, mute/unmute, new_conversation; windows open 600 ms after the answer. The
+  (`HomeFocus.gallery`), settings, hide, mute/unmute; windows open 600 ms after the answer. The
   `capabilities` card is only for "what can you do"/missing permissions, never for "can you <do X>".
 - Reminders: `add_reminder` takes `titles` (a whole shopping list in one call → one widget) and `list`;
   helper `reminderList` picks the named list (exact, then contains), else makes it, and with no default
