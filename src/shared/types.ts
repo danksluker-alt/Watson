@@ -233,6 +233,7 @@ export type Block =
   | { type: 'ask'; data: AskData }
   | { type: 'agentAsk'; data: import('./agentAsk').AgentAsk }
   | { type: 'recording'; data: RecordingCardData }
+  | { type: 'recordAsk'; data: RecordAskData }
   | { type: 'calendar'; data: CalendarData }
   | { type: 'reminders'; data: RemindersData }
   | { type: 'notes'; data: NotesData }
@@ -885,6 +886,9 @@ export type WeekData = {
   calendar?: string
   note?: string
 }
+
+/** Before recording: what to record. `detected` = a call app that's open ("Zoom"). */
+export type RecordAskData = { detected?: string }
 
 /** A recording going on now. */
 export type RecordingState = {

@@ -506,7 +506,7 @@ function trayAction(action: TrayAction) {
     case 'hide':
       return setHidden(!getSettings().hidden)
     case 'record':
-      return store.state.recording ? void finishRecording() : void callOrLecture().then((k) => startRecording(k))
+      return store.state.recording ? void finishRecording() : void askRecordKind()
     case 'draft':
       store.set({ tucked: false })
       return openDraft()
@@ -528,10 +528,7 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
     { label: 'Type into the app I’m in', click: () => startAppDictation(true) },
     store.state.recording
       ? { label: 'Finish recording', click: () => void finishRecording() }
-      : { label: 'Record', submenu: [
-          { label: 'A lecture or class', click: () => void startRecording('lecture') },
-          { label: 'A call (Zoom, Meet, Teams)', click: () => void startRecording('call') },
-        ] },
+      : { label: 'Record…', click: () => void askRecordKind() },
     { type: 'separator' },
     { label: 'Dashboard', click: () => openWindow() },
     { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
@@ -1331,7 +1328,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
   if (!unprompted && !store.state.confirm) {
     const rc = matchRecordCommand(text)
-    if (rc?.action === 'start') return startRecording(rc.kind)
+    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
     // The finish card is up and the words name a summary and a place ("key points in Apple Notes").
     const card = recordingCardShown()
@@ -2452,17 +2449,37 @@ const recordingJobs = new Map<string, { id: string; style: SummaryStyle; place: 
 const recordingSaved = new Map<string, { noteId?: string; file?: string }>()
 const enabledAgents = () => getSettings().agents.filter((a) => a.enabled)
 
-/** A call app open (Zoom, Teams, Webex, FaceTime, Slack huddles aside): record the call; else the room. */
-async function callOrLecture(): Promise<RecordKind> {
+const CALL_APPS: [RegExp, string][] = [
+  [/zoom\.us/i, 'Zoom'],
+  [/MSTeams|Microsoft Teams/i, 'Teams'],
+  [/Webex/i, 'Webex'],
+  [/FaceTime\.app/i, 'FaceTime'],
+  [/Discord\.app/i, 'Discord'],
+]
+
+/** A call app that's open (to suggest recording the call), or undefined. Google Meet in a browser can't be told this way. */
+async function openCallApp(): Promise<string | undefined> {
   try {
     const ps = await runOs('/bin/ps', ['-Axo', 'comm'], 3000)
-    return /zoom\.us|MSTeams|Microsoft Teams|Webex|FaceTime\.app/i.test(ps) ? 'call' : 'lecture'
+    return CALL_APPS.find(([re]) => re.test(ps))?.[1]
   } catch {
-    return 'lecture'
+    return undefined
   }
 }
 
+/** "What should I record?": a meeting on this Mac, or the room. */
+async function askRecordKind() {
+  if (store.state.recording) return
+  store.set({ reply: '' })
+  if (store.state.phase !== 'idle') goIdle()
+  const detected = await openCallApp()
+  turnPanel = { title: 'Record', blocks: [{ type: 'recordAsk', data: { detected } }] }
+  store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
+}
+
 async function startRecording(kind: RecordKind) {
+  // The question card (if it was up) folds away: the pill shows the recording.
+  if (store.state.panel?.blocks.some((b) => b.type === 'recordAsk')) store.set({ panel: null, expanded: false })
   store.set({ reply: '' })
   if (store.state.phase !== 'idle') goIdle()
   if (recordings.active) return

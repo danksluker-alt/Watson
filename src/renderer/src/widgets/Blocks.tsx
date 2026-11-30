@@ -1,5 +1,5 @@
 import { AgentAskCard } from './AgentAsk'
-import { RecordingCard } from './Recording'
+import { RecordAskCard, RecordingCard } from './Recording'
 import { motion } from 'motion/react'
 import { PINNABLE, type Block } from '@shared/types'
 import { INSET, MacMirror } from './MacMirror'
@@ -122,6 +122,8 @@ export function BlockView({ block }: { block: Block }) {
       return <AgentAskCard data={block.data} />
     case 'recording':
       return <RecordingCard data={block.data} />
+    case 'recordAsk':
+      return <RecordAskCard data={block.data} />
     case 'calendar':
       return <CalendarWidget data={block.data} />
     case 'reminders':

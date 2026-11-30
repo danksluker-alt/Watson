@@ -40,14 +40,15 @@ export function placeFrom(text: string): SavePlace | null {
 }
 
 /** "Record this lecture", "start recording the meeting", "stop recording", "I'm done recording". */
-export function matchRecordCommand(text: string): { action: 'start'; kind: RecordKind } | { action: 'stop' } | null {
+export function matchRecordCommand(text: string): { action: 'start'; kind?: RecordKind } | { action: 'stop' } | null {
   const t = text.toLowerCase().replace(/[.!?,]/g, ' ').replace(/\s+/g, ' ').trim()
   // Stopping may say more ("stop recording and make a study guide in Notes"); starting is a short command.
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:stop|finish|end) (?:the |this |my )?record(?:ing)?\b|^(?:i'?m |we'?re )?done recording\b|^(?:the )?(?:lecture|class|meeting|call) is over\b/.test(t)) return { action: 'stop' }
   if (t.split(' ').length > 9) return null
   const start = /^(?:(?:hey |ok |okay )?watson )?(?:please |can you |could you )?(?:start )?record(?:ing)? (?:this |the |my )?(lecture|class|lesson|talk|meeting|call|zoom(?: call| meeting)?|teams(?: call)?|google meet|meet)\b/.exec(t)
   if (start) return { action: 'start', kind: /lecture|class|lesson|talk/.test(start[1]) ? 'lecture' : 'call' }
-  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?start recording$/.test(t)) return { action: 'start', kind: 'lecture' }
+  // Just "start recording": Watson asks what (a meeting on this Mac, or the room).
+  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:start )?record(?:ing)?(?: something| this)?$/.test(t)) return { action: 'start' }
   return null
 }
 

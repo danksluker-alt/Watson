@@ -1100,7 +1100,11 @@ await scenario('Reminders: one item that fails doesn’t sink the rest or get re
 await scenario('Record a lecture: on-device transcript, then key points into Apple Notes', async () => {
   await reset()
   const notesBefore = (await helper('/state')).notesMade.length
-  await talk('Record this lecture')
+  // Just "start recording": Watson asks what, one question.
+  await talk('Start recording')
+  await overlay.waitForSelector('.rec-ask .rq-option', { timeout: 8000 })
+  await shot('94-record-ask')
+  await overlay.click('.rec-ask .rq-option:has-text("The room around me")')
   const rec = await until(async () => {
     const r = (await overlay.evaluate(() => window.watson.getState())).recording
     return r?.state === 'recording' && r.words >= 15 ? r : null
@@ -1118,12 +1122,18 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   await overlay.waitForSelector('.rec-card', { timeout: 8000 })
   assert((await overlay.textContent('.rec-preview')).includes('supply and demand'), 'the transcript preview is missing')
   assert((await apiRequests()).length === apiBefore, 'stopping cost an API call')
-  // Nothing is chosen for you: Summarize waits for a summary and a place.
-  assert(await overlay.isDisabled('.rec-card .btn.primary'), 'Summarize was ready before anything was picked')
+  // One question at a time; nothing goes anywhere until the last one is answered.
   await shot('96-recording-card')
-  await overlay.click('.rec-card .chip:has-text("Key points")')
-  await overlay.click('.rec-card .chip:has-text("Apple Notes")')
-  await overlay.click('.rec-card .btn.primary')
+  await overlay.click('.rec-card .rq-option:has-text("Key points")')
+  await overlay.waitForSelector('.rq-title:has-text("Where should they go?")', { timeout: 3000 })
+  assert(!(await overlay.$('.confirm')), 'asked to send before the questions were answered')
+  await shot('96b-recording-place')
+  await overlay.click('.rec-card .rq-option:has-text("Apple Notes")')
+  const which = await overlay.waitForSelector('.rq-title:has-text("Which AI")', { timeout: 3000 }).catch(() => null)
+  if (which) {
+    await shot('96c-recording-ai')
+    await overlay.click('.rec-card .rq-option:has-text("Claude")')
+  }
   // The transcript goes as a file, after the usual Send card.
   await overlay.waitForSelector('.confirm .file-chip', { timeout: 10_000 })
   await overlay.click('.confirm .btn.primary')
@@ -1148,7 +1158,7 @@ await scenario('Record a Zoom call: both sides, and one sentence picks the summa
   await talk('Stop recording and make the action items in Apple Notes')
   // Straight to the Send card with the transcript attached; declining sends nothing.
   await overlay.waitForSelector('.confirm .file-chip', { timeout: 10_000 })
-  assert((await overlay.textContent('.rec-card .chip.on >> nth=0')).includes('Action items'), 'the spoken style is not shown as picked')
+  await overlay.waitForSelector('.rec-card .rec-sending', { timeout: 3000 })
   await overlay.click('.confirm .btn:not(.primary)')
   await sleep(800)
   assert((await helper('/state')).sent.length === sentBefore, 'sent without Send')
