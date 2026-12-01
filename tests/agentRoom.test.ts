@@ -66,3 +66,36 @@ test('spoken reports stay short and keep the closing question', () => {
   assert.equal(gist('Booked. Confirmation code QX12.\n\n- detail one\n- detail two'), 'Booked. Confirmation code QX12.')
   assert.ok(clipSpoken('word '.repeat(80), 20).endsWith('…'))
 })
+
+test('idle workers pick an activity from the situation', async () => {
+  const { idleActivity, deskCaption, activityCaption } = await import('../src/shared/agentRoom.ts')
+  const day = new Date('2026-12-01T15:00:00').getTime()
+  const night = new Date('2026-12-01T23:30:00').getTime()
+  const desk = (over: Partial<{ id: string; enabled: boolean; job: RoomJob | null }> = {}) => ({ id: 'claude', enabled: true, job: job({ endedAt: day - 2 * 3600_000 }), ...over })
+  assert.equal(idleActivity(desk({ enabled: false }), day), 'away')
+  assert.equal(idleActivity(desk(), night), 'sleeping')
+  assert.equal(idleActivity(desk({ job: null }), day), 'hello')
+  assert.equal(idleActivity(desk(), day, { musicPlaying: true }), 'music')
+  assert.equal(idleActivity(desk({ job: job({ endedAt: day - 5 * 60_000 }) }), day), 'coffee')
+  assert.ok(['gaming', 'reading', 'coffee'].includes(idleActivity(desk(), day)))
+  // A long quiet spell is mostly sleep; every 15 minutes the pick may change, and desks differ.
+  const picks = new Set<string>()
+  for (let i = 0; i < 16; i++) for (const id of ['claude', 'chatgpt', 'gemini']) picks.add(idleActivity(desk({ id, job: job({ endedAt: day - 10 * 3600_000 }) }), day + i * 15 * 60_000))
+  assert.ok(picks.has('sleeping') && picks.size >= 2, [...picks].join(','))
+  assert.equal(activityCaption('coffee', 7), 'Refueling…')
+  assert.equal(deskCaption({ pose: 'thinking', job: job({ status: 'waiting', startedAt: day - 10_000 }), today: 1 }, day, ['Grok']), 'Racing Grok!')
+  assert.equal(deskCaption({ pose: 'thinking', job: job({ status: 'waiting', startedAt: day - 5 * 60_000 }), today: 1 }, day), 'Deep in thought…')
+  assert.equal(deskCaption({ pose: 'cheer', job: job({}), today: 5 }, day), 'Done! #5 today')
+})
+
+test('two AIs asked together race each other', () => {
+  const d = desks([{ id: 'claude', name: 'Claude' }, { id: 'grok', name: 'Grok' }], [job({ status: 'waiting', groupId: 'g1', at: NOW - 1000 }), job({ agentId: 'grok', agent: 'Grok', status: 'waiting', reply: 'Hi', groupId: 'g1', at: NOW - 1000 })], NOW)
+  assert.equal(d.find((x) => x.id === 'claude')?.say, 'Racing Grok!')
+  assert.equal(d.find((x) => x.id === 'grok')?.say, 'Racing Claude!')
+})
+
+test('an AI\'s requests grouped by the chat they went into', async () => {
+  const { chatGroups } = await import('../src/shared/agentRoom.ts')
+  const g = chatGroups([job({ chat: 'Trip plan', at: NOW - 5000 }), job({ chat: 'Resume', at: NOW - 1000, status: 'waiting' }), job({ chat: 'Trip plan', at: NOW - 3000 }), job({})])
+  assert.deepEqual(g.map((x) => [x.title, x.count, x.live]), [['Resume', 1, true], ['Trip plan', 2, false]])
+})

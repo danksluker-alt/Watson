@@ -1432,6 +1432,8 @@ await scenario('Now playing: the song in the pill, play/pause and next on hover,
 await scenario('Now playing in the notch: a new song shows its title, the bars move, a paused song can be put away', async () => {
   await reset()
   await overlay.mouse.move(5, 700)
+  // Music shows only when nothing else does: a hand-off that just finished keeps its note for 12 s.
+  await until(async () => !(await overlay.$('.pill-label.live')), 15_000).catch(() => {})
   await overlay.evaluate(() => window.watson.setPillShape('notch'))
   let bars = 0
   try {
@@ -2068,7 +2070,7 @@ await scenario('Automations: schedule one, see it in the dashboard', async () =>
   return 'created by voice, shown under Automations, turned off and deleted from the dashboard'
 })
 
-await scenario('AI agents room: a desk and a little worker per AI; its computer shows the request, the answer and tokens', async () => {
+await scenario('AI agents room: a desk and a little worker per AI; its computer shows its chats and sends into one by name', async () => {
   const existing = app.windows().find((w) => w.url().includes('#home'))
   const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
   await overlay.evaluate(() => window.watson.openWindow())
@@ -2083,23 +2085,42 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   assert(room.indexOf('claude') < room.indexOf('grok'), `desk order: ${room.join(', ')}`)
   await sleep(300)
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28b-agents-room.png') })
-  // Its computer: what Watson sent, what the AI wrote, token estimates, a box to message it.
+  // Idle desks do something (a game, a book, a nap…) but hold still while nobody looks (an unfocused window).
+  const acts = await win.$$eval('.desk.pose-idle', (els) => els.map((e) => [...e.classList].find((c) => c.startsWith('act-'))))
+  assert(acts.length && acts.every(Boolean), `idle desks without an activity: ${acts.join(', ')}`)
+  // Looking (focused, touched): idle workers play; looking away (blur): they hold still at once.
+  const idleMoves = () => win.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.animationName !== 'desk-pop' && a.effect?.target?.closest?.('.desk.pose-idle')).length)
+  await win.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const playing = await until(async () => ((await idleMoves()) > 0 ? true : null), 3000).catch(() => false)
+  await win.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await until(async () => ((await idleMoves()) === 0 ? true : null), 3000)
+  assert(!(await win.$('.agent-room.room-awake')), 'the room stayed awake after blur')
+  // Its computer: the chats (Watson's and the app's own), each request as a conversation, tokens, one box.
   await win.click('.desk[data-agent="claude"]')
-  await win.waitForSelector('.ag-monitor .ag-sent', { timeout: 5000 })
+  await win.waitForSelector('.ag-monitor .ag-x .ag-bubble', { timeout: 5000 })
   assert((await win.textContent('.ag-meter')).includes('tokens'), 'no token meter')
-  assert((await win.$$('.ag-job')).length >= 1, 'no requests listed')
-  assert((await win.textContent('.ag-screen')).trim().length > 20, 'the answer is not on its screen')
-  await win.fill('.ag-compose textarea', 'Thanks!')
-  assert(await win.isEnabled('.ag-compose .btn.primary'), 'reply button disabled')
-  await win.fill('.ag-compose textarea', '')
-  await sleep(400)
+  assert((await win.textContent('.ag-thread')).includes('Watson’s take'), "no Watson's take in the conversation")
+  // The Claude app's own sidebar chats are listed (read-only), and picking one sends into it by name.
+  await win.waitForSelector('.ag-chat.app:has-text("Quarterly budget review")', { timeout: 8000 })
+  await win.click('.ag-chat.app:has-text("Quarterly budget review")')
+  await win.waitForSelector('.ag-main-head:has-text("Quarterly budget review")', { timeout: 3000 })
+  assert((await win.textContent('.ag-sent-note')).includes('Quarterly budget review'), `box goes to: ${await win.textContent('.ag-sent-note')}`)
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28c-agent-computer.png') })
+  const before = (await helper('/state')).sent.length
+  await win.fill('.ag-compose textarea', 'Add a line for the new office rent.')
+  await win.press('.ag-compose textarea', 'Enter')
+  const went = await until(async () => (await helper('/state')).sent.slice(before).find((x) => /office rent/.test(x.text)), 20_000)
+  assert(went && went.openChat === 'Quarterly budget review' && !went.newChat, `sent: ${JSON.stringify(went)}`)
+  // The request shows in that chat's conversation, and the chat joins "Chats Watson used" once answered.
+  await win.waitForSelector('.ag-thread .ag-bubble:has-text("office rent")', { timeout: 10_000 })
+  await win.waitForSelector('.ag-chats .ag-chat:not(.app):has-text("Quarterly budget review")', { timeout: 40_000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28d-agent-chat.png') })
+  // A new chat: the box says so, and the message goes with newChat.
+  await win.click('.ag-chat.new')
+  assert((await win.textContent('.ag-sent-note')).includes('a new chat'), 'new chat not shown as the destination')
   await win.keyboard.press('Escape')
   await until(async () => !(await win.$('.ag-computer')), 3000)
-  // Idle desks are still: nothing animates when no AI is working.
-  const moving = await win.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.desk.pose-idle')).length)
-  assert(moving === 0, `${moving} animations on idle desks`)
-  return `${room.length} desks (${room.join(', ')}); Claude's computer showed the request, its answer and token estimates; idle desks still`
+  return `${room.length} desks (${room.join(', ')}), idle ones ${[...new Set(acts)].join('/')} (${playing ? 'moving while looked at, ' : ''}still on blur); Claude's computer listed its app chats, sent into “Quarterly budget review” by name and filed it there`
 }, { keep: true })
 
 await scenario('Watson window: chat history and hand-offs', async () => {

@@ -724,10 +724,17 @@
 - AI agents room (top of the AI agents tab, `AgentRoom.tsx`): a desk per AI in `UIState.handTo` (= `withModes`, so
   Claude Duet has its own) plus any AI that worked today. Pure rules in `src/shared/agentRoom.ts` (`desks`, `poseOf`,
   `caption`, `lookOf`, `estimateTokens` ≈ chars/4: the AI apps show no counts, so the UI says "≈" and "estimated").
-  Workers are our own pixel characters (`components/Worker.tsx`, SVG rects); only working poses animate, idle desks are
-  still (e2e checks). A desk click opens its computer (`.ag-computer`): requests list, what Watson sent, Watson's take,
-  the AI's screen (live reply), tokens, and a box: `replyToAgent(id, text, newChat)` → `agent:reply` (`chat: 'new'` or
-  'current'). `#workers` shows every pose (like `#lights`).
+  Workers are our own pixel characters (`components/Worker.tsx`, SVG rects). Idle desks get an `Activity` from
+  `idleActivity` (situations: turned off = away, 23:00–6:00 or a long quiet spell = asleep, your music playing = vibing,
+  finished < 20 min ago = coffee, never asked = hello, else pong/a book, changing every 15 min per desk) and `deskCaption`
+  fits the moment ("Racing Grok!", "Deep in thought…", "Done! #5 today"). Working poses always animate; idle activities
+  only under `.room-awake` (`useAwake`: dashboard focused + touched in the last 90 s; blur = still at once; e2e checks).
+  A desk click opens its computer (`.ag-computer`): chats on the left (+ New chat, All requests, "Chats Watson used" =
+  `chatGroups` of `job.chat`, which `noteChat` now fills after every answer, and the app's own sidebar via
+  `agent:chats` → `Delegations.chatsOf`, read-only `ax.chats`), each request as a conversation (`Exchange`: your words,
+  the answer, Watson's take, tokens), "Open <AI>" (`agent:open`: `open -b` / its site), and one box whose destination
+  follows the picked chat: `replyToAgent(id, text, newChat, chatTitle)` → `agent:reply` → `StartOptions.chatTitle`
+  (Mac apps: opened by name and checked before typing, like `openChat`). `#workers` shows every pose and activity.
 - Reporting back from AIs (`src/shared/handoffReport.ts`): spoken summaries are clipped by `clipSpoken` (≤45 words,
   keeps a closing question); `isFiller` drops progress chatter in watched chats ("Searching the web…"), and short
   new messages are said with `gist` (no model call). The full answer stays in the panel and the agent's computer.

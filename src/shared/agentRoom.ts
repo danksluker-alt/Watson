@@ -25,6 +25,18 @@ export type Pose =
   /** Waiting for your OK on Watson's Send card, or for you to pick a chat. */
   | 'waitingOnYou'
 
+/**
+ * What a worker does while it has nothing to do. Situations pick it: turned off = away, night or a long
+ * quiet spell = asleep, your music playing = vibing to it, just finished = a coffee, never asked = waving
+ * hello, otherwise a game or a book (taking turns every 15 minutes, different per desk).
+ */
+export type Activity = 'sleeping' | 'gaming' | 'reading' | 'coffee' | 'music' | 'away' | 'hello'
+
+export type RoomContext = {
+  /** Your music is playing (Spotify or Music): idle workers put headphones on. */
+  musicPlaying?: boolean
+}
+
 export type RoomJob = DelegationData & { at?: number }
 
 export type Desk = {
@@ -38,6 +50,10 @@ export type Desk = {
   /** Estimated tokens today: typed to it, read back from it. */
   tokens: { sent: number; received: number }
   enabled: boolean
+  /** What it does while idle (only when `pose` is 'idle'). */
+  activity?: Activity
+  /** The line over its desk ('' = none). */
+  say: string
 }
 
 /** The ones the owner uses most get the front desks; everything else follows by name. */
@@ -118,15 +134,71 @@ export function caption(p: Pose): string {
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
+const MIN = 60_000
+const HOUR = 60 * MIN
+
+/** A steady number per desk, so two desks don't do the same thing at the same time. */
+function seed(id: string): number {
+  let h = 7
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return h
+}
+
+/** The idle worker's activity for this moment (pure: same desk, same time, same answer). */
+export function idleActivity(d: { id: string; enabled: boolean; job: RoomJob | null }, now: number, ctx: RoomContext = {}): Activity {
+  if (!d.enabled) return 'away'
+  const hour = new Date(now).getHours()
+  if (hour >= 23 || hour < 6) return 'sleeping'
+  if (!d.job) return 'hello'
+  const quiet = now - (d.job.endedAt ?? d.job.at ?? d.job.startedAt ?? now)
+  if (ctx.musicPlaying) return 'music'
+  if (quiet < 20 * MIN) return 'coffee'
+  const slot = Math.floor(now / (15 * MIN)) + seed(d.id)
+  // A long quiet spell: mostly asleep, sometimes a game or a book.
+  const pool: Activity[] = quiet > 6 * HOUR ? ['sleeping', 'gaming', 'sleeping', 'reading'] : ['gaming', 'reading', 'gaming', 'reading', 'coffee']
+  return pool[slot % pool.length]
+}
+
+export function activityCaption(a: Activity, today = 0): string {
+  switch (a) {
+    case 'sleeping':
+      return 'Zzz…'
+    case 'gaming':
+      return 'Playing a game'
+    case 'reading':
+      return 'Reading'
+    case 'coffee':
+      return today >= 6 ? 'Refueling…' : 'Coffee break'
+    case 'music':
+      return 'Vibing ♪'
+    case 'away':
+      return 'Day off'
+    case 'hello':
+      return 'Hi there!'
+  }
+}
+
+/** The line over a desk: the pose's word, made to fit the moment (a race, a long think, a busy day). */
+export function deskCaption(d: Pick<Desk, 'pose' | 'job' | 'today' | 'activity'>, now: number, rivals: string[] = []): string {
+  if (d.pose === 'idle') return d.activity ? activityCaption(d.activity, d.today) : ''
+  const j = d.job
+  const since = j ? now - (j.startedAt ?? j.at ?? now) : 0
+  if ((d.pose === 'thinking' || d.pose === 'typing') && rivals.length) return `Racing ${rivals[0]}!`
+  if (d.pose === 'thinking' && since > 3 * MIN) return 'Deep in thought…'
+  if (d.pose === 'typing' && (j?.reply?.length ?? 0) > 2000) return 'Writing a lot…'
+  if (d.pose === 'cheer' && d.today >= 5) return `Done! #${d.today} today`
+  return caption(d.pose)
+}
+
 /**
  * One desk per AI: the enabled ones (with Claude Duet when the Claude app is on), plus any AI that
  * worked today even if it was turned off since. Front desks first, then by name. `jobs` oldest first
  * (history order); `live` are the jobs in the current UI state, which win over history copies.
  */
-export function desks(agents: { id: string; name: string }[], jobs: RoomJob[], now: number, asking: Set<string> = new Set(), liveJobs: RoomJob[] = []): Desk[] {
+export function desks(agents: { id: string; name: string }[], jobs: RoomJob[], now: number, asking: Set<string> = new Set(), liveJobs: RoomJob[] = [], ctx: RoomContext = {}): Desk[] {
   const byId = new Map<string, Desk>()
   const add = (id: string, name: string, enabled: boolean) => {
-    if (!byId.has(id)) byId.set(id, { id, name, pose: 'idle', job: null, today: 0, tokens: { sent: 0, received: 0 }, enabled })
+    if (!byId.has(id)) byId.set(id, { id, name, pose: 'idle', job: null, today: 0, tokens: { sent: 0, received: 0 }, enabled, say: '' })
     return byId.get(id)!
   }
   for (const a of agents) add(a.id, a.name, true)
@@ -152,6 +224,13 @@ export function desks(agents: { id: string; name: string }[], jobs: RoomJob[], n
   for (const d of byId.values()) {
     d.job = latest.get(d.id) ?? null
     d.pose = poseOf(d.job, now, asking.has(d.id))
+    if (d.pose === 'idle') d.activity = idleActivity(d, now, ctx)
+  }
+  // Asked together ("ask Claude and Grok"): each one races the others while they work.
+  for (const d of byId.values()) {
+    const g = d.job && live(d.job.status) ? d.job.groupId : undefined
+    const rivals = g ? [...byId.values()].filter((o) => o !== d && o.job?.groupId === g && live(o.job.status)).map((o) => o.name) : []
+    d.say = deskCaption(d, now, rivals)
   }
   const rank = (id: string) => {
     const i = FRONT_DESKS.indexOf(id)
@@ -196,4 +275,20 @@ export function lookOf(id: string, name = id): Look {
   let h = 0
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
   return FALLBACK[h % FALLBACK.length]
+}
+
+/** An AI's chats as Watson knows them from its requests: newest first, with how many went into each. */
+export function chatGroups(jobs: RoomJob[]): { title: string; count: number; at: number; live: boolean }[] {
+  const m = new Map<string, { title: string; count: number; at: number; live: boolean }>()
+  for (const j of jobs) {
+    const title = j.chat?.trim()
+    if (!title) continue
+    const at = j.at ?? j.startedAt ?? 0
+    const g = m.get(title) ?? { title, count: 0, at: 0, live: false }
+    g.count++
+    g.at = Math.max(g.at, at)
+    g.live ||= live(j.status)
+    m.set(title, g)
+  }
+  return [...m.values()].sort((a, b) => b.at - a.at)
 }

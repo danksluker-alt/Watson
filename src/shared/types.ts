@@ -409,7 +409,7 @@ export type UIState = {
   insertTargetName: string | null
   agents: { id: string; name: string }[]
   /** Every AI Watson can hand to, with app modes (Claude Duet) as their own: the dashboard's desks. */
-  handTo: { id: string; name: string }[]
+  handTo: { id: string; name: string; kind?: 'app' | 'web'; mode?: boolean }[]
   sounds: boolean
   /** Watson's voice is muted: answers are shown, not spoken. */
   muted: boolean
@@ -647,7 +647,11 @@ export type WatsonAPI = {
   pillMenu: () => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
   /** `newChat`: start a new conversation in that AI instead of answering in the current one. */
-  replyToAgent: (agentId: string, text: string, newChat?: boolean) => void
+  replyToAgent: (agentId: string, text: string, newChat?: boolean, chatTitle?: string) => void
+  /** An AI's chats as its app's sidebar lists them (read-only), or why they can't be read now. */
+  agentChats: (agentId: string) => Promise<{ chats: { title: string; current?: boolean }[]; note?: string }>
+  /** Brings the AI's Mac app (or its website) forward. */
+  openAgent: (agentId: string) => void
   /** Answer what an AI is waiting for (its card): `hash` is the version on screen (an older one is refused). */
   answerAgentAsk: (id: string, hash: string, answer: import('./agentAsk').AskAnswer | { type: 'file' } | { type: 'dismiss' }) => void
   /** Shows a waiting question's card in the panel (from the tray or the dashboard). */

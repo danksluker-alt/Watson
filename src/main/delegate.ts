@@ -82,6 +82,8 @@ export type StartOptions = {
   context?: string
   /** Files pasted into the message box before the text. Personal files: always confirmed first. */
   files?: AttachedFile[]
+  /** A chat picked by name on the dashboard (a Mac app's sidebar entry): opened and checked before typing. */
+  chatTitle?: string
 }
 
 /** How long the helper may take to get an agent's box ready (a closed app is launched first). */
@@ -305,7 +307,7 @@ export class Delegations {
       ...(opts.files?.length ? { files: opts.files.map((f) => ({ ...f })) } : {}),
     })
     if (opts.screenshot) this.images.set(job.jobId, opts.screenshot.image)
-    void this.runOne(job.jobId, agent, fullPrompt(prompt, opts), needsConfirm, chat, { shown: prompt, speakPick: !opts.reviewed })
+    void this.runOne(job.jobId, agent, fullPrompt(prompt, opts), needsConfirm, chat, { shown: prompt, speakPick: !opts.reviewed, chatTitle: opts.chatTitle })
     const extra = [opts.attach ? `together with ${opts.attach.from}'s earlier answer` : '', opts.screenshot ? `with a screenshot of ${opts.screenshot.of}` : '', opts.files?.length ? `with ${joinNames(opts.files.map((f) => f.name))} attached` : ''].filter(Boolean).join(' and ')
     const note = needsConfirm
       ? `Not sent yet: nothing has been typed into ${agent.name}. Watson is showing the request${opts.files?.length ? ` and the file${opts.files.length > 1 ? 's' : ''} (${joinNames(opts.files.map((f) => f.name))})` : ''} with a Send button in its own panel. Ask the user to say "send" or press Send there.`
@@ -352,6 +354,20 @@ export class Delegations {
   /** The browser a web agent lives in. */
   private async browser(): Promise<string> {
     return getSettings().browserBundleId || (await this.deps.helper.request<{ bundleId: string }>('browser.default').then((r) => r.bundleId).catch(() => ''))
+  }
+
+  /** The dashboard's list of an AI's chats (read-only; nothing comes forward or is pressed). */
+  async chatsOf(agentId: string): Promise<{ chats: { title: string; current?: boolean }[]; note?: string }> {
+    const agent = findAgent(agentId)
+    if (!agent) return { chats: [], note: 'This AI is turned off in Settings.' }
+    if (agent.mode) return { chats: [], note: `${agent.name} works in one place of its own: there are no chats to pick.` }
+    if (!this.deps.helper.ready) return { chats: [], note: 'Reading chats needs the voice helper running.' }
+    const read = await this.readChats(agent).catch(() => null)
+    if (!read) return { chats: [], note: agent.kind === 'web' ? `Open ${agent.name} in your browser to see its chats here.` : `Open the ${agent.name} app to see its chats here.` }
+    const titles = new Map<string, { title: string; current?: boolean }>()
+    for (const c of read.chats) if (c.title.trim() && !titles.has(c.title)) titles.set(c.title, { title: c.title, ...(c.current ? { current: true } : {}) })
+    if (read.current && !titles.has(read.current)) titles.set(read.current, { title: read.current, current: true })
+    return { chats: [...titles.values()].slice(0, 40) }
   }
 
   /** The agent's open chat and recent chats (read-only). For a website, only if its page is in front. */
@@ -414,7 +430,7 @@ export class Delegations {
   }
 
   /** After an answer: remember which chat it was, so a follow-up can go back to it. */
-  private async noteChat(agent: AgentTarget, target: ChatTarget, at: number, retry = true, gen = this.gen) {
+  private async noteChat(agent: AgentTarget, target: ChatTarget, at: number, retry = true, gen = this.gen, jobId?: string) {
     if (this.stale(gen)) return
     const read = await this.readChats(agent).catch(() => null)
     if (this.stale(gen)) return
@@ -422,11 +438,13 @@ export class Delegations {
     const newer = (this.lastChat.get(agent.id)?.at ?? 0) > at
     if (newer) return // a later hand-off to this agent already noted its chat
     // A website: its address is what opens that conversation again (the title may not be readable).
+    // The request is filed under the chat it ended up in (the dashboard groups an AI's requests by chat).
+    if (title && jobId && !this.job(jobId)?.chat) this.update(jobId, { chat: title })
     if (agent.kind === 'web' && read?.url) return void this.lastChat.set(agent.id, { title: title ?? '', at, url: read.url })
     if (title) return void this.lastChat.set(agent.id, { title, at })
     // A new chat may get its title a moment after the answer; until then don't point at an older chat.
     this.lastChat.delete(agent.id)
-    if (retry) setTimeout(() => void this.noteChat(agent, target, at, false, gen), 3000)
+    if (retry) setTimeout(() => void this.noteChat(agent, target, at, false, gen, jobId), 3000)
   }
 
   private async snapshot(bundleId: string): Promise<WindowSnapshot[]> {
@@ -513,7 +531,7 @@ export class Delegations {
     opts.sent?.(sentTo)
     const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, opts, gen)
     this.update(jobId, { status: 'reading', reply })
-    if (opts.noteChat !== false) await this.noteChat(agent, target, sentAt, true, gen)
+    if (opts.noteChat !== false) await this.noteChat(agent, target, sentAt, true, gen, jobId)
     return reply
   }
 
@@ -545,7 +563,7 @@ export class Delegations {
     return { reply, sentTo }
   }
 
-  private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean }) {
+  private async runOne(jobId: string, agent: AgentTarget, prompt: string, needsConfirm: boolean, chat: ChatMode, opts: { shown: string; speakPick: boolean; chatTitle?: string }) {
     const gen = this.gen
     const signal = this.cardSignal([jobId])
     try {
@@ -569,7 +587,9 @@ export class Delegations {
         if (approved.text !== prompt) this.update(jobId, { prompt: approved.text })
         prompt = approved.text
       }
-      const target = await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
+      // A chat picked by name (a Mac app's sidebar entry): the helper opens it and checks its title, or types nothing.
+      const named = opts.chatTitle?.trim()
+      const target = named && agent.kind === 'app' && !agent.mode ? { newChat: false, openChat: named } : await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
       if (!target || this.stale(gen) || this.called.has(jobId)) return
       const reply = await this.handOff(jobId, agent, prompt, target, {}, gen)
       await this.finish(jobId, agent, prompt, reply, gen)

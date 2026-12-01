@@ -1254,7 +1254,7 @@ function openDraft() {
 function syncFromSettings(s: Settings) {
   store.set({
     agents: s.agents.filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.name })),
-    handTo: withModes(s.agents).map((a) => ({ id: a.id, name: a.name })),
+    handTo: withModes(s.agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })),
     sounds: s.sounds,
     muted: s.muted,
     capture: store.state.phase === 'idle' && !activeDraft() ? s.inputMode : store.state.capture,
@@ -3877,13 +3877,15 @@ function registerIpc() {
     startListening('fresh')
   })
   ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
-  ipcMain.on('agent:reply', async (_e, agentId: string, text: string, newChat?: unknown) => {
+  ipcMain.handle('agent:chats', (_e, agentId: unknown) => delegations.chatsOf(String(agentId)).catch(() => ({ chats: [], note: "Couldn't read its chats." })))
+  ipcMain.on('agent:reply', async (_e, agentId: string, text: string, newChat?: unknown, chatTitle?: unknown) => {
     const t = String(text ?? '').trim().slice(0, 4000)
     if (!t) return
     const fresh = newChat === true
     try {
       // Same conversation in that app (an answer to its question), or a new one from the dashboard.
-      const { job } = await delegations.start(String(agentId), t, false, { chat: fresh ? 'new' : 'current' })
+      const title = typeof chatTitle === 'string' && chatTitle.trim() ? chatTitle.trim().slice(0, 200) : undefined
+      const { job } = await delegations.start(String(agentId), t, false, { chat: fresh ? 'new' : 'current', ...(title && !fresh ? { chatTitle: title } : {}) })
       history.addTurn({ mode: 'text', you: t, watson: `Sent to ${job.agent}.`, blocks: [{ type: 'delegation', data: job }] })
       brain.noteHandoff(job.agent, t, '(waiting for the answer)', fresh ? `I asked ${job.agent} in a new chat.` : `I sent your answer to ${job.agent}.`)
       store.set({ panel: { title: fresh ? `Asked ${job.agent}` : `Your answer to ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true })
@@ -4217,6 +4219,15 @@ function registerIpc() {
     }),
   )
   // A click on a Watson tile opens the app it comes from (Weather, Calendar, …). Tests only record it.
+  // "Open in <AI>" on an agent's computer: its Mac app, else its website. Nothing is typed or pressed.
+  ipcMain.on('agent:open', (_e, agentId: unknown) => {
+    const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
+    const target = a?.kind === 'app' ? a.bundleId : a?.url
+    if (!target) return
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`agent:${target}`)
+    if (a?.kind === 'app') execFile('/usr/bin/open', ['-b', target], () => undefined)
+    else if (/^https:\/\//.test(target)) void shell.openExternal(target)
+  })
   ipcMain.on('dash:openKind', (_e, kind: unknown) => {
     const apps: Record<string, string> = { weather: 'com.apple.weather', calendar: 'com.apple.iCal', reminders: 'com.apple.reminders', stock: 'com.apple.stocks', clock: 'com.apple.clock', notes: 'com.apple.Notes', mail: 'com.apple.mail', nowPlaying: getSettings().musicApp === 'music' ? 'com.apple.Music' : 'com.spotify.client' }
     const target = typeof kind === 'string' ? (kind === 'battery' ? 'x-apple.systempreferences:com.apple.Battery-Settings.extension' : apps[kind]) : undefined
