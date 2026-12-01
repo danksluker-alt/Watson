@@ -5,7 +5,7 @@ import './styles.css'
 
 const hash = location.hash.replace('#', '')
 const widgetId = hash.startsWith('widget=') ? hash.slice('widget='.length) : null
-const view = hash.startsWith('lights') ? 'lights' : hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : widgetId ? 'widget' : 'overlay'
+const view = hash === 'workers' ? 'workers' : hash.startsWith('lights') ? 'lights' : hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : widgetId ? 'widget' : 'overlay'
 document.documentElement.dataset.view = view
 
 // The look chosen in Settings (accent colour, glass or dark) applies to every Watson window.
@@ -44,6 +44,10 @@ async function page(): Promise<ReactElement> {
     case 'widget': {
       const { WidgetWindow } = await import('./WidgetWindow')
       return <WidgetWindow id={widgetId!} />
+    }
+    case 'workers': {
+      const { WorkersPage } = await import('./WorkersPreview')
+      return <WorkersPage />
     }
     case 'lights': {
       const { LightsPage } = await import('./light/LightPreview')

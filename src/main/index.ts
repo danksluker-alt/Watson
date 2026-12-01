@@ -1254,6 +1254,7 @@ function openDraft() {
 function syncFromSettings(s: Settings) {
   store.set({
     agents: s.agents.filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.name })),
+    handTo: withModes(s.agents).map((a) => ({ id: a.id, name: a.name })),
     sounds: s.sounds,
     muted: s.muted,
     capture: store.state.phase === 'idle' && !activeDraft() ? s.inputMode : store.state.capture,
@@ -3876,15 +3877,16 @@ function registerIpc() {
     startListening('fresh')
   })
   ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
-  ipcMain.on('agent:reply', async (_e, agentId: string, text: string) => {
+  ipcMain.on('agent:reply', async (_e, agentId: string, text: string, newChat?: unknown) => {
     const t = String(text ?? '').trim().slice(0, 4000)
     if (!t) return
+    const fresh = newChat === true
     try {
-      // Same conversation in that app: it's an answer to its question.
-      const { job } = await delegations.start(String(agentId), t, false, { chat: 'current' })
+      // Same conversation in that app (an answer to its question), or a new one from the dashboard.
+      const { job } = await delegations.start(String(agentId), t, false, { chat: fresh ? 'new' : 'current' })
       history.addTurn({ mode: 'text', you: t, watson: `Sent to ${job.agent}.`, blocks: [{ type: 'delegation', data: job }] })
-      brain.noteHandoff(job.agent, t, '(waiting for the answer)', `I sent your answer to ${job.agent}.`)
-      store.set({ panel: { title: `Your answer to ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true })
+      brain.noteHandoff(job.agent, t, '(waiting for the answer)', fresh ? `I asked ${job.agent} in a new chat.` : `I sent your answer to ${job.agent}.`)
+      store.set({ panel: { title: fresh ? `Asked ${job.agent}` : `Your answer to ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true })
       armCollapse()
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true })

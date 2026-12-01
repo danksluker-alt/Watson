@@ -114,6 +114,8 @@ async function talk(text, { review = false } = {}) {
 }
 
 async function shot(name) {
+  // E2E_SHOTS=off: checks only (a slow virtual display can time out taking pictures of the overlay).
+  if (process.env.E2E_SHOTS === 'off') return
   await sleep(450)
   // Wait for the island to stop moving, so screenshots show settled shapes, not a frame mid-spring.
   let last = ''
@@ -1408,7 +1410,6 @@ await scenario('Now playing: the song in the pill, play/pause and next on hover,
   await helper('/nowPlaying', { app: 'spotify', state: 'paused', title: 'Blinding Lights', artist: 'The Weeknd' })
   await overlay.waitForSelector('.pill-label.music.paused', { timeout: 3000 })
   await overlay.waitForSelector('.pill-music-btn[aria-label="Play"]', { timeout: 3000 })
-  await overlay.mouse.move(5, 700)
   // The notch: Apple Music's mark left of the camera, bars on the right, at the resting depth.
   await overlay.evaluate(() => window.watson.setPillShape('notch'))
   try {
@@ -1426,6 +1427,60 @@ await scenario('Now playing: the song in the pill, play/pause and next on hover,
   await until(async () => !(await overlay.$('.pill-label.music, .notch-peek')), 4000)
   await sleep(900)
   return 'Spotify song and artist with its mark; hover gave pause and next (both sent to Spotify); paused dims; the notch peeked with the Music mark and bars; gone when stopped'
+})
+
+await scenario('Now playing in the notch: a new song shows its title, the bars move, a paused song can be put away', async () => {
+  await reset()
+  await overlay.mouse.move(5, 700)
+  await overlay.evaluate(() => window.watson.setPillShape('notch'))
+  let bars = 0
+  try {
+    await overlay.waitForSelector('.island.notch', { timeout: 4000 })
+    await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Midnight City', artist: 'M83' })
+    // A new song: its title in the centre for a moment, the orb out of the way, then the orb again.
+    await overlay.waitForSelector('.notch-peek .peek-title:has-text("Midnight City")', { timeout: 4000 })
+    assert(await overlay.$('.pill.song-title'), 'the orb stayed under the title')
+    await sleep(600)
+    await shot('104e-notch-new-song')
+    // The bars move while it plays (set from a timer, not an endless CSS animation).
+    const read = () => overlay.$$eval('.peek-eq i', (els) => els.map((e) => e.style.transform).join('|'))
+    const seen = new Set()
+    for (let i = 0; i < 6; i++) {
+      seen.add(await read())
+      await sleep(150)
+    }
+    bars = seen.size
+    assert(bars >= 3, `bars barely moved: ${[...seen].join(' / ')}`)
+    await until(async () => !(await overlay.$('.peek-title')), 4000)
+    assert(!(await overlay.$('.pill.song-title')), 'the orb never came back')
+    // Paused: the bars rest; × (on hover) puts the song and the music look away until it plays again.
+    await helper('/nowPlaying', { app: 'spotify', state: 'paused', title: 'Midnight City', artist: 'M83' })
+    await overlay.waitForSelector('.notch-peek .peek-eq.paused', { timeout: 3000 })
+    assert(!(await overlay.$('.peek-title')), 'pausing showed the title again')
+    const box = await overlay.$eval('.island', (el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    })
+    let x = null
+    for (let attempt = 1; attempt <= 3 && !x; attempt++) {
+      await overlay.mouse.move(box.x - 6 + attempt, box.y, { steps: 3 })
+      await overlay.mouse.move(box.x, box.y, { steps: 3 })
+      x = await overlay.waitForSelector('.pill-dismiss', { timeout: 2500 }).catch(() => null)
+      if (!x) await overlay.mouse.move(5, 700)
+    }
+    assert(x, 'no × for a paused song')
+    await shot('104f-notch-paused-hover')
+    await overlay.click('.pill-dismiss', { timeout: 3000 })
+    await overlay.mouse.move(5, 700)
+    await until(async () => !(await overlay.$('.notch-peek, .pill-label.music, .music-mark')), 3000)
+    // Playing again brings it back.
+    await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Midnight City', artist: 'M83' })
+    await overlay.waitForSelector('.notch-peek .peek-eq:not(.paused)', { timeout: 3000 })
+  } finally {
+    await overlay.evaluate(() => window.watson.setPillShape('circle'))
+    await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
+  }
+  return `title shown then the orb back; bars took ${bars} different shapes in 0.9 s; paused song put away with × and back when it played`
 })
 
 await scenario('Text someone: their contact on a card, sent with Messages only after Send', async () => {
@@ -2012,6 +2067,40 @@ await scenario('Automations: schedule one, see it in the dashboard', async () =>
   await until(async () => (await win.$('.auto-row')) === null, 3000)
   return 'created by voice, shown under Automations, turned off and deleted from the dashboard'
 })
+
+await scenario('AI agents room: a desk and a little worker per AI; its computer shows the request, the answer and tokens', async () => {
+  const existing = app.windows().find((w) => w.url().includes('#home'))
+  const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openWindow())
+  const win = existing ?? (await opened)
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
+  await win.click('nav button:has-text("AI agents")')
+  await win.waitForSelector('.agent-room .desk', { timeout: 5000 })
+  // The agents room: a desk per AI (Claude Duet beside the Claude app), each with its worker.
+  const room = await win.$$eval('.desk', (els) => els.map((e) => e.getAttribute('data-agent')))
+  assert(room.includes('claude') && room.includes('grok'), `desks: ${room.join(', ')}`)
+  assert(room.indexOf('claude') < room.indexOf('grok'), `desk order: ${room.join(', ')}`)
+  await sleep(300)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28b-agents-room.png') })
+  // Its computer: what Watson sent, what the AI wrote, token estimates, a box to message it.
+  await win.click('.desk[data-agent="claude"]')
+  await win.waitForSelector('.ag-monitor .ag-sent', { timeout: 5000 })
+  assert((await win.textContent('.ag-meter')).includes('tokens'), 'no token meter')
+  assert((await win.$$('.ag-job')).length >= 1, 'no requests listed')
+  assert((await win.textContent('.ag-screen')).trim().length > 20, 'the answer is not on its screen')
+  await win.fill('.ag-compose textarea', 'Thanks!')
+  assert(await win.isEnabled('.ag-compose .btn.primary'), 'reply button disabled')
+  await win.fill('.ag-compose textarea', '')
+  await sleep(400)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28c-agent-computer.png') })
+  await win.keyboard.press('Escape')
+  await until(async () => !(await win.$('.ag-computer')), 3000)
+  // Idle desks are still: nothing animates when no AI is working.
+  const moving = await win.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.desk.pose-idle')).length)
+  assert(moving === 0, `${moving} animations on idle desks`)
+  return `${room.length} desks (${room.join(', ')}); Claude's computer showed the request, its answer and token estimates; idle desks still`
+}, { keep: true })
 
 await scenario('Watson window: chat history and hand-offs', async () => {
   // It may already be open: a confirmation earlier ("send") brings it forward on its own.

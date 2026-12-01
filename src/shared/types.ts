@@ -408,6 +408,8 @@ export type UIState = {
   insertTarget: string | null
   insertTargetName: string | null
   agents: { id: string; name: string }[]
+  /** Every AI Watson can hand to, with app modes (Claude Duet) as their own: the dashboard's desks. */
+  handTo: { id: string; name: string }[]
   sounds: boolean
   /** Watson's voice is muted: answers are shown, not spoken. */
   muted: boolean
@@ -644,7 +646,8 @@ export type WatsonAPI = {
   /** The pill's right-click menu. */
   pillMenu: () => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
-  replyToAgent: (agentId: string, text: string) => void
+  /** `newChat`: start a new conversation in that AI instead of answering in the current one. */
+  replyToAgent: (agentId: string, text: string, newChat?: boolean) => void
   /** Answer what an AI is waiting for (its card): `hash` is the version on screen (an older one is refused). */
   answerAgentAsk: (id: string, hash: string, answer: import('./agentAsk').AskAnswer | { type: 'file' } | { type: 'dismiss' }) => void
   /** Shows a waiting question's card in the panel (from the tray or the dashboard). */

@@ -716,6 +716,20 @@
   `com.apple.Music.playerInfo`, app quit = stopped; no polling) → `{ev:"nowPlaying"}` → `UIState.nowPlaying`
   (`seedNowPlaying` reads once at ready, never under WATSON_FAKE_OS). `liveItems` adds a `music` item only when
   nothing else shows (paused: 2 min). Pill: `MusicMark` + title + artist, hover `.pill-music` play/pause and next
-  (`widget:music`; the song shifts left, `.music-quick`); notch: `EqBars` (rise once, then still: no endless
-  animation). Not dismissable with ×. With a song the orb steps aside (`.music-on`: max-width 0, blur, fade; the width
+  (`widget:music`; the song shifts left, `.music-quick`); notch: `EqBars` dance while playing (a ~12 steps/s
+  `setTimeout` sets each bar's scaleY: a beat pattern, not the real sound; no CSS animation, still when paused or
+  Reduce Motion). A new song shows its title in the notch's centre for 2.6 s (`.peek-title`, orb hidden by
+  `.pill.song-title`). Only a paused song is dismissable with × (its key ends in `:paused`, so playing again brings it back). With a song the orb steps aside (`.music-on`: max-width 0, blur, fade; the width
   drops its 31 px) and, hovered, the label fades out before the controls (mask). Fake helper POST `/nowPlaying`.
+- AI agents room (top of the AI agents tab, `AgentRoom.tsx`): a desk per AI in `UIState.handTo` (= `withModes`, so
+  Claude Duet has its own) plus any AI that worked today. Pure rules in `src/shared/agentRoom.ts` (`desks`, `poseOf`,
+  `caption`, `lookOf`, `estimateTokens` ≈ chars/4: the AI apps show no counts, so the UI says "≈" and "estimated").
+  Workers are our own pixel characters (`components/Worker.tsx`, SVG rects); only working poses animate, idle desks are
+  still (e2e checks). A desk click opens its computer (`.ag-computer`): requests list, what Watson sent, Watson's take,
+  the AI's screen (live reply), tokens, and a box: `replyToAgent(id, text, newChat)` → `agent:reply` (`chat: 'new'` or
+  'current'). `#workers` shows every pose (like `#lights`).
+- Reporting back from AIs (`src/shared/handoffReport.ts`): spoken summaries are clipped by `clipSpoken` (≤45 words,
+  keeps a closing question); `isFiller` drops progress chatter in watched chats ("Searching the web…"), and short
+  new messages are said with `gist` (no model call). The full answer stays in the panel and the agent's computer.
+- e2e `E2E_SHOTS=off` skips screenshots (checks only): Xvfb here sometimes times out taking pictures of the overlay.
+

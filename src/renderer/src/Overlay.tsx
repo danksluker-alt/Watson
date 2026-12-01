@@ -550,6 +550,15 @@ export function Overlay() {
   useEffect(() => {
     lastAttached.current = attachedNow
   }, [attachedNow])
+  // A new song: its title shows in the notch's centre for a moment (the orb steps aside), then the orb returns.
+  const songKey = live?.music ? live.key.replace(/:paused$/, '') : null
+  const [songShown, setSongShown] = useState<string | null>(null)
+  useEffect(() => {
+    if (!songKey) return
+    setSongShown(songKey)
+    const t = setTimeout(() => setSongShown(null), 2600)
+    return () => clearTimeout(t)
+  }, [songKey])
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
@@ -566,12 +575,13 @@ export function Overlay() {
   // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
   // the camera, the time right of it. Hovering it opens the full note.
   const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hover && !s.arranging
+  const songTitle = peek && shown?.music && songShown === songKey ? shown.text : null
   const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && (!shown || peek)
   // A notch answers the pointer like Apple's: a touch wider and deeper, its top never leaving the edge.
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? (peek ? 252 : notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' || shown?.tone === 'music' ? 52 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (peek ? 252 : notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -703,7 +713,7 @@ export function Overlay() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') window.watson.toggleListen()
                 }}
-                className={`pill${quick ? ' quick' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}`}
+                className={`pill${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
                 {...hold.handlers}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -751,8 +761,21 @@ export function Overlay() {
                           <span className="pill-timer-dot" />
                         )}
                       </span>
+                      <AnimatePresence>
+                        {songTitle && (
+                          <motion.span
+                            key={`title-${shown.key}`}
+                            className="peek-title"
+                            initial={{ opacity: 0, filter: 'blur(6px)', y: 3 }}
+                            animate={{ opacity: 1, filter: 'blur(0px)', y: 0, transition: { duration: 0.4, delay: 0.15, ease: EASE_OUT } }}
+                            exit={{ opacity: 0, filter: 'blur(6px)', transition: { duration: 0.3 } }}
+                          >
+                            {songTitle}
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                       {shown.music ? (
-                        <EqBars key={shown.key} playing={shown.music.playing} />
+                        <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />
                       ) : (
                         <span className="peek-right">{shown.peek}</span>
                       )}
@@ -1276,13 +1299,46 @@ function ErrorCard({ message }: { message: string }) {
 
 /** Three bars beside the notch's camera while music plays: they rise into place once (on a new song) and then
  *  hold still (an endless animation here kept the GPU drawing every frame); paused, they lie low. */
-function EqBars({ playing }: { playing: boolean }) {
+/**
+ * The notch's music bars. While a song plays they dance to a beat (about 12 steps a second, set from a
+ * timer, no CSS animation, so the window only redraws when a bar moves: the idle-cost rule). They follow
+ * a beat pattern, not the actual sound (reading the sound would need Screen Recording). Paused: low and still.
+ */
+const EQ_SHAPE = [0.55, 1, 0.75, 0.45]
+function EqBars({ playing, still }: { playing: boolean; still?: boolean }) {
+  const bars = useRef<(HTMLElement | null)[]>([])
+  useEffect(() => {
+    if (!playing || still) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const level = EQ_SHAPE.map((v) => v)
+    const started = performance.now()
+    const tick = () => {
+      if (!document.hidden) {
+        const t = (performance.now() - started) / 1000
+        // ~120 bpm: a kick every 0.5 s, decaying; each bar adds its own wobble.
+        const beat = Math.exp(-((t % 0.5) / 0.16))
+        level.forEach((_, i) => {
+          const wobble = 0.5 + 0.5 * Math.sin(t * (5.1 + i * 2.3) + i * 1.7)
+          const target = Math.min(1, 0.18 + EQ_SHAPE[i] * (0.35 * beat + 0.45 * wobble) + Math.random() * 0.18)
+          level[i] = level[i] * 0.35 + target * 0.65
+          const el = bars.current[i]
+          if (el) el.style.transform = `scaleY(${level[i].toFixed(2)})`
+        })
+      }
+      timer = setTimeout(tick, 83)
+    }
+    // After the bars' first rise.
+    timer = setTimeout(tick, 600)
+    return () => {
+      clearTimeout(timer)
+      bars.current.forEach((el) => el && (el.style.transform = ''))
+    }
+  }, [playing, still])
   return (
     <span className={playing ? 'peek-eq' : 'peek-eq paused'} aria-hidden>
-      <i />
-      <i />
-      <i />
-      <i />
+      {EQ_SHAPE.map((_, i) => (
+        <i key={i} ref={(el) => void (bars.current[i] = el)} />
+      ))}
     </span>
   )
 }

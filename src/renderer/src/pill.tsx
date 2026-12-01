@@ -107,7 +107,8 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
 // Music isn't hidden with ×: its hover has play/pause and next instead (pausing is how it goes away).
-export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf' && i.tone !== 'music')
+/** A paused song can be put away (×); a playing one can't. */
+export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf' && (i.tone !== 'music' || i.music?.playing === false))
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -192,10 +193,11 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...(s.shelf?.length ? [{ key: 'shelf', text: `${s.shelf.length} on the shelf`, tone: 'shelf' as const }] : []),
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
-  // Music fills the pill only when nothing else is going on; a paused song stays for two minutes (to resume it).
+  // Music fills the pill only when nothing else is going on; a paused song stays for two minutes (to resume it),
+  // unless it's put away with × (its key ends in :paused, so playing again brings it back).
   const np = s.nowPlaying
   if (!list.length && np && np.title && (np.playing || now - np.at < PAUSED_MS))
-    list.push({ key: `music-${np.app}-${np.title}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing }, peek: 'music' })
+    list.push({ key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing }, peek: 'music' })
   return list
 }
 const PAUSED_MS = 120_000

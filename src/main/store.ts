@@ -24,6 +24,7 @@ export class Store extends EventEmitter {
     insertTarget: null,
     insertTargetName: null,
     agents: [],
+    handTo: [],
     sounds: true,
     muted: false,
     parked: null,

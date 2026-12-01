@@ -13,6 +13,7 @@ import { chatOptions, currentChat, decideAuto, RECENT_CHAT_MS, type ChatMode, ty
 import { newText, replyFromWindows, type WindowRead, type WindowSnapshot } from './extract'
 import { joinNames, withAttachment, type Attachment } from './handoffText'
 import { handoffLooksRisky } from '@shared/handoffRisk'
+import { clipSpoken, gist, isFiller } from '@shared/handoffReport'
 
 export { joinNames }
 import type { Helper } from './helper'
@@ -659,7 +660,10 @@ export class Delegations {
     if (this.askLocally(jobId, agent, prompt, reply, gen)) return
     let read: string | null = store.activity(`Reading ${agent.name}'s answer`)
     try {
-      const { spoken, panel } = await this.deps.summarize(agent.name, prompt, reply)
+      const r = await this.deps.summarize(agent.name, prompt, reply)
+      // Only the important part is said; the whole answer is on the panel and the dashboard.
+      const spoken = clipSpoken(r.spoken)
+      const panel = r.panel
       store.finishActivity(read, 'done')
       read = null
       if (this.stale(gen)) return
@@ -727,10 +731,11 @@ export class Delegations {
         return
       }
       read = store.activity(answered.length > 1 ? `Comparing ${joinNames(answered.map((r) => r.agent))}` : `Reading ${answered[0].agent}'s answer`)
-      const { spoken, takeaways } =
+      const { spoken: said, takeaways } =
         answered.length > 1
           ? await this.deps.compare(shownPrompt, answered.map(({ agent, reply }) => ({ agent, reply })))
           : await this.deps.summarize(answered[0].agent, shownPrompt, answered[0].reply).then((r) => ({ spoken: r.spoken, takeaways: [{ agent: answered[0].agent, text: r.spoken }] }))
+      const spoken = clipSpoken(said, 50, 3)
       store.finishActivity(read, 'done')
       read = null
       for (const r of answered) this.update(r.jobId, { status: 'done', summary: takeaways.find((t) => t.agent === r.agent)?.text })
@@ -827,15 +832,17 @@ export class Delegations {
     if (this.stale(gen)) return
     this.update(jobId, { reply: whole })
     if (this.askLocally(jobId, agent, typed, fresh, gen)) return
+    // Progress chatter ("Searching the web…") stays on the dashboard: nothing is said or shown.
+    if (isFiller(fresh)) return
     let spoken: string
     let panel: Panel | null
     if (fresh.length > 500) {
       // Long: one Haiku summary, like an answer.
       const r = await this.deps.summarize(agent.name, typed, fresh)
-      spoken = r.spoken
+      spoken = clipSpoken(r.spoken)
       panel = r.panel
     } else {
-      spoken = fresh.split('\n')[0].slice(0, 200)
+      spoken = gist(fresh)
       panel = { blocks: [{ type: 'text', markdown: fresh }] }
     }
     if (this.stale(gen)) return

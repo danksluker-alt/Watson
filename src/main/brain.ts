@@ -1738,7 +1738,7 @@ export class Brain {
       messages: [
         {
           role: 'user',
-          content: `The user asked: <request>${prompt}</request>\n<answers>\n${body}\n</answers>\n\nReply with JSON only, no code fence: {"spoken": "2 or 3 spoken sentences, no markdown: what they agree on, the most important difference, and which answer is more complete or useful and why", "takeaways": [{"agent": "<name>", "text": "one short line: the gist of this answer and what only it adds"}]}`,
+          content: `The user asked: <request>${prompt}</request>\n<answers>\n${body}\n</answers>\n\nReply with JSON only, no code fence: {"spoken": "2 short spoken sentences, under 45 words, no markdown: where they agree and the one difference that matters (or which answer is more useful)", "takeaways": [{"agent": "<name>", "text": "one short line: the gist of this answer and what only it adds"}]}`,
         },
       ],
     })
@@ -1756,7 +1756,7 @@ export class Brain {
     const messages: Msg[] = [
       {
         role: 'user',
-        content: `The user asked ${agentName}:\n<request>${prompt}</request>\n\n${agentName} answered:\n<answer>${clipped}</answer>\n\nTell the user what ${agentName} said in 1 to 3 spoken sentences: the outcome first, then anything they need to do. If ${agentName} asks the user to choose between options or answer a question, call offer_choices with those options (short titles, one-line details) and in speech just say what it's asking and that they can tap an option or say it; don't read every option. Otherwise, if the answer has code, steps, a list, a draft or data, call show_panel with a clean, readable version (code in a markdown text block).`,
+        content: `The user asked ${agentName}:\n<request>${prompt}</request>\n\n${agentName} answered:\n<answer>${clipped}</answer>\n\nTell the user only what matters, in 1 or 2 short spoken sentences (under 40 words): the result or the key point first, then anything they must do or decide. Never read lists, steps, code, links or numbers one by one, and skip pleasantries and how ${agentName} got there; the full answer stays on their dashboard. If ${agentName} asks the user to choose between options or answer a question, call offer_choices with those options (short titles, one-line details) and in speech just say what it's asking and that they can tap an option or say it; don't read every option. Otherwise, if the answer has code, steps, a list, a draft or data, call show_panel with a clean, readable version (code in a markdown text block).`,
       },
     ]
     const tools: Anthropic.Beta.BetaToolUnion[] = [

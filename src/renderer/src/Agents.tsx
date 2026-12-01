@@ -13,6 +13,7 @@ import { CompareCard } from './widgets/Compare'
 import { AgentMark } from './widgets/Delegation'
 import { AgentAskCard } from './widgets/AgentAsk'
 import { STATUS } from './widgets/Delegation'
+import { AgentRoom } from './AgentRoom'
 
 type Job = DelegationData & { at: number }
 type Entry = { kind: 'job'; key: string; job: Job; at: number } | { kind: 'group'; key: string; jobs: Job[]; compare?: CompareData; at: number }
@@ -236,6 +237,7 @@ export function AgentsPage({ h, s, query }: { h: HistoryData; s: UIState | null;
   const filters = areaChips.length > 0 || agentChips.length > 1
   return (
     <div className="agents-page">
+      {!query && <AgentRoom h={h} s={s} />}
       {waiting.length > 0 && (
         <section className="waiting-on-you agents-section">
           <h3 className="agents-title attention">

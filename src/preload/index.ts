@@ -33,7 +33,7 @@ const api: WatsonAPI = {
   toggleListen: () => ipcRenderer.send('ui:toggleListen'),
   talkLive: (draft?: string) => ipcRenderer.send('ui:talkLive', draft ?? ''),
   pillMenu: () => ipcRenderer.send('pill:menu'),
-  replyToAgent: (agentId: string, text: string) => ipcRenderer.send('agent:reply', agentId, text),
+  replyToAgent: (agentId: string, text: string, newChat?: boolean) => ipcRenderer.send('agent:reply', agentId, text, newChat === true),
   answerAsk: (id, value) => ipcRenderer.send('ask:answer', id, value),
   answerAgentAsk: (id, hash, answer) => ipcRenderer.send('agentAsk:answer', id, hash, answer),
   showAsk: (id) => ipcRenderer.send('agentAsk:show', id),
