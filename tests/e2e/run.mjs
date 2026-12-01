@@ -3662,6 +3662,9 @@ await scenario('Type into the app I’m in: spoken punctuation, scratch that, ca
     }
     assert((await hold('hello there comma how are you question mark')) === 'Hello there, how are you?', 'punctuation')
     assert(!(await helper('/state')).listens.at(-1).punctuation, 'the recognizer added its own punctuation')
+    // The Mac's own sound is quiet while dictating, and back once the words are in.
+    const cmds = (await helper('/state')).commands
+    assert(cmds.lastIndexOf('audio.mute') >= 0 && cmds.lastIndexOf('audio.unmute') > cmds.lastIndexOf('audio.mute'), 'the Mac was not muted, or not given its sound back')
     assert((await hold('new line this is wrong')) === 'Hello there, how are you?\nThis is wrong', 'new line')
     assert((await hold('scratch that')) === 'Hello there, how are you?', 'scratch that')
     assert((await hold('meet at the grand hotel')) === 'Hello there, how are you? Meet at the grand hotel', 'next phrase')

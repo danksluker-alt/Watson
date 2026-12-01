@@ -383,6 +383,9 @@ export function SettingsPage() {
             </div>
           </Row>
         )}
+        <Row label="Quiet the Mac while I dictate" hint="Music and videos are muted while you dictate, then come back as they were.">
+          <Toggle on={s.muteWhileDictating ?? true} onChange={(v) => void save({ muteWhileDictating: v })} />
+        </Row>
         {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}
       </Group>
 

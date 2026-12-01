@@ -3722,6 +3722,13 @@ func handle(_ msg: [String: Any]) {
             do { reply(id, data: ["field": try AX.edit(bundleId: bundleId, deleteCount: count, text: text)]) }
             catch { reply(id, ok: false, error: error.localizedDescription) }
         }
+    case "audio.mute":
+        // Dictation started: the Mac's own sound is silenced (after Watson's start sound).
+        SystemMute.shared.engage(after: msg["delay"] as? Double ?? 0.15)
+        reply(id)
+    case "audio.unmute":
+        SystemMute.shared.release(after: msg["delay"] as? Double ?? 0.25)
+        reply(id)
     case "ax.wake":
         // Dictation into a browser is starting: wake its pages' accessibility (once per launch).
         let bundleId = msg["bundleId"] as? String ?? ""
@@ -4073,9 +4080,224 @@ Thread.detachNewThread {
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
         DispatchQueue.main.async { handle(obj) }
     }
-    // Electron went away.
+    // Electron went away: the Mac's sound comes back first if a dictation had muted it.
+    DispatchQueue.main.sync { SystemMute.shared.releaseNow() }
     exit(0)
 }
 
+SystemMute.shared.restoreLeftover()
 emit(["ev": "ready", "permissions": permissions()])
 RunLoop.main.run()
+
+// MARK: - Muting the Mac while dictating
+// Ported from Coucou's SystemMute.swift (MIT, Louis Raillé: THIRD_PARTY_NOTICES.md).
+
+/// Silences what the Mac plays (a video, music) while the user dictates, so the mic hears only them; the
+/// sound comes back as it was when the listen ends. Every output in use is muted or, without a mute, set
+/// to volume 0. Only what Watson changed is put back (a device already muted stays muted). What was
+/// changed is also saved, so a crash in the middle of a dictation is undone at the next start. Main thread.
+final class SystemMute {
+    static let shared = SystemMute()
+    private static let leftoverKey = "watsonMuteLeftover"
+    private static let defaults = UserDefaults(suiteName: "app.watsonvoice.helper") ?? .standard
+
+    private struct Change: Codable {
+        let uid: String
+        var muted = false
+        var volumes: [UInt32: Float32] = [:]
+    }
+
+    private var changes: [Change]?
+    private var pending: DispatchWorkItem?
+
+    /// Mutes in `delay` seconds (Watson's own start sound is heard first). A release still waiting is
+    /// called off, so a listen that follows another keeps the silence.
+    func engage(after delay: Double) {
+        pending?.cancel(); pending = nil
+        guard changes == nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.pending = nil; self?.muteNow() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Gives the sound back a moment later (a listen that restarts at once doesn't let a note through).
+    func release(after delay: Double) {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.pending = nil; self?.restoreNow() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func releaseNow() {
+        pending?.cancel(); pending = nil
+        restoreNow()
+    }
+
+    /// At start: a dictation cut short by a crash left the Mac muted. Put it back.
+    func restoreLeftover() {
+        guard changes == nil, let data = Self.defaults.data(forKey: Self.leftoverKey),
+              let left = try? JSONDecoder().decode([Change].self, from: data) else { return }
+        changes = left
+        restoreNow()
+        log("Put back the sound a dictation had muted before the helper stopped.")
+    }
+
+    private func muteNow() {
+        var done: [Change] = []
+        for device in Self.devicesToMute() {
+            guard let uid = Self.uid(of: device) else { continue }
+            var change = Change(uid: uid)
+            if Self.canSetMute(device) {
+                if Self.isMuted(device) { continue }
+                change.muted = Self.setMute(device, true)
+            }
+            if !change.muted {
+                for element in Self.volumeElements(device) {
+                    guard let volume = Self.volume(device, element), volume > 0 else { continue }
+                    if Self.setVolume(device, element, 0) { change.volumes[element] = volume }
+                }
+            }
+            if change.muted || !change.volumes.isEmpty { done.append(change) }
+        }
+        changes = done
+        if !done.isEmpty, let data = try? JSONEncoder().encode(done) { Self.defaults.set(data, forKey: Self.leftoverKey) }
+    }
+
+    private func restoreNow() {
+        guard let list = changes else { return }
+        changes = nil
+        for change in list {
+            guard let device = Self.device(uid: change.uid) else { continue }
+            if change.muted { _ = Self.setMute(device, false) }
+            for (element, volume) in change.volumes { _ = Self.setVolume(device, element, volume) }
+        }
+        Self.defaults.removeObject(forKey: Self.leftoverKey)
+    }
+
+    // MARK: - Devices
+
+    /// The device sound goes to, the one for alerts, and every other output something is playing
+    /// on (a call app set to its own headset). Aggregate devices, such as the one the notes record
+    /// the Mac's sound with, are left alone unless sound goes to them by default.
+    static func devicesToMute() -> [AudioObjectID] {
+        var list: [AudioObjectID] = []
+        for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice] {
+            if let device = systemDevice(selector), !list.contains(device) { list.append(device) }
+        }
+        for device in allDevices() where !list.contains(device) && hasOutput(device) && isRunning(device) && !isAggregate(device) {
+            list.append(device)
+        }
+        return list
+    }
+
+    static func address(_ selector: AudioObjectPropertySelector,
+                                _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+                                _ element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
+    }
+
+    static func systemDevice(_ selector: AudioObjectPropertySelector) -> AudioObjectID? {
+        var where_ = address(selector)
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &where_, 0, nil, &size, &device)
+        return status == noErr && device != AudioObjectID(kAudioObjectUnknown) ? device : nil
+    }
+
+    static func allDevices() -> [AudioObjectID] {
+        var where_ = address(kAudioHardwarePropertyDevices)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &where_, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &where_, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids
+    }
+
+    static func hasOutput(_ device: AudioObjectID) -> Bool {
+        var where_ = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(device, &where_, 0, nil, &size) == noErr && size > 0
+    }
+
+    static func isRunning(_ device: AudioObjectID) -> Bool {
+        (uint32(device, address(kAudioDevicePropertyDeviceIsRunningSomewhere)) ?? 0) != 0
+    }
+
+    static func isAggregate(_ device: AudioObjectID) -> Bool {
+        uint32(device, address(kAudioDevicePropertyTransportType)) == kAudioDeviceTransportTypeAggregate
+    }
+
+    static func uid(of device: AudioObjectID) -> String? {
+        var where_ = address(kAudioDevicePropertyDeviceUID)
+        var uid: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.stride)
+        let status = withUnsafeMutablePointer(to: &uid) { AudioObjectGetPropertyData(device, &where_, 0, nil, &size, $0) }
+        return status == noErr ? uid as String : nil
+    }
+
+    static func device(uid: String) -> AudioObjectID? {
+        var where_ = address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var cfUID = uid as CFString
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafePointer(to: &cfUID) { qualifier in
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &where_,
+                                       UInt32(MemoryLayout<CFString>.size), qualifier, &size, &device)
+        }
+        return status == noErr && device != AudioObjectID(kAudioObjectUnknown) ? device : nil
+    }
+
+    // MARK: - Mute and volume
+
+    static func uint32(_ object: AudioObjectID, _ address: AudioObjectPropertyAddress) -> UInt32? {
+        var where_ = address
+        guard AudioObjectHasProperty(object, &where_) else { return nil }
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(object, &where_, 0, nil, &size, &value) == noErr ? value : nil
+    }
+
+    static func settable(_ object: AudioObjectID, _ address: AudioObjectPropertyAddress) -> Bool {
+        var where_ = address
+        guard AudioObjectHasProperty(object, &where_) else { return false }
+        var ok: DarwinBoolean = false
+        return AudioObjectIsPropertySettable(object, &where_, &ok) == noErr && ok.boolValue
+    }
+
+    static func canSetMute(_ device: AudioObjectID) -> Bool {
+        settable(device, address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput))
+    }
+
+    static func isMuted(_ device: AudioObjectID) -> Bool {
+        (uint32(device, address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)) ?? 0) != 0
+    }
+
+    static func setMute(_ device: AudioObjectID, _ on: Bool) -> Bool {
+        var where_ = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)
+        var value: UInt32 = on ? 1 : 0
+        return AudioObjectSetPropertyData(device, &where_, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
+    }
+
+    /// The main volume when the device has one, else each channel's.
+    static func volumeElements(_ device: AudioObjectID) -> [UInt32] {
+        func volumeAddress(_ element: UInt32) -> AudioObjectPropertyAddress {
+            address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, element)
+        }
+        if settable(device, volumeAddress(kAudioObjectPropertyElementMain)) { return [kAudioObjectPropertyElementMain] }
+        return Array(UInt32(1)...UInt32(8)).filter { settable(device, volumeAddress($0)) }
+    }
+
+    static func volume(_ device: AudioObjectID, _ element: UInt32) -> Float32? {
+        var where_ = address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, element)
+        var value: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        return AudioObjectGetPropertyData(device, &where_, 0, nil, &size, &value) == noErr ? value : nil
+    }
+
+    static func setVolume(_ device: AudioObjectID, _ element: UInt32, _ value: Float32) -> Bool {
+        var where_ = address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, element)
+        var value = value
+        return AudioObjectSetPropertyData(device, &where_, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
+    }
+}

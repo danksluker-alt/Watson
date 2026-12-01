@@ -530,6 +530,8 @@ export type Settings = {
   feedbackCopy: boolean
   feedbackScreenshots: boolean
   feedbackCharging: boolean
+  /** Silence the Mac's own sound (music, a video) while the user dictates; it comes back after. */
+  muteWhileDictating: boolean
   /** Bring the Watson window forward when something needs the user's OK. */
   openWindowOnConfirm: boolean
   /** null = top centre of the screen with the pointer. */

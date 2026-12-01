@@ -366,6 +366,11 @@
   at dictation start) and returns `field: false` without typing; `typeIntoApp` then parks the words. ⌃⌘V
   (`pasteLastDictation`, registered only after a first dictation, never under WATSON_INVISIBLE: `__watsonRepaste`)
   pastes `lastDictation` (memory only) into the front app. Fake helper POST `/noField`.
+- Quiet Mac while dictating (`muteWhileDictating`, on): `syncMacMute` (index.ts) sends helper `audio.mute` (after
+  0.15 s) / `audio.unmute` (after 0.25 s) while phase is listening for a dictation (app dictation, or a fresh review
+  listen), never live talk or a call recording. Helper `SystemMute` (from Coucou) mutes each output in use (volume 0
+  without a mute), puts back only what it changed, saves the change so a crash is undone at the next start, and
+  restores before exiting.
 - Hold to talk: helper `keys.watch {key}` (listen-only CGEventTap, Input Monitoring) → `{ev:"ptt"}`;
   `pttStep` (shared/holdToTalk.ts) decides start/send/cancel/handsFree. `holdTarget: 'app'` types via
   helper `ax.edit {deleteCount,text}` from `applyDictation` (shared/dictation.ts); listen with

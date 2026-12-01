@@ -62,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   feedbackCopy: true,
   feedbackScreenshots: true,
   feedbackCharging: true,
+  muteWhileDictating: true,
   openWindowOnConfirm: true,
   pillPlace: null,
   onboarded: false,

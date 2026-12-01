@@ -1064,6 +1064,22 @@ function syncEscape(s: UIState) {
 }
 store.on('change', syncEscape)
 
+/**
+ * While the user dictates (words for a draft, or typing into an app), the Mac's own sound is silenced so
+ * the mic hears only them (helper `audio.mute`, put back with `audio.unmute`). Never in a live conversation
+ * (Watson's voice plays on the same outputs) or while a call is being recorded.
+ */
+let macMuted = false
+function syncMacMute(s: UIState) {
+  const want =
+    (getSettings().muteWhileDictating ?? true) && helper.ready && s.phase === 'listening' && !liveTalk && !recordings.active &&
+    (Boolean(s.dictating) || (s.capture === 'review' && listenKind === 'fresh'))
+  if (want === macMuted) return
+  macMuted = want
+  console.log(`[watson] Mac sound ${want ? 'muted while dictating' : 'back'}`)
+  helper.send(want ? 'audio.mute' : 'audio.unmute')
+}
+
 /** Something waits for the user's answer: an OK card (on screen or queued) or a "which chat?" pick. */
 const cardsWaiting = () => Boolean(store.state.confirm) || confirmQueue.length > 0 || chatPicks.size > 0
 
@@ -2747,6 +2763,8 @@ async function rememberInsertTarget() {
 let lastHotkeyAt = 0
 /** How the current listen started: 'fresh' = the user pressed the key or clicked; 'watch' = on its own. */
 let listenKind: 'fresh' | 'watch' = 'fresh'
+// Registered here, after everything it reads is declared.
+store.on('change', syncMacMute)
 /** Unprompted turns in a row; follow-up listening stops after MAX_UNPROMPTED. */
 let unpromptedRun = 0
 const MAX_UNPROMPTED = 2
