@@ -131,6 +131,7 @@ const api: WatsonAPI = {
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   secretStatus: () => ipcRenderer.invoke('secrets:status'),
   planStatus: () => ipcRenderer.invoke('plan:status'),
+  usageDays: (n) => ipcRenderer.invoke('usage:days', n),
   planSignIn: () => ipcRenderer.invoke('plan:signIn'),
   setSecret: (name, value) => ipcRenderer.invoke('secrets:set', name, value),
   voices: () => ipcRenderer.invoke('helper:voices'),

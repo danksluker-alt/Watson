@@ -1977,6 +1977,33 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed in edit mode, for good; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
+await scenario('Today: the dashboard opens on a greeting, today’s events on a time strip, what Watson did, and widgets', async () => {
+  // Something done today, so "Done for you" has a line even when this scenario runs alone.
+  await overlay.evaluate(() => window.watson.ask('Compare the three plans'))
+  await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.some((t) => /^Compare the three plans/.test(t.you)), 15_000)
+  const existing = app.windows().find((w) => w.url().includes('#home'))
+  if (existing) await existing.close()
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openWindow())
+  const win = await opened
+  await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
+  await win.setViewportSize({ width: 1100, height: 760 }).catch(() => {})
+  assert(await win.$eval('nav button[aria-current="page"]', (b) => b.textContent.includes('Today')), 'did not open on Today')
+  const hello = await win.textContent('.today-hero h1')
+  assert(/^Good (morning|afternoon|evening)/.test(hello), `greeting: ${hello}`)
+  await win.waitForSelector('.today-card.done li', { timeout: 5000 })
+  const done = await win.$$eval('.today-card.done li', (els) => els.length)
+  await win.waitForSelector('.strip-event', { timeout: 5000 })
+  const events = await win.$$eval('.strip-event', (els) => els.length)
+  const tiles = await win.$$eval('.today-tile', (els) => els.length)
+  // No hint text anywhere on the page.
+  const text = await win.textContent('.today')
+  assert(!/\bTry\b|\bTip\b|\byou can\b/i.test(text), 'hint text on Today')
+  await sleep(700)
+  await win.screenshot({ path: path.join(shots, '93-today.png') })
+  return `${hello}; ${events} events on the strip, ${done} things done today, ${tiles} widgets`
+})
+
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
   const win = await openHome()
   await win.click('nav button:has-text("Conversation")')
@@ -3238,7 +3265,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     await sleep(400)
     await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
     // Every tab exactly fills the window: no blank page below it to scroll into.
-    for (const tab of ['Conversation', 'AI agents', 'Files', 'Widgets', 'Automations', 'Brain', 'Modes']) {
+    for (const tab of ['Today', 'Conversation', 'AI agents', 'Files', 'Widgets', 'Automations', 'Brain', 'Modes']) {
       await win.click(`nav button:has-text("${tab}")`)
       await sleep(500)
       const page = await win.evaluate(() => {
@@ -3254,9 +3281,13 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
         return { head: left('.home-head') + pad('.home-head'), ask: left('.home-ask') }
       })
       assert(Math.abs(edges.head - edges.ask) <= 2, `${w}px ${tab}: title at ${edges.head}, ask box at ${edges.ask}`)
-      if (tab !== 'Conversation') await win.screenshot({ path: path.join(shots, `91-dash-${tab.toLowerCase().replace(/\W+/g, '-')}-${w}.png`) })
+      if (tab !== 'Conversation') {
+        // Screenshots of settled pages only (tiles still gliding into place once looked like holes in the grid).
+        await win.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity), null, { timeout: 4000 }).catch(() => {})
+        await win.screenshot({ path: path.join(shots, `91-dash-${tab.toLowerCase().replace(/\W+/g, '-')}-${w}.png`) })
+      }
     }
-    out.push(`${w}×${hgt}: chat column ${col} px, text columns ≥${Math.round(Math.min(...text.map((th) => th.w)))} px, 7 tabs without page scroll`)
+    out.push(`${w}×${hgt}: chat column ${col} px, text columns ≥${Math.round(Math.min(...text.map((th) => th.w)))} px, 8 tabs without page scroll`)
   }
   // A narrow window: the four-column table becomes one card per row, links at the bottom.
   await win.setViewportSize({ width: 720, height: 760 }).catch(() => {})

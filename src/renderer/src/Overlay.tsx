@@ -783,9 +783,10 @@ export function Overlay() {
                       >
                         {Boolean(shown?.agents?.length) && (
                           <span className="pill-agents" aria-hidden>
-                            {shown!.agents!.slice(0, 3).map((a) => (
+                            {shown!.agents!.slice(0, shown!.agents!.length > 3 ? 2 : 3).map((a) => (
                               <AgentMark key={a} name={a} size={16} />
                             ))}
+                            {shown!.agents!.length > 3 && <span className="more">+{shown!.agents!.length - 2}</span>}
                           </span>
                         )}
                         {shown?.tone === 'flash' && (

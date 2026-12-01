@@ -16,6 +16,7 @@ import { ModesPage } from './Modes'
 import { FilesPage } from './Files'
 import { LibraryPage } from './Library'
 import { AgentsPage } from './Agents'
+import { TodayPage } from './Today'
 import { FileChip } from './components/FileChip'
 
 type Tab = TabKey
@@ -82,7 +83,7 @@ function Automations({ s }: { s: UIState | null }) {
   return (
     <div className="auto-page">
       <RoutinesSection s={s} head={<SectionHead icon={<Sparkle size={12} />} tone="auto" title="Routines" />} />
-      {!list.length && !timers.length && <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" hint="Try: “Every weekday at 8, read me my calendar” or “Turn my Mac off at 11 tonight”" />}
+      {!list.length && !timers.length && <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" />}
       {list.length > 0 && (
         <section>
           <SectionHead icon={<Bolt size={12} />} tone="auto" title="Scheduled" />
@@ -142,9 +143,9 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { chat: 'Conversation', handoffs: 'AI agents', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
+const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
-const NAV: Tab[] = ['chat', 'handoffs', 'library', 'files', 'widgets', 'automations', 'brain', 'modes']
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'library', 'files', 'widgets', 'automations', 'brain', 'modes']
 
 /** A section's icon: the same glassy rounded square everywhere (sidebar, page title). */
 export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
@@ -214,7 +215,7 @@ export function HomePage() {
   const tabW = tabNotch && tabRound ? 124 : tabRound ? 38 : pillWidth(tabText)
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
-  const [tab, setTab] = useState<Tab>('chat')
+  const [tab, setTab] = useState<Tab>('today')
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   const [focus, setFocus] = useState<HomeFocus | null>(null)
@@ -413,7 +414,7 @@ export function HomePage() {
           </div>
         )}
 
-        <header className="home-head">
+        <header className={tab === 'today' ? 'home-head today-head' : 'home-head'}>
           <TabIcon tab={tab} large />
           <div className="home-head-titles">
             <h2>{TITLES[tab]}</h2>
@@ -421,7 +422,11 @@ export function HomePage() {
           </div>
         </header>
 
-        {tab === 'modes' ? (
+        {tab === 'today' ? (
+          <div key={tab} className="home-scroll">
+            <TodayPage s={s} h={h} onOpen={setTab} />
+          </div>
+        ) : tab === 'modes' ? (
           <div key={tab} className="home-scroll">
             <ModesPage s={s} />
           </div>

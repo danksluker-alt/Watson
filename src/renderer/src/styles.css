@@ -1421,34 +1421,15 @@ td.num {
 
 /* ================= Settings ================= */
 
+/* One dark material everywhere: Settings uses the dashboard's surfaces whatever the Mac's appearance. */
 html[data-view='settings'] {
-  color-scheme: light dark;
-  --s-text: #1d1d1f;
-  --s-text-2: rgba(60, 60, 67, 0.62);
-  --s-box: rgba(255, 255, 255, 0.72);
-  --s-line: rgba(60, 60, 67, 0.14);
-  --s-field: rgba(118, 118, 128, 0.12);
-  --s-bg: rgba(242, 242, 247, 0.6);
-}
-
-@media (prefers-color-scheme: dark) {
-  html[data-view='settings']:not([data-theme='light']) {
-    --s-text: #f5f5f7;
-    --s-text-2: rgba(235, 235, 245, 0.6);
-    --s-box: rgba(44, 44, 46, 0.62);
-    --s-line: rgba(84, 84, 88, 0.5);
-    --s-field: rgba(118, 118, 128, 0.24);
-    --s-bg: rgba(28, 28, 30, 0.45);
-  }
-}
-
-html[data-view='settings'][data-theme='dark'] {
+  color-scheme: dark;
   --s-text: #f5f5f7;
   --s-text-2: rgba(235, 235, 245, 0.6);
-  --s-box: rgba(44, 44, 46, 0.62);
-  --s-line: rgba(84, 84, 88, 0.5);
+  --s-box: rgba(255, 255, 255, 0.055);
+  --s-line: rgba(255, 255, 255, 0.08);
   --s-field: rgba(118, 118, 128, 0.24);
-  --s-bg: rgba(28, 28, 30, 0.45);
+  --s-bg: #141416;
 }
 
 html[data-view='settings'] body {
@@ -1529,36 +1510,9 @@ html[data-view='settings'] body {
   border-radius: 6px;
   display: grid;
   place-items: center;
-  color: #fff;
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2);
-}
-
-.group-icon.orange {
-  background: linear-gradient(180deg, #ffb340, #ff8a00);
-}
-
-.group-icon.red {
-  background: linear-gradient(180deg, #ff7a6e, #ff453a);
-}
-
-.group-icon.pink {
-  background: linear-gradient(180deg, #ff6b9a, #ff2d6f);
-}
-
-.group-icon.purple {
-  background: linear-gradient(180deg, #c07cff, #8e44f0);
-}
-
-.group-icon.blue {
-  background: linear-gradient(180deg, #3d9bff, #0a6cff);
-}
-
-.group-icon.green {
-  background: linear-gradient(180deg, #4cd964, #28b84a);
-}
-
-.group-icon.gray {
-  background: linear-gradient(180deg, #a1a1a6, #7c7c80);
+  color: rgba(235, 235, 245, 0.78);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
 }
 
 .row-lead {
@@ -11501,24 +11455,42 @@ html[data-view='home'] #root,
 .island.notch[data-mode='panel'] {
   background: linear-gradient(180deg, #000 0%, #0b0b0d 40%, rgba(13, 13, 15, 0.98) 100%);
 }
-/* Small concave shoulders where it meets the edge, so it flows out of the screen's top. */
+/* Concave shoulders where it meets the edge, so it flows out of the screen's top. They grow with the island
+   (7 px at rest, 13 px open), so an open notch reads as one liquid shape with the screen's edge. */
+@property --notch-sh {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 7px;
+}
+.island.notch {
+  --notch-sh: 7px;
+  transition: --notch-sh 0.46s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.island.notch:not([data-mode='pill']) {
+  --notch-sh: 13px;
+}
 .island.notch::before,
 .island.notch::after {
   content: '';
   position: absolute;
   top: 0;
-  width: 7px;
-  height: 7px;
+  width: var(--notch-sh);
+  height: var(--notch-sh);
   pointer-events: none;
 }
-/* Small soft curves where it meets the edge, like the camera notch (antialiased: a half-pixel feather). */
+/* Antialiased: a half-pixel feather. */
 .island.notch::before {
-  left: -7px;
-  background: radial-gradient(circle at 0 100%, transparent 6.5px, #000 7px);
+  left: calc(-1 * var(--notch-sh));
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--notch-sh) - 0.5px), #000 var(--notch-sh));
 }
 .island.notch::after {
-  right: -7px;
-  background: radial-gradient(circle at 100% 100%, transparent 6.5px, #000 7px);
+  right: calc(-1 * var(--notch-sh));
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--notch-sh) - 0.5px), #000 var(--notch-sh));
+}
+@media (prefers-reduced-motion: reduce) {
+  .island.notch {
+    transition: none;
+  }
 }
 .island.notch-rest .pill {
   justify-content: center;
@@ -12354,12 +12326,40 @@ html[data-view='home'] body {
   display: inline-flex;
   flex: none;
 }
+/* A small stack of round logos: each on its own solid disc with a ring in the pill's black, the first on top. */
 .pill-agents .agent-mark {
-  border-radius: 5px !important;
-  box-shadow: 0 0 0 1.5px #000, 0 1px 2px rgba(0, 0, 0, 0.4);
+  position: relative;
+  border-radius: 50% !important;
+  background-color: #2c2c2e;
+  box-shadow: 0 0 0 1.5px var(--island), 0 1px 3px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
 }
 .pill-agents .agent-mark + .agent-mark {
-  margin-left: -4px;
+  margin-left: -5px;
+}
+.pill-agents .agent-mark:nth-child(1) {
+  z-index: 3;
+}
+.pill-agents .agent-mark:nth-child(2) {
+  z-index: 2;
+}
+.pill-agents .agent-mark:nth-child(3) {
+  z-index: 1;
+}
+.pill-agents .more {
+  position: relative;
+  margin-left: -5px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.8);
+  background: #3a3a3c;
+  box-shadow: 0 0 0 1.5px var(--island);
 }
 .pill-agents .agent-mark.logo::after {
   display: none;
@@ -12860,4 +12860,416 @@ html[data-appearance='glass'] .card {
   align-items: center;
   gap: 6px;
   cursor: pointer;
+}
+
+/* ---- Today: the dashboard's first page ---- */
+.nav-icon.today {
+  --tone: #ff9f0a;
+}
+.home-head.today-head {
+  padding-bottom: 0;
+}
+.home-head.today-head > * {
+  display: none;
+}
+.today {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 0 24px;
+}
+.today-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 2px 4px;
+  -webkit-app-region: drag;
+}
+.today-hero h1 {
+  margin: 0;
+  font: 600 28px/1.15 var(--display);
+  letter-spacing: -0.4px;
+  color: var(--label);
+  animation: today-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.today-hero p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+  animation: today-rise 0.5s 0.06s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes today-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(4px);
+  }
+}
+
+/* Now: what's live (AIs working, things waiting on you, timers), as calm cards in a row. */
+.today-now {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.now-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.now-card:hover {
+  background: var(--card-strong);
+}
+.now-card.attention {
+  box-shadow: inset 0 0 0 0.5px rgba(255, 159, 10, 0.45), 0 0 24px rgba(255, 159, 10, 0.08);
+}
+.now-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.now-text b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.now-text span {
+  font-size: 12px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.now-status {
+  font-size: 11px;
+  color: var(--label-3);
+  white-space: nowrap;
+}
+.now-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.now-dot.amber {
+  background: var(--orange);
+  box-shadow: 0 0 8px rgba(255, 159, 10, 0.6);
+}
+.now-card.timer {
+  cursor: default;
+}
+.now-ring {
+  --p: 0;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(rgb(var(--accent-rgb)) calc(var(--p) * 360deg), rgba(255, 255, 255, 0.1) 0);
+  -webkit-mask: radial-gradient(circle, transparent 7.5px, #000 8px);
+  mask: radial-gradient(circle, transparent 7.5px, #000 8px);
+}
+
+/* Today's events on a time line, with "now" as a thin accent line. */
+.today-strip {
+  padding: 14px 16px 12px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.strip-track {
+  position: relative;
+  height: 66px;
+  margin: 0 10px;
+}
+.strip-hour {
+  position: absolute;
+  bottom: 0;
+  translate: -50% 0;
+  font-size: 10px;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+.strip-hour::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  width: 1px;
+  height: 200px;
+  max-height: var(--strip-h, 46px);
+  background: rgba(255, 255, 255, 0.05);
+}
+.strip-event {
+  position: absolute;
+  top: 2px;
+  height: 38px;
+  min-width: 6px;
+  padding: 5px 8px 0 9px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  box-shadow: inset 2.5px 0 0 var(--c);
+  display: flex;
+  flex-direction: column;
+  animation: today-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.strip-event b {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip-event span {
+  font-size: 10.5px;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.strip-event.past {
+  opacity: 0.5;
+  filter: saturate(0.6);
+}
+.strip-now {
+  position: absolute;
+  top: -4px;
+  bottom: 14px;
+  width: 1.5px;
+  margin-left: -0.75px;
+  border-radius: 1px;
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.7);
+}
+.strip-now::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -2.25px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--accent-rgb));
+}
+
+/* Done for you, and the first widgets, side by side (stacked when narrow). */
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.today-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.today-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.today-card h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--label-2);
+}
+.today-count {
+  margin-left: auto;
+  font: 600 20px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--label);
+}
+.today-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.today-card li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--label);
+  border-top: 0.5px solid var(--hairline);
+}
+.today-card li:first-child {
+  border-top: 0;
+}
+.today-card li time {
+  width: 58px;
+  flex: none;
+  font-size: 11.5px;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+.today-card li span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.today-more {
+  margin-top: 6px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: rgb(var(--accent-rgb));
+  cursor: pointer;
+}
+.today-card.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 10px;
+}
+.today-tile {
+  position: relative;
+  aspect-ratio: 1;
+  border: 0;
+  padding: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #1c1c1f;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.25s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.today-tile:hover {
+  transform: scale(1.025);
+}
+.today-suggest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.14), rgba(var(--accent-rgb), 0.04));
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.3);
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.today-suggest svg {
+  color: rgb(var(--accent-rgb));
+  flex: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-hero h1,
+  .today-hero p,
+  .strip-event {
+    animation: none;
+  }
+}
+
+/* Calmer sidebar: icons are quiet glass with a tinted glyph; only the open tab (and a hovered one) wears its colour. */
+.home-side nav button:not(.on):not(:hover) .nav-icon {
+  background: rgba(255, 255, 255, 0.06);
+  color: color-mix(in srgb, var(--tone) 72%, #fff 28%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.09);
+}
+.home-side nav .nav-icon {
+  transition: background 0.25s, color 0.25s, box-shadow 0.25s;
+}
+
+/* This week, in four calm numbers. */
+.today-insights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.today-insights .stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 84px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  overflow: hidden;
+}
+.today-insights .stat b {
+  font: 600 26px/1.1 var(--display);
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--label);
+}
+.today-insights .stat > span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--label-2);
+}
+.stat-bars {
+  position: absolute;
+  right: 14px;
+  top: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+.stat-bars i {
+  width: 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+  transform-origin: bottom;
+  animation: bar-grow 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stat-bars i.today {
+  background: rgb(var(--accent-rgb));
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+.stat-agents {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.stat-agents span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stat-agents em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-bars i {
+    animation: none;
+  }
 }

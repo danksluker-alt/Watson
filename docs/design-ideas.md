@@ -1,5 +1,10 @@
 # Making Watson look better: design ideas
 
+**Status:**
+- **Done:** the Today tab (E17), the insights band (E18), one dark material and calmer icons (C9, C10), logo stacking (A2), notch shoulders that grow as it opens (B6), and no hint text (D16). The dashboard's open/close motion was also reworked.
+- **Not real bugs:** the widget-grid "holes" (E20) and the off-centre progress line (A3). Both were screenshots taken mid-animation or a light rim, not a layout problem; the screenshots now wait for pages to settle.
+- **Still open:** voice bands (A1), the hover line (A5), staggered content (B7), the sideways notch peek (B8), radius and type tokens (C11), the agents timeline (D15), 8 → 5 tabs, the weekly recap (E19), and the Brain page (E21).
+
 These ideas come from reviewing today's e2e screenshots (`screenshots/e2e/`), the renderer code, and Coucou's island and
 hub (Coucou's code is MIT; its Mochi character, icons, sounds and media are not used or copied). Nothing in this file is
 built yet.

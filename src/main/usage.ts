@@ -18,22 +18,63 @@ type UsageLike = {
   server_tool_use?: { web_search_requests?: number | null } | null
 }
 
-type Day = { date: string; usd: number; calls: number }
+type Day = { date: string; usd: number; calls: number; planRuns?: number }
+/** usage.json: today, plus the last 90 days (for the dashboard's insights). */
+type Store = Day & { past?: Day[] }
 
 const file = () => path.join(app.getPath('userData'), 'usage.json')
 const today = () => new Date().toLocaleDateString('en-CA')
 
+let past: Day[] = []
+
 function load(): Day {
   try {
-    const d = JSON.parse(fs.readFileSync(file(), 'utf8')) as Day
-    if (d.date === today()) return d
+    const d = JSON.parse(fs.readFileSync(file(), 'utf8')) as Store
+    past = Array.isArray(d.past) ? d.past.filter((x) => x && typeof x.date === 'string').slice(-90) : []
+    if (d.date === today()) return { date: d.date, usd: d.usd || 0, calls: d.calls || 0, planRuns: d.planRuns || 0 }
+    // A new day: yesterday's numbers join the history.
+    if (d.date && (d.calls || d.planRuns)) past = [...past.filter((x) => x.date !== d.date), { date: d.date, usd: d.usd || 0, calls: d.calls || 0, planRuns: d.planRuns || 0 }].slice(-90)
   } catch {
     /* first run */
   }
-  return { date: today(), usd: 0, calls: 0 }
+  return { date: today(), usd: 0, calls: 0, planRuns: 0 }
 }
 
 let day = load()
+
+/** A new day started while Watson was running: today's numbers move into the history. */
+function roll() {
+  if (day.date === today()) return
+  if (day.calls || day.planRuns) past = [...past.filter((x) => x.date !== day.date), day].slice(-90)
+  day = { date: today(), usd: 0, calls: 0, planRuns: 0 }
+}
+
+function save() {
+  try {
+    fs.writeFileSync(file(), JSON.stringify({ ...day, past }))
+  } catch {
+    /* not fatal */
+  }
+}
+
+/** A model call on the user's Claude plan (nothing spent, but counted for the insights). */
+export function recordPlanRun() {
+  roll()
+  day.planRuns = (day.planRuns ?? 0) + 1
+  save()
+}
+
+/** The last `n` days, oldest first (days with nothing are filled in). */
+export function usageDays(n = 30): Day[] {
+  roll()
+  const all = new Map([...past, day].map((d) => [d.date, d]))
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date()
+    d.setDate(d.getDate() - (n - 1 - i))
+    const key = d.toLocaleDateString('en-CA')
+    return all.get(key) ?? { date: key, usd: 0, calls: 0, planRuns: 0 }
+  })
+}
 
 export function costOf(model: string, u: UsageLike): number {
   const p = PRICES[model] ?? PRICES['claude-sonnet-5-5']
@@ -48,18 +89,14 @@ export function costOf(model: string, u: UsageLike): number {
 }
 
 export function record(model: string, u: UsageLike): number {
-  if (day.date !== today()) day = { date: today(), usd: 0, calls: 0 }
+  roll()
   day.usd += costOf(model, u)
   day.calls += 1
-  try {
-    fs.writeFileSync(file(), JSON.stringify(day))
-  } catch {
-    /* not fatal */
-  }
+  save()
   return day.usd
 }
 
 export function spentToday(): number {
-  if (day.date !== today()) day = { date: today(), usd: 0, calls: 0 }
+  roll()
   return day.usd
 }

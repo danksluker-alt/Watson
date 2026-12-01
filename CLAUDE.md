@@ -319,6 +319,15 @@
   docks. The edge peek polls the cursor only while a docked sheet is closed; e2e stubs
   `screen.getCursorScreenPoint` via `app.evaluate`. Math: KaTeX in `Markdown.tsx` (`splitMath` in
   `src/shared/mathText.ts`).
+- Today (first dashboard tab, `src/renderer/src/Today.tsx`): greeting by time of day and address, live hand-offs / open asks /
+  timers as `.now-card`s, today's events on `TimeStrip` (lanes so titles fit; `dash:preview` calendar range today), "Done for
+  you" (today's turns + finished hand-offs from history), the first 4 dashboard tiles (`TileBody`), one Brain suggestion
+  (a click asks it). Empty parts don't render; no hint text. e2e "Today: …" (93-today.png).
+  Insights band (`Insights` in Today.tsx): requests (7 day bars), hand-offs by AI, days in a row, API spend or plan runs this
+  week (`usageDays` in usage.ts: usage.json keeps today plus `past`, 90 days; `recordPlanRun` counts Claude-plan runs).
+- Look: Settings is always the dark material (`--s-*` in styles.css), section icons are quiet glass; the dashboard sidebar
+  icons are glass with a tinted glyph until hovered or open. The pill's AI logos stack as round discs ringed in the pill's
+  black (`.pill-agents`, "+N" past 3). The notch's shoulders grow from 7 to 13 px as it opens (`--notch-sh`).
 - Dashboard Watson widgets: a user layout in settings `dashboardWidgets` ({id, kind, params, size}); pure
   reducers, `seedLayout` (first read: old auto tiles minus `hiddenTiles`, minus the time-zone-guess city when a
   "here" weather exists; else `defaultLayout`) and `DASH_KINDS` in `src/shared/tiles.ts`. Main: `Dashboard`
@@ -545,6 +554,7 @@
   centred. Shape changes glide the window (`pill:shape` → `glideOverlay`). Full-screen menu bar: helper
   `MenuBarWatch` (global mouseMoved, only while notch; pointer at the top edge 0.28 s + the front window
   AXFullScreen) → `{ev:"menubar", shown, height}` → `menubarDown` offsets the notch, glided 250/220 ms.
+- Monday's first hello also announces "Your week" (`weeklyRecap` in src/shared/recap.ts → a `stats` panel, priority `background`).
 - Hello after a while away: powerMonitor lock/unlock → `maybeGreet` (first unlock of the day or after 8 h;
   presence.json) → `UIState.greeting` 3.8 s → pill note tone `greet` (blur-in), nothing spoken.
 - Hidden peek: helper `MenuBarWatch.peek` (on while `hidden`; checked by `PointerWatch`, a light timer: the helper

@@ -20,7 +20,8 @@ import { installedApps } from './tools/apps'
 import { history } from './history'
 import { getStock } from './tools/stocks'
 import { getCalendar } from './tools/calendar'
-import { spentToday } from './usage'
+import { spentToday, usageDays } from './usage'
+import { weeklyRecap } from '@shared/recap'
 import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
@@ -4171,6 +4172,7 @@ function registerIpc() {
   ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => setSettings(patch))
   ipcMain.handle('secrets:status', () => secretStatus())
   ipcMain.handle('plan:status', () => planStatus())
+  ipcMain.handle('usage:days', (_e, n: number) => usageDays(Math.min(90, Math.max(1, Number(n) || 30))))
   ipcMain.handle('plan:signIn', () => planSignIn())
   ipcMain.handle('secrets:set', (_e, name: SecretName, value: string) => {
     const status = setSecret(name, String(value))
@@ -4508,6 +4510,12 @@ function maybeGreet() {
     if (store.state.greeting?.until === until) store.set({ greeting: null })
   }, 3900)
   console.log('[watson] greeted after a while away')
+  // Monday's first hello: last week in a quiet card, once (it waits until Watson is free).
+  if (newDay && new Date(now).getDay() === 1) {
+    const h0 = history.get()
+    const items = weeklyRecap(h0.turns, h0.jobs, now)
+    if (items) setTimeout(() => announce('Here’s your week.', { title: 'Your week', blocks: [{ type: 'stats', items }] }, 'background'), 4500)
+  }
 }
 
 function onSuspend() {

@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { recordPlanRun } from './usage'
 import { planSocketPath, type PlanContent, type PlanReply, type PlanRequest, type PlanToolDef } from './planSocket'
 
 export class PlanError extends Error {
@@ -244,7 +245,10 @@ export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
               const kind = SIGNIN.test(text) ? 'signin' : LIMIT.test(text) ? 'limit' : 'failed'
               const msg = kind === 'signin' ? 'Watson needs you to sign in to Claude once (Settings → Use my Claude plan → Sign in).' : kind === 'limit' ? 'Your Claude plan has hit its usage limit for now.' : `Claude Code: ${text.slice(0, 200)}`
               finish(() => reject(new PlanError(msg, kind)))
-            } else finish(() => resolve({ text: text.trim() || rounds.join(' ').trim(), rounds, calls }))
+            } else {
+              recordPlanRun()
+              finish(() => resolve({ text: text.trim() || rounds.join(' ').trim(), rounds, calls }))
+            }
           }
         }
       })

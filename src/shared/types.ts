@@ -742,6 +742,8 @@ export type WatsonAPI = {
   secretStatus: () => Promise<SecretStatus>
   /** Claude Code for the plan: installed, and signed in to Claude. */
   planStatus: () => Promise<{ installed: boolean; signedIn: boolean }>
+  /** API spend and calls per day (and Claude plan runs), oldest first. */
+  usageDays: (n: number) => Promise<{ date: string; usd: number; calls: number; planRuns?: number }[]>
   /** Opens Claude's sign-in page (Claude Code's own flow). */
   planSignIn: () => Promise<boolean>
   setSecret: (name: SecretName, value: string) => Promise<SecretStatus>
