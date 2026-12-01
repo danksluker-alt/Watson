@@ -120,3 +120,14 @@ test('the real Claude app in its Code view: sessions are not offered as chats', 
   assert.equal(currentChat(chatView, 'Claude'), 'Weekend trip planner')
   assert.equal(chatOptions(chatView, { chatMode: 'Claude' }).options.length, 8)
 })
+
+test('wanting everything on a page reads all of it', async () => {
+  const { wantsWholePage, clipScreenText, WHOLE_PAGE_MAX } = await import('../src/main/chats.ts')
+  for (const t of ['Put all my homework from Learning Suite into my School reminders', 'add every assignment on this page to reminders', 'read the whole page', 'what are all the due dates on this page', 'there is more if you scroll']) assert.equal(wantsWholePage(t), true, t)
+  for (const t of ["what's on my screen", 'look at Robinhood', 'explain problem number 2', 'what is this page about']) assert.equal(wantsWholePage(t), false, t)
+  const lines = Array.from({ length: 400 }, (_, i) => `Assignment ${i + 1} (HIST 201) — due Wed, Dec ${(i % 28) + 1}, 11:59 PM`)
+  assert.equal(clipScreenText(lines).clipped, true)
+  const full = clipScreenText(lines, WHOLE_PAGE_MAX)
+  assert.equal(full.clipped, false)
+  assert.ok(full.text.includes('Assignment 400'))
+})

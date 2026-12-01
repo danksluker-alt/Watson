@@ -147,10 +147,12 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
 
 /** Five places in the sidebar. Library and Widgets each hold a few sections, picked in the page's header. */
 const NAV: Tab[] = ['today', 'chat', 'handoffs', 'widgets', 'library']
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { widgets: ['widgets', 'automations', 'modes'], library: ['library', 'files', 'brain'] }
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { widgets: ['widgets', 'automations'], library: ['library', 'files', 'brain'] }
+/** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
+const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
 const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved' }
 /** The sidebar place a section lives in (old tab names from voice or links still open the right one). */
-const placeOf = (t: Tab): Tab => (Object.entries(SECTIONS).find(([, list]) => list!.includes(t))?.[0] as Tab | undefined) ?? t
+const placeOf = (t: Tab): Tab => OPENED_FROM[t] ?? (Object.entries(SECTIONS).find(([, list]) => list!.includes(t))?.[0] as Tab | undefined) ?? t
 /** Order for the slide direction: the place first, then the section inside it. */
 const orderOf = (t: Tab) => NAV.indexOf(placeOf(t)) * 10 + (SECTIONS[placeOf(t)]?.indexOf(t) ?? 0)
 
@@ -426,6 +428,11 @@ export function HomePage() {
           <div className="home-head-titles">
             <h2>{TITLES[tab]}</h2>
             {tab === 'chat' && <TodayLine s={s} />}
+            {OPENED_FROM[tab] && (
+              <button className="head-back" onClick={() => setTab(OPENED_FROM[tab]!)}>
+                ← {TITLES[OPENED_FROM[tab]!]}
+              </button>
+            )}
           </div>
           {SECTIONS[placeOf(tab)] && (
             <nav className="sub-tabs" aria-label={`${TITLES[placeOf(tab)]} sections`}>

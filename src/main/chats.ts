@@ -174,6 +174,19 @@ export function asksForScreenshot(text: string): boolean {
 }
 
 const SCREEN_TEXT_MAX = 7000
+/** A whole page (every assignment on a class page, scrolled parts too): ~15k tokens at most, read once. */
+export const WHOLE_PAGE_MAX = 60_000
+
+/**
+ * The user wants everything on the page, not an answer about what's in view: "put all my homework from this
+ * page in reminders", "every assignment", "the whole list". Then the page is read in full, without a picture.
+ */
+export function wantsWholePage(text: string): boolean {
+  const t = text.toLowerCase()
+  if (/\b(whole|entire|full)\s+(page|list|semester|schedule|syllabus|table)\b/.test(t)) return true
+  if (/\b(all|every|everything)\b[^.?!]{0,40}\b(tasks?|assignments?|homework|items?|due dates?|deadlines?|quizz?(es)?|exams?|readings?|things|rows|entries|events|classes|courses)\b/.test(t)) return true
+  return /\b(scroll|scrolled|below|further down|rest of (the|this) page)\b/.test(t)
+}
 
 /** The window's text for the model: duplicates dropped, clipped to a sensible size. */
 export function clipScreenText(lines: string[], max = SCREEN_TEXT_MAX): { text: string; clipped: boolean } {

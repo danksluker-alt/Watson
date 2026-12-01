@@ -2464,9 +2464,10 @@ enum Apple {
         }
     }
 
-    static func addReminder(title: String, due: Date?, list: String?, listId: String? = nil) throws -> [String: Any] {
+    static func addReminder(title: String, due: Date?, list: String?, listId: String? = nil, notes: String? = nil) throws -> [String: Any] {
         let r = EKReminder(eventStore: eventStore)
         r.title = title
+        if let notes, !notes.isEmpty { r.notes = notes }
         // listId: the exact list an earlier item of the same request went to (two accounts can both
         // have a list called "Reminders"; a name alone could split one request across them).
         let (cal, created): (EKCalendar, Bool)
@@ -3807,6 +3808,8 @@ func handle(_ msg: [String: Any]) {
         // Read-only: the visible text of an app's window (the one whose title matches, if asked).
         let bundleId = msg["bundleId"] as? String ?? ""
         let match = (msg["match"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        // full: the whole page (every assignment on a class page): more time and more lines.
+        let full = msg["full"] as? Bool ?? false
         axQueue.async {
             guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Watson needs Accessibility permission to read your screen. Turn it on in System Settings → Privacy & Security → Accessibility."); return }
             guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
@@ -3816,7 +3819,7 @@ func handle(_ msg: [String: Any]) {
                 [AX.string(w, kAXTitleAttribute), AX.pageTitle(w)].compactMap { $0 }.contains { $0.range(of: match, options: .caseInsensitive) != nil }
             }
             guard let window = hit ?? AX.mainWindow(pair.1) ?? wins.first else { reply(id, ok: false, error: "That app has no open window."); return }
-            func read() -> [String] { AX.snapshot(window, deadline: Date().addingTimeInterval(3.5)).lines }
+            func read() -> [String] { AX.snapshot(window, deadline: Date().addingTimeInterval(full ? 9 : 3.5)).lines }
             var lines = read()
             if lines.isEmpty {
                 usleep(900_000)
@@ -3827,7 +3830,7 @@ func handle(_ msg: [String: Any]) {
                 "app": pair.0.localizedName ?? bundleId,
                 "title": AX.string(window, kAXTitleAttribute) ?? "",
                 "url": page.hasPrefix("http") ? page : "",
-                "lines": Array(lines.prefix(3000)),
+                "lines": Array(lines.prefix(full ? 9000 : 3000)),
                 "matched": hit != nil,
             ] as [String: Any])
         }
@@ -3955,7 +3958,7 @@ func handle(_ msg: [String: Any]) {
     case "reminders.add":
         Apple.access(.reminder) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders."); return }
-            do { reply(id, data: try Apple.addReminder(title: msg["title"] as? String ?? "", due: date(msg["due"]), list: msg["list"] as? String, listId: msg["listId"] as? String)) }
+            do { reply(id, data: try Apple.addReminder(title: msg["title"] as? String ?? "", due: date(msg["due"]), list: msg["list"] as? String, listId: msg["listId"] as? String, notes: msg["notes"] as? String)) }
             catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "echo.test":

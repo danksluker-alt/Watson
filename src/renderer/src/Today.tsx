@@ -1,13 +1,38 @@
-// The dashboard's first page: what's going on and what Watson did, at a glance. A greeting, what's live
-// right now (AIs working, things waiting on you, timers), today's events on a time strip, what Watson did
-// for you today, your first few widgets, and one suggestion from the Brain. Empty parts simply don't show.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// The dashboard's first page, a workspace: a greeting, a view (Everything, School, Work, Personal, or
+// following the Mac's Focus), and that view's cards in your order and sizes: what's live, the schedule,
+// reminders you can tick off and add to (one card per list if you like), what Watson did, modes, widgets,
+// your AI team, the week, a suggestion. Customize moves, resizes, removes and adds cards per view
+// (src/shared/today.ts, saved in settings `today`).
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { Block, CalEvent, DashTile, DelegationData, HistoryData, Settings, UIState } from '@shared/types'
+import type { Mode } from '@shared/modes'
+import {
+  activeView,
+  addCard,
+  addable,
+  CARD_INFO,
+  cleanToday,
+  dueLabel,
+  moveCard,
+  removeCard,
+  resetView,
+  resizeCard,
+  setCardList,
+  VIEW_LABEL,
+  VIEWS,
+  type CardKind,
+  type TodayCard,
+  type TodayPrefs,
+  type TodayView,
+} from '@shared/today'
+import { desks, lookOf } from '@shared/agentRoom'
 import { AgentMark, STATUS } from './widgets/Delegation'
 import { TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
-import { Sparkle } from './components/Icons'
+import { Worker } from './components/Worker'
+import { Close, Plus, Sparkle } from './components/Icons'
 
+type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 const isToday = (ms: number, now = new Date()) => new Date(ms).toDateString() === now.toDateString()
 
@@ -27,23 +52,9 @@ function left(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
 
-export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData; onOpen: (tab: 'chat' | 'handoffs' | 'widgets') => void }) {
-  const [settings, setSettings] = useState<Settings | null>(null)
-  const [events, setEvents] = useState<CalEvent[] | null>(null)
-  const [tiles, setTiles] = useState<DashTile[]>([])
-  const [suggestion, setSuggestion] = useState<string | null>(null)
-  const [now, setNow] = useState(() => new Date())
-
+/** Reloads on mount, when the dashboard data changes and when the window comes back to the front. */
+function useReload(load: () => void, deps: unknown[]) {
   useEffect(() => {
-    const load = () => {
-      void window.watson.dashPreview('calendar', { range: 'today' }).then((b: Block | null) => setEvents(b?.type === 'calendar' ? b.data.days.flatMap((d) => d.events) : []))
-      // Only a layout the user already has: reading it first would set it up (from past answers) too early.
-      void window.watson.getSettings().then((st) => {
-        setSettings(st)
-        if (st.dashboardWidgets?.length) void window.watson.dashboard().then((t) => setTiles(t.slice(0, 4)))
-      })
-      void window.watson.brain().then((v) => setSuggestion(v?.profile.suggestions.find((x) => !x.offered)?.text ?? v?.profile.suggestions[0]?.text ?? null))
-    }
     load()
     const off = window.watson.onDashboard(load)
     window.addEventListener('focus', load)
@@ -51,7 +62,26 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
       off()
       window.removeEventListener('focus', load)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+}
+
+export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData; onOpen: (tab: OpenTab) => void }) {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [prefs, setPrefs] = useState<TodayPrefs | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [focusHelp, setFocusHelp] = useState(false)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [now, setNow] = useState(() => new Date())
+
+  useReload(() => {
+    void window.watson.getSettings().then((st) => {
+      setSettings(st)
+      setPrefs((p) => p ?? cleanToday(st.today))
+    })
   }, [])
+  useEffect(() => window.watson.refreshFocus(), [])
   // The clock moves only while something counts down (a timer), else once a minute.
   const counting = (s?.timers.length ?? 0) > 0
   useEffect(() => {
@@ -59,108 +89,627 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
     return () => clearInterval(t)
   }, [counting])
 
+  const save = useCallback((next: TodayPrefs) => {
+    setPrefs(next)
+    void window.watson.setSettings({ today: next })
+  }, [])
+
+  const focus = s?.focus?.name ?? null
+  const p = prefs ?? cleanToday(null)
+  const { view, byFocus } = activeView(p, focus)
+  const cards = p.layouts[view]
+  const pickView = (v: TodayView | 'auto') => save({ ...p, view: v })
+
+  const onDrop = (e: DragEvent, target: string) => {
+    e.preventDefault()
+    if (dragId && dragId !== target) save(moveCard(p, view, dragId, target))
+    setDragId(null)
+  }
+
+  return (
+    <div className={`today-page${editing ? ' editing' : ''}`} data-view={view}>
+      <header className="today-hero">
+        <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
+        <div className="today-hero-text">
+          <h1>{greeting(now, settings)}</h1>
+          <p>{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        </div>
+        <button className={`btn small${editing ? ' primary' : ''} today-edit`} onClick={() => (setEditing(!editing), setAdding(false))}>
+          {editing ? 'Done' : 'Customize'}
+        </button>
+      </header>
+
+      <div className="today-views">
+        <div className="segmented today-seg" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={p.view === 'auto'} className={p.view === 'auto' ? 'on' : ''} onClick={() => pickView('auto')} title="Follow your Mac's Focus">
+            Auto
+          </button>
+          {VIEWS.map((v) => (
+            <button key={v} role="tab" aria-selected={p.view === v} className={`${p.view === v ? 'on' : ''}${p.view === 'auto' && view === v ? ' auto' : ''}`} onClick={() => pickView(v)}>
+              {VIEW_LABEL[v]}
+            </button>
+          ))}
+        </div>
+        <button className={`focus-chip${focus ? ' on' : ''}`} onClick={() => setFocusHelp(!focusHelp)} aria-expanded={focusHelp}>
+          <i aria-hidden />
+          {focus ? `${focus} Focus${byFocus ? ` · ${VIEW_LABEL[view]}` : ''}` : 'No Focus'}
+        </button>
+      </div>
+      {focusHelp && <FocusPanel s={s} p={p} onSave={save} onClose={() => setFocusHelp(false)} />}
+
+      <div className="today-cards">
+        {cards.map((c, i) => (
+          <CardFrame
+            key={c.id}
+            c={c}
+            editing={editing}
+            first={i === 0}
+            last={i === cards.length - 1}
+            dragging={dragId === c.id}
+            onDragStart={() => setDragId(c.id)}
+            onDragEnd={() => setDragId(null)}
+            onDrop={(e) => onDrop(e, c.id)}
+            onMove={(d) => save(moveCard(p, view, c.id, d))}
+            onResize={() => save(resizeCard(p, view, c.id))}
+            onRemove={() => save(removeCard(p, view, c.id))}
+            onList={(l) => save(setCardList(p, view, c.id, l))}
+          >
+            <CardBody c={c} s={s} h={h} now={now} editing={editing} onOpen={onOpen} plan={settings?.modelSource === 'plan'} />
+          </CardFrame>
+        ))}
+        {editing && (
+          <div className="today-add-wrap">
+            {adding ? (
+              <AddCards kinds={addable(p, view)} onAdd={(k, list) => (save(addCard(p, view, k, list)), setAdding(false))} onClose={() => setAdding(false)} />
+            ) : (
+              <button className="today-add" onClick={() => setAdding(true)}>
+                <Plus size={14} /> Add a card to {VIEW_LABEL[view]}
+              </button>
+            )}
+            <button className="btn small ghost today-reset" onClick={() => save(resetView(p, view))}>
+              Reset {VIEW_LABEL[view]}
+            </button>
+          </div>
+        )}
+        {!cards.length && !editing && (
+          <div className="today-empty">
+            <p>{VIEW_LABEL[view]} has no cards.</p>
+            <button className="btn small primary" onClick={() => setEditing(true)}>
+              Customize
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** How Watson follows the Focus: what is on now, which view it opens, and how to let Watson see it. */
+function FocusPanel({ s, p, onSave, onClose }: { s: UIState | null; p: TodayPrefs; onSave: (p: TodayPrefs) => void; onClose: () => void }) {
+  const f = s?.focus
+  const name = f?.name ?? null
+  const key = name?.trim().toLowerCase() ?? ''
+  const mapped = key ? (p.focusViews[key] ?? null) : null
+  const [copied, setCopied] = useState('')
+  const copy = (t: string) => {
+    void navigator.clipboard?.writeText(t)
+    setCopied(t)
+    setTimeout(() => setCopied(''), 1500)
+  }
+  return (
+    <section className="focus-panel" aria-label="Focus">
+      <header>
+        <b>{name ? `${name} Focus is on` : 'No Focus is on'}</b>
+        <button className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Close size={10} />
+        </button>
+      </header>
+      {name && (
+        <label className="focus-map">
+          While it’s on, show
+          <select
+            value={mapped ?? ''}
+            onChange={(e) => {
+              const v = e.target.value as TodayView | ''
+              const focusViews = { ...p.focusViews }
+              if (v) focusViews[key] = v
+              else delete focusViews[key]
+              onSave({ ...p, focusViews, view: 'auto' })
+            }}
+          >
+            <option value="">{`Guess from its name`}</option>
+            {VIEWS.map((v) => (
+              <option key={v} value={v}>
+                {VIEW_LABEL[v]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {f?.access !== 'ok' && (
+        <div className="focus-how">
+          <p>Watson can’t read your Focus yet. Either:</p>
+          <ol>
+            <li>
+              Turn on <b>Full Disk Access</b> for Watson (System Settings → Privacy &amp; Security), or
+            </li>
+            <li>
+              In <b>Shortcuts → Automation</b>, add “When Work Focus turns on” → <b>Open URL</b>{' '}
+              <button className="focus-url" onClick={() => copy('watson://focus?name=Work')}>
+                {copied === 'watson://focus?name=Work' ? 'Copied' : 'watson://focus?name=Work'}
+              </button>{' '}
+              and “turns off” →{' '}
+              <button className="focus-url" onClick={() => copy('watson://focus?off')}>
+                {copied === 'watson://focus?off' ? 'Copied' : 'watson://focus?off'}
+              </button>
+              . Do the same for School.
+            </li>
+          </ol>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The card list's "Add" picker: what each card does; a reminders card asks for its list. */
+function AddCards({ kinds, onAdd, onClose }: { kinds: CardKind[]; onAdd: (k: CardKind, list?: string) => void; onClose: () => void }) {
+  const [lists, setLists] = useState<string[]>([])
+  const [pickList, setPickList] = useState(false)
+  useEffect(() => void window.watson.todayReminders().then((r) => setLists(r.lists)), [])
+  return (
+    <section className="today-addsheet" aria-label="Add a card">
+      <header>
+        <b>{pickList ? 'Which Reminders list?' : 'Add a card'}</b>
+        <button className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Close size={10} />
+        </button>
+      </header>
+      <div className="today-addgrid">
+        {pickList ? (
+          <>
+            <button className="today-addopt" onClick={() => onAdd('reminders')}>
+              <b>All lists</b>
+              <span>Everything due, soonest first</span>
+            </button>
+            {lists.map((l) => (
+              <button key={l} className="today-addopt" onClick={() => onAdd('reminders', l)}>
+                <b>{l}</b>
+                <span>Only this list</span>
+              </button>
+            ))}
+          </>
+        ) : (
+          kinds.map((k) => (
+            <button key={k} className="today-addopt" data-kind={k} onClick={() => (k === 'reminders' ? setPickList(true) : onAdd(k))}>
+              <b>{CARD_INFO[k].title}</b>
+              <span>{CARD_INFO[k].about}</span>
+            </button>
+          ))
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** One card's frame: in Customize, a grip to drag, arrows, a size switch, remove, and a list picker. */
+function CardFrame(props: {
+  c: TodayCard
+  editing: boolean
+  first: boolean
+  last: boolean
+  dragging: boolean
+  children: ReactNode
+  onDragStart: () => void
+  onDragEnd: () => void
+  onDrop: (e: DragEvent) => void
+  onMove: (d: number) => void
+  onResize: () => void
+  onRemove: () => void
+  onList: (l: string) => void
+}) {
+  const { c, editing } = props
+  const [over, setOver] = useState(false)
+  const [lists, setLists] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (editing && c.kind === 'reminders' && !lists) void window.watson.todayReminders().then((r) => setLists(r.lists))
+  }, [editing, c.kind, lists])
+  return (
+    <section
+      className={`today-card2 k-${c.kind} ${c.size}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}`}
+      data-card={c.id}
+      data-kind={c.kind}
+      draggable={editing}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move'
+        props.onDragStart()
+      }}
+      onDragEnd={props.onDragEnd}
+      onDragOver={(e) => {
+        if (!editing) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        props.onDrop(e)
+      }}
+    >
+      {editing && (
+        <div className="card-tools">
+          <span className="card-grip" aria-hidden>
+            ⋮⋮
+          </span>
+          <span className="card-tools-name">{CARD_INFO[c.kind].title}</span>
+          {c.kind === 'reminders' && (
+            <select className="card-list" value={c.list ?? ''} onChange={(e) => props.onList(e.target.value)} aria-label="Which list">
+              <option value="">All lists</option>
+              {[...new Set([...(lists ?? []), ...(c.list ? [c.list] : [])])].map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="card-tool" onClick={() => props.onMove(-1)} disabled={props.first} aria-label="Move up" title="Move up">
+            ↑
+          </button>
+          <button className="card-tool" onClick={() => props.onMove(1)} disabled={props.last} aria-label="Move down" title="Move down">
+            ↓
+          </button>
+          <button className="card-tool" onClick={props.onResize} aria-label={c.size === 'full' ? 'Make it half width' : 'Make it full width'} title={c.size === 'full' ? 'Half width' : 'Full width'}>
+            {c.size === 'full' ? '½' : '⤢'}
+          </button>
+          <button className="card-tool remove" onClick={props.onRemove} aria-label={`Remove ${CARD_INFO[c.kind].title}`} title="Remove">
+            <Close size={9} />
+          </button>
+        </div>
+      )}
+      <div className="card-body">{props.children}</div>
+    </section>
+  )
+}
+
+function CardHead({ title, count, action, onAction, dot }: { title: string; count?: number | string; action?: string; onAction?: () => void; dot?: string }) {
+  return (
+    <header className="card-head">
+      {dot && <i className="card-dot" style={{ background: dot }} aria-hidden />}
+      <h3>{title}</h3>
+      {count !== undefined && <span className="today-count">{count}</span>}
+      {action && (
+        <button className="card-action" onClick={onAction}>
+          {action}
+        </button>
+      )}
+    </header>
+  )
+}
+
+function CardBody({ c, s, h, now, editing, onOpen, plan }: { c: TodayCard; s: UIState | null; h: HistoryData; now: Date; editing: boolean; onOpen: (t: OpenTab) => void; plan: boolean }) {
+  switch (c.kind) {
+    case 'now':
+      return <NowCard s={s} now={now} onOpen={onOpen} />
+    case 'events':
+      return <EventsCard now={now} />
+    case 'reminders':
+      return <RemindersCard list={c.list} now={now} editing={editing} />
+    case 'done':
+      return <DoneCard h={h} now={now} onOpen={onOpen} />
+    case 'modes':
+      return <ModesCard s={s} onOpen={onOpen} />
+    case 'widgets':
+      return <WidgetsCard />
+    case 'agents':
+      return <AgentsCard s={s} h={h} onOpen={onOpen} />
+    case 'insights':
+      return <Insights h={h} now={now} plan={plan} />
+    case 'suggestion':
+      return <SuggestionCard />
+  }
+}
+
+function NowCard({ s, now, onOpen }: { s: UIState | null; now: Date; onOpen: (t: OpenTab) => void }) {
   const live = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status))
   const asks = (s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending')
   const timers = s?.timers ?? []
-  const today = (events ?? []).filter((e) => !e.allDay)
-  const upcoming = today.filter((e) => e.end > now.getTime())
+  if (!live.length && !asks.length && !timers.length)
+    return (
+      <div className="now-quiet">
+        <i aria-hidden /> All quiet: nothing running, nothing waiting on you.
+      </div>
+    )
+  return (
+    <div className="today-now">
+      {asks.map((a) => (
+        <button key={a.id} className="now-card attention" onClick={() => onOpen('handoffs')}>
+          <AgentMark name={a.agent} size={22} />
+          <span className="now-text">
+            <b>{a.agent}</b>
+            <span>{a.question}</span>
+          </span>
+          <i className="now-dot amber" aria-hidden />
+        </button>
+      ))}
+      {live.map((j: DelegationData) => (
+        <button key={j.jobId} className="now-card" onClick={() => onOpen('handoffs')}>
+          <AgentMark name={j.agent} size={22} />
+          <span className="now-text">
+            <b>{j.agent}</b>
+            <span>{j.prompt}</span>
+          </span>
+          <span className="now-status">{STATUS[j.status]}</span>
+        </button>
+      ))}
+      {timers.map((t) => (
+        <div key={t.id} className="now-card timer">
+          <span className="now-ring" style={{ '--p': t.kind === 'timer' ? Math.min(1, Math.max(0, 1 - (t.endsAt - now.getTime()) / (t.durationSec * 1000))) : 0 } as React.CSSProperties} aria-hidden />
+          <span className="now-text">
+            <b>{t.label ? `${t.label[0].toUpperCase()}${t.label.slice(1)}` : t.kind === 'alarm' ? 'Alarm' : 'Timer'}</b>
+            <span>{t.kind === 'alarm' ? hm(t.endsAt) : left(t.endsAt - now.getTime())}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function EventsCard({ now }: { now: Date }) {
+  const [events, setEvents] = useState<CalEvent[] | null>(null)
+  useReload(() => void window.watson.dashPreview('calendar', { range: 'today' }).then((b: Block | null) => setEvents(b?.type === 'calendar' ? b.data.days.flatMap((d) => d.events) : [])), [])
+  const timed = (events ?? []).filter((e) => !e.allDay)
+  const allDay = (events ?? []).filter((e) => e.allDay)
+  const next = timed.filter((e) => e.end > now.getTime()).slice(0, 4)
+  return (
+    <>
+      <CardHead title="Schedule" count={next.length ? `${next.length} ahead` : undefined} action="Calendar" onAction={() => window.watson.openKind('calendar')} />
+      {events === null ? (
+        <div className="card-skeleton" aria-hidden />
+      ) : !events.length ? (
+        <p className="card-empty">Nothing on your calendar today.</p>
+      ) : (
+        <>
+          {allDay.length > 0 && (
+            <div className="allday">
+              {allDay.map((e, i) => (
+                <span key={i} className="allday-chip" style={{ '--c': e.color || 'rgb(var(--accent-rgb))' } as React.CSSProperties}>
+                  {e.title}
+                </span>
+              ))}
+            </div>
+          )}
+          {timed.length > 0 && <TimeStrip events={timed} now={now} />}
+          {next.length > 0 && (
+            <ul className="event-list">
+              {next.map((e, i) => (
+                <li key={`${e.start}-${i}`} style={{ '--c': e.color || 'rgb(var(--accent-rgb))' } as React.CSSProperties}>
+                  <time>{hm(e.start)}</time>
+                  <b>{e.title}</b>
+                  {e.start <= now.getTime() && <em>now</em>}
+                  {e.location && <span>{e.location}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+type Rem = { id: string; title: string; due?: number; list: string; color: string }
+
+/** Open reminders (one list or all), soonest first: tick one off, or add one at the bottom. */
+function RemindersCard({ list, now, editing }: { list?: string; now: Date; editing: boolean }) {
+  const [items, setItems] = useState<Rem[] | null>(null)
+  const [note, setNote] = useState<string | undefined>()
+  const [all, setAll] = useState(false)
+  const [ticking, setTicking] = useState<Set<string>>(new Set())
+  const [text, setText] = useState('')
+  const [err, setErr] = useState('')
+  const load = useCallback(() => {
+    void window.watson.todayReminders(list).then((r) => {
+      setItems(r.items)
+      setNote(r.note)
+    })
+  }, [list])
+  useReload(load, [load])
+
+  const tick = async (r: Rem) => {
+    setTicking((t) => new Set(t).add(r.id))
+    const res = await window.watson.completeReminder(r.title)
+    if (!res.ok) {
+      setErr(res.error ?? 'Couldn’t check it off.')
+      setTicking((t) => {
+        const n = new Set(t)
+        n.delete(r.id)
+        return n
+      })
+      return
+    }
+    // Let the tick show for a moment, then the row folds away.
+    setTimeout(() => {
+      setItems((xs) => xs?.filter((x) => x.id !== r.id) ?? xs)
+      load()
+    }, 650)
+  }
+  const add = async () => {
+    const t = text.trim()
+    if (!t) return
+    setText('')
+    const res = await window.watson.addTodayReminder(t, list)
+    if (!res.ok) setErr(res.error ?? 'Couldn’t add it.')
+    load()
+  }
+
+  const shown = all ? (items ?? []) : (items ?? []).slice(0, 7)
+  const overdue = (items ?? []).filter((i) => i.due && i.due < now.getTime()).length
+  return (
+    <>
+      <CardHead title={list ?? 'Reminders'} dot={items?.[0]?.color} count={items ? items.length : undefined} />
+      {overdue > 0 && <div className="rem-overdue">{overdue} overdue</div>}
+      {items === null ? (
+        <div className="card-skeleton" aria-hidden />
+      ) : !items.length ? (
+        <p className="card-empty">{note ?? (list ? `Nothing open in ${list}.` : 'Nothing to do. Nice.')}</p>
+      ) : (
+        <ul className="rem-list">
+          {shown.map((r) => {
+            const d = r.due ? dueLabel(r.due, now.getTime()) : null
+            const done = ticking.has(r.id)
+            return (
+              <li key={r.id} className={done ? 'done' : ''}>
+                <button className="rem-check" role="checkbox" aria-checked={done} aria-label={`Check off ${r.title}`} onClick={() => !done && void tick(r)} disabled={editing} style={{ '--c': r.color } as React.CSSProperties}>
+                  <i />
+                </button>
+                <span className="rem-text">
+                  <b>{r.title}</b>
+                  {(d || !list) && (
+                    <span className={d?.overdue ? 'overdue' : d?.soon ? 'soon' : ''}>
+                      {d?.text}
+                      {!list && r.list ? `${d ? ' · ' : ''}${r.list}` : ''}
+                    </span>
+                  )}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {items && items.length > 7 && (
+        <button className="today-more" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${items.length}`}
+        </button>
+      )}
+      {!editing && (
+        <form
+          className="rem-add"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void add()
+          }}
+        >
+          <Plus size={11} />
+          <input value={text} onChange={(e) => (setText(e.target.value), setErr(''))} placeholder={`Add to ${list ?? 'Reminders'}…`} aria-label={`Add to ${list ?? 'Reminders'}`} />
+        </form>
+      )}
+      {err && <div className="card-err">{err}</div>}
+    </>
+  )
+}
+
+function DoneCard({ h, now, onOpen }: { h: HistoryData; now: Date; onOpen: (t: OpenTab) => void }) {
   const done = useMemo(() => {
     const turns = h.turns.filter((t) => isToday(t.at, now) && t.you.trim()).map((t) => ({ at: t.at, what: t.title || t.you, agent: '' }))
     const jobs = h.jobs.filter((j) => isToday(j.at, now) && j.status === 'done').map((j) => ({ at: j.at, what: j.prompt, agent: j.agent }))
     return [...turns, ...jobs].sort((a, b) => b.at - a.at)
   }, [h, now])
-
-  const sub = [now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }), upcoming.length ? `${upcoming.length} event${upcoming.length === 1 ? '' : 's'} ahead` : ''].filter(Boolean).join(' · ')
-
   return (
-    <div className="today-page">
-      <header className="today-hero">
-        <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
-        <div>
-          <h1>{greeting(now, settings)}</h1>
-          <p>{sub}</p>
-        </div>
-      </header>
-
-      {(live.length > 0 || asks.length > 0 || timers.length > 0) && (
-        <section className="today-now" aria-label="Now">
-          {asks.map((a) => (
-            <button key={a.id} className="now-card attention" onClick={() => onOpen('handoffs')}>
-              <AgentMark name={a.agent} size={22} />
-              <span className="now-text">
-                <b>{a.agent}</b>
-                <span>{a.question}</span>
-              </span>
-              <i className="now-dot amber" aria-hidden />
-            </button>
+    <div className="today-done">
+      <CardHead title="Done for you" count={done.length || undefined} action={done.length > 6 ? `${done.length - 6} more` : undefined} onAction={() => onOpen('chat')} />
+      {!done.length ? (
+        <p className="card-empty">Nothing yet today. Ask Watson anything.</p>
+      ) : (
+        <ul>
+          {done.slice(0, 6).map((d, i) => (
+            <li key={`${d.at}-${i}`}>
+              <time>{hm(d.at)}</time>
+              {d.agent && <AgentMark name={d.agent} size={14} />}
+              <span>{d.what}</span>
+            </li>
           ))}
-          {live.map((j: DelegationData) => (
-            <button key={j.jobId} className="now-card" onClick={() => onOpen('handoffs')}>
-              <AgentMark name={j.agent} size={22} />
-              <span className="now-text">
-                <b>{j.agent}</b>
-                <span>{j.prompt}</span>
-              </span>
-              <span className="now-status">{STATUS[j.status]}</span>
-            </button>
-          ))}
-          {timers.map((t) => (
-            <div key={t.id} className="now-card timer">
-              <span className="now-ring" style={{ '--p': t.kind === 'timer' ? Math.min(1, Math.max(0, 1 - (t.endsAt - now.getTime()) / (t.durationSec * 1000))) : 0 } as React.CSSProperties} aria-hidden />
-              <span className="now-text">
-                <b>{t.label ? `${t.label[0].toUpperCase()}${t.label.slice(1)}` : t.kind === 'alarm' ? 'Alarm' : 'Timer'}</b>
-                <span>{t.kind === 'alarm' ? hm(t.endsAt) : left(t.endsAt - now.getTime())}</span>
-              </span>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {today.length > 0 && <TimeStrip events={today} now={now} />}
-
-      <Insights h={h} now={now} plan={settings?.modelSource === 'plan'} />
-
-      <div className="today-grid">
-        {done.length > 0 && (
-          <section className="today-card done">
-            <header>
-              <h3>Done for you</h3>
-              <span className="today-count">{done.length}</span>
-            </header>
-            <ul>
-              {done.slice(0, 6).map((d, i) => (
-                <li key={`${d.at}-${i}`}>
-                  <time>{hm(d.at)}</time>
-                  {d.agent && <AgentMark name={d.agent} size={14} />}
-                  <span>{d.what}</span>
-                </li>
-              ))}
-            </ul>
-            {done.length > 6 && (
-              <button className="today-more" onClick={() => onOpen('chat')}>
-                {done.length - 6} more
-              </button>
-            )}
-          </section>
-        )}
-        {tiles.length > 0 && (
-          <section className="today-card tiles" aria-label="Widgets">
-            {tiles.map((t) => (
-              <button key={t.widget.id} className="today-tile" data-type={t.widget.kind} onClick={() => (t.widget.kind === 'web' ? window.watson.openWebClip(t.widget.id) : window.watson.openKind(t.widget.kind))}>
-                <TileBody kind={t.widget.kind} b={t.block} size="small" k={0.82} onSignIn={() => window.watson.openWebClip(t.widget.id)} />
-              </button>
-            ))}
-          </section>
-        )}
-      </div>
-
-      {suggestion && (
-        <button className="today-suggest" onClick={() => window.watson.ask(suggestion.replace(/[?.]$/, '').replace(/^.*?:\s*/, ''))}>
-          <Sparkle size={13} />
-          <span>{suggestion}</span>
-        </button>
+        </ul>
       )}
     </div>
+  )
+}
+
+/** Modes live here now: start or stop one with a click; "All modes" opens the full list (make, share, import). */
+function ModesCard({ s, onOpen }: { s: UIState | null; onOpen: (t: OpenTab) => void }) {
+  const [list, setList] = useState<Mode[]>([])
+  useEffect(() => {
+    const load = () => void window.watson.modes().then((r) => setList(r.modes))
+    load()
+    return window.watson.onModes(load)
+  }, [])
+  const on = s?.mode?.id ?? null
+  return (
+    <>
+      <CardHead title="Modes" action="All modes" onAction={() => onOpen('modes')} />
+      <div className="mode-chips">
+        {list.map((m) => {
+          const isOn = on === m.id
+          return (
+            <button key={m.id} className={`mode-chip${isOn ? ' on' : ''}`} style={{ ['--mode' as string]: m.color }} title={m.description} aria-pressed={isOn} onClick={() => (isOn ? window.watson.stopMode() : window.watson.startMode(m.id))} data-mode-id={m.id}>
+              <span className="mode-chip-orb">
+                <Orb phase={isOn ? 'speaking' : 'idle'} size={22} area={{ shape: m.shape, color: m.color }} hold />
+              </span>
+              <span className="mode-chip-name">{m.name}</span>
+              {isOn && <span className="mode-chip-stop">Stop</span>}
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function WidgetsCard() {
+  const [tiles, setTiles] = useState<DashTile[] | null>(null)
+  // Only a layout the user already has: reading it first would set it up (from past answers) too early.
+  useReload(() => void window.watson.getSettings().then((st) => (st.dashboardWidgets?.length ? void window.watson.dashboard().then((t) => setTiles(t.slice(0, 4))) : setTiles([]))), [])
+  if (tiles && !tiles.length) return <p className="card-empty">No widgets yet. Add some in Widgets.</p>
+  return (
+    <div className="today-tiles" aria-label="Widgets">
+      {(tiles ?? []).map((t) => (
+        <button key={t.widget.id} className="today-tile" data-type={t.widget.kind} onClick={() => (t.widget.kind === 'web' ? window.watson.openWebClip(t.widget.id) : window.watson.openKind(t.widget.kind))}>
+          <TileBody kind={t.widget.kind} b={t.block} size="small" k={0.82} onSignIn={() => window.watson.openWebClip(t.widget.id)} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Your AI team in a line each: who's working, a little worker, a click to open the room. */
+function AgentsCard({ s, h, onOpen }: { s: UIState | null; h: HistoryData; onOpen: (t: OpenTab) => void }) {
+  const agents = s?.handTo?.length ? s.handTo : (s?.agents ?? [])
+  const team = desks(agents, h.jobs, Date.now(), new Set((s?.asks ?? []).filter((a) => a.state === 'open').map((a) => a.agentId)), s?.jobs ?? [], { musicPlaying: Boolean(s?.nowPlaying?.playing) }).slice(0, 5)
+  const working = team.filter((d) => d.pose !== 'idle' && d.pose !== 'cheer').length
+  return (
+    <>
+      <CardHead title="AI team" count={working ? `${working} working` : undefined} action="Open room" onAction={() => onOpen('handoffs')} />
+      {!team.length ? (
+        <p className="card-empty">Turn on your AI apps in Settings → AI apps.</p>
+      ) : (
+        <ul className="team-list">
+          {team.map((d) => (
+            <li key={d.id}>
+              <button onClick={() => onOpen('handoffs')}>
+                <span className="team-worker">
+                  <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={false} />
+                </span>
+                <span className="team-text">
+                  <b>{d.name}</b>
+                  <span>{d.say || (d.enabled ? 'Ready' : 'Turned off')}</span>
+                </span>
+                {d.today > 0 && <span className="today-count">{d.today}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+function SuggestionCard() {
+  const [suggestion, setSuggestion] = useState<string | null | undefined>(undefined)
+  useReload(() => void window.watson.brain().then((v) => setSuggestion(v?.profile.suggestions.find((x) => !x.offered)?.text ?? v?.profile.suggestions[0]?.text ?? null)), [])
+  if (!suggestion) return <p className="card-empty">{suggestion === null ? 'No suggestion right now: Watson learns more as you use it.' : ''}</p>
+  return (
+    <button className="today-suggest" onClick={() => window.watson.ask(suggestion.replace(/[?.]$/, '').replace(/^.*?:\s*/, ''))}>
+      <Sparkle size={13} />
+      <span>{suggestion}</span>
+    </button>
   )
 }
 

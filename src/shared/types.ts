@@ -443,6 +443,8 @@ export type UIState = {
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
+  /** The Mac's Focus ("Work", "School"), for the Today page's view. `access`: can Watson read the Focus files. */
+  focus?: { name: string | null; source: 'system' | 'shortcut' | null; access: 'ok' | 'denied' | 'missing' }
   layout: IslandLayout
   pillShape: PillShape
   lightIntensity?: 'subtle' | 'normal' | 'vivid'
@@ -559,6 +561,8 @@ export type Settings = {
   hiddenTiles: string[]
   /** The dashboard's Watson widgets, in order (unset until first read: seeded from history or the defaults). */
   dashboardWidgets?: DashWidget[]
+  /** The Today page: its views (Everything, School, Work, Personal), each with its own cards (src/shared/today.ts). */
+  today?: import('./today').TodayPrefs
   /** Simple questions (homework, definitions, explanations) go to a free AI website that is turned on in AI apps. */
   freeAnswers: boolean
   /** Which free sites to try first (agent ids; see FREE_PROVIDERS). */
@@ -652,6 +656,14 @@ export type WatsonAPI = {
   agentChats: (agentId: string) => Promise<{ chats: { title: string; current?: boolean }[]; note?: string }>
   /** Brings the AI's Mac app (or its website) forward. */
   openAgent: (agentId: string) => void
+  /** Open reminders for a Today card (one list, or all) and the names of every list. */
+  todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
+  /** Ticks a reminder off (by its title, as the helper finds it). */
+  completeReminder: (title: string) => Promise<{ ok: boolean; error?: string }>
+  /** Adds one reminder from a Today card. */
+  addTodayReminder: (title: string, list?: string) => Promise<{ ok: boolean; error?: string }>
+  /** Reads the Mac's Focus again now. */
+  refreshFocus: () => void
   /** Answer what an AI is waiting for (its card): `hash` is the version on screen (an older one is refused). */
   answerAgentAsk: (id: string, hash: string, answer: import('./agentAsk').AskAnswer | { type: 'file' } | { type: 'dismiss' }) => void
   /** Shows a waiting question's card in the panel (from the tray or the dashboard). */

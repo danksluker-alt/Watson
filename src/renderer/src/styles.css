@@ -14671,3 +14671,748 @@ html[data-appearance='glass'] .card {
 .ag-thread::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ---- Today as a workspace: views, cards in your order and sizes, Customize ---- */
+.today-hero-text {
+  flex: 1;
+  min-width: 0;
+}
+.today-edit {
+  -webkit-app-region: no-drag;
+  align-self: center;
+}
+.today-views {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: -6px;
+}
+.today-seg {
+  margin: 0;
+}
+.today-seg button {
+  padding: 4px 12px;
+}
+.today-seg button {
+  position: relative;
+}
+/* The view Auto picked (from the Focus): its name lights up with a small dot under it, no second "selected" box. */
+.today-seg button.auto {
+  color: var(--label);
+}
+.today-seg button.auto::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: rgb(var(--accent-rgb));
+}
+.focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label-2);
+  font: 500 12px/1.3 var(--font);
+  cursor: pointer;
+}
+.focus-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--label-3);
+}
+.focus-chip.on {
+  color: var(--label);
+  background: rgba(var(--accent-rgb), 0.12);
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.4);
+}
+.focus-chip.on i {
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.2);
+}
+.focus-chip:focus-visible,
+.card-tool:focus-visible,
+.card-action:focus-visible,
+.rem-check:focus-visible,
+.mode-chip:focus-visible,
+.today-addopt:focus-visible,
+.head-back:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+  outline-offset: 2px;
+}
+.focus-panel,
+.today-addsheet {
+  padding: 12px 14px 14px;
+  border-radius: var(--r-md);
+  background: var(--card-strong, var(--card));
+  box-shadow:
+    inset 0 0 0 0.5px var(--hairline),
+    0 10px 30px rgba(0, 0, 0, 0.25);
+  animation: today-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.focus-panel header,
+.today-addsheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--label);
+}
+.focus-map {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--label-2);
+}
+.focus-map select,
+.card-list {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  font: 500 12px var(--font);
+}
+.focus-how {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--label-2);
+}
+.focus-how p {
+  margin: 0 0 4px;
+}
+.focus-how ol {
+  margin: 0;
+  padding-left: 18px;
+}
+.focus-url {
+  border: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  font: 500 11.5px var(--mono);
+  cursor: pointer;
+}
+
+/* The cards: two columns, a full card spans both. */
+.today-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .today-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.today-card2 {
+  position: relative;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  animation: today-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    box-shadow 0.2s,
+    transform 0.2s,
+    opacity 0.2s;
+}
+.today-card2.full {
+  grid-column: 1 / -1;
+}
+.today-card2.k-now,
+.today-card2.k-suggestion,
+.today-card2.k-insights {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.today-card2.k-widgets {
+  padding: 10px;
+}
+.today-page.editing .today-card2 {
+  padding-top: 44px;
+  background: var(--card);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 6px 18px rgba(0, 0, 0, 0.18);
+  cursor: grab;
+}
+.today-page.editing .today-card2.k-now,
+.today-page.editing .today-card2.k-suggestion,
+.today-page.editing .today-card2.k-insights {
+  padding: 44px 12px 12px;
+}
+.today-card2.dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+.today-card2.over {
+  box-shadow:
+    inset 0 0 0 2px rgba(var(--accent-rgb), 0.8),
+    0 8px 24px rgba(0, 0, 0, 0.25) !important;
+  transform: scale(1.01);
+}
+.card-tools {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.card-grip {
+  color: var(--label-3);
+  font-size: 11px;
+  letter-spacing: -2px;
+  margin-right: 4px;
+}
+.card-tools-name {
+  flex: 1;
+  min-width: 0;
+  font: 600 11px/1 var(--font);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-tool {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label);
+  font: 600 12px/1 var(--font);
+  cursor: pointer;
+}
+.card-tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.card-tool:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.card-tool.remove:hover {
+  background: rgba(255, 69, 58, 0.25);
+  color: #ff8a80;
+}
+.today-page.editing .card-body {
+  pointer-events: none;
+  user-select: none;
+}
+.today-page.editing .card-body > * {
+  opacity: 0.85;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.card-head h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+.card-head .today-count {
+  margin-left: auto;
+}
+.card-action {
+  margin-left: auto;
+  border: 0;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--label-2);
+  font: 500 11.5px var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.card-head .today-count + .card-action {
+  margin-left: 8px;
+}
+.card-action:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.11);
+}
+.card-empty {
+  margin: 2px 0;
+  font-size: 12.5px;
+  color: var(--label-3);
+}
+.card-err {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #ff8a80;
+}
+.card-skeleton {
+  height: 64px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
+}
+.now-quiet {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  font-size: 12.5px;
+  color: var(--label-3);
+}
+.now-quiet i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  opacity: 0.7;
+}
+
+/* Schedule */
+.allday {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.allday-chip {
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  color: var(--label);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.today-card2 .today-strip {
+  margin: 0 0 8px;
+}
+.event-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.event-list li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, auto) auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0 7px 10px;
+  border-top: 0.5px solid var(--hairline);
+  position: relative;
+  font-size: 13px;
+}
+.event-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--c);
+}
+.event-list time {
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.event-list b {
+  font-weight: 500;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.event-list em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: rgb(var(--accent-rgb));
+  text-transform: uppercase;
+}
+.event-list span {
+  font-size: 11.5px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Reminders: round checks, soonest first, add at the bottom */
+.rem-overdue {
+  margin: -4px 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #ff8a80;
+}
+.rem-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rem-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 0.5px solid var(--hairline);
+  transition:
+    opacity 0.4s 0.25s,
+    transform 0.4s 0.25s;
+}
+.rem-list li:first-child {
+  border-top: 0;
+}
+.rem-list li.done {
+  opacity: 0.35;
+  transform: translateX(6px);
+}
+.rem-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1.6px solid var(--c, rgb(var(--accent-rgb)));
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.rem-check i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c, rgb(var(--accent-rgb)));
+  transform: scale(0);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.rem-check:hover i {
+  transform: scale(0.45);
+  opacity: 0.6;
+}
+.rem-check[aria-checked='true'] i {
+  transform: scale(1);
+  opacity: 1;
+}
+.rem-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rem-text b {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+.rem-text span {
+  font-size: 11.5px;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+.rem-text span.soon {
+  color: rgb(var(--accent-rgb));
+}
+.rem-text span.overdue {
+  color: #ff8a80;
+}
+.rem-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--label-3);
+}
+.rem-add input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--label);
+  font: 13px var(--font);
+}
+.rem-add:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5);
+}
+
+/* Done for you (inside a card) */
+.today-done ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.today-done li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--label);
+  border-top: 0.5px solid var(--hairline);
+}
+.today-done li:first-child {
+  border-top: 0;
+}
+.today-done time {
+  flex: none;
+  width: 58px;
+  font-size: 11.5px;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+.today-done li span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Modes as chips with their orb */
+.mode-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  font: 500 12.5px var(--font);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+.mode-chip:hover {
+  background: color-mix(in srgb, var(--mode) 16%, transparent);
+  transform: translateY(-1px);
+}
+.mode-chip.on {
+  background: color-mix(in srgb, var(--mode) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mode) 70%, transparent);
+}
+.mode-chip-orb {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+}
+.mode-chip-stop {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--mode) 80%, #fff);
+}
+
+/* Widgets and the AI team */
+.today-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.today-card2.full .today-tiles {
+  grid-template-columns: repeat(4, 1fr);
+}
+.team-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.team-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 6px 4px 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.team-list button:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.team-worker {
+  flex: none;
+  width: 54px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #232634, #1a1c25 86%);
+}
+.team-worker .worker {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.team-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.team-text b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+}
+.team-text span {
+  font-size: 11.5px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-list .today-count {
+  font-size: 14px;
+}
+
+/* Add a card */
+.today-add-wrap {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.today-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--label-2);
+  font: 600 13px var(--font);
+  cursor: pointer;
+}
+.today-add:hover {
+  border-color: rgba(var(--accent-rgb), 0.6);
+  color: var(--label);
+}
+.today-addsheet {
+  width: 100%;
+  box-sizing: border-box;
+}
+.today-addgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+.today-addopt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.today-addopt:hover {
+  background: rgba(var(--accent-rgb), 0.12);
+}
+.today-addopt b {
+  font-size: 13px;
+}
+.today-addopt span {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.today-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  padding: 40px 0;
+  color: var(--label-3);
+}
+.today-empty p {
+  margin: 0;
+}
+.head-back {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(var(--accent-rgb));
+  font: 500 12.5px var(--font);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-card2,
+  .focus-panel,
+  .today-addsheet,
+  .rem-list li,
+  .rem-check i,
+  .mode-chip {
+    animation: none;
+    transition: none;
+  }
+}
+.today-page.editing .card-head {
+  display: none;
+}

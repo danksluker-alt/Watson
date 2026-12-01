@@ -167,6 +167,8 @@ export function startMockApi(port) {
     if (/homework on canvas/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
     if (/canvas to do list/.test(t)) return { tools: [{ name: 'desktop_widgets', input: { app: 'Canvas' } }] }
     if (/due in canvas/.test(t)) return { tools: [{ name: 'look', input: { app: 'Canvas' } }] }
+    // A class page into Reminders: the model asks for the whole page (the user said "all").
+    if (/homework from learning suite/.test(t)) return { tools: [{ name: 'look', input: { app: 'Learning Suite', whole_page: true } }] }
     if (/^look at robinhood/.test(t)) return { tools: [{ name: 'look', input: { app: 'Robinhood', screenshot: true } }] }
     if (/^send a screenshot of this to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: "What's wrong here? The screenshot shows it.", sensitive: false, chat: 'new', attach_screenshot: true } }] }
     if (/^follow up with claude:/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: text.replace(/^follow up with claude:\s*/i, '').replace(/^./, (c) => c.toUpperCase()), sensitive: false, chat: 'current' } }] }
@@ -324,6 +326,24 @@ export function startMockApi(port) {
     // Connections (mock-connect.mjs): triage, Mail drafts, use_tool_server.
     const connected = connectReply(body, text, results)
     if (connected) return connected
+    // The whole Learning Suite page came back: every assignment goes in ONE add_reminder call, each with its date.
+    if (results.length && /homework from learning suite/i.test(text) && results.some((x) => JSON.stringify(x.content).includes('<screen_text>'))) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
+      const items = []
+      for (const line of r.split('\n')) {
+        const m = /^(.+?) · Due \w+, (\w+) (\d+), 11:59 PM(?: · (Testing Center))?/.exec(line)
+        if (!m) continue
+        const month = { Dec: '12', Jan: '01' }[m[2]] ?? '12'
+        items.push({ title: m[1], due: `2026-${month}-${m[3].padStart(2, '0')}T23:59`, ...(m[4] ? { notes: m[4] } : {}) })
+      }
+      return { tools: [{ name: 'add_reminder', input: { list: 'School', items } }] }
+    }
+    if (results.length && /homework from learning suite/i.test(text) && results.some((x) => /reminders|already in/.test(JSON.stringify(x.content)))) {
+      const r = JSON.stringify(results.map((x) => x.content))
+      const n = /Added (\d+) reminders/.exec(r)?.[1]
+      const skipped = /(\d+) were already there/.exec(r)?.[1]
+      return { text: n ? `Done: ${n} assignments are in your School list${skipped ? `, ${skipped} were already there` : ''}.` : /already in School/.test(r) ? 'They were all already in your School list.' : 'Something went wrong.', tools: [] }
+    }
     // The look tool's result for Robinhood: answer and draw the numbers.
     if (results.length && /^look at robinhood/i.test(text) && results.some((x) => JSON.stringify(x.content).includes('<screen_text>'))) {
       const r = JSON.stringify(results.map((x) => x.content))

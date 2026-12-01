@@ -2,7 +2,7 @@
 import type { CalEvent, CalendarData, RemindersData } from '@shared/types'
 import type { Helper } from '../helper'
 import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
-import { dueTime, existingList } from '@shared/reminderList'
+import { batchLabel, dueTime, existingList, planReminders, type ReminderItem } from '@shared/reminderList'
 
 const DAY = 86_400_000
 
@@ -102,44 +102,60 @@ export async function getReminders(helper: Helper, list?: string, highlight?: st
   return {
     list,
     title: list ? list : 'Reminders',
-    items: raw.map((r) => ({ ...r, due: r.due ? r.due * 1000 : undefined })),
+    // Soonest first (overdue at the top), then the ones without a date in the order Reminders gives.
+    items: raw
+      .map((r, i) => ({ r: { ...r, due: r.due ? r.due * 1000 : undefined }, i }))
+      .sort((a, b) => (a.r.due ?? Infinity) - (b.r.due ?? Infinity) || a.i - b.i)
+      .map((x) => x.r),
     highlight,
   }
 }
 
-/** Adds each title to one list (the named one, made if missing, else the default). */
-/** Adds each title; later items go to the exact list the first one landed in. One that fails doesn't
- *  stop the rest, and the result says which went in, so a retry never duplicates the ones that did. */
-export async function addReminders(helper: Helper, r: { titles: string[]; due?: string; list?: string }): Promise<{ text: string; list: string; added: string[]; failed: string[] }> {
-  const due = r.due ? parseLocal(dueTime(r.due)) : undefined
+/**
+ * Adds a batch in one go: each item with its own due date (homework from a class page), repeats dropped and
+ * anything already open in that list skipped (`planReminders`). One short line back, never every title.
+ */
+export async function addReminders(helper: Helper, r: { items: ReminderItem[]; list?: string }): Promise<{ text: string; list: string; added: string[]; failed: string[]; skipped: string[]; label: string }> {
   let list = r.list
+  const open = await helper.request<RawReminder[]>('reminders.list', {}, 30_000).catch(() => [] as RawReminder[])
   // "grocery" goes to the user's "Groceries" (lists that have open reminders), not into a new list beside it.
-  if (list) {
-    const open = await helper.request<RawReminder[]>('reminders.list', {}, 30_000).catch(() => [] as RawReminder[])
-    list = existingList(list, open.map((x) => x.list)) ?? list
+  if (list) list = existingList(list, open.map((x) => x.list)) ?? list
+  const { add, skipped } = planReminders(r.items, open, list)
+  if (!add.length) {
+    const where = list ?? 'Reminders'
+    return { list: where, added: [], failed: [], skipped, label: 'nothing new', text: skipped.length ? `All ${skipped.length === 1 ? 'of it was' : `${skipped.length} were`} already in ${where}: nothing added. Say so in one short line.` : 'Nothing to add.' }
   }
   let listId: string | undefined
   let made = false
-  const added: string[] = []
+  const added: ReminderItem[] = []
   const failed: string[] = []
   let why = ''
-  for (const title of r.titles) {
+  for (const item of add) {
+    const due = item.due ? parseLocal(dueTime(item.due)) : undefined
     try {
-      const res = await helper.request<{ title: string; list: string; listId?: string; created?: boolean }>('reminders.add', { title, due: due ? due.getTime() / 1000 : undefined, list, listId }, 60_000)
+      const res = await helper.request<{ title: string; list: string; listId?: string; created?: boolean }>('reminders.add', { title: item.title, due: due ? due.getTime() / 1000 : undefined, list, listId, ...(item.notes ? { notes: item.notes } : {}) }, 60_000)
       list = res.list
       listId = res.listId ?? listId
       made ||= Boolean(res.created)
-      added.push(title)
+      added.push(item)
     } catch (e) {
-      failed.push(title)
+      failed.push(item.title)
       why ||= e instanceof Error ? e.message : String(e)
     }
   }
   if (!added.length) throw new Error(why || 'Reminders didn’t take them.')
-  const when = due ? ` for ${due.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''
-  const what = added.length === 1 ? `"${added[0]}"` : `${added.length} reminders (${added.join(', ')})`
-  const missed = failed.length ? ` Couldn't add ${failed.join(', ')}: ${why.replace(/[.\s]+$/, '')}. Say which didn't go in; never add the others again.` : ''
-  return { list: list ?? 'Reminders', added, failed, text: `Added ${what} to ${made ? 'a new list called ' : ''}${list}${when}.${missed}` }
+  const label = batchLabel(added)
+  const already = skipped.length ? ` ${skipped.length} ${skipped.length === 1 ? 'was' : 'were'} already there and skipped.` : ''
+  const missed = failed.length ? ` Couldn't add ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}: ${why.replace(/[.\s]+$/, '')}. Say which didn't go in; never add the others again.` : ''
+  const one = added.length === 1 && added[0].due ? ` for ${parseLocal(dueTime(added[0].due)).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''
+  return {
+    list: list ?? 'Reminders',
+    added: added.map((i) => i.title),
+    failed,
+    skipped,
+    label,
+    text: `Added ${label}${one} to ${made ? 'a new list called ' : ''}${list ?? 'Reminders'}.${already}${missed} ${added.length > 5 ? ' The list is on screen: confirm in one short sentence (how many, which list), never read the titles out.' : ''}`,
+  }
 }
 
 export async function completeReminder(helper: Helper, title: string): Promise<string> {

@@ -19,7 +19,10 @@ import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
 import { history } from './history'
 import { getStock } from './tools/stocks'
-import { getCalendar } from './tools/calendar'
+import { addReminders, completeReminder, getCalendar, getReminders } from './tools/calendar'
+import { existingList } from '@shared/reminderList'
+import { focusFromUrl } from '@shared/focus'
+import { FocusWatch } from './focus'
 import { spentToday, usageDays } from './usage'
 import { weeklyRecap } from '@shared/recap'
 import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
@@ -38,7 +41,7 @@ import { Dashboard } from './dashboard'
 import { clipName, WebClips } from './webclips'
 import { resolveSite } from '@shared/webclips'
 import { DATE_RULES, nowLine } from '@shared/widgetDates'
-import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin } from './chats'
+import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, withModes } from '@shared/aiApps'
@@ -103,6 +106,19 @@ const macRegion = () => app.getLocaleCountryCode() || undefined
 // Tests run against a throwaway profile.
 if (process.env.WATSON_USER_DATA) app.setPath('userData', process.env.WATSON_USER_DATA)
 if (!app.requestSingleInstanceLock()) app.quit()
+
+// The Mac's Focus for the Today page (files when allowed, else a Shortcuts automation's watson://focus link).
+const focusWatch = new FocusWatch((f) => store.set({ focus: f }))
+/** watson:// links: watson://focus?name=Work (a Shortcuts Focus automation), watson://focus?off. */
+function openWatsonUrl(url: string): void {
+  const focus = focusFromUrl(url)
+  if (focus !== undefined) focusWatch.fromShortcut(focus)
+}
+// macOS can hand over a link before the app is ready (it launched Watson for it).
+app.on('open-url', (e, url) => {
+  e.preventDefault()
+  openWatsonUrl(url)
+})
 
 const store = new Store()
 const helper = new Helper()
@@ -2271,11 +2287,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const said = fileNote ? `${note} ${fileNote}` : note
       return wantShot && !screenshot ? `${said} (No screenshot was attached: the user didn't ask for one in so many words.)` : said
     },
-    look: async (app, wantShot) => {
+    look: async (app, wantShot, wholePage) => {
+      // Everything on the page (a semester of homework): the full text, scrolled parts too, no picture.
+      const fullPage = Boolean(wholePage) || wantsWholePage(text)
       // "The problem on my screen" with no app named: one picture of the whole screen (the PDF beside the
       // app you were in counts), with the front window's text.
-      const whole = !app && POINTS_AT.test(text)
-      const r = await lookAt(app, (wantShot || whole) && (asksToSee(text) || whole), whole)
+      const whole = !fullPage && !app && POINTS_AT.test(text)
+      const r = await lookAt(app, !fullPage && (wantShot || whole) && (asksToSee(text) || whole), whole, fullPage)
       // Only when the app wasn't open and its desktop widget was read instead.
       return 'desktop' in r ? withWebOffer(app, r, (b) => offers.push(...b)) : r
     },
@@ -2591,22 +2609,23 @@ async function findOpenApp(name: string): Promise<LookTarget | null> {
  * Reads a window's text for the model. A screenshot is taken only when the user's words asked to
  * look/see (`shotAsked`) or the window has too little text to answer from. Nothing is clicked.
  */
-async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen = false): Promise<{ text: string; image?: string; desktop?: true }> {
+async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen = false, fullPage = false): Promise<{ text: string; image?: string; desktop?: true }> {
   if (!helper.ready) throw new Error('Reading the screen needs the voice helper running.')
   const target = name ? await findOpenApp(name) : await userApp()
   if (!target && name) return widgetsInstead(name)
   if (!target) throw new Error("I don't know which app you're looking at. Click into it, then ask again.")
-  const act = store.activity(`Looking at ${target.name}`)
+  const act = store.activity(fullPage ? `Reading all of ${target.name}` : `Looking at ${target.name}`)
   try {
-    const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match }, 12_000)
+    // `full`: the helper walks the whole page for longer (scrolled-out parts are in the page's accessibility tree too).
+    const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match, ...(fullPage ? { full: true } : {}) }, fullPage ? 20_000 : 12_000)
     if (target.match && !r.matched) {
       store.finishActivity(act, 'done')
       return widgetsInstead(target.name)
     }
-    const { text, clipped } = clipScreenText(r.lines ?? [])
+    const { text, clipped } = clipScreenText(r.lines ?? [], fullPage ? WHOLE_PAGE_MAX : undefined)
     let image: string | undefined
     let shotNote = ''
-    if (shotAsked || textTooThin(text)) {
+    if (shotAsked || (!fullPage && textTooThin(text))) {
       try {
         image = (await helper.request<{ image: string }>('screen.capture', { bundleId: target.bundleId, match: target.match, maxSide: 1280, quality: 0.7, ...(wholeScreen ? { display: true } : {}) }, 20_000)).image
       } catch (e) {
@@ -2614,10 +2633,13 @@ async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen 
       }
     }
     store.finishActivity(act, 'done')
-    console.log(`[watson] looked at a window: ${text.length} characters${image ? ', with a screenshot' : ''}`)
+    console.log(`[watson] looked at a window${fullPage ? ' (whole page)' : ''}: ${text.length} characters${image ? ', with a screenshot' : ''}`)
+    const pageNote = fullPage
+      ? `\nThis is the whole page, including what is scrolled out of view${clipped ? ' (the end was cut: say the list may be longer and offer to read the rest)' : ''}. To put its items in Reminders or Calendar, make ONE add_reminder call with \`items\` (each with its own due date and a short course/notes when the page gives one), then say one short line.`
+      : ''
     const where = [`App: ${r.app || target.name}`, r.title ? `Window: ${r.title}` : '', r.url ? `Page: ${r.url}` : ''].filter(Boolean).join(' · ')
     return {
-      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${image ? (wholeScreen ? '\nA picture of the whole screen is attached (the text above is only the front window; what the user means may be elsewhere on screen).' : '\nA screenshot of the window is attached.') : ''}${shotNote}\n${nowLine(new Date())} Place any dates on it against today: earlier ones are past, not "tonight".\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
+      text: `${where}\n<screen_text>\n${text || '(no readable text)'}${clipped ? '\n[…cut]' : ''}\n</screen_text>${pageNote}${image ? (wholeScreen ? '\nA picture of the whole screen is attached (the text above is only the front window; what the user means may be elsewhere on screen).' : '\nA screenshot of the window is attached.') : ''}${shotNote}\n${nowLine(new Date())} Place any dates on it against today: earlier ones are past, not "tonight".\nRead only: Watson cannot click, type, trade or change anything in this app. Explain what is there; never offer to act in it.`,
       image,
     }
   } catch (e) {
@@ -4219,6 +4241,37 @@ function registerIpc() {
     }),
   )
   // A click on a Watson tile opens the app it comes from (Weather, Calendar, …). Tests only record it.
+  // The Today page's reminders cards: read, tick off and add (the same helper commands as the brain's tools).
+  ipcMain.handle('today:reminders', async (_e, list: unknown) => {
+    if (!helper.ready) return { items: [], lists: [], note: 'Reminders need the voice helper running.' }
+    try {
+      const all = await getReminders(helper)
+      const lists = [...new Set(all.items.map((i) => i.list))].sort((a, b) => a.localeCompare(b))
+      const want = typeof list === 'string' && list.trim() ? existingList(list, lists) ?? list.trim() : ''
+      return { items: (want ? all.items.filter((i) => i.list === want) : all.items).slice(0, 200).map((i) => ({ id: i.id, title: i.title, due: i.due, list: i.list, color: i.color })), lists }
+    } catch (e) {
+      return { items: [], lists: [], note: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:complete', async (_e, title: unknown) => {
+    try {
+      await completeReminder(helper, String(title ?? '').slice(0, 300))
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:addReminder', async (_e, title: unknown, list: unknown) => {
+    const t = String(title ?? '').trim().slice(0, 300)
+    if (!t) return { ok: false, error: 'Type what to be reminded of.' }
+    try {
+      await addReminders(helper, { items: [{ title: t }], list: typeof list === 'string' && list.trim() ? list.trim() : undefined })
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.on('focus:refresh', () => focusWatch.read())
   // "Open in <AI>" on an agent's computer: its Mac app, else its website. Nothing is typed or pressed.
   ipcMain.on('agent:open', (_e, agentId: unknown) => {
     const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
@@ -4692,6 +4745,9 @@ app.whenReady().then(() => {
   )
   library.restore()
   registerIpc()
+  focusWatch.start()
+  if (!process.env.WATSON_FAKE_OS && !app.isDefaultProtocolClient('watson')) app.setAsDefaultProtocolClient('watson')
+  if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonOpenUrl?: (u: string) => void }).__watsonOpenUrl = openWatsonUrl
   startConnections()
   createOverlay()
   restoreDraft()

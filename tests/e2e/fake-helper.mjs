@@ -68,7 +68,22 @@ const screens = {
   [BROWSER]: [
     { title: 'Robinhood – Investing', url: 'https://robinhood.com/', lines: ['Investing', '$12,480.55', '+$256.10 (2.10%) Today', 'Stocks', 'AAPL', '12 shares', '$2,940.00', '+1.2%', 'TSLA', '5 shares', '$1,760.00', '-0.8%', 'Buy', 'Sell'] },
     { title: 'Inbox – Mail', url: 'https://mail.example.com/', lines: ['Inbox', 'Sam: lunch?'] },
+    // A long class page (made up): ~90 assignments, far more text than one screen, so only a whole-page read gets them all.
+    { title: 'Learning Suite – All assignments', url: 'https://learningsuite.example.edu/student/assignments', lines: learningSuite() },
   ],
+}
+
+function learningSuite() {
+  const courses = ['HIST 201', 'REL A 121', 'WRTG 150']
+  const kinds = ['Key Terms Quiz', 'Reading Report', 'Primary Source Analysis', 'Discussion Post', 'Weekly Reflection', 'Problem Set']
+  const out = ['All assignments', 'Fall semester · sorted by due date']
+  for (let i = 0; i < 90; i++) {
+    const d = new Date(2026, 11, 2 + Math.floor(i / 6))
+    const when = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+    out.push(`${kinds[i % kinds.length]} ${Math.floor(i / kinds.length) + 1} (${courses[i % courses.length]}) · Due ${when}, 11:59 PM · 10 points · Not submitted`)
+  }
+  out.push('Final Exam (REL A 121) · Due Thu, Dec 17, 11:59 PM · Testing Center · 100 points')
+  return out
 }
 /** Desktop widgets (Notification Center windows), as the real helper lists them. */
 const DESKTOP_WIDGETS = JSON.parse(fs.readFileSync(new URL('../fixtures/desktop-widgets.json', import.meta.url), 'utf8'))
@@ -673,7 +688,7 @@ async function handle(msg) {
       if (!wins) return reply(id, undefined, false, "That app isn't open.")
       const hit = msg.match ? wins.find((w) => w.title.toLowerCase().includes(String(msg.match).toLowerCase())) : undefined
       const w = hit ?? wins[0]
-      log.screenReads.push({ bundleId: msg.bundleId, match: msg.match ?? null })
+      log.screenReads.push({ bundleId: msg.bundleId, match: msg.match ?? null, full: msg.full === true })
       return reply(id, { app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit', title: w.title, url: w.url, lines: w.lines, matched: Boolean(hit) })
     }
     case 'screen.capture': {
@@ -727,7 +742,7 @@ async function handle(msg) {
     case 'reminders.add': {
       const want = String(msg.list || '').trim()
       const known = want ? reminders.find((x) => x.list.toLowerCase() === want.toLowerCase())?.list : 'Reminders'
-      const r = { id: `r${++reminderSeq}`, title: msg.title, list: known ?? want.charAt(0).toUpperCase() + want.slice(1), color: '#0A84FF', priority: 0, due: msg.due }
+      const r = { id: `r${++reminderSeq}`, title: msg.title, list: known ?? want.charAt(0).toUpperCase() + want.slice(1), color: '#0A84FF', priority: 0, due: msg.due, ...(msg.notes ? { notes: msg.notes } : {}) }
       reminders.unshift(r)
       log.reminderAdds.push(r)
       if (/fail me/i.test(String(msg.title))) { reminders.shift(); log.reminderAdds.pop(); return reply(id, undefined, false, 'Reminders refused that one.') }

@@ -24,3 +24,46 @@ export function existingList(wanted: string, names: string[]): string | undefine
 
 /** A date with no time ("2026-12-04") is due that morning at 9, not at midnight (an alarm at 00:00). */
 export const dueTime = (due: string) => (/^\d{4}-\d{2}-\d{2}$/.test(due.trim()) ? `${due.trim()}T09:00` : due)
+
+/** One reminder of a batch ("Key Terms Quiz 9 (HIST 201)", due its own day). `due` is local YYYY-MM-DD[THH:mm]. */
+export type ReminderItem = { title: string; due?: string; notes?: string }
+
+const titleKey = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * What a batch really adds: titles cleaned, repeats inside the batch dropped, and anything already open in
+ * Reminders (same title, in the same list when one is named) skipped, so asking twice never doubles a list.
+ */
+export function planReminders(items: ReminderItem[], open: { title: string; list: string }[], list?: string): { add: ReminderItem[]; skipped: string[] } {
+  const inList = list ? open.filter((o) => o.list.trim().toLowerCase() === list.trim().toLowerCase()) : open
+  const there = new Set(inList.map((o) => titleKey(o.title)))
+  const seen = new Set<string>()
+  const add: ReminderItem[] = []
+  const skipped: string[] = []
+  for (const raw of items) {
+    const title = raw.title.replace(/\s+/g, ' ').trim().slice(0, 200)
+    if (!title) continue
+    const k = titleKey(title)
+    if (seen.has(k)) continue
+    seen.add(k)
+    if (there.has(k)) {
+      skipped.push(title)
+      continue
+    }
+    add.push({ title, ...(raw.due?.trim() ? { due: raw.due.trim() } : {}), ...(raw.notes?.trim() ? { notes: raw.notes.trim().slice(0, 1000) } : {}) })
+  }
+  return { add, skipped }
+}
+
+const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
+/** "24 reminders, due Dec 2 – Dec 17" / "“Quiz 9”, due Dec 2" / "2 reminders (Bread, Eggs)". */
+export function batchLabel(added: ReminderItem[]): string {
+  const dates = added.map((i) => i.due).filter((d): d is string => Boolean(d && /^\d{4}-\d{2}-\d{2}/.test(d))).sort()
+  // A few are named (said aloud they make sense); a semester of homework is only counted.
+  const what = added.length === 1 ? `“${added[0].title}”` : added.length <= 5 ? `${added.length} reminders (${added.map((i) => i.title).join(', ')})` : `${added.length} reminders`
+  if (!dates.length) return what
+  const first = day(dates[0])
+  const last = day(dates[dates.length - 1])
+  return `${what}, due ${first === last ? first : `${first} – ${last}`}`
+}

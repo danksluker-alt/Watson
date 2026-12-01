@@ -174,8 +174,14 @@ const tapSetup = async (step, label) => {
 }
 
 // The dashboard has five places; Files and Brain live under Library, Automations and Modes under Widgets.
-const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets', Modes: 'Widgets' }
+const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets' }
 async function goTab(win, name) {
+  // Modes lives on Today now: its card's "All modes" opens the full list.
+  if (name === 'Modes') {
+    await win.click('.home-side nav button:has-text("Today")')
+    await win.click('.today-card2.k-modes .card-action')
+    return
+  }
   if (PLACE_OF[name]) await win.click(`.home-side nav button:has-text("${PLACE_OF[name]}")`)
   await win.click(PLACE_OF[name] ? `.sub-tabs button:has-text("${name}")` : `.home-side nav button:has-text("${name}")`)
 }
@@ -1211,6 +1217,43 @@ await scenario('Reminders: one item that fails doesn’t sink the rest or get re
   return `Bread and Eggs went in; said: "${said.slice(0, 120)}"`
 })
 
+await scenario('A whole class page into Reminders: read past the screen, one add for every assignment, never twice', async () => {
+  await reset()
+  const st0 = await helper('/state')
+  const before = st0.reminderAdds.length
+  const reads = st0.screenReads.length
+  const activities = []
+  await talk('Put all my homework from Learning Suite into my School reminders')
+  await overlay.waitForSelector('.reminders-w', { timeout: 20_000 })
+  const st = await helper('/state')
+  assert(st.screenReads.slice(reads).some((r) => r.full), `whole page not asked for: ${JSON.stringify(st.screenReads.slice(reads))}`)
+  const adds = st.reminderAdds.slice(before)
+  // 90 assignments + the final: the last ones are far past the old 7,000-character cut.
+  assert(adds.length === 91, `${adds.length} added`)
+  assert(adds.every((r) => r.list === 'School' && r.due), 'an item without its list or date')
+  assert(adds.some((r) => /Final Exam/.test(r.title) && r.notes === 'Testing Center'), 'the final exam lost its note')
+  const said = await until(async () => {
+    const s = await overlay.evaluate(() => window.watson.getState())
+    activities.push(...(s.activity ?? []).map((a) => a.label))
+    return s.phase !== 'thinking' && /School/.test(s.reply ?? '') ? s.reply : null
+  }, 15_000)
+  assert(/91/.test(said) && !/Key Terms Quiz/.test(said), `said "${said}"`)
+  // One step for the whole batch, not one per assignment.
+  const steps = [...new Set(activities.filter((l) => /Add/.test(l)))]
+  assert(steps.length <= 1, `steps: ${steps.join(' | ')}`)
+  await shot('95-whole-page-reminders')
+  // Asking again adds nothing new.
+  await reset()
+  const again = (await helper('/state')).reminderAdds.length
+  await talk('Put all my homework from Learning Suite into my School reminders')
+  const said2 = await until(async () => {
+    const s = await overlay.evaluate(() => window.watson.getState())
+    return s.phase !== 'thinking' && /already/.test(s.reply ?? '') ? s.reply : null
+  }, 20_000)
+  assert((await helper('/state')).reminderAdds.length === again, 'the second ask added duplicates')
+  return `91 assignments read from the whole page and added in one step to School; said "${said}"; asked again: "${said2}"`
+})
+
 await scenario('Record a lecture: on-device transcript, then key points into Apple Notes', async () => {
   await reset()
   const notesBefore = (await helper('/state')).notesMade.length
@@ -2184,10 +2227,11 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed in edit mode, for good; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
-await scenario('Today: the dashboard opens on a greeting, today’s events on a time strip, what Watson did, and widgets', async () => {
+await scenario('Today: a workspace of cards: views that follow your Focus, reminders to tick off and add, modes, and Customize', async () => {
   // Something done today, so "Done for you" has a line even when this scenario runs alone.
   await overlay.evaluate(() => window.watson.ask('Compare the three plans'))
   await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.some((t) => /^Compare the three plans/.test(t.you)), 15_000)
+  await app.evaluate(() => globalThis.__watsonOpenUrl?.('watson://focus?off'))
   const existing = app.windows().find((w) => w.url().includes('#home'))
   if (existing) await existing.close()
   const opened = app.waitForEvent('window', { timeout: 10_000 })
@@ -2198,17 +2242,59 @@ await scenario('Today: the dashboard opens on a greeting, today’s events on a 
   assert(await win.$eval('nav button[aria-current="page"]', (b) => b.textContent.includes('Today')), 'did not open on Today')
   const hello = await win.textContent('.today-hero h1')
   assert(/^Good (morning|afternoon|evening)/.test(hello), `greeting: ${hello}`)
-  await win.waitForSelector('.today-card.done li', { timeout: 5000 })
-  const done = await win.$$eval('.today-card.done li', (els) => els.length)
+  // No Focus: everything, led by what's live and the schedule.
+  assert((await win.getAttribute('.today-page', 'data-view')) === 'all', 'not the Everything view')
+  const kinds = await win.$$eval('.today-card2', (els) => els.map((e) => e.getAttribute('data-kind')))
+  assert(kinds[0] === 'now' && kinds[1] === 'events' && kinds.includes('modes') && kinds.includes('reminders'), `cards: ${kinds.join(', ')}`)
+  await win.waitForSelector('.today-card2.k-done li', { timeout: 5000 })
+  const done = await win.$$eval('.today-card2.k-done li', (els) => els.length)
   await win.waitForSelector('.strip-event', { timeout: 5000 })
   const events = await win.$$eval('.strip-event', (els) => els.length)
-  const tiles = await win.$$eval('.today-tile', (els) => els.length)
-  // No hint text anywhere on the page.
+  // Modes sit on Today now (and no longer under Widgets).
+  await win.waitForSelector('.mode-chip[data-mode-id]', { timeout: 5000 })
+  const modes = await win.$$eval('.mode-chip[data-mode-id]', (els) => els.length)
+  // Reminders: soonest first; tick one off, add one.
+  await win.waitForSelector('.today-card2.k-reminders .rem-list li', { timeout: 8000 })
+  const st0 = await helper('/state')
+  const first = await win.textContent('.today-card2.k-reminders .rem-list li .rem-text b')
+  await win.click('.today-card2.k-reminders .rem-list li .rem-check')
+  await until(async () => (await helper('/state')).reminderDone.length > st0.reminderDone.length, 5000)
+  assert((await helper('/state')).reminderDone.at(-1) === first, `checked off ${JSON.stringify((await helper('/state')).reminderDone.at(-1))}, not "${first}"`)
+  await win.fill('.today-card2.k-reminders .rem-add input', 'Buy stamps')
+  await win.press('.today-card2.k-reminders .rem-add input', 'Enter')
+  await until(async () => (await helper('/state')).reminderAdds.some((r) => r.title === 'Buy stamps'), 5000)
+  await win.waitForSelector('.today-card2.k-reminders .rem-text b:has-text("Buy stamps")', { timeout: 5000 })
   const text = await win.textContent('.today-page')
   assert(!/\bTry\b|\bTip\b|\byou can\b/i.test(text), 'hint text on Today')
   await sleep(700)
   await win.screenshot({ path: path.join(shots, '93-today.png') })
-  return `${hello}; ${events} events on the strip, ${done} things done today, ${tiles} widgets`
+  // A School Focus (a Shortcuts automation's link) switches to the School view, with the School list.
+  await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?name=School'))
+  await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'school' ? true : null), 5000)
+  assert((await win.textContent('.focus-chip')).includes('School Focus'), `chip: ${await win.textContent('.focus-chip')}`)
+  assert((await win.textContent('.today-card2.k-reminders .card-head h3')) === 'School', 'the School view has no School list')
+  await sleep(500)
+  await win.screenshot({ path: path.join(shots, '93b-today-school.png') })
+  // Customize the Everything view: move, resize, remove and add back; it stays saved.
+  await win.click('.today-seg button:has-text("Everything")')
+  await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'all' ? true : null), 3000)
+  await win.click('.today-edit')
+  await win.waitForSelector('.today-page.editing .card-tools', { timeout: 3000 })
+  await win.click('.today-card2.k-events .card-tool[aria-label="Move down"]')
+  await win.click('.today-card2.k-done .card-tool[aria-label^="Make it"]')
+  await win.click('.today-card2.k-agents .card-tool.remove')
+  await win.click('.today-add')
+  await win.click('.today-addopt[data-kind="agents"]')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93c-today-customize.png') })
+  await win.click('.today-edit')
+  const saved = (await overlay.evaluate(() => window.watson.getSettings())).today
+  const order = saved.layouts.all.map((c) => c.kind)
+  assert(saved.view === 'all' && order.indexOf('events') === 2 && order.at(-1) === 'agents' && saved.layouts.all.find((c) => c.kind === 'done').size === 'full', `saved: ${JSON.stringify(saved.layouts.all)}`)
+  // Back to following the Focus; the Focus goes off.
+  await win.click('.today-seg button:has-text("Auto")')
+  await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
+  await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'all' ? true : null), 5000)
+  return `${hello}; ${events} events, ${done} done today, ${modes} modes, a reminder ticked off and one added; School Focus → School view; customized and saved (${order.join(' → ')})`
 })
 
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {

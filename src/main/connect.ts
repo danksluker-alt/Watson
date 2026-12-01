@@ -310,7 +310,7 @@ async function mcpCall(tool: string, args: Record<string, unknown>, rawClient: s
       const body = `“${title}”${due ? `\nDue ${when(parseLocal(due), false)}` : ''}${list ? `\nList: ${list}` : ''}`
       const ok = await deps.confirmWithin(`${who} wants to add a reminder`, body, 'Add reminder', 55_000)
       if (!ok) return 'The user didn’t OK it on Watson’s card, so nothing was added.'
-      return (await addReminders(helper, { titles: [title], due: due || undefined, list: list || undefined })).text
+      return (await addReminders(helper, { items: [{ title, due: due || undefined }], list: list || undefined })).text
     }
     case 'weather': {
       const units = getSettings().units

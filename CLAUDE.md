@@ -11,7 +11,9 @@
   look/see/screenshot (`asksToSee` in `src/main/chats.ts`), point at a specific thing on screen (`POINTS_AT`:
   "problem number 2", "this equation": then one picture of the whole screen, minus Watson, helper `screen.capture
   {display}`), or the window's text is too thin to answer from (`textTooThin`); one window, ≤1280 px JPEG q0.7, as an image block in that turn's tool result
-  only (history keeps text), never logged. Screen text goes first and is clipped to ~7k chars.
+  only (history keeps text), never logged. Screen text goes first and is clipped to ~7k chars, except a whole-page
+  read (`look` `whole_page`, or the user's words per `wantsWholePage`: "all my homework on this page"): helper `screen.read
+  {full}` (9 s, 9000 lines; scrolled-out parts are in the page's AX tree too), `WHOLE_PAGE_MAX` 60k chars, never a picture.
 - Claude plan (`modelSource: 'plan'`, Settings → Claude → Thinks with; setup's key step has "Use my Claude plan"): every
   model call goes through Claude Code instead of the API (`src/main/claudePlan.ts` `planRun`: `claude -p --output-format
   stream-json` in an empty temp folder, `--system-prompt`, `--setting-sources ''`, `--tools ''` (WebSearch when web search
@@ -654,6 +656,9 @@
   `query` = events whose title/place has those words (60 days ahead by default). `add_calendar_event` dedupes
   (`dedupeEvents`), an all-day end date is inclusive, and a failure part-way returns a `failed` outcome naming what was
   already added ("never add these again"). Picking a calendar by name still needs a helper command that lists them.
+- Batches of reminders: `add_reminder` `items` (each its own `due`/`notes`; `titles` share one `due`) → `addReminders`
+  (`planReminders` in shared/reminderList.ts drops repeats and skips titles already open in that list; one activity
+  for the whole batch; `batchLabel` names ≤5, else counts and the date range). Reminder lists read back soonest first.
 - Reminders: a list name finds the existing list (`existingList` in shared/reminderList.ts: "grocery" → "Groceries",
   among lists with open reminders) before the helper may make one; a date-only due is 9:00 (`dueTime`), not midnight.
 - Notes: `append` action (`appendToNote`: exact title or the only match, `pickNote` in shared/notePick.ts; several or
@@ -708,8 +713,18 @@
   tokens on `:root` (`--r-xs/sm/md/lg/xl/pill`, `--t-title/card/body/caps`); use them, except `.home-tab` (the pill's
   19 px). AI agents tab = a timeline (`.job-card.tl`: rule, logo on it, status dot, chevron `.job-toggle`). Brain orbit
   nodes: size = items, halo = activity, sweep in once; "Forget everything" in the footer's "…" menu (`FootMenu`).
+- Today workspace (`Today.tsx`, pure rules in `src/shared/today.ts`, settings `today`): views Everything/School/Work/Personal
+  or Auto (= the Mac's Focus via `viewForFocus`: the user's `focusViews` mapping, else the Focus's name). Each view has its
+  own cards (`TodayCard` kind/size/list: now, events, reminders (pin a list; tick off = `today:complete`, add =
+  `today:addReminder`), done, modes, widgets, agents, insights, suggestion); Customize = drag or ↑↓, ½/full, remove, Add a
+  card, Reset. Modes moved out of Widgets: the Today `modes` card, "All modes" opens the Modes page (`OPENED_FROM` in
+  Home.tsx, "← Today").
+- Focus (`src/main/focus.ts` `FocusWatch`, parser `src/shared/focus.ts`): ~/Library/DoNotDisturb/DB Assertions.json +
+  ModeConfigurations.json every 30 s (needs Full Disk Access; EPERM = `access: 'denied'`, never prompts), or a Shortcuts
+  automation opening `watson://focus?name=Work` / `?off` (`open-url`, `protocols` in electron-builder.yml); the later
+  change wins → `UIState.focus`. Names only, logged as on/off. e2e: `globalThis.__watsonOpenUrl`.
 - Dashboard places: five in the sidebar (`NAV` in Home.tsx: Today, Conversation, AI agents, Widgets, Library). Widgets
-  holds Widgets/Automations/Modes and Library holds Saved/Files/Brain (`SECTIONS`, picked in the header's `.sub-tabs`).
+  holds Widgets/Automations and Library holds Saved/Files/Brain (`SECTIONS`, picked in the header's `.sub-tabs`).
   Tab keys are unchanged (`homeFocus`, the `watson` tool and Today's links still name a section; `placeOf` finds its
   place). A sidebar click opens the place's first section. e2e: `goTab(win, name)`.
 - Now playing: helper `NowPlayingWatch` (DistributedNotificationCenter `com.spotify.client.PlaybackStateChanged` and

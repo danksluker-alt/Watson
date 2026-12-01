@@ -63,7 +63,7 @@ export type ToolHost = {
   /** Hand a request to another AI app. Resolves once it has been queued. */
   delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean, files?: string[]) => Promise<string>
   /** Read an app's window (the one the user was in, or a named one); a screenshot only when allowed. */
-  look: (app: string | undefined, screenshot: boolean) => Promise<{ text: string; image?: string }>
+  look: (app: string | undefined, screenshot: boolean, wholePage?: boolean) => Promise<{ text: string; image?: string }>
   /** One numbered picture of the desktop widgets plus their names (read only). */
   desktopWidgets: (app: string | undefined) => Promise<{ text: string; image?: string }>
   /** Ask several AIs the same thing; their answers are compared when all are in. */
@@ -177,7 +177,7 @@ const DelegateInput = z.object({
   attach_screenshot: z.boolean().optional(),
   attach_files: z.array(z.string().min(1)).max(5).optional(),
 })
-const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional() })
+const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional(), whole_page: z.boolean().optional() })
 const AskFreeInput = z.object({ request: z.string().min(1), include_screen: z.boolean().optional(), show: z.enum(['side', 'panel']).optional() })
 
 /** Free AI websites the user has turned on (ChatGPT, Gemini, Perplexity, Copilot), when free answers are on. */
@@ -196,9 +196,17 @@ const CalendarInput = z.object({ range: z.string().optional(), query: z.string()
 const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
 const RemindersInput = z.object({ list: z.string().optional() })
+const ReminderItemInput = z.object({ title: z.string(), due: z.string().optional(), notes: z.string().optional() })
 const AddReminderInput = z
-  .object({ title: z.string().optional(), titles: z.array(z.string()).max(40).optional(), due: z.string().optional(), list: z.string().optional() })
-  .transform((r) => ({ ...r, all: [...(r.titles ?? []), ...(r.title ? [r.title] : [])].map((t) => t.trim()).filter((t, i, a) => t && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i) }))
+  .object({
+    title: z.string().optional(),
+    titles: z.array(z.string()).max(150).optional(),
+    items: z.array(ReminderItemInput).max(150).optional(),
+    due: z.string().optional(),
+    list: z.string().optional(),
+  })
+  // Every form becomes one batch: items with their own due dates, plus titles (and title) sharing `due`.
+  .transform((r) => ({ ...r, all: [...(r.items ?? []), ...[...(r.titles ?? []), ...(r.title ? [r.title] : [])].map((t) => ({ title: t, due: r.due }))].filter((i) => i.title.trim()) }))
   .refine((r) => r.all.length > 0, 'Give the reminder a title.')
 const NotesInput = z.object({ action: z.enum(['recent', 'search', 'read', 'create', 'append']), query: z.string().optional(), title: z.string().optional(), body: z.string().optional() })
 const ContactsInput = z.object({ action: z.enum(['find']).optional(), query: z.string().min(1) })
@@ -347,8 +355,22 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'add_reminder',
-      description: 'Add reminders to Apple Reminders. Several items (a shopping list) go in ONE call with `titles`. `list` = the list the user named (e.g. "Groceries"; made if missing), else the default list. Due time is local, format YYYY-MM-DDTHH:mm.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' }, titles: { type: 'array', items: { type: 'string' }, description: 'Several reminders at once' }, due: { type: 'string' }, list: { type: 'string' } } },
+      description:
+        'Add reminders to Apple Reminders, always in ONE call however many: a shopping list as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Groceries"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          titles: { type: 'array', items: { type: 'string' }, description: 'Several reminders sharing one `due` (or none)' },
+          items: {
+            type: 'array',
+            description: 'Several reminders, each with its own due date and optional notes (e.g. the course or a link)',
+            items: { type: 'object', properties: { title: { type: 'string' }, due: { type: 'string' }, notes: { type: 'string' } }, required: ['title'] },
+          },
+          due: { type: 'string' },
+          list: { type: 'string' },
+        },
+      },
     },
     {
       name: 'complete_reminder',
@@ -571,6 +593,10 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         properties: {
           app: { type: 'string', description: 'An open app or website by name. Omit for the app the user was in.' },
           screenshot: { type: 'boolean', description: 'true when the user asks you to look at, see or screenshot it, or asks about a chart or picture' },
+          whole_page: {
+            type: 'boolean',
+            description: 'true when the user wants everything on the page, including what is scrolled out of view: all the assignments, tasks or dates on it (e.g. to put them in Reminders or Calendar). Returns the full page text, no picture.',
+          },
         },
       },
     },
@@ -1267,19 +1293,24 @@ export class Brain {
       }
       case 'add_reminder': {
         const r = AddReminderInput.parse(input)
-        const label = r.all.length === 1 ? `“${r.all[0]}”` : `${r.all.length} items`
+        const label = r.all.length === 1 ? `“${r.all[0].title.trim()}”` : `${r.all.length} reminders`
+        // One step for the whole batch, however many items (a semester of homework is one line, not thirty).
         const a = host.activity(`Adding ${label} to ${r.list ? `“${r.list}”` : 'Reminders'}`)
         try {
-          const msg = await addReminders(host.helper, { titles: r.all, due: r.due, list: r.list })
-          const list = await getReminders(host.helper, msg.list, r.all.length === 1 ? r.all[0] : undefined)
+          const msg = await addReminders(host.helper, { items: r.all, list: r.list })
+          const list = await getReminders(host.helper, msg.list, msg.added.length === 1 ? msg.added[0] : undefined)
           host.addBlocks([{ type: 'reminders', data: list }])
+          if (!msg.added.length) {
+            host.finishActivity(a, true)
+            return outcome({ tool: name, status: 'done', what: 'nothing new (already there)' }, msg.text)
+          }
           const seen = new Set(list.items.map((i) => i.title.trim().toLowerCase()))
           // The read-back shows at most 40 open reminders; a long list may hide some that were added.
           const missing = list.items.length >= 40 ? [] : msg.added.filter((t) => !seen.has(t.toLowerCase()))
           // The ones that went in were read back, so they count as done; the text names any that didn't.
           const there = missing.length === 0
           host.finishActivity(a, there && msg.failed.length === 0)
-          return outcome({ tool: name, status: there ? 'done' : 'unverified', what: label, ...(there ? {} : { why: `${missing.slice(0, 3).join(', ')} wasn't in the list when read back` }) }, msg.text)
+          return outcome({ tool: name, status: there ? 'done' : 'unverified', what: msg.label, ...(there ? {} : { why: `${missing.slice(0, 3).join(', ')} wasn't in the list when read back` }) }, msg.text)
         } catch (e) {
           host.finishActivity(a, false)
           throw e
@@ -1615,8 +1646,8 @@ export class Brain {
         return outcome(handoffOutcome(name, agent, note), note)
       }
       case 'look': {
-        const { app, screenshot } = LookInput.parse(input)
-        const r = await host.look(app?.trim() || undefined, screenshot ?? false)
+        const { app, screenshot, whole_page } = LookInput.parse(input)
+        const r = await host.look(app?.trim() || undefined, screenshot ?? false, whole_page ?? false)
         // The picture goes to the model in this turn only: the conversation memory keeps text alone.
         if (!r.image) return r.text
         return [
