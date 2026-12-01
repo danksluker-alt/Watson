@@ -2658,7 +2658,12 @@ enum Forms {
             visited += 1
             if visited > 40_000 || depth > 90 || Date() > deadline { return }
             let role = AX.string(el, kAXRoleAttribute) ?? ""
-            if role == "AXToolbar" || role == "AXTabGroup" || role == "AXMenuBar" { return }
+            if role == "AXToolbar" || role == "AXMenuBar" { return }
+            // A tab group holds the page itself (Safari's web area, a settings pane): skip only its tab buttons.
+            if role == "AXTabGroup" {
+                for kid in AX.children(el) where AX.string(kid, kAXRoleAttribute) != "AXRadioButton" { walk(kid, depth: depth + 1) }
+                return
+            }
             if role == "AXStaticText" {
                 let v = (AX.string(el, kAXValueAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if !v.isEmpty && v.count <= 120 { lastText = v }
@@ -2670,7 +2675,7 @@ enum Forms {
             if roles.contains(role), AX.string(el, kAXSubroleAttribute) != "AXSearchField" {
                 let own = [AX.string(el, kAXTitleAttribute), AX.string(el, kAXDescriptionAttribute), AX.string(el, "AXPlaceholderValue")]
                     .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
-                fields.append(Field(el: el, kind: kind(el, role), label: own ?? lastText))
+                fields.append(Field(el: el, kind: kind(el, role), label: String((own ?? lastText).prefix(120))))
                 if role != "AXComboBox" { return }
             }
             for kid in AX.children(el) { walk(kid, depth: depth + 1) }
@@ -4309,7 +4314,13 @@ enum AccessoryWatch {
         var transport: UInt32 = 0
         var tsz = UInt32(MemoryLayout<UInt32>.size)
         _ = AudioObjectGetPropertyData(device, &tAddr, 0, nil, &tsz, &transport)
-        if transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE || transport == kAudioDeviceTransportTypeUSB { return true }
+        // Bluetooth or USB counts only when it is something worn (a speaker, a display or a car would let the mic hear Watson).
+        var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var name: Unmanaged<CFString>?
+        var nsz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        let deviceName = (AudioObjectGetPropertyData(device, &nameAddr, 0, nil, &nsz, &name) == noErr ? (name?.takeRetainedValue() as String?) : nil)?.lowercased() ?? ""
+        let worn = ["airpods", "headphone", "headset", "earbud", "buds", "beats", "earphone", "in-ear", "wh-1000", "wf-1000", "quietcomfort", "jabra", "pods"].contains { deviceName.contains($0) }
+        if (transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE || transport == kAudioDeviceTransportTypeUSB) && worn { return true }
         // The built-in output with something in the headphone jack reports the data source 'hdpn'.
         var dsAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSource, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
         var source: UInt32 = 0

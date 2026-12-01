@@ -40,6 +40,10 @@ const api: WatsonAPI = {
   close: () => ipcRenderer.send('ui:close'),
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => ipcRenderer.send('connect:open', url),
+  spotifyStatus: () => ipcRenderer.invoke('spotify:status'),
+  spotifyConnect: (clientId: string) => ipcRenderer.invoke('spotify:connect', clientId),
+  spotifyDisconnect: () => ipcRenderer.invoke('spotify:disconnect'),
+  spotifyDashboard: () => ipcRenderer.send('spotify:dashboard'),
   todayReminders: (list?: string) => ipcRenderer.invoke('today:reminders', list),
   completeReminder: (title: string, id?: string) => ipcRenderer.invoke('today:complete', title, id),
   addTodayReminder: (title: string, list?: string) => ipcRenderer.invoke('today:addReminder', title, list),

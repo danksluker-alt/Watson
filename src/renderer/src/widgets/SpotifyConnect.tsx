@@ -1,0 +1,99 @@
+// Connect Spotify (its Web API, with the user's own client ID): the three steps, one box for the Client ID, and Connect.
+// The same piece on the card Watson shows the first time it plays something on Spotify and in Settings → Music.
+import { useEffect, useState } from 'react'
+import { SPOTIFY_STEPS, isClientId } from '@shared/spotify'
+
+export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean; onSkip?: () => void }) {
+  const [status, setStatus] = useState<{ connected: boolean; clientId: string } | null>(null)
+  const [id, setId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void window.watson.spotifyStatus().then((s) => {
+      setStatus(s)
+      setId(s.clientId)
+    })
+  }, [])
+  const connect = async () => {
+    if (!isClientId(id)) return setError('A Client ID is 32 letters and numbers, from your app’s Settings page.')
+    setBusy(true)
+    setError('')
+    const r = await window.watson.spotifyConnect(id.trim())
+    setBusy(false)
+    if (r.error) setError(r.error)
+    else setStatus({ connected: true, clientId: id.trim() })
+  }
+  if (!status) return null
+  if (status.connected)
+    return (
+      <div className="spotify-connect done">
+        <span className="spotify-ok">Connected: Watson plays exactly what you ask for.</span>
+        <button
+          className="btn small"
+          onClick={async () => {
+            await window.watson.spotifyDisconnect()
+            setStatus({ ...status, connected: false })
+          }}
+        >
+          Disconnect
+        </button>
+      </div>
+    )
+  return (
+    <div className={compact ? 'spotify-connect compact' : 'spotify-connect'}>
+      <ol className="connect-steps">
+        {SPOTIFY_STEPS.map((s, i) => (
+          <li key={i}>
+            <span className="connect-n">{i + 1}</span>
+            {s}
+          </li>
+        ))}
+      </ol>
+      <div className="spotify-row">
+        <input
+          className="spotify-input"
+          value={id}
+          placeholder="Client ID"
+          spellCheck={false}
+          onChange={(e) => {
+            setId(e.target.value)
+            setError('')
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && void connect()}
+          aria-label="Spotify Client ID"
+        />
+        <button className="btn primary" disabled={busy || !id.trim()} onClick={() => void connect()}>
+          {busy ? 'Waiting for Spotify…' : 'Connect'}
+        </button>
+      </div>
+      {error && <p className="spotify-error">{error}</p>}
+      <div className="spotify-foot">
+        <button className="link-btn" onClick={() => window.watson.spotifyDashboard()}>
+          Open Spotify for Developers
+        </button>
+        {onSkip && (
+          <button className="link-btn quiet" onClick={onSkip}>
+            Keep using the Spotify app
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** The card: shown once, the first time Watson plays something on Spotify without the connection. */
+export function SpotifyCard() {
+  const [skipped, setSkipped] = useState(false)
+  if (skipped) return null
+  return (
+    <div className="card spotify-card">
+      <header className="connect-head">
+        <div className="connect-titles">
+          <b>Play exactly what you ask for</b>
+          <span className="spotify-sub">Connect Spotify once and Watson picks the right song, episode or playlist every time. Until then it uses the Spotify app.</span>
+        </div>
+      </header>
+      <SpotifyConnect compact onSkip={() => setSkipped(true)} />
+    </div>
+  )
+}

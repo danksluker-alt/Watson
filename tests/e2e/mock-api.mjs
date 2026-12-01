@@ -8,6 +8,8 @@ import { connectReply } from './mock-connect.mjs'
 
 export function startMockApi(port) {
   const requests = []
+  /** The made-up Spotify Web API's state. */
+  const spotify = { tokens: 0, calls: [], plays: [], playing: null, lastQuery: null }
   /** Free data requests (geocoding, forecasts), to check which place the weather was for. */
   const dataRequests = []
   /** The per-turn note on the newest user message: "(Local time: …; user is in …)". */
@@ -56,6 +58,7 @@ export function startMockApi(port) {
     const t = text.toLowerCase()
     if (/^add a weekly team sync on my google calendar/.test(t)) return { text: 'What time on Mondays, and should I use your Zoom link?', tools: [] }
     if (/^mondays at 9.*zoom/.test(t)) return { tools: [{ name: 'via_connected_ai', input: { service: 'google_calendar', request: 'Add an event "Team sync" every Monday 9:00–9:30 AM starting December 7, 2026, with the Zoom link https://zoom.us/j/5550100 in the location and description.' } }] }
+    if (/^play clair de lune on spotify/.test(t)) return { tools: [{ name: 'music', input: { action: 'play', query: 'Clair de Lune', kind: 'track', app: 'spotify' } }] }
     if (/^text the family group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the family group chat', text: 'Dinner is at 7' } }] }
     if (/^text the work group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the work group chat', text: 'Running 10 minutes late' } }] }
     // A Markdown answer with a wide table (long titles, long links), a list and a bare address.
@@ -593,6 +596,35 @@ export function startMockApi(port) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(f))
+    }
+    // Spotify's accounts service and Web API (made up): a token, search, one Mac device, play, what's playing.
+    if (url.pathname === '/spotify-accounts/api/token') {
+      spotify.tokens++
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600 }))
+    }
+    if (url.pathname.startsWith('/spotify/v1/')) {
+      const p = url.pathname.slice('/spotify/v1'.length)
+      spotify.calls.push(`${req.method} ${p}`)
+      res.setHeader('Content-Type', 'application/json')
+      if (p === '/search') {
+        spotify.lastQuery = url.searchParams.get('q')
+        return res.end(JSON.stringify({ tracks: { items: [{ uri: 'spotify:track:clair', name: 'Clair de Lune', type: 'track', artists: [{ name: 'Claude Debussy' }] }] }, episodes: { items: [] } }))
+      }
+      if (p === '/me/player/devices') return res.end(JSON.stringify({ devices: [{ id: 'mac-1', name: 'MacBook Air', type: 'Computer', is_active: false }] }))
+      if (p === '/me/player/play') {
+        spotify.plays.push(url.searchParams.get('device_id'))
+        spotify.playing = 'spotify:track:clair'
+        res.writeHead(204)
+        return res.end()
+      }
+      if (p === '/me/player/currently-playing') return res.end(JSON.stringify({ is_playing: Boolean(spotify.playing), item: { uri: spotify.playing } }))
+      res.writeHead(404)
+      return res.end('{}')
+    }
+    if (url.pathname === '/__spotify') {
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(JSON.stringify(spotify))
     }
     // A Book of Mormon chapter page, shaped like the Church's site (verse paragraphs with footnote letters).
     if (url.pathname.startsWith('/scriptures/bofm/')) {

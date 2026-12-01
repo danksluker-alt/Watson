@@ -66,8 +66,10 @@ const ROW = /<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g
 /** Every cell with a value: ref → its shown value (and formula). */
 export function readCells(sheetXml: string, shared: string[]): Map<string, Cell> {
   const out = new Map<string, Cell>()
+  let prevRow = 0
   for (const rm of sheetXml.matchAll(ROW)) {
-    const rowNo = Number(attr(rm[0].slice(0, rm[0].indexOf('>') + 1), 'r') ?? 0)
+    const rowNo = Number(attr(rm[0].slice(0, rm[0].indexOf('>') + 1), 'r') ?? prevRow + 1)
+    prevRow = rowNo
     let col = -1
     for (const cm of rm[0].matchAll(CELL)) {
       const open = cm[0].slice(0, cm[0].indexOf('>') + 1)
@@ -127,8 +129,10 @@ function cellXml(ref: string, value: string, style?: string): string {
   const s = style ? ` s="${style}"` : ''
   if (value === '') return `<c r="${ref}"${s}/>`
   if (value.startsWith('=') && value.length > 1) return `<c r="${ref}"${s}><f>${xmlEscape(value.slice(1))}</f></c>`
-  if (NUMBER.test(value.trim())) return `<c r="${ref}"${s}><v>${Number(value.trim())}</v></c>`
-  return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`
+  // A number only when it reads back the same ("12.50", "02134" and long IDs stay text, so nothing is lost).
+  if (NUMBER.test(value) && String(Number(value)) === value) return `<c r="${ref}"${s}><v>${value}</v></c>`
+  const clean = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+  return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(clean)}</t></is></c>`
 }
 
 /**
@@ -152,7 +156,7 @@ export function setCells(sheetXml: string, edits: Edit[]): string {
   const rows: Row[] = []
   for (const rm of xml.slice(open, close).matchAll(ROW)) {
     const head = rm[0].slice(0, rm[0].indexOf('>') + 1)
-    const r = Number(attr(head, 'r') ?? rows.length + 1)
+    const r = Number(attr(head, 'r') ?? (rows.length ? rows[rows.length - 1].r + 1 : 1))
     const attrs = head
       .replace(/^<row\b/, '')
       .replace(/\/?>$/, '')
@@ -173,6 +177,8 @@ export function setCells(sheetXml: string, edits: Edit[]): string {
     }
     for (const [col, value] of cols) {
       const i = row.cells.findIndex((c) => c.col === col)
+      // A formula other cells share (or an array formula) can't be replaced without breaking them: Excel does that part.
+      if (i >= 0 && /<f\b[^>]*\bt="(shared|array)"[^>]*\bref="/.test(row.cells[i].xml)) throw new Error(`${refOf(col, r)} holds a formula other cells share: change that one in Excel.`)
       const style = i >= 0 ? attr(row.cells[i].xml.slice(0, row.cells[i].xml.indexOf('>') + 1), 's') : undefined
       const next = { col, xml: cellXml(refOf(col, r), value, style) }
       if (i >= 0) row.cells[i] = next
@@ -215,12 +221,22 @@ export function changeLines(cells: Map<string, Cell>, edits: Edit[]): { lines: s
 
 // ---- CSV ----
 
+/** How a CSV is written: its separator, line ending and byte-order mark, kept when Watson writes it back. */
+export type CsvFormat = { sep: ',' | ';' | '\t'; eol: '\n' | '\r\n'; bom: boolean }
+export function csvFormat(text: string): CsvFormat {
+  const first = text.replace(/^\uFEFF/, '').split('\n')[0]
+  const count = (c: string) => first.split(c).length - 1
+  const sep = count('\t') > Math.max(count(','), count(';')) ? '\t' : count(';') > count(',') ? ';' : ','
+  return { sep, eol: /\r\n/.test(text) ? '\r\n' : '\n', bom: text.startsWith('\uFEFF') }
+}
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
   let quoted = false
-  const sep = (text.split('\n')[0].match(/;/g)?.length ?? 0) > (text.split('\n')[0].match(/,/g)?.length ?? 0) ? ';' : ','
+  const sep = csvFormat(text).sep
+  text = text.replace(/^\uFEFF/, '')
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
     if (quoted) {
@@ -254,7 +270,7 @@ export function csvCells(rows: string[][]): Map<string, Cell> {
   return out
 }
 
-export function writeCsv(rows: string[][], edits: Edit[]): string {
+export function writeCsv(rows: string[][], edits: Edit[], fmt: CsvFormat = { sep: ',', eol: '\n', bom: false }): string {
   const g = rows.map((r) => [...r])
   for (const e of edits) {
     const p = parseRef(e.ref)
@@ -265,13 +281,13 @@ export function writeCsv(rows: string[][], edits: Edit[]): string {
     r[p.col] = e.value
   }
   const width = Math.max(0, ...g.map((r) => r.length))
-  return (
+  const out =
     g
       .map((r) =>
         Array.from({ length: width }, (_, i) => r[i] ?? '')
-          .map((v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v))
-          .join(','),
+          .map((v) => (v.includes(fmt.sep) || /["\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v))
+          .join(fmt.sep),
       )
-      .join('\n') + '\n'
-  )
+      .join(fmt.eol) + fmt.eol
+  return fmt.bom ? `\uFEFF${out}` : out
 }

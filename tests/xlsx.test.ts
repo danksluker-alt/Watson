@@ -143,3 +143,18 @@ test('a workbook: read, fill after a backup, read back; Excel lock respected; CS
   assert.equal(fs.readFileSync(csv, 'utf8'), 'Name,Email,Paid\nAna,ana@x.com,\n')
   assert.throws(() => readSheet(path.join(dir, 'x.numbers')), /Numbers file/)
 })
+
+test('review fixes: numbers keep their digits, shared formulas are refused, CSV keeps its format, rows without r', async () => {
+  const { csvFormat } = await import('../src/shared/xlsx.ts')
+  const xml = setCells('<worksheet><sheetData/></worksheet>', [{ ref: 'A1', value: '12.50' }, { ref: 'A2', value: '02134' }, { ref: 'A3', value: '42' }, { ref: 'A4', value: '1e400' }, { ref: 'A5', value: 'bell\u0007' }])
+  const c = readCells(xml, [])
+  assert.deepEqual(['A1', 'A2', 'A3', 'A4', 'A5'].map((r) => c.get(r)?.value), ['12.50', '02134', '42', '1e400', 'bell'])
+  assert.match(xml, /<c r="A3"><v>42<\/v><\/c>/)
+  const shared = '<worksheet><sheetData><row r="1"><c r="A1"><f t="shared" ref="A1:A3" si="0">B1*2</f><v>2</v></c></row></sheetData></worksheet>'
+  assert.throws(() => setCells(shared, [{ ref: 'A1', value: '5' }]), /formula other cells share/)
+  const raw = '﻿Name;Amount\r\nAna;1,5\r\n'
+  assert.deepEqual(csvFormat(raw), { sep: ';', eol: '\r\n', bom: true })
+  assert.equal(writeCsv(parseCsv(raw), [{ ref: 'B3', value: '2,0' }], csvFormat(raw)), '﻿Name;Amount\r\nAna;1,5\r\n;2,0\r\n')
+  const noR = '<worksheet><sheetData><row><c><v>1</v></c></row><row><c><v>2</v></c></row></sheetData></worksheet>'
+  assert.deepEqual([...readCells(noR, []).keys()], ['A1', 'A2'])
+})

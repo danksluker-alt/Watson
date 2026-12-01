@@ -1,6 +1,7 @@
 // The island: a black pill at the top of the screen that springs open into
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
+import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
@@ -407,7 +408,7 @@ const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' 
 
 /** pill (resting or live status), compact (listening/thinking/speaking), dictation, or the full panel. */
 /** A card on the panel that waits for the user (the × then puts it away instead of closing it). */
-const waitingBlock = (s: UIState) => Boolean(s.panel?.blocks.some((b) => b.type === 'choices' || b.type === 'ask' || b.type === 'agentAsk' || b.type === 'recordAsk' || (b.type === 'form' && b.data.step !== 'submitted')))
+const waitingBlock = (s: UIState) => Boolean(s.panel?.blocks.some(blockWaits))
 
 function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'

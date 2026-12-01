@@ -3,7 +3,7 @@
 // to userData/backups first. A workbook open in Excel (its "~$" lock file) is never written behind Excel's back.
 import fs from 'node:fs'
 import path from 'node:path'
-import { appendEdits, changeLines, csvCells, grid, parseCsv, readCells, refOf, setCells, sharedStrings, sheetList, tableForModel, writeCsv, type Cell, type Edit } from '../shared/xlsx.ts'
+import { appendEdits, changeLines, csvFormat, parseRef, csvCells, grid, parseCsv, readCells, refOf, setCells, sharedStrings, sheetList, tableForModel, writeCsv, type Cell, type Edit } from '../shared/xlsx.ts'
 import { readZip, writeZip, type ZipEntry } from './zip.ts'
 
 export type Sheet = { file: string; kind: 'xlsx' | 'csv'; sheet: string; sheets: string[]; cells: Map<string, Cell> }
@@ -60,6 +60,8 @@ export function describe(s: Sheet, maxRows = 200): string {
 /** The edits for a request: cells by ref, plus rows added under the last one. */
 export function plannedEdits(s: Sheet, cells: Edit[] = [], appendRows: string[][] = []): Edit[] {
   const all = [...cells.map((e) => ({ ref: e.ref.toUpperCase().replace(/\$/g, ''), value: String(e.value ?? '') })), ...appendEdits(s.cells, appendRows)]
+  const bad = all.find((e) => !parseRef(e.ref))
+  if (bad) throw new Error(`“${bad.ref}” isn’t a cell (like B4).`)
   if (all.length > 2000) throw new Error('That’s more than 2,000 cells at once: split it up.')
   return all
 }
@@ -74,8 +76,8 @@ export function writeSheet(s: Sheet, edits: Edit[], backupDir: string): string {
   const backup = path.join(backupDir, `${path.basename(s.file, path.extname(s.file))} ${stamp}${path.extname(s.file)}`)
   fs.copyFileSync(s.file, backup)
   if (s.kind === 'csv') {
-    const rows = parseCsv(fs.readFileSync(s.file, 'utf8').replace(/^﻿/, ''))
-    fs.writeFileSync(s.file, writeCsv(rows, edits))
+    const raw = fs.readFileSync(s.file, 'utf8')
+    fs.writeFileSync(s.file, writeCsv(parseCsv(raw), edits, csvFormat(raw)))
     return backup
   }
   const wb = workbook(s.file)
@@ -92,10 +94,10 @@ export function writeSheet(s: Sheet, edits: Edit[], backupDir: string): string {
     else if (e.name === 'xl/workbook.xml' && formulas) {
       // New formulas have no cached result: Excel works them out when the file opens.
       const x = e.data.toString('utf8')
-      data = Buffer.from(
-        /<calcPr\b/.test(x) ? x.replace(/<calcPr\b(?![^>]*fullCalcOnLoad)/, '<calcPr fullCalcOnLoad="1"') : x.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>'),
-        'utf8',
-      )
+      // calcPr goes before these elements (schema order), else at the end.
+      const after = /<(oleSize|customWorkbookViews|pivotCaches|smartTagPr|smartTagTypes|webPublishing|fileRecoveryPr|webPublishObjects|extLst)\b/.exec(x)
+      const added = after ? x.slice(0, after.index) + '<calcPr fullCalcOnLoad="1"/>' + x.slice(after.index) : x.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>')
+      data = Buffer.from(/<calcPr\b/.test(x) ? x.replace(/<calcPr\b(?![^>]*fullCalcOnLoad)/, '<calcPr fullCalcOnLoad="1"') : added, 'utf8')
     }
     entries.push({ name: e.name, data })
   }

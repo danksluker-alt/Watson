@@ -1,4 +1,5 @@
 // Settings, kept simple: a few plain groups, everything technical folded into Advanced.
+import { SpotifyConnect } from './widgets/SpotifyConnect'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
@@ -605,6 +606,11 @@ export function SettingsPage() {
             </button>
           </div>
         </Row>
+        {s.musicApp === 'spotify' && (
+          <Row label="Spotify connection" hint="Your own Spotify Client ID lets Watson play exactly what you ask for (Spotify Premium)">
+            <SpotifyConnect />
+          </Row>
+        )}
         <Row label="Desktop widgets">
           <button className="btn small" onClick={() => window.watson.openWindow('widgets')}>
             Show

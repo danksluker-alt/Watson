@@ -16,11 +16,9 @@ export const SERVICES: Service[] = [
 ]
 
 export const serviceOf = (id: string): Service | undefined => {
-  const k = id
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-  return SERVICES.find((s) => s.id === k || s.name.toLowerCase() === id.trim().toLowerCase()) ?? SERVICES.find((s) => k.includes(s.id.split('_').pop()!))
+  const k = id.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const alias: Record<string, string> = { calendar: 'google_calendar', gcal: 'google_calendar', drive: 'google_drive', google_docs: 'google_drive', google_sheets: 'google_drive' }
+  return SERVICES.find((s) => s.id === k || s.name.toLowerCase() === id.trim().toLowerCase() || s.id === alias[k])
 }
 
 /** The AIs that have connectors, best first, and where the user connects one. */
@@ -74,8 +72,9 @@ export function connectorPrompt(service: Service, request: string, account?: str
 /** The AI's answer: not connected (and which account it has, if it said)? */
 export function notConnected(reply: string): { account?: string } | null {
   if (
-    !new RegExp(`\\b${NOT_CONNECTED}\\b`, 'i').test(reply) &&
-    !/\b(don['’]t|do not) have (access to|a connection to) (your )?(google|the)\b|\bno (google calendar|gmail|google drive) (connector|connection|access)\b|\bconnector (isn['’]t|is not) (connected|enabled)\b/i.test(
+    // The marker we asked for (in capitals), or the AI plainly saying it can't reach the service itself.
+    !new RegExp(`\\b${NOT_CONNECTED}\\b`).test(reply) &&
+    !/\b(don['’]t|do not) have (access to|a connection to) your (google calendar|gmail|google drive|notion|slack|asana|linear)\b|\bno (google calendar|gmail|google drive|notion|slack|asana|linear) (connector|connection|access|integration)\b|\b(connector|integration) (isn['’]t|is not) (connected|enabled|available)\b/i.test(
       reply,
     )
   )

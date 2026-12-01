@@ -36,6 +36,8 @@ const app = await _electron.launch({
     ANTHROPIC_API_KEY: 'test-key',
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${API_PORT}`,
     WATSON_MOCK_DATA: `http://127.0.0.1:${API_PORT}`,
+    WATSON_SPOTIFY_ACCOUNTS: `http://127.0.0.1:${API_PORT}/spotify-accounts`,
+    WATSON_SPOTIFY_API: `http://127.0.0.1:${API_PORT}/spotify/v1`,
     WATSON_HELPER_CMD: `node ${path.join(here, 'fake-helper.mjs')}`,
     FAKE_HELPER_PORT: String(HELPER_PORT),
     WATSON_FAKE_OS: '1',
@@ -996,6 +998,40 @@ await scenario('Group chat by name: "text the family group chat" sends after the
   assert(!(await helper('/state')).groupSends.some((g) => /late/.test(g.text ?? '')), 'sent to a wrong group')
   await overlay.evaluate(() => window.watson.dismiss())
   return `sent to Family after Send; for a missing group Watson offered: "${said}"`
+})
+
+await scenario('Spotify: the first play offers the connection; with a Client ID it signs in once and plays exactly that song on the Mac', async () => {
+  await reset()
+  await talk('Play Clair de Lune on Spotify')
+  await overlay.waitForSelector('.spotify-card .spotify-input', { timeout: 20_000 })
+  const steps = await overlay.textContent('.spotify-card')
+  assert(/developer\.spotify\.com/.test(steps) && /127\.0\.0\.1:43821\/callback/.test(steps), `steps ${steps.slice(0, 200)}`)
+  await sleep(700)
+  await shot('104-spotify-connect')
+  // Paste a Client ID and connect: the browser would open Spotify's page; here the test answers its callback.
+  await overlay.fill('.spotify-card .spotify-input', '0123456789abcdef0123456789abcdef')
+  await overlay.click('.spotify-card .btn.primary')
+  const auth = await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).find((o) => o.startsWith('spotify:https://accounts.spotify.com/authorize')), 8000)
+  const u = new URL(auth.slice('spotify:'.length))
+  assert(u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('client_id') === '0123456789abcdef0123456789abcdef', `auth ${auth}`)
+  const cb = await fetch(`http://127.0.0.1:43821/callback?code=test-code&state=${u.searchParams.get('state')}`)
+  assert(cb.ok, 'callback refused')
+  await overlay.waitForSelector('.spotify-card .spotify-ok', { timeout: 8000 })
+  await overlay.evaluate(() => window.watson.dismiss())
+  // Now the same request goes through Spotify's API: the exact track, on this Mac.
+  await reset()
+  await talk('Play Clair de Lune on Spotify')
+  const sp = await until(async () => {
+    const s = await (await fetch(`http://127.0.0.1:${API_PORT}/__spotify`)).json()
+    return s.plays.length ? s : null
+  }, 15_000)
+  assert(sp.plays[0] === 'mac-1' && sp.lastQuery === 'Clair de Lune' && sp.tokens >= 1, `spotify ${JSON.stringify(sp)}`)
+  await overlay.evaluate(() => window.watson.dismiss())
+  const secretsFile = path.join(userData, 'secrets.json')
+  assert(!fs.existsSync(secretsFile) || !fs.readFileSync(secretsFile, 'utf8').includes('test-refresh'), 'refresh token stored in plain text')
+  assert((await overlay.evaluate(() => window.watson.spotifyStatus())).connected, 'not connected')
+  await overlay.evaluate(() => window.watson.spotifyDisconnect()) // later scenarios use the Spotify app
+  return 'offered once with the steps; Client ID → sign-in (PKCE) → token in the Keychain; then searched and played Clair de Lune on the Mac'
 })
 
 await scenario('A card waiting for you can be put away: × folds it into the pill, a tap brings the same card back, still unsent', async () => {
@@ -2127,8 +2163,8 @@ await scenario('Ask two AIs at once; live pill; side-by-side comparison', async 
     return s.length === 2 ? s : null
   }, 10_000)
   assert(new Set(sent.map((x) => x.target)).size === 2, `both went to ${sent[0].target}`)
-  // Close the panel: the circle becomes a pill that says what's going on.
-  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 15_000)
+  // Close the panel: the circle becomes a pill that says what's going on. (Live talk may still be listening quietly.)
+  await until(async () => ['idle', 'listening'].includes((await overlay.evaluate(() => window.watson.getState())).phase), 15_000)
   await overlay.evaluate(() => window.watson.dismiss())
   await overlay.mouse.move(5, 700)
   // Notes take turns (an earlier answer may still be showing): wait for the comparison's.

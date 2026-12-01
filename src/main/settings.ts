@@ -34,6 +34,8 @@ export const DEFAULT_SETTINGS: Settings = {
   muted: false,
   sounds: true,
   musicApp: 'spotify',
+  spotifyClientId: '',
+  spotifyOffered: false,
   browserBundleId: '',
   pinned: [],
   // Empty = wherever the Mac is (Location Services); a city here overrides it.
@@ -87,7 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wordbook: { words: [], replacements: [], snippets: [] },
 }
 
-const SECRET_NAMES: SecretName[] = ['anthropic', 'xai']
+const SECRET_NAMES: SecretName[] = ['anthropic', 'xai', 'spotify']
 
 const file = (name: string) => path.join(app.getPath('userData'), name)
 

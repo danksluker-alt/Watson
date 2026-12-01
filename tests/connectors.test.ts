@@ -34,3 +34,10 @@ test('the connect card names the steps and only opens known pages', () => {
   assert.match(c.steps[2], /dana@work\.com/)
   assert.ok(isConnectPage(c.url) && !isConnectPage('https://evil.example/connectors'))
 })
+
+test('review fixes: only real aliases, and a normal answer is not "not connected"', () => {
+  assert.equal(serviceOf('outlook_calendar'), undefined)
+  assert.equal(serviceOf('calendar')?.id, 'google_calendar')
+  assert.equal(notConnected("Done. I don't have access to the meeting notes, but I added the event."), null)
+  assert.equal(notConnected('Not connected yet, but here is a tip.'), null)
+})

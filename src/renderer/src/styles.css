@@ -15782,3 +15782,71 @@ html[data-appearance='glass'] .card {
   font-size: 12px;
   color: var(--label-3);
 }
+
+/* Spotify connection (widgets/SpotifyConnect.tsx): on its card and in Settings → Music. */
+.spotify-card {
+  padding: 14px 16px 12px;
+}
+.spotify-sub {
+  color: var(--label-3) !important;
+  line-height: 1.4;
+}
+.spotify-connect .connect-steps {
+  margin-top: 10px;
+}
+.spotify-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.spotify-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-sm, 8px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  font: 500 12.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.spotify-input:focus {
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(255, 255, 255, 0.08);
+}
+.spotify-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #ff9f8a;
+}
+.spotify-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+  color: rgb(var(--accent-rgb));
+  cursor: pointer;
+}
+.link-btn.quiet {
+  color: var(--label-3);
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.spotify-connect.done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.spotify-ok {
+  font-size: 12.5px;
+  color: var(--green);
+}

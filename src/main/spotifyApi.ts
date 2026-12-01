@@ -1,0 +1,136 @@
+// Spotify Web API: sign-in (PKCE in the user's browser, a one-off local callback on 127.0.0.1), the refresh token in
+// the Keychain (setSecret 'spotify'), the access token in memory only. Search and play on the Mac's Spotify; never
+// logs tokens or what was searched.
+import { createHash, randomBytes } from 'node:crypto'
+import http from 'node:http'
+import { execFile } from 'node:child_process'
+import { safeStorage, shell } from 'electron'
+import { authorizeUrl, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
+import { getSecret, getSettings, setSecret } from './settings'
+
+let access: { token: string; until: number } | null = null
+
+// The refresh token lives in the Keychain-encrypted secrets; tests (WATSON_FAKE_OS, no encryption on Linux) keep it in memory.
+let testToken: string | null = null
+const fakeStore = () => Boolean(process.env.WATSON_FAKE_OS) && !safeStorage.isEncryptionAvailable()
+const readRefresh = () => (fakeStore() ? testToken : getSecret('spotify'))
+const saveRefresh = (v: string) => (fakeStore() ? void (testToken = v || null) : void setSecret('spotify', v))
+
+/** The base URLs (tests point them at the mock server). */
+const ACCOUNTS = () => process.env.WATSON_SPOTIFY_ACCOUNTS ?? 'https://accounts.spotify.com'
+const API = () => process.env.WATSON_SPOTIFY_API ?? 'https://api.spotify.com/v1'
+
+export const spotifyConnected = () => Boolean(getSettings().spotifyClientId && readRefresh())
+
+export function disconnectSpotify() {
+  saveRefresh('')
+  access = null
+}
+
+const b64url = (b: Buffer) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+/** Opens Spotify's sign-in in the browser and waits (2 min) for its answer on the local callback. */
+export async function connectSpotify(clientId: string, open: (url: string) => void = (u) => void shell.openExternal(u)): Promise<void> {
+  const verifier = b64url(randomBytes(48))
+  const challenge = b64url(createHash('sha256').update(verifier).digest())
+  const state = b64url(randomBytes(12))
+  const code = await new Promise<string>((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url ?? '/', SPOTIFY_REDIRECT)
+      if (u.pathname !== '/callback') return void res.writeHead(404).end()
+      const ok = u.searchParams.get('state') === state && u.searchParams.get('code')
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(
+        `<!doctype html><meta charset="utf-8"><title>Watson</title><body style="font:16px -apple-system;background:#111;color:#eee;display:grid;place-items:center;height:90vh">${ok ? 'Spotify is connected to Watson. You can close this tab.' : 'Spotify didn’t connect. Go back to Watson and try again.'}</body>`,
+      )
+      finish(ok ? null : new Error(u.searchParams.get('error') === 'access_denied' ? 'You didn’t allow it in Spotify.' : 'Spotify didn’t send Watson the sign-in.'), ok || '')
+    })
+    const timer = setTimeout(() => finish(new Error('Spotify sign-in timed out. Try again.'), ''), 120_000)
+    const finish = (err: Error | null, value: string) => {
+      clearTimeout(timer)
+      server.close()
+      if (err) reject(err)
+      else resolve(value)
+    }
+    server.on('error', () => finish(new Error(`Port ${SPOTIFY_PORT} is busy on this Mac. Close what uses it and try again.`), ''))
+    server.listen(SPOTIFY_PORT, '127.0.0.1', () => open(authorizeUrl(clientId, challenge, state)))
+  })
+  const r = await fetch(`${ACCOUNTS()}/api/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECT, client_id: clientId, code_verifier: verifier }),
+  })
+  if (!r.ok) throw new Error(r.status === 400 ? 'Spotify refused the sign-in: check the Client ID and that the Redirect URI matches exactly.' : `Spotify sign-in failed (${r.status}).`)
+  const j = (await r.json()) as { access_token: string; refresh_token: string; expires_in: number }
+  saveRefresh(j.refresh_token)
+  access = { token: j.access_token, until: Date.now() + (j.expires_in - 60) * 1000 }
+  console.log('[watson] Spotify connected')
+}
+
+async function token(): Promise<string> {
+  if (access && access.until > Date.now()) return access.token
+  const clientId = getSettings().spotifyClientId
+  const refresh = readRefresh()
+  if (!clientId || !refresh) throw new Error('signed out')
+  const r = await fetch(`${ACCOUNTS()}/api/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId }),
+  })
+  if (!r.ok) {
+    if (r.status === 400) disconnectSpotify()
+    throw new Error('signed out')
+  }
+  const j = (await r.json()) as { access_token: string; refresh_token?: string; expires_in: number }
+  if (j.refresh_token) saveRefresh(j.refresh_token)
+  access = { token: j.access_token, until: Date.now() + (j.expires_in - 60) * 1000 }
+  return access.token
+}
+
+async function api(path: string, init: RequestInit = {}): Promise<Response> {
+  const t = await token()
+  return fetch(`${API()}${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${t}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000) })
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function devices(): Promise<Device[]> {
+  const r = await api('/me/player/devices')
+  return r.ok ? (((await r.json()) as { devices: Device[] }).devices ?? []) : []
+}
+
+/**
+ * Plays exactly what was asked: search, then the Mac's Spotify (opened in the background when it isn't running),
+ * then checked against what's playing. Throws 'premium' / 'no device' / 'signed out' for the caller to fall back.
+ */
+export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<string> {
+  const types = kind === 'track' ? 'track,episode' : kind === 'episode' ? 'episode,track' : kind
+  const s = await api(`/search?${new URLSearchParams({ q: query, type: types, limit: '5' })}`)
+  if (!s.ok) throw new Error(playError(s.status, await s.text()))
+  const hit = pickResult(await s.json(), kind)
+  if (!hit) return `Spotify has nothing called “${query}”.`
+  let list = await devices()
+  if (!pickDevice(list)) {
+    // Spotify isn't open anywhere: start it on this Mac, quietly, and wait for it to show up.
+    if (!process.env.WATSON_FAKE_OS) execFile('/usr/bin/open', ['-g', '-a', 'Spotify'], () => undefined)
+    for (let i = 0; i < 16 && !pickDevice(list); i++) {
+      await sleep(500)
+      list = await devices()
+    }
+  }
+  const device = pickDevice(list)
+  if (!device) throw new Error('no device')
+  const body = hit.context ? { context_uri: hit.uri } : { uris: [hit.uri] }
+  const p = await api(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, { method: 'PUT', body: JSON.stringify(body) })
+  if (!p.ok && p.status !== 202) throw new Error(playError(p.status, await p.text()))
+  // Read back: only something that is really playing is announced.
+  for (let i = 0; i < 6; i++) {
+    await sleep(400)
+    const c = await api('/me/player/currently-playing')
+    if (c.status === 200) {
+      const j = (await c.json()) as { is_playing?: boolean; item?: { uri?: string }; context?: { uri?: string } }
+      if (j.is_playing && (j.item?.uri === hit.uri || j.context?.uri === hit.uri)) return `Playing ${hit.label}.`
+    }
+  }
+  return `Asked Spotify to play ${hit.label}; it hasn't started yet.`
+}

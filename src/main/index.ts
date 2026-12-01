@@ -76,6 +76,9 @@ import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type 
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
+import { connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay } from './spotifyApi'
+import { isClientId } from '@shared/spotify'
+import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
 import { attachedFile, FileLibrary, openFile, pickFiles, revealFile } from './library'
 import { resolveAttachments } from './attachFiles'
@@ -1640,7 +1643,15 @@ function attentionNow(): Now {
   const s = store.state
   const words = s.phase === 'listening' && Boolean(s.transcript.trim())
   const busy = responding || speakingActive || s.phase === 'thinking' || s.phase === 'speaking' || words || (listening && listenKind === 'fresh') || Boolean(activeDraft()) || Boolean(s.dictating) || setup.active
+  // A live call that has gone quiet is a pause, not talk: an AI's answer that came in may be said in it.
+  if (quietLiveListen()) return { busy, conversing: busy }
   return { busy, conversing: busy || liveTalk || listening || s.phase === 'listening' }
+}
+
+/** Live talk, the mic open for the user's next words, nothing heard and nothing said for 3 s. */
+function quietLiveListen(): boolean {
+  const s = store.state
+  return liveTalk && listening && listenKind === 'watch' && s.phase === 'listening' && !s.transcript.trim() && !speakingActive && !responding && Date.now() - speechEndedAt > 3000
 }
 
 /** Keeps the pill's count of waiting things, and a timer for when the next one may be said. */
@@ -1654,7 +1665,7 @@ function syncAttention() {
   const wait = attention.nextCheck()
   if (wait !== null) attentionTimer = setTimeout(() => {
     attentionTimer = null
-    if (store.state.phase === 'idle' && !listening) deliverWaiting()
+    if ((store.state.phase === 'idle' && !listening) || quietLiveListen()) deliverWaiting()
     else syncAttention()
   }, wait)
 }
@@ -2390,6 +2401,26 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
+    spotifyPlay: async (query, kind) => {
+      let note = ''
+      if (spotifyConnected()) {
+        try {
+          return await spotifyPlay(query, kind)
+        } catch (e) {
+          const why = e instanceof Error ? e.message : String(e)
+          console.log(`[watson] Spotify API play failed (${why}); using the app`)
+          note = why === 'premium' ? ' (Spotify only lets Watson start songs directly with Premium, so I used the app.)' : why === 'signed out' ? ' (Spotify signed Watson out: reconnect it in Settings → Music.)' : ''
+        }
+      }
+      const r = await music.play('spotify', query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
+      // The first time without the connection: offer it once (the song still plays through the app meanwhile).
+      if (!spotifyConnected() && !getSettings().spotifyOffered) {
+        updateSettings({ spotifyOffered: true })
+        host.addBlocks([{ type: 'spotifyConnect' }])
+        return `${r}${note} Tell the user in one short sentence: connecting Spotify (steps on screen, about two minutes) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
+      }
+      return r + note
+    },
     viaConnector: async (serviceId, request, wanted) => {
       const service = serviceOf(serviceId)
       if (!service) return `Not sent: I don't know “${serviceId}”. Say which app it is.`
@@ -2500,6 +2531,11 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const body = `${filled} field${filled === 1 ? '' : 's'} as shown above.${mine.length ? ` Still yours to type first: ${mine.map((f) => f.label).join(', ')}.` : ''}`
       const ok = await confirm(`Submit “${now.title}”?`, body, button, { payload: { bundleId: target.bundleId, button, fields: now.fields.map((f) => [f.index, f.value]) } })
       if (!ok) return 'Not submitted: the user didn’t OK it. The form stays filled for them to check.'
+      // Exactly what was approved: the same form, the same values, right before the press (the card may have waited in
+      // the pill while the user switched tabs or edited fields).
+      const again = await read().catch(() => null)
+      const same = again && again.title === now.title && again.buttons.includes(button) && JSON.stringify(again.fields.map((f) => [f.label, f.value])) === JSON.stringify(now.fields.map((f) => [f.label, f.value]))
+      if (!same) return 'Not submitted: the form on screen changed after the user approved it (another tab, or edited fields). Read it again and show it for a new OK.'
       await helper.request('form.submit', { bundleId: target.bundleId, button }, 15_000)
       show(now, 'submitted')
       console.log('[watson] submitted a form after the user OK\'d it')
@@ -2803,10 +2839,15 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         turnAbort = null
         responding = false
       }
-      if (liveTalk) return afterSpeech()
+      // In live talk: keep listening, but three overheard things in a row (a TV, people talking) end the call, so a
+      // room's chatter can't run model calls for hours.
+      silentRun++
+      if (liveTalk && silentRun < 3) return afterSpeech()
+      silentRun = 0
       unpromptedRun = MAX_UNPROMPTED
       return goIdle()
     }
+    silentRun = 0
     if (held) {
       held = false
       store.set({ reply })
@@ -3198,6 +3239,8 @@ store.on('change', syncMacMute)
 store.on('change', syncMusicDuck)
 /** Unprompted turns in a row; follow-up listening stops after MAX_UNPROMPTED. */
 let unpromptedRun = 0
+/** `<silent>` answers in a row (live talk ends after three). */
+let silentRun = 0
 const MAX_UNPROMPTED = 2
 
 function onHotkey(mode: InputMode) {
@@ -3241,7 +3284,7 @@ function waitsForUser(): boolean {
   const s = store.state
   if (setup.active) return false
   if (s.confirm || confirmQueue.length) return true
-  return Boolean(s.panel?.blocks.some((b) => b.type === 'choices' || b.type === 'ask' || b.type === 'agentAsk' || b.type === 'recordAsk' || (b.type === 'form' && b.data.step !== 'submitted')))
+  return Boolean(s.panel?.blocks.some(blockWaits))
 }
 
 /** Folds a waiting panel into the pill (voice and mic stop; nothing is declined or dropped). */
@@ -4682,6 +4725,24 @@ function registerIpc() {
   })
   ipcMain.on('focus:refresh', () => focusWatch.read())
   // "Open in <AI>" on an agent's computer: its Mac app, else its website. Nothing is typed or pressed.
+  ipcMain.handle('spotify:status', () => ({ connected: spotifyConnected(), clientId: getSettings().spotifyClientId }))
+  ipcMain.handle('spotify:connect', async (_e, clientId: unknown) => {
+    const id = String(clientId ?? '').trim()
+    if (!isClientId(id)) return { error: 'A Client ID is 32 letters and numbers, from your app’s Settings page.' }
+    updateSettings({ spotifyClientId: id })
+    try {
+      const fake = (globalThis as { __watsonOpened?: string[] }).__watsonOpened
+      await connectSpotify(id, process.env.WATSON_FAKE_OS ? (u) => ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= fake ?? []).push(`spotify:${u}`) : undefined)
+      return {}
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('spotify:disconnect', () => disconnectSpotify())
+  ipcMain.on('spotify:dashboard', () => {
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push('spotify:dashboard')
+    void shell.openExternal('https://developer.spotify.com/dashboard')
+  })
   ipcMain.on('connect:open', (_e, url: unknown) => {
     const u = String(url)
     if (!isConnectPage(u)) return

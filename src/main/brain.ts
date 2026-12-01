@@ -101,6 +101,8 @@ export type ToolHost = {
   sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp') => Promise<string>
   /** The form in front of the user: read it, fill fields, or submit it after the user's OK. */
   form?: (action: 'read' | 'fill' | 'submit', a: { app?: string; values?: { field: number; value: string }[] }) => Promise<string>
+  /** A song/episode/playlist on Spotify: its Web API when connected (exact), else the app; offers the connection once. */
+  spotifyPlay?: (query: string, kind: 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show') => Promise<string>
   /** A change in an online account (Google Calendar, Gmail…) done by the user's Claude or ChatGPT through its connector. */
   viaConnector?: (service: string, request: string, agent?: string) => Promise<string>
   /** An Excel or CSV file: read a sheet, or fill cells / add rows after the user's OK (a backup is kept). */
@@ -173,7 +175,7 @@ const StockInput = z.object({ symbol: z.string().min(1), range: z.enum(['1D', '1
 const MusicInput = z.object({
   action: z.enum(['play', 'pause', 'resume', 'next', 'previous', 'now_playing']),
   query: z.string().optional(),
-  kind: z.enum(['track', 'album', 'playlist', 'artist']).optional(),
+  kind: z.enum(['track', 'album', 'playlist', 'artist', 'episode', 'show']).optional(),
   app: z.enum(['spotify', 'apple_music']).optional(),
 })
 const OpenInput = z.object({ kind: z.enum(['app', 'url', 'file']), target: z.string().min(1) })
@@ -334,7 +336,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         properties: {
           action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'now_playing'] },
           query: { type: 'string', description: 'For play: only what the user named (song, album, artist, playlist or genre); leave out to resume' },
-          kind: { type: 'string', enum: ['track', 'album', 'playlist', 'artist'] },
+          kind: { type: 'string', enum: ['track', 'album', 'playlist', 'artist', 'episode', 'show'], description: 'episode/show = a podcast episode or clip' },
           app: { type: 'string', enum: ['spotify', 'apple_music'] },
         },
         required: ['action'],
@@ -1305,7 +1307,8 @@ export class Brain {
           let result = 'Done.'
           if (action === 'play') {
             if (!query) await music.control(which, 'resume')
-            else result = await music.play(which, query, kind ?? 'track', host.helper)
+            else if (which === 'spotify' && host.spotifyPlay) result = await host.spotifyPlay(query, kind ?? 'track')
+            else result = await music.play(which, query, kind === 'episode' || kind === 'show' ? 'track' : (kind ?? 'track'), host.helper)
           } else if (action !== 'now_playing') {
             await music.control(which, action)
           }

@@ -12,6 +12,7 @@ import { ChoicesCard } from './Choices'
 import { CompareCard } from './Compare'
 import { FormCard } from './Form'
 import { ConnectCard } from './ConnectCard'
+import { SpotifyCard } from './SpotifyConnect'
 import { DelegationCard } from './Delegation'
 import { NowPlayingWidget } from './NowPlaying'
 import { SheetLinkCard } from './SheetLink'
@@ -120,6 +121,8 @@ export function BlockView({ block }: { block: Block }) {
       return <FormCard data={block.data} />
     case 'connect':
       return <ConnectCard data={block.data} />
+    case 'spotifyConnect':
+      return <SpotifyCard />
     case 'image':
       return (
         <figure className="card answer-shot">

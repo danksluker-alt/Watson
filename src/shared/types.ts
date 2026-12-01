@@ -235,6 +235,8 @@ export type Block =
   | { type: 'form'; data: import('./forms').FormView }
   /** An AI that can't reach an online account yet: how to connect it (shared/connectors.ts). */
   | { type: 'connect'; data: import('./connectors').ConnectCard }
+  /** Connect Spotify (Web API) for exact playback: shown once. */
+  | { type: 'spotifyConnect' }
   /** A picture for the eyes only (an AI's window when its answer has a chart or image): never sent to the model or saved in history. */
   | { type: 'image'; data: { src: string; caption?: string } }
   | { type: 'choices'; data: ChoicesData }
@@ -514,6 +516,10 @@ export type Settings = {
   muted: boolean
   sounds: boolean
   musicApp: MusicApp
+  /** Spotify Web API client ID (public; the refresh token is in the Keychain as 'spotify'). '' = not set. */
+  spotifyClientId: string
+  /** The connect-Spotify card was offered once (it isn't offered again). */
+  spotifyOffered: boolean
   browserBundleId: string
   pinned: PinnedWidget[]
   /** A city that overrides the Mac's location for weather and local answers ('' = automatic). */
@@ -606,7 +612,7 @@ export type BrainEdit =
   | { type: 'styleArea'; id: string; shape?: string; color?: string }
   | { type: 'dismissSuggestion'; id: string }
 
-export type SecretName = 'anthropic' | 'xai'
+export type SecretName = 'anthropic' | 'xai' | 'spotify'
 
 export type SecretStatus = Record<SecretName, boolean>
 
@@ -673,6 +679,10 @@ export type WatsonAPI = {
   close: () => void
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => void
+  spotifyStatus: () => Promise<{ connected: boolean; clientId: string }>
+  spotifyConnect: (clientId: string) => Promise<{ error?: string }>
+  spotifyDisconnect: () => Promise<void>
+  spotifyDashboard: () => void
   /** Open reminders for a Today card (one list, or all) and the names of every list. */
   todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
   /** Ticks a reminder off (by its title, as the helper finds it). */
