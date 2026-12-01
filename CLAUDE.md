@@ -550,7 +550,9 @@
 - Quick things with no model call (`src/shared/quick.ts`, `quickAction` in index.ts, before routines):
   `calculate` (spoken arithmetic, a small recursive-descent parser, never eval) → a stats card; `matchFocus` →
   a "Focus" timer (a "Break" of 5 min starts when it ends); `matchAwake` → `/usr/bin/caffeinate -di -t` (12 h
-  cap, `UIState.awake`, stopped on quit). Any countdown draws `.island-progress` along the pill's lower edge.
+  cap, `UIState.awake`, stopped on quit); `matchTimer` (start, or cancel when exactly one runs), `matchMusic`
+  (pause/resume/next/previous via `musicNow`, short spoken words), `matchOpen` + `findAppName` (exact name in the app
+  folders, `appFolderNames`; recorded in `__watsonOpened` under WATSON_FAKE_OS); slow ones go through `later()`. Any countdown draws `.island-progress` along the pill's lower edge.
   Dashboard Conversation shows `TodayLine` (date, today's next event).
 - Look: `appearance` dark | glass (glass = translucent island and panels with a lit top edge; a notch stays black)
   and `accent` (blue/purple/pink/orange/green/graphite → `html[data-accent]` sets `--accent-rgb`; every former

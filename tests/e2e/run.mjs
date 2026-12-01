@@ -990,6 +990,25 @@ await scenario('Two requests that need an OK are asked one after the other', asy
   return 'Esc in another app kept both cards; the second confirmation appeared after the first was answered; both went out'
 })
 
+await scenario('Timers, music and opening apps need no model call', async () => {
+  const before = (await apiRequests()).length
+  const execBefore = (await helper('/state')).exec.length
+  await talk('Can you set a pasta timer for 8 minutes please')
+  await overlay.waitForSelector('.panel :text("Pasta")', { timeout: 5000 }).catch(() => null)
+  await until(async () => (await spokenText()).includes('Pasta timer for 8 minutes'), 5000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 8000)
+  await talk('next song')
+  await until(async () => (await helper('/state')).exec.slice(execBefore).some((e) => /next track/.test(e.script)), 5000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 8000)
+  await talk('open Safari')
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('app:Safari'), 5000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 8000)
+  await talk('cancel the timer')
+  await until(async () => (await spokenText()).includes('Cancelled'), 5000)
+  assert((await apiRequests()).length === before, `${(await apiRequests()).length - before} API calls`)
+  return 'a labelled timer, next song, open Safari and cancel the timer: no API call'
+})
+
 await scenario('Secrets are hidden before they reach the model', async () => {
   const key = 'sk-ant-api03-' + 'Zx9'.repeat(10)
   const before = (await apiRequests()).length

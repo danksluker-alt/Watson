@@ -26,7 +26,8 @@ import { automations } from './automations'
 import { macControl } from './tools/mac'
 import { osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
-import { timerName, timers as timerStore } from './timers'
+import { spokenDuration, timerName, timers as timerStore } from './timers'
+import { openApp } from './tools/system'
 import type { IslandLayout, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
@@ -88,7 +89,7 @@ import { createNoteHtml, showNote } from './tools/notes'
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
-import { calculate, formatNumber, matchAwake, matchFocus } from '@shared/quick'
+import { calculate, findAppName, formatNumber, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { contactPhoto, pickPhone, sendIMessage, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
@@ -370,7 +371,76 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     keepAwake(awake.minutes)
     return done(awake.minutes ? `Keeping your Mac awake for ${awake.minutes >= 60 && awake.minutes % 60 === 0 ? `${awake.minutes / 60} hour${awake.minutes === 60 ? '' : 's'}` : `${awake.minutes} minutes`}.` : 'Keeping your Mac awake.', null)
   }
+  const timer = matchTimer(text)
+  if (timer?.action === 'start') {
+    console.log('[watson] timer started on this Mac')
+    const item = timerStore.start(timer.seconds, timer.label)
+    const at = new Date(item.endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    return done(`${item.label ? `${item.label[0].toUpperCase()}${item.label.slice(1)} timer` : 'Timer'} for ${spokenDuration(item.durationSec)}. It ends at ${at}.`, { title: 'Timers', blocks: [{ type: 'timers', data: { items: timerStore.list(), highlight: item.id } }] })
+  }
+  // "Cancel the timer" with exactly one running; several go to the model, which asks which.
+  if (timer?.action === 'cancel' && timerStore.list().length === 1) {
+    const gone = timerStore.cancel()
+    return done(`Cancelled ${gone.map(timerName).join(', ')}.`, null)
+  }
+  const tune = matchMusic(text)
+  if (tune) return later(musicNow(tune), done)
+  const said = matchOpen(text)
+  const appName = said ? findAppName(said, appFolderNames()) : null
+  if (appName) return later(openAppNow(appName), done)
   return false
+}
+
+/**
+ * A quick command whose work takes a moment (talking to Spotify, opening an app): Watson shows it's on it,
+ * then answers. Dropped if the user stopped things meanwhile (`utterSeq`).
+ */
+function later(work: Promise<{ said: string; panel: Panel | null }>, done: (said: string, panel: Panel | null) => boolean): true {
+  const seq = utterSeq
+  store.set({ phase: 'thinking', reply: '' })
+  void work
+    .catch((e) => ({ said: e instanceof Error ? e.message : String(e), panel: null }))
+    .then((r) => {
+      if (seq === utterSeq) done(r.said, r.panel)
+    })
+  return true
+}
+
+/** Pause/resume/next/previous on the app that's playing (else the one with a paused track, else the default). */
+async function musicNow(action: MusicCommand): Promise<{ said: string; panel: Panel | null }> {
+  console.log(`[watson] music ${action} on this Mac`)
+  const which = await music.activeMusicApp(getSettings().musicApp)
+  try {
+    await music.control(which, action)
+  } catch {
+    throw new Error(`I couldn't reach ${which === 'music' ? 'Music' : 'Spotify'}. Is Automation allowed for Watson?`)
+  }
+  if (action === 'pause') return { said: 'Paused.', panel: null }
+  await new Promise((r) => setTimeout(r, 700))
+  const np = await music.nowPlaying(which).catch(() => null)
+  const panel: Panel | null = np ? { title: 'Now playing', blocks: [{ type: 'nowPlaying', data: np }] } : null
+  // Short words: the panel shows the song, and a long title read aloud would talk over it.
+  return { said: { resume: 'Playing.', next: 'Next song.', previous: 'Previous song.' }[action], panel }
+}
+
+/** The names of the apps in the usual app folders (a quick directory read, no lookups). */
+function appFolderNames(): string[] {
+  const dirs = ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', path.join(os.homedir(), 'Applications')]
+  if (process.env.WATSON_FAKE_OS) return ['Safari', 'Calculator', 'Notes', 'System Settings']
+  return dirs.flatMap((d) => {
+    try {
+      return fs.readdirSync(d).filter((f) => f.endsWith('.app')).map((f) => f.slice(0, -4))
+    } catch {
+      return []
+    }
+  })
+}
+
+async function openAppNow(name: string): Promise<{ said: string; panel: Panel | null }> {
+  console.log('[watson] opened an app on this Mac')
+  if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`app:${name}`)
+  else await openApp(name)
+  return { said: `Opening ${name}.`, panel: null }
 }
 
 // ---------------- Little moments on the pill ----------------

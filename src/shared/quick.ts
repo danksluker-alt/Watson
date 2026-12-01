@@ -145,3 +145,87 @@ export function matchAwake(text: string): { action: 'start'; minutes: number } |
   const minutes = /^h/.test(unit) ? v * 60 : v
   return minutes <= 24 * 60 ? { action: 'start', minutes } : null
 }
+
+// ---------------- Music, timers and opening apps (the most common commands) ----------------
+// Matched here so they never cost a model call. Anything less plain (a song by name, "louder", two
+// timers at once) still goes to the model. The idea (a table of plain commands with polite openers
+// stripped first) is Coucou's IntentParser; this is new code.
+
+const MORE: Record<string, number> = {
+  six: 6, seven: 7, eight: 8, nine: 9, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, 'twenty-five': 25, 'thirty-five': 35, 'forty five': 45, 'a couple of': 2, 'a few': 3,
+}
+const amount = (w: string) => (Number.isFinite(n(w)) ? n(w) : (MORE[w] ?? NaN))
+
+/** Polite openers and endings dropped: "can you please pause the music for me" → "pause the music". */
+const plain = (text: string) =>
+  clean(text)
+    .replace(/^(?:(?:can|could|would|will) you |please |just |go ahead and )+/, '')
+    .replace(/ (?:please|for me|now|thanks|thank you)$/, '')
+    .trim()
+
+export type MusicCommand = 'pause' | 'resume' | 'next' | 'previous'
+
+/** "Pause", "stop the music", "resume", "play music", "next song", "skip this", "previous track". */
+export function matchMusic(text: string): MusicCommand | null {
+  const t = plain(text)
+  const thing = '(?: (?:the|my|this) )?(?: ?(?:music|song|track|tune|spotify|playback|podcast))?'
+  if (new RegExp(`^(?:pause|stop playing|stop)${thing}$`).test(t) && t !== 'stop') return 'pause'
+  if (t === 'pause') return 'pause'
+  if (new RegExp(`^(?:resume|unpause|keep playing|continue playing|play)${thing}$`).test(t) && t !== 'play') return 'resume'
+  if (t === 'resume' || t === 'unpause') return 'resume'
+  if (/^(?:(?:play |go to )?(?:the )?next(?: one| song| track)?|skip(?: (?:this|it|the|this song|this track|the song|song|track))?)$/.test(t)) return 'next'
+  if (/^(?:(?:play |go (?:back )?to )?(?:the )?previous(?: one| song| track)?|go back(?: a| one)? (?:song|track))$/.test(t)) return 'previous'
+  return null
+}
+
+const UNIT: [RegExp, number][] = [
+  [/^(?:seconds?|secs?)$/, 1],
+  [/^(?:minutes?|mins?)$/, 60],
+  [/^(?:hours?|hrs?)$/, 3600],
+]
+const secondsOf = (num: string, unit: string): number => {
+  const v = amount(num)
+  const u = UNIT.find(([re]) => re.test(unit))?.[1]
+  return Number.isFinite(v) && v > 0 && u ? v * u : NaN
+}
+
+/**
+ * "Set a timer for 10 minutes", "a pasta timer for 8 min", "5 minute timer", "timer 90 seconds",
+ * "cancel the timer". Lengths up to a day; labels are one word.
+ */
+export function matchTimer(text: string): { action: 'start'; seconds: number; label?: string } | { action: 'cancel' } | null {
+  const t = plain(text)
+  if (/^(?:cancel|stop|delete|remove|turn off|end)(?: the| my)? timer$/.test(t)) return { action: 'cancel' }
+  const len = '(\\S+(?: (?:of|five))?) (seconds?|secs?|minutes?|mins?|hours?|hrs?)(?: and (?:a )?(half|\\S+ (?:seconds?|secs?|minutes?|mins?)))?'
+  const opener = '(?:set|start|make|put on|give me|i need)? ?(?:a |an |the )?'
+  const a = new RegExp(`^${opener}(?:([a-z]+) )?timer (?:for )?${len}$`).exec(t)
+  const b = !a && new RegExp(`^${opener}${len.replace('(seconds?|secs?|minutes?|mins?|hours?|hrs?)', '(second|sec|minute|min|hour|hr)')} (?:([a-z]+) )?timer$`).exec(t)
+  const m = a ? { label: a[1], num: a[2], unit: a[3], extra: a[4] } : b ? { num: b[1], unit: b[2], extra: b[3], label: b[4] } : null
+  if (!m) return null
+  let seconds = secondsOf(m.num, m.unit)
+  if (m.extra === 'half') seconds += secondsOf('1', m.unit) / 2
+  else if (m.extra) {
+    const [num, unit] = m.extra.split(' ')
+    seconds += secondsOf(num, unit)
+  }
+  if (!Number.isFinite(seconds) || seconds < 1 || seconds > 86_400) return null
+  const label = m.label && !/^(?:a|an|the|new|quick|another|my)$/.test(m.label) ? m.label : undefined
+  return { action: 'start', seconds: Math.round(seconds), ...(label ? { label } : {}) }
+}
+
+/** "Open Safari", "launch the Calculator app": the app's name as said, or null. The caller checks it exists. */
+export function matchOpen(text: string): string | null {
+  const m = /^(?:open|launch|start|bring up|switch to)(?: up)? (?:the )?(.+?)(?: app| application)?$/.exec(plain(text))
+  if (!m) return null
+  const name = m[1].trim()
+  // Short names only, and never "my notes about…", "the last email", "a new tab".
+  if (name.split(' ').length > 3 || /^(?:my|a|an|this|that|it|new|last|latest|recent)\b|\b(?:about|from|with|for|tab|window|file|folder|link|website|page|email|note|document)\b/.test(name)) return null
+  return name
+}
+
+/** An installed app whose name is exactly `said` (ignoring case and spaces), from the app folders' names. */
+export function findAppName(said: string, appNames: string[]): string | null {
+  const key = (s: string) => s.toLowerCase().replace(/[\s.]/g, '')
+  return appNames.find((a) => key(a) === key(said)) ?? null
+}
