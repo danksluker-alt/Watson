@@ -604,3 +604,11 @@
 - Panel: a new `.card.choices` / open `.card.agent-ask` is scrolled fully into view in `.panel-scroll` (scrollRef effect
   in Overlay.tsx), so options and Send never sit under the fade. Clear history lives in Settings → Advanced → History
   (`ClearHistoryButton`: a second click within 4 s deletes), not in the dashboard sidebar.
+- iPhone app (`ios/`, README there): XcodeGen `ios/project.yml` (generated .xcodeproj and Info.plists are gitignored),
+  targets `Watson` (Phone/ + Shared/) and `WatsonWidgets` (Widgets/ + Shared/), iOS 17, Swift 5 mode, free Apple ID
+  signing (no App Groups, no push: the Live Activity is started/updated/ended by the app). Brain = raw HTTPS Messages API
+  (`Phone/Brain.swift`: `claude-haiku-5-5`, `anthropic-version: 2026-10-21`, effort low, top-level cache_control, fixed
+  system prompt, the time on the user message, last 12 text turns; tool-use turns sent back verbatim). Tools in
+  `Phone/DeviceTools.swift` mirror the Mac rules (DayRange = calendarRange, ListKey = existingList, 9:00 date-only due,
+  read-back by id). Key in Keychain; chat in Documents/chat.json. Live Activity layout adapted from Coucou (MIT), with
+  Watson's own `WatsonOrb` (never Mochi). No Swift compiler on Linux: the iOS code is first compiled on the Mac.
