@@ -148,7 +148,8 @@ struct TalkOrb: View {
         Button(action: action) {
             TimelineView(.animation(paused: phase == .idle)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
-                let scale: CGFloat = phase == .listening ? 1 + 0.06 * sin(t * 4) : phase == .speaking ? 1 + 0.04 * sin(t * 7) : 1
+                let wave: Double = phase == .listening ? 0.06 * sin(t * 4) : (phase == .speaking ? 0.04 * sin(t * 7) : 0)
+                let scale = CGFloat(1 + wave)
                 WatsonOrb(phase: activityPhase)
                     .rotationEffect(.degrees(phase == .thinking ? t.truncatingRemainder(dividingBy: 4) * 90 : 0))
                     .scaleEffect(scale)

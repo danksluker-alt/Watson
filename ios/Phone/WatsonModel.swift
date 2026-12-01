@@ -219,6 +219,7 @@ enum Keychain {
     }
 }
 
+@MainActor
 enum Haptics {
     static func tap() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
     static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
