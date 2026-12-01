@@ -4911,6 +4911,7 @@ function onPtt(type: PttEvent['type']) {
       if (dictateApp) endAppDictation()
       return stopListening(true)
     case 'handsFree':
+      if (!dictateApp) liveTalk = store.state.capture === 'live'
       if (dictateApp) {
         dictateApp.handsFree = true
         if (store.state.dictating) store.set({ dictating: { ...store.state.dictating, handsFree: true } })
@@ -4932,7 +4933,9 @@ function pttStart() {
   }
   void rememberInsertTarget()
   store.set({ tucked: false, capture: activeDraft() ? 'review' : getSettings().inputMode })
-  liveTalk = store.state.capture === 'live'
+  // Hold to talk is a walkie-talkie: you hold the key again to answer or to interrupt, so the mic doesn't stay open
+  // after Watson's reply (a double-tap, hands-free, makes it a live conversation instead).
+  liveTalk = false
   startListening('fresh', { hold: true })
 }
 
