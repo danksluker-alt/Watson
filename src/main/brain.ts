@@ -7,6 +7,7 @@
 //   - Widgets (weather, stocks, Spotify) are drawn locally from free data;
 //     the model only sees a one-line summary of them.
 import { freshHistory } from '../shared/conversation'
+import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
@@ -779,6 +780,22 @@ export function pickModel(text: string, settings: Settings): string {
   return HARD.test(text) || text.split(/\s+/).length > 45 ? SONNET : HAIKU
 }
 
+/**
+ * A tool's result with secrets hidden (keys on the clipboard or the screen, tokens in mail) before it
+ * reaches the model. Only per-turn content changes, so the cached prompt is untouched. Logs kinds only.
+ */
+function hideInResult(tool: string, result: string | Anthropic.Beta.BetaToolResultBlockParam['content']): string | Anthropic.Beta.BetaToolResultBlockParam['content'] {
+  const counts: Record<string, number> = {}
+  const hide = (t: string) => {
+    const r = hideSecrets(t)
+    for (const [k, n] of Object.entries(r.hidden)) counts[k] = (counts[k] ?? 0) + n
+    return r.text
+  }
+  const out = typeof result === 'string' ? hide(result) : result?.map((b) => (b.type === 'text' ? { ...b, text: hide(b.text) } : b))
+  if (Object.keys(counts).length) console.log(`[watson] hid ${Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ')} in ${tool}`)
+  return out
+}
+
 // ---------------- The brain ----------------
 
 export class Brain {
@@ -807,7 +824,8 @@ export class Brain {
 
   /** Adds to the short conversation memory (last 12 messages) and notes when. */
   private remember(...msgs: Msg[]) {
-    this.history = [...freshHistory(this.history, this.historyAt, Date.now()), ...msgs].slice(-12)
+    const clean = msgs.map((m) => (typeof m.content === 'string' ? { ...m, content: withoutSecrets(m.content) } : m))
+    this.history = [...freshHistory(this.history, this.historyAt, Date.now()), ...clean].slice(-12)
     this.historyAt = Date.now()
   }
 
@@ -855,7 +873,7 @@ export class Brain {
     const context = opts.context ? ` ${opts.context}` : ''
     // After a quiet spell the request starts fresh (no stale turns resent uncached).
     this.history = freshHistory(this.history, this.historyAt, Date.now())
-    const messages: Msg[] = [...this.history, { role: 'user', content: `${text}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${note}` }]
+    const messages: Msg[] = [...this.history, { role: 'user', content: `${withoutSecrets(text)}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${note}` }]
     const toolsUsed: string[] = []
     let finalText = ''
     let shown = ''
@@ -943,7 +961,7 @@ export class Brain {
           try {
             const result = await abortable(this.runTool(call.name, call.input, settings, opts.host, outcomes), opts.signal)
             if (Date.now() - t0 > 3000) console.log(`[watson] tool ${call.name} took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
-            return { type: 'tool_result', tool_use_id: call.id, content: result }
+            return { type: 'tool_result', tool_use_id: call.id, content: hideInResult(call.name, result) }
           } catch (e) {
             console.warn(`[watson] tool ${call.name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
             // Reading notes isn't an action: a failed search mustn't make the reply say "That didn't go through".
@@ -1610,7 +1628,7 @@ export class Brain {
   async oneShot(system: string, user: string, maxTokens = 900, strong = false): Promise<{ text: string; usd: number }> {
     this.checkBudget(getSettings())
     const model = strong ? SONNET : HAIKU
-    const message = await this.getClient().beta.messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } })
+    const message = await this.getClient().beta.messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: withoutSecrets(user) }], output_config: { effort: 'low' } })
     record(model, message.usage)
     return { text: message.content.map((b) => (b.type === 'text' ? b.text : '')).join(''), usd: costOf(model, message.usage) }
   }
@@ -1646,7 +1664,7 @@ export class Brain {
     const client = this.getClient()
     const blocks: Block[] = []
     let meta: { title?: string; subtitle?: string } = {}
-    const clipped = replyText.length > 14_000 ? `${replyText.slice(0, 14_000)}\n[…cut for length]` : replyText
+    const clipped = withoutSecrets(replyText.length > 14_000 ? `${replyText.slice(0, 14_000)}\n[…cut for length]` : replyText)
     const messages: Msg[] = [
       {
         role: 'user',

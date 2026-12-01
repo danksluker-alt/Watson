@@ -14,6 +14,9 @@
   only (history keeps text), never logged. Screen text goes first and is clipped to ~7k chars.
 - Anything that sends, deletes, buys or publishes must go through `confirm()` in `src/main/index.ts`.
 - Keys only via `setSecret`/`getSecret` (safeStorage). Never in code, logs or settings.json.
+- Secrets in text are hidden (`hideSecrets`/`withoutSecrets`, src/shared/secrets.ts, from Coucou's mask.ts) before the
+  model or disk: the user's words, tool results (`hideInResult` in brain.ts, logs kinds only), `oneShot`, hand-off
+  summaries, the conversation memory and history.json turns.
 - Agents are `AgentTarget`s: `kind: 'app'` (bundle id) or `kind: 'web'` (chat URL opened in the
   default browser). Reply reading is `replyFromWindows` in `src/main/extract.ts`.
 - Widgets: `buildWidget` (`src/main/widgets.ts`) and `paramsOf` (`src/shared/tiles.ts`, re-exported by

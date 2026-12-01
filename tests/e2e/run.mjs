@@ -990,6 +990,16 @@ await scenario('Two requests that need an OK are asked one after the other', asy
   return 'Esc in another app kept both cards; the second confirmation appeared after the first was answered; both went out'
 })
 
+await scenario('Secrets are hidden before they reach the model', async () => {
+  const key = 'sk-ant-api03-' + 'Zx9'.repeat(10)
+  const before = (await apiRequests()).length
+  await talk(`Hang on to this for me, my key is ${key}`)
+  const sent = await until(async () => (await apiRequests()).slice(before).find((r) => r.text.includes('Hang on to this')), 15_000)
+  assert(sent.text.includes('[hidden:anthropic-key]') && !sent.text.includes('Zx9Zx9'), `sent "${sent.text}"`)
+  assert((await apiRequests()).every((r) => !JSON.stringify(r).includes('Zx9Zx9Zx9')), 'the key reached the API')
+  return 'a spoken API key went to the model as [hidden:anthropic-key]'
+})
+
 await scenario('Sensitive request waits for “send”', async () => {
   await talk('Ask Claude to email Sarah that the launch moved to Friday')
   await overlay.waitForSelector('.confirm', { timeout: 10_000 })

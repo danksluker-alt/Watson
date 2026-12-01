@@ -1,5 +1,6 @@
 // Recent requests and hand-offs, for the Watson window. Kept only on this Mac (history.json in the
 // profile), capped in size, and cleared from Settings or the window.
+import { withoutSecrets } from '../shared/secrets'
 import { app } from 'electron'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -37,7 +38,7 @@ export class History extends EventEmitter {
 
   addTurn(t: Omit<HistoryTurn, 'id' | 'at'>) {
     if (!t.you.trim() && !t.watson.trim()) return
-    this.data.turns = [...this.data.turns, { ...t, blocks: keepable(t.blocks), id: `h${Date.now().toString(36)}${this.data.turns.length}`, at: Date.now() }].slice(-MAX_TURNS)
+    this.data.turns = [...this.data.turns, { ...t, you: withoutSecrets(t.you), watson: withoutSecrets(t.watson), blocks: keepable(t.blocks), id: `h${Date.now().toString(36)}${this.data.turns.length}`, at: Date.now() }].slice(-MAX_TURNS)
     this.changed()
   }
 
