@@ -542,6 +542,13 @@ export function Overlay() {
     return () => clearTimeout(t)
   }, [mode])
 
+  // The hand-over to the dashboard is instant (it draws the same pill on that spot); other fades stay soft.
+  const attachedNow = Boolean(s?.homeAttached)
+  const lastAttached = useRef(attachedNow)
+  const handing = lastAttached.current !== attachedNow
+  useEffect(() => {
+    lastAttached.current = attachedNow
+  }, [attachedNow])
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
@@ -656,6 +663,8 @@ export function Overlay() {
         }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
+        // Handed over to the dashboard: the pill hides (and comes back) on the very frame the dashboard's own
+        // drawing of it appears (or folds back into it), so there's one pill on screen at all times.
         animate={veiled ? veil : { left, width, height, ...corners, y: 0, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}
         whileHover={mode === 'pill' && pillSettled && !hold.holding && !veiled && !notch ? { scale: 1.04 } : undefined}
         transition={
@@ -665,8 +674,8 @@ export function Overlay() {
               : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
             : notch && !growing
               ? // A notch closes in one smooth motion (width and depth together), no folding in two steps.
-                { type: 'spring', visualDuration: 0.46, bounce: 0, opacity: { duration: 0.18 } }
-              : { ...islandTransition(growing, area), opacity: { duration: 0.18 } }
+                { type: 'spring', visualDuration: 0.46, bounce: 0, opacity: { duration: handing ? 0 : 0.18 } }
+              : { ...islandTransition(growing, area), opacity: { duration: handing ? 0 : 0.18 } }
         }
         data-veiled={veiled ? '' : undefined}
         data-light={light}

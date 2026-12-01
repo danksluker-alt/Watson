@@ -526,8 +526,12 @@
 - Dashboard joined to the pill: transparent home window with a 30 px band (`HOME_TOP`). Pill/circle: the
   window's top = the pill's top and the page draws the pill as `.home-tab` (`pillWidth`, same text via
   `useLive`, colour `--tab-bg` = the main area's); `UIState.homeAttached` makes the overlay island step aside
-  (`handedOver`). Notch: the window's top is the screen's top (`enableLargerThanScreen`) and the page draws the notch as its black tab with `.home-notch-flare` shoulders and a dark glow (`data-attached='notch'`). Opening grows out of the tab
-  (`home:emerge`, clip-path), closing folds into it (`home:fold`, then destroy). `sendAttached` on load,
+  (`handedOver`). Notch: the window's top is the screen's top (`enableLargerThanScreen`) and the page draws the notch as its black tab with `.home-notch-flare` shoulders and a dark glow (`data-attached='notch'`). Opening: the page is drawn as the pill first (`homeEmerging` ack, then `emergeHome` shows the
+  window; the overlay pill hands over on that same frame via `homeEmergingUntil`, its opacity change is instant); the tab
+  (sibling of `.home` in `.home-frame`) morphs pill → tab (`--tr`, `--sh`, `--tab-bg`) while `.home` grows wide then tall
+  (registered `--hw`/`--hh` in its clip-path, rounded corners throughout). Closing (`home:fold`) runs it backwards; at
+  420 ms `homeFolded` hands back to the overlay pill, then the window is destroyed. `reshadow` calls `invalidateShadow`
+  every 16 ms meanwhile. e2e "Motion: the dashboard grows…" steps the animations 20 ms at a time (92-home-emerge-*.png).  `sendAttached` on load,
   move, resize, show/hide.
 - Pill width is measured (`pillWidth` uses canvas text metrics of the label font), contents centred.
 - Library tab (`Library.tsx`): recordings (`recordings.list()`), `creations.json` (`src/main/creations.ts`:

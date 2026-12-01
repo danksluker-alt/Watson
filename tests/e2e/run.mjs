@@ -3322,6 +3322,61 @@ function smooth(values, { slack = 2, maxShare = 0.3 } = {}) {
   return { total, back, maxStep, moving, share: total ? maxStep / total : 0, ok: total > 0 && back <= slack && maxStep <= Math.max(1, total * maxShare) }
 }
 
+await scenario('Motion: the dashboard grows out of the pill and folds back into it, wide first then tall', async () => {
+  const win = await openDashboard('Conversation')
+  const send = (ch) =>
+    app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.webContents.send(c), ch)
+  // Each animation is paused and stepped 20 ms at a time: the shape's width (--hw) and height (--hh), 0 = the pill, 1 = the window.
+  const sample = (kind) =>
+    win.evaluate(async (kind) => {
+      const home = document.querySelector('.home')
+      for (let i = 0; i < 60 && !home.classList.contains(kind); i++) await new Promise((r) => setTimeout(r, 16))
+      const anims = home.getAnimations().filter((a) => /^home-[wh]$/.test(a.animationName))
+      anims.forEach((a) => a.pause())
+      const out = []
+      for (let t = 0; t <= 720; t += 20) {
+        anims.forEach((a) => (a.currentTime = t))
+        const cs = getComputedStyle(home)
+        out.push([Number(cs.getPropertyValue('--hw')), Number(cs.getPropertyValue('--hh'))])
+      }
+      anims.forEach((a) => a.finish())
+      return { n: anims.length, out }
+    }, kind)
+  // Frames to look at: the dashboard as the pill, part-way, and open (screenshots/e2e/92-home-emerge-*.png).
+  await send('home:emerge')
+  for (const t of [0, 90, 200, 380]) {
+    await win.evaluate(async (t) => {
+      const home = document.querySelector('.home')
+      for (let i = 0; i < 60 && !home.classList.contains('emerge'); i++) await new Promise((r) => setTimeout(r, 16))
+      for (const a of document.getAnimations()) {
+        a.pause()
+        a.currentTime = t
+      }
+    }, t)
+    await win.screenshot({ path: path.join(shots, `92-home-emerge-${t}.png`) })
+  }
+  await win.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
+  await send('home:emerge')
+  const open = await sample('emerge')
+  await send('home:fold')
+  const fold = await sample('fold')
+  await send('home:emerge')
+  const near = (a, b) => Math.abs(a - b) < 0.01
+  const steady = (xs, up) => xs.slice(1).every((x, i) => (up ? x >= xs[i] - 1e-6 : x <= xs[i] + 1e-6)) && Math.max(...xs.slice(1).map((x, i) => Math.abs(x - xs[i]))) <= 0.2
+  const w = (f) => f.out.map((x) => x[0])
+  const h = (f) => f.out.map((x) => x[1])
+  assert(open.n === 2 && fold.n === 2, `animations: ${open.n}, ${fold.n}`)
+  assert(near(w(open)[0], 0) && near(h(open)[0], 0) && near(w(open).at(-1), 1) && near(h(open).at(-1), 1), `open ends: ${JSON.stringify(open.out.slice(0, 2))} … ${JSON.stringify(open.out.at(-1))}`)
+  assert(steady(w(open), true) && steady(h(open), true), `open not smooth: ${JSON.stringify(open.out)}`)
+  assert(open.out.every(([a, b]) => a >= b - 1e-6), `open: height ran ahead of width ${JSON.stringify(open.out)}`)
+  assert(near(w(fold)[0], 1) && near(h(fold)[0], 1) && near(w(fold).at(-1), 0) && near(h(fold).at(-1), 0), `fold ends: ${JSON.stringify(fold.out.at(-1))}`)
+  assert(steady(w(fold), false) && steady(h(fold), false), `fold not smooth: ${JSON.stringify(fold.out)}`)
+  assert(fold.out.every(([a, b]) => b <= a + 1e-6), `fold: narrowed before folding up ${JSON.stringify(fold.out)}`)
+  const half = (xs) => xs.findIndex((x) => Math.abs(x - xs[0]) >= 0.5 * Math.abs(xs.at(-1) - xs[0])) * 20
+  await win.close()
+  return `open: half width at ${half(w(open))} ms, half height at ${half(h(open))} ms; fold: half height at ${half(h(fold))} ms, half width at ${half(w(fold))} ms; every 20 ms step ≤ 20 %`
+})
+
 await scenario('Motion: island close, Hide glide, side sheet and orb morph move smoothly, frame by frame', async () => {
   const out = []
   const islandRect = () => {

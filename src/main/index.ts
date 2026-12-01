@@ -247,8 +247,45 @@ function sendAttached(win: BrowserWindow) {
   win.webContents.send('home:attached', { on, neck: t?.neck ?? 0, mode: t?.notch ? 'notch' : 'tab' })
   // The floating pill (or notch) steps aside only while the dashboard is the window in front (behind other
   // apps' windows its tab can't be seen, so the pill stays). Test windows can't take focus: never there.
-  const tab = on && !INVISIBLE && win.isFocused()
+  const tab = on && !INVISIBLE && (win.isFocused() || Date.now() < homeEmergingUntil) && !homeFolded
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
+}
+
+/**
+ * The hand-over between the floating pill and the dashboard's tab happens on the same frame: the pill hides the
+ * moment the dashboard shows (drawn as that same pill), and comes back the moment the dashboard has folded
+ * into it, before its window goes. Meanwhile the macOS shadow of the see-through window is redrawn as its shape
+ * changes (it would otherwise keep the old outline).
+ */
+let homeEmergingUntil = 0
+let homeFolded = false
+function reshadow(win: BrowserWindow, ms: number) {
+  if (process.platform !== 'darwin' || INVISIBLE) return
+  const end = Date.now() + ms
+  const t = setInterval(() => {
+    if (win.isDestroyed() || Date.now() > end) return clearInterval(t)
+    win.invalidateShadow()
+  }, 16)
+}
+
+/** Shows the dashboard growing out of the pill: once the page is drawn as the pill (or after 150 ms). */
+function emergeHome(win: BrowserWindow, show: () => void) {
+  homeEmergingUntil = Date.now() + 900
+  homeFolded = false
+  let shown = false
+  const go = () => {
+    if (shown || win.isDestroyed()) return
+    shown = true
+    ipcMain.removeListener('home:emerging', ready)
+    show()
+    sendAttached(win)
+    reshadow(win, 720)
+  }
+  const ready = (e: Electron.IpcMainEvent) => {
+    if (e.sender === win.webContents) go()
+  }
+  ipcMain.on('home:emerging', ready)
+  setTimeout(go, 150)
 }
 
 // ---------------- Where the pill sits ----------------
@@ -857,13 +894,17 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     if (opts.quiet) homeWin.showInactive()
     else {
       // Hidden or behind other windows: it grows out of the pill again.
-      if (!homeWin.isVisible() || !homeWin.isFocused()) {
-        attachHome(homeWin)
-        homeWin.webContents.send('home:emerge')
+      const win = homeWin
+      const front = () => {
+        win.show()
+        win.focus()
+        if (!INVISIBLE) app.focus({ steal: true })
       }
-      homeWin.show()
-      homeWin.focus()
-      if (!INVISIBLE) app.focus({ steal: true })
+      if (!win.isVisible() || !win.isFocused()) {
+        attachHome(win)
+        win.webContents.send('home:emerge')
+        emergeHome(win, front)
+      } else front()
     }
     return
   }
@@ -894,14 +935,27 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     if (folding || quitting || INVISIBLE || !homeWin || homeWin.isDestroyed()) return
     e.preventDefault()
     folding = true
-    homeWin.webContents.send('home:fold')
-    setTimeout(() => homeWin?.destroy(), 260)
+    const win = homeWin
+    win.webContents.send('home:fold')
+    reshadow(win, 440)
+    // Folded into the pill (0.42 s): the floating pill takes over on that spot, then the window goes.
+    setTimeout(() => {
+      homeFolded = true
+      homeEmergingUntil = 0
+      store.set({ homeAttached: false })
+    }, 420)
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.destroy()
+    }, 480)
   })
   homeWin.once('ready-to-show', () => {
     if (INVISIBLE || opts.quiet) homeWin?.showInactive()
     else {
-      homeWin?.show()
-      app.focus({ steal: true })
+      const win = homeWin
+      if (win) emergeHome(win, () => {
+        win.show()
+        app.focus({ steal: true })
+      })
     }
   })
   // While the dashboard is in front, the panel folds back into the pill (the dashboard shows the same things).

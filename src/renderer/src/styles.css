@@ -11634,6 +11634,15 @@ html[data-view='home'],
 html[data-view='home'] body {
   background: transparent;
 }
+/* The tab and the body are siblings in one frame: the tab never gets clipped by the body's growth. */
+.home-frame {
+  position: relative;
+  /* Its own block: the body's top margin must not push the whole frame (and the tab) down. */
+  display: flow-root;
+  height: 100vh;
+  --tab: 112px;
+  --neck: 100px;
+}
 .home {
   /* The see-through band on top holds the tab (the pill itself) or the neck up to a notch. */
   margin-top: 30px;
@@ -11643,8 +11652,6 @@ html[data-view='home'] body {
   background: #141416;
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.09);
   overflow: visible;
-  --tab: 112px;
-  --neck: 100px;
 }
 .home > .home-side {
   border-radius: 12px 0 0 12px;
@@ -11659,7 +11666,7 @@ html[data-view='home'] body {
   /* The main area's own colour (its translucent fill over the window), so the join doesn't show. */
   --tab-bg: #111113;
   position: absolute;
-  top: -30px;
+  top: 0;
   left: 50%;
   translate: -50% 0;
   width: var(--tab);
@@ -11705,20 +11712,21 @@ html[data-view='home'] body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home[data-attached='tab'] .home-tab {
+.home-frame[data-attached='tab'] .home-tab {
   display: flex;
 }
 
 /* A notch: the dashboard's top is the screen's top; its tab is the notch itself, black and flush with the
    edge, flowing into a dark glow at the top of the window, with the notch's own flared shoulders above. */
-.home[data-attached='notch'] .home-tab {
+.home-frame[data-attached='notch'] .home-tab {
   --tab-bg: #000;
   display: flex;
   height: 40px;
-  border-radius: 0;
+  /* Square where it flows into the window; while growing out of the notch it starts with the notch's round lower corners. */
+  border-radius: 0 0 var(--tr) var(--tr);
   box-shadow: none;
 }
-.home[data-attached='notch']::after {
+.home-frame[data-attached='notch'] > .home::after {
   content: '';
   position: absolute;
   top: 0;
@@ -11733,7 +11741,7 @@ html[data-view='home'] body {
 .home-notch-flare {
   display: none;
   position: absolute;
-  top: -30px;
+  top: 0;
   width: 14px;
   height: 14px;
   z-index: 7;
@@ -11747,52 +11755,142 @@ html[data-view='home'] body {
   left: calc(50% + var(--tab) / 2);
   background: radial-gradient(circle at 100% 100%, transparent 13.4px, #000 14px);
 }
-.home[data-attached='notch'] .home-notch-flare {
+.home-frame[data-attached='notch'] .home-notch-flare {
   display: block;
 }
 
-/* Growing out of the pill: from the tab's own shape to the whole window. */
+/* Growing out of the pill. The tab starts as the very pill it replaces (same size, same black, all corners
+   round) and settles into a tab: its lower corners square off, its curved shoulders fade in, its colour warms
+   to the dashboard's. Under it the body grows wide first, then tall, like the island, with its own rounded
+   corners all the way. Closing is the same path backwards: content leaves first, the body folds up and narrows
+   under the tab, and the tab rounds back into the pill (the floating pill takes over on that same spot).
+   Width and height are separate registered properties, so each axis has its own smooth curve. */
+@property --tab-bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #111113;
+}
+@property --hw {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+@property --hh {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+@property --tr {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --sh {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+.home.emerge,
+.home.fold {
+  /* --hw/--hh: 0 = nothing (only the tab, drawn as the pill), 1 = the whole window. */
+  clip-path: inset(
+    0 calc((50% - var(--tab) / 2 + 14px) * (1 - var(--hw)) - 14px) calc(100% * (1 - var(--hh))) calc((50% - var(--tab) / 2 + 14px) * (1 - var(--hw)) - 14px)
+    round 12px
+  );
+  will-change: clip-path;
+}
 .home.emerge {
-  animation: home-emerge 0.56s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+  animation:
+    home-w 0.46s cubic-bezier(0.32, 0.72, 0, 1) both,
+    home-h 0.6s 0.05s cubic-bezier(0.32, 0.72, 0, 1) both,
+    home-tone 0.5s 0.05s ease-out both;
 }
 .home.emerge > .home-side,
 .home.emerge > .home-main {
-  animation: home-content-in 0.42s 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-content-in 0.4s 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.home-tab {
+  border-bottom-left-radius: var(--tr);
+  border-bottom-right-radius: var(--tr);
+}
+.home-tab::before,
+.home-tab::after {
+  opacity: var(--sh);
+}
+.home-frame.emerge .home-tab {
+  animation: home-tab-in 0.42s 0.04s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 .home.fold {
-  animation: home-fold 0.24s cubic-bezier(0.5, 0, 0.75, 0) both;
+  animation:
+    home-h 0.3s 0.06s cubic-bezier(0.45, 0, 0.2, 1) reverse both,
+    home-w 0.3s 0.12s cubic-bezier(0.45, 0, 0.2, 1) reverse both,
+    home-tone 0.3s 0.12s ease-in reverse both;
 }
-@keyframes home-emerge {
+.home.fold > .home-side,
+.home.fold > .home-main {
+  animation: home-content-out 0.14s cubic-bezier(0.4, 0, 1, 1) both;
+}
+.home-frame.fold .home-tab {
+  animation: home-tab-in 0.26s 0.16s cubic-bezier(0.45, 0, 0.2, 1) reverse both;
+}
+@keyframes home-w {
   from {
-    clip-path: inset(-30px calc(50% - var(--tab) / 2) calc(100% - 8px) calc(50% - var(--tab) / 2) round 19px);
+    --hw: 0;
   }
   to {
-    clip-path: inset(-30px -14px 0 -14px round 12px);
+    --hw: 1;
   }
 }
-@keyframes home-fold {
+@keyframes home-h {
   from {
-    clip-path: inset(-30px -14px 0 -14px round 12px);
-    opacity: 1;
+    --hh: 0;
   }
   to {
-    clip-path: inset(-30px calc(50% - var(--tab) / 2) calc(100% - 8px) calc(50% - var(--tab) / 2) round 19px);
-    opacity: 0.5;
+    --hh: 1;
+  }
+}
+@keyframes home-tone {
+  from {
+    background-color: #000;
+  }
+}
+@keyframes home-tab-in {
+  from {
+    /* The pill: all corners round, no shoulders, black. The tab and its shoulders both read --tab-bg. */
+    --tr: 19px;
+    --sh: 0;
+    --tab-bg: #000;
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.07);
   }
 }
 @keyframes home-content-in {
   from {
     opacity: 0;
-    filter: blur(6px);
-    transform: translateY(-10px) scale(0.985);
+    filter: blur(5px);
+    transform: translateY(-8px) scale(0.99);
+  }
+}
+@keyframes home-content-out {
+  to {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(-6px) scale(0.99);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .home.emerge,
   .home.fold,
   .home.emerge > .home-side,
-  .home.emerge > .home-main {
+  .home.emerge > .home-main,
+  .home.fold > .home-side,
+  .home.fold > .home-main,
+  .home-frame.emerge .home-tab,
+  .home-frame.fold .home-tab {
     animation: none;
+  }
+  .home.fold {
+    opacity: 0;
+    transition: opacity 0.15s;
   }
 }
 

@@ -1,6 +1,6 @@
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
@@ -167,6 +167,10 @@ function useHomeShape() {
       }),
     [],
   )
+  // The window is shown only once the page is drawn as the pill (no frame of the full dashboard first).
+  useLayoutEffect(() => {
+    if (anim.kind === 'emerge') window.watson.homeEmerging()
+  }, [anim])
   // The class comes off once the animation is over, so the next show can play it again.
   useEffect(() => {
     if (anim.kind !== 'emerge') return
@@ -333,9 +337,12 @@ export function HomePage() {
                   </div>
   )
 
+  const animClass = shape.anim.kind ? ` ${shape.anim.kind}` : ''
   return (
+    // The frame holds the tab (the pill, or the notch) and the body below it as separate layers: the tab
+    // morphs from the pill into a tab while the body grows out under it with its own rounded corners.
     <div
-      className={`home${shape.anim.kind ? ` ${shape.anim.kind}` : ''}`}
+      className={`home-frame${animClass}`}
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
       style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px` } as React.CSSProperties}
     >
@@ -347,6 +354,7 @@ export function HomePage() {
         <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
         {!tabRound && <span className="home-tab-text">{tabText}</span>}
       </button>
+      <div className={`home${animClass}`}>
       <aside className="home-side">
         <div className="home-brand">
           <Orb phase={s?.phase ?? 'idle'} size={24} />
@@ -485,6 +493,7 @@ export function HomePage() {
           </button>
         </form>
       </main>
+      </div>
     </div>
   )
 }
