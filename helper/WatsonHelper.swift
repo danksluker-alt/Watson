@@ -18,6 +18,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Accelerate
 import Carbon
 import CoreAudio
 import CoreLocation
@@ -57,6 +58,61 @@ final class Locked<T> {
     init(_ value: T) { self.value = value }
     func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
     func set(_ v: T) { lock.lock(); value = v; lock.unlock() }
+}
+
+/// The voice's shape: seven loudness bands (log-spaced, ~100 Hz to 6 kHz) of the newest 1024 samples of a
+/// mic buffer, each 0-1. Only the shape matters: the app scales them by the calibrated level. Audio thread.
+final class VoiceBands {
+    static let count = 7
+    private let n = 1024
+    private let setup: FFTSetup
+    private var window = [Float](repeating: 0, count: 1024)
+    private var frame = [Float](repeating: 0, count: 1024)
+    private var real = [Float](repeating: 0, count: 512)
+    private var imag = [Float](repeating: 0, count: 512)
+    private var mags = [Float](repeating: 0, count: 512)
+
+    init?() {
+        guard let s = vDSP_create_fftsetup(10, FFTRadix(kFFTRadix2)) else { return nil }
+        setup = s
+        vDSP_hann_window(&window, vDSP_Length(n), Int32(vDSP_HANN_NORM))
+    }
+    deinit { vDSP_destroy_fftsetup(setup) }
+
+    func bands(_ samples: UnsafePointer<Float>, count: Int, sampleRate: Double) -> [Double] {
+        guard count >= 256, sampleRate > 0 else { return [] }
+        let m = min(count, n)
+        for i in 0..<n { frame[i] = i < m ? samples[count - m + i] * window[i] : 0 }
+        real.withUnsafeMutableBufferPointer { rp in
+            imag.withUnsafeMutableBufferPointer { ip in
+                var split = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
+                frame.withUnsafeBufferPointer { fp in
+                    fp.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: n / 2) { cp in
+                        vDSP_ctoz(cp, 2, &split, 1, vDSP_Length(n / 2))
+                    }
+                }
+                vDSP_fft_zrip(setup, &split, 1, 10, FFTDirection(FFT_FORWARD))
+                mags.withUnsafeMutableBufferPointer { mp in
+                    vDSP_zvabs(&split, 1, mp.baseAddress!, 1, vDSP_Length(n / 2))
+                }
+            }
+        }
+        let binHz = sampleRate / Double(n)
+        let lo = 100.0, hi = 6000.0
+        var out: [Double] = []
+        for b in 0..<VoiceBands.count {
+            let f0 = lo * pow(hi / lo, Double(b) / Double(VoiceBands.count))
+            let f1 = lo * pow(hi / lo, Double(b + 1) / Double(VoiceBands.count))
+            let i0 = max(1, Int(f0 / binHz))
+            let i1 = min(n / 2, max(i0 + 1, Int(f1 / binHz)))
+            var sum: Float = 0
+            for i in i0..<i1 { sum += mags[i] }
+            let avg = Double(sum) / Double(i1 - i0) / Double(n)
+            let db = 20 * log10(avg + 1e-9)
+            out.append((max(0, min(1, (db + 80) / 50)) * 100).rounded() / 100)
+        }
+        return out
+    }
 }
 
 // MARK: - Voice: microphone, recognition, speech
@@ -124,6 +180,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     let noiseFloor = Locked<Float>(0)
     var endpointTimer: Timer?
     var lastLevelEmit = Locked<Double>(0)
+    let voiceBands = VoiceBands()
     let isListening = Locked<Bool>(false)
     // "Hey Watson": an on-device-only recognition session that only looks for the wake phrase.
     // It shows nothing, sends nothing and is restarted every ~50 s. Any real listen replaces it.
@@ -427,7 +484,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             let now = Date().timeIntervalSince1970
             if !wakeOnly.get() && now - lastLevelEmit.get() > 0.05 {
                 lastLevelEmit.set(now)
-                emit(["ev": "level", "value": min(1.0, Double(rms) * 12)])
+                let bands = voiceBands?.bands(ch, count: n, sampleRate: buffer.format.sampleRate) ?? []
+                emit(["ev": "level", "value": min(1.0, Double(rms) * 12), "bands": bands])
             }
         }
         guard let req = request.get(), let out = convert(buffer) else { return }

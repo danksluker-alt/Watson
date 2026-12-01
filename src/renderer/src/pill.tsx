@@ -26,7 +26,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf'
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging'; progress?: number }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging'; progress?: number; peek?: string }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -57,7 +57,7 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
       if (active.some((j) => j.status === 'confirming')) items.push({ key, text: `${names} · needs your OK`, tone: 'attention' })
       else if (active.length) {
         const inCount = g.filter((j) => j.status === 'reading' || j.status === 'done').length
-        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : inCount === 0 ? `Asking ${names} · ${since}` : `${inCount} of ${g.length} answered · ${since}`, tone: 'job', agents: g.map((x) => x.agent) })
+        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : inCount === 0 ? `Asking ${names} · ${since}` : `${inCount} of ${g.length} answered · ${since}`, tone: 'job', agents: g.map((x) => x.agent), peek: inCount && inCount < g.length ? `${inCount}/${g.length}` : since })
       } else if (recent) items.push({ key, text: `${names} compared`, tone: 'done' })
       continue
     }
@@ -67,7 +67,7 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
     else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job', agents: [j.agent] })
     // Picked up again after the Mac slept or Watson restarted: still waiting, nothing was sent twice.
     else if (j.status === 'waiting' && j.resumed && !j.reply) items.push({ key, text: `Waiting for ${j.agent}…`, tone: 'job' })
-    else if (j.status === 'waiting') items.push({ key, text: `${j.agent} · ${since}`, tone: 'job', agents: [j.agent], sub: latestLine(j.reply) ?? (j.reply ? 'writing' : 'thinking') })
+    else if (j.status === 'waiting') items.push({ key, text: `${j.agent} · ${since}`, tone: 'job', agents: [j.agent], sub: latestLine(j.reply) ?? (j.reply ? 'writing' : 'thinking'), peek: since })
     else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job', agents: [j.agent] })
     // Called off before anything was typed (declined, or no chat picked): nothing to report.
     else if (recent && !/^(Cancelled|Not sent)/.test(j.error ?? '')) items.push({ key, text: j.status === 'done' ? `${j.agent} answered` : `${j.agent} didn’t answer`, tone: j.status === 'done' ? 'done' : 'attention' })
@@ -77,7 +77,7 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
   if (working.length > 1) {
     const agents = [...new Set(working.flatMap((i) => i.agents ?? []))]
     const oldest = Math.min(...jobs.filter((j) => !['done', 'failed'].includes(j.status)).map((j) => j.startedAt ?? now))
-    return [...items.filter((i) => i.tone !== 'job'), { key: `working-${agents.join('+')}`, text: `${agents.length > 1 ? `${agents.length} AIs` : agents[0]} working · ${elapsed(now - oldest)}`, tone: 'job' as const, agents }]
+    return [...items.filter((i) => i.tone !== 'job'), { key: `working-${agents.join('+')}`, text: `${agents.length > 1 ? `${agents.length} AIs` : agents[0]} working · ${elapsed(now - oldest)}`, tone: 'job' as const, agents, peek: elapsed(now - oldest) }]
   }
   return items
 }
@@ -95,6 +95,7 @@ function timerItems(timers: TimerItem[], now: number): LiveItem[] {
       ...(t.kind === 'timer' ? { progress: Math.max(0, Math.min(1, 1 - (t.endsAt - now) / (t.durationSec * 1000))) } : {}),
       text: t.kind === 'timer' ? `${t.label ? cap(short(t.label, 14)) : 'Timer'} · ${countdown(t.endsAt - now)}` : `${t.label ? cap(short(t.label, 14)) : 'Alarm'} at ${clock(t.endsAt)}`,
       tone: 'timer' as const,
+      ...(t.kind === 'timer' ? { peek: countdown(t.endsAt - now) } : {}),
     }))
 }
 
@@ -275,4 +276,12 @@ export function useHoldToMove(onClick: () => void, active: boolean, movable = tr
   useEffect(() => () => cancelRef.current(), [])
 
   return { holding, handlers: { onPointerDown: down, onPointerUp: up, onPointerCancel: cancel } }
+}
+
+/** The one quiet line shown under the resting circle while it's hovered: the next event today, else the date. */
+export function hoverLine(s: UIState, now = Date.now()): string {
+  const e = s.glance.nextEvent
+  const sameDay = (ms: number) => new Date(ms).toDateString() === new Date(now).toDateString()
+  if (e && e.end > now && sameDay(e.start)) return e.start <= now ? `${short(e.title, 24)} · now` : `${short(e.title, 24)} · ${clock(e.start)}`
+  return new Date(now).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
 }

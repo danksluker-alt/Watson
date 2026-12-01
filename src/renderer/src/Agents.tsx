@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { BrainArea, BrainProfile } from '@shared/profile'
 import { matchArea } from '@shared/profile'
 import type { CompareData, DelegationData, HistoryData, UIState } from '@shared/types'
-import { Check, Search, Sparkle, Warning } from './components/Icons'
+import { Chevron, Search, Sparkle } from './components/Icons'
 import { Markdown } from './components/Markdown'
 import { FileChip } from './components/FileChip'
 import { CompareCard } from './widgets/Compare'
@@ -59,17 +59,32 @@ function AreaTag({ area }: { area: BrainArea }) {
 function JobCard({ j, area, open, onToggle }: { j: Job; area: BrainArea | null; open: boolean; onToggle: () => void }) {
   const live = isLive(j.status)
   return (
-    <article className={`job-card ${j.status}`}>
-      <div className="job-head" onClick={onToggle}>
-        <AgentMark name={j.agent} />
+    <article className={`job-card tl ${j.status}${open ? ' open' : ''}`}>
+      <span className="tl-mark">
+        <AgentMark name={j.agent} size={26} />
+      </span>
+      <div className="job-head" onClick={j.reply ? onToggle : undefined}>
         <div className="job-main">
           <div className="job-agent">
             <span className="job-name">{j.agent}</span>
             <span className={`job-status ${j.status}`}>
-              {live ? <span className="spinner" /> : j.status === 'done' ? <Check size={11} /> : <Warning size={11} />}
+              {live ? <span className="spinner" /> : <i className="tl-dot" />}
               {STATUS[j.status] ?? j.status}
             </span>
             <span className="stamp">{time(j.at)}</span>
+            {j.reply && (
+              <button
+                className="job-toggle"
+                aria-expanded={open}
+                aria-label={open ? 'Hide the answer' : 'Show the answer'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggle()
+                }}
+              >
+                <Chevron size={12} open={open} />
+              </button>
+            )}
           </div>
           <div className="job-prompt">{j.prompt}</div>
           {(area || j.chat || j.attachedFrom || j.context || j.screenshot) && (
@@ -101,11 +116,6 @@ function JobCard({ j, area, open, onToggle }: { j: Job; area: BrainArea | null; 
           <Markdown text={j.reply} />
         </div>
       )}
-      {j.reply && (
-        <button className="link job-toggle" onClick={onToggle}>
-          {open ? 'Hide the full answer' : 'Show the full answer'}
-        </button>
-      )}
     </article>
   )
 }
@@ -113,18 +123,18 @@ function JobCard({ j, area, open, onToggle }: { j: Job; area: BrainArea | null; 
 function GroupCard({ e, area }: { e: Extract<Entry, { kind: 'group' }>; area: BrainArea | null }) {
   const live = e.jobs.some((j) => isLive(j.status))
   return (
-    <article className="job-card group">
+    <article className="job-card tl group">
+      <span className="tl-mark group-marks">
+        {e.jobs.slice(0, 3).map((j) => (
+          <AgentMark key={j.jobId} name={j.agent} size={18} />
+        ))}
+      </span>
       <div className="job-head">
-        <div className="group-marks">
-          {e.jobs.map((j) => (
-            <AgentMark key={j.jobId} name={j.agent} small />
-          ))}
-        </div>
         <div className="job-main">
           <div className="job-agent">
             <span className="job-name">{e.jobs.map((j) => j.agent).join(' · ')}</span>
             <span className={`job-status ${live ? 'waiting' : 'done'}`}>
-              {live ? <span className="spinner" /> : <Check size={11} />}
+              {live ? <span className="spinner" /> : <i className="tl-dot" />}
               {live ? `${e.jobs.filter((j) => j.status === 'done' || j.status === 'reading').length} of ${e.jobs.length} answered` : 'Compared'}
             </span>
             <span className="stamp">{time(e.at)}</span>

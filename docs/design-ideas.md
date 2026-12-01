@@ -1,13 +1,25 @@
 # Making Watson look better: design ideas
 
 **Status:**
-- **Done:** the Today tab (E17), the insights band (E18), one dark material and calmer icons (C9, C10), logo stacking (A2), notch shoulders that grow as it opens (B6), and no hint text (D16). The dashboard's open/close motion was also reworked.
-- **Not real bugs:** the widget-grid "holes" (E20) and the off-centre progress line (A3). Both were screenshots taken mid-animation or a light rim, not a layout problem; the screenshots now wait for pages to settle.
-- **Still open:** voice bands (A1), the hover line (A5), staggered content (B7), the sideways notch peek (B8), radius and type tokens (C11), the agents timeline (D15), 8 → 5 tabs, the weekly recap (E19), and the Brain page (E21).
+- **Done:** the Today tab (E17), the insights band (E18), the weekly recap (E19), one dark material and calmer icons
+  (C9, C10), logo stacking (A2), notch shoulders that grow (B6), no hint text (D16), and the dashboard's open/close
+  motion. Second pass: voice bands (A1: the helper's FFT drives seven listening bars), the hover line (A5), content in
+  sequence (B7, opening only: the close is 140 ms, too short to stage), the sideways notch peek (B8, hand-offs and
+  timers; music has no live state without extra polling, so it isn't included), radius and type tokens (C11: `--r-*`
+  and `--t-*` on `:root`, 232 radii swept; the dashboard tab keeps the pill's own 19 px), the agents timeline (D15)
+  and the Brain page (E21: nodes sized by how much is known, haloed by how often they come up, sweeping into orbit
+  once; "Forget everything" behind "…").
+- **Not real bugs:** the widget-grid "holes" (E20) and the off-centre progress line (A3). Both were screenshots taken
+  mid-animation or a light rim, not a layout problem; the screenshots now wait for pages to settle.
+- **Left for the owner:** 8 → 5 tabs (a choice about how the dashboard is organised). Not done: one breath on a state
+  change (A4), coloured depth (C12), light following the voice bands (C13), scroll fade (D14), the morning bloom (F22),
+  the album-art moment (F23) and the focus ring (F24).
+- **Not tried on a real mic:** the voice bands' scaling (the shape is relative, the height comes from the calibrated
+  level, so it should hold).
 
 These ideas come from reviewing today's e2e screenshots (`screenshots/e2e/`), the renderer code, and Coucou's island and
-hub (Coucou's code is MIT; its Mochi character, icons, sounds and media are not used or copied). Nothing in this file is
-built yet.
+hub (Coucou's code is MIT; its Mochi character, icons, sounds and media are not used or copied). The list below is the
+original proposal; the status above says what is built.
 
 Effort: **S** = under half a day, **M** = a day or two, **L** = more.
 

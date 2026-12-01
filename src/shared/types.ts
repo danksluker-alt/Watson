@@ -628,6 +628,8 @@ export type WatsonAPI = {
   onState: (cb: (s: UIState) => void) => () => void
   getState: () => Promise<UIState>
   onLevel: (cb: (level: number) => void) => () => void
+  /** The voice's shape while listening: seven bands, low to high, each 0-1 (the helper's FFT). */
+  onBands: (cb: (bands: number[]) => void) => () => void
   /** How loud Watson's own voice is as it plays (0..1): the light and the orb pulse with it. */
   onSpeakLevel: (cb: (level: number) => void) => () => void
   /** The recording's loudness (0..1), for the pill's waves. */

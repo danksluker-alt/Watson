@@ -9,6 +9,9 @@ import http from 'node:http'
 import readline from 'node:readline'
 import fs from 'node:fs'
 
+/** A voice-like shape for the listening bars: strong lows and mids, falling off above. */
+const fakeBands = () => Array.from({ length: 7 }, (_, i) => Math.round(Math.max(0, 0.75 - i * 0.07 + Math.sin(Date.now() / 140 + i) * 0.12) * 100) / 100)
+
 const PORT = Number(process.env.FAKE_HELPER_PORT || 47811)
 const BROWSER = 'com.apple.Safari'
 const USER_APP = 'com.apple.TextEdit'
@@ -441,7 +444,7 @@ async function say(text, { voice = true } = {}) {
   const words = text.split(/\s+/)
   for (let i = 1; i <= words.length; i++) {
     if (sid !== session || !listening) return true
-    out({ ev: 'level', value: 0.4 + Math.random() * 0.4 })
+    out({ ev: 'level', value: 0.4 + Math.random() * 0.4, bands: fakeBands() })
     const over = speaking || speakQueue.length > 0
     out({ ev: 'partial', text: words.slice(0, i).join(' '), session: sid, ...(over ? { speaking: true, voice, echo: echoOn } : {}) })
     lastPartial = words.slice(0, i).join(' ')
@@ -777,7 +780,7 @@ http
       const until = Date.now() + (body.ms ?? 3000)
       const t = setInterval(() => {
         if (!listening || Date.now() > until) return clearInterval(t)
-        out({ ev: 'level', value: Math.abs(Math.sin(Date.now() / 180)) * 0.8 })
+        out({ ev: 'level', value: Math.abs(Math.sin(Date.now() / 180)) * 0.8, bands: fakeBands() })
       }, 50)
       return res.end(JSON.stringify({ ok: true }))
     }

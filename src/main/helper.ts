@@ -13,7 +13,7 @@ export type HelperEvent =
   | { ev: 'partial'; text: string; session: number; speaking?: boolean; voice?: boolean; echo?: boolean }
   | { ev: 'final'; text: string; session: number }
   | { ev: 'nospeech'; session: number }
-  | { ev: 'level'; value: number }
+  | { ev: 'level'; value: number; bands?: number[] }
   | { ev: 'bargein' }
   /** Echo cancellation came on or went off for the mic (the plain-mic fallback, or a retry that worked). */
   | { ev: 'mic'; echo: boolean }

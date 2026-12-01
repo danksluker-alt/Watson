@@ -13,7 +13,7 @@ import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
 import { FileChip, KindBadge } from './components/FileChip'
 import { Words } from './components/Words'
-import { canDismiss, pillWidth, useHoldToMove, useLive } from './pill'
+import { canDismiss, hoverLine, pillWidth, useHoldToMove, useLive } from './pill'
 import { Earbuds } from './components/Earbuds'
 import { Light } from './light/Light'
 import { lightMode } from '@shared/light'
@@ -562,12 +562,15 @@ export function Overlay() {
   // Notch: hangs from the screen's top edge; at rest a wide dark tab with the orb, like a camera notch.
   const notch = s.pillShape === 'notch' && Boolean(s.layout.notch)
   const cap = notch ? (s.layout.cap ?? 0) : 0
-  const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && !shown
+  // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
+  // the camera, the time right of it. Hovering it opens the full note.
+  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hover && !s.arranging
+  const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && (!shown || peek)
   // A notch answers the pointer like Apple's: a touch wider and deeper, its top never leaving the edge.
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? (notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (peek ? 252 : notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -726,6 +729,27 @@ export function Overlay() {
                     >
                       <Grid size={13} />
                     </motion.button>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {peek && shown && (
+                    <motion.span
+                      key="peek"
+                      className="notch-peek"
+                      aria-label={pillText}
+                      initial={{ opacity: 0, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, filter: 'blur(0px)', transition: { duration: 0.3, delay: 0.12, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, filter: 'blur(4px)', transition: { duration: 0.12 } }}
+                    >
+                      <span className="peek-left">
+                        {shown.agents?.length ? (
+                          shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
+                        ) : (
+                          <span className="pill-timer-dot" />
+                        )}
+                      </span>
+                      <span className="peek-right">{shown.peek}</span>
+                    </motion.span>
                   )}
                 </AnimatePresence>
                 <span className="pill-core">
@@ -1143,6 +1167,22 @@ export function Overlay() {
           </AnimatePresence>
         </div>
       </motion.div>
+      {/* Hovering the resting circle: one quiet line under it (the next event today, else the date). */}
+      <AnimatePresence>
+        {quick && circle && !veiled && !handedOver && (
+          <motion.div
+            key="hover-line"
+            className="hover-line"
+            aria-hidden
+            style={{ left: s.layout.centerX, ...(up ? { bottom: height + 12 } : { top: (notch ? 0 : 4) + height + 8 }) }}
+            initial={{ opacity: 0, y: up ? 4 : -4, x: '-50%', filter: 'blur(3px)' }}
+            animate={{ opacity: 1, y: 0, x: '-50%', filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.08, ease: EASE_OUT } }}
+            exit={{ opacity: 0, x: '-50%', filter: 'blur(3px)', transition: { duration: 0.14 } }}
+          >
+            {hoverLine(s)}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {s.arranging && !hold.holding && (
           <motion.div

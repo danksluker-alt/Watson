@@ -13,6 +13,11 @@ const api: WatsonAPI = {
     ipcRenderer.on('level', h)
     return () => ipcRenderer.removeListener('level', h)
   },
+  onBands: (cb) => {
+    const h = (_: unknown, v: number[]) => cb(v)
+    ipcRenderer.on('bands', h)
+    return () => ipcRenderer.removeListener('bands', h)
+  },
   onSpeakLevel: (cb) => {
     const h = (_: unknown, v: number) => cb(v)
     ipcRenderer.on('speak:level', h)

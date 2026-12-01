@@ -1,5 +1,5 @@
 // The dashboard's Brain tab: what Watson knows about the user, kept on this Mac. A hero orb with the
-// areas around it (sized by how often they come up), then a grid of equal tiles: one per area (its
+// areas orbiting it (sized by how much is known, haloed by how often they come up), then a grid of equal tiles: one per area (its
 // own little orb and the first few things in it), preferences and gentle suggestions. A tile opens
 // in a sheet (it grows out of the tile) where everything can be edited: click a fact to change it,
 // ⊖ to forget, the orb for shape and colour. The two switches: learning, and sharing context with
@@ -237,9 +237,11 @@ function AreaCard({ a, all, active }: { a: BrainArea; all: BrainArea[]; active: 
   )
 }
 
-/** The areas around the hero orb, each node sized by how often it came up. */
+/** The areas orbiting the hero orb: each node sized by how much Watson knows there, its halo by how often it
+ *  came up. They sweep out from the centre once when the page opens, then hold still. */
 function Constellation({ areas, activity, focus, onHover }: { areas: BrainArea[]; activity: Record<string, number>; focus: string | null; onHover: (id: string | null) => void }) {
-  const max = Math.max(1, ...areas.map((a) => activity[a.id] ?? 0))
+  const most = Math.max(1, ...areas.map((a) => a.items.length))
+  const busiest = Math.max(1, ...areas.map((a) => activity[a.id] ?? 0))
   const W = 600
   const H = 196
   return (
@@ -248,20 +250,71 @@ function Constellation({ areas, activity, focus, onHover }: { areas: BrainArea[]
         const ang = -Math.PI / 2 + ((i + 0.5) / areas.length) * Math.PI * 2
         const x = W / 2 + Math.cos(ang) * 240
         const y = H / 2 - 8 + Math.sin(ang) * 66
-        const r = 4 + 6 * Math.sqrt((activity[a.id] ?? 0) / max)
+        const r = 4 + 7 * Math.sqrt(a.items.length / most)
+        const halo = r + 4 + 6 * Math.sqrt((activity[a.id] ?? 0) / busiest)
         const on = focus === a.id
         return (
-          <g key={a.id} className={on ? 'node on' : 'node'} onMouseEnter={() => onHover(a.id)} onMouseLeave={() => onHover(null)}>
+          <g
+            key={a.id}
+            className={on ? 'node on' : 'node'}
+            data-area={a.name}
+            data-size={a.items.length}
+            style={{ ['--dx' as string]: `${W / 2 - x}px`, ['--dy' as string]: `${H / 2 - y}px`, animationDelay: `${i * 45}ms` }}
+            onMouseEnter={() => onHover(a.id)}
+            onMouseLeave={() => onHover(null)}
+          >
             <line x1={W / 2} y1={H / 2} x2={x} y2={y} stroke={a.color} strokeOpacity={on ? 0.5 : 0.16} strokeWidth="1" strokeDasharray="2 4" />
-            <circle cx={x} cy={y} r={r + 7} fill={a.color} opacity={on ? 0.22 : 0.1} />
+            <circle cx={x} cy={y} r={halo} fill={a.color} opacity={on ? 0.22 : 0.1} />
             <circle cx={x} cy={y} r={r} fill={a.color} opacity={0.9} />
-            <text x={x} y={y + r + 15} textAnchor="middle">
+            <text x={x} y={y + halo + 11} textAnchor="middle">
               {a.name}
             </text>
           </g>
         )
       })}
     </svg>
+  )
+}
+
+/** The rarely used, can't-be-undone things sit behind a "…" button, not out in the open. */
+function FootMenu({ onForgetAll }: { onForgetAll: () => void }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', away)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('mousedown', away)
+      window.removeEventListener('keydown', key)
+    }
+  }, [open])
+  return (
+    <div className="brain-foot-menu" ref={box}>
+      <button className="brain-more" aria-label="More" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span />
+        <span />
+        <span />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div className="brain-pop" role="menu" initial={{ opacity: 0, y: 4, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ duration: 0.16 }}>
+            <button
+              role="menuitem"
+              className="brain-danger"
+              onClick={() => {
+                setOpen(false)
+                onForgetAll()
+              }}
+            >
+              Forget everything
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 
@@ -512,14 +565,11 @@ export function BrainPage() {
           )}
         </span>
         <span className="brain-spacer" />
-        <button
-          className="brain-danger"
-          onClick={() => {
+        <FootMenu
+          onForgetAll={() => {
             if (confirm('Forget everything Watson knows about you? This can’t be undone.')) void window.watson.brainForgetAll().then(setV)
           }}
-        >
-          Forget everything
-        </button>
+        />
       </footer>
     </div>
   )

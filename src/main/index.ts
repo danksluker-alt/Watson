@@ -1785,6 +1785,7 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'level':
       liveOverlay()?.webContents.send('level', e.value)
+      if (e.bands?.length) liveOverlay()?.webContents.send('bands', e.bands)
       if (caretGlow.running) caretGlow.level(e.value)
       break
     case 'record.level':

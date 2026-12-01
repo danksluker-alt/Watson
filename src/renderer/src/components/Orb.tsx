@@ -388,35 +388,50 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
   )
 }
 
-/** Five bars that move with the microphone level. */
+/** Seven bars that follow the voice: each one a frequency band from the helper (low to high), scaled by the
+ *  mic level; they rise fast and fall slowly. Without bands (an older helper) they wobble with the level. */
 export function Bars() {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let level = 0
     let raf = 0
-    const off = window.watson.onLevel((v) => {
+    let bands: number[] = []
+    let bandsAt = 0
+    const shown = new Array(7).fill(0.18)
+    const offLevel = window.watson.onLevel((v) => {
       level = Math.max(level, v)
+    })
+    const offBands = window.watson.onBands((b) => {
+      bands = b
+      bandsAt = performance.now()
     })
     const tick = (t: number) => {
       level *= 0.9
       const bars = ref.current?.children
       if (bars) {
+        const fresh = t - bandsAt < 300 && bands.length > 0
+        const top = fresh ? Math.max(0.05, ...bands) : 1
         for (let i = 0; i < bars.length; i++) {
-          const wobble = 0.35 + 0.65 * Math.abs(Math.sin(t / 180 + i * 1.3))
-          ;(bars[i] as HTMLElement).style.transform = `scaleY(${Math.max(0.18, Math.min(1, level * wobble * 1.6))})`
+          // The voice's shape (a band against the loudest one), lifted by how loud it is overall.
+          const shape = fresh ? Math.pow((bands[Math.round((i * (bands.length - 1)) / Math.max(1, bars.length - 1))] ?? 0) / top, 3) : 0.35 + 0.65 * Math.abs(Math.sin(t / 180 + i * 1.3))
+          const target = Math.max(0.18, Math.min(1, level * 1.6 * (fresh ? 0.3 + 0.7 * shape : shape)))
+          // Fast attack, slow release.
+          shown[i] = target > shown[i] ? shown[i] + (target - shown[i]) * 0.6 : shown[i] + (target - shown[i]) * 0.12
+          ;(bars[i] as HTMLElement).style.transform = `scaleY(${shown[i].toFixed(3)})`
         }
       }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => {
-      off()
+      offLevel()
+      offBands()
       cancelAnimationFrame(raf)
     }
   }, [])
   return (
     <div ref={ref} className="bars" aria-hidden>
-      {Array.from({ length: 5 }).map((_, i) => (
+      {Array.from({ length: 7 }).map((_, i) => (
         <span key={i} />
       ))}
     </div>

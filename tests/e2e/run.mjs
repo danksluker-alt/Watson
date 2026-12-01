@@ -460,7 +460,11 @@ await scenario('Hovering the pill shows the dashboard and live talk', async () =
     await overlay.mouse.move(box.x - 4 + attempt, box.y, { steps: 3 })
     await overlay.mouse.move(box.x, box.y, { steps: 3 })
     const shown = await overlay.waitForSelector('.pill-quick.live', { timeout: 2500 }).catch(() => null)
-    if (shown && attempt === 1) await shot('01h-pill-hover')
+    if (shown && attempt === 1) {
+      const line = await overlay.waitForSelector('.hover-line', { timeout: 2000 }).then((el) => el.textContent()).catch(() => '')
+      assert(line.trim().length > 3, 'no quiet line under the hovered circle')
+      await shot('01h-pill-hover')
+    }
     if (shown && (await overlay.click('.pill-quick.live', { timeout: 2500 }).then(() => true).catch(() => false))) break
     if (attempt === 3) throw new Error(`hover buttons ${shown ? 'went away before the click' : 'never appeared'}`)
     await overlay.mouse.move(5, 700)
@@ -470,7 +474,7 @@ await scenario('Hovering the pill shows the dashboard and live talk', async () =
   assert((await overlay.getAttribute('.island', 'data-capture')) === 'live', 'the live button did not start live talk')
   await overlay.evaluate(() => window.watson.cancel())
   await overlay.mouse.move(5, 700)
-  return 'two small buttons appeared on hover; the live one started a live conversation'
+  return 'two small buttons and a quiet line appeared on hover; the live one started a live conversation'
 })
 
 await scenario('Talk live from the dictation box', async () => {
@@ -1299,10 +1303,30 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     await talk('What is the weather in Lisbon this weekend?')
     await overlay.waitForSelector('.island.notch[data-mode="panel"] .weather', { timeout: 10_000 })
     await shot('98b-notch-panel')
+    // A running timer: the notch widens sideways (dot left, time right) and keeps its resting depth.
+    await overlay.evaluate(() => window.watson.dismiss())
+    await overlay.mouse.move(5, 700)
+    await overlay.waitForSelector('.island.notch-rest', { timeout: 6000 })
+    await overlay.evaluate(() => window.watson.toggleListen())
+    await until(async () => (await helper('/state')).listening, 4000)
+    await helper('/say', { text: 'Set a timer for 5 minutes' })
+    await until(async () => (await overlay.evaluate(() => window.watson.getState())).timers.length > 0, 5000)
+    await overlay.evaluate(() => window.watson.dismiss())
+    await overlay.mouse.move(5, 700)
+    await overlay.waitForSelector('.notch-peek .peek-right', { timeout: 6000 })
+    await until(async () => {
+      const b = await notchBox()
+      const w = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().width)
+      return w > 240 && Math.abs(b.h - rest.h) <= 1 ? { ...b, w } : null
+    }, 3000, 50)
+    assert(/\d:\d\d/.test(await overlay.textContent('.peek-right')), 'no time on the right of the peek')
+    await shot('98c-notch-peek')
+    const timers = (await overlay.evaluate(() => window.watson.getState())).timers
+    for (const tm of timers) await overlay.evaluate((id) => window.watson.cancelTimer(id), tm.id)
   } finally {
     await overlay.evaluate(() => window.watson.setPillShape('circle'))
   }
-  return 'flush with the top edge at rest; the answer panel grows down from it'
+  return 'flush with the top edge at rest; the answer panel grows down from it; a timer peeks sideways at the resting depth'
 })
 
 await scenario('AirPods connecting: a short 3D moment in the island, then back to rest', async () => {
@@ -3132,6 +3156,14 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   assert(spread(0) <= 1.5 && spread(1) <= 1.5, `tile sizes ${sizes.map((s) => s.map(Math.round).join('x')).join(', ')}`)
   await sleep(1500)
   await win.screenshot({ path: path.join(shots, '60-brain.png'), fullPage: true })
+  // The orbit's nodes are sized by how much is known; "Forget everything" waits behind "…".
+  const nodes = await win.$$eval('.brain-map .node', (els) => els.map((e) => Number(e.getAttribute('data-size'))))
+  assert(nodes.length >= 2 && nodes.every((n) => n > 0), `orbit nodes ${nodes.join(',')}`)
+  assert(!(await win.$('.brain-foot > .brain-danger')), 'Forget everything is out in the open')
+  await win.click('.brain-foot-menu .brain-more')
+  await win.waitForSelector('.brain-pop .brain-danger:has-text("Forget everything")', { timeout: 2000 })
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.brain-pop', { state: 'detached', timeout: 2000 })
   // A tile opens as a sheet; edit there: click the fact, type, Enter.
   await win.click('.brain-tile[data-area="School"]')
   await win.waitForSelector('.brain-sheet .brain-card[data-area="School"]', { timeout: 3000 })

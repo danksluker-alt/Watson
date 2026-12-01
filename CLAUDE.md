@@ -699,3 +699,11 @@
   editable Send card. Plain `delegate` adds `skillHint` for the user's own matching skills (no model call). The
   digest may suggest saving repeated instructions as a skill. Library → Skills (`SkillList`, IPC `skills:share|
   remove|open`, `LibraryData.skills`). e2e "Skills library" uses fake-home skill folders.
+- Design pass 2: listening `Bars` (components/Orb.tsx) follow seven FFT bands from the helper (`VoiceBands`, sent as
+  `bands` on `{ev:"level"}` → IPC `bands`, shape only; height from the level; fast attack, slow release; a sine wobble
+  without bands). Hovering the resting circle shows `.hover-line` (`hoverLine` in pill.tsx: next event today, else the
+  date). A notch with a `LiveItem.peek` (hand-offs, timers) widens sideways at its resting depth (`peek` in Overlay.tsx,
+  `.notch-peek`); hovering opens the full note. The panel body arrives 60 ms after its header (CSS). Radii and type are
+  tokens on `:root` (`--r-xs/sm/md/lg/xl/pill`, `--t-title/card/body/caps`); use them, except `.home-tab` (the pill's
+  19 px). AI agents tab = a timeline (`.job-card.tl`: rule, logo on it, status dot, chevron `.job-toggle`). Brain orbit
+  nodes: size = items, halo = activity, sweep in once; "Forget everything" in the footer's "…" menu (`FootMenu`).
