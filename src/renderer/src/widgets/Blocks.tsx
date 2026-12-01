@@ -10,6 +10,8 @@ import { BarChart, LineChart } from '../components/Charts'
 import { Markdown } from '../components/Markdown'
 import { ChoicesCard } from './Choices'
 import { CompareCard } from './Compare'
+import { FormCard } from './Form'
+import { ConnectCard } from './ConnectCard'
 import { DelegationCard } from './Delegation'
 import { NowPlayingWidget } from './NowPlaying'
 import { SheetLinkCard } from './SheetLink'
@@ -114,6 +116,10 @@ export function BlockView({ block }: { block: Block }) {
       return <DelegationCard data={block.data} />
     case 'compare':
       return <CompareCard data={block.data} />
+    case 'form':
+      return <FormCard data={block.data} />
+    case 'connect':
+      return <ConnectCard data={block.data} />
     case 'image':
       return (
         <figure className="card answer-shot">

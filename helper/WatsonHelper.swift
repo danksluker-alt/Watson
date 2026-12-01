@@ -2622,6 +2622,164 @@ extension Capture {
     }
 }
 
+
+// MARK: - Forms (fill_form): read the front window's fields, fill them, press a button only when told to
+
+/// A form in any app or web page, through Accessibility. Reading changes nothing. Filling clicks into each field
+/// and pastes (web forms see a real input that way), ticks boxes and picks menu items; it never touches a
+/// password field. Pressing a button (Submit) only happens with `form.submit`, which Watson sends only after the
+/// user approved the filled form on a card.
+enum Forms {
+    static let roles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton"]
+
+    struct Field { let el: AXUIElement; let kind: String; let label: String }
+
+    static func kind(_ el: AXUIElement, _ role: String) -> String {
+        switch role {
+        case "AXTextField": return AX.string(el, kAXSubroleAttribute) == "AXSecureTextField" ? "secure" : "text"
+        case "AXTextArea": return "textarea"
+        case "AXComboBox": return "combo"
+        case "AXCheckBox": return "checkbox"
+        case "AXRadioButton": return "radio"
+        default: return "popup"
+        }
+    }
+
+    /// The fields in reading order (and the window's buttons). A field's label is its own title, description or
+    /// placeholder, else the text just before it on the page.
+    static func scan(_ window: AXUIElement) -> (fields: [Field], buttons: [String]) {
+        var fields: [Field] = []
+        var buttons: [String] = []
+        var lastText = ""
+        var visited = 0
+        let deadline = Date().addingTimeInterval(4)
+        func walk(_ el: AXUIElement, depth: Int) {
+            visited += 1
+            if visited > 40_000 || depth > 90 || Date() > deadline { return }
+            let role = AX.string(el, kAXRoleAttribute) ?? ""
+            if role == "AXToolbar" || role == "AXTabGroup" || role == "AXMenuBar" { return }
+            if role == "AXStaticText" {
+                let v = (AX.string(el, kAXValueAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty && v.count <= 120 { lastText = v }
+            }
+            if role == "AXButton", buttons.count < 40 {
+                let b = AX.buttonLabel(el)
+                if !b.isEmpty, b.count <= 40, !buttons.contains(b) { buttons.append(b) }
+            }
+            if roles.contains(role), AX.string(el, kAXSubroleAttribute) != "AXSearchField" {
+                let own = [AX.string(el, kAXTitleAttribute), AX.string(el, kAXDescriptionAttribute), AX.string(el, "AXPlaceholderValue")]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+                fields.append(Field(el: el, kind: kind(el, role), label: own ?? lastText))
+                if role != "AXComboBox" { return }
+            }
+            for kid in AX.children(el) { walk(kid, depth: depth + 1) }
+        }
+        walk(window, depth: 0)
+        return (fields, buttons)
+    }
+
+    static func window(_ bundleId: String) throws -> AXUIElement {
+        try AX.requireTrust()
+        guard let pair = AX.appElement(bundleId) else { throw AX.fail(60, "That app isn't open.") }
+        guard let w = AX.mainWindow(pair.1) ?? AX.windows(pair.1).first else { throw AX.fail(61, "That app has no open window.") }
+        return w
+    }
+
+    static func value(_ f: Field) -> Any {
+        if f.kind == "secure" { return "" }
+        let v = AX.attr(f.el, kAXValueAttribute)
+        if f.kind == "checkbox" || f.kind == "radio" { return ((v as? NSNumber)?.intValue ?? 0) == 1 }
+        if f.kind == "popup" { return (v as? String) ?? AX.string(f.el, kAXTitleAttribute) ?? "" }
+        return (v as? String) ?? ""
+    }
+
+    static func read(_ bundleId: String) throws -> [String: Any] {
+        let w = try window(bundleId)
+        var r = scan(w)
+        if r.fields.isEmpty { usleep(900_000); r = scan(w) }
+        let rows = r.fields.enumerated().map { (i, f) -> [String: Any] in
+            ["index": i, "kind": f.kind, "label": f.label, "value": value(f), "enabled": (AX.attr(f.el, kAXEnabledAttribute) as? Bool) ?? true]
+        }
+        return ["title": AX.string(w, kAXTitleAttribute) ?? "", "fields": rows, "buttons": r.buttons]
+    }
+
+    /// Fills the given fields (by index, checked against the label read before: a page that changed is left
+    /// alone). The app comes to the front, as typing needs.
+    static func fill(_ bundleId: String, _ wanted: [[String: Any]]) throws -> [[String: Any]] {
+        let w = try window(bundleId)
+        AX.run("/usr/bin/open", ["-b", bundleId])
+        try AX.waitFront(bundleId, seconds: 6)
+        usleep(300_000)
+        let fields = scan(w).fields
+        var out: [[String: Any]] = []
+        for item in wanted {
+            let i = (item["index"] as? NSNumber)?.intValue ?? -1
+            let text = item["value"] as? String ?? ""
+            let label = item["label"] as? String ?? ""
+            var row: [String: Any] = ["index": i]
+            guard i >= 0, i < fields.count else { row["ok"] = false; row["why"] = "not on the page any more"; out.append(row); continue }
+            let f = fields[i]
+            if !label.isEmpty, f.label != label { row["ok"] = false; row["why"] = "the form changed"; out.append(row); continue }
+            switch f.kind {
+            case "secure":
+                row["ok"] = false; row["why"] = "a password field: the user fills it"
+            case "checkbox", "radio":
+                let want = ["true", "yes", "1", "on", "checked"].contains(text.lowercased())
+                if (value(f) as? Bool) != want, f.kind == "checkbox" || want { AXUIElementPerformAction(f.el, kAXPressAction as CFString) }
+                usleep(120_000)
+                row["ok"] = (value(f) as? Bool) == want
+            case "popup":
+                AXUIElementPerformAction(f.el, kAXPressAction as CFString)
+                usleep(350_000)
+                var picked = false
+                func find(_ el: AXUIElement, _ depth: Int) {
+                    if picked || depth > 6 { return }
+                    for kid in AX.children(el) {
+                        if AX.string(kid, kAXRoleAttribute) == "AXMenuItem", (AX.string(kid, kAXTitleAttribute) ?? "").caseInsensitiveCompare(text) == .orderedSame {
+                            AXUIElementPerformAction(kid, kAXPressAction as CFString)
+                            picked = true
+                            return
+                        }
+                        find(kid, depth + 1)
+                    }
+                }
+                find(f.el, 0)
+                if !picked { AX.key(53) } // Escape: close the menu, nothing chosen
+                usleep(150_000)
+                row["ok"] = picked
+                if !picked { row["why"] = "no option called that" }
+            default:
+                // Into the field, empty it, paste: the page sees a real input.
+                AXUIElementSetAttributeValue(f.el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                usleep(120_000)
+                AXUIElementSetAttributeValue(f.el, kAXValueAttribute as CFString, "" as CFString)
+                AX.paste(text)
+                let now = (AX.attr(f.el, kAXValueAttribute) as? String) ?? ""
+                row["ok"] = now.contains(text.prefix(40))
+                if row["ok"] as? Bool != true { row["why"] = "the text didn't show in the field" }
+            }
+            out.append(row)
+        }
+        return out
+    }
+
+    /// Presses the button with exactly this label (Submit, Send, Next). Only after the user approved.
+    static func press(_ bundleId: String, _ label: String) throws {
+        let w = try window(bundleId)
+        var hit: AXUIElement?
+        var visited = 0
+        func walk(_ el: AXUIElement, _ depth: Int) {
+            visited += 1
+            if hit != nil || visited > 40_000 || depth > 90 { return }
+            if AX.string(el, kAXRoleAttribute) == "AXButton", AX.buttonLabel(el) == label, (AX.attr(el, kAXEnabledAttribute) as? Bool) != false { hit = el; return }
+            for kid in AX.children(el) { walk(kid, depth + 1) }
+        }
+        walk(w, 0)
+        guard let b = hit else { throw AX.fail(62, "The “\(label)” button isn't on the page, so nothing was pressed.") }
+        AXUIElementPerformAction(b, kAXPressAction as CFString)
+    }
+}
+
 // MARK: - Desktop widgets (read only)
 
 /// The words in a picture, read on this Mac by Apple's Vision text recognition (nothing leaves the Mac), top to bottom.
@@ -3660,6 +3818,25 @@ func handle(_ msg: [String: Any]) {
             reply(id, data: ["windows": wins, "chosen": chosen.map { el -> String in
                 "\(AX.string(el, kAXRoleAttribute) ?? "") \"\(AX.string(el, "AXPlaceholderValue") ?? AX.string(el, kAXDescriptionAttribute) ?? "")\""
             } ?? "none"])
+        }
+    case "form.read":
+        // Read only: the front window's form fields (labels, kinds, values; never a password's value) and buttons.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            do { reply(id, data: try Forms.read(bundleId)) } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "form.fill":
+        // Fills the given fields; never presses a button (form.submit does, after the user's OK).
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let fields = msg["fields"] as? [[String: Any]] ?? []
+        axQueue.async {
+            do { reply(id, data: ["results": try Forms.fill(bundleId, fields)]) } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "form.submit":
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let button = msg["button"] as? String ?? ""
+        axQueue.async {
+            do { try Forms.press(bundleId, button); reply(id, data: ["pressed": true]) } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
     case "ax.controls":
         // Read-only diagnostics: an app's switch-like controls (mode switches, tabs). Nothing is pressed.

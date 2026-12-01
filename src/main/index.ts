@@ -73,6 +73,10 @@ import { dialog } from 'electron'
 import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
+import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
+import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
+import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
+import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
 import { attachedFile, FileLibrary, openFile, pickFiles, revealFile } from './library'
 import { resolveAttachments } from './attachFiles'
 import { AgentAsks } from './agentAsks'
@@ -97,7 +101,7 @@ import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
 import { calculate, findAppName, formatNumber, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { contactPhoto, pickPhone, sendIMessage, sendWhatsApp } from './tools/messaging'
+import { contactPhoto, groupChats, pickPhone, sendIMessage, sendToChat, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
 import { findContacts } from './tools/contacts'
 
@@ -2373,6 +2377,136 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
+    viaConnector: async (serviceId, request, wanted) => {
+      const service = serviceOf(serviceId)
+      if (!service) return `Not sent: I don't know “${serviceId}”. Say which app it is.`
+      const ais = getSettings().agents.filter((a) => a.enabled && CONNECTOR_AIS.includes(a.id))
+      const agent = (wanted ? ais.find((a) => a.id === wanted.toLowerCase() || a.name.toLowerCase() === wanted.toLowerCase()) : undefined) ?? ais.sort((a, b) => CONNECTOR_AIS.indexOf(a.id) - CONNECTOR_AIS.indexOf(b.id))[0]
+      if (!agent) return `Not sent: Claude or ChatGPT needs to be one of their AIs for this (Settings → AI agents), with ${service.connector} connected there.${service.id === 'google_calendar' ? ' Or, if they add that Google account to the Mac (System Settings → Internet Accounts), Watson can change its calendar itself.' : ''}`
+      // Which account the page in front shows, so the AI can check it's working on the same one.
+      let account: string | undefined
+      const target = await userApp().catch(() => null)
+      if (target && helper.ready) {
+        const r = await helper.request<{ title: string; url: string; lines: string[] }>('screen.read', { bundleId: target.bundleId }, 12_000).catch(() => null)
+        if (r && service.page.test(`${r.url ?? ''} ${r.title ?? ''}`)) account = accountOnScreen(r.lines ?? [])
+      }
+      const prompt = connectorPrompt(service, request, account)
+      const { note, job } = await delegations.start(agent.id, prompt, true, { chat: 'new' })
+      started.push(job.jobId)
+      connectorJobs.set(job.jobId, { agentId: agent.id, agentName: agent.name, service, account })
+      if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a connector request was called off before it was typed')
+      host.addBlocks([{ type: 'delegation', data: job }])
+      console.log(`[watson] ${service.name} change handed to ${agent.name}${account ? ' (account on screen named)' : ''}`)
+      return `${note} ${agent.name} does it with its ${service.connector} connector${account ? `, after checking it's signed in as ${account} (the account on screen)` : ''}. The request is on the Send card to read first; its answer comes back on its own.`
+    },
+    spreadsheet: async (action, a) => {
+      // Which file: a path as given, else the Files library / Spotlight, else the picker (never a guess).
+      const { files, note } = await filesFor([a.file])
+      const file = files?.[0]?.path
+      if (!file) return `Not saved: I couldn't find “${a.file}”.${note ? ` ${note}` : ''} Ask which file it is.`
+      const sheet = readSheet(file, a.sheet)
+      if (action === 'read') {
+        console.log(`[watson] read a spreadsheet: ${sheet.cells.size} cells`)
+        return describe(sheet)
+      }
+      const edits = plannedEdits(sheet, (a.cells ?? []).map((c) => ({ ref: c.cell, value: c.value })), a.append_rows ?? [])
+      const { lines, changed } = changeLines(sheet.cells, edits)
+      if (!changed) return 'Saved: nothing to change (those cells already hold those values).'
+      if (sheet.kind === 'xlsx' && openInExcel(file)) return `Not saved: ${path.basename(file)} is open in Excel. Ask them to save and close it, or offer to type the values into Excel (type_text).`
+      const shown = lines.slice(0, 14).join('\n') + (lines.length > 14 ? `\n…and ${lines.length - 14} more` : '')
+      const where = `${path.basename(file)}${sheet.kind === 'xlsx' && sheet.sheets.length > 1 ? ` · ${sheet.sheet}` : ''}`
+      const ok = await confirm(`Change ${changed} cell${changed === 1 ? '' : 's'} in ${where}?`, `${shown}\n\nA copy of the file as it is now is kept.`, 'Save changes', { payload: { file, sheet: sheet.sheet, edits } })
+      if (!ok) return 'Not saved: the user didn’t OK the changes. Nothing in the file changed.'
+      const backup = writeSheet(sheet, edits, path.join(app.getPath('userData'), 'backups'))
+      // Read back: every edit must be there now.
+      const after = readSheet(file, sheet.sheet)
+      const missing = changeLines(after.cells, edits).changed
+      console.log(`[watson] wrote a spreadsheet: ${changed} cells${missing ? `, ${missing} didn't read back` : ''}`)
+      if (missing) return `Not saved: ${missing} of the changes didn't read back. The file as it was is at ${backup}.`
+      return `Saved ${changed} cell${changed === 1 ? '' : 's'} in ${where} (the old version is kept in Watson's backups).`
+    },
+    form: async (action, a) => {
+      if (!helper.ready) throw new Error('Filling forms needs the voice helper running.')
+      const target = a.app ? await findOpenApp(a.app) : await userApp()
+      if (!target) throw new Error(a.app ? `${a.app} isn't open. Open the form there, then ask again.` : "I don't know which window the form is in. Click into it, then ask again.")
+      const read = async () => {
+        const r = await helper.request<{ title: string; fields: FormField[]; buttons: string[] }>('form.read', { bundleId: target.bundleId }, 15_000)
+        return { title: r.title || target.name, fields: (r.fields ?? []).map((f) => ({ ...f, label: String(f.label ?? '').slice(0, 120) })), buttons: r.buttons ?? [] }
+      }
+      const show = (f: FormNow, step: FormView['step']) => {
+        const block: Block = { type: 'form', data: formView(target.name, f.title, f.fields, step, formState.done, formState.failed, f.buttons, formState.id) }
+        // The card stays one card: replaced where it shows; a new turn (the user's answer) brings it back into view.
+        const mine = (b: Block) => b.type === 'form' && b.data.id === formState.id
+        const onPanel = store.state.panel?.blocks.some(mine) || turnPanel?.blocks.some(mine)
+        if (onPanel) replaceEverywhere(mine, block)
+        else host.addBlocks([block])
+      }
+      type FormNow = Awaited<ReturnType<typeof read>>
+      // A new form (another app or window title) starts a fresh card.
+      const now = await read()
+      if (formState.bundleId !== target.bundleId || formState.title !== now.title || action === 'read') {
+        Object.assign(formState, { id: `form-${Date.now().toString(36)}`, bundleId: target.bundleId, title: now.title, done: new Set<number>(), failed: new Map<number, string>() })
+      }
+      if (!now.fields.length) return `There's no form I can read in ${target.name}${now.title ? ` (“${now.title}”)` : ''}. If it's a web page, make sure its tab is in front.`
+      if (action === 'read') {
+        show(now, 'reading')
+        console.log(`[watson] read a form: ${now.fields.length} fields`)
+        return `Form “${now.title}” in ${target.name}, ${now.fields.length} fields:\n${fieldsForModel(now.fields)}\nButtons: ${now.buttons.join(', ') || 'none'}\nFill what you know (action fill); ask the user once for the rest; never fill the ones marked as theirs.`
+      }
+      if (action === 'fill') {
+        const plan = planFill(now.fields, a.values ?? [])
+        for (const r of plan.refused) formState.failed.set(r.index, r.why)
+        if (plan.fill.length) {
+          const res = await helper.request<{ results: { index: number; ok: boolean; why?: string }[] }>('form.fill', { bundleId: target.bundleId, fields: plan.fill }, 30_000 + plan.fill.length * 2000)
+          for (const r of res.results ?? []) {
+            if (r.ok) {
+              formState.done.add(r.index)
+              formState.failed.delete(r.index)
+            } else formState.failed.set(r.index, r.why ?? 'didn’t take')
+          }
+        }
+        const after = await read()
+        show(after, 'filling')
+        const left = after.fields.filter((f) => !isPrivateField(f) && !formState.done.has(f.index) && (f.value === '' || f.value === false))
+        const yours = after.fields.filter((f) => isPrivateField(f))
+        console.log(`[watson] filled a form: ${formState.done.size} fields`)
+        return [
+          `Filled ${plan.fill.length - [...formState.failed.keys()].filter((i) => plan.fill.some((p) => p.index === i)).length} of ${plan.fill.length}.`,
+          formState.failed.size ? `Not filled: ${[...formState.failed.entries()].map(([i, w]) => `${i} (${w})`).join(', ')}.` : '',
+          left.length ? `Still empty: ${left.map((f) => `${f.index}. ${f.label}`).join('; ')}. Ask the user for these in one question (skip ones that are optional).` : 'Every field you can fill is done: use submit to show it for their OK.',
+          yours.length ? `The user types these themselves: ${yours.map((f) => f.label).join(', ')}.` : '',
+        ].filter(Boolean).join(' ')
+      }
+      // Submit: the whole form on a card; pressed only with the user's OK, for exactly what's shown.
+      show(now, 'review')
+      const button = submitButton(now.buttons)
+      if (!button) return `Not submitted: I can't find a Submit button in ${target.name}. The form is filled: they can check it and submit it themselves.`
+      // The form card above shows every field; the OK card only names what happens (bound to exactly these values).
+      const mine = now.fields.filter((f) => isPrivateField(f) && !f.value)
+      const filled = now.fields.filter((f) => !isPrivateField(f) && f.value !== '' && f.value !== false).length
+      const body = `${filled} field${filled === 1 ? '' : 's'} as shown above.${mine.length ? ` Still yours to type first: ${mine.map((f) => f.label).join(', ')}.` : ''}`
+      const ok = await confirm(`Submit “${now.title}”?`, body, button, { payload: { bundleId: target.bundleId, button, fields: now.fields.map((f) => [f.index, f.value]) } })
+      if (!ok) return 'Not submitted: the user didn’t OK it. The form stays filled for them to check.'
+      await helper.request('form.submit', { bundleId: target.bundleId, button }, 15_000)
+      show(now, 'submitted')
+      console.log('[watson] submitted a form after the user OK\'d it')
+      return `Submitted (pressed “${button}” in ${target.name}).`
+    },
+    typeText: async (text, into) => {
+      if (into === 'clipboard') {
+        clipboard.writeText(text)
+        return 'It\'s on the clipboard: they can paste it with ⌘V.'
+      }
+      const to = store.state.insertTarget
+      if (!to) {
+        clipboard.writeText(text)
+        return 'There was no app to type into, so it\'s on the clipboard instead: click where it goes and press ⌘V.'
+      }
+      if (!helper.ready) throw new Error('Typing into apps needs the voice helper running.')
+      await helper.request('ax.insert', { bundleId: to, text }, 20_000)
+      console.log('[watson] typed text into the app you were in')
+      return `Typed into ${store.state.insertTargetName ?? 'the app'} (nothing was sent: Return wasn't pressed).`
+    },
     sendLater: async (p) => {
       const words = p.text.trim()
       if (!words) return 'Not scheduled: say what the message should say.'
@@ -2442,8 +2576,23 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       let name = to.trim()
       let number = looksLikePhone(name) ? name : ''
       let photo: string | undefined
+      // "The company group chat": a Messages group chat by its name (WhatsApp groups can't be reached by link).
+      const contacts = number || soundsLikeGroup(name) ? null : await findContacts(name)
+      const group = !number && (!contacts || !contacts.people.length) ? await groupChatFor(name, via) : null
+      if (typeof group === 'string') return group
+      if (group) {
+        const ok = await approve(`Send to ${group.name}?`, words, 'Send', { text: words, chat: group.id, via: 'Messages' }, { contact: { name: group.name, detail: group.people > 1 ? `Group · ${group.people} people` : 'Group chat', via: 'Messages' } })
+        if (!ok) return 'Not sent: the user didn’t send it.'
+        try {
+          await sendToChat(group.id, ok.text)
+        } catch (e) {
+          throw new Error(`Messages didn't send it: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        console.log('[watson] message sent to a group chat')
+        return `Sent to ${group.name} with Messages.`
+      }
       if (!number) {
-        const found = await findContacts(name)
+        const found = contacts ?? (await findContacts(name))
         const exact = found.people.filter((p) => p.name.toLowerCase() === name.toLowerCase())
         const people = (exact.length ? exact : found.people).filter((p) => pickPhone(p))
         if (!people.length) return found.people.length ? `${found.people[0].name} has no phone number in Contacts.` : `There's no one called “${name}” in Contacts. Say their full name, or the number.`
@@ -3180,6 +3329,26 @@ let confirmSeq = 0
 const confirmQueue: PendingConfirm[] = []
 
 /** A scheduled automation is due. Shutting down, restarting and sleeping wait a minute first. */
+/**
+ * A Messages group chat by name, or what to say instead: which one (several), or where else it might be (none), with
+ * the ways Watson can still help (clipboard + open the app, or an AI that's connected to it).
+ */
+async function groupChatFor(to: string, via?: 'messages' | 'whatsapp'): Promise<GroupChat | string | null> {
+  const elsewhere = 'If it’s in another app (Slack, Teams, WhatsApp, Discord), offer to put the words on the clipboard and open that app (type_text), or hand it to one of their AIs that is connected to it.'
+  if (via === 'whatsapp') return soundsLikeGroup(to) ? `Not sent: WhatsApp groups can't be opened from here. ${elsewhere}` : null
+  const chats = await groupChats().catch(() => null)
+  if (!chats) return soundsLikeGroup(to) ? `Not sent: I couldn't read Messages' group chats (Watson needs Automation access to Messages). ${elsewhere}` : null
+  const hits = matchChats(chats, to)
+  if (hits.length === 1) return hits[0]
+  if (hits.length > 1) return `Several group chats match: ${hits.slice(0, 5).map((c) => c.name).join(', ')}. Ask which one (nothing was sent).`
+  if (!soundsLikeGroup(to)) return null
+  const names = chats.slice(0, 8).map((c) => c.name)
+  return `Not sent: there's no group chat in Messages called “${to}”.${names.length ? ` Their named group chats: ${names.join(', ')}.` : ''} Ask which one it is. ${elsewhere}`
+}
+
+/** The form being filled (one at a time): which fields Watson filled, which didn't take, and its card. */
+const formState: { id: string; bundleId: string; title: string; done: Set<number>; failed: Map<number, string> } = { id: '', bundleId: '', title: '', done: new Set(), failed: new Map() }
+
 /** A message approved earlier goes out now, exactly as approved (no second card). */
 async function runScheduledSend(a: AutomationItem) {
   const p = parseSend(a.value)
@@ -3476,7 +3645,7 @@ function chooseChat(job: DelegationData, question: string, options: { title: str
 }
 
 const delegations = new Delegations({
-  takeAnswer: (jobId, agent, reply) => takeRecordingAnswer(jobId, agent, reply),
+  takeAnswer: async (jobId, agent, reply) => takeConnectorAnswer(jobId, reply) ?? takeRecordingAnswer(jobId, agent, reply),
   helper,
   store,
   confirm,
@@ -3641,6 +3810,24 @@ async function summarizeRecording(id: string, style: SummaryStyle, place: SavePl
 }
 
 /** The AI's notes for a recording: saved where the user chose, shown as written (no summary call). */
+/** Hand-offs made through an AI's connector: if it answers that it isn't connected, Watson shows how to connect it. */
+const connectorJobs = new Map<string, { agentId: string; agentName: string; service: Service; account?: string }>()
+
+function takeConnectorAnswer(jobId: string, reply: string): { spoken: string; panel: Panel } | null {
+  const r = connectorJobs.get(jobId)
+  if (!r) return null
+  connectorJobs.delete(jobId)
+  const nc = notConnected(reply)
+  if (!nc) return null
+  const other = nc.account && r.account && nc.account !== r.account ? nc.account : undefined
+  console.log(`[watson] ${r.agentName} isn't connected to ${r.service.name}${other ? ' (another account)' : ''}`)
+  const card = connectCard(r.agentId, r.agentName, r.service, r.account, other)
+  const spoken = other
+    ? `${r.agentName}'s ${r.service.name} is ${other}, not ${r.account}, so nothing changed. Connect the right account, then say try again.`
+    : `${r.agentName} isn't connected to ${r.service.name} yet, so nothing changed. Here's how to connect it; then say try again.`
+  return { spoken, panel: { title: `Connect ${r.service.name}`, blocks: [{ type: 'connect', data: card }] } }
+}
+
 async function takeRecordingAnswer(jobId: string, agent: string, reply: string): Promise<{ spoken: string; panel: Panel } | null> {
   const r = recordingJobs.get(jobId)
   if (!r) return null
@@ -4450,6 +4637,12 @@ function registerIpc() {
   })
   ipcMain.on('focus:refresh', () => focusWatch.read())
   // "Open in <AI>" on an agent's computer: its Mac app, else its website. Nothing is typed or pressed.
+  ipcMain.on('connect:open', (_e, url: unknown) => {
+    const u = String(url)
+    if (!isConnectPage(u)) return
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`connect:${u}`)
+    void shell.openExternal(u)
+  })
   ipcMain.on('agent:open', (_e, agentId: unknown) => {
     const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
     const target = a?.kind === 'app' ? a.bundleId : a?.url

@@ -15590,3 +15590,195 @@ html[data-appearance='glass'] .card {
 .msg-via.mail {
   background: linear-gradient(180deg, #4aa3ff, #1d7cf2);
 }
+
+/* A form Watson is filling: quiet rows, one mark per field, a thin progress line. */
+.form-card {
+  padding: 14px 16px 10px;
+}
+.form-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.form-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.form-titles b {
+  font: 600 14px/1.25 var(--display);
+  color: var(--label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.form-titles span {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.form-card.step-review .form-titles span {
+  color: #ffcf7a;
+}
+.form-card.step-submitted .form-titles span {
+  color: var(--green);
+}
+.form-count {
+  font: 600 13px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+}
+.form-progress {
+  height: 3px;
+  margin: 10px 0 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.form-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: rgb(var(--accent-rgb));
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.form-card.step-submitted .form-progress i {
+  background: var(--green);
+}
+.form-fields {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.form-field {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 0.5px solid var(--hairline);
+  font-size: 12.5px;
+}
+.form-field:first-child {
+  border-top: 0;
+}
+.form-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, 0.22);
+}
+.form-field.filled .form-mark {
+  background: rgb(var(--accent-rgb));
+  box-shadow: none;
+  color: #fff;
+}
+.form-field.kept .form-mark {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
+}
+.form-field.yours .form-mark {
+  box-shadow: none;
+  color: var(--label-3);
+}
+.form-field.failed .form-mark {
+  box-shadow: inset 0 0 0 1.2px #ffb84c;
+}
+.form-label {
+  color: var(--label-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.form-value {
+  color: var(--label);
+  text-align: right;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.form-field.yours .form-value,
+.form-field.todo .form-value {
+  color: var(--label-3);
+}
+.form-field.failed .form-value {
+  color: #ffcf7a;
+}
+
+/* Connect card: an AI that can't reach an online account yet (widgets/ConnectCard.tsx). */
+.connect-card {
+  padding: 14px 16px 12px;
+}
+.connect-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connect-head .agent-mark {
+  flex: none;
+}
+.connect-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.connect-titles b {
+  font: 600 14px/1.25 var(--display);
+  color: var(--label);
+}
+.connect-titles span {
+  font-size: 11.5px;
+  color: #ffcf7a;
+}
+.connect-steps {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.connect-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--label-2);
+}
+.connect-n {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font: 600 10.5px/1 var(--display);
+  color: var(--label);
+  background: rgba(var(--accent-rgb), 0.22);
+  transform: translateY(-1px);
+}
+.connect-alt {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--label-3);
+}
+.connect-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.connect-hint {
+  font-size: 12px;
+  color: var(--label-3);
+}

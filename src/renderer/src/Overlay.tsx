@@ -52,12 +52,27 @@ function useMeasuredHeight() {
   // A callback ref, so measuring starts whenever the element actually mounts.
   // Each view layer gets this ref; the newest one to mount is measured. An old layer leaving later
   // (after its fade) must not stop that, so a null call is ignored.
-  const ref = useCallback((el: HTMLDivElement | null) => {
-    if (!el) return
+  // Layers still on the page, oldest first: when the measured one is removed (a brief layer that came and went
+  // while the panel stayed), measuring moves back to the newest one left; a removed element reads 0 px, which once
+  // folded the island down to its header while a card waited.
+  const layers = useRef<HTMLDivElement[]>([])
+  const watch = useCallback((el: HTMLDivElement) => {
     observer.current?.disconnect()
-    observer.current = new ResizeObserver(([e]) => setH(Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height)))
+    observer.current = new ResizeObserver(([e]) => {
+      if (!e.target.isConnected) {
+        const next = layers.current.filter((x) => x.isConnected).pop()
+        if (next && next !== e.target) watch(next)
+        return
+      }
+      setH(Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height))
+    })
     observer.current.observe(el)
   }, [])
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    layers.current = [...layers.current.filter((x) => x.isConnected && x !== el), el]
+    watch(el)
+  }, [watch])
   return [ref, h] as const
 }
 

@@ -99,6 +99,14 @@ export type ToolHost = {
   buildPrompt?: (goal: string, agentId: string, answers: string | undefined) => Promise<string>
   /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
   sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp') => Promise<string>
+  /** The form in front of the user: read it, fill fields, or submit it after the user's OK. */
+  form?: (action: 'read' | 'fill' | 'submit', a: { app?: string; values?: { field: number; value: string }[] }) => Promise<string>
+  /** A change in an online account (Google Calendar, Gmail…) done by the user's Claude or ChatGPT through its connector. */
+  viaConnector?: (service: string, request: string, agent?: string) => Promise<string>
+  /** An Excel or CSV file: read a sheet, or fill cells / add rows after the user's OK (a backup is kept). */
+  spreadsheet?: (action: 'read' | 'write', a: { file: string; sheet?: string; cells?: { cell: string; value: string }[]; append_rows?: string[][] }) => Promise<string>
+  /** Types or pastes text at the cursor of the app the user was in (never presses Return), or puts it on the clipboard. */
+  typeText?: (text: string, into: 'app' | 'clipboard') => Promise<string>
   /** A message Watson sends by itself later (an AI chat, a person, an email): approved on a card now. */
   sendLater?: (p: { to_kind: 'ai' | 'person' | 'email'; to: string; text: string; at?: string; in_minutes?: number; via?: 'messages' | 'whatsapp'; chat?: string; subject?: string }) => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
@@ -429,7 +437,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'message_person',
-      description: 'Text a person with Messages (default) or WhatsApp: "text Mom I\'m on my way", "WhatsApp Sam the address". to = their name as in Contacts, or a phone number. Watson shows a card with their photo, number and the words; nothing is sent until the user presses Send. Write the message as the user would, in first person, without quotes.',
+      description: 'Text a person with Messages (default) or WhatsApp: "text Mom I\'m on my way", "WhatsApp Sam the address". to = their name as in Contacts, a phone number, or a Messages group chat by its name ("the family group chat"; if Watson can\'t find it, it lists their groups: ask which, or offer another way). Watson shows a card with their photo, number and the words; nothing is sent until the user presses Send. Write the message as the user would, in first person, without quotes.',
       input_schema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' }, via: { type: 'string', enum: ['messages', 'whatsapp'] } }, required: ['to', 'text'] },
     },
     {
@@ -450,6 +458,56 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         },
         required: ['to_kind', 'to', 'text'],
       },
+    },
+    {
+      name: 'via_connected_ai',
+      description:
+        'Make changes in an online account Watson can\'t reach itself (Google Calendar, Gmail, Google Drive, Notion, Slack, Asana, Linear) through the user\'s Claude or ChatGPT, which can connect to it. Use it for e.g. "move my 3pm on Google Calendar", "add these meetings with my Zoom link". FIRST ask the user, in one short question, for anything you need and don\'t know (times, how it repeats, which link: use the Zoom link from their Brain if they have one); then write request as complete, exact instructions (titles, dates with the year, times with time zone if not local, attendees, the link). Watson reads which account is signed in on screen and the AI checks its connector uses that same account before changing anything; if it isn\'t connected, Watson shows the user how to connect it. The user sees the request on a Send card first. Apple Calendar, Reminders, Notes and Mail are Watson\'s own tools: use those for anything in the Mac\'s apps.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          service: { type: 'string', enum: ['google_calendar', 'gmail', 'google_drive', 'notion', 'slack', 'asana', 'linear'] },
+          request: { type: 'string' },
+          agent: { type: 'string', enum: ['claude', 'chatgpt'], description: 'Only if the user named one' },
+        },
+        required: ['service', 'request'],
+      },
+    },
+    {
+      name: 'spreadsheet',
+      description:
+        'Read or fill an Excel (.xlsx) or CSV file on this Mac. file = its name as the user said it ("the budget spreadsheet", "my timesheet") or a path; Watson finds it (or asks). read: the sheet as a table with row numbers and column letters (sheet = a sheet name, else the first). write: cells = [{cell:"B4", value:"450"}] (a number, text, "=SUM(B2:B9)", or "" to clear) and/or append_rows = rows added under the last used row; read first so the cells are right. The user sees every change on a card and nothing is written without their OK; a backup of the file is kept. If it is open in Excel, they close it first (or use type_text to type into Excel).',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['read', 'write'] },
+          file: { type: 'string' },
+          sheet: { type: 'string' },
+          cells: { type: 'array', items: { type: 'object', properties: { cell: { type: 'string' }, value: { type: 'string' } }, required: ['cell', 'value'] } },
+          append_rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
+        },
+        required: ['action', 'file'],
+      },
+    },
+    {
+      name: 'fill_form',
+      description:
+        'Fill a form on the user\'s screen for them (a web page or an app; the one they were in, or app = its name). read: the fields, numbered, with what is already in them. fill: values = [{field, value}] for the fields you can fill from what you know about the user (their Brain, this conversation); checkboxes take "true"/"false", menus the option\'s exact words. Never guess: for what you don\'t know, ask the user ONE short question listing everything missing, then fill again with their answers. Passwords, card and bank numbers and one-time codes are never filled: tell the user to type those. submit: when every field is done, shows the whole form on a card; it is submitted only if the user approves there. Never say it was submitted unless submit returned that.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['read', 'fill', 'submit'] },
+          app: { type: 'string', description: 'The app or website the form is in, if not the one the user was in' },
+          values: { type: 'array', items: { type: 'object', properties: { field: { type: 'number' }, value: { type: 'string' } }, required: ['field', 'value'] } },
+        },
+        required: ['action'],
+      },
+    },
+    {
+      name: 'type_text',
+      description:
+        'Put text where the user needs it: into = "app" pastes it at the cursor of the app they were in before calling Watson (a field, a document, a chat box; Return is never pressed, nothing is sent), "clipboard" puts it on the clipboard for them to paste ("copy that", "copy this address"). For copying something from one place to another: read it (look, read_clipboard), then type_text it.',
+      input_schema: { type: 'object', properties: { text: { type: 'string' }, into: { type: 'string', enum: ['app', 'clipboard'] } }, required: ['text'] },
     },
     {
       name: 'save_link',
@@ -760,7 +818,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture',
+  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -806,6 +864,9 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Less common tools load on demand: search for them (tool_search_tool_bm25) for routines and the daily brief, automations, Mac health, tidying the desktop, planning the week, Mail triage and drafts, the Files library and finding files, contacts, notes, shortcuts, world clock, battery, the clipboard, your personality, pinning widgets, saving a website to the Library, what Watson can do, a box to type a value, and the user\'s own tool servers.',
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
     'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
+    'Find a way. When you can\'t do something exactly as asked, never stop at "I can\'t": in one sentence say what you need (e.g. "Which app is the company group chat in: Messages, Slack or Teams?") and offer the closest thing you can do now: draft it and put it on the clipboard or type it where they are (type_text), open the app, hand it to one of their AIs that can reach it (delegate), or connect it as a tool server.',
+    'Online accounts (Google Calendar, Gmail, Drive, Notion, Slack…): Watson can\'t reach them itself, but the user\'s Claude or ChatGPT can through its connector: ask what you need first, then use via_connected_ai.',
+    'You can act on this Mac, not just read it: fill_form fills the form in front of the user (from what you know about them; ask_input or one question for the rest; it never touches passwords or card numbers and never submits until the user approves), spreadsheet reads and fills Excel or CSV files (changes shown for an OK first), and type_text types or pastes text into the app they were in, or puts it on the clipboard.',
     '"Can you…" questions about what Watson itself can do on this Mac use capabilities first.',
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
     'Say each thing once: after a tool runs, do not add a closing line like "Done." or repeat what the widget shows.',
@@ -1447,6 +1508,69 @@ export class Brain {
         const c = await worldClock(cities)
         host.addBlocks([{ type: 'clock', data: c }])
         return JSON.stringify(clockForModel(c))
+      }
+      case 'via_connected_ai': {
+        const { service, request, agent } = (input ?? {}) as { service?: string; request?: string; agent?: string }
+        if (!host.viaConnector) return 'Connected AIs aren\'t available here.'
+        if (!request?.trim()) return 'Ask the user what exactly to change first.'
+        const said = await host.viaConnector(String(service ?? ''), request.trim(), agent?.trim() || undefined)
+        // Handed off behind a Send card: pending until the AI answers (its answer is reported separately).
+        const status = /^Not sent/.test(said) ? 'failed' : 'pending'
+        return outcome({ tool: name, status, what: 'the change', why: status === 'failed' ? said.replace(/^Not sent:\s*/, '') : 'the AI has not done it yet' }, said)
+      }
+      case 'spreadsheet': {
+        const { action, file, sheet, cells, append_rows } = (input ?? {}) as { action?: 'read' | 'write'; file?: string; sheet?: string; cells?: { cell: string; value: string }[]; append_rows?: string[][] }
+        if (!host.spreadsheet) return 'Spreadsheets aren\'t available here.'
+        if (!file?.trim()) return 'Which file? Ask the user for its name.'
+        const act = action === 'write' ? 'write' : 'read'
+        const a = host.activity(act === 'read' ? 'Reading the spreadsheet' : 'Filling in the spreadsheet')
+        try {
+          const said = await host.spreadsheet(act, {
+            file: file.trim(),
+            sheet: sheet?.trim() || undefined,
+            cells: Array.isArray(cells) ? cells.map((c) => ({ cell: String(c.cell ?? ''), value: String(c.value ?? '') })) : [],
+            append_rows: Array.isArray(append_rows) ? append_rows.filter(Array.isArray).map((r) => r.map((v) => String(v ?? ''))) : [],
+          })
+          host.finishActivity(a, true)
+          if (act === 'read') return said
+          const status = /^Saved/.test(said) ? 'done' : /^Not saved/.test(said) ? 'failed' : 'unverified'
+          return outcome({ tool: name, status, what: 'the spreadsheet', ...(status === 'failed' ? { why: said.replace(/^Not saved:\s*/, '') } : {}) }, said)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
+      }
+      case 'fill_form': {
+        const { action, app, values } = (input ?? {}) as { action?: 'read' | 'fill' | 'submit'; app?: string; values?: { field: number; value: string }[] }
+        if (!host.form) return 'Filling forms isn\'t available here.'
+        const act = action === 'fill' || action === 'submit' ? action : 'read'
+        const a = host.activity(act === 'read' ? 'Reading the form' : act === 'fill' ? 'Filling in the form' : 'Showing the form for your OK')
+        try {
+          const said = await host.form(act, { app: app?.trim() || undefined, values: Array.isArray(values) ? values.map((v) => ({ field: Number(v.field), value: String(v.value ?? '') })) : [] })
+          host.finishActivity(a, true)
+          if (act !== 'submit') return said
+          const status = /^Submitted/.test(said) ? 'done' : /^Not submitted/.test(said) ? 'failed' : 'pending'
+          return outcome({ tool: name, status, what: 'the form', ...(status === 'failed' ? { why: said.replace(/^Not submitted:\s*/, '') } : {}) }, said)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
+      }
+      case 'type_text': {
+        const { text, into } = (input ?? {}) as { text?: string; into?: 'app' | 'clipboard' }
+        if (!host.typeText) return 'Typing into apps isn\'t available here.'
+        const t = String(text ?? '')
+        if (!t.trim()) return 'Say what to type.'
+        const where = into === 'clipboard' ? 'clipboard' : 'app'
+        const a = host.activity(where === 'clipboard' ? 'Copying it' : 'Typing it in')
+        try {
+          const said = await host.typeText(t, where)
+          host.finishActivity(a, true)
+          return outcome({ tool: name, status: 'done', what: where === 'clipboard' ? 'the text on the clipboard' : 'the text in the app' }, said)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
       }
       case 'send_later': {
         const p = (input ?? {}) as Parameters<NonNullable<ToolHost['sendLater']>>[0]

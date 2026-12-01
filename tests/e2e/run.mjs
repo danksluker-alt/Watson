@@ -844,6 +844,37 @@ await scenario('Send later: a message for Claude’s budget chat in 30 minutes, 
   return `Claude message approved for ${due.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} and typed into “Quarterly budget review” when run, no second card; text to Anabel at 5 pm sent with Messages`
 })
 
+await scenario('Fill a form for me: what Watson knows goes in, it asks the rest, never the password or card, submitted only after the OK', async () => {
+  await reset()
+  await talk('Fill out this form for me')
+  await overlay.waitForSelector('.form-card .form-field.filled', { timeout: 20_000 })
+  const said = await until(async () => {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    return st.phase !== 'thinking' && /phone/i.test(st.reply ?? '') ? st.reply : null
+  }, 15_000)
+  const st1 = await helper('/state')
+  const filled = st1.formFills.map((f) => f.label)
+  assert(filled.includes('Full name') && filled.includes('Department') && !filled.includes('Card number') && !filled.includes('Password'), `filled ${filled}`)
+  assert(!st1.formSubmits.length, 'submitted without asking')
+  const states = await overlay.$$eval('.form-card .form-field', (els) => els.map((e) => e.className.replace('form-field ', '')))
+  assert(states.filter((x) => x === 'yours').length === 2, `states ${states}`)
+  await shot('100-form-filling')
+  // The answer to its question, then the whole form on a card: nothing is pressed until Submit there.
+  // Typed in the same panel (the card stays; spoken, "my phone" would be stripped as an echo of Watson's question).
+  await overlay.evaluate(() => window.watson.ask('My phone is 801 555 0100'))
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Submit application")', { timeout: 20_000 })
+  assert(!(await helper('/state')).formSubmits.length, 'pressed before the OK')
+  const card = await overlay.textContent('.form-card')
+  assert(/801 555 0100/.test(card) && !/4111/.test(card), `card ${card.slice(0, 200)}`)
+  assert(/Password, Card number/.test(await overlay.textContent('.confirm')), 'the OK card names what the user types')
+  await sleep(900) // the island grows to fit the OK card
+  await shot('100b-form-review')
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => (await helper('/state')).formSubmits[0] === 'Submit application', 8000)
+  await overlay.waitForSelector('.form-card.step-submitted', { timeout: 8000 })
+  return `filled ${filled.length} fields (card number and password left to the user), asked "${said.slice(0, 60)}…", submitted only after the OK`
+})
+
 await scenario('Stock chart, switching range', async () => {
   await talk('How is Apple stock doing today?')
   await overlay.waitForSelector('.stock')
@@ -912,6 +943,74 @@ const pickNext = (paths) => app.evaluate((_e, q) => {
 }, paths)
 const picks = () => app.evaluate(() => globalThis.__watsonPicks ?? [])
 const askState = () => overlay.evaluate(() => window.watson.getState())
+
+await scenario('Google Calendar through Claude: asks first, names the account on screen, and shows how to connect when Claude has another account', async () => {
+  await reset()
+  await helper('/front', { browser: true })
+  try {
+    await talk('Add a weekly team sync on my Google Calendar')
+    await until(async () => /What time on Mondays/.test((await askState()).reply ?? ''), 15_000)
+    await overlay.evaluate(() => window.watson.ask('Mondays at 9 for half an hour, with my Zoom link'))
+    await overlay.waitForSelector('.confirm .btn.primary', { timeout: 20_000 })
+    const card = await overlay.textContent('.confirm')
+    assert(/Using your Google Calendar connector/.test(card) && /signed in as dana@acme\.com/.test(card) && /zoom\.us\/j\/5550100/.test(card), `card ${card.slice(0, 300)}`)
+    await overlay.click('.confirm .btn.primary')
+    await overlay.waitForSelector('.connect-card', { timeout: 30_000 })
+    const conn = await overlay.textContent('.connect-card')
+    assert(/Connect Google Calendar to Claude/.test(conn) && /dana\.smith@gmail\.com, not dana@acme\.com/.test(conn) && /Sign in with dana@acme\.com/.test(conn), `connect ${conn}`)
+    await sleep(700)
+    await shot('103-connect-calendar')
+    await overlay.click('.connect-card .btn.primary')
+    const opened = await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).find((o) => o.startsWith('connect:')), 5000)
+    assert(opened === 'connect:https://claude.ai/settings/connectors', `opened ${opened}`)
+    return 'asked the time first, the Send card named dana@acme.com, Claude saw another account → connect card with Claude’s Connectors'
+  } finally {
+    await helper('/front', { browser: false })
+  }
+})
+
+await scenario('Group chat by name: "text the family group chat" sends after the card; one that isn\'t there gets choices, not a dead end', async () => {
+  await reset()
+  await talk('Text the family group chat dinner is at 7')
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Send")', { timeout: 20_000 })
+  const card = await overlay.textContent('.confirm')
+  assert(/Family/.test(card) && /Group · 5 people/.test(card) && /Dinner is at 7/.test(card), `card ${card.slice(0, 200)}`)
+  assert(!(await helper('/state')).groupSends.length, 'sent before Send')
+  await sleep(700)
+  await shot('102-group-chat-card')
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => (await helper('/state')).groupSends.some((g) => g.chat === 'iMessage;+;chat2' && g.text === 'Dinner is at 7'), 8000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await reset()
+  await talk('Text the work group chat running 10 minutes late')
+  const said = await until(async () => ((await askState()).reply ?? '').match(/Slack or Teams[^.?]*[.?]/)?.[0], 15_000)
+  assert((await helper('/state')).groupSends.length === 1, 'sent to a wrong group')
+  return `sent to Family after Send; for a missing group Watson offered: "${said}"`
+})
+
+await scenario('Spreadsheet: "put 450 for food in my budget spreadsheet" reads it, shows the change, saves only after the OK, keeps a backup', async () => {
+  await reset()
+  const { newWorkbook, readSheet } = await import('../../src/main/spreadsheet.ts')
+  const book = path.join(docs, 'Budget.xlsx')
+  fs.writeFileSync(book, newWorkbook([['Item', 'Amount'], ['Rent', '1200'], ['Food', ''], ['Total', '=SUM(B2:B3)']], 'Budget'))
+  // Not in the library and no Spotlight here: the picker opens and the user picks it.
+  await pickNext([[book]])
+  await talk('Put 450 for food in my budget spreadsheet')
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Save changes")', { timeout: 20_000 })
+  const card = await overlay.textContent('.confirm')
+  assert(/Change 1 cell in Budget\.xlsx/.test(card) && /B3: empty → 450/.test(card), `card ${card.slice(0, 200)}`)
+  assert(readSheet(book).cells.get('B3') === undefined, 'written before the OK')
+  await sleep(900)
+  await shot('101-spreadsheet-change')
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => readSheet(book).cells.get('B3')?.value === '450', 8000)
+  const after = readSheet(book)
+  assert(after.cells.get('B4')?.formula === 'SUM(B2:B3)' && after.cells.get('A3')?.value === 'Food', 'other cells kept')
+  const backups = fs.readdirSync(path.join(userData, 'backups')).filter((f) => f.startsWith('Budget '))
+  assert(backups.length === 1, `backups ${backups}`)
+  const said = await until(async () => ((await askState()).reply ?? '').match(/Food is 450/)?.[0], 10_000)
+  return `B3 set to 450 after the OK (formula and labels kept, backup ${backups[0]}), said "${said}"`
+})
 
 await scenario('Send my resume to Claude: from the Files library, a question answered by voice, an approval denied', async () => {
   const resume = makeFile('Alex Doe Resume.pdf')

@@ -231,6 +231,10 @@ export type Block =
   | { type: 'nowPlaying'; data: NowPlayingData }
   | { type: 'delegation'; data: DelegationData }
   | { type: 'compare'; data: CompareData }
+  /** A form Watson is filling on the Mac (shared/forms.ts): each field, what's in it, whose it is. */
+  | { type: 'form'; data: import('./forms').FormView }
+  /** An AI that can't reach an online account yet: how to connect it (shared/connectors.ts). */
+  | { type: 'connect'; data: import('./connectors').ConnectCard }
   /** A picture for the eyes only (an AI's window when its answer has a chart or image): never sent to the model or saved in history. */
   | { type: 'image'; data: { src: string; caption?: string } }
   | { type: 'choices'; data: ChoicesData }
@@ -661,6 +665,8 @@ export type WatsonAPI = {
   agentChats: (agentId: string) => Promise<{ chats: { title: string; current?: boolean }[]; note?: string }>
   /** Brings the AI's Mac app (or its website) forward. */
   openAgent: (agentId: string) => void
+  /** An AI's Connectors page (only the known ones open). */
+  openConnect: (url: string) => void
   /** Open reminders for a Today card (one list, or all) and the names of every list. */
   todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
   /** Ticks a reminder off (by its title, as the helper finds it). */

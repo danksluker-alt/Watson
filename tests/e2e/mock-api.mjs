@@ -215,6 +215,13 @@ export function startMockApi(port) {
     if (/^when is my /.test(t)) return { tools: [{ name: 'get_calendar', input: { query: t.replace(/^when is my /, '').split(/\s+/)[0] } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }
+    if (/^fill out this form for me/.test(t)) return { tools: [{ name: 'fill_form', input: { action: 'read' } }] }
+    if (/^add a weekly team sync on my google calendar/.test(t)) return { text: 'What time on Mondays, and should I use your Zoom link?', tools: [] }
+    if (/^mondays at 9.*zoom/.test(t)) return { tools: [{ name: 'via_connected_ai', input: { service: 'google_calendar', request: 'Add an event "Team sync" every Monday 9:00–9:30 AM starting December 7, 2026, with the Zoom link https://zoom.us/j/5550100 in the location and description.' } }] }
+    if (/^text the family group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the family group chat', text: 'Dinner is at 7' } }] }
+    if (/^text the work group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the work group chat', text: 'Running 10 minutes late' } }] }
+    if (/^put 450 for food in my budget spreadsheet/.test(t)) return { tools: [{ name: 'spreadsheet', input: { action: 'read', file: 'my budget spreadsheet' } }] }
+    if (/^my phone is/.test(t)) return { tools: [{ name: 'fill_form', input: { action: 'fill', values: [{ field: 2, value: '801 555 0100' }] } }] }
     if (/^in 30 minutes,? tell claude in my quarterly budget review chat/.test(t)) return { tools: [{ name: 'send_later', input: { to_kind: 'ai', to: 'claude', chat: 'Quarterly budget review', in_minutes: 30, text: 'Please add a line for the new office rent.' } }] }
     if (/^at 5 ?pm,? text anabel/.test(t)) return { tools: [{ name: 'send_later', input: { to_kind: 'person', to: 'Anabel Costa', at: '17:00', text: "I'm on my way" } }] }
     if (t.includes('text anabel')) return { tools: [{ name: 'message_person', input: { to: 'Anabel Costa', text: "I'm on my way" } }] }
@@ -331,6 +338,29 @@ export function startMockApi(port) {
     // Connections (mock-connect.mjs): triage, Mail drafts, use_tool_server.
     const connected = connectReply(body, text, results)
     if (connected) return connected
+    if (results.length && /^mondays at 9/i.test(text)) return { text: 'Claude will add it once you press Send; it checks the account first.', tools: [] }
+    // A group chat: sent after the card; one that isn't in Messages gets a way to still do it.
+    if (results.length && /^text the (family|work) group chat/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
+      if (/Sent to Family/.test(r)) return { text: 'Sent to the family group chat.', tools: [] }
+      if (/no group chat in Messages called/.test(r)) return { text: "I don't see a work group chat in Messages: your groups are Acme Company Team, Family and Soccer Moms. Is it one of those, or is it in Slack or Teams? I can copy the message and open the app for you.", tools: [] }
+    }
+    // A spreadsheet: read it, then the one cell (Food's amount), then say what was saved.
+    if (results.length && /^put 450 for food in my budget spreadsheet/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
+      if (/Budget\.xlsx, sheet/.test(r) && /3\| Food/.test(r)) return { tools: [{ name: 'spreadsheet', input: { action: 'write', file: 'my budget spreadsheet', cells: [{ cell: 'B3', value: '450' }] } }] }
+      if (/^Saved|"Saved/.test(r) || /Saved 1 cell/.test(r)) return { text: 'Done: Food is 450 in your budget.', tools: [] }
+      if (/Not saved/.test(r)) return { text: 'I left the spreadsheet as it was.', tools: [] }
+    }
+    // A form: fill what's known (the card number is refused), ask for the rest, then submit after the OK.
+    if (results.length && /^(fill out this form for me|my phone is)/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
+      if (/Form “Job application”/.test(r)) return { tools: [{ name: 'fill_form', input: { action: 'fill', values: [{ field: 0, value: 'Dana Smith' }, { field: 1, value: 'dana@example.com' }, { field: 4, value: '4111 1111 1111 1111' }, { field: 5, value: 'yes' }, { field: 6, value: 'Design' }] } }] }
+      if (/Still empty: 2\. Phone/.test(r)) return { text: 'I filled your name, email, the terms and the department. What phone number should I use? The password is yours to type.', tools: [] }
+      if (/Every field you can fill is done/.test(r)) return { tools: [{ name: 'fill_form', input: { action: 'submit' } }] }
+      if (/Submitted/.test(r)) return { text: 'Submitted the job application.', tools: [] }
+      if (/Not submitted/.test(r)) return { text: 'I left it filled for you to check.', tools: [] }
+    }
     // Today's verse came back: read it out word for word with its reference (the card shows the same words).
     if (results.length && /share today.?s scripture/i.test(text)) {
       const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('')

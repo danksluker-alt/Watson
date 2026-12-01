@@ -796,3 +796,25 @@
   skipped after 2 h rather than cutting in. Reminders tick off by id (helper `reminders.complete {id}`).
   `wantsWholePage` needs a list noun plus where it goes (reminders, calendar, add…), and never overrides "look/see".
 
+- Acting on the Mac: `type_text` (helper `ax.insert` into `insertTarget`, never Return; else the clipboard) and `fill_form`
+  (`host.form`: helper `form.read`/`form.fill`/`form.submit`, Swift `enum Forms`; rules in src/shared/forms.ts: `isPrivateField`
+  = passwords, card/bank numbers, IDs, one-time codes are never filled; `planFill`, `submitButton`). One `form` block per form
+  (`formState.id`, replaced in place or re-added when a new turn cleared the panel); submit = `confirm()` bound to the exact
+  values (short body: the form card above shows the fields), then `form.submit`. Fake helper: a job application form.
+- Spreadsheets (`spreadsheet` tool, deferred): `src/main/spreadsheet.ts` + `src/main/zip.ts` (minimal zip, no zip64) + pure
+  `src/shared/xlsx.ts`. The .xlsx is edited in place: only the sheet's XML changes (cell styles kept, inline strings, formulas
+  as `<f>` with `fullCalcOnLoad`, calcChain dropped); CSV round-trips. Every write = an OK card listing `changeLines`, a copy in
+  userData/backups first, read back after. An Excel lock file (`~$Name.xlsx`) = not written (offer type_text instead).
+  .xls/.numbers = say how to export. Main files tested by node import relative `.ts` paths (no `@shared` alias there).
+- Group chats: `message_person` `to` = a Messages group chat by name (`groupChats()`/`sendToChat` in tools/messaging.ts,
+  AppleScript tagged `-- watson:chats|sendchat`; `matchChats` in src/shared/groupChats.ts). None found = the named groups listed
+  plus other ways (clipboard + open the app, an AI connected to it); WhatsApp groups can't be reached by link.
+- Online accounts through an AI's connector (`via_connected_ai`, deferred; src/shared/connectors.ts): Google Calendar, Gmail,
+  Drive, Notion, Slack, Asana, Linear. The model asks what it needs first; Watson reads the account on screen
+  (`accountOnScreen`: Google's "Google Account: Name (email)") when the front page is that service, `connectorPrompt` asks the
+  AI to check its connector uses that account and to answer "NOT CONNECTED" otherwise; `takeConnectorAnswer` (takeAnswer hook)
+  turns that into a `connect` block (`ConnectCard`: steps + button → IPC `connect:open`, only `CONNECT_PAGES` URLs). Always a
+  Send card. Fallback for Google Calendar: add the account to the Mac (Internet Accounts) and Watson's own calendar tools work.
+  Fake helper POST `/front {browser}` puts Safari on a Google Calendar page in front.
+- Island height (`useMeasuredHeight` in Overlay.tsx): a removed layer reads 0 px; measuring falls back to the newest layer still
+  on the page (a brief layer that came and went once folded the panel to its header while an OK card waited).

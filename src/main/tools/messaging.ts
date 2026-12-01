@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { shell } from 'electron'
 import type { ContactPerson } from '@shared/types'
+import { parseChats, type GroupChat } from '@shared/groupChats'
 import { asString, osascript, runOs } from './os'
 
 export type MessageApp = 'messages' | 'whatsapp'
@@ -36,6 +37,30 @@ export async function contactPhoto(id: string): Promise<string | undefined> {
   } catch {
     return undefined
   }
+}
+
+/** Messages' named group chats (read only: names and how many people, never a message). */
+export async function groupChats(): Promise<GroupChat[]> {
+  const out = await osascript(
+    `-- watson:chats
+tell application "Messages"
+  set out to ""
+  repeat with c in chats
+    try
+      set n to name of c
+      if n is not missing value and n is not "" then set out to out & (id of c) & tab & n & tab & (count of participants of c) & linefeed
+    end try
+  end repeat
+  return out
+end tell`,
+    12_000,
+  )
+  return parseChats(out)
+}
+
+/** Sends to a group chat by its id (after the user's Send). */
+export async function sendToChat(id: string, text: string): Promise<void> {
+  await osascript(`-- watson:sendchat\ntell application "Messages" to send ${asString(text)} to chat id ${asString(id)}`, 20_000)
 }
 
 /** Sends with Messages: iMessage when the number has it, else as a text message (SMS). */

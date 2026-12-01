@@ -20,7 +20,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+const log = { groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
@@ -56,6 +56,17 @@ const apps = {
 // ---------------- Chats in the Claude app's sidebar (made-up titles) ----------------
 
 const CLAUDE = 'com.anthropic.claudefordesktop'
+const form = {
+  fields: [
+    { kind: 'text', label: 'Full name', value: '' },
+    { kind: 'text', label: 'Email', value: '' },
+    { kind: 'text', label: 'Phone', value: '' },
+    { kind: 'secure', label: 'Password', value: '' },
+    { kind: 'text', label: 'Card number', value: '' },
+    { kind: 'checkbox', label: 'I agree to the terms', value: false },
+    { kind: 'popup', label: 'Department', value: 'Choose…', options: ['Choose…', 'Design', 'Engineering'] },
+  ],
+}
 const claudeChats = { current: 'Help me plan the launch', list: ['Help me plan the launch', 'Quarterly budget review', 'Recipe ideas for Sunday'] }
 const norm = (t) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
 /** A new chat gets a title from its first message, like the real app does. */
@@ -63,6 +74,9 @@ const autoTitle = (text) => text.split(/\s+/).slice(0, 5).join(' ').replace(/[.?
 
 // ---------------- What the user's screen shows (for look and screenshots) ----------------
 
+/** POST /front {browser}: Safari in front, on a Google Calendar week signed in to a work account (made up). */
+let browserFront = false
+const GCAL = { title: 'Google Calendar - Week of November 30, 2026', url: 'https://calendar.google.com/calendar/u/0/r/week', lines: ['Google Calendar', 'Today', 'Week', 'Mon 30', 'Tue 1', 'Team sync, 9am', 'Google Account: Dana Smith (dana@acme.com)'] }
 const screens = {
   [USER_APP]: [{ title: 'Meeting notes.txt', url: '', lines: ['Meeting notes', 'Ship Watson on Friday, December 4', 'Owner: Dana. Press kit by Thursday.', 'Open question: pricing for the Pro plan', 'Follow up with Sam about the invoice'] }],
   [BROWSER]: [
@@ -271,6 +285,18 @@ function simulateAnswer(target, text, url) {
     }, 9800 * answerScale)
     return
   }
+  // Its Google Calendar connector is signed in to another account: nothing changed.
+  if (/^Using your Google Calendar connector/.test(text)) {
+    setTimeout(() => {
+      win.busy = true
+      win.lines.push('NOT CONNECTED. My Google Calendar connector is signed in as dana.smith@gmail.com, so I didn’t change anything.')
+    }, 900 * answerScale)
+    setTimeout(() => {
+      win.busy = false
+      win.lines.push('Copy', 'Retry')
+    }, 1800 * answerScale)
+    return
+  }
   if (/upload my portfolio/i.test(text)) return simulateUpload(win)
   const lines = REPLIES[agent]
   // Its Copy button gives the Markdown as written (headings and all).
@@ -386,6 +412,13 @@ function execFake(cmd, args) {
       return ''
     }
     // Notes whose title has the words; one note by id; lines added; does it exist.
+    // Messages' named group chats, and a send to one of them.
+    if (script.includes('-- watson:chats')) return 'iMessage;+;chat1\tAcme Company Team\t9\niMessage;+;chat2\tFamily 🏡\t5\niMessage;+;chat4\tSoccer Moms\t7\n'
+    if (script.includes('-- watson:sendchat')) {
+      const m = /send "((?:[^"\\]|\\.)*)" to chat id "([^"]+)"/.exec(script)
+      log.groupSends.push({ chat: m?.[2], text: m?.[1] })
+      return ''
+    }
     if (script.includes('-- watson:candidates')) {
       const q = (/name contains "([^"]*)"/.exec(script)?.[1] ?? '').toLowerCase()
       return notes.filter((n) => n[1].toLowerCase().includes(q)).map((n) => [n[0], n[1], n[2]].join(FS)).join(RS) + RS
@@ -602,7 +635,7 @@ async function handle(msg) {
     case 'apps.running':
       return reply(id, [{ name: 'Claude', bundleId: CLAUDE }, { name: 'TextEdit', bundleId: USER_APP }, { name: 'Safari', bundleId: BROWSER }])
     case 'frontmost':
-      return reply(id, { bundleId: USER_APP, name: 'TextEdit' })
+      return reply(id, browserFront ? { bundleId: BROWSER, name: 'Safari' } : { bundleId: USER_APP, name: 'TextEdit' })
     case 'browser.default':
       return reply(id, { bundleId: BROWSER })
     case 'ax.snapshot': {
@@ -694,6 +727,27 @@ async function handle(msg) {
       if (!copyText[msg.bundleId]) return reply(id, undefined, false, 'No Copy button next to the answer.')
       return reply(id, { label: 'Copy', pressed: true, text: copyText[msg.bundleId] })
     }
+    // A made-up job application form in the front app (fill_form).
+    case 'form.read':
+      log.formReads.push(msg.bundleId)
+      return reply(id, { title: 'Job application', fields: form.fields.map((f, index) => ({ index, kind: f.kind, label: f.label, value: f.kind === 'secure' ? '' : f.value, enabled: true })), buttons: ['Cancel', 'Submit application'] })
+    case 'form.fill': {
+      const results = []
+      for (const w of msg.fields ?? []) {
+        const f = form.fields[w.index]
+        if (!f || f.label !== w.label) { results.push({ index: w.index, ok: false, why: 'the form changed' }); continue }
+        if (f.kind === 'secure') { results.push({ index: w.index, ok: false, why: 'a password field' }); continue }
+        if (f.kind === 'checkbox') f.value = w.value === 'true'
+        else if (f.kind === 'popup') { if (!f.options.includes(w.value)) { results.push({ index: w.index, ok: false, why: 'no option called that' }); continue } f.value = w.value }
+        else f.value = w.value
+        log.formFills.push({ label: f.label, value: w.value })
+        results.push({ index: w.index, ok: true })
+      }
+      return reply(id, { results })
+    }
+    case 'form.submit':
+      log.formSubmits.push(msg.button)
+      return reply(id, { pressed: true })
     case 'ax.chats': {
       log.chatReads.push(msg.bundleId)
       if (msg.bundleId === CLAUDE) return reply(id, { current: claudeChats.current, chats: claudeChats.list.map((title) => ({ title, current: title === claudeChats.current })), mode: 'Claude', url: 'https://claude.ai/chat/1' })
@@ -935,6 +989,12 @@ http
     }
     if (req.url === '/free') {
       limitedSites = body.limited ?? []
+      return res.end('{}')
+    }
+    if (req.url === '/front') {
+      browserFront = Boolean(body.browser)
+      screens[BROWSER] = screens[BROWSER].filter((w) => w !== GCAL)
+      if (browserFront) screens[BROWSER].unshift(GCAL)
       return res.end('{}')
     }
     if (req.url === '/screen') {
