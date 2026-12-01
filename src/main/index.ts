@@ -1734,7 +1734,7 @@ function afterSpeech() {
   // Dictated requests get their answer and that's it: no listening to the room afterwards.
   if (!liveTalk && !card) return goIdle()
   // Don't keep chaining on things that weren't addressed with the key (side talk).
-  if (unpromptedRun >= MAX_UNPROMPTED && !card) return goIdle()
+  if (unpromptedRun >= MAX_UNPROMPTED && !card && !liveTalk) return goIdle()
   // Conversation mode: keep listening briefly for a follow-up. A listen that heard Watson's own voice
   // starts over, so its words don't end up in front of the user's.
   // After a question ("What should it say?") an answer takes thought: a longer pause ends the turn.
@@ -1953,9 +1953,9 @@ function onHelperEvent(e: HelperEvent) {
       e = { ...e, text: applyWordbook(e.text, book, { snippets: store.state.capture === 'review' }) }
       if (store.state.capture === 'review') appendDraft(e.text)
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
-      // In a live conversation the user's next words are part of it (like a phone call): never "unprompted", so the
-      // mic doesn't switch off after two replies. Outside live talk a watch listen may still catch side talk.
-      else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !liveTalk && !modes.active()?.live)
+      // Heard without the key: the model may answer <silent> when it clearly wasn't for Watson. In live talk that never
+      // ends the conversation (see afterSpeech and the SILENT branch): it's a call, Watson just stays quiet.
+      else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !modes.active()?.live)
       break
     }
     case 'nospeech':
@@ -2795,14 +2795,16 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     })
     if (ac.signal.aborted) return
     if (isSilent(answer) || (held && isSilent(reply))) {
-      // Not meant for Watson: say nothing, keep nothing, and stop listening.
+      // Not meant for Watson: say nothing and keep nothing. In live talk the call goes on (the mic keeps listening);
+      // otherwise listening stops.
       store.removeActivity(thinking)
       store.set({ reply: '', transcript: '' })
-      unpromptedRun = MAX_UNPROMPTED
       if (turnAbort === ac) {
         turnAbort = null
         responding = false
       }
+      if (liveTalk) return afterSpeech()
+      unpromptedRun = MAX_UNPROMPTED
       return goIdle()
     }
     if (held) {

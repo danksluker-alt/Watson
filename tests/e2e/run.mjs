@@ -879,6 +879,7 @@ await scenario('Fill a form for me: what Watson knows goes in, it asks the rest,
   await overlay.click('.confirm .btn.primary')
   await until(async () => (await helper('/state')).formSubmits[0] === 'Submit application', 8000)
   await overlay.waitForSelector('.form-card.step-submitted', { timeout: 8000 })
+  await overlay.evaluate(() => window.watson.dismiss())
   return `filled ${filled.length} fields (card number and password left to the user), asked "${said.slice(0, 60)}…", submitted only after the OK`
 })
 
@@ -970,6 +971,7 @@ await scenario('Google Calendar through Claude: asks first, names the account on
     await overlay.click('.connect-card .btn.primary')
     const opened = await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).find((o) => o.startsWith('connect:')), 5000)
     assert(opened === 'connect:https://claude.ai/settings/connectors', `opened ${opened}`)
+    await overlay.evaluate(() => window.watson.dismiss())
     return 'asked the time first, the Send card named dana@acme.com, Claude saw another account → connect card with Claude’s Connectors'
   } finally {
     await helper('/front', { browser: false })
@@ -992,6 +994,7 @@ await scenario('Group chat by name: "text the family group chat" sends after the
   await talk('Text the work group chat running 10 minutes late')
   const said = await until(async () => ((await askState()).reply ?? '').match(/Slack or Teams[^.?]*[.?]/)?.[0], 15_000)
   assert(!(await helper('/state')).groupSends.some((g) => /late/.test(g.text ?? '')), 'sent to a wrong group')
+  await overlay.evaluate(() => window.watson.dismiss())
   return `sent to Family after Send; for a missing group Watson offered: "${said}"`
 })
 
@@ -1014,6 +1017,7 @@ await scenario('A card waiting for you can be put away: × folds it into the pil
   await overlay.click('.confirm .btn.primary')
   await until(async () => (await helper('/state')).groupSends.length === before + 1, 8000)
   await until(async () => !(await askState()).held, 3000)
+  await overlay.evaluate(() => window.watson.dismiss())
   return `put away in the pill ("${note.trim()}"), reopened by a tap, sent only after Send`
 })
 
@@ -1038,6 +1042,7 @@ await scenario('Spreadsheet: "put 450 for food in my budget spreadsheet" reads i
   const backups = fs.readdirSync(path.join(userData, 'backups')).filter((f) => f.startsWith('Budget '))
   assert(backups.length === 1, `backups ${backups}`)
   const said = await until(async () => ((await askState()).reply ?? '').match(/Food is 450/)?.[0], 10_000)
+  await overlay.evaluate(() => window.watson.dismiss())
   return `B3 set to 450 after the OK (formula and labels kept, backup ${backups[0]}), said "${said}"`
 })
 
@@ -2092,11 +2097,13 @@ await scenario('Follow-up: a real question is answered, side talk is ignored', a
   await until(async () => (await helper('/state')).listening, 10_000)
   const before = (await helper('/state')).spoken.length
   await helper('/say', { text: 'so anyway I told my friend it was fine' })
-  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 10_000)
-  await sleep(800)
+  // Side talk gets no answer, but live talk is a call: Watson keeps listening for the next real question.
+  await until(async () => (await apiRequests()).some((r) => /my friend/.test(r.text ?? '')), 10_000)
+  await sleep(1500)
   const st = await helper('/state')
   assert(st.spoken.length === before, `said "${st.spoken.slice(before).join(' ')}" to side talk`)
-  assert(!st.listening, 'kept listening after side talk')
+  assert(st.listening, 'live talk ended after side talk')
+  await overlay.evaluate(() => window.watson.dismiss())
   const h = await overlay.evaluate(() => window.watson.getHistory())
   assert(!h.turns.some((t) => t.you.includes('my friend')), 'side talk was saved in the history')
   // A follow-up after a plain answer ends after the usual pause; after Watson's own question, a longer one.
@@ -2109,7 +2116,7 @@ await scenario('Follow-up: a real question is answered, side talk is ignored', a
     return h.listening && !h.speaking && ui.phase === 'listening' ? h.listens.at(-1) : null
   }, 10_000)
   assert(plainSilence <= 1.8 && l.silence === 2.5, `pauses ${plainSilence} / ${JSON.stringify(l)}`)
-  return `follow-up answered; side talk got no reply, wasn’t saved, and listening stopped; ${l.silence} s pause after a question`
+  return `follow-up answered; side talk got no reply and wasn’t saved, and live talk kept listening; ${l.silence} s pause after a question`
 })
 
 await scenario('Ask two AIs at once; live pill; side-by-side comparison', async () => {
