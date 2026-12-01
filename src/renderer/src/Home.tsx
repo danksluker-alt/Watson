@@ -267,6 +267,26 @@ export function HomePage() {
     if (tab === 'chat' && area) area.scrollTop = area.scrollHeight
   }, [turns.length, tab])
 
+  // Stays at the bottom while you're there: anything growing at the end (the "Thinking…" bubble, an answer
+  // still arriving, a card loading) keeps the newest line in view. Scrolled up to read, it stays put.
+  useEffect(() => {
+    const area = bottom.current?.closest<HTMLElement>('.home-scroll')
+    if (tab !== 'chat' || !area) return
+    let pinned = true
+    const onScroll = () => {
+      pinned = area.scrollHeight - area.scrollTop - area.clientHeight < 80
+    }
+    const follow = new MutationObserver(() => {
+      if (pinned) area.scrollTop = area.scrollHeight
+    })
+    area.addEventListener('scroll', onScroll, { passive: true })
+    follow.observe(area, { childList: true, subtree: true, characterData: true })
+    return () => {
+      area.removeEventListener('scroll', onScroll)
+      follow.disconnect()
+    }
+  }, [tab])
+
   const send = () => {
     const t = text.trim()
     if (!t) return
