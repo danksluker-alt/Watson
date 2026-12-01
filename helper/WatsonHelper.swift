@@ -4254,8 +4254,13 @@ func handle(_ msg: [String: Any]) {
         for sc in NSScreen.screens {
             let num = (sc.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
             var top: CGFloat = 0
-            if #available(macOS 12.0, *) { top = sc.safeAreaInsets.top }
-            out.append(["id": num, "top": top])
+            var width: CGFloat = 0
+            if #available(macOS 12.0, *) {
+                top = sc.safeAreaInsets.top
+                // The housing's width: what's left between the usable areas on either side of it.
+                if top > 0, let l = sc.auxiliaryTopLeftArea, let r = sc.auxiliaryTopRightArea { width = max(0, sc.frame.width - l.width - r.width) }
+            }
+            out.append(["id": num, "top": top, "width": width])
         }
         reply(id, data: ["screens": out])
     case "ping":

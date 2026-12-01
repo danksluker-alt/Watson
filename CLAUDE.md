@@ -836,3 +836,6 @@
 - Waiting cards (`blockWaits` in src/shared/waiting.ts) = an open ask, an AI's open question, a chat pick, a form at `review`.
   Submit re-reads the form right before pressing and refuses if it changed. Live talk: an AI's answer is said in the first quiet
   moment (`quietLiveListen`: live, watch listen, nothing heard, 3 s since speech); three `<silent>` answers in a row end it.
+- Notch width (`notchWidths` in src/shared/notchSize.ts): helper `screen.notch` also returns the camera housing's width
+  (frame width − auxiliaryTopLeftArea − auxiliaryTopRightArea) → `layout.housing`; on such a Mac the resting island is
+  housing + 24 pt (hover +12, peek ≥ +128) and never narrower in pill mode, so it wraps the camera. No housing = 124/136/252.

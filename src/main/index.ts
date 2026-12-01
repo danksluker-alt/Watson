@@ -693,10 +693,15 @@ function startPeek() {
 
 /** Each screen's camera notch height (0 = none), asked of the helper once it's up. */
 const notchInsets = new Map<number, number>()
+/** Each screen's camera housing width (0 = none or unknown): the notch island wraps it. */
+const notchHousings = new Map<number, number>()
 async function readNotches() {
   try {
-    const r = await helper.request<{ screens: { id: number; top: number }[] }>('screen.notch', {}, 5000)
-    for (const sc of r.screens ?? []) notchInsets.set(sc.id, Math.round(sc.top))
+    const r = await helper.request<{ screens: { id: number; top: number; width?: number }[] }>('screen.notch', {}, 5000)
+    for (const sc of r.screens ?? []) {
+      notchInsets.set(sc.id, Math.round(sc.top))
+      notchHousings.set(sc.id, Math.round(sc.width ?? 0))
+    }
     placeOverlay()
   } catch {
     // An older helper: no notch known, the island hangs from the top edge as if there's none.
@@ -729,7 +734,7 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
     // A full-screen menu bar that came down: the notch doesn't move, it grows taller from the top edge
     // (its extra depth is `cap`), so it is always joined to the edge, even if the bar goes up first.
     const cap = (notchInsets.get(display.id) ?? 0) + menubarDown
-    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0 } }
+    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0, housing: notchHousings.get(display.id) ?? 0 } }
   }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
