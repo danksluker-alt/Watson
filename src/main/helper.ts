@@ -33,6 +33,7 @@ export type HelperEvent =
   | { ev: 'record.state'; state: 'downloading' | 'call-audio-lost' }
   /** Bluetooth headphones (AirPods…) just connected. */
   | { ev: 'accessory'; name: string; kind: string }
+  | { ev: 'nowPlaying'; app: string; state: string; title?: string; artist?: string }
   /** How loud the recording is (0..1), ~12 a second while recording. */
   | { ev: 'record.level'; value: number }
   /** How loud Watson's own voice is as it plays (0..1), ~16 a second while speaking. */

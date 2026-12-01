@@ -14,6 +14,9 @@ const FULL_SCREEN_AUXILIARY = 1 << 8
 
 type Objc = {
   sel: (name: string) => unknown
+  cls: (name: string) => unknown
+  sendI64: (self: unknown, op: unknown, v: number | bigint) => unknown
+  sendObj: (self: unknown, op: unknown, v: unknown) => unknown
   sendP: (self: unknown, op: unknown) => unknown
   sendU: (self: unknown, op: unknown) => number | bigint
   setU: (self: unknown, op: unknown, v: number | bigint) => void
@@ -29,6 +32,9 @@ async function runtime(): Promise<Objc | null> {
     const lib = koffi.load('/usr/lib/libobjc.A.dylib')
     objc = {
       sel: lib.func('void *sel_registerName(const char *name)'),
+      cls: lib.func('void *objc_getClass(const char *name)'),
+      sendI64: lib.func('void *objc_msgSend(void *self, void *op, int64_t value)'),
+      sendObj: lib.func('void *objc_msgSend(void *self, void *op, void *value)'),
       sendP: lib.func('void *objc_msgSend(void *self, void *op)'),
       sendU: lib.func('uint64_t objc_msgSend(void *self, void *op)'),
       setU: lib.func('void objc_msgSend(void *self, void *op, uint64_t value)'),
@@ -53,7 +59,46 @@ export async function keepStillAcrossSpaces(win: BrowserWindow): Promise<void> {
     const next = (cur & ~BigInt(MOVE_TO_ACTIVE_SPACE | MANAGED | TRANSIENT)) | BigInt(CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY)
     o.setU(nswin, o.sel('setCollectionBehavior:'), next)
     console.log('[watson] the island stays put across Spaces')
+    await ownSpace(o, nswin)
   } catch (e) {
     console.warn('[watson] could not keep the window still across Spaces:', e instanceof Error ? e.message.slice(0, 120) : e)
   }
+}
+
+/**
+ * The collection behaviour alone still lets macOS draw the island out and back in during a swipe. Like the
+ * notch apps (NotchDrop's CGSSpace), the window also goes into a Space of its own that sits above the others at
+ * a fixed level: that Space never takes part in the swipe, so the island stays on screen throughout. Private
+ * WindowServer calls (CoreGraphics' CGS*), so every step is guarded; a failure leaves the window as it was.
+ */
+let space: bigint | null = null
+async function ownSpace(o: Objc, nswin: unknown): Promise<void> {
+  try {
+    const koffi = (await import('koffi')).default
+    const cg = koffi.load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+    const conn = cg.func('int CGSMainConnectionID()')
+    const create = cg.func('uint64_t CGSSpaceCreate(int cid, int flag, void *options)')
+    const level = cg.func('int CGSSpaceSetAbsoluteLevel(int cid, uint64_t space, int level)')
+    const add = cg.func('void CGSAddWindowsToSpaces(int cid, void *windows, void *spaces)')
+    const show = cg.func('void CGSShowSpaces(int cid, void *spaces)')
+    const cid = conn() as number
+    if (space === null) {
+      space = BigInt(create(cid, 1, null) as number | bigint)
+      if (!space) throw new Error('no space')
+      level(cid, space, 2147483647)
+      show(cid, numbers(o, [space]))
+    }
+    const windowNumber = BigInt(o.sendU(nswin, o.sel('windowNumber')))
+    add(cid, numbers(o, [windowNumber]), numbers(o, [space]))
+    console.log('[watson] the island has a Space of its own')
+  } catch (e) {
+    console.warn('[watson] no Space of its own for the island:', e instanceof Error ? e.message.slice(0, 120) : e)
+  }
+}
+
+/** An NSArray of NSNumbers (toll-free bridged to the CFArray the CGS calls take). */
+function numbers(o: Objc, values: bigint[]): unknown {
+  const n = values.map((v) => o.sendI64(o.cls('NSNumber'), o.sel('numberWithLongLong:'), v))
+  if (n.length !== 1) throw new Error('one value at a time')
+  return o.sendObj(o.cls('NSArray'), o.sel('arrayWithObject:'), n[0])
 }

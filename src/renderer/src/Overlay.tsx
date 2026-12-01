@@ -4,7 +4,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
-import { ArrowUp, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { ArrowUp, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
 import { Bars, Orb } from './components/Orb'
 import { play } from './sounds'
@@ -41,7 +42,7 @@ const contentMotion = {
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
-const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 340, drop: 360, shelf: 460 }
+const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 280, drop: 360, shelf: 460 }
 type Mode = keyof typeof WIDTH
 
 function useMeasuredHeight() {
@@ -570,7 +571,7 @@ export function Overlay() {
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const width = mode === 'pill' ? (circle ? (notch ? (peek ? 252 : notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? (circle ? (notch ? (peek ? 252 : notchHover ? 136 : 124) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 16 + (Math.min(3, shown.agents.length) - 1) * 9 + 7 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' || shown?.tone === 'music' ? 52 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -608,7 +609,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'accessory' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'accessory' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'accessory' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'accessory' ? 26 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -702,7 +703,7 @@ export function Overlay() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') window.watson.toggleListen()
                 }}
-                className={quick ? 'pill quick' : 'pill'}
+                className={`pill${quick ? ' quick' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}`}
                 {...hold.handlers}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -742,13 +743,19 @@ export function Overlay() {
                       exit={{ opacity: 0, filter: 'blur(4px)', transition: { duration: 0.12 } }}
                     >
                       <span className="peek-left">
-                        {shown.agents?.length ? (
+                        {shown.music ? (
+                          <MusicMark app={shown.music.app} size={18} />
+                        ) : shown.agents?.length ? (
                           shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
                         ) : (
                           <span className="pill-timer-dot" />
                         )}
                       </span>
-                      <span className="peek-right">{shown.peek}</span>
+                      {shown.music ? (
+                        <EqBars key={shown.key} playing={shown.music.playing} />
+                      ) : (
+                        <span className="peek-right">{shown.peek}</span>
+                      )}
                     </motion.span>
                   )}
                 </AnimatePresence>
@@ -798,7 +805,7 @@ export function Overlay() {
                     <AnimatePresence mode="popLayout" initial={false}>
                       <motion.span
                         key={shown?.key ?? pillText}
-                        className={`pill-label${shown ? ` live ${shown.tone}` : ''}`}
+                        className={`pill-label${shown ? ` live ${shown.tone}` : ''}${shown?.music && !shown.music.playing ? ' paused' : ''}`}
                         // A hello comes in from a soft blur and leaves the same way; other notes slide.
                         initial={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 0, filter: 'blur(8px)', x: -4 } : { opacity: 0, y: up ? -8 : 8 }}
                         animate={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 1, filter: 'blur(0px)', x: 0, transition: { duration: shown.tone === 'flash' ? 0.4 : 0.6, delay: shown.tone === 'flash' ? 0.1 : 0.18, ease: EASE_OUT } } : { opacity: 1, y: 0 }}
@@ -816,6 +823,7 @@ export function Overlay() {
                         {shown?.tone === 'flash' && (
                           <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : <Check size={11} />}</span>
                         )}
+                        {shown?.tone === 'music' && shown.music && <MusicMark app={shown.music.app} size={16} />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
                         {shown?.tone === 'awake' && (
                           <span className="pill-flash-icon awake">
@@ -833,6 +841,39 @@ export function Overlay() {
                   )}
                 </span>
                 <AnimatePresence initial={false}>
+                  {quick && !circle && shown?.tone === 'music' && shown.music && (
+                    <motion.span
+                      key="music-controls"
+                      className="pill-music"
+                      initial={{ opacity: 0, scale: 0.5, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.5, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        className="pill-music-btn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          window.watson.music(shown.music!.app, 'playpause')
+                        }}
+                        aria-label={shown.music.playing ? 'Pause' : 'Play'}
+                        title={shown.music.playing ? 'Pause' : 'Play'}
+                      >
+                        {shown.music.playing ? <Pause size={10} /> : <Play size={10} />}
+                      </button>
+                      <button
+                        className="pill-music-btn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          window.watson.music(shown.music!.app, 'next')
+                        }}
+                        aria-label="Next track"
+                        title="Next track"
+                      >
+                        <Next size={11} />
+                      </button>
+                    </motion.span>
+                  )}
                   {quick && !circle && shown?.tone === 'recording' && s.recording?.state === 'paused' && (
                     <motion.button
                       key="resume-recording"
@@ -1233,3 +1274,15 @@ function ErrorCard({ message }: { message: string }) {
   )
 }
 
+/** Three bars beside the notch's camera while music plays: they rise into place once (on a new song) and then
+ *  hold still (an endless animation here kept the GPU drawing every frame); paused, they lie low. */
+function EqBars({ playing }: { playing: boolean }) {
+  return (
+    <span className={playing ? 'peek-eq' : 'peek-eq paused'} aria-hidden>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+}

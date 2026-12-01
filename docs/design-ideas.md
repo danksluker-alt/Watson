@@ -11,9 +11,12 @@
   once; "Forget everything" behind "…").
 - **Not real bugs:** the widget-grid "holes" (E20) and the off-centre progress line (A3). Both were screenshots taken
   mid-animation or a light rim, not a layout problem; the screenshots now wait for pages to settle.
-- **Left for the owner:** 8 → 5 tabs (a choice about how the dashboard is organised). Not done: one breath on a state
+- **Also done:** 8 → 5 tabs (the owner said yes): Widgets holds Automations and Modes, Library holds Files and Brain.
+- **Asked for since:** now playing in the pill and the notch (logo, song, artist; play/pause and next on hover), and a
+  flat, smaller AirPods moment with no spin.
+- **Not done:** one breath on a state
   change (A4), coloured depth (C12), light following the voice bands (C13), scroll fade (D14), the morning bloom (F22),
-  the album-art moment (F23) and the focus ring (F24).
+  the album-art moment (F23; now playing covers most of it) and the focus ring (F24).
 - **Not tried on a real mic:** the voice bands' scaling (the shape is relative, the height comes from the calibrated
   level, so it should hold).
 

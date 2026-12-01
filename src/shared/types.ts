@@ -439,6 +439,8 @@ export type UIState = {
   /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
   greeting?: { text: string; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
+  /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
+  nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
   layout: IslandLayout
   pillShape: PillShape
   lightIntensity?: 'subtle' | 'normal' | 'vivid'

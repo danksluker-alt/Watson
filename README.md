@@ -236,6 +236,9 @@ or meeting name from your calendar, and the time.
 - **"Keep my Mac awake for 2 hours"** / **"Let my Mac sleep"**: the pill shows the time left.
 - **"Set a pasta timer for 8 minutes"**, "cancel the timer", **"pause"**, "next song", "resume", **"open Safari"**:
   done right away with no AI call (anything less plain, like a song by name, still goes to Claude).
+- **Now playing:** while Spotify or Apple Music plays (and nothing else is on), the pill shows the app's logo, the
+  song and the artist; hover it for **play/pause** and **next**. In notch style it peeks sideways: the logo left of
+  the camera, small bars on the right. It comes from the apps' own announcements, so nothing is polled.
 - The pill notes small things for a moment: **Copied** (how much, never what), **Screenshot saved**, **Charging**.
   Each can be turned off in Settings → Look.
 - Typing into another app by voice, a soft **glow sits at your text cursor** and swells as you speak; while Watson
@@ -278,7 +281,7 @@ ones built into your apps are folded away at the bottom. Watson only reads them;
 
 ## Modes
 
-The dashboard's **Modes** tab has starters that give Watson a job for a while, each with the orb in its
+The dashboard's **Modes** section (under Widgets) has starters that give Watson a job for a while, each with the orb in its
 own shape and colour: **Study Buddy** (quizzes you one question at a time), **Language Tutor** (keeps you
 talking, corrects gently), **Pitch Practice**, **Hard Conversation** (Watson plays the other person),
 **Quiz Night** (six rounds), **On the Move** (everything spoken, short), **Inbox Zero** (works through your

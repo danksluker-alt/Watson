@@ -73,7 +73,7 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const sub = [now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }), upcoming.length ? `${upcoming.length} event${upcoming.length === 1 ? '' : 's'} ahead` : ''].filter(Boolean).join(' · ')
 
   return (
-    <div className="today">
+    <div className="today-page">
       <header className="today-hero">
         <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
         <div>

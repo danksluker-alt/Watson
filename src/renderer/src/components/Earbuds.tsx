@@ -1,5 +1,5 @@
-// Headphones that just connected, drawn here (not Apple's artwork): two earbuds (or over-ear
-// headphones) as separate layers in a 3D scene that turns once and catches the light.
+// Headphones that just connected, drawn here (not Apple's artwork): two flat earbuds (or over-ear
+// headphones) that slide together, catch the light once and hold still.
 import type { AccessoryKind } from '@shared/types'
 
 const shade = (id: string) => (

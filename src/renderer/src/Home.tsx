@@ -145,7 +145,14 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
 
 const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'library', 'files', 'widgets', 'automations', 'brain', 'modes']
+/** Five places in the sidebar. Library and Widgets each hold a few sections, picked in the page's header. */
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'widgets', 'library']
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { widgets: ['widgets', 'automations', 'modes'], library: ['library', 'files', 'brain'] }
+const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved' }
+/** The sidebar place a section lives in (old tab names from voice or links still open the right one). */
+const placeOf = (t: Tab): Tab => (Object.entries(SECTIONS).find(([, list]) => list!.includes(t))?.[0] as Tab | undefined) ?? t
+/** Order for the slide direction: the place first, then the section inside it. */
+const orderOf = (t: Tab) => NAV.indexOf(placeOf(t)) * 10 + (SECTIONS[placeOf(t)]?.indexOf(t) ?? 0)
 
 /** A section's icon: the same glassy rounded square everywhere (sidebar, page title). */
 export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
@@ -228,7 +235,7 @@ export function HomePage() {
   const dir = useRef<'next' | 'prev'>('next')
   const sweepCount = useRef(0)
   if (prevTab.current !== tab) {
-    dir.current = NAV.indexOf(tab) >= NAV.indexOf(prevTab.current) ? 'next' : 'prev'
+    dir.current = orderOf(tab) >= orderOf(prevTab.current) ? 'next' : 'prev'
     sweepCount.current += 1
     prevTab.current = tab
   }
@@ -372,12 +379,12 @@ export function HomePage() {
         </label>
         <nav>
           {NAV.map((n) => (
-            <button key={n} className={tab === n ? 'on' : ''} aria-current={tab === n ? 'page' : undefined} onClick={() => setTab(n)}>
+            <button key={n} className={placeOf(tab) === n ? 'on' : ''} aria-current={placeOf(tab) === n ? 'page' : undefined} onClick={() => setTab(n)}>
               <TabIcon tab={n} />
               <span className="nav-label">{TITLES[n]}</span>
               {n === 'handoffs' && waiting.length > 0 && <span className="count attention">{waiting.length}</span>}
               {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
-              {n === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
+              {n === 'widgets' && scheduled > 0 && <span className="count">{scheduled}</span>}
             </button>
           ))}
         </nav>
@@ -420,6 +427,15 @@ export function HomePage() {
             <h2>{TITLES[tab]}</h2>
             {tab === 'chat' && <TodayLine s={s} />}
           </div>
+          {SECTIONS[placeOf(tab)] && (
+            <nav className="sub-tabs" aria-label={`${TITLES[placeOf(tab)]} sections`}>
+              {SECTIONS[placeOf(tab)]!.map((n) => (
+                <button key={n} className={tab === n ? 'on' : ''} aria-current={tab === n ? 'page' : undefined} onClick={() => setTab(n)}>
+                  {SECTION_LABEL[n] ?? TITLES[n]}
+                </button>
+              ))}
+            </nav>
+          )}
         </header>
 
         {tab === 'today' ? (

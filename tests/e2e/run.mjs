@@ -171,6 +171,13 @@ const tapSetup = async (step, label) => {
   await overlay.click(`.setup-card[data-step="${step}"] :is(.setup-choices, .setup-actions) button:has-text("${label}")`)
 }
 
+// The dashboard has five places; Files and Brain live under Library, Automations and Modes under Widgets.
+const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets', Modes: 'Widgets' }
+async function goTab(win, name) {
+  if (PLACE_OF[name]) await win.click(`.home-side nav button:has-text("${PLACE_OF[name]}")`)
+  await win.click(PLACE_OF[name] ? `.sub-tabs button:has-text("${name}")` : `.home-side nav button:has-text("${name}")`)
+}
+
 await scenario('First run: setup in chat', async () => {
   assert(setupShown, 'setup did not start on a fresh profile')
   const before = (await apiRequests()).length
@@ -461,7 +468,8 @@ await scenario('Hovering the pill shows the dashboard and live talk', async () =
     await overlay.mouse.move(box.x, box.y, { steps: 3 })
     const shown = await overlay.waitForSelector('.pill-quick.live', { timeout: 2500 }).catch(() => null)
     if (shown && attempt === 1) {
-      const line = await overlay.waitForSelector('.hover-line', { timeout: 2000 }).then((el) => el.textContent()).catch(() => '')
+      // The line appears in the same render as the buttons: read it at once (waiting let the hover lapse under load).
+      const line = (await overlay.$eval('.hover-line', (el) => el.textContent).catch(() => '')) ?? ''
       assert(line.trim().length > 3, 'no quiet line under the hovered circle')
       await shot('01h-pill-hover')
     }
@@ -1329,7 +1337,7 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
   return 'flush with the top edge at rest; the answer panel grows down from it; a timer peeks sideways at the resting depth'
 })
 
-await scenario('AirPods connecting: a short 3D moment in the island, then back to rest', async () => {
+await scenario('AirPods connecting: a small flat moment in the island, then back to rest', async () => {
   await reset()
   await overlay.mouse.move(5, 700)
   await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro' })
@@ -1353,6 +1361,71 @@ await scenario('AirPods connecting: a short 3D moment in the island, then back t
     await sleep(900)
   }
   return 'shown with its name, then gone by itself, in the pill and the notch'
+})
+
+await scenario('Now playing: the song in the pill, play/pause and next on hover, the notch peeks sideways', async () => {
+  await reset()
+  await overlay.mouse.move(5, 700)
+  await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Blinding Lights', artist: 'The Weeknd' })
+  await overlay.waitForSelector('.pill-label.music:has-text("Blinding Lights") .music-mark.spotify', { timeout: 5000 })
+  assert((await overlay.textContent('.pill-label.music')).includes('The Weeknd'), 'no artist')
+  await sleep(700)
+  await shot('104-now-playing')
+  // Hover: pause and next beside the song.
+  const box = await overlay.$eval('.island', (el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  })
+  let shown = null
+  for (let attempt = 1; attempt <= 3 && !shown; attempt++) {
+    await overlay.mouse.move(box.x - 6 + attempt, box.y, { steps: 3 })
+    await overlay.mouse.move(box.x, box.y, { steps: 3 })
+    shown = await overlay.waitForSelector('.pill-music-btn[aria-label="Pause"]', { timeout: 2500 }).catch(() => null)
+    if (!shown) await overlay.mouse.move(5, 700)
+  }
+  assert(shown, 'no pause button on hover')
+  await sleep(400)
+  await shot('104b-now-playing-hover')
+  const before = (await helper('/state')).exec.length
+  // A click re-arrives on the pill first if the hover lapsed (the page's idea of the pointer can shift).
+  const press = async (label) => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (await overlay.click(`.pill-music-btn[aria-label="${label}"]`, { timeout: 2000 }).then(() => true).catch(() => false)) return
+      await overlay.mouse.move(5, 700)
+      await overlay.mouse.move(box.x - 3, box.y, { steps: 3 })
+      await overlay.mouse.move(box.x, box.y, { steps: 3 })
+    }
+    throw new Error(`${label} button went away`)
+  }
+  await press('Next track')
+  await press('Pause')
+  const scripts = await until(async () => {
+    const ex = (await helper('/state')).exec.slice(before).map((e) => e.script)
+    return ex.some((s) => /"Spotify" to next track/.test(s)) && ex.some((s) => /"Spotify" to playpause/.test(s)) ? ex : null
+  }, 4000)
+  assert(scripts, 'next/pause never reached Spotify')
+  // The app says it paused: the note dims and offers Play.
+  await helper('/nowPlaying', { app: 'spotify', state: 'paused', title: 'Blinding Lights', artist: 'The Weeknd' })
+  await overlay.waitForSelector('.pill-label.music.paused', { timeout: 3000 })
+  await overlay.waitForSelector('.pill-music-btn[aria-label="Play"]', { timeout: 3000 })
+  await overlay.mouse.move(5, 700)
+  // The notch: Apple Music's mark left of the camera, bars on the right, at the resting depth.
+  await overlay.evaluate(() => window.watson.setPillShape('notch'))
+  try {
+    await overlay.waitForSelector('.island.notch', { timeout: 4000 })
+    await helper('/nowPlaying', { app: 'music', state: 'playing', title: 'Clair de Lune', artist: 'Debussy' })
+    await overlay.waitForSelector('.notch-peek .music-mark.music', { timeout: 5000 })
+    await overlay.waitForSelector('.notch-peek .peek-eq:not(.paused)', { timeout: 3000 })
+    await sleep(900)
+    await shot('104c-now-playing-notch')
+  } finally {
+    await overlay.evaluate(() => window.watson.setPillShape('circle'))
+  }
+  // Music quits: the note goes.
+  await helper('/nowPlaying', { app: 'music', state: 'stopped' })
+  await until(async () => !(await overlay.$('.pill-label.music, .notch-peek')), 4000)
+  await sleep(900)
+  return 'Spotify song and artist with its mark; hover gave pause and next (both sent to Spotify); paused dims; the notch peeked with the Music mark and bars; gone when stopped'
 })
 
 await scenario('Text someone: their contact on a card, sent with Messages only after Send', async () => {
@@ -1927,7 +2000,7 @@ await scenario('Automations: schedule one, see it in the dashboard', async () =>
   const win = existing ?? (await opened)
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
-  await win.click('nav button:has-text("Automations")')
+  await goTab(win, 'Automations')
   await win.waitForSelector('.auto-row', { timeout: 5000 })
   const row = await win.textContent('.auto-row')
   assert(row.includes('Shut down') && row.includes('Every day at 11:00 PM'), `row: ${row}`)
@@ -2021,7 +2094,7 @@ await scenario('Today: the dashboard opens on a greeting, today’s events on a 
   const events = await win.$$eval('.strip-event', (els) => els.length)
   const tiles = await win.$$eval('.today-tile', (els) => els.length)
   // No hint text anywhere on the page.
-  const text = await win.textContent('.today')
+  const text = await win.textContent('.today-page')
   assert(!/\bTry\b|\bTip\b|\byou can\b/i.test(text), 'hint text on Today')
   await sleep(700)
   await win.screenshot({ path: path.join(shots, '93-today.png') })
@@ -2931,7 +3004,7 @@ const openDashboard = async (tab) => {
   const win = existing ?? (await opened)
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.setViewportSize({ width: 940, height: 760 }).catch(() => {})
-  await win.click(`nav button:has-text("${tab}")`)
+  await goTab(win, tab)
   return win
 }
 const state = () => overlay.evaluate(() => window.watson.getState())
@@ -3125,7 +3198,7 @@ const lastTurn = async (re) =>
 async function brainTab() {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 900 }).catch(() => {})
-  await win.click('nav button:has-text("Brain")')
+  await goTab(win, 'Brain')
   await win.waitForSelector('.brain-page', { timeout: 10_000 })
   return win
 }
@@ -3298,7 +3371,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
     // Every tab exactly fills the window: no blank page below it to scroll into.
     for (const tab of ['Today', 'Conversation', 'AI agents', 'Files', 'Widgets', 'Automations', 'Brain', 'Modes']) {
-      await win.click(`nav button:has-text("${tab}")`)
+      await goTab(win, tab)
       await sleep(500)
       const page = await win.evaluate(() => {
         window.scrollTo(0, 100_000)
@@ -3319,7 +3392,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
         await win.screenshot({ path: path.join(shots, `91-dash-${tab.toLowerCase().replace(/\W+/g, '-')}-${w}.png`) })
       }
     }
-    out.push(`${w}×${hgt}: chat column ${col} px, text columns ≥${Math.round(Math.min(...text.map((th) => th.w)))} px, 8 tabs without page scroll`)
+    out.push(`${w}×${hgt}: chat column ${col} px, text columns ≥${Math.round(Math.min(...text.map((th) => th.w)))} px, 5 places, 8 pages, none scrolls the window`)
   }
   // A narrow window: the four-column table becomes one card per row, links at the bottom.
   await win.setViewportSize({ width: 720, height: 760 }).catch(() => {})
@@ -3332,7 +3405,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
   await win.screenshot({ path: path.join(shots, '93-dash-chat-narrow.png') })
   // The brain sheet at full screen.
   await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {})
-  await win.click('nav button:has-text("Brain")')
+  await goTab(win, 'Brain')
   await win.click('.brain-tile[data-area="School"]')
   await win.waitForSelector('.brain-sheet', { timeout: 3000 })
   await sleep(600)
@@ -3923,7 +3996,7 @@ await scenario('Modes: switch by voice, the pill shows it, it shapes the prompt;
   await until(async () => !(await uiState()).mode, 3000)
   // The dashboard's Modes tab: one card per mode, each orb in its own shape; a tap starts one.
   const home = await openHome()
-  await home.click('nav button:has-text("Modes")')
+  await goTab(home, 'Modes')
   await home.waitForSelector('.mode-card[data-mode-id="quiz-night"]', { timeout: 5000 })
   const cards = await home.$$eval('.mode-card[data-mode-id]', (els) => els.map((e) => e.querySelector('.porb')?.getAttribute('data-shape')))
   assert(cards.length >= 8 && new Set(cards).size >= 8, `cards ${JSON.stringify(cards)}`)

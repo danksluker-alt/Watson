@@ -4252,6 +4252,30 @@ enum ClipboardWatch {
     }
 }
 
+/// What Spotify or Music is playing, from the apps' own broadcasts (no polling, nothing launched): each change
+/// of track or state becomes `{ev:"nowPlaying", app, state, title, artist}`; an app quitting says "stopped".
+enum NowPlayingWatch {
+    static func start() {
+        let dn = DistributedNotificationCenter.default()
+        dn.addObserver(forName: NSNotification.Name("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { n in send("spotify", n.userInfo) }
+        dn.addObserver(forName: NSNotification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { n in send("music", n.userInfo) }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { n in
+            let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            if id == "com.spotify.client" { emit(["ev": "nowPlaying", "app": "spotify", "state": "stopped"]) }
+            if id == "com.apple.Music" { emit(["ev": "nowPlaying", "app": "music", "state": "stopped"]) }
+        }
+    }
+
+    static func send(_ app: String, _ info: [AnyHashable: Any]?) {
+        let raw = (info?["Player State"] as? String ?? "").lowercased()
+        let state = raw.contains("play") ? "playing" : raw.contains("pause") ? "paused" : "stopped"
+        var ev: [String: Any] = ["ev": "nowPlaying", "app": app, "state": state]
+        if let name = info?["Name"] as? String { ev["title"] = name }
+        if let artist = info?["Artist"] as? String { ev["artist"] = artist }
+        emit(ev)
+    }
+}
+
 /// When nobody can be using the Mac (screen locked or asleep) or it's in Low Power Mode, the helper's
 /// idle work rests: the pointer timer stops and "Hey Watson" lets go of the mic. Both come back after.
 enum Rest {
@@ -4318,6 +4342,7 @@ enum PointerWatch {
 }
 
 Rest.start()
+NowPlayingWatch.start()
 PointerWatch.schedule(0.125)
 
 // Read stdin on a background thread; handle commands on the main thread.

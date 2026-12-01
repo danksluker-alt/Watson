@@ -23,10 +23,10 @@ const recClock = (ms: number) => {
 }
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf'
+export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf' | 'music'
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging'; progress?: number; peek?: string }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging'; progress?: number; peek?: string; music?: { app: 'spotify' | 'music'; playing: boolean } }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -106,7 +106,8 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 }
 
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
-export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf')
+// Music isn't hidden with ×: its hover has play/pause and next instead (pausing is how it goes away).
+export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf' && i.tone !== 'music')
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -116,7 +117,7 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const [turn, setTurn] = useState(0)
   const busy = Boolean(s && (s.recording || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
-  const tick = busy ? 1000 : s?.glance.nextEvent || s?.awake ? 15_000 : 0
+  const tick = busy ? 1000 : s?.glance.nextEvent || s?.awake || (s?.nowPlaying && !s.nowPlaying.playing) ? 15_000 : 0
   useEffect(() => {
     if (!tick) return
     setNow(Date.now()) // after a quiet spell, start from the real time
@@ -176,7 +177,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(left / 3600_000)} h ${Math.round((left % 3600_000) / 60_000)} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
-  return [
+  const list = [
     ...greet,
     ...flash,
     ...rec,
@@ -191,7 +192,13 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...(s.shelf?.length ? [{ key: 'shelf', text: `${s.shelf.length} on the shelf`, tone: 'shelf' as const }] : []),
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
+  // Music fills the pill only when nothing else is going on; a paused song stays for two minutes (to resume it).
+  const np = s.nowPlaying
+  if (!list.length && np && np.title && (np.playing || now - np.at < PAUSED_MS))
+    list.push({ key: `music-${np.app}-${np.title}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing }, peek: 'music' })
+  return list
 }
+const PAUSED_MS = 120_000
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
 // Orb (22) + gap (8) + text + even side padding (14 each), so the pair sits centred with equal margins.

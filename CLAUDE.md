@@ -179,7 +179,7 @@
   = confirmed when created (`host.confirm`), then a one-minute `confirm` that auto-proceeds, skipped if
   another confirmation is showing). Missed runs (Watson closed, Mac asleep: `powerMonitor` resume, >2 min
   late) never run late; one-offs store their date. Delete needs an id or 3+ letters; several or "all" ask
-  first. Dashboard tab Automations.
+  first. Dashboard: Widgets → Automations.
 - Unsent words: the open draft (`draft`, synced as you type via `ui:draftText`, flushed on Esc/close) and
   put-away words (`parked`, its own slot). Esc, clicking away (overlay blur) or going live moves the draft into
   `parked` (joined to what's there); the pill shows it (tone `unsent`) and a click reopens it (`openDraft`).
@@ -192,7 +192,7 @@
   `src/shared/routines.ts` runs a phrase said on its own before any model call (`runRoutineNow` in index.ts);
   `brief.ts` gathers steps (news: `news.ts`, RSS parsed by `src/shared/rss.ts`, BBC/NPR/NYT/Guardian/ESPN;
   AP and Reuters have no public feed) and speaks a local template; only headlines get one Haiku call
-  (`brain.summarizeHeadlines`). Editor: `Routines.tsx` in the Automations tab.
+  (`brain.summarizeHeadlines`). Editor: `Routines.tsx` in Widgets → Automations.
 - Chores (`src/main/chores.ts`, tools listed in brain via `CHORE_TOOLS`, run through `host.chore`):
   `mac_tuneup` (`tuneup.ts`, parsers in `src/shared/tuneupParse.ts`; caches = ~/Library/Caches folders of
   non-running, non-Apple apps; force quit needs a second confirm), `tidy_desktop` (`desktopTidy.ts`, moves
@@ -523,7 +523,7 @@
   the room; `openCallApp` marks a running call app), then style → place → AI; the last answer submits.
 - Headphones moment: helper `AccessoryWatch` (CoreAudio device list listener; a new Bluetooth output or any
   "AirPods" device → `{ev:"accessory", name, kind}`, names only) → `UIState.accessory` for 3.6 s, only when
-  idle (an answer left open doesn't block it; it shows over it for 4.2 s) → island mode `accessory` (`components/Earbuds.tsx`: our own drawing, 3D turn).
+  idle (an answer left open doesn't block it; it shows over it for 4.2 s) → island mode `accessory` (`components/Earbuds.tsx`: our own flat drawing: the buds slide together, one glint, no spin).
   Fake helper POST `/accessory`.
 - Recording safety: `<id>.jsonl` starts with a `{meta}` line and gets each sentence as it comes; `close()`
   writes the .txt and `<id>.json` (the Library's record) and removes the .jsonl. `recover()` on start (a
@@ -590,8 +590,9 @@
   pop-up menu level whose top is right under the bar) and no button held; never held more than 6 s, and main's
   `watchMenubarStuck` brings it up when the pointer is 120 px+ below the top for 3 s.
 - Spaces: `src/main/stationary.ts` sets the overlay NSWindow's collectionBehavior (canJoinAllSpaces + stationary +
-  ignoresCycle + fullScreenAuxiliary) through koffi/objc_msgSend, so a desktop swipe doesn't slide the island
-  away. Off under WATSON_FAKE_OS; any failure leaves Electron's defaults. electron-builder unpacks koffi's
+  ignoresCycle + fullScreenAuxiliary) through koffi/objc_msgSend, and (`ownSpace`, like NotchDrop's CGSSpace) puts it
+  in a Space of its own at a fixed top level (CoreGraphics' private CGSSpaceCreate/SetAbsoluteLevel/AddWindowsToSpaces/
+  ShowSpaces; the last two return void), so a desktop swipe never draws the island out and back in. Off under WATSON_FAKE_OS; any failure leaves Electron's defaults. electron-builder unpacks koffi's
   darwin_arm64 binary and drops the other platforms.
 - Notch + full-screen menu bar: the notch never moves; `menubarDown` adds to `layout.cap`, so it grows taller from
   the top edge while the bar is down and shrinks after (its views slide via a CSS `top` transition). A late
@@ -707,3 +708,14 @@
   tokens on `:root` (`--r-xs/sm/md/lg/xl/pill`, `--t-title/card/body/caps`); use them, except `.home-tab` (the pill's
   19 px). AI agents tab = a timeline (`.job-card.tl`: rule, logo on it, status dot, chevron `.job-toggle`). Brain orbit
   nodes: size = items, halo = activity, sweep in once; "Forget everything" in the footer's "…" menu (`FootMenu`).
+- Dashboard places: five in the sidebar (`NAV` in Home.tsx: Today, Conversation, AI agents, Widgets, Library). Widgets
+  holds Widgets/Automations/Modes and Library holds Saved/Files/Brain (`SECTIONS`, picked in the header's `.sub-tabs`).
+  Tab keys are unchanged (`homeFocus`, the `watson` tool and Today's links still name a section; `placeOf` finds its
+  place). A sidebar click opens the place's first section. e2e: `goTab(win, name)`.
+- Now playing: helper `NowPlayingWatch` (DistributedNotificationCenter `com.spotify.client.PlaybackStateChanged` and
+  `com.apple.Music.playerInfo`, app quit = stopped; no polling) → `{ev:"nowPlaying"}` → `UIState.nowPlaying`
+  (`seedNowPlaying` reads once at ready, never under WATSON_FAKE_OS). `liveItems` adds a `music` item only when
+  nothing else shows (paused: 2 min). Pill: `MusicMark` + title + artist, hover `.pill-music` play/pause and next
+  (`widget:music`; the song shifts left, `.music-quick`); notch: `EqBars` (rise once, then still: no endless
+  animation). Not dismissable with ×. With a song the orb steps aside (`.music-on`: max-width 0, blur, fade; the width
+  drops its 31 px) and, hovered, the label fades out before the controls (mask). Fake helper POST `/nowPlaying`.

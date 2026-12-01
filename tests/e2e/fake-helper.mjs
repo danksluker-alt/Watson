@@ -844,6 +844,11 @@ http
       out({ ev: 'menubar', shown: Boolean(body.shown), height: 30 })
       return res.end('{}')
     }
+    if (req.url === '/nowPlaying') {
+      // Like Spotify's or Music's own broadcast: a song started, paused or stopped.
+      out({ ev: 'nowPlaying', app: body.app ?? 'spotify', state: body.state ?? 'playing', ...(body.title ? { title: body.title } : {}), ...(body.artist ? { artist: body.artist } : {}) })
+      return res.end('{}')
+    }
     if (req.url === '/accessory') {
       out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro' })
       return res.end('{}')

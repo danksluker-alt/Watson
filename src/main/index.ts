@@ -457,6 +457,15 @@ function later(work: Promise<{ said: string; panel: Panel | null }>, done: (said
 }
 
 /** Pause/resume/next/previous on the app that's playing (else the one with a paused track, else the default). */
+/** At start, what's already playing (the apps only broadcast changes). Apps that aren't open stay closed. */
+async function seedNowPlaying(): Promise<void> {
+  if (process.env.WATSON_FAKE_OS || store.state.nowPlaying) return
+  for (const app of ['spotify', 'music'] as const) {
+    const d = await music.nowPlaying(app).catch(() => null)
+    if (d && d.state === 'playing') return store.set({ nowPlaying: { app, title: d.title, artist: d.artist, playing: true, at: Date.now() } })
+  }
+}
+
 async function musicNow(action: MusicCommand): Promise<{ said: string; panel: Panel | null }> {
   console.log(`[watson] music ${action} on this Mac`)
   const which = await music.activeMusicApp(getSettings().musicApp)
@@ -1706,8 +1715,21 @@ function appendDraft(text: string) {
 
 function onHelperEvent(e: HelperEvent) {
   switch (e.ev) {
+    case 'nowPlaying': {
+      const app: MusicApp = e.app === 'spotify' ? 'spotify' : 'music'
+      const was = store.state.nowPlaying
+      if (e.state === 'stopped' || (!e.title && !(was?.app === app))) {
+        if (!was || was.app === app) store.set({ nowPlaying: null })
+        break
+      }
+      // A pause from the other app doesn't replace the one that's playing.
+      if (e.state !== 'playing' && was && was.app !== app && was.playing) break
+      store.set({ nowPlaying: { app, title: e.title ?? was?.title ?? '', artist: e.artist ?? was?.artist ?? '', playing: e.state === 'playing', at: Date.now() } })
+      break
+    }
     case 'ready':
       store.set({ helperReady: true })
+      void seedNowPlaying()
       configureHelper(getSettings())
       void readNotches()
       syncMenubarWatch()
@@ -4589,7 +4611,7 @@ if (process.env.WATSON_FAKE_OS) {
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
-    store.set({ tucked: false, shelfOpen: false })
+    store.set({ tucked: false, shelfOpen: false, nowPlaying: null })
     delegations.cancelAll(!keep)
     agentAsks.clear()
     ;(globalThis as NoteSeam).__watsonNotes = []
