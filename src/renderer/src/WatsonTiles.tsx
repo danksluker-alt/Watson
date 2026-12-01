@@ -70,7 +70,8 @@ export function WatsonTilesSection({ query, version, openGallery }: { query: str
     saving.current++
     try {
       const saved = await window.watson.setDashboard(next)
-      setTiles(saved)
+      // A tile whose data is still on its way keeps what it showed.
+      setTiles(saved.map((t) => (t.block ? t : { ...t, block: blocks.get(t.widget.id) ?? null })))
     } finally {
       saving.current--
     }

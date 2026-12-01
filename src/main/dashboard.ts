@@ -57,8 +57,20 @@ export class Dashboard {
     }
   }
 
-  async tiles(layout = this.layout()): Promise<DashTile[]> {
-    return Promise.all(layout.map(async (widget) => ({ widget, block: await this.tileBlock(widget) })))
+  /**
+   * Every tile with its data. A slow one (a website widget's picture) never holds up the rest: after
+   * `waitMs` it comes back empty, and `onLate` fires once it's ready so the page can load it then.
+   */
+  async tiles(layout = this.layout(), waitMs = LIMIT_MS, onLate?: () => void): Promise<DashTile[]> {
+    return Promise.all(
+      layout.map(async (widget) => {
+        const data = this.tileBlock(widget).catch(() => null)
+        let late = false
+        const block = await Promise.race([data, new Promise<null>((r) => setTimeout(() => ((late = true), r(null)), waitMs))])
+        if (late && onLate) void data.then((b) => b && onLate())
+        return { widget, block }
+      }),
+    )
   }
 
   async tileBlock(w: DashWidget, force = false): Promise<Block | null> {

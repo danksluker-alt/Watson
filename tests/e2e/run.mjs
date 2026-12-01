@@ -1279,7 +1279,9 @@ await scenario('AirPods connecting: a short 3D moment in the island, then back t
     await sleep(1300)
     await overlay.screenshot({ path: path.join(shots, '99b-airpods-notch.png') })
   } finally {
-    await overlay.evaluate(() => window.watson.setPillShape('pill'))
+    // Back to the shape the other scenarios expect (the circle is the default).
+    await overlay.evaluate(() => window.watson.setPillShape('circle'))
+    await sleep(900)
   }
   return 'shown with its name, then gone by itself, in the pill and the notch'
 })
@@ -2022,9 +2024,13 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   await until(async () => (await win.$('.wg')) === null, 3000)
   let l = await layout()
   assert(l.length === before + 2, `${l.length} widgets after adding two to ${before}`)
-  const city = l.find((w) => w.params.location === 'Lisbon')
+  // The one just added (an earlier scenario may have left a small Lisbon tile too).
+  const city = l.find((w) => w.params.location === 'Lisbon' && w.size === 'medium')
   const tsla = l.find((w) => w.params.symbol === 'TSLA')
-  await win.waitForSelector(`.wt-tile[data-id="${city.id}"] .wt-hours`, { timeout: 10_000 })
+  await win.waitForSelector(`.wt-tile[data-id="${city.id}"] .wt-hours`, { timeout: 10_000 }).catch(async (e) => {
+    const tile = await win.$eval(`.wt-tile[data-id="${city.id}"]`, (el) => `${el.className} | ${el.textContent?.slice(0, 160)}`).catch(() => 'no tile')
+    throw new Error(`no hourly forecast on the Lisbon tile: ${tile}`)
+  })
   await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"] .wt-price`, { timeout: 10_000 })
   const box = await win.$eval(`.wt-tile[data-id="${city.id}"]`, (e) => e.getBoundingClientRect().toJSON())
   assert(box.width > box.height * 1.8, `medium tile ${box.width}x${box.height}`)
@@ -2391,6 +2397,62 @@ const pointer = (where) =>
     screen.getCursorScreenPoint = () => pt
     return pt
   }, where)
+
+await scenario('Skills library: skills from every app, one saved by voice, shared with a yes, used in a built prompt', async () => {
+  await reset()
+  const home = path.join(userData, 'fake-home')
+  const put = (dir, name, desc, body = '# Steps') => {
+    fs.mkdirSync(path.join(home, dir, name), { recursive: true })
+    fs.writeFileSync(path.join(home, dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n\n${body}\n`)
+  }
+  put('.claude/skills', 'bug-audit', 'Runs a full bug and UX audit on an app and fixes functional bugs, visual bugs and dead code.')
+  put('Library/Application Support/Claude/local-agent-mode-sessions/skills-plugin/s1/p1/skills', 'pdf', 'Read, fill and make PDF files.')
+  put('.codex/skills/.system', 'pdf', 'Read, fill and make PDF files.')
+  // Saved by voice: a Watson skill on disk.
+  const before = (await apiRequests()).length
+  await talk('Save my landing page rules as a skill')
+  const own = path.join(userData, 'skills', 'landing-pages', 'SKILL.md')
+  await until(async () => fs.existsSync(own), 10_000)
+  assert(fs.readFileSync(own, 'utf8').includes('Tailwind'), 'skill body missing')
+  // The Library lists them: yours first with their apps, the built-in ones folded (pdf seen twice = one).
+  const win = await openHome()
+  await win.click('nav button:has-text("Library")')
+  await win.click('.lib-filters button:has-text("Skills")')
+  await win.waitForSelector('.skill-row:has-text("bug-audit") .skill-app.claude-code', { timeout: 5000 })
+  await win.waitForSelector('.skill-row:has-text("landing-pages") .skill-app.watson', { timeout: 5000 })
+  assert((await win.textContent('.skill-fold')).includes('1'), 'built-in skills not merged into one')
+  await win.hover('.skill-row:has-text("bug-audit")')
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '86-library-skills.png') })
+  // Share with Codex: nothing is copied before the yes.
+  await win.click('.skill-row:has-text("bug-audit") .lib-act:has-text("Codex")')
+  // The dashboard is in front, so the card is there (the same card the pill shows).
+  await win.waitForSelector('.needs-you:has-text("Share “bug-audit” with Codex")', { timeout: 5000 })
+  assert(!fs.existsSync(path.join(home, '.codex/skills/bug-audit')), 'copied before the yes')
+  await win.click('.needs-you .btn.primary')
+  await until(async () => fs.existsSync(path.join(home, '.codex/skills/bug-audit/SKILL.md')), 5000)
+  await win.waitForSelector('.skill-row:has-text("bug-audit") .skill-app.codex', { timeout: 5000 })
+  await win.close()
+  // A whole landing page for Grok (it can't read skill files): one Sonnet call with the user's rules inlined, then the Send card.
+  await reset(true)
+  await talk('Create a landing page for my bakery with Grok')
+  // The card's words, including an editable box's text.
+  const cardText = () => overlay.evaluate(() => [...document.querySelectorAll('.confirm')].map((c) => `${c.textContent} ${[...c.querySelectorAll('textarea')].map((t) => t.value).join(' ')}`).join(' '))
+  await until(async () => (await cardText()).includes('Crumb & Co'), 10_000)
+  const built = (await apiRequests()).filter((r) => typeof r.system === 'string' && r.system.startsWith('You write prompts'))
+  assert(built.length === 1 && built[0].model === 'claude-sonnet-5-5', `prompt calls: ${built.map((r) => r.model)}`)
+  assert((await cardText()).includes('Tailwind'), 'the skill rules did not reach the prompt writer')
+  await shot('87-built-prompt-card')
+  assert(!(await helper('/state')).sent.length, 'typed before Send')
+  await overlay.click('.confirm .btn:not(.primary)')
+  // A plain hand-off to Claude: no model call for skills, just "use my bug-audit skill".
+  await reset(true)
+  await talk('Ask Claude to run a bug audit on Watson')
+  const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
+  assert(sent.text.includes('Use my bug-audit skill.'), `sent: ${sent.text}`)
+  const calls = (await apiRequests()).slice(before).filter((r) => typeof r.system === 'string' && r.system.startsWith('You write prompts')).length
+  return `3 apps' skills in the Library (pdf merged), landing-pages saved, bug-audit shared with Codex after Share, one Sonnet prompt with the rules on the Send card (${calls} prompt call), "Use my bug-audit skill." added for Claude`
+})
 
 await scenario('Drop a file on the pill: it opens for the drop, the text box carries the file to Claude', async () => {
   await reset()
