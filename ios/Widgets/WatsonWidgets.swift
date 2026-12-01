@@ -95,7 +95,8 @@ struct AskWatsonView: View {
                         Text(entry.calendarAllowed ? "Nothing else today" : "Open Watson and ask about your day to show your calendar here")
                             .font(.subheadline).foregroundStyle(.white.opacity(0.75))
                     } else {
-                        ForEach(entry.events, id: \.self) { e in EventRow(event: e) }
+                        // Two fit the medium widget's height.
+                        ForEach(Array(entry.events.prefix(2)), id: \.self) { e in EventRow(event: e) }
                     }
                     Spacer(minLength: 0)
                 }
