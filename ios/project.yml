@@ -52,6 +52,11 @@ targets:
           - CFBundleURLName: app.watsonvoice.phone
             CFBundleURLSchemes:
               - watson
+    entitlements:
+      path: Phone/Watson.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.watsonvoice.phone
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.watsonvoice.phone
@@ -72,9 +77,13 @@ targets:
         CFBundleDisplayName: Watson
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCalendarsFullAccessUsageDescription: "The Watson widget shows what's next on your calendar."
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/WatsonWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.watsonvoice.phone
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.watsonvoice.phone.widgets

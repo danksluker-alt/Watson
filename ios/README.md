@@ -18,11 +18,22 @@ Contacts, Home Screen and Lock Screen widgets, and Watson's status in the Dynami
 
 With a free Apple ID the app works for 7 days; then plug in and press Run again.
 
+The app and its widgets share an App Group (`group.app.watsonvoice.phone`). If you changed the bundle IDs,
+change the group the same way in `project.yml` and in `Shared/WatsonShared.swift`. If Xcode can't sign the
+App Group with your account, delete the two `entitlements:` blocks in `project.yml` and run `xcodegen`
+again: everything works, and the widgets show their defaults instead of your own data.
+
 ## Using it
 
 - Tap the orb and talk; it sends when you stop. Tap again to stop it listening, thinking or talking.
-- Widgets: long-press the Home Screen or Lock Screen → Edit → Add Widget → Watson. Tapping one opens
-  Watson listening.
+- Widgets (long-press the Home Screen or Lock Screen → Edit → Add Widget → Watson). They show what only
+  Watson knows, not a copy of Apple's widgets:
+  - **Watson**: what it last did for you, and how long ago; tap to talk.
+  - **Done for you**: today's events added, reminders, things remembered.
+  - **Quick asks**: four one-tap requests: the ones you ask most, plus one for the time of day
+    (Brief me in the morning, Plan tomorrow in the evening). Tap one and Watson answers.
+  - **Remembered**: "Watson, remember I parked on level 3, spot B12", there on your Home or Lock Screen.
+  - Lock Screen: the orb (tap to talk), what Watson remembers or last did.
 - Action button / Siri: in Shortcuts, "Ask Watson" opens it listening ("Hey Siri, ask Watson").
 - The Dynamic Island shows what Watson is doing (Listening → Thinking → Working → Done) and the answer's
   first line for a few seconds.

@@ -612,3 +612,9 @@
   `Phone/DeviceTools.swift` mirror the Mac rules (DayRange = calendarRange, ListKey = existingList, 9:00 date-only due,
   read-back by id). Key in Keychain; chat in Documents/chat.json. Live Activity layout adapted from Coucou (MIT), with
   Watson's own `WatsonOrb` (never Mochi). No Swift compiler on Linux: the iOS code is first compiled on the Mac.
+- iPhone widgets show only what Watson knows (never a copy of Apple's widgets): `WatsonStatus` (last thing done),
+  `DoneForYou` (today's acting tools via `Brain.ToolDone` → `ActionItem`), `QuickAsks` (2×2 Links `watson://ask?q=`:
+  asked 2+ times, then `defaultAsks` by time of day), `Remembered` (+ Lock Screen) from the `remember`/`forget` tools
+  (memories.json, listed on the user message). App → widgets: `WidgetSnapshot` JSON in App Group
+  `group.app.watsonvoice.phone` (`SharedStore`; without it the widgets show defaults), then `reloadAllTimelines`.
+  Coucou-style motion: `PoppingOrb` (`.id` + `.orbSwap`), `.contentTransition`, `Tile`/`WidgetOrb` respect tinted rendering.

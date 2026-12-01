@@ -2,6 +2,7 @@ import Foundation
 import Security
 import SwiftUI
 import UIKit
+import WidgetKit
 
 // One long conversation (like the Mac app), what Watson is doing now, and the settings. Saved on the
 // phone only: the chat in Documents/chat.json, the API key in the Keychain.
@@ -31,6 +32,10 @@ final class WatsonModel: ObservableObject {
         didSet { UserDefaults.standard.set(muted, forKey: "muted") }
     }
     @Published private(set) var hasKey = Keychain.read() != nil
+    /// Things you asked Watson to remember (shown on the Remembered widget).
+    @Published private(set) var memories: [Memory] = []
+    /// What the widgets show; saved to the App Group after every change.
+    private var snapshot = WidgetSnapshot()
 
     private let brain = Brain()
     private let voice = Voice()
@@ -39,6 +44,9 @@ final class WatsonModel: ObservableObject {
 
     private init() {
         messages = Self.load()
+        memories = Self.loadMemories()
+        snapshot = SharedStore.load()
+        publishWidgets()
         voice.onSpeakingDone = { [weak self] in
             guard let self, self.phase == .speaking else { return }
             self.phase = .idle
@@ -102,16 +110,30 @@ final class WatsonModel: ObservableObject {
         turn = Task { [weak self] in
             guard let self else { return }
             do {
-                let answer = try await self.brain.reply(history: history, apiKey: Keychain.read()) { title in
-                    Task { @MainActor in
-                        self.step = title
-                        self.live.update(.working, title: title)
-                    }
-                }
+                let answer = try await self.brain.reply(
+                    history: history,
+                    memories: self.memories.map(\.text),
+                    apiKey: Keychain.read(),
+                    onStep: { title in
+                        Task { @MainActor in
+                            self.step = title
+                            self.live.update(.working, title: title)
+                        }
+                    },
+                    onDone: { done in
+                        Task { @MainActor in self.record(done) }
+                    },
+                    memory: { text, keep in
+                        await MainActor.run { keep ? self.remember(text) : self.forget(text) }
+                    })
                 if Task.isCancelled { return }
                 self.step = nil
                 self.append(.init(role: .watson, text: answer))
                 self.live.finish(.done, answer: answer)
+                self.snapshot.lastPhase = .done
+                self.snapshot.lastTitle = String(answer.prefix(120))
+                self.snapshot.lastAt = Date()
+                self.publishWidgets()
                 Haptics.done()
                 if spoken && !self.muted {
                     self.phase = .speaking
@@ -125,6 +147,10 @@ final class WatsonModel: ObservableObject {
                 self.phase = .idle
                 self.append(.init(role: .watson, text: error.localizedDescription, failed: true))
                 self.live.finish(.error, answer: error.localizedDescription)
+                self.snapshot.lastPhase = .error
+                self.snapshot.lastTitle = error.localizedDescription
+                self.snapshot.lastAt = Date()
+                self.publishWidgets()
                 Haptics.error()
             }
         }
@@ -140,10 +166,99 @@ final class WatsonModel: ObservableObject {
         live.cancel()
     }
 
-    /// watson://listen (widgets, the Lock Screen, Shortcuts) opens Watson listening.
+    /// watson://listen (widgets, the Lock Screen, Shortcuts) opens Watson listening; watson://ask?q=… (a Quick
+    /// asks tile) asks that right away, with a spoken answer unless muted.
     func open(_ url: URL) {
         guard url.scheme == "watson" else { return }
-        if url.host == "listen" { Task { await listen() } }
+        switch url.host {
+        case "listen": Task { await listen() }
+        case "ask":
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
+            if !q.isEmpty, phase == .idle || phase == .speaking { ask(q, spoken: true) }
+        default: break
+        }
+    }
+
+    // MARK: What Watson did, what it remembers (the widgets)
+
+    /// A tool that acted goes on Done for you, in Watson's own words ("Added “Dentist” on Tuesday…").
+    private func record(_ done: Brain.ToolDone) {
+        let kind: ActionKind
+        switch done.name {
+        case "add_calendar_event": kind = .calendar
+        case "add_reminder": kind = .reminder
+        case "remember", "forget": kind = .memory
+        default: return // reading isn't something done for you
+        }
+        let first = done.result.split(separator: ".").first.map(String.init) ?? done.result
+        let title = done.ok ? first : "Couldn't: \(done.input.isEmpty ? first : done.input)"
+        snapshot.actions.append(ActionItem(kind: kind, title: String(title.prefix(80)), at: Date(), ok: done.ok))
+        // A week is plenty: the widget shows today.
+        snapshot.actions = Array(snapshot.actions.filter { $0.at > Date().addingTimeInterval(-7 * 86_400) }.suffix(60))
+        publishWidgets()
+    }
+
+    func remember(_ text: String) -> String {
+        if memories.contains(where: { $0.text.caseInsensitiveCompare(text) == .orderedSame }) { return "Already remembered: \(text)." }
+        memories.insert(Memory(text: String(text.prefix(200)), at: Date()), at: 0)
+        memories = Array(memories.prefix(30))
+        saveMemories()
+        return "Remembered: \(text)."
+    }
+
+    func forget(_ text: String) -> String {
+        let words = text.lowercased().split(separator: " ").map(String.init).filter { $0.count > 2 }
+        let match = memories.filter { m in
+            let t = m.text.lowercased()
+            return t == text.lowercased() || (!words.isEmpty && words.allSatisfy { t.contains($0) })
+        }
+        if match.isEmpty { return "Nothing remembered matches “\(text)”." }
+        if match.count > 1 { return "Several things match: \(match.map(\.text).joined(separator: "; ")). Ask which one; nothing was forgotten." }
+        memories.removeAll { $0.id == match[0].id }
+        saveMemories()
+        return "Forgot: \(match[0].text)."
+    }
+
+    func forget(id: UUID) {
+        memories.removeAll { $0.id == id }
+        saveMemories()
+    }
+
+    /// The asks you make most (said at least twice, short), then ones for the time of day: four tiles.
+    private func quickAsks() -> [QuickAsk] {
+        var counts: [String: (text: String, n: Int)] = [:]
+        for m in messages where m.role == .user && m.text.count <= 48 {
+            let key = m.text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+            counts[key] = (m.text, (counts[key]?.n ?? 0) + 1)
+        }
+        let frequent = counts.values.filter { $0.n >= 2 }.sorted { $0.n > $1.n }.prefix(2)
+        let hues = [0.55, 0.88]
+        var asks: [QuickAsk] = frequent.enumerated().map { i, f in
+            QuickAsk(title: String(f.text.prefix(18)), query: f.text, symbol: "arrow.uturn.backward.circle.fill", hue: hues[i % hues.count])
+        }
+        for d in WidgetSnapshot.defaultAsks() where asks.count < 4 && !asks.contains(where: { $0.query == d.query }) { asks.append(d) }
+        return asks
+    }
+
+    private func publishWidgets() {
+        snapshot.memories = memories
+        snapshot.quickAsks = quickAsks()
+        SharedStore.save(snapshot)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private static var memoryFile: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("memories.json")
+    }
+
+    private func saveMemories() {
+        try? JSONEncoder().encode(memories).write(to: Self.memoryFile, options: [.atomic, .completeFileProtection])
+        publishWidgets()
+    }
+
+    private static func loadMemories() -> [Memory] {
+        guard let data = try? Data(contentsOf: memoryFile) else { return [] }
+        return (try? JSONDecoder().decode([Memory].self, from: data)) ?? []
     }
 
     // MARK: Settings
@@ -157,6 +272,10 @@ final class WatsonModel: ObservableObject {
     func clearHistory() {
         messages = []
         save()
+        snapshot.actions = []
+        snapshot.lastTitle = nil
+        snapshot.lastPhase = nil
+        publishWidgets()
     }
 
     // MARK: Storage

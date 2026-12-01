@@ -53,6 +53,14 @@ final class DeviceTools {
              object(["name": text], required: ["name"])),
     ]
 
+    /// Kept by the app (they show on the Remembered widget), not by the iPhone's own apps.
+    static let memoryTools: [[String: Any]] = [
+        tool("remember", "Keep a short fact the user asked you to remember (\"I parked on level 3, spot B12\"), in their words, one fact per call.",
+             object(["text": text], required: ["text"])),
+        tool("forget", "Forget a fact you were asked to remember (words from it are enough).",
+             object(["text": text], required: ["text"])),
+    ]
+
     static func stepTitle(_ name: String, _ input: [String: Any]) -> String {
         switch name {
         case "get_calendar": return (input["query"] as? String).map { "Looking for “\($0)”" } ?? "Checking your calendar"
@@ -60,6 +68,8 @@ final class DeviceTools {
         case "get_reminders": return "Checking your reminders"
         case "add_reminder": return "Adding to your reminders"
         case "find_contact": return "Looking up \(input["name"] as? String ?? "them")"
+        case "remember": return "Remembering that"
+        case "forget": return "Forgetting that"
         default: return "Working on it"
         }
     }

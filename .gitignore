@@ -12,3 +12,5 @@ ios/*.xcodeproj/
 ios/Phone/Info.plist
 ios/Widgets/Info.plist
 ios/build/
+ios/Phone/Watson.entitlements
+ios/Widgets/WatsonWidgets.entitlements

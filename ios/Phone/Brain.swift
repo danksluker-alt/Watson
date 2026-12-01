@@ -29,15 +29,29 @@ final class Brain {
     private let system = """
     You are Watson, a voice assistant on the user's iPhone. Answers are spoken aloud: keep them short, \
     warm and plain (one to three sentences), no Markdown, no lists unless asked. Use your tools for the \
-    user's own Calendar, Reminders and Contacts; never guess what is in them. Times you send are local, \
+    user's own Calendar, Reminders and Contacts; never guess what is in them. When the user asks you to \
+    remember something ("remember I parked on level 3"), use remember; "forget …" uses forget; what you \
+    remember is listed on their message. Times you send are local, \
     format YYYY-MM-DDTHH:mm. After adding something, say what you added in a few words. If a tool fails, \
     say so plainly; never claim something was done when it wasn't.
     """
 
-    /// One answer to the conversation so far. `onStep` reports what Watson is doing ("Checking your calendar").
-    func reply(history: [ChatMessage], apiKey: String?, onStep: @escaping @Sendable (String) -> Void) async throws -> String {
+    /// A tool that finished: what it was, and Watson's own words for the result.
+    struct ToolDone: Sendable {
+        var name: String
+        var input: String
+        var result: String
+        var ok: Bool
+    }
+
+    /// One answer to the conversation so far. `onStep` reports what Watson is doing ("Checking your calendar"),
+    /// `onDone` each tool that finished (for the Done for you widget), `memory` keeps or forgets a fact.
+    func reply(history: [ChatMessage], memories: [String], apiKey: String?,
+               onStep: @escaping @Sendable (String) -> Void,
+               onDone: @escaping @Sendable (ToolDone) -> Void,
+               memory: @escaping @Sendable (_ text: String, _ keep: Bool) async -> String) async throws -> String {
         guard let key = apiKey, !key.isEmpty else { throw BrainError.noKey }
-        var messages = Self.messages(from: history)
+        var messages = Self.messages(from: history, memories: memories)
         var spoken = ""
         // A request rarely needs more than a few tool rounds; the cap keeps a confused loop cheap.
         for _ in 0..<6 {
@@ -57,10 +71,20 @@ final class Brain {
                     let name = block["name"] as? String ?? ""
                     let input = block["input"] as? [String: Any] ?? [:]
                     onStep(DeviceTools.stepTitle(name, input))
+                    let main = (input["title"] as? String) ?? (input["text"] as? String) ?? (input["name"] as? String) ?? ""
                     do {
-                        let out = try await tools.run(name, input)
+                        let out: String
+                        if name == "remember" || name == "forget" {
+                            let text = (input["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !text.isEmpty else { throw ToolError.bad("Say what to \(name).") }
+                            out = await memory(text, name == "remember")
+                        } else {
+                            out = try await tools.run(name, input)
+                        }
+                        onDone(ToolDone(name: name, input: main, result: out, ok: true))
                         results.append(["type": "tool_result", "tool_use_id": id, "content": out])
                     } catch {
+                        onDone(ToolDone(name: name, input: main, result: error.localizedDescription, ok: false))
                         results.append(["type": "tool_result", "tool_use_id": id, "content": error.localizedDescription, "is_error": true])
                     }
                 }
@@ -78,14 +102,15 @@ final class Brain {
 
     /// The last few turns as plain text (cheap, and no old thinking blocks to carry), starting with the user,
     /// with the time and place on the newest message (not the system prompt, so the cache holds).
-    static func messages(from history: [ChatMessage]) -> [[String: Any]] {
+    static func messages(from history: [ChatMessage], memories: [String] = []) -> [[String: Any]] {
         var recent = Array(history.filter { !$0.failed }.suffix(12))
         while let first = recent.first, first.role != .user { recent.removeFirst() }
         var out: [[String: Any]] = recent.map { ["role": $0.role == .user ? "user" : "assistant", "content": $0.text] }
         if let last = out.indices.last, out[last]["role"] as? String == "user", let text = out[last]["content"] as? String {
             let f = DateFormatter()
             f.dateFormat = "EEEE, MMMM d, yyyy, h:mm a"
-            let now = "(Now: \(f.string(from: Date())), time zone \(TimeZone.current.identifier).)"
+            var now = "(Now: \(f.string(from: Date())), time zone \(TimeZone.current.identifier).)"
+            if !memories.isEmpty { now += "\n(You remember for the user: \(memories.prefix(20).joined(separator: "; ")).)" }
             out[last]["content"] = [["type": "text", "text": now], ["type": "text", "text": text]]
         }
         return out
@@ -106,7 +131,7 @@ final class Brain {
             // Caches the fixed prefix (tools + system) once it's long enough.
             "cache_control": ["type": "ephemeral"],
             "system": system,
-            "tools": DeviceTools.definitions,
+            "tools": DeviceTools.definitions + DeviceTools.memoryTools,
             "messages": messages,
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

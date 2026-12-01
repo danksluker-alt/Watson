@@ -1,172 +1,391 @@
-import EventKit
 import SwiftUI
 import WidgetKit
 
-// Home Screen and Lock Screen widgets. Tapping any of them opens Watson listening (watson://listen).
-// They show what's next on your calendar when Watson may read it (no shared storage needed).
+// Widgets that only Watson can show: what it last did, what it did for you today, the one-tap asks it
+// picked for you, and what it remembers. (Your agenda is already Apple's Calendar widget.)
+// Look and motion follow Coucou's widgets (MIT, THIRD_PARTY_NOTICES.md): a state-coloured tile, a status
+// dot, a faded resting orb when there's nothing, the orb popping in on a change, text crossfading.
 
 @main
 struct WatsonWidgetsBundle: WidgetBundle {
     var body: some Widget {
-        AskWatsonWidget()
+        WatsonStatusWidget()
+        DoneForYouWidget()
+        QuickAsksWidget()
+        RememberedWidget()
         WatsonLockWidget()
         WatsonLiveActivity()
     }
 }
 
-struct NextEvent: Hashable {
-    var title: String
-    var start: Date
-    var allDay: Bool
-}
+// MARK: - Timeline
 
-struct WatsonEntry: TimelineEntry {
+struct SnapshotEntry: TimelineEntry {
     let date: Date
-    let events: [NextEvent]
-    let calendarAllowed: Bool
+    let snapshot: WidgetSnapshot
+    /// No App Group: the widgets explain how to fill them instead of showing nothing.
+    let shared: Bool
 }
 
-struct WatsonProvider: TimelineProvider {
-    func placeholder(in context: Context) -> WatsonEntry {
-        WatsonEntry(date: Date(), events: [NextEvent(title: "Lunch with Sam", start: Date().addingTimeInterval(5400), allDay: false)], calendarAllowed: true)
+struct SnapshotProvider: TimelineProvider {
+    func placeholder(in context: Context) -> SnapshotEntry { SnapshotEntry(date: Date(), snapshot: .sample, shared: true) }
+
+    func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
+        completion(context.isPreview ? placeholder(in: context) : entry(at: Date()))
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (WatsonEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : entry())
+    func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
+        // The app reloads the widgets after every change; the quick asks also follow the time of day.
+        let now = Date()
+        completion(Timeline(entries: [entry(at: now)], policy: .after(now.addingTimeInterval(1800))))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<WatsonEntry>) -> Void) {
-        let now = entry()
-        // Refresh when the next event starts, or in 30 minutes, whichever is sooner.
-        let next = min(now.events.first?.start ?? Date().addingTimeInterval(1800), Date().addingTimeInterval(1800))
-        completion(Timeline(entries: [now], policy: .after(max(next, Date().addingTimeInterval(300)))))
+    private func entry(at date: Date) -> SnapshotEntry {
+        var s = SharedStore.load()
+        if s.quickAsks.isEmpty { s.quickAsks = WidgetSnapshot.defaultAsks(now: date) }
+        return SnapshotEntry(date: date, snapshot: s, shared: SharedStore.available)
     }
+}
 
-    private func entry() -> WatsonEntry {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
-            return WatsonEntry(date: Date(), events: [], calendarAllowed: false)
+extension WidgetSnapshot {
+    static var sample: WidgetSnapshot {
+        WidgetSnapshot(
+            actions: [
+                ActionItem(kind: .calendar, title: "Added “Dentist” on Tuesday at 3:00 PM", at: Date().addingTimeInterval(-120), ok: true),
+                ActionItem(kind: .reminder, title: "Added 3 reminders to Groceries", at: Date().addingTimeInterval(-3600), ok: true),
+                ActionItem(kind: .memory, title: "Remembered: parked on level 3, spot B12", at: Date().addingTimeInterval(-7200), ok: true),
+            ],
+            quickAsks: defaultAsks(),
+            memories: [Memory(text: "Parked on level 3, spot B12", at: Date().addingTimeInterval(-7200))],
+            lastPhase: .done,
+            lastTitle: "Added “Dentist” on Tuesday at 3:00 PM",
+            lastAt: Date().addingTimeInterval(-120))
+    }
+}
+
+// MARK: - Pieces
+
+/// The orb, or in tinted / Lock Screen rendering a clean ring that takes the system's tint.
+struct WidgetOrb: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    var phase: WatsonPhase? = nil
+
+    var body: some View {
+        if renderingMode == .fullColor {
+            WatsonOrb(phase: phase)
+        } else {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.35))
+                Circle().strokeBorder(Color.white, lineWidth: 2)
+                Circle().fill(Color.white).padding(9).opacity(0.9)
+            }
+            .widgetAccentable()
         }
-        let store = EKEventStore()
-        let start = Date()
-        let end = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: start))!
-        let events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
-            .filter { !$0.isAllDay || Calendar.current.isDateInToday($0.startDate) }
-            .sorted { $0.startDate < $1.startDate }
-            .prefix(3)
-            .map { NextEvent(title: $0.title ?? "Untitled", start: $0.startDate, allDay: $0.isAllDay) }
-        return WatsonEntry(date: Date(), events: Array(events), calendarAllowed: true)
     }
 }
 
-struct AskWatsonWidget: Widget {
+/// The orb with a little pop when its state changes (the old one fades a bit bigger, the new one grows in).
+struct PoppingOrb: View {
+    var phase: WatsonPhase?
+    var key: String
+
+    var body: some View {
+        ZStack {
+            WidgetOrb(phase: phase)
+                .id(key)
+                .transition(.orbSwap)
+        }
+        .animation(.phaseChange, value: key)
+    }
+}
+
+/// A rounded tile: its colour in full colour, a faint wash when the Home Screen is tinted.
+struct Tile: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    var color: Color
+
+    var body: some View {
+        if renderingMode == .fullColor { color } else { Color.white.opacity(0.12) }
+    }
+}
+
+/// Watson's dark tile, washed with a state's colour from the top corner.
+struct WatsonBackground: View {
+    var tint: Color = Color(red: 0.45, green: 0.35, blue: 0.95)
+
+    var body: some View {
+        LinearGradient(colors: [tint.opacity(0.5), Color(red: 0.05, green: 0.05, blue: 0.09)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+// MARK: - Watson (small): what it last did, tap to talk
+
+struct WatsonStatusWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "AskWatson", provider: WatsonProvider()) { entry in
-            AskWatsonView(entry: entry)
-                .containerBackground(for: .widget) {
-                    ZStack {
-                        Color(red: 0.05, green: 0.05, blue: 0.09)
-                        RadialGradient(colors: [Color(red: 0.4, green: 0.3, blue: 0.85).opacity(0.45), .clear], center: .bottomLeading, startRadius: 4, endRadius: 220)
-                    }
-                }
+        StaticConfiguration(kind: "WatsonStatus", provider: SnapshotProvider()) { entry in
+            WatsonStatusView(entry: entry)
+                .containerBackground(for: .widget) { WatsonBackground(tint: entry.snapshot.lastPhase?.color ?? Color(red: 0.45, green: 0.35, blue: 0.95)) }
                 .widgetURL(URL(string: "watson://listen"))
         }
-        .configurationDisplayName("Ask Watson")
-        .description("Tap to talk. Shows what's next on your calendar.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .configurationDisplayName("Watson")
+        .description("What Watson last did for you. Tap to talk.")
+        .supportedFamilies([.systemSmall])
     }
 }
 
-struct AskWatsonView: View {
-    @Environment(\.widgetFamily) private var family
-    let entry: WatsonEntry
+struct WatsonStatusView: View {
+    let entry: SnapshotEntry
 
     var body: some View {
-        if family == .systemMedium {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    WatsonOrb().frame(width: 54, height: 54)
-                    Spacer(minLength: 0)
-                    Text("Ask Watson").font(.headline).foregroundStyle(.white)
-                    Text("Tap to talk").font(.caption).foregroundStyle(.white.opacity(0.6))
+        let s = entry.snapshot
+        VStack(alignment: .leading, spacing: 4) {
+            PoppingOrb(phase: s.lastPhase, key: "\(s.lastPhase?.rawValue ?? "rest")\(s.lastAt?.timeIntervalSince1970 ?? 0)")
+                .frame(width: 50, height: 50)
+            Spacer(minLength: 0)
+            if let title = s.lastTitle, let at = s.lastAt {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(3)
+                    .contentTransition(.interpolate)
+                HStack(spacing: 4) {
+                    Circle().fill(s.lastPhase?.color ?? .white).frame(width: 6, height: 6)
+                    Text(at, style: .relative)
+                    Text("ago")
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("UP NEXT").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.55))
-                    if entry.events.isEmpty {
-                        Text(entry.calendarAllowed ? "Nothing else today" : "Open Watson and ask about your day to show your calendar here")
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                    } else {
-                        // Two fit the medium widget's height.
-                        ForEach(Array(entry.events.prefix(2)), id: \.self) { e in EventRow(event: e) }
+                .font(.caption2)
+                .opacity(0.7)
+            } else {
+                Text("Ask Watson").font(.headline)
+                Text("Tap to talk").font(.caption).opacity(0.7)
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Done for you (medium): today's actions
+
+struct DoneForYouWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "DoneForYou", provider: SnapshotProvider()) { entry in
+            DoneForYouView(entry: entry)
+                .containerBackground(for: .widget) { Color(red: 0.07, green: 0.07, blue: 0.1) }
+                .widgetURL(URL(string: "watson://open"))
+        }
+        .configurationDisplayName("Done for you")
+        .description("What Watson did for you today: events, reminders, things remembered.")
+        .supportedFamilies([.systemMedium])
+    }
+}
+
+struct DoneForYouView: View {
+    let entry: SnapshotEntry
+
+    var body: some View {
+        let today = entry.snapshot.today(now: entry.date)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                WidgetOrb(phase: nil).frame(width: 16, height: 16)
+                Text("Done for you").font(.caption.weight(.semibold))
+                Spacer()
+                if !today.isEmpty {
+                    Text("\(today.count) today")
+                        .font(.caption2.weight(.semibold))
+                        .opacity(0.6)
+                        .contentTransition(.numericText())
+                }
+            }
+            if today.isEmpty {
+                HStack(spacing: 12) {
+                    WidgetOrb(phase: nil).frame(width: 40, height: 40).opacity(0.25)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nothing yet today").font(.subheadline.weight(.semibold))
+                        Text("Ask Watson to add an event, a reminder, or to remember something.")
+                            .font(.caption).opacity(0.6).lineLimit(2)
                     }
-                    Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                WatsonOrb().frame(width: 46, height: 46)
+                .frame(maxHeight: .infinity)
+            } else {
+                ForEach(today.prefix(3)) { a in ActionRow(item: a) }
                 Spacer(minLength: 0)
-                if let e = entry.events.first {
-                    Text(e.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
-                    Text(when(e)).font(.caption).foregroundStyle(.white.opacity(0.65))
-                } else {
-                    Text("Ask Watson").font(.headline).foregroundStyle(.white)
-                    Text("Tap to talk").font(.caption).foregroundStyle(.white.opacity(0.6))
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .foregroundStyle(.white)
     }
 }
 
-struct EventRow: View {
-    let event: NextEvent
+struct ActionRow: View {
+    let item: ActionItem
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Capsule().fill(Color(red: 0.62, green: 0.45, blue: 1.0)).frame(width: 3, height: 26)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(event.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(when(event)).font(.caption).foregroundStyle(.white.opacity(0.6))
+        HStack(spacing: 9) {
+            Image(systemName: item.kind.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background { Tile(color: item.kind.color.opacity(0.85)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)) }
+            Text(item.title)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .contentTransition(.interpolate)
+            Spacer(minLength: 4)
+            if item.ok {
+                Text(item.at, style: .relative).font(.caption2).opacity(0.5).frame(maxWidth: 54, alignment: .trailing)
+            } else {
+                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(WatsonPhase.error.color).font(.caption)
+            }
+        }
+        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+    }
+}
+
+// MARK: - Quick asks (medium): four one-tap requests
+
+struct QuickAsksWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "QuickAsks", provider: SnapshotProvider()) { entry in
+            QuickAsksView(entry: entry)
+                .containerBackground(for: .widget) { Color(red: 0.07, green: 0.07, blue: 0.1) }
+        }
+        .configurationDisplayName("Quick asks")
+        .description("One tap and Watson answers: what you ask most, and what fits the time of day.")
+        .supportedFamilies([.systemMedium])
+    }
+}
+
+struct QuickAsksView: View {
+    let entry: SnapshotEntry
+
+    var body: some View {
+        let asks = Array(entry.snapshot.quickAsks.prefix(4))
+        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                tile(asks, 0)
+                tile(asks, 1)
+            }
+            GridRow {
+                tile(asks, 2)
+                tile(asks, 3)
+            }
+        }
+    }
+
+    @ViewBuilder private func tile(_ asks: [QuickAsk], _ i: Int) -> some View {
+        if asks.indices.contains(i) {
+            let ask = asks[i]
+            Link(destination: ask.url) { AskTile(ask: ask) }
+        } else {
+            Link(destination: URL(string: "watson://listen")!) {
+                AskTile(ask: QuickAsk(title: "Talk", query: "", symbol: "waveform", hue: 0.66))
             }
         }
     }
 }
 
-func when(_ e: NextEvent) -> String {
-    let cal = Calendar.current
-    let f = DateFormatter()
-    f.dateFormat = "h:mm a"
-    let day = cal.isDateInToday(e.start) ? "" : cal.isDateInTomorrow(e.start) ? "Tomorrow " : ""
-    return e.allDay ? "\(day.isEmpty ? "Today" : day)all day" : "\(day)\(f.string(from: e.start))"
+struct AskTile: View {
+    let ask: QuickAsk
+
+    var body: some View {
+        let color = Color(hue: ask.hue, saturation: 0.62, brightness: 0.95)
+        HStack(spacing: 8) {
+            Image(systemName: ask.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(color)
+                .widgetAccentable()
+            Text(ask.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Tile(color: Color(hue: ask.hue, saturation: 0.55, brightness: 0.32)).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(color.opacity(0.35), lineWidth: 1) }
+    }
 }
 
-/// Lock Screen: the orb in a circle (tap to talk), or the next event beside it.
+// MARK: - Remembered (small): what you asked Watson to remember
+
+struct RememberedWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Remembered", provider: SnapshotProvider()) { entry in
+            RememberedView(entry: entry)
+                .containerBackground(for: .widget) { WatsonBackground(tint: Color(red: 0.62, green: 0.45, blue: 1.0)) }
+                .widgetURL(URL(string: "watson://open"))
+        }
+        .configurationDisplayName("Remembered")
+        .description("What you asked Watson to remember, like where you parked.")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+struct RememberedView: View {
+    let entry: SnapshotEntry
+
+    var body: some View {
+        let latest = entry.snapshot.memories.first
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "brain").font(.caption.weight(.semibold))
+                Text("Remembered").font(.caption.weight(.semibold))
+                Spacer()
+                if entry.snapshot.memories.count > 1 {
+                    Text("+\(entry.snapshot.memories.count - 1)").font(.caption2.weight(.semibold)).opacity(0.6)
+                }
+            }
+            .opacity(0.85)
+            Spacer(minLength: 0)
+            if let latest {
+                Text(latest.text)
+                    .font(.headline)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.interpolate)
+                Text(latest.at, style: .relative).font(.caption2).opacity(0.6)
+            } else {
+                Text("Say “Watson, remember I parked on level 3.”").font(.subheadline.weight(.medium)).opacity(0.8)
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Lock Screen
+
 struct WatsonLockWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "WatsonLock", provider: WatsonProvider()) { entry in
+        StaticConfiguration(kind: "WatsonLock", provider: SnapshotProvider()) { entry in
             WatsonLockView(entry: entry)
                 .containerBackground(for: .widget) { Color.clear }
                 .widgetURL(URL(string: "watson://listen"))
         }
         .configurationDisplayName("Watson")
-        .description("Tap to talk to Watson.")
-        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+        .description("Tap to talk; what Watson remembers or last did.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
 
 struct WatsonLockView: View {
     @Environment(\.widgetFamily) private var family
-    let entry: WatsonEntry
+    let entry: SnapshotEntry
 
     var body: some View {
-        if family == .accessoryRectangular {
+        let s = entry.snapshot
+        switch family {
+        case .accessoryRectangular:
             HStack(spacing: 8) {
-                Image(systemName: "waveform.circle.fill").font(.title2)
+                WidgetOrb(phase: nil).frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    if let e = entry.events.first {
-                        Text(e.title).font(.headline).lineLimit(1)
-                        Text(when(e)).font(.caption)
+                    if let memory = s.memories.first {
+                        Text("Remembered").font(.caption2.weight(.semibold)).opacity(0.8)
+                        Text(memory.text).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    } else if let title = s.lastTitle {
+                        Text("Watson").font(.caption2.weight(.semibold)).opacity(0.8)
+                        Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
                     } else {
                         Text("Ask Watson").font(.headline)
                         Text("Tap to talk").font(.caption)
@@ -174,12 +393,13 @@ struct WatsonLockView: View {
                 }
             }
             .widgetAccentable()
-        } else {
+        case .accessoryInline:
+            Text(s.memories.first.map { "Watson · \($0.text)" } ?? s.lastTitle.map { "Watson · \($0)" } ?? "Ask Watson")
+        default:
             ZStack {
                 AccessoryWidgetBackground()
-                Image(systemName: "waveform").font(.title3.weight(.semibold))
+                WidgetOrb(phase: nil).padding(10)
             }
-            .widgetAccentable()
         }
     }
 }
