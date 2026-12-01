@@ -822,7 +822,7 @@
   an OK, a pick, an ask box, an AI's question, a form not yet submitted) calls `holdPanel()` → `UIState.held` (voice/mic stop,
   nothing declined); the island is a pill with an attention note "Needs your OK · tap to open"; a tap (`ui:toggleListen`) or the
   hotkey brings the same panel back; `held` clears itself once nothing waits. Esc and `ui:dismiss` still decline everything.
-- Live talk is a call: follow-up speech in live talk is never "unprompted" (no `<silent>` note, no `MAX_UNPROMPTED` cut-off), and
-  it stays open until `liveIdleSeconds` (default 45, Settings → "Live talk waits for you") of quiet. `followUpSeconds` is only for
+- Live talk is a call: follow-up speech still carries the unprompted note (the model may answer `<silent>` to side talk), but in
+  live talk a `<silent>` answer or `MAX_UNPROMPTED` never ends it (the SILENT branch calls `afterSpeech()`), and it stays open until `liveIdleSeconds` (default 45, Settings → "Live talk waits for you") of quiet. `followUpSeconds` is only for
   modes without live talk. Headphones (helper `{ev:"output", headphones}`: default output Bluetooth/USB or the jack's 'hdpn'
   data source, `AccessoryWatch.reportOutput`) make talking over Watson work without echo cancellation (`talkOverOK()`).
