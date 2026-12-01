@@ -12696,3 +12696,70 @@ html[data-appearance='glass'] .card {
   padding: 2px 0;
   cursor: pointer;
 }
+
+/* ---- Skills in the Library ---- */
+.lib-tile.skill {
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.07);
+}
+.lib-tile.skill.own {
+  color: #fff;
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.9), rgba(var(--accent-rgb), 0.55));
+}
+.skill-row {
+  align-items: flex-start;
+}
+.skill-row .lib-tile {
+  margin-top: 2px;
+}
+.lib-meta.skill-desc {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.skill-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.skill-app {
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.07);
+}
+.skill-app.claude,
+.skill-app.claude-code {
+  color: #f0b39a;
+  background: rgba(217, 119, 87, 0.16);
+}
+.skill-app.codex {
+  color: #c9d3e2;
+  background: rgba(160, 175, 200, 0.14);
+}
+.skill-app.watson {
+  color: #fff;
+  background: rgba(var(--accent-rgb), 0.35);
+}
+.skill-row .lib-actions {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.skill-row:hover .lib-actions,
+.skill-row:focus-within .lib-actions {
+  opacity: 1;
+}
+.skill-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}

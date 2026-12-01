@@ -545,6 +545,7 @@ Rules:
 - At most 8 areas; reuse existing area names. Items marked (user) were written by the user: never update or remove them.
 - Fix or remove items that the new turns show are wrong or outdated. Prefer few, high-value changes.
 - Up to 3 gentle suggestions only if clearly useful (e.g. "You have an Econ quiz Friday: want me to block study time?").
+- If the user gave the same instructions for a kind of task two or more times (how they want landing pages, code reviews, emails), one suggestion may offer to keep them as a skill, naming the rules (e.g. "Save your landing page rules (Tailwind, one hero, short copy) as a skill?").
 Answer with JSON only:
 {"ops":[{"op":"area","name":"School","icon":"🎓","keywords":["econ","quiz"]},{"op":"add","area":"School","kind":"fact|pref|person|goal|task","text":"..."},{"op":"update","id":"f1","text":"..."},{"op":"remove","id":"f2"}],"suggestions":[{"text":"...","area":"School"}]}
 For global preferences (tone, formats, tools they use like the Claude app, Grok, ChatGPT) use "area":"Preferences" with kind "pref".`

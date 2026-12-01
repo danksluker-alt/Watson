@@ -88,6 +88,10 @@ export type ToolHost = {
   self?: (action: string, tab?: string) => string
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
+  /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
+  skills?: (action: 'list' | 'show' | 'share' | 'save' | 'remove', input: { name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string }) => Promise<string>
+  /** Writes a prompt for another AI with the user's matching skills, then hands it off behind the Send card. */
+  buildPrompt?: (goal: string, agentId: string, answers: string | undefined) => Promise<string>
   /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
   sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp') => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
@@ -404,6 +408,37 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
     },
     {
+      name: 'skills',
+      description:
+        'The user\'s skills library: SKILL.md skills from their apps (Claude, Claude Code, Codex) and ones made with Watson. list (query? filters), show (name: its instructions), share (name, to: claude-code | codex; asks first), save (name, description, instructions: a skill the user asked to keep, e.g. "save that as a skill" or how they always want something done), remove (name: only Watson\'s own).',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'show', 'share', 'save', 'remove'] },
+          name: { type: 'string' },
+          to: { type: 'string', enum: ['claude-code', 'codex'] },
+          description: { type: 'string', description: 'save: one sentence on when to use it' },
+          instructions: { type: 'string', description: 'save: the skill itself, in Markdown, in the user\'s own rules' },
+          query: { type: 'string' },
+        },
+        required: ['action'],
+      },
+    },
+    {
+      name: 'build_prompt',
+      description:
+        'For "build/write a prompt for…", "create an app / website / landing page" and similar big jobs for another AI: Watson writes a strong prompt using the user\'s matching skills and hands it to the agent behind an editable Send card. If key details are missing (who it\'s for, style, must-haves), first ask at most 2-3 short questions in one reply, then call this with the answers. Not for quick questions (use delegate).',
+      input_schema: {
+        type: 'object',
+        properties: {
+          goal: { type: 'string', description: 'What the user wants built or asked, in their words' },
+          agent: { type: 'string', description: 'Agent id, e.g. claude, chatgpt, gemini' },
+          answers: { type: 'string', description: 'The user\'s answers to your questions, if you asked any' },
+        },
+        required: ['goal', 'agent'],
+      },
+    },
+    {
       name: 'battery',
       description: 'Show the Mac\'s battery level and charging state.',
       input_schema: { type: 'object', properties: {} },
@@ -590,7 +625,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     tools.push({
       name: 'delegate',
       description:
-        `Type a request into one of the user's AI agents (Mac apps or chat websites), which have their own tools and connectors (Gmail, Drive, code, files, web research, X/Twitter for Grok). Use it for: coding or changing their website/projects, their online documents or online-only accounts (Gmail, Drive), long research, or whenever they name the agent ("ask Grok…"). Never for Apple Calendar, Reminders, Notes, Mail or Messages: use your own tools. The answer comes back later and is summarized for the user. Agents: ${handTo.map(agentLabel).join(', ')}. Default: ${settings.defaultAgent}. Use the exact agent the user named: a mode (Claude Duet) is not plain Claude.`,
+        `Type a request into one of the user's AI agents (Mac apps or chat websites), which have their own tools and connectors (Gmail, Drive, code, files, web research, X/Twitter for Grok). Use it for: coding or changing their website/projects, their online documents or online-only accounts (Gmail, Drive), long research, or whenever they name the agent ("ask Grok…"). Never for Apple Calendar, Reminders, Notes, Mail or Messages: use your own tools. The answer comes back later and is summarized for the user. Agents: ${handTo.map(agentLabel).join(', ')}. Default: ${settings.defaultAgent}. Use the exact agent the user named: a mode (Claude Duet) is not plain Claude. To write a prompt, or create an app, website or landing page with an AI, use build_prompt instead.`,
       input_schema: {
         type: 'object',
         properties: {
@@ -666,7 +701,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link',
+  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1245,6 +1280,18 @@ export class Brain {
         if (!host.saveLink) return 'Saving websites isn\'t available here.'
         return outcome({ tool: name, status: 'done', what: 'the website' }, await host.saveLink(url, title))
       }
+      case 'skills': {
+        const { action, ...rest } = (input ?? {}) as { action: 'list' | 'show' | 'share' | 'save' | 'remove'; name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string }
+        if (!host.skills) return 'The skills library isn\'t available here.'
+        const said = await host.skills(action, rest)
+        return action === 'share' || action === 'save' || action === 'remove' ? outcome({ tool: name, status: /^(Shared|Saved|Removed)\b/.test(said) ? 'done' : 'failed', what: rest.name ?? 'the skill' }, said) : said
+      }
+      case 'build_prompt': {
+        const { goal, agent, answers } = (input ?? {}) as { goal: string; agent: string; answers?: string }
+        if (!host.buildPrompt) return 'Building prompts isn\'t available here: use delegate.'
+        const note = await host.buildPrompt(String(goal ?? ''), String(agent ?? ''), answers ? String(answers) : undefined)
+        return outcome(handoffOutcome('delegate', agent, note), note)
+      }
       case 'battery': {
         const b = await battery()
         host.addBlocks([{ type: 'battery', data: b }])
@@ -1551,11 +1598,12 @@ export class Brain {
   }
 
   /** One cheap Haiku call with no tools (the Brain's daily digest). Counts against the daily budget. */
-  async oneShot(system: string, user: string, maxTokens = 900): Promise<{ text: string; usd: number }> {
+  async oneShot(system: string, user: string, maxTokens = 900, strong = false): Promise<{ text: string; usd: number }> {
     this.checkBudget(getSettings())
-    const message = await this.getClient().beta.messages.create({ model: HAIKU, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } })
-    record(HAIKU, message.usage)
-    return { text: message.content.map((b) => (b.type === 'text' ? b.text : '')).join(''), usd: costOf(HAIKU, message.usage) }
+    const model = strong ? SONNET : HAIKU
+    const message = await this.getClient().beta.messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } })
+    record(model, message.usage)
+    return { text: message.content.map((b) => (b.type === 'text' ? b.text : '')).join(''), usd: costOf(model, message.usage) }
   }
 
   /** Compare several agents' answers: where they agree, how they differ, and one line each. */

@@ -624,3 +624,15 @@
   tests/design.test.ts fails when they're stale. iPhone matches the Mac: `WatsonOrb` = the Mac's particle orb in a
   SwiftUI Canvas (`OrbDrawing`, `LiveOrb` for motion), `Island` (black capsule + `IslandLight`: bleed/halo/rim/edge from
   `WatsonDesign.LightModes`), `TalkCircle`, `PanelShape` bubbles. CSS colours in styles.css aren't generated yet.
+- Skills library: pure rules in `src/shared/skills.ts` (`parseSkillMd`, `mergeSkills` by lower-case name,
+  `matchSkills`, `promptTier` plain/haiku/sonnet, `skillHint`, `inlineSkill`, `skillMd`; tests/skills.test.ts).
+  `src/main/skills.ts` (`Skills`) scans SKILL.md under `homeDir()`: ~/.claude/skills, ~/.claude/plugins (built-in),
+  Claude desktop's local-agent-mode-sessions/skills-plugin (built-in), ~/.codex/skills (`.system` = built-in), and
+  Watson's own userData/skills; references only, bodies read when used, cached 1 min. `share` copies a folder into
+  ~/.claude/skills or ~/.codex/skills (never over an existing one) only after `confirm`; `remove` deletes only a
+  folder directly in userData/skills. Brain tools `skills` and `build_prompt` (both deferred). `build_prompt` =
+  one `brain.oneShot` (Sonnet only for `promptTier` 'sonnet': a whole app/site/landing page), skill bodies inlined
+  for agents that can't read skills (`READS_SKILLS`), then `delegations.start(..., sensitive: true)` = always the
+  editable Send card. Plain `delegate` adds `skillHint` for the user's own matching skills (no model call). The
+  digest may suggest saving repeated instructions as a skill. Library → Skills (`SkillList`, IPC `skills:share|
+  remove|open`, `LibraryData.skills`). e2e "Skills library" uses fake-home skill folders.

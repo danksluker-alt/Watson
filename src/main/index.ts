@@ -42,6 +42,8 @@ import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, with
 import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
+import { Skills } from './skills'
+import { SOURCE_LABEL, inlineSkill, matchSkills, promptTier, skillHint, type ShareTarget } from '@shared/skills'
 import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
@@ -837,6 +839,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
 
 const pinned = new PinnedWidgets(helper, makeWindow)
 const creations = new Creations()
+/** The skills library: every app's SKILL.md skills on this Mac, plus Watson's own (skills.ts). */
+const skills = new Skills()
 /** Files kept on the pill to drag out later. */
 const shelf = new Shelf((items) => store.set({ shelf: items, ...(items.length ? {} : { shelfOpen: false }) }))
 /** The glow at the text cursor while dictating into another app. */
@@ -2023,7 +2027,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (ac.signal.aborted) throw new Error('Stopped')
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
-      const { note, job } = await delegations.start(agent, prompt, sensitive, { chat, attach, screenshot, context, files })
+      const hint = skillHint(agent, matchSkills(prompt, skills.list().filter((k) => !k.builtIn), 2))
+      const { note, job } = await delegations.start(agent, hint ? `${prompt}\n\n${hint}` : prompt, sensitive, { chat, attach, screenshot, context, files })
       started.push(job.jobId)
       // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
@@ -2118,6 +2123,83 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       } catch (e) {
         throw new Error(`${app} didn't send it: ${e instanceof Error ? e.message : String(e)}`)
       }
+    },
+    skills: async (action, a) => {
+      const list = skills.list(true)
+      const name = a.name?.trim() ?? ''
+      const one = name ? skills.get(name) : undefined
+      const where = (k: (typeof list)[number]) => k.sources.map((src) => SOURCE_LABEL[src]).join(', ')
+      switch (action) {
+        case 'list': {
+          const shown = a.query ? matchSkills(a.query, list, 12) : list.filter((k) => !k.builtIn)
+          const built = list.filter((k) => k.builtIn).length
+          if (!shown.length) return a.query ? `No skill fits “${a.query}”.` : `No skills of your own yet${built ? ` (${built} built into your apps)` : ''}. Say “save that as a skill” to make one.`
+          return `${shown.map((k) => `${k.name} (${where(k)}): ${k.description}`).join('\n')}${!a.query && built ? `\nPlus ${built} built into your apps.` : ''}`
+        }
+        case 'show': {
+          if (!one) return `There's no skill called “${name}”.`
+          const body = skills.body(one)
+          return `${one.name} (${where(one)}): ${one.description}\n\n${body.length > 3000 ? `${body.slice(0, 3000)}\n[…]` : body}`
+        }
+        case 'share': {
+          if (!one) return `There's no skill called “${name}”.`
+          const to = (a.to ?? 'claude-code') as ShareTarget
+          if (one.sources.includes(to)) return `${one.name} is already in ${SOURCE_LABEL[to]}.`
+          const ok = await confirm(`Share “${one.name}” with ${SOURCE_LABEL[to]}?`, `Copies the skill's folder into ${SOURCE_LABEL[to]}'s skills folder, so ${SOURCE_LABEL[to]} can use it too.`, 'Share')
+          if (!ok) return 'Not shared.'
+          skills.share(one, to)
+          libraryChanged()
+          return `Shared ${one.name} with ${SOURCE_LABEL[to]}.`
+        }
+        case 'save': {
+          const body = a.instructions?.trim() ?? ''
+          if (!name || !body) return 'A skill needs a name and its instructions.'
+          const made = skills.save(name, a.description?.trim() || body.split('\n')[0].slice(0, 160), body)
+          libraryChanged()
+          return `Saved the skill ${made.name} (dashboard → Library → Skills).`
+        }
+        case 'remove': {
+          if (!one) return `There's no skill called “${name}”.`
+          if (!one.paths.watson) return `${one.name} belongs to ${where(one)}; Watson only removes skills it made.`
+          const ok = await confirm(`Remove the skill “${one.name}”?`, 'Watson made this skill with you. Removing it deletes its folder for good.', 'Remove')
+          if (!ok) return 'Kept it.'
+          skills.remove(one)
+          libraryChanged()
+          return `Removed ${one.name}.`
+        }
+      }
+    },
+    buildPrompt: async (goal, agentId, answers) => {
+      const agent = getSettings().agents.find((g) => g.id === agentId || g.name.toLowerCase() === agentId.toLowerCase())
+      const id = agent?.id ?? agentId
+      const tier = promptTier(goal)
+      const strong = tier === 'sonnet'
+      const relevant = matchSkills(`${goal} ${answers ?? ''}`, skills.list(), 3)
+      // An app that reads skills gets their names; others get the instructions themselves (clipped).
+      const reads = skillHint(id, relevant)
+      const inline = reads ? [] : relevant.slice(0, 2).map((k) => inlineSkill(k.name, skills.body(k), strong ? 3500 : 2000)).filter((x) => x.length > 40)
+      const system =
+        'You write prompts that the user will paste into another AI (an AI app or chat site). Write the prompt itself, in the user\'s voice ("I want…"), ready to send: the goal, who it is for, must-haves, style, constraints, and what to deliver first. Fold in the user\'s skills and answers. Be concrete and compact: no preamble, no explanation, no markdown code fence around it.'
+      const user = [
+        `What the user wants: ${goal}`,
+        answers ? `Their answers to Watson's questions: ${answers}` : '',
+        `The prompt goes to: ${agent?.name ?? agentId}.`,
+        reads ? `That app has these skills of the user's: end the prompt with "${reads}"` : '',
+        inline.length ? `The user's own skills to apply (their rules, follow them):\n${inline.join('\n')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+      const { text: written, usd } = await brain.oneShot(system, user, strong ? 1600 : 900, strong)
+      const prompt = written.trim()
+      if (!prompt) throw new Error('No prompt came back. Try again, or ask the AI directly.')
+      console.log(`[watson] prompt built (${tier}, ${relevant.length} skill(s), $${usd.toFixed(3)})`)
+      // Always the editable Send card: nothing goes out before the user has read it.
+      const { note, job } = await delegations.start(id, prompt, true, { chat: 'new', context: handoffContext([id], goal, 'new') || undefined })
+      started.push(job.jobId)
+      if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a built prompt was called off before it was typed')
+      host.addBlocks([{ type: 'delegation', data: job }])
+      const used = relevant.length ? ` It uses your ${relevant.map((k) => k.name).join(', ')} skill${relevant.length > 1 ? 's' : ''}.` : ''
+      return `${note} The prompt is on the Send card to read or edit first.${used}`
     },
     saveLink: async (url, title) => {
       let u = url?.trim()
@@ -3184,7 +3266,38 @@ function registerRecordingIpc() {
   ipcMain.handle('library:get', () => ({
     recordings: recordings.list().map((f) => ({ id: f.id, kind: f.kind, title: f.title, startedAt: f.startedAt, ms: f.endedAt - f.startedAt, words: f.words, hasAudio: f.audio.length > 0, ...(f.recovered ? { recovered: true } : {}) })),
     items: creations.list(),
+    skills: skills.list(true).map((k) => ({ id: k.id, name: k.name, description: k.description, sources: k.sources, ...(k.builtIn ? { builtIn: true } : {}), own: Boolean(k.paths.watson) })),
   }))
+  // Skills from the Library page: the same yes-first cards as by voice.
+  ipcMain.on('skills:share', async (_e, id: string, to: string) => {
+    const k = skills.get(String(id))
+    const target: ShareTarget = to === 'codex' ? 'codex' : 'claude-code'
+    if (!k || k.sources.includes(target)) return
+    try {
+      if (!(await confirm(`Share “${k.name}” with ${SOURCE_LABEL[target]}?`, `Copies the skill's folder into ${SOURCE_LABEL[target]}'s skills folder, so ${SOURCE_LABEL[target]} can use it too.`, 'Share'))) return
+      skills.share(k, target)
+      libraryChanged()
+    } catch (e) {
+      store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
+    }
+  })
+  ipcMain.on('skills:remove', async (_e, id: string) => {
+    const k = skills.get(String(id))
+    if (!k?.paths.watson) return
+    try {
+      if (!(await confirm(`Remove the skill “${k.name}”?`, 'Watson made this skill with you. Removing it deletes its folder for good.', 'Remove'))) return
+      skills.remove(k)
+      libraryChanged()
+    } catch (e) {
+      store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
+    }
+  })
+  ipcMain.on('skills:open', (_e, id: string) => {
+    const k = skills.get(String(id))
+    const p = k && k.paths[k.sources[0]]
+    if (p && !process.env.WATSON_FAKE_OS) void shell.openPath(p)
+    ;(globalThis as { __watsonOpened?: string[] }).__watsonOpened?.push(`skill:${k?.id ?? id}`)
+  })
   ipcMain.on('library:open', async (_e, kind: string, id: string, what?: string) => {
     try {
       if (kind === 'recording') {
@@ -3841,7 +3954,12 @@ function registerIpc() {
   ipcMain.handle('apps:assistants', () => installedAssistants())
   ipcMain.handle('location:get', () => locator.info())
   ipcMain.handle('dash:get', () => dashboard.tiles())
-  ipcMain.handle('dash:set', (_e, layout: unknown) => dashboard.tiles(dashboard.save(layout)))
+  // Saving the layout answers quickly: a tile still fetching (a website's picture) is sent when it's ready.
+  ipcMain.handle('dash:set', (e, layout: unknown) =>
+    dashboard.tiles(dashboard.save(layout), 1500, () => {
+      if (!e.sender.isDestroyed()) e.sender.send('dash:changed')
+    }),
+  )
   // A click on a Watson tile opens the app it comes from (Weather, Calendar, …). Tests only record it.
   ipcMain.on('dash:openKind', (_e, kind: unknown) => {
     const apps: Record<string, string> = { weather: 'com.apple.weather', calendar: 'com.apple.iCal', reminders: 'com.apple.reminders', stock: 'com.apple.stocks', clock: 'com.apple.clock', notes: 'com.apple.Notes', mail: 'com.apple.mail', nowPlaying: getSettings().musicApp === 'music' ? 'com.apple.Music' : 'com.spotify.client' }

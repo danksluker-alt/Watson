@@ -247,6 +247,26 @@ read the transcript, open their notes), the notes AIs wrote from them (Apple Not
 websites you asked it to keep (**"Save this page"**). Filter by Recordings, Notes or Websites, or search.
 When the dashboard is open it hangs from the pill as one shape, growing out of it.
 
+### Skills
+
+**Library → Skills** gathers your skills from every app on this Mac in one place: the ones you made in
+Claude Code (`~/.claude/skills`), the ones in Claude's desktop app, Codex's (`~/.codex/skills`), and
+skills Watson made with you. The same skill in several apps shows once, with a badge for each app; the
+ones built into your apps are folded away at the bottom. Watson only reads them; nothing is copied in.
+
+- **"Save my landing page rules as a skill"**: Watson writes it as a skill (Library → Skills, Watson badge).
+  When you repeat the same instructions for a kind of task, the Brain's daily check may offer to save them.
+- **Share**: hover a skill and press **+ Claude Code** or **+ Codex** (or say "share bug-audit with Codex").
+  A card asks first; then the skill's folder is copied into that app's skills folder.
+- **Skills in hand-offs**: "Ask Claude to run a bug audit" adds "Use my bug-audit skill." when Claude has
+  it (no extra AI). **"Create a landing page for my bakery with Grok"** or **"write me a prompt for…"**:
+  Watson may ask two or three quick questions, then writes the prompt with your matching skills folded
+  in (ChatGPT, Gemini and Grok can't read skill files, so the rules go into the prompt itself). It lands
+  on the Send card to read or edit; nothing is typed until you press Send.
+- Cost: plain hand-offs use no AI for skills; a prompt is one Haiku call; only a whole app, site or
+  landing page uses one Sonnet call. Skills stay on your Mac; only the matching ones go to Claude, and
+  only when you ask for a prompt.
+
 ## Modes
 
 The dashboard's **Modes** tab has starters that give Watson a job for a while, each with the orb in its

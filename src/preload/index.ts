@@ -67,6 +67,9 @@ const api: WatsonAPI = {
   shelfClear: () => ipcRenderer.send('shelf:clear'),
   shelfAsk: () => ipcRenderer.send('shelf:ask'),
   library: () => ipcRenderer.invoke('library:get'),
+  shareSkill: (id, to) => ipcRenderer.send('skills:share', id, to),
+  removeSkill: (id) => ipcRenderer.send('skills:remove', id),
+  openSkill: (id) => ipcRenderer.send('skills:open', id),
   openLibrary: (kind, id, what) => ipcRenderer.send('library:open', kind, id, what),
   onLibrary: (cb) => {
     const h = () => cb()

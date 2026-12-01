@@ -129,6 +129,10 @@ export function startMockApi(port) {
     }
     if (t.includes('<answer>') && t.includes("won't use the browser")) return { text: 'Claude didn’t use the browser and saved the Contoso Labs application as a draft for you.' }
     // Files to an AI app: the request names them, Watson finds them.
+    // Skills: keep the user's landing page rules; build a prompt for a whole landing page; a plain hand-off.
+    if (/^save my landing page rules as a skill/.test(t)) return { tools: [{ name: 'skills', input: { action: 'save', name: 'landing-pages', description: 'How I like landing pages built', instructions: '# Landing pages\n- Tailwind CSS\n- One hero with a clear call to action\n- Short copy, no stock photos' } }] }
+    if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button' } }] }
+    if (/^ask claude to run a bug audit/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Run a bug audit on my Watson project', sensitive: false, chat: 'new' } }] }
     if (/^send my resume to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Use my attached resume to apply for some product design jobs for me.', sensitive: false, chat: 'new', attach_files: ['my resume'] } }] }
     if (/^send my cover letter to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Proofread my attached cover letter.', sensitive: false, chat: 'new', attach_files: ['my cover letter'] } }] }
     if (/^add this file to my school files/.test(t)) return { tools: [{ name: 'files_library', input: { action: 'add', category: 'School' } }] }
@@ -305,6 +309,12 @@ export function startMockApi(port) {
 
   function respond(body) {
     if (typeof body.system === 'string' && body.system.startsWith('You keep a small private profile')) return { text: DIGEST, tools: [] }
+    // Watson writing a prompt for another AI: the user's skill rules must be in what it was given.
+    if (typeof body.system === 'string' && body.system.startsWith('You write prompts')) {
+      const u = typeof body.messages?.[0]?.content === 'string' ? body.messages[0].content : ''
+      const rules = u.includes('Tailwind') ? ' Use Tailwind CSS, one hero with a clear call to action, and short copy.' : ''
+      return { text: `I want a landing page for my bakery, Crumb & Co in Provo, with warm colours and an Order button.${rules}`, tools: [] }
+    }
     const messages = body.messages ?? []
     const text = lastUserText(messages)
     const results = toolResults(messages)

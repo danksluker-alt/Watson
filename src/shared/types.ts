@@ -654,6 +654,10 @@ export type WatsonAPI = {
   openRecordingNotes: (id: string) => void
   /** The dashboard's Library: recordings, notes Watson wrote, websites you kept. */
   library: () => Promise<LibraryData>
+  /** Skills: copy one into another app (asks first), remove one of Watson's own (asks first), open its file. */
+  shareSkill: (id: string, to: 'claude-code' | 'codex') => void
+  removeSkill: (id: string) => void
+  openSkill: (id: string) => void
   /** Opens a Library entry: a recording's card, transcript or sound; a note; a file; a website. */
   openLibrary: (kind: 'recording' | 'note' | 'file' | 'link', id: string, what?: 'card' | 'transcript' | 'audio') => void
   onLibrary: (cb: () => void) => () => void
@@ -1022,4 +1026,7 @@ export type LibraryRecording = {
   recovered?: boolean
 }
 
-export type LibraryData = { recordings: LibraryRecording[]; items: Creation[] }
+/** A skill in the Library: which apps have it, and whether Watson made it (only those can be removed). */
+export type LibrarySkill = { id: string; name: string; description: string; sources: import('./skills').SkillSource[]; builtIn?: boolean; own: boolean }
+
+export type LibraryData = { recordings: LibraryRecording[]; items: Creation[]; skills: LibrarySkill[] }
