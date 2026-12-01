@@ -9,7 +9,8 @@ from `NotchBuddy/Sources/App/FlowText.swift`) and the helper's paste (`vKeyCode`
 clipboard markers and the restore that yields to a newer copy in `helper/WatsonHelper.swift`, from
 `FlowPaste` in `NotchBuddy/Sources/App/FlowDictation.swift`), the layout of the iPhone Live Activity
 (`ios/Widgets/WatsonLiveActivity.swift`, from `NotchBuddy/Sources/Widgets/MochiLiveActivity.swift`), and the
-secret patterns in `src/shared/secrets.ts` (from `brain/src/mask.ts`). Only code is used; Coucou's name, its Mochi
+secret patterns in `src/shared/secrets.ts` (from `brain/src/mask.ts`), and the helper's stop tail and wait for the
+recognizer's final result (`stopGracefully`, after `FlowDictation`/`MacDictation`). Only code is used; Coucou's name, its Mochi
 character, icons, sounds and media are not (they are not covered by its MIT License).
 
 ```

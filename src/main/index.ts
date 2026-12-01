@@ -1377,7 +1377,10 @@ let listenSeq = 0
 let listenSession: number | 'any' | null = null
 const fromThisListen = (session: unknown) => listenSession === 'any' || (typeof session === 'number' && session === listenSession)
 
-function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean } = {}) {
+/** Seconds of quiet that end an answer to Watson's own question (a request ends after 1.1 s). */
+const ANSWER_SILENCE = 2.5
+
+function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number } = {}) {
   listenKind = kind
   listenStartedAt = Date.now()
   echoWindow = ''
@@ -1395,7 +1398,7 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
-  const silence = opts.hold ? 30 : store.state.capture === 'review' ? 1.8 : 1.1
+  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 1.1))
   const seq = ++listenSeq
   listenSession = null
   helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
@@ -1558,7 +1561,10 @@ function afterSpeech() {
   if (unpromptedRun >= MAX_UNPROMPTED && !card) return goIdle()
   // Conversation mode: keep listening briefly for a follow-up. A listen that heard Watson's own voice
   // starts over, so its words don't end up in front of the user's.
-  if (!listening || (echoWindow && isEcho(echoWindow, recentSpoken()))) startListening('watch')
+  // After a question ("What should it say?") an answer takes thought: a longer pause ends the turn.
+  const asked = /\?["”']?\s*$/.test(store.state.reply.trim())
+  if (!listening || (echoWindow && isEcho(echoWindow, recentSpoken()))) startListening('watch', asked ? { silence: ANSWER_SILENCE } : {})
+  else if (asked) helper.send('listen.silence', { silence: ANSWER_SILENCE })
   store.set({ phase: 'listening', transcript: '' })
   clearTimer('followUp')
   const seconds = card ? 20 : (modes.active()?.followUp ?? getSettings().followUpSeconds)

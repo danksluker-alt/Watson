@@ -221,6 +221,8 @@ export function startMockApi(port) {
     if (t.includes('note')) return { tools: [{ name: 'notes', input: { action: 'recent' } }] }
     if (/\btime\b.*\bin\b/.test(t)) return { tools: [{ name: 'world_clock', input: { cities: ['Tokyo', 'London'] } }] }
     if (t.includes('battery')) return { tools: [{ name: 'battery', input: {} }] }
+    // Watson asks back: the follow-up listen waits longer for the answer.
+    if (t.includes('help me write a toast')) return { text: 'Happy to. Who is it for?' }
     if (t.includes('compare')) {
       return {
         text: 'Here is how the three plans compare.',

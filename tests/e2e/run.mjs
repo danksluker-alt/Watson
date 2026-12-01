@@ -1626,7 +1626,17 @@ await scenario('Follow-up: a real question is answered, side talk is ignored', a
   assert(!st.listening, 'kept listening after side talk')
   const h = await overlay.evaluate(() => window.watson.getHistory())
   assert(!h.turns.some((t) => t.you.includes('my friend')), 'side talk was saved in the history')
-  return 'follow-up answered; side talk got no reply, wasn’t saved, and listening stopped'
+  // A follow-up after a plain answer ends after the usual pause; after Watson's own question, a longer one.
+  const plainSilence = st.listens.filter((l) => !l.changed).at(-1).silence
+  await talk('Help me write a toast')
+  await until(async () => (await spokenText()).includes('Who is it for?'), 10_000)
+  const l = await until(async () => {
+    const h = await helper('/state')
+    const ui = await overlay.evaluate(() => window.watson.getState())
+    return h.listening && !h.speaking && ui.phase === 'listening' ? h.listens.at(-1) : null
+  }, 10_000)
+  assert(plainSilence <= 1.8 && l.silence === 2.5, `pauses ${plainSilence} / ${JSON.stringify(l)}`)
+  return `follow-up answered; side talk got no reply, wasn’t saved, and listening stopped; ${l.silence} s pause after a question`
 })
 
 await scenario('Ask two AIs at once; live pill; side-by-side comparison', async () => {

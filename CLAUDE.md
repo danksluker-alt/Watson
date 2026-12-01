@@ -406,6 +406,10 @@
   Answers are hash-bound; `ax.press` presses only a label from the card; voice via `parseAskAnswer` in
   `handleUtterance` (on-screen or <15 min old). Alerts: notification unless Watson is focused, one spoken
   line unless busy/Focus, one notification-only reminder after 10 min.
+- Ending a listen: `listen.stop` = `stopGracefully` (mic runs `stopTail` 0.35 s, then `endAudio` and the recognizer's
+  final result, capped by `finalWait` 1.2 s; nothing heard = ends quietly). `checkEndpoint` also waits while the mic
+  still hears sound above the room's `noiseFloor` (`voicedAt`, ≤2 s extra). After a reply ending in "?", the
+  follow-up listen uses `ANSWER_SILENCE` (2.5 s; `listen.silence` changes a running listen). Both ideas from Coucou.
 - Listening sessions: `listen.start` answers with the helper's `session`, and a `listening` event carries it too;
   `partial`/`final`/`nospeech` from any other session are dropped (`fromThisListen` in index.ts).
 - Hand-offs: a turn that's stopped while its Send card or chat picker is up withdraws that card (an

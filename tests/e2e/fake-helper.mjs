@@ -484,6 +484,9 @@ async function handle(msg) {
       lastPartial = ''
       session++
       return reply(id)
+    case 'listen.silence':
+      log.listens.push({ silence: msg.silence, changed: true })
+      return reply(id)
     case 'listen.cancel':
       listening = false
       lastPartial = ''

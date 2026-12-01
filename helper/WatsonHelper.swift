@@ -113,6 +113,13 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     var lastText = ""
     var lastChange = Date()
     var silenceSeconds = 1.1
+    /// listen.stop was asked: the mic runs a short tail, then recognition gets its final result.
+    var stopping = false
+    /// When the mic last heard sound clearly above the room's noise (seconds since 1970), and that
+    /// noise level (a slow average of quiet buffers). Audio thread. An "ummm" with no new words yet
+    /// still counts as talking, so the turn isn't cut off mid-thought (idea from Coucou's VoiceEngine).
+    let voicedAt = Locked<Double>(0)
+    let noiseFloor = Locked<Float>(0)
     var endpointTimer: Timer?
     var lastLevelEmit = Locked<Double>(0)
     let isListening = Locked<Bool>(false)
@@ -396,6 +403,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             var sum: Float = 0
             for i in 0..<n { sum += ch[i] * ch[i] }
             let rms = sqrt(sum / Float(max(n, 1)))
+            if !speakingNow.get() {
+                let floor = noiseFloor.get()
+                if rms > max(0.012, floor * 3) { voicedAt.set(Date().timeIntervalSince1970) }
+                else { noiseFloor.set(floor == 0 ? rms : floor * 0.95 + rms * 0.05) }
+            }
             if speakingNow.get() {
                 // ~130 ms of sound well above Watson's own voice at the mic: someone is talking over it.
                 let floor = echoFloor.get()
@@ -473,6 +485,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         let sid = session
         lastText = ""
         lastChange = Date()
+        stopping = false
+        voicedAt.set(0)
         request.set(req)
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
@@ -569,7 +583,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             }
         }
         if isFinal || error != nil {
-            if !lastText.isEmpty { finish(sid) } else if error != nil {
+            if !lastText.isEmpty { finish(sid) } else if stopping {
+                // Let go with nothing said: ends quietly, as before.
+                endRecognition(cancel: true)
+            } else if error != nil {
                 // "No speech detected" and friends. While Watson talks this also ends the talk-over
                 // listen; the app starts a fresh one afterwards instead of keeping a dead session.
                 endRecognition(cancel: true)
@@ -579,8 +596,39 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func checkEndpoint() {
-        guard listening, !lastText.isEmpty, !isSpeaking else { return }
-        if Date().timeIntervalSince(lastChange) >= Voice.pauseNeeded(after: lastText, base: silenceSeconds) { finish(session) }
+        guard listening, !stopping, !lastText.isEmpty, !isSpeaking else { return }
+        let quiet = Date().timeIntervalSince(lastChange)
+        let pause = Voice.pauseNeeded(after: lastText, base: silenceSeconds)
+        guard quiet >= pause else { return }
+        // Still making sound (an "ummm", a word not recognized yet): wait, but never more than 2 s
+        // longer (a fan or music in the room mustn't hold the turn open).
+        let voicedRecently = Date().timeIntervalSince1970 - voicedAt.get() < 0.5
+        if voicedRecently && quiet < pause + 2.0 { return }
+        finish(session)
+    }
+
+    /// Let go of the key / Send: the mic keeps running a moment (the last word is often still being
+    /// said), then the audio ends and recognition's final result is used, not the last partial (which
+    /// often lacks the last word). Capped, so letting go never hangs. (From Coucou's FlowDictation.)
+    static let stopTail = 0.35
+    static let finalWait = 1.2
+
+    func stopGracefully() {
+        guard listening, !wakeMode else { return endRecognition(cancel: true) }
+        guard !stopping else { return }
+        stopping = true
+        endpointTimer?.invalidate()
+        endpointTimer = nil
+        let sid = session
+        DispatchQueue.main.asyncAfter(deadline: .now() + Voice.stopTail) { [weak self] in
+            guard let self, sid == self.session, self.listening else { return }
+            self.request.get()?.endAudio()
+            self.request.set(nil) // the audio thread stops feeding it
+            DispatchQueue.main.asyncAfter(deadline: .now() + Voice.finalWait) { [weak self] in
+                guard let self, sid == self.session, self.listening else { return }
+                if self.lastText.isEmpty { self.endRecognition(cancel: true) } else { self.finish(sid) }
+            }
+        }
     }
 
     /// Words a thought rarely ends on: after them, a pause usually means "still thinking".
@@ -618,6 +666,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         micWatchdog = nil
         wakeMode = false
         wakeOnly.set(false)
+        stopping = false
         if let req = request.get() { req.endAudio() }
         request.set(nil)
         if cancel { task?.cancel() } else { task?.finish() }
@@ -3210,7 +3259,11 @@ func handle(_ msg: [String: Any]) {
         do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id, data: ["session": voice.session, "echo": voice.echoOn]) }
         catch { reply(id, ok: false, error: error.localizedDescription); emit(["ev": "error", "message": error.localizedDescription]) }
     case "listen.stop":
-        if voice.listening && !voice.lastText.isEmpty { voice.finish(voice.session) } else { voice.endRecognition(cancel: true) }
+        voice.stopGracefully()
+        reply(id)
+    case "listen.silence":
+        // A longer pause for this listen (Watson just asked a question: an answer takes thought).
+        if let v = msg["silence"] as? Double, v > 0 { voice.silenceSeconds = v }
         reply(id)
     case "listen.cancel":
         voice.endRecognition(cancel: true)
