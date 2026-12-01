@@ -79,6 +79,7 @@ let screenAfterRestart = false
 let calendarAsked = false
 /** Location Services: unanswered until setup asks; POST /location turns it on or off (a denied Mac). */
 let location = 'unknown'
+let noField = false
 /** false: "Allow" on the location prompt doesn't stick (seen on a real Mac): it stays unanswered. */
 let locationSticks = true
 /** Where the Mac is (made up: Provo, Utah). */
@@ -496,12 +497,16 @@ async function handle(msg) {
     case 'keys.unwatch':
       log.keyWatches.push(cmd === 'keys.watch' ? msg.key : 'off')
       return reply(id)
+    case 'ax.wake':
+      return reply(id)
     case 'ax.edit': {
+      // POST /noField: the focus can't take text (a web page, a list): nothing is typed.
+      if (noField && !msg.deleteCount) return reply(id, { field: false })
       const f = fields[msg.bundleId] ?? ''
       const chars = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(f)].map((x) => x.segment)
       fields[msg.bundleId] = chars.slice(0, Math.max(0, chars.length - (msg.deleteCount ?? 0))).join('') + (msg.text ?? '')
       log.edits.push({ bundleId: msg.bundleId, deleteCount: msg.deleteCount ?? 0, text: msg.text ?? '' })
-      return reply(id)
+      return reply(id, { field: true })
     }
     case 'calendar.get': {
       log.calendarGets.push(msg.eventId)
@@ -814,6 +819,10 @@ http
     }
     if (req.url === '/field') {
       fields[body.bundleId ?? USER_APP] = body.text ?? ''
+      return res.end('{}')
+    }
+    if (req.url === '/noField') {
+      noField = Boolean(body.on)
       return res.end('{}')
     }
     if (req.url === '/clipboard') {

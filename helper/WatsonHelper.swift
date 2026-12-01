@@ -2061,18 +2061,67 @@ enum AX {
 
     /// Typing into the app you're in: Backspace `deleteCount` times ("scratch that"), then paste the text.
     /// The app is brought forward only if it isn't already in front. Never presses Return.
-    static func edit(bundleId: String, deleteCount: Int, text: String) throws {
+    /// Returns false (and types nothing) when the focus clearly can't take text (a web page, a list,
+    /// the desktop): the app keeps the words instead of losing them in a blind paste.
+    @discardableResult
+    static func edit(bundleId: String, deleteCount: Int, text: String) throws -> Bool {
         try requireTrust()
         if frontmost()?.bundleId != bundleId {
             run("/usr/bin/open", ["-b", bundleId])
             try waitFront(bundleId, seconds: 6)
             usleep(250_000)
         }
+        if deleteCount == 0, !text.isEmpty, focusTakesText(bundleId) == false { return false }
         for _ in 0..<max(0, min(deleteCount, 4000)) {
             key(51) // Backspace
             usleep(5_000)
         }
         if !text.isEmpty { paste(text) }
+        return true
+    }
+
+    /// Web browsers: what their pages report through accessibility can be trusted once it's awake.
+    static let browsers: Set<String> = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.beta",
+        "com.google.Chrome.canary", "company.thebrowser.Browser", "company.thebrowser.dia", "com.brave.Browser",
+        "com.microsoft.edgemac", "org.mozilla.firefox", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
+        "app.zen-browser.zen", "org.chromium.Chromium",
+    ]
+    static var woken = Set<pid_t>()
+
+    /// Chromium browsers build their pages' accessibility only when asked: turned on once per launch when
+    /// dictation into one starts, so by the paste the focused element is the real one.
+    static func wakeAccessibility(_ bundleId: String) {
+        guard browsers.contains(bundleId), AXIsProcessTrusted(),
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
+              !woken.contains(app.processIdentifier) else { return }
+        woken.insert(app.processIdentifier)
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(app.processIdentifier), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    /// Whether the focused element takes text: true, false (clearly not), or nil (can't tell: the paste is
+    /// trusted). Electron apps often report no focus or a plain group while their box has it, so only roles
+    /// that never take text, the desktop, and a browser's page itself say no.
+    /// Ported from Coucou's FlowDictation.focusTakesText (MIT, Louis Raillé: THIRD_PARTY_NOTICES.md).
+    static func focusTakesText(_ front: String) -> Bool? {
+        let browser = browsers.contains(front)
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &value)
+        if status == .noValue { return front == "com.apple.finder" || (browser && woken.count > 0) ? false : nil }
+        guard status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let element = value as! AXUIElement
+        let role = string(element, kAXRoleAttribute)
+        if browser, role == "AXWebArea" { return false }
+        if let role, ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXWebArea"].contains(role) { return true }
+        var settable: DarwinBoolean = false
+        if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue { return true }
+        var range: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &range) == .success { return true }
+        let notText: Set<String> = ["AXList", "AXOutline", "AXTable", "AXRow", "AXCell", "AXBrowser", "AXImage",
+                                    "AXButton", "AXCheckBox", "AXRadioButton", "AXSlider", "AXPopUpButton",
+                                    "AXMenu", "AXMenuItem", "AXMenuBar", "AXMenuBarItem", "AXDockItem"]
+        if let role, notText.contains(role) || browser { return false }
+        return nil
     }
 
     /// Dictation: type text into the app the user was in (no Return).
@@ -3670,9 +3719,13 @@ func handle(_ msg: [String: Any]) {
         let text = msg["text"] as? String ?? ""
         let count = msg["deleteCount"] as? Int ?? 0
         axQueue.async {
-            do { try AX.edit(bundleId: bundleId, deleteCount: count, text: text); reply(id) }
+            do { reply(id, data: ["field": try AX.edit(bundleId: bundleId, deleteCount: count, text: text)]) }
             catch { reply(id, ok: false, error: error.localizedDescription) }
         }
+    case "ax.wake":
+        // Dictation into a browser is starting: wake its pages' accessibility (once per launch).
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async { AX.wakeAccessibility(bundleId); reply(id) }
     case "keys.watch":
         HoldKey.want(msg["key"] as? String ?? "")
         reply(id)

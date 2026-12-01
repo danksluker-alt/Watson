@@ -4240,6 +4240,8 @@ function startAppDictation(handsFree: boolean) {
   store.set({ tucked: false, capture: 'review', dictating: { app: store.state.insertTargetName ?? 'your app', handsFree } })
   void rememberInsertTarget().then(() => {
     if (dictateApp) store.set({ dictating: { app: store.state.insertTargetName ?? 'your app', handsFree: dictateApp.handsFree } })
+    // A browser's page accessibility is woken now, so the paste can tell a text box from the page itself.
+    if (store.state.insertTarget) helper.send('ax.wake', { bundleId: store.state.insertTarget })
   })
   startListening('fresh', { hold: true, punctuation: false })
   caretGlow.start()
@@ -4252,6 +4254,30 @@ function endAppDictation() {
   if (ptt.kind !== 'idle') ptt = pttIdle()
   store.set({ dictating: null, transcript: '' })
 }
+
+// ---------------- Paste the last dictation again (⌃⌘V) ----------------
+
+/** The words of the last dictation into an app (or ones that found no text box), for ⌃⌘V. Memory only. */
+let lastDictation = ''
+const REPASTE = 'Control+Command+V'
+
+/** Keeps a dictated phrase for ⌃⌘V (`more`: the next phrase of the same dictation). The key is taken only
+ * once there is something to paste. (Coucou's Flow has the same shortcut.) */
+function rememberDictation(text: string, more = false) {
+  lastDictation = more && lastDictation ? `${lastDictation} ${text}` : text
+  // Tests never take a real key from the owner's Mac (they call __watsonRepaste).
+  if (!INVISIBLE && !globalShortcut.isRegistered(REPASTE)) globalShortcut.register(REPASTE, () => void pasteLastDictation())
+}
+
+/** ⌃⌘V: the last dictation pasted into the app in front. */
+async function pasteLastDictation() {
+  if (!lastDictation || !helper.ready) return
+  const front = await helper.request<{ bundleId?: string }>('frontmost', {}, 3000).catch(() => null)
+  if (!front?.bundleId) return
+  const r = await helper.request<{ field?: boolean } | undefined>('ax.edit', { bundleId: front.bundleId, deleteCount: 0, text: lastDictation }, 20_000).catch(() => null)
+  console.log(`[watson] pasted the last dictation again${r?.field === false ? ': no text box' : ''}`)
+}
+if (INVISIBLE) Object.assign(globalThis, { __watsonRepaste: pasteLastDictation })
 
 /** Types one utterance into the app (one edit: backspaces, then text). Hands-free keeps listening. */
 async function typeIntoApp(text: string, snippets: Record<string, string> = {}) {
@@ -4266,7 +4292,21 @@ async function typeIntoApp(text: string, snippets: Record<string, string> = {}) 
   if (!dictation || dictation.target !== to || now - dictation.at > 120_000) dictation = { target: to, state: emptyDictation(), at: now }
   const { state, edit } = applyDictation(dictation.state, text, snippets)
   try {
-    if (edit.deleteCount || edit.text) await helper.request('ax.edit', { bundleId: to, deleteCount: edit.deleteCount, text: edit.text }, 20_000)
+    const r = edit.deleteCount || edit.text ? await helper.request<{ field?: boolean } | undefined>('ax.edit', { bundleId: to, deleteCount: edit.deleteCount, text: edit.text }, 20_000) : undefined
+    // No text box in front (a web page, a list, the desktop): nothing was typed. The words wait in the
+    // pill instead of being lost, and ⌃⌘V pastes them once a box is clicked.
+    if (r?.field === false) {
+      console.log('[watson] no text box to type into: words kept')
+      const words = edit.text.trim()
+      endAppDictation()
+      if (words) {
+        rememberDictation(words)
+        store.set({ parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${words}` : words, at: Date.now() } })
+      }
+      store.set({ expanded: false, panel: null, reply: '' })
+      return goIdle()
+    }
+    if (edit.text.trim()) rememberDictation(edit.text.trim(), edit.deleteCount === 0 && dictation.state.phrases.length > 0)
     dictation = { target: to, state, at: Date.now() }
     console.log(`[watson] typed into an app: ${edit.text.length} characters, ${edit.deleteCount} removed`)
   } catch (e) {

@@ -362,6 +362,10 @@
   Tools run under `abortable(signal)`; a stopped turn calls `delegations.cancelJob` on jobs not yet typed.
 - Modes: shared/modes.ts (starters, `modePromptLine` last in the system prompt, `matchModeCommand`,
   import/export), main/modes.ts (modes.json). `UIState.mode`; live modes treat follow-up speech as prompted.
+- No text box: helper `ax.edit` checks `focusTakesText` (from Coucou; browsers' page accessibility woken by `ax.wake`
+  at dictation start) and returns `field: false` without typing; `typeIntoApp` then parks the words. ⌃⌘V
+  (`pasteLastDictation`, registered only after a first dictation, never under WATSON_INVISIBLE: `__watsonRepaste`)
+  pastes `lastDictation` (memory only) into the front app. Fake helper POST `/noField`.
 - Hold to talk: helper `keys.watch {key}` (listen-only CGEventTap, Input Monitoring) → `{ev:"ptt"}`;
   `pttStep` (shared/holdToTalk.ts) decides start/send/cancel/handsFree. `holdTarget: 'app'` types via
   helper `ax.edit {deleteCount,text}` from `applyDictation` (shared/dictation.ts); listen with

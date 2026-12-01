@@ -3672,7 +3672,23 @@ await scenario('Type into the app I’m in: spoken punctuation, scratch that, ca
     assert(ed.at(-1).deleteCount === ' Meet At The Grand Hotel'.length && ed.every((e) => e.bundleId === 'com.apple.TextEdit'), 'edits went elsewhere')
     assert((await apiRequests()).length === before, 'dictation called the API')
     await until(async () => !(await app.evaluate(() => globalThis.__watsonCaret?.())), 3000)
-    return `typed into TextEdit with ${ed.length} edits, no API calls, a glow at the cursor while dictating: ${JSON.stringify(last)}`
+    // No text box in front (a web page): nothing is typed, the words wait in the pill; ⌃⌘V pastes them later.
+    await helper('/noField', { on: true })
+    const n = (await helper('/state')).edits.length
+    await ptt('down')
+    await until(async () => (await helper('/state')).listening, 3000)
+    await helper('/partial', { text: 'call me back tomorrow' })
+    await sleep(350)
+    await ptt('up')
+    const parked = await until(async () => (await uiState()).parked?.text, 5000)
+    assert(/call me back tomorrow/i.test(parked) && (await helper('/state')).edits.length === n, `parked ${JSON.stringify(parked)}`)
+    await helper('/noField', { on: false })
+    await app.evaluate(() => globalThis.__watsonRepaste())
+    await until(async () => /call me back tomorrow$/i.test((await helper('/state')).fields['com.apple.TextEdit']), 5000)
+    await overlay.evaluate(() => window.watson.openDraft())
+    await sleep(150)
+    await overlay.evaluate(() => window.watson.cancelDraft())
+    return `typed into TextEdit with ${ed.length} edits, no API calls, a glow at the cursor while dictating: ${JSON.stringify(last)}; no text box: words kept, ⌃⌘V pasted them`
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ holdKey: 'off', holdTarget: 'watson' }))
   }
