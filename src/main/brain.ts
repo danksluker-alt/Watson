@@ -6,6 +6,7 @@
 //   - Only the last few exchanges are sent, as plain text.
 //   - Widgets (weather, stocks, Spotify) are drawn locally from free data;
 //     the model only sees a one-line summary of them.
+import { freshHistory } from '../shared/conversation'
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
@@ -784,6 +785,8 @@ export class Brain {
   private client: Anthropic | null = null
   private clientKey: string | null = null
   private history: Msg[] = []
+  /** When the short conversation memory last changed (a turn or a hand-off answer). */
+  private historyAt = 0
   private webSearchBroken = new Set<string>()
   /** Set when the API refuses tool search: every tool is loaded up front from then on. */
   private toolSearchBroken = false
@@ -800,6 +803,12 @@ export class Brain {
 
   resetConversation() {
     this.history = []
+  }
+
+  /** Adds to the short conversation memory (last 12 messages) and notes when. */
+  private remember(...msgs: Msg[]) {
+    this.history = [...freshHistory(this.history, this.historyAt, Date.now()), ...msgs].slice(-12)
+    this.historyAt = Date.now()
   }
 
   private checkBudget(settings: Settings) {
@@ -844,6 +853,8 @@ export class Brain {
       : ''
     // Recent hand-offs (if any) help choose between the same chat and a new one; also on this message only.
     const context = opts.context ? ` ${opts.context}` : ''
+    // After a quiet spell the request starts fresh (no stale turns resent uncached).
+    this.history = freshHistory(this.history, this.historyAt, Date.now())
     const messages: Msg[] = [...this.history, { role: 'user', content: `${text}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${note}` }]
     const toolsUsed: string[] = []
     let finalText = ''
@@ -978,8 +989,7 @@ export class Brain {
     // Clipped: a long essay or draft would otherwise be resent with each of the next few turns.
     const plain = finalText.trim()
     const remembered = (plain.length > 1500 ? `${plain.slice(0, 1500)} […]` : plain) || (toolsUsed.length ? `(used ${[...new Set(toolsUsed)].join(', ')})` : '(no answer)')
-    this.history.push({ role: 'user', content: text }, { role: 'assistant', content: remembered })
-    this.history = this.history.slice(-12)
+    this.remember({ role: 'user', content: text }, { role: 'assistant', content: remembered })
     return finalText.trim()
   }
 
@@ -1559,11 +1569,10 @@ export class Brain {
    */
   noteHandoff(agent: string, prompt: string, reply: string, spoken: string) {
     const clipped = reply.length > 1500 ? `${reply.slice(0, 1500)}…` : reply
-    this.history.push(
+    this.remember(
       { role: 'user', content: `(Earlier you handed this to ${agent}: "${prompt.slice(0, 300)}". ${agent} answered:\n${clipped})` },
       { role: 'assistant', content: spoken || `${agent} answered.` },
     )
-    this.history = this.history.slice(-12)
   }
 
   /** Headlines → 2 or 3 spoken sentences, for the brief (one small Haiku call). Null when there's no key or budget. */

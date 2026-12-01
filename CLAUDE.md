@@ -412,6 +412,8 @@
   waits (a "Sent"/"handed" in the reply is replaced by `PENDING`).
 - Approval buttons: right before `ax.press`, a fresh `ax.snapshot` must still show the same question and
   buttons (`approvalStillShown`); renderer answers go through `cleanAnswer`.
+- Short conversation memory (`Brain.history`, last 12 messages, via `remember`) is forgotten after 10 quiet
+  minutes (`freshHistory` in src/shared/conversation.ts): stale turns aren't resent once the cache has expired.
 - API cost: rarely used tools carry `defer_loading` and load through the tool search tool
   (`DEFERRED_TOOLS`, `TOOL_SEARCH` in brain.ts; refused by the API → everything loaded, as before). e2e
   prints the in-context tokens per conversation call, startup time and idle CPU / pill fps.
