@@ -200,7 +200,7 @@ it. Handled on this Mac, free. If there's no text box in front (a web page, a li
 typed: the words wait on the pill instead. **⌃⌘V** pastes your last dictation again wherever you click.
 
 While you dictate, the Mac's own sound (music, a video) is muted so the mic hears only you, and comes back as it
-was when you stop (Settings → Talking → *Quiet the Mac while I dictate*). Letting go of the key no longer cuts
+was when you stop; talking live turns your music down instead (Settings → Talking → *Quiet music while I talk*). Letting go of the key no longer cuts
 off your last word: Watson listens a moment longer and waits for the final words.
 
 ## Record a lecture or a call
@@ -302,6 +302,10 @@ holds until you switch.
 
 ### The brain (`src/main/brain.ts`)
 
+- **On your Claude plan, or with an API key.** Settings → Claude → *Thinks with*: **My Claude plan** sends every
+  question through Claude Code on this Mac (install it once from claude.com/code; Watson opens Claude's sign-in page
+  for you). Nothing is billed per question and your plan's usage limits apply; each answer starts a second or two
+  slower. **API key** uses the Anthropic API directly, as below.
 - **Claude Haiku 5.5** answers most questions, for about $0.0002 each.
 - **Claude Sonnet 5.5** is used only for requests that look like they need reasoning.
 - Only the last 6 exchanges are sent, as plain text, and none after 10 quiet minutes (a new topic
@@ -407,6 +411,12 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
 
 - Anything that sends, deletes, buys, posts, merges or deploys shows the full request and waits
   for you to say "send" or click **Send**.
+- **"Hey Watson, what's the weather"** works in one breath, and the wake word only listens closely when someone is
+  talking; it rests while the screen is locked or asleep, and in Low Power Mode.
+- **Mail triage sorts newsletters and receipts on your Mac**; only mail from people goes to Claude, and mail it
+  already sorted is never sent again.
+- **Call recordings without headphones**: the other side's words that your mic picked up are removed from your
+  side of the transcript.
 - **Secrets stay on your Mac.** API keys, tokens, private keys and card numbers in what you say, copy or
   show Watson are replaced by a label (`[hidden:api-key]`) before anything goes to Claude or into history.
 - **An OK is for exactly what's on the card.** Each card carries a hash of its payload (recipient,

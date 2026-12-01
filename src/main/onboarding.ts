@@ -20,6 +20,8 @@ export type SetupDeps = {
   save: (patch: Partial<Settings>) => void
   hasApiKey: () => boolean
   saveApiKey: (key: string) => void
+  /** The Claude plan was chosen: sign in to Claude if needed. */
+  usePlan?: () => void
   /** Other AI apps found on this Mac (not one of the known assistants) that aren't agents yet. */
   foundApps: () => Promise<{ name: string; bundleId: string }[]>
   /** Bundle ids of the known assistants' Mac apps that are installed (null: couldn't check). */
@@ -168,11 +170,11 @@ export class Setup {
         return { question: 'Very good. And what is your name?', input: { placeholder: 'Your name' }, options: [{ value: 'ok', label: 'Continue' }] }
       case 'key':
         return {
-          question: 'To think, I use Claude. Paste your Anthropic API key; it stays in your Mac’s Keychain.',
+          question: 'To think, I use Claude: on your Claude plan, or with an Anthropic API key (it stays in your Mac’s Keychain).',
           input: { placeholder: 'sk-ant-…', secret: true },
           link: { label: 'Get a key', url: 'https://console.anthropic.com/settings/keys' },
           ...(this.keyError ? { note: this.keyError } : {}),
-          options: [{ value: 'ok', label: 'Save' }],
+          options: [{ value: 'plan', label: 'Use my Claude plan' }, { value: 'ok', label: 'Save key' }],
         }
       case 'talk':
         return {
@@ -211,7 +213,8 @@ export class Setup {
     for (let i = 0; this.checking && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
     if (!this.active || this.busy || stepId !== this.at) return
     const step = this.step(this.at)
-    const valid = step.input ? text.trim().length > 0 : values.length > 0 && values.every((v) => step.options.some((o) => o.value === v))
+    // The key step can also be answered by choosing the Claude plan instead of a key.
+    const valid = step.input ? text.trim().length > 0 || (values[0] === 'plan' && step.options.some((o) => o.value === 'plan')) : values.length > 0 && values.every((v) => step.options.some((o) => o.value === v))
     if (!valid) return
     this.busy = true
     try {
@@ -278,6 +281,11 @@ export class Setup {
         return false
       }
       case 'key':
+        if (values[0] === 'plan' && !text.trim()) {
+          d.save({ modelSource: 'plan' })
+          d.usePlan?.()
+          return false
+        }
         if (text.trim()) {
           try {
             d.saveApiKey(text.trim())

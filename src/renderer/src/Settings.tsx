@@ -201,6 +201,17 @@ function PermissionRow({ label, state, pane, icon }: { label: string; state: str
 export function SettingsPage() {
   const [s, setS] = useState<Settings | null>(null)
   const [secrets, setSecrets] = useState<SecretStatus | null>(null)
+  const [plan, setPlan] = useState<{ installed: boolean; signedIn: boolean } | null>(null)
+  // Claude Code's state, read when the plan is chosen and whenever Settings comes back into focus (after signing in).
+  useEffect(() => {
+    if (s?.modelSource !== 'plan' || plan) return
+    void window.watson.planStatus().then(setPlan)
+  }, [s?.modelSource, plan])
+  useEffect(() => {
+    const again = () => setPlan(null)
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [])
   const [voices, setVoices] = useState<VoiceInfo[]>([])
   const [installed, setInstalled] = useState<InstalledApp[]>([])
   const [perm, setPerm] = useState<PermissionStatus | null>(null)
@@ -335,14 +346,40 @@ export function SettingsPage() {
       </Group>
 
       <Group title="Claude" icon={<Key size={12} />} tone="orange">
-        <Row label="API key">
-          <SecretField name="anthropic" saved={secrets.anthropic} placeholder="sk-ant-…" onSaved={setSecrets} />
-          {!secrets.anthropic && (
-            <button className="link" onClick={() => window.watson.openExternal('https://console.anthropic.com/settings/keys')}>
-              Get a key
+        <Row label="Thinks with" hint="Your Claude plan goes through Claude Code on this Mac: nothing is billed per question, it's a little slower to start, and the plan's usage limits apply.">
+          <div className="segmented light">
+            <button className={s.modelSource === 'plan' ? 'on' : ''} onClick={() => void save({ modelSource: 'plan' }).then(() => setPlan(null))}>
+              My Claude plan
             </button>
-          )}
+            <button className={s.modelSource !== 'plan' ? 'on' : ''} onClick={() => save({ modelSource: 'key' })}>
+              API key
+            </button>
+          </div>
         </Row>
+        {s.modelSource === 'plan' ? (
+          <Row label="Claude Code">
+            <span className="muted">{!plan ? '…' : !plan.installed ? 'Not installed' : plan.signedIn ? 'Signed in' : 'Not signed in'}</span>
+            {plan && !plan.installed && (
+              <button className="link" onClick={() => window.watson.openExternal('https://claude.com/product/claude-code')}>
+                Get Claude Code
+              </button>
+            )}
+            {plan?.installed && !plan.signedIn && (
+              <button className="btn small" onClick={() => void window.watson.planSignIn()}>
+                Sign in
+              </button>
+            )}
+          </Row>
+        ) : (
+          <Row label="API key">
+            <SecretField name="anthropic" saved={secrets.anthropic} placeholder="sk-ant-…" onSaved={setSecrets} />
+            {!secrets.anthropic && (
+              <button className="link" onClick={() => window.watson.openExternal('https://console.anthropic.com/settings/keys')}>
+                Get a key
+              </button>
+            )}
+          </Row>
+        )}
       </Group>
 
       <Group title="Talking" icon={<Mic size={12} />} tone="red">
@@ -383,7 +420,7 @@ export function SettingsPage() {
             </div>
           </Row>
         )}
-        <Row label="Quiet the Mac while I dictate" hint="Music and videos are muted while you dictate, then come back as they were.">
+        <Row label="Quiet music while I talk" hint="Dictating mutes the Mac; talking live turns music down. Both come back as they were.">
           <Toggle on={s.muteWhileDictating ?? true} onChange={(v) => void save({ muteWhileDictating: v })} />
         </Row>
         {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}

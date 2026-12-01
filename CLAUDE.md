@@ -12,6 +12,15 @@
   "problem number 2", "this equation": then one picture of the whole screen, minus Watson, helper `screen.capture
   {display}`), or the window's text is too thin to answer from (`textTooThin`); one window, ≤1280 px JPEG q0.7, as an image block in that turn's tool result
   only (history keeps text), never logged. Screen text goes first and is clipped to ~7k chars.
+- Claude plan (`modelSource: 'plan'`, Settings → Claude → Thinks with; setup's key step has "Use my Claude plan"): every
+  model call goes through Claude Code instead of the API (`src/main/claudePlan.ts` `planRun`: `claude -p --output-format
+  stream-json` in an empty temp folder, `--system-prompt`, `--setting-sources ''`, `--tools ''` (WebSearch when web search
+  is on), no session saved, API keys removed from its env). Watson's tools reach it as MCP (`planTools.ts`, built to
+  out/main/planTools.js, run with ELECTRON_RUN_AS_NODE) over an owner-only socket with a per-run token (`planSocket.ts`);
+  calls run through the same `runCall` as the API loop in `Brain.respond` (outcomes, secrets, gating). One-round calls go
+  through `Brain.complete` (tool calls recorded, answered "Shown."). No budget applies; sign-in opens Claude's page via
+  `claude auth login --claudeai` (`ensurePlanSignIn`). e2e: `WATSON_CLAUDE_BIN` = tests/e2e/fake-claude.mjs (log in
+  `WATSON_FAKE_CLAUDE_LOG`). The iPhone app still uses its own key.
 - Anything that sends, deletes, buys or publishes must go through `confirm()` in `src/main/index.ts`.
 - Keys only via `setSecret`/`getSecret` (safeStorage). Never in code, logs or settings.json.
 - Secrets in text are hidden (`hideSecrets`/`withoutSecrets`, src/shared/secrets.ts, from Coucou's mask.ts) before the
@@ -371,6 +380,25 @@
   listen), never live talk or a call recording. Helper `SystemMute` (from Coucou) mutes each output in use (volume 0
   without a mute), puts back only what it changed, saves the change so a crash is undone at the next start, and
   restores before exiting.
+- Helper rest (`Rest` in the helper): screen locked/asleep or Low Power Mode → `PointerWatch` stops and the wake word lets go
+  of the mic; both come back after. Timer tolerance 30 %.
+- "Hey Watson" runs behind a voice gate (`Gate`, `gateInput`/`openFromGate`): the mic stays on, recognition opens only when
+  a voice rises ~5× above the room's floor (after ~0.5 s of calibration), with ~0.6 s of pre-roll fed in; 2 s quiet without
+  the phrase ends it. A partial with the phrase carries on as the request in the same session (`{ev:"wake", continued,
+  session}`, `wakePrefix`/`afterWake` strip it; the app adopts it: `startListening(..., { adopt })`, no `listen.start`).
+  Fake helper POST `/wake {continued, text}`. Not yet tried on a real mic.
+- Live talk turns music down (`syncMusicDuck` → `duckMusic`/`unduckMusic` in tools/music.ts: a quarter, restored 1.5 s after
+  unless changed; never launches an app). Same setting as `muteWhileDictating`.
+- Log (`src/main/log.ts`): a background write stream, folder 0700 / file 0600, rotated at 1 MB while running, control
+  characters escaped, `withoutSecrets` on every line.
+- `pillPlace.label` (the display's name) finds a monitor again after macOS gives it a new id; a missing one falls back to the
+  built-in screen (`savedDisplay`).
+- Mail triage: `triageLocally` (shared/connect.ts: bulk senders/unsubscribe → newsletter, no-reply/receipts/codes → FYI) and
+  `sorted` (by message id, memory only) skip the model; only the rest is sent, and nothing at all when all are known.
+- Repeated requests (`src/shared/repeats.ts`: same words 5+ times on 3+ days in 30 days) give the daily brief a local
+  suggestion when the digest has none (`profile.nextSuggestion(turns)`, `offeredRepeats`, each once).
+- Call recordings drop the mic's echo of the other side (`withoutEcho` in shared/recording.ts, from Coucou's
+  removingEchoWords, per sentence) before the transcript is written.
 - Hold to talk: helper `keys.watch {key}` (listen-only CGEventTap, Input Monitoring) → `{ev:"ptt"}`;
   `pttStep` (shared/holdToTalk.ts) decides start/send/cancel/handsFree. `holdTarget: 'app'` types via
   helper `ax.edit {deleteCount,text}` from `applyDictation` (shared/dictation.ts); listen with

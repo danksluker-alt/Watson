@@ -7,6 +7,8 @@
 //   - Widgets (weather, stocks, Spotify) are drawn locally from free data;
 //     the model only sees a one-line summary of them.
 import { freshHistory } from '../shared/conversation'
+import { planRun } from './claudePlan'
+import type { PlanContent, PlanToolDef } from './planSocket'
 import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
@@ -796,6 +798,27 @@ function hideInResult(tool: string, result: string | Anthropic.Beta.BetaToolResu
   return out
 }
 
+/** Watson's own tools as MCP tool definitions for a run on the Claude plan (server tools and tool search left out). */
+function planTools(tools: Anthropic.Beta.BetaToolUnion[]): PlanToolDef[] {
+  return tools.flatMap((t) =>
+    'input_schema' in t && t.name !== TOOL_SEARCH.name ? [{ name: t.name, description: ('description' in t && t.description) || t.name, inputSchema: t.input_schema as unknown as Record<string, unknown> }] : [],
+  )
+}
+
+/** Plain-text messages as one prompt for Claude Code (earlier turns first, the newest request last). */
+function transcriptOf(messages: Msg[]): string {
+  const text = (m: Msg) => (typeof m.content === 'string' ? m.content : (m.content ?? []).map((b) => ('text' in b && typeof b.text === 'string' ? b.text : '')).join(' ')).trim()
+  if (messages.length === 1) return text(messages[0])
+  const earlier = messages.slice(0, -1).map((m) => `${m.role === 'user' ? 'User' : 'You (Watson)'}: ${text(m)}`).join('\n')
+  return `<earlier_conversation>\n${earlier}\n</earlier_conversation>\n\n${text(messages[messages.length - 1])}`
+}
+
+/** A tool's result as MCP content (text, and a picture from look). */
+function planContent(result: string | Anthropic.Beta.BetaToolResultBlockParam['content']): PlanContent[] {
+  if (typeof result === 'string') return [{ type: 'text', text: result }]
+  return (result ?? []).flatMap((b): PlanContent[] => (b.type === 'text' ? [{ type: 'text', text: b.text }] : b.type === 'image' && b.source.type === 'base64' ? [{ type: 'image', data: b.source.data, mimeType: b.source.media_type }] : []))
+}
+
 // ---------------- The brain ----------------
 
 export class Brain {
@@ -822,6 +845,29 @@ export class Brain {
     this.history = []
   }
 
+  /** True when Watson's model calls go to the user's Claude plan (Claude Code) instead of the API. */
+  onPlan(settings: Settings = getSettings()): boolean {
+    return settings.modelSource === 'plan'
+  }
+
+  /**
+   * One non-streaming model call, on the API or the user's Claude plan. On the plan, tools are offered as
+   * MCP tools whose calls are recorded and answered "Shown." (one round), and come back as tool_use blocks.
+   */
+  private async complete(params: { model: string; max_tokens: number; system: string; messages: Msg[]; tools?: Anthropic.Beta.BetaToolUnion[]; output_config?: { effort: 'low' | 'medium' | 'high' } }): Promise<Anthropic.Beta.BetaMessage> {
+    if (!this.onPlan()) {
+      const message = await this.getClient().beta.messages.create(params)
+      record(params.model, message.usage)
+      return message
+    }
+    const r = await planRun({ model: params.model, system: params.system, prompt: transcriptOf(params.messages), tools: planTools(params.tools ?? []), maxTurns: 3 })
+    const content = [
+      ...(r.text ? [{ type: 'text', text: r.text, citations: null }] : []),
+      ...r.calls.map((c, i) => ({ type: 'tool_use', id: `plan_${i}`, name: c.name, input: c.input })),
+    ]
+    return { id: 'plan', type: 'message', role: 'assistant', model: params.model, content, stop_reason: r.calls.length ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } as unknown as Anthropic.Beta.BetaMessage
+  }
+
   /** Adds to the short conversation memory (last 12 messages) and notes when. */
   private remember(...msgs: Msg[]) {
     const clean = msgs.map((m) => (typeof m.content === 'string' ? { ...m, content: withoutSecrets(m.content) } : m))
@@ -830,6 +876,7 @@ export class Brain {
   }
 
   private checkBudget(settings: Settings) {
+    if (this.onPlan(settings)) return // the plan has its own limits; nothing is spent here
     if (settings.dailyBudgetUsd > 0 && spentToday() >= settings.dailyBudgetUsd) {
       throw new BudgetError(`You've reached today's budget of $${settings.dailyBudgetUsd.toFixed(2)}. You can raise it in Settings.`)
     }
@@ -843,13 +890,14 @@ export class Brain {
     const started = Date.now()
     const settings = getSettings()
     this.checkBudget(settings)
-    const client = this.getClient()
+    const plan = this.onPlan(settings)
+    const client = plan ? null : this.getClient()
     const model = pickModel(text, settings)
     // A question the free sites couldn't answer comes back here: answer it, don't send it out again.
     const all = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree)))
     const tools = this.toolSearchBroken ? withoutToolSearch(all) : all
     const place = locator.known()
-    if (settings.webSearch && !this.webSearchBroken.has(model)) {
+    if (!plan && settings.webSearch && !this.webSearchBroken.has(model)) {
       // "Near me" searches: an approximate location (city level), only when it is real.
       const user_location =
         place.source === 'timezone'
@@ -897,6 +945,75 @@ export class Brain {
     }
     const out = (d: string) => deliver(limiter ? limiter.push(d) : d)
 
+    /** One tool call (the same on the API and on the Claude plan): run, hide secrets, note outcomes. */
+    const runCall = async (name: string, input: unknown): Promise<{ type: 'tool_result'; content: string | Anthropic.Beta.BetaToolResultBlockParam['content']; is_error?: true }> => {
+      toolsUsed.push(name)
+      const t0 = Date.now()
+      try {
+        const result = await abortable(this.runTool(name, input, settings, opts.host, outcomes), opts.signal)
+        if (Date.now() - t0 > 3000) console.log(`[watson] tool ${name} took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
+        return { type: 'tool_result', content: hideInResult(name, result) }
+      } catch (e) {
+        console.warn(`[watson] tool ${name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
+        // Reading notes isn't an action: a failed search mustn't make the reply say "That didn't go through".
+        const reading = name === 'notes' && (input as { action?: string })?.action !== 'create'
+        if (ACTING.has(name) && !reading) outcomes.push({ tool: name, status: 'failed', what: name, why: e instanceof Error ? e.message.slice(0, 160) : String(e) })
+        return { type: 'tool_result', is_error: true, content: e instanceof Error ? e.message : String(e) }
+      } finally {
+        if (outcomes.some((o) => o.status !== 'done')) gating = true
+        // A widget was read: what's said next is held until its dates can be checked (holdWidgetDates).
+        if (name === 'desktop_widgets' || name === 'look') {
+          widgetRead = true
+          gating = true
+        }
+        if (name === 'show_panel') panelText += `\n${JSON.stringify(input)}`
+      }
+    }
+
+    if (plan) {
+      // The user's Claude plan: one Claude Code run does every round; Watson's tools run here as they're called.
+      let held = ''
+      let passing = true
+      let firstOfRound = true
+      const emit = (d: string) => {
+        if (firstOfRound && shown && !/\s$/.test(shown) && !/^\s/.test(d)) d = ` ${d}`
+        firstOfRound = false
+        shown += d
+        out(d)
+      }
+      const r = await planRun({
+        model,
+        system: systemPrompt(settings, opts.spoken),
+        prompt: transcriptOf(messages),
+        tools: planTools(tools),
+        webSearch: settings.webSearch,
+        signal: opts.signal,
+        onRound: () => {
+          if (held.trim() && !FILLER.test(held.trim())) emit(held.trimStart())
+          held = ''
+          // Later rounds: hold their first few characters so a bare "Done." after a real answer can be dropped.
+          passing = !shown
+          firstOfRound = true
+        },
+        onText: (d) => {
+          if (passing) return emit(d)
+          held += d
+          if (held.trim().length >= 16) {
+            passing = true
+            emit(held.trimStart())
+            held = ''
+          }
+        },
+        onTool: async (name, args) => {
+          const res = await runCall(name, args)
+          if (res.is_error) throw new Error(typeof res.content === 'string' ? res.content : 'That didn’t work.')
+          return planContent(res.content)
+        },
+      })
+      if (held.trim() && !FILLER.test(held.trim())) emit(held.trimStart())
+      for (const t of r.rounds.map((x) => x.trim()).filter(Boolean)) if (!(finalText && FILLER.test(t))) finalText = finalText ? `${finalText} ${t}` : t
+      if (!finalText) finalText = r.text
+    } else
     for (let round = 0; round < 6; round++) {
       let message: Anthropic.Beta.BetaMessage
       // Later rounds follow tool calls. Keep a space between rounds, and hold back their first
@@ -921,7 +1038,7 @@ export class Brain {
         }
       }
       try {
-        message = await this.stream(client, model, settings, opts.spoken, tools, messages, { signal: opts.signal, onText })
+        message = await this.stream(client!, model, settings, opts.spoken, tools, messages, { signal: opts.signal, onText })
         if (held.trim() && !FILLER.test(held.trim())) emit(held.trimStart())
       } catch (err) {
         if (err instanceof Anthropic.BadRequestError && /tool_search|defer_loading/i.test(err.message) && tools.some((t) => toolName(t) === TOOL_SEARCH.name)) {
@@ -954,31 +1071,8 @@ export class Brain {
       if (!calls.length || message.stop_reason === 'max_tokens') break
 
       messages.push({ role: 'assistant', content: message.content })
-      const results = await Promise.all(
-        calls.map(async (call): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
-          toolsUsed.push(call.name)
-          const t0 = Date.now()
-          try {
-            const result = await abortable(this.runTool(call.name, call.input, settings, opts.host, outcomes), opts.signal)
-            if (Date.now() - t0 > 3000) console.log(`[watson] tool ${call.name} took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
-            return { type: 'tool_result', tool_use_id: call.id, content: hideInResult(call.name, result) }
-          } catch (e) {
-            console.warn(`[watson] tool ${call.name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
-            // Reading notes isn't an action: a failed search mustn't make the reply say "That didn't go through".
-            const reading = call.name === 'notes' && (call.input as { action?: string })?.action !== 'create'
-            if (ACTING.has(call.name) && !reading) outcomes.push({ tool: call.name, status: 'failed', what: call.name, why: e instanceof Error ? e.message.slice(0, 160) : String(e) })
-            return { type: 'tool_result', tool_use_id: call.id, is_error: true, content: e instanceof Error ? e.message : String(e) }
-          }
-        }),
-      )
+      const results = await Promise.all(calls.map((call) => runCall(call.name, call.input).then((r) => ({ ...r, tool_use_id: call.id }) as Anthropic.Beta.BetaToolResultBlockParam)))
       messages.push({ role: 'user', content: results })
-      if (outcomes.some((o) => o.status !== 'done')) gating = true
-      // A widget was read: what's said next is held until its dates can be checked (holdWidgetDates).
-      if (calls.some((c) => c.name === 'desktop_widgets' || c.name === 'look')) {
-        widgetRead = true
-        gating = true
-      }
-      for (const c of calls) if (c.name === 'show_panel') panelText += `\n${JSON.stringify(c.input)}`
     }
     // The rest of the stream, then the held part, checked against what really happened.
     if (limiter) deliver(limiter.flush())
@@ -1596,15 +1690,14 @@ export class Brain {
   /** Headlines → 2 or 3 spoken sentences, for the brief (one small Haiku call). Null when there's no key or budget. */
   async summarizeHeadlines(titles: string[]): Promise<string | null> {
     const settings = getSettings()
-    if (!getSecret('anthropic') || (settings.dailyBudgetUsd > 0 && spentToday() >= settings.dailyBudgetUsd)) return null
-    const message = await this.getClient().beta.messages.create({
+    if (!this.onPlan(settings) && (!getSecret('anthropic') || (settings.dailyBudgetUsd > 0 && spentToday() >= settings.dailyBudgetUsd))) return null
+    const message = await this.complete({
       model: HAIKU,
       max_tokens: 200,
       system: `You are Watson, a voice assistant reading the news in a morning brief. ${personalityLine(settings)}`,
       messages: [{ role: 'user', content: `<headlines>\n${titles.map((t) => `- ${t}`).join('\n')}\n</headlines>\nIn 2 or 3 short spoken sentences, starting with "In the news", cover the most important stories. Plain words only, no lists, no sources.` }],
       output_config: { effort: 'low' },
     })
-    record(HAIKU, message.usage)
     return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim() || null
   }
 
@@ -1613,14 +1706,13 @@ export class Brain {
     const settings = getSettings()
     this.checkBudget(settings)
     const model = settings.smartRouting ? SONNET : HAIKU
-    const message = await this.getClient().beta.messages.create({
+    const message = await this.complete({
       model,
       max_tokens: 1500,
       system: 'You plan a person\'s week: a few useful time blocks around their existing events, never filler. Output JSON only.',
       messages: [{ role: 'user', content: prompt }],
       output_config: { effort: model === SONNET ? 'medium' : 'low' },
     })
-    record(model, message.usage)
     return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
   }
 
@@ -1628,8 +1720,7 @@ export class Brain {
   async oneShot(system: string, user: string, maxTokens = 900, strong = false): Promise<{ text: string; usd: number }> {
     this.checkBudget(getSettings())
     const model = strong ? SONNET : HAIKU
-    const message = await this.getClient().beta.messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: withoutSecrets(user) }], output_config: { effort: 'low' } })
-    record(model, message.usage)
+    const message = await this.complete({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: withoutSecrets(user) }], output_config: { effort: 'low' } })
     return { text: message.content.map((b) => (b.type === 'text' ? b.text : '')).join(''), usd: costOf(model, message.usage) }
   }
 
@@ -1637,11 +1728,10 @@ export class Brain {
   async compare(prompt: string, answers: { agent: string; reply: string }[]): Promise<{ spoken: string; takeaways: { agent: string; text: string }[] }> {
     const settings = getSettings()
     this.checkBudget(settings)
-    const client = this.getClient()
     // Keep it cheap: each answer is clipped, and the comparison is one short Haiku call.
     const per = Math.floor(16_000 / answers.length)
     const body = answers.map((a) => `<answer from="${a.agent}">${a.reply.length > per ? `${a.reply.slice(0, per)}\n[…cut]` : a.reply}</answer>`).join('\n')
-    const message = await client.beta.messages.create({
+    const message = await this.complete({
       model: HAIKU,
       max_tokens: 700,
       system: 'You are Watson, a voice assistant. You compare answers from the user\'s AI apps fairly and briefly. Output JSON only.',
@@ -1652,7 +1742,6 @@ export class Brain {
         },
       ],
     })
-    record(HAIKU, message.usage)
     const raw = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
     return parseComparison(raw, answers.map((a) => a.agent))
   }
@@ -1661,7 +1750,6 @@ export class Brain {
   async summarize(agentName: string, prompt: string, replyText: string): Promise<{ spoken: string; panel: Panel | null }> {
     const settings = getSettings()
     this.checkBudget(settings)
-    const client = this.getClient()
     const blocks: Block[] = []
     let meta: { title?: string; subtitle?: string } = {}
     const clipped = withoutSecrets(replyText.length > 14_000 ? `${replyText.slice(0, 14_000)}\n[…cut for length]` : replyText)
@@ -1689,7 +1777,7 @@ export class Brain {
     ]
     let spoken = ''
     for (let round = 0; round < 3; round++) {
-      const message = await client.beta.messages.create({
+      const message = await this.complete({
         model: HAIKU,
         max_tokens: 4096,
         system: `You are Watson, a voice assistant. You relay answers from the user's other AI apps clearly and briefly. Spoken text has no markdown. ${personalityLine(settings)}`,
@@ -1697,7 +1785,6 @@ export class Brain {
         messages,
         output_config: { effort: 'low' },
       })
-      record(HAIKU, message.usage)
       // Keep the first real summary; later rounds (after show_panel) only add filler like "Done."
       const roundText = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
       if (!spoken && roundText) spoken = roundText
@@ -1721,6 +1808,8 @@ export class Brain {
       // The summary is said and the cards are shown: another round would only resend the whole
       // answer for a "Done." that is thrown away.
       if (spoken && results.every((r) => !r.is_error)) break
+      // On the Claude plan the run already went on after its tool calls: one round is all there is.
+      if (this.onPlan(settings)) break
       messages.push({ role: 'user', content: results })
     }
     return { spoken: spoken.trim(), panel: blocks.length ? { ...meta, blocks } : null }

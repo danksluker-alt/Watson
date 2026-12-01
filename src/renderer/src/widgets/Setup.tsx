@@ -138,12 +138,18 @@ export function SetupCard({ data }: { data: SetupStep }) {
             </button>
           )}
           <span className="setup-grow" />
+          {/* The key step: or no key at all, on the user's Claude plan. */}
+          {data.input && data.options.some((o) => o.value === 'plan') && (
+            <button className="btn" disabled={sent} onClick={() => send(['plan'])}>
+              {data.options.find((o) => o.value === 'plan')!.label}
+            </button>
+          )}
           <button
             className="btn primary"
             disabled={sent || (data.input ? !text.trim() : picked.length === 0)}
             onClick={() => send(data.multiple ? picked : ['ok'])}
           >
-            {data.multiple ? 'Continue' : (data.options[0]?.label ?? 'Continue')}
+            {data.multiple ? 'Continue' : ((data.options.find((o) => o.value === 'ok') ?? data.options[0])?.label ?? 'Continue')}
           </button>
         </div>
       )}

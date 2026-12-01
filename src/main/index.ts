@@ -28,7 +28,8 @@ import { osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
-import type { IslandLayout, TimerItem } from '@shared/types'
+import { PlanError, planSignIn, planStatus } from './claudePlan'
+import type { IslandLayout, PillPlace, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
@@ -257,9 +258,20 @@ const EDGE = 4
 const PILL_H = 38
 
 /** The pill's anchor: the middle of its top edge, in screen points, and the display it's on. */
+/**
+ * The display a saved place is on: by id, else by name (macOS may give a monitor a new id when it's plugged
+ * back in), else the built-in screen when the saved one is gone (never just whichever has the pointer).
+ * (Coucou remembers its display the same way, falling back to the notch screen.)
+ */
+function savedDisplay(place: PillPlace | null): Electron.Display | undefined {
+  if (!place) return undefined
+  const all = screen.getAllDisplays()
+  return all.find((d) => d.id === place.displayId) ?? (place.label ? all.find((d) => d.label === place.label) : undefined) ?? all.find((d) => d.internal)
+}
+
 function pillAnchor(): { display: Electron.Display; x: number; y: number } {
   const place = getSettings().pillPlace
-  const saved = place ? screen.getAllDisplays().find((d) => d.id === place.displayId) : undefined
+  const saved = savedDisplay(place)
   if (saved && place) {
     const wa = saved.workArea
     return { display: saved, x: wa.x + place.fx * wa.width, y: wa.y + place.fy * wa.height }
@@ -596,7 +608,7 @@ async function readNotches() {
 function settingsNotchDisplay(): Electron.Display {
   const place = getSettings().pillPlace
   const all = screen.getAllDisplays()
-  return all.find((d) => d.id === place?.displayId) ?? all.find((d) => d.internal) ?? screen.getPrimaryDisplay()
+  return savedDisplay(place) ?? all.find((d) => d.internal) ?? screen.getPrimaryDisplay()
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
@@ -753,7 +765,7 @@ function endPillDrag() {
     const cy = clamp(y, wa.y + EDGE, wa.y + wa.height - PILL_H - EDGE)
     // Dropped near the top centre: snap back to the default spot.
     const nearHome = Math.abs(cx - (wa.x + wa.width / 2)) < 60 && cy - wa.y < 48
-    updateSettings({ pillPlace: nearHome ? null : { displayId: display.id, fx: (cx - wa.x) / wa.width, fy: (cy - wa.y) / wa.height } })
+    updateSettings({ pillPlace: nearHome ? null : { displayId: display.id, label: display.label, fx: (cx - wa.x) / wa.width, fy: (cy - wa.y) / wa.height } })
   }
   placeOverlay()
 }
@@ -1063,6 +1075,28 @@ function syncEscape(s: UIState) {
   if (!globalShortcut.register('Escape', globalEscape)) escHeld = false
 }
 store.on('change', syncEscape)
+
+/**
+ * Talking to Watson live: music in Spotify or Music goes down to a quarter while Watson listens, thinks and
+ * answers, then back (1.5 s after, so a follow-up doesn't bounce it). Same setting as muting for dictation.
+ */
+let musicDucked: Promise<string> | null = null
+let unduckTimer: NodeJS.Timeout | null = null
+function syncMusicDuck(s: UIState) {
+  const want = (getSettings().muteWhileDictating ?? true) && helper.ready && s.phase !== 'idle' && liveTalk && !macMuted
+  if (want) {
+    if (unduckTimer) clearTimeout(unduckTimer)
+    unduckTimer = null
+    if (!musicDucked) musicDucked = music.duckMusic()
+  } else if (musicDucked && !unduckTimer) {
+    unduckTimer = setTimeout(() => {
+      unduckTimer = null
+      const d = musicDucked
+      musicDucked = null
+      void d?.then((v) => music.unduckMusic(v))
+    }, 1500)
+  }
+}
 
 /**
  * While the user dictates (words for a draft, or typing into an app), the Mac's own sound is silenced so
@@ -1396,7 +1430,8 @@ const fromThisListen = (session: unknown) => listenSession === 'any' || (typeof 
 /** Seconds of quiet that end an answer to Watson's own question (a request ends after 1.1 s). */
 const ANSWER_SILENCE = 2.5
 
-function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number } = {}) {
+/** `adopt`: a helper session already listening (the wake word carried on into the request): no listen.start. */
+function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
   listenKind = kind
   listenStartedAt = Date.now()
   echoWindow = ''
@@ -1416,8 +1451,8 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
   const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 1.1))
   const seq = ++listenSeq
-  listenSession = null
-  helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
+  listenSession = opts.adopt ?? null
+  if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
     if (typeof (r as { echo?: unknown } | undefined)?.echo === 'boolean') echoCancel = (r as { echo: boolean }).echo
     if (seq !== listenSeq) return
     if (typeof r?.session === 'number') listenSession = Math.max(r.session, typeof listenSession === 'number' ? listenSession : 0)
@@ -1677,6 +1712,20 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'wake':
       console.log('[watson] heard “Hey Watson”')
+      // The helper carried straight on into the request ("Hey Watson, what's the weather"): its session is
+      // this listen. Not wanted now (a draft, something on): that session is let go.
+      if (e.continued && typeof e.session === 'number') {
+        if (store.state.phase !== 'idle' || activeDraft()) {
+          helper.send('listen.cancel')
+          break
+        }
+        store.set({ tucked: false })
+        void rememberInsertTarget()
+        store.set({ capture: 'live' })
+        liveTalk = true
+        startListening('fresh', { adopt: e.session })
+        break
+      }
       if (store.state.phase === 'idle' && !activeDraft()) onHotkey('live')
       break
     case 'level':
@@ -1925,7 +1974,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
 
 // ---------------- Routines and chores (routines.ts, brief.ts, chores.ts) ----------------
 
-const runSteps = (r: Routine) => runRoutineSteps(r, { helper, settings: getSettings(), summarize: (titles) => brain.summarizeHeadlines(titles), suggestion: () => (getSettings().learnAboutMe ? profile.nextSuggestion() : null) })
+const runSteps = (r: Routine) => runRoutineSteps(r, { helper, settings: getSettings(), summarize: (titles) => brain.summarizeHeadlines(titles), suggestion: () => (getSettings().learnAboutMe ? profile.nextSuggestion(history.get().turns) : null) })
 
 /** Swaps a block in the panel, in this turn's copy (so history keeps the latest) and in pinned windows. */
 function replaceEverywhere(match: (b: Block) => boolean, next: Block) {
@@ -2110,7 +2159,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   })
   const host: ToolHost = {
     helper,
-    capabilities: async () => capabilities({ settings: getSettings(), permissions: helper.ready ? await helper.request<PermissionStatus>('permissions', {}, 5000).catch(() => null) : null, helperReady: helper.ready, hasKey: secretStatus().anthropic }),
+    capabilities: async () => capabilities({ settings: getSettings(), permissions: helper.ready ? await helper.request<PermissionStatus>('permissions', {}, 5000).catch(() => null) : null, helperReady: helper.ready, hasKey: secretStatus().anthropic || getSettings().modelSource === 'plan' }),
     addBlocks: (blocks: Block[], meta) => {
       if (ac.signal.aborted) return
       turnPanel = {
@@ -2418,7 +2467,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     store.finishActivity(thinking, 'error', 'Something went wrong')
     store.set({ error: friendlyError(message), reply: '' })
     // No key, or a rejected one: a box for it right here (masked, straight to the Keychain).
-    if (/Add your Anthropic API key|401|authentication/i.test(message)) store.set({ panel: { title: 'Anthropic API key', blocks: [keyAsk()] }, expanded: true })
+    // On the Claude plan: signed out → the sign-in page opens (no key box).
+    if (e instanceof PlanError) {
+      if (e.kind === 'signin' || e.kind === 'missing') void ensurePlanSignIn()
+    } else if (/Add your Anthropic API key|401|authentication/i.test(message)) store.set({ panel: { title: 'Anthropic API key', blocks: [keyAsk()] }, expanded: true })
     history.addTurn({ mode, you: text, watson: `⚠︎ ${friendlyError(message)}` })
     if (mode === 'voice') speakText(e instanceof BudgetError ? message : 'Sorry, something went wrong. The details are on screen.')
   } finally {
@@ -2669,7 +2721,8 @@ const setup = new Setup({
   settings: () => getSettings(),
   // Only the step marker: no need to reconfigure the helper for that.
   save: (patch) => void (Object.keys(patch).every((k) => k === 'setupAt' || k === 'onboarded') ? updateSettings(patch) : setSettings(patch)),
-  hasApiKey: () => secretStatus().anthropic,
+  hasApiKey: () => secretStatus().anthropic || getSettings().modelSource === 'plan',
+  usePlan: () => void ensurePlanSignIn(),
   saveApiKey: (key) => {
     setSecret('anthropic', key)
     store.set({ hasApiKey: secretStatus().anthropic })
@@ -2741,6 +2794,16 @@ async function captureUserWindow(): Promise<{ image: string; of: string }> {
   return { image: r.image, of: r.app || target.name }
 }
 
+/** On the Claude plan: Claude Code must be there and signed in; if not, its sign-in page opens in the browser. */
+async function ensurePlanSignIn(): Promise<void> {
+  const st = await planStatus()
+  if (!st.installed) return void store.set({ error: 'To use your Claude plan, Watson needs Claude Code (claude.com/code). Until then, add an API key in Settings.', expanded: true })
+  if (st.signedIn) return
+  console.log('[watson] plan: opening Claude sign-in')
+  planSignIn()
+  store.set({ notice: 'Sign in to Claude in your browser, then ask again.' })
+}
+
 function friendlyError(message: string): string {
   if (/401|authentication|api key/i.test(message)) return 'The Anthropic API key was rejected. Check it in Settings.'
   if (/credit balance|billing/i.test(message)) return 'Your Anthropic account is out of credits. Add some at console.anthropic.com.'
@@ -2765,6 +2828,7 @@ let lastHotkeyAt = 0
 let listenKind: 'fresh' | 'watch' = 'fresh'
 // Registered here, after everything it reads is declared.
 store.on('change', syncMacMute)
+store.on('change', syncMusicDuck)
 /** Unprompted turns in a row; follow-up listening stops after MAX_UNPROMPTED. */
 let unpromptedRun = 0
 const MAX_UNPROMPTED = 2
@@ -4052,6 +4116,8 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => getSettings())
   ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => setSettings(patch))
   ipcMain.handle('secrets:status', () => secretStatus())
+  ipcMain.handle('plan:status', () => planStatus())
+  ipcMain.handle('plan:signIn', () => planSignIn())
   ipcMain.handle('secrets:set', (_e, name: SecretName, value: string) => {
     const status = setSecret(name, String(value))
     console.log(`[watson] key ${name} ${status[name] ? 'saved' : 'cleared'}`)

@@ -44,6 +44,9 @@ const app = await _electron.launch({
     WATSON_INVISIBLE: '1',
     // The natural voice uses a silent stand-in: no model, no download.
     WATSON_TTS: 'fake',
+    // "Use my Claude plan" runs a stand-in for Claude Code; its runs are logged here.
+    WATSON_CLAUDE_BIN: path.join(here, 'fake-claude.mjs'),
+    WATSON_FAKE_CLAUDE_LOG: path.join(userData, 'fake-claude.log'),
     ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
   },
 })
@@ -497,7 +500,15 @@ await scenario('“Hey Watson” starts a live conversation', async () => {
     await until(async () => (await helper('/state')).listening, 4000)
     await helper('/say', { text: 'How tall is the Eiffel Tower?' })
     await until(async () => (await spokenText()).includes('330 meters'), 10_000)
-    return 'waited for the wake phrase while idle, then listened and answered live'
+    // "Hey Watson, …" in one breath: the same session carries on as the request (no new listen.start).
+    await overlay.evaluate(() => window.watson.cancel())
+    await until(async () => (await helper('/state')).waking, 8000)
+    const starts = (await helper('/state')).commands.filter((c) => c === 'listen.start').length
+    const before = (await apiRequests()).length
+    assert((await helper('/wake', { continued: true, text: 'what time is it in Tokyo and London' })).ok, 'one-breath wake not accepted')
+    await until(async () => (await apiRequests()).slice(before).some((r) => r.text.includes('Tokyo and London')), 10_000)
+    assert((await helper('/state')).commands.filter((c) => c === 'listen.start').length === starts, 'a new listen was started')
+    return 'waited for the wake phrase while idle, then listened and answered live; “Hey Watson, …” in one breath went straight on'
   } finally {
     await overlay.evaluate(() => window.watson.cancel())
     await overlay.evaluate(() => window.watson.setSettings({ wakeWord: false }))
@@ -1508,6 +1519,26 @@ await scenario('Timer: counts down in the pill, rings, stops', async () => {
   await overlay.click('.ringing-stop')
   await until(async () => !(await overlay.$('.card.ringing')), 5000)
   return 'countdown in the pill, rang, spoke "tea timer is done", stopped'
+})
+
+await scenario('On the Claude plan: no API call, Watson’s tools still run, Settings shows it signed in', async () => {
+  await overlay.evaluate(() => window.watson.setSettings({ modelSource: 'plan' }))
+  const logFile = path.join(userData, 'fake-claude.log')
+  try {
+    const before = (await apiRequests()).length
+    const adds = ((await helper('/state')).reminderAdds ?? []).length
+    await talk('Remind me to call Mom tonight')
+    await until(async () => ((await helper('/state')).reminderAdds ?? []).length > adds, 15_000)
+    await until(async () => (await spokenText()).includes('Call Mom to your reminders'), 10_000)
+    assert((await apiRequests()).length === before, `${(await apiRequests()).length - before} API calls on the plan`)
+    const runs = fs.readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    const last = runs.at(-1)
+    assert(last.tools && /haiku/.test(last.model) && /remind me to call mom/i.test(last.prompt), `run: ${JSON.stringify(last)}`)
+    assert(await overlay.evaluate(() => window.watson.planStatus().then((p) => p.installed && p.signedIn)), 'plan status')
+    return `answered through Claude Code (${last.model}), add_reminder ran in Watson, 0 API calls`
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ modelSource: 'key' }))
+  }
 })
 
 await scenario('Check off a reminder, remember a fact, turn the volume down', async () => {

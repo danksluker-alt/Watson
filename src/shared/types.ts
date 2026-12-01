@@ -366,7 +366,8 @@ export type InputMode = 'live' | 'review'
 export type PillShape = 'pill' | 'circle' | 'notch'
 
 /** Where the pill sits: a display and a point on it, as fractions of its work area (survives resolution changes). */
-export type PillPlace = { displayId: number; fx: number; fy: number }
+/** `label`: the display's name ("DELL U2720Q"), to find it again when macOS gives it a new id after a reconnect. */
+export type PillPlace = { displayId: number; label?: string; fx: number; fy: number }
 
 /** Where the island sits inside the overlay window, and which way the panel opens. */
 /** notch: the island hangs from the screen's top edge; cap = the height of a real camera notch (0 if none). */
@@ -513,6 +514,8 @@ export type Settings = {
   echoCancellation: boolean
   followUpSeconds: number
   smartRouting: boolean
+  /** Where Watson's own model calls go: 'key' = the Anthropic API with the user's key; 'plan' = the user's Claude plan through Claude Code. */
+  modelSource: 'key' | 'plan'
   webSearch: boolean
   dailyBudgetUsd: number
   confirmHandoffs: boolean
@@ -737,6 +740,10 @@ export type WatsonAPI = {
   getSettings: () => Promise<Settings>
   setSettings: (patch: Partial<Settings>) => Promise<Settings>
   secretStatus: () => Promise<SecretStatus>
+  /** Claude Code for the plan: installed, and signed in to Claude. */
+  planStatus: () => Promise<{ installed: boolean; signedIn: boolean }>
+  /** Opens Claude's sign-in page (Claude Code's own flow). */
+  planSignIn: () => Promise<boolean>
   setSecret: (name: SecretName, value: string) => Promise<SecretStatus>
   voices: () => Promise<VoiceInfo[]>
   runningApps: () => Promise<RunningApp[]>

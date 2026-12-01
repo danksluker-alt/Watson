@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   echoCancellation: true,
   followUpSeconds: 6,
   smartRouting: true,
+  modelSource: 'key',
   webSearch: true,
   dailyBudgetUsd: 0.5,
   confirmHandoffs: false,

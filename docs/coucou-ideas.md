@@ -24,6 +24,17 @@ Hold-to-talk matches `C/FlowKeyLogic.swift`.
 - Island springs and Reduce Motion.
 - Stale-listen guards (`session` ids).
 
+**Status (1 Dec 2026):**
+- **Done:** ideas 1–20 (Tier 1 and Tier 2, and idea 20 widened: every model call can run on the Claude plan).
+- **Not done:**
+  - 21, SpeechAnalyzer. Its vocabulary hints are unverified and its punctuation can't be turned off.
+  - 22, on-device clean-up. It needs Apple Intelligence.
+  - 23, self-update. Replacing a signed app is risky with a free certificate.
+  - 24, what's new.
+  - 25, Parakeet. It's a 650 MB download and would change the helper's build.
+- **Not tried yet on a real microphone:** the wake-word changes (11, 12).
+- Design ideas are in `docs/design-ideas.md`.
+
 Effort: **S** = under half a day, **M** = a day or two, **L** = more.
 
 ## Tier 1: small, clear wins
