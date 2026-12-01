@@ -464,6 +464,8 @@ export type UIState = {
   arranging: boolean
   /** The dashboard is in front: the panel folds back into the pill so they don't overlap. */
   tucked: boolean
+  /** The user closed a panel that waits for them (an OK, a pick, a box): it waits folded in the pill; a tap opens it again. */
+  held?: boolean
   /** "Hide Watson" is on and nothing needs the user: the island is tucked into the top of the screen. */
   veiled: boolean
   /** Watson's natural voice: downloading (with percent), ready, or failed (the Apple voice speaks meanwhile). */
@@ -528,6 +530,8 @@ export type Settings = {
   neuralSpeed: number
   echoCancellation: boolean
   followUpSeconds: number
+  /** Live talk: seconds of quiet before the conversation ends (like hanging up). */
+  liveIdleSeconds: number
   smartRouting: boolean
   /** Where Watson's own model calls go: 'key' = the Anthropic API with the user's key; 'plan' = the user's Claude plan through Claude Code. */
   modelSource: 'key' | 'plan'
@@ -665,6 +669,8 @@ export type WatsonAPI = {
   agentChats: (agentId: string) => Promise<{ chats: { title: string; current?: boolean }[]; note?: string }>
   /** Brings the AI's Mac app (or its website) forward. */
   openAgent: (agentId: string) => void
+  /** The panel's ×: puts a waiting card away in the pill, else closes. */
+  close: () => void
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => void
   /** Open reminders for a Today card (one list, or all) and the names of every list. */

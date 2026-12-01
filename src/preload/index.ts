@@ -36,6 +36,8 @@ const api: WatsonAPI = {
   replyToAgent: (agentId: string, text: string, newChat?: boolean, chatTitle?: string) => ipcRenderer.send('agent:reply', agentId, text, newChat === true, chatTitle),
   agentChats: (agentId: string) => ipcRenderer.invoke('agent:chats', agentId),
   openAgent: (agentId: string) => ipcRenderer.send('agent:open', agentId),
+  /** The panel's ×: puts a waiting card away in the pill, else closes. */
+  close: () => ipcRenderer.send('ui:close'),
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => ipcRenderer.send('connect:open', url),
   todayReminders: (list?: string) => ipcRenderer.invoke('today:reminders', list),

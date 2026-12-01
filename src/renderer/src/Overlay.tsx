@@ -406,6 +406,9 @@ function DraftEditor({ s }: { s: UIState }) {
 const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
 
 /** pill (resting or live status), compact (listening/thinking/speaking), dictation, or the full panel. */
+/** A card on the panel that waits for the user (the × then puts it away instead of closing it). */
+const waitingBlock = (s: UIState) => Boolean(s.panel?.blocks.some((b) => b.type === 'choices' || b.type === 'ask' || b.type === 'agentAsk' || b.type === 'recordAsk' || (b.type === 'form' && b.data.step !== 'submitted')))
+
 function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
@@ -413,6 +416,7 @@ function modeOf(s: UIState): Mode {
   // Headphones just connected: a short moment, even over an answer left open (it comes back after).
   if (s.accessory && s.phase === 'idle' && !s.confirm && !s.ringing && !s.draft && !s.homeAttached) return 'accessory'
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
+  if (s.held && s.phase === 'idle' && !s.ringing) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
   if (s.dropTarget && !s.confirm) return 'drop'
   if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'
@@ -1166,8 +1170,9 @@ export function Overlay() {
                     </button>
                     <button
                       className="icon-btn"
-                      onClick={() => window.watson.dismiss()}
-                      aria-label="Close"
+                      onClick={() => window.watson.close()}
+                      aria-label={s.confirm || waitingBlock(s) ? 'Put away (it waits in the pill)' : 'Close'}
+                      title={s.confirm || waitingBlock(s) ? 'Put away · it waits in the pill' : undefined}
                     >
                       <Close size={15} />
                     </button>

@@ -148,6 +148,8 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: `draft-${s.parked.text.length}`, text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
   // A mode just switched on says so for a moment (after that the orb's shape and colour show it).
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
+  // A panel put away while it waits for the user: it stays here until they open it again.
+  if (s.held) return [{ key: 'held', text: s.confirm ? 'Needs your OK · tap to open' : 'Waiting for you · tap to open', tone: 'attention' }]
   // Your AIs waiting on you come first: the attention tone, with how many are waiting.
   const waiting = (s.asks ?? []).filter((a) => a.state === 'open')
   const one = waiting.length === 1 ? waiting[0] : null

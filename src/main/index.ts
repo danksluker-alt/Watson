@@ -810,6 +810,8 @@ function syncVeil() {
 }
 // After the change has reached every listener (setting state inside one would let a stale copy win).
 store.on('change', () => setImmediate(syncVeil))
+// A card put away in the pill that got answered (by voice, or it went away): nothing waits any more.
+store.on('change', () => setImmediate(() => store.state.held && !waitsForUser() && store.set({ held: false })))
 
 function setHidden(hidden: boolean) {
   setSettings({ hidden })
@@ -1396,6 +1398,10 @@ let attentionTimer: NodeJS.Timeout | null = null
 
 /** Echo cancellation on the mic, as the helper says (null: not known yet, counted as off). */
 let echoCancel: boolean | null = null
+/** Watson's voice goes to headphones (helper `{ev:"output"}`): talking over it is safe even without echo cancellation. */
+let headphones = false
+/** Can the mic be open while Watson speaks without hearing it? */
+const talkOverOK = () => echoCancel === true || headphones
 /** What Watson said lately: words heard while its voice can reach the mic are compared with these. */
 const spokenLog: { text: string; at: number }[] = []
 /** When the sentence being spoken started, and when Watson last stopped talking. */
@@ -1737,7 +1743,8 @@ function afterSpeech() {
   else if (asked) helper.send('listen.silence', { silence: ANSWER_SILENCE })
   store.set({ phase: 'listening', transcript: '' })
   clearTimer('followUp')
-  const seconds = card ? 20 : (modes.active()?.followUp ?? getSettings().followUpSeconds)
+  // Live talk stays open like a call until the user has been quiet a while; a card waits 20 s for a spoken yes.
+  const seconds = card ? 20 : (modes.active()?.followUp ?? (liveTalk ? getSettings().liveIdleSeconds : getSettings().followUpSeconds))
   listeningForCard = Boolean(card)
   timers.followUp = setTimeout(() => {
     if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
@@ -1756,7 +1763,7 @@ function cardAnswered() {
   if (!liveTalk) return stopListening(true)
   timers.followUp = setTimeout(() => {
     if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
-  }, (modes.active()?.followUp ?? getSettings().followUpSeconds) * 1000)
+  }, (modes.active()?.followUp ?? (liveTalk ? getSettings().liveIdleSeconds : getSettings().followUpSeconds)) * 1000)
 }
 
 /** Review mode: words go into an editable draft instead of straight to Watson. */
@@ -1888,7 +1895,7 @@ function onHelperEvent(e: HelperEvent) {
       const near = during || (overlap && now - speechEndedAt < 1500)
       if (near) echoWindow = e.text
       if (during) {
-        const echo = typeof e.echo === 'boolean' ? e.echo : echoCancel === true
+        const echo = (typeof e.echo === 'boolean' ? e.echo : echoCancel === true) || headphones
         // Its own voice (or too soon to tell) never stops Watson; the user's new words do.
         if (!bargeIn({ heard: e.text, spoken: recentSpoken(), echoCancel: echo, sinceSentence: now - sentenceAt, voice: e.voice })) break
         interruptedByUser()
@@ -1911,7 +1918,7 @@ function onHelperEvent(e: HelperEvent) {
       // Heard while Watson talks: only the user talking over it counts (the same test as for partials).
       if (speakingActive) {
         // (A whole utterance: the first-600-ms rule for partials doesn't apply.)
-        if (!bargeIn({ heard: e.text, spoken: recentSpoken(), echoCancel: echoCancel === true, sinceSentence: 10_000 })) {
+        if (!bargeIn({ heard: e.text, spoken: recentSpoken(), echoCancel: talkOverOK(), sinceSentence: 10_000 })) {
           console.log("[watson] ignored Watson's own voice heard by the mic")
           listening = false // this listen is over; another starts when Watson finishes
           echoWindow = ''
@@ -1946,7 +1953,9 @@ function onHelperEvent(e: HelperEvent) {
       e = { ...e, text: applyWordbook(e.text, book, { snippets: store.state.capture === 'review' }) }
       if (store.state.capture === 'review') appendDraft(e.text)
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
-      else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !modes.active()?.live)
+      // In a live conversation the user's next words are part of it (like a phone call): never "unprompted", so the
+      // mic doesn't switch off after two replies. Outside live talk a watch listen may still catch side talk.
+      else void handleUtterance(e.text, 'voice', listenKind === 'watch' && !liveTalk && !modes.active()?.live)
       break
     }
     case 'nospeech':
@@ -1960,6 +1969,10 @@ function onHelperEvent(e: HelperEvent) {
       // An older helper stopped the voice itself. Answers still waiting stay queued.
       interruptedByUser()
       break
+    case 'output':
+      if (headphones !== e.headphones) console.log(`[watson] voice on ${e.headphones ? 'headphones: talking over Watson works' : 'speakers'}`)
+      headphones = e.headphones
+      break
     case 'mic':
       if (echoCancel !== e.echo) console.log(`[watson] echo cancellation ${e.echo ? 'on' : 'off'}${e.echo ? '' : ': only the hotkey or a click interrupts Watson'}`)
       echoCancel = e.echo
@@ -1971,7 +1984,7 @@ function onHelperEvent(e: HelperEvent) {
       if (store.state.phase !== 'speaking') store.set({ phase: 'speaking' })
       // In a live conversation you can talk over Watson; after a dictated request the mic stays off.
       // Without echo cancellation the mic would hear Watson as well as you: it opens when Watson is done.
-      if (!listening && liveTalk && echoCancel === true) startListening('watch')
+      if (!listening && liveTalk && talkOverOK()) startListening('watch')
       break
     case 'speak.idle':
       console.log(`[watson] finished speaking${e.stopped ? ' (stopped)' : ''}`)
@@ -3189,7 +3202,7 @@ function onHotkey(mode: InputMode) {
   if (store.state.ringing) return stopRinging()
   const sinceLast = Date.now() - lastHotkeyAt
   lastHotkeyAt = Date.now()
-  store.set({ tucked: false }) // you called Watson: show it, even over the dashboard
+  store.set({ tucked: false, held: false }) // you called Watson: show it, even over the dashboard (and a card put away)
   console.log(`[watson] hotkey (${mode}) while ${store.state.phase}`)
   if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
   switch (store.state.phase) {
@@ -3219,6 +3232,25 @@ function onHotkey(mode: InputMode) {
       liveTalk = mode === 'live'
       return startListening('fresh')
   }
+}
+
+/** Something on the panel waits for the user: an OK, a pick, a box to fill, an AI's question, a form to check. */
+function waitsForUser(): boolean {
+  const s = store.state
+  if (setup.active) return false
+  if (s.confirm || confirmQueue.length) return true
+  return Boolean(s.panel?.blocks.some((b) => b.type === 'choices' || b.type === 'ask' || b.type === 'agentAsk' || b.type === 'recordAsk' || (b.type === 'form' && b.data.step !== 'submitted')))
+}
+
+/** Folds a waiting panel into the pill (voice and mic stop; nothing is declined or dropped). */
+function holdPanel() {
+  stopSpeech()
+  if (listening) helper.send('listen.cancel')
+  listening = false
+  liveTalk = false
+  clearTimer('followUp')
+  store.set({ held: true, phase: 'idle', transcript: '' })
+  console.log('[watson] a waiting card was put away in the pill')
 }
 
 function dismiss() {
@@ -3252,6 +3284,7 @@ function dismiss() {
   clearTimer('noSpeech')
   clearTimer('followUp')
   store.set({
+    held: false,
     phase: 'idle',
     panel: null,
     reply: '',
@@ -4020,7 +4053,7 @@ const agentAsks = new AgentAsks({
   announce: (spoken, panel) => announce(spoken, panel, 'answer'),
   show: (panel) => store.set({ panel, expanded: true, tucked: false }),
   // Waiting quietly for a follow-up isn't busy (announce speaks then, like any answer); words being said are.
-  busy: () => (store.state.phase === 'listening' && Boolean(store.state.transcript.trim())) || Boolean(activeDraft()) || Boolean(store.state.confirm) || Boolean(store.state.dictating) || setup.active,
+  busy: () => (store.state.phase === 'listening' && Boolean(store.state.transcript.trim())) || Boolean(activeDraft()) || Boolean(store.state.confirm) || Boolean(store.state.held) || Boolean(store.state.dictating) || setup.active,
   focusOn,
   looking: () => Boolean(liveOverlay()?.isFocused() || (homeWin && !homeWin.isDestroyed() && homeWin.isFocused())),
   notify,
@@ -4169,6 +4202,8 @@ function registerIpc() {
   // Only take keyboard focus when the user chooses to type, never on hover.
   ipcMain.on('ui:focus', () => liveOverlay()?.focus())
   ipcMain.on('ui:toggleListen', () => {
+    // A panel put away while it waits: a tap brings the same card back.
+    if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
     // Things waiting for the conversation to end (the pill counts them): a click says them now.
@@ -4207,6 +4242,14 @@ function registerIpc() {
   ipcMain.on('ui:dismiss', () => {
     stopRinging()
     if (store.state.shelfOpen) store.set({ shelfOpen: false })
+    dismiss()
+  })
+  // The panel's ×: a panel that waits for the user (an OK, a pick, a box to fill) is put away in the pill instead of
+  // thrown away, so they can look at something else and come back to the same card. Cancel on the card (or Esc) declines.
+  ipcMain.on('ui:close', () => {
+    stopRinging()
+    if (store.state.shelfOpen) store.set({ shelfOpen: false })
+    if (waitsForUser()) return holdPanel()
     dismiss()
   })
   ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))

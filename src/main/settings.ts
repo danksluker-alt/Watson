@@ -48,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   neuralSpeed: 1,
   echoCancellation: true,
   followUpSeconds: 6,
+  liveIdleSeconds: 45,
   smartRouting: true,
   modelSource: 'key',
   webSearch: true,

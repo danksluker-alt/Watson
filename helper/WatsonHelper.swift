@@ -426,6 +426,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         lastBufferAt.set(Date().timeIntervalSince1970)
         log("Microphone started: \(Int(inFormat.sampleRate)) Hz, \(inFormat.channelCount) ch, echo cancellation \(input.isVoiceProcessingEnabled ? "on" : "off")")
         reportEcho()
+        AccessoryWatch.reportOutput() // headphones plugged into the jack don't change the default device
     }
 
     /// Echo cancellation on the mic right now (as far as the helper can tell).
@@ -4297,7 +4298,38 @@ enum AccessoryWatch {
         return "headphones"
     }
 
+    /// Is Watson's voice going to headphones (Bluetooth, AirPods, USB headset, or the headphone jack)? Then the mic
+    /// can't hear Watson, so talking over it works even without echo cancellation.
+    static func headphonesOut() -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &device) == noErr, device != 0 else { return false }
+        var tAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var transport: UInt32 = 0
+        var tsz = UInt32(MemoryLayout<UInt32>.size)
+        _ = AudioObjectGetPropertyData(device, &tAddr, 0, nil, &tsz, &transport)
+        if transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE || transport == kAudioDeviceTransportTypeUSB { return true }
+        // The built-in output with something in the headphone jack reports the data source 'hdpn'.
+        var dsAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSource, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        var source: UInt32 = 0
+        var dsz = UInt32(MemoryLayout<UInt32>.size)
+        if AudioObjectGetPropertyData(device, &dsAddr, 0, nil, &dsz, &source) == noErr, source == 0x6864_706E { return true } // 'hdpn'
+        return false
+    }
+
+    static var headphonesReported: Bool?
+    static func reportOutput() {
+        let on = headphonesOut()
+        if headphonesReported == on { return }
+        headphonesReported = on
+        emit(["ev": "output", "headphones": on])
+    }
+
     static func start() {
+        reportOutput()
+        var outAddr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &outAddr, DispatchQueue.main) { _, _ in reportOutput() }
         known = Set(outputs().map { $0.0 })
         var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, DispatchQueue.main) { _, _ in

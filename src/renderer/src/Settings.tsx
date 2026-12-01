@@ -648,8 +648,8 @@ export function SettingsPage() {
         <Row label="Let me talk over Watson on speakers" hint="Echo cancellation: the mic ignores Watson's own voice">
           <Toggle on={s.echoCancellation} onChange={(v) => save({ echoCancellation: v })} />
         </Row>
-        <Row label="Keep listening after answers" hint="Seconds to wait for a follow-up">
-          <input type="number" className="narrow" min={0} max={20} value={s.followUpSeconds} onChange={(e) => save({ followUpSeconds: Number(e.target.value) })} />
+        <Row label="Live talk waits for you" hint="Seconds of quiet before a live conversation ends">
+          <input type="number" className="narrow" min={10} max={300} value={s.liveIdleSeconds} onChange={(e) => save({ liveIdleSeconds: Math.max(10, Math.min(300, Number(e.target.value) || 45)) })} />
         </Row>
         </Group>
 

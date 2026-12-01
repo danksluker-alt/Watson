@@ -299,7 +299,14 @@ await scenario('Pill at rest', async () => {
   await overlay.mouse.move(5, 700)
   await shot('01-pill')
   // At rest it's a small circle: nothing to report.
-  const w = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().width)
+  // Right after first-run setup a short note (its last card, a hello) may still be fading: wait for the circle.
+  const w = await until(async () => {
+    const x = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().width)
+    return x <= 40 ? x : null
+  }, 10_000).catch(async () => {
+    const t = await overlay.evaluate(() => document.querySelector('.island')?.textContent?.trim().slice(0, 80))
+    throw new Error(`resting pill is still wide after 10 s, expected the circle (it says “${t}”)`)
+  })
   assert(w <= 40, `resting pill is ${w}px wide, expected the circle`)
   await overlay.click('.pill')
   await until(async () => (await helper('/state')).listening, 4000)
@@ -986,6 +993,28 @@ await scenario('Group chat by name: "text the family group chat" sends after the
   const said = await until(async () => ((await askState()).reply ?? '').match(/Slack or Teams[^.?]*[.?]/)?.[0], 15_000)
   assert(!(await helper('/state')).groupSends.some((g) => /late/.test(g.text ?? '')), 'sent to a wrong group')
   return `sent to Family after Send; for a missing group Watson offered: "${said}"`
+})
+
+await scenario('A card waiting for you can be put away: × folds it into the pill, a tap brings the same card back, still unsent', async () => {
+  await reset()
+  await talk('Text the family group chat dinner is at 7')
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Send")', { timeout: 20_000 })
+  const before = (await helper('/state')).groupSends.length
+  await overlay.click('.panel-actions .icon-btn[aria-label^="Put away"]')
+  const note = await until(async () => {
+    const st = await askState()
+    return st.held && !(await overlay.$('.panel')) ? await overlay.textContent('.pill').catch(() => '') : null
+  }, 6000)
+  assert(/Needs your OK/.test(note), `pill ${note}`)
+  assert((await askState()).confirm, 'the card was declined')
+  await sleep(600)
+  await overlay.click('.pill')
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Send")', { timeout: 6000 })
+  assert((await helper('/state')).groupSends.length === before, 'sent while put away')
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => (await helper('/state')).groupSends.length === before + 1, 8000)
+  await until(async () => !(await askState()).held, 3000)
+  return `put away in the pill ("${note.trim()}"), reopened by a tap, sent only after Send`
 })
 
 await scenario('Spreadsheet: "put 450 for food in my budget spreadsheet" reads it, shows the change, saves only after the OK, keeps a backup', async () => {
