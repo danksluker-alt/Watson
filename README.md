@@ -134,9 +134,11 @@ types into your other AIs (that stays in your own words).
 - **Esc** stops a listen right away, even when another app is in front: Watson holds Esc only while it's
   listening, thinking or speaking, so Esc in other apps is untouched when it's idle. The island goes
   straight back to its resting size; dictated words so far are kept (a small dot on the circle, a click
-  brings them back), and an empty listen leaves nothing.
+  brings them back), and an empty listen leaves nothing. While a card waits for your OK, Esc typed in another
+  app only stops Watson talking or listening: the card stays until you answer it on screen.
 
-After it answers, Watson listens for a few seconds so you can just keep talking ("and tomorrow?").
+After it answers, Watson listens for a few seconds so you can just keep talking ("and tomorrow?"). When it has
+just asked you something ("Who is it for?"), it gives you a longer pause to think.
 If what it hears isn't meant for it, like you talking to someone else or thinking aloud, it stays quiet
 and stops listening. Talking over Watson stops it, but answers from your AIs that are still waiting to be
 read aren't lost.
@@ -194,7 +196,12 @@ macOS doesn't open its own picker.
 into the app I'm in*, hands-free): your words are typed at the cursor of the app you're in, nothing goes
 to Watson's model. Say "comma", "period", "question mark", "colon", "new line", "new paragraph";
 **"scratch that"** removes the last thing you dictated, **"capitalize that"** and **"all caps that"** change
-it. Handled on this Mac, free.
+it. Handled on this Mac, free. If there's no text box in front (a web page, a list, the desktop), nothing is
+typed: the words wait on the pill instead. **⌃⌘V** pastes your last dictation again wherever you click.
+
+While you dictate, the Mac's own sound (music, a video) is muted so the mic hears only you, and comes back as it
+was when you stop (Settings → Talking → *Quiet the Mac while I dictate*). Letting go of the key no longer cuts
+off your last word: Watson listens a moment longer and waits for the final words.
 
 ## Record a lecture or a call
 
@@ -227,6 +234,8 @@ or meeting name from your calendar, and the time.
 - **"Start a focus session"** (or "focus for 50 minutes"): a timer whose light fills the pill's lower edge; a
   5-minute break starts when it ends.
 - **"Keep my Mac awake for 2 hours"** / **"Let my Mac sleep"**: the pill shows the time left.
+- **"Set a pasta timer for 8 minutes"**, "cancel the timer", **"pause"**, "next song", "resume", **"open Safari"**:
+  done right away with no AI call (anything less plain, like a song by name, still goes to Claude).
 - The pill notes small things for a moment: **Copied** (how much, never what), **Screenshot saved**, **Charging**.
   Each can be turned off in Settings → Look.
 - Typing into another app by voice, a soft **glow sits at your text cursor** and swells as you speak; while Watson
@@ -295,7 +304,8 @@ holds until you switch.
 
 - **Claude Haiku 5.5** answers most questions, for about $0.0002 each.
 - **Claude Sonnet 5.5** is used only for requests that look like they need reasoning.
-- Only the last 6 exchanges are sent, as plain text.
+- Only the last 6 exchanges are sent, as plain text, and none after 10 quiet minutes (a new topic
+  doesn't pay for an old one).
 - The system prompt stays the same all day, so it can be cached.
 - A **daily budget** (default $0.50) stops API calls once it's reached.
 
@@ -397,6 +407,8 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
 
 - Anything that sends, deletes, buys, posts, merges or deploys shows the full request and waits
   for you to say "send" or click **Send**.
+- **Secrets stay on your Mac.** API keys, tokens, private keys and card numbers in what you say, copy or
+  show Watson are replaced by a label (`[hidden:api-key]`) before anything goes to Claude or into history.
 - **An OK is for exactly what's on the card.** Each card carries a hash of its payload (recipient,
   text, date…). You can edit a hand-off's text on the card; Send then approves the text as it stands.
   If the payload changes after you looked (an edit lands, a new version arrives), an OK for the old one
