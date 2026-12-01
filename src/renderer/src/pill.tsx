@@ -57,7 +57,7 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
       if (active.some((j) => j.status === 'confirming')) items.push({ key, text: `${names} · needs your OK`, tone: 'attention' })
       else if (active.length) {
         const inCount = g.filter((j) => j.status === 'reading' || j.status === 'done').length
-        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : `${inCount} of ${g.length} in · ${since}`, tone: 'job', agents: g.map((x) => x.agent) })
+        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : inCount === 0 ? `Asking ${names} · ${since}` : `${inCount} of ${g.length} answered · ${since}`, tone: 'job', agents: g.map((x) => x.agent) })
       } else if (recent) items.push({ key, text: `${names} compared`, tone: 'done' })
       continue
     }
@@ -82,6 +82,9 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
   return items
 }
 
+/** "tea" → "Tea": a timer's label starts with a capital in the pill. */
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 function timerItems(timers: TimerItem[], now: number): LiveItem[] {
   return timers
     .filter((t) => t.endsAt > now && (t.kind === 'timer' || t.endsAt - now < 30 * 60_000))
@@ -90,7 +93,7 @@ function timerItems(timers: TimerItem[], now: number): LiveItem[] {
       key: t.id,
       // How much of a countdown has gone (the light filling the island's edge).
       ...(t.kind === 'timer' ? { progress: Math.max(0, Math.min(1, 1 - (t.endsAt - now) / (t.durationSec * 1000))) } : {}),
-      text: t.kind === 'timer' ? `${t.label ? short(t.label, 14) : 'Timer'} · ${countdown(t.endsAt - now)}` : `${t.label ? short(t.label, 14) : 'Alarm'} at ${clock(t.endsAt)}`,
+      text: t.kind === 'timer' ? `${t.label ? cap(short(t.label, 14)) : 'Timer'} · ${countdown(t.endsAt - now)}` : `${t.label ? cap(short(t.label, 14)) : 'Alarm'} at ${clock(t.endsAt)}`,
       tone: 'timer' as const,
     }))
 }
@@ -152,7 +155,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ? [
         {
           key: `ask-${waiting[waiting.length - 1].id}`,
-          text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} · ${waiting[0].kind === 'approval' ? 'needs approval' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`,
+          text: waiting.length > 1 ? `${waiting.length} AIs are waiting on you` : `${waiting[0].agent} ${waiting[0].kind === 'approval' ? 'needs your OK' : waiting[0].kind === 'file' ? 'needs a file' : 'has a question'}`,
           tone: 'attention' as const,
           ...(one ? { agents: [one.agent] } : {}),
           ...(one && allow && deny ? { ask: { id: one.id, hash: one.hash, allow, deny } } : {}),

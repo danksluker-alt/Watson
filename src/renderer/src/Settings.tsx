@@ -425,21 +425,18 @@ export function SettingsPage() {
             ))}
           </div>
         </Row>
-        <Row label="Little moments" hint="A short note on the pill when you copy something, save a screenshot or plug in.">
-          <div className="segmented light">
-            {(
-              [
-                ['feedbackCopy', 'Copy'],
-                ['feedbackScreenshots', 'Screenshots'],
-                ['feedbackCharging', 'Charging'],
-              ] as const
-            ).map(([k, label]) => (
-              <button key={k} className={s[k] ? 'on' : ''} onClick={() => void save({ [k]: !s[k] })} aria-pressed={s[k]}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </Row>
+        {/* Three separate switches (a segmented control read as one choice among three). */}
+        {(
+          [
+            ['feedbackCopy', 'Note when I copy something'],
+            ['feedbackScreenshots', 'Note when I take a screenshot'],
+            ['feedbackCharging', 'Note when I plug in to charge'],
+          ] as const
+        ).map(([k, label]) => (
+          <Row key={k} label={label} hint="A short note on the pill for a moment, nothing spoken.">
+            <Toggle on={s[k]} onChange={(v) => void save({ [k]: v })} />
+          </Row>
+        ))}
         <div className="look-preview">
           <LightPreview intensity={s.lightIntensity ?? 'normal'} />
         </div>

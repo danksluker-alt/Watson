@@ -76,6 +76,9 @@ export function SetupCard({ data }: { data: SetupStep }) {
             <i key={i} className={i < data.index ? 'done' : i === data.index ? 'on' : ''} />
           ))}
         </span>
+        <span className="setup-count" aria-hidden>
+          {data.index + 1} of {data.total}
+        </span>
       </div>
       <div className="setup-main">
         {data.visual === 'permission' && <span className="setup-perm">{PERM_ICON[data.id]}</span>}

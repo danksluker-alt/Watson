@@ -798,7 +798,7 @@ await scenario('Send my resume to Claude: from the Files library, a question ans
   // Put away: the pill turns to the attention tone with a count; a click brings the card back.
   await overlay.evaluate(() => window.watson.dismiss())
   await overlay.waitForSelector('.island[data-attention] .pill-badge:has-text("1")', { timeout: 5000 })
-  assert((await overlay.textContent('.pill')).includes('Claude · has a question'), `pill: ${await overlay.textContent('.pill')}`)
+  assert((await overlay.textContent('.pill')).includes('Claude has a question'), `pill: ${await overlay.textContent('.pill')}`)
   await sleep(1000) // the island folds back into the pill
   await shot('82-pill-waiting')
   // One reminder after 10 minutes at most.
@@ -1608,9 +1608,9 @@ await scenario('Ask two AIs at once; live pill; side-by-side comparison', async 
   // Notes take turns (an earlier answer may still be showing): wait for the comparison's.
   const live = await until(async () => {
     const t = (await overlay.$('.pill-label.live')) && (await overlay.textContent('.pill-label.live'))
-    return t && /of 2 in|Comparing/.test(t) ? t : null
+    return t && /Asking|answered|Comparing/.test(t) ? t : null
   }, 12_000)
-  assert(/of 2 in|Comparing/.test(live) && (await overlay.$$('.pill-agents .agent-mark')).length === 2, `pill said "${live}"`)
+  assert(/Asking|answered|Comparing/.test(live) && (await overlay.$$('.pill-agents .agent-mark')).length === 2, `pill said "${live}"`)
   await shot('29-pill-live')
   await until(async () => (await spokenText()).includes('more complete'), 40_000)
   await overlay.waitForSelector('.compare-grid', { timeout: 5000 })

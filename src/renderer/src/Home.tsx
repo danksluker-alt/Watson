@@ -43,11 +43,12 @@ function byDay(turns: HistoryTurn[]) {
 }
 
 /** An icon and one short line. */
-function Empty({ icon, text, tone }: { icon: React.ReactNode; text: string; tone: string }) {
+function Empty({ icon, text, tone, hint }: { icon: React.ReactNode; text: string; tone: string; hint?: string }) {
   return (
     <div className="home-empty">
       <div className={`empty-icon ${tone}`}>{icon}</div>
       <p>{text}</p>
+      {hint && <p className="empty-hint">{hint}</p>}
     </div>
   )
 }
@@ -81,7 +82,7 @@ function Automations({ s }: { s: UIState | null }) {
   return (
     <div className="auto-page">
       <RoutinesSection s={s} head={<SectionHead icon={<Sparkle size={12} />} tone="auto" title="Routines" />} />
-      {!list.length && !timers.length && <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" />}
+      {!list.length && !timers.length && <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" hint="Try: “Every weekday at 8, read me my calendar” or “Turn my Mac off at 11 tonight”" />}
       {list.length > 0 && (
         <section>
           <SectionHead icon={<Bolt size={12} />} tone="auto" title="Scheduled" />
@@ -214,6 +215,8 @@ export function HomePage() {
   const [text, setText] = useState('')
   const [focus, setFocus] = useState<HomeFocus | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  // Turns that arrive while the window is open slide in; the ones already there don't animate on open.
+  const openedAt = useRef(Date.now())
   // Tab changes slide the way the sidebar goes (down the list = from the right), with a soft sweep of light.
   // Worked out once per tab change, during render, so a later re-render can't flip it back to 'next'.
   const prevTab = useRef(tab)
@@ -286,7 +289,7 @@ export function HomePage() {
   const groups = byDay(turns)
 
   const renderTurn = (t: HistoryTurn) => (
-                  <div key={t.id} className="turn">
+                  <div key={t.id} className={t.at > openedAt.current ? 'turn fresh' : 'turn'}>
                     {t.you && (
                       <div className="bubble you">
                         {t.you}

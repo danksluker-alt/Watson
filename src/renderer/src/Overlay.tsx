@@ -71,7 +71,8 @@ function statusText(s: UIState): string {
     case 'thinking':
       return running?.text ? `${running.text}…` : 'Thinking…'
     case 'speaking':
-      return 'Watson'
+      // Reading a brief or an answer with a card: its title ("Daily brief", "Apple"), else Watson.
+      return s.panel?.title ?? 'Watson'
     default:
       return s.panel?.title ?? 'Watson'
   }

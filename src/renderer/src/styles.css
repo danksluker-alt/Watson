@@ -3490,6 +3490,28 @@ html[data-view='home'] body {
   opacity: 0.75;
 }
 
+/* A new turn: your words rise in first, Watson's answer a beat after. */
+.turn.fresh .bubble.you {
+  animation: turn-rise 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+.turn.fresh .bubble.watson,
+.turn.fresh .turn-blocks {
+  animation: turn-rise 0.38s cubic-bezier(0.2, 0.9, 0.3, 1) 0.08s both;
+}
+@keyframes turn-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+    filter: blur(2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn.fresh .bubble,
+  .turn.fresh .turn-blocks {
+    animation: none;
+  }
+}
+
 .bubble .stamp {
   display: block;
   margin-top: 3px;
@@ -4935,6 +4957,15 @@ html[data-view='home'] body {
   font-size: 13.5px;
 }
 
+/* An example of what to say, under an empty tab's line. */
+.home-empty p.empty-hint {
+  max-width: 340px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--label-3);
+}
+
 kbd {
   display: inline-block;
   min-width: 26px;
@@ -5308,6 +5339,13 @@ kbd {
 .setup-dots {
   display: flex;
   gap: 5px;
+}
+.setup-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-3);
 }
 
 .setup-dots i {
@@ -9900,9 +9938,11 @@ html[data-view='webclip'] body {
   transition: background 0.15s, color 0.15s;
 }
 .files-cat:hover { background: rgba(255, 255, 255, 0.1); color: var(--label); }
+/* The picked category: the same tinted chip as the AI agents tab, in the accent colour. */
 .files-cat.on {
-  background: rgba(255, 255, 255, 0.92);
-  color: #111;
+  color: #fff;
+  background: rgba(var(--accent-rgb), 0.22);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.65), 0 0 14px -6px rgba(var(--accent-rgb), 0.9);
 }
 .files-cat-n {
   font-size: 11px;
