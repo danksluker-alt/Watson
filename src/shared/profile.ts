@@ -36,6 +36,8 @@ export type BrainProfile = {
   /** How the user likes things done, and the tools they use (global). */
   prefs: BrainItem[]
   suggestions: BrainSuggestion[]
+  /** Repeated requests already offered as a routine (normalized words), so each is offered once. */
+  offeredRepeats?: string[]
   /** The newest history turn a digest has read. */
   digestedThrough: number
   lastDigestAt: number
@@ -124,6 +126,7 @@ export function normalizeProfile(raw: unknown): BrainProfile {
   p.suggestions = (Array.isArray(r.suggestions) ? r.suggestions : [])
     .filter((s): s is BrainSuggestion => Boolean(s) && typeof s.text === 'string' && typeof s.id === 'string')
     .slice(-MAX_SUGGESTIONS)
+  p.offeredRepeats = (Array.isArray(r.offeredRepeats) ? r.offeredRepeats : []).filter((x): x is string => typeof x === 'string').slice(-50)
   p.digestedThrough = num(r.digestedThrough)
   p.lastDigestAt = num(r.lastDigestAt)
   p.lastDigestUsd = num(r.lastDigestUsd)

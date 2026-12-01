@@ -12,7 +12,9 @@ clipboard markers and the restore that yields to a newer copy in `helper/WatsonH
 secret patterns in `src/shared/secrets.ts` (from `brain/src/mask.ts`), and the helper's stop tail and wait for the
 recognizer's final result (`stopGracefully`, after `FlowDictation`/`MacDictation`), and the text-box check before a
 paste (`focusTakesText`, `wakeAccessibility`, from `FlowDictation`), and muting the Mac while dictating (`SystemMute`,
-from `NotchBuddy/Sources/App/SystemMute.swift`). Only code is used; Coucou's name, its Mochi
+from `NotchBuddy/Sources/App/SystemMute.swift`), the call-echo word matching in `src/shared/recording.ts`
+(`withoutEcho`, from `NoteModels.removingEchoWords`), and the voice gate for the wake phrase in the helper (after
+`Voice/EnergyVAD.swift` and `Voice/WakeSpotter.swift`). Only code is used; Coucou's name, its Mochi
 character, icons, sounds and media are not (they are not covered by its MIT License).
 
 ```

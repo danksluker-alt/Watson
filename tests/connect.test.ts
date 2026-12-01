@@ -114,3 +114,13 @@ test('a spoken name matches whole words of a sender, never part of one', async (
   assert.ok(!nameMatches('Ana', 'Anabel Costa'))
   assert.ok(!nameMatches('', 'Anyone'))
 })
+
+test('mail that sorts itself: newsletters and automatic notices; people go to the model', async () => {
+  const { triageLocally } = await import('../src/shared/connect.ts')
+  assert.equal(triageLocally({ sender: 'The Verge <newsletter@theverge.com>', subject: 'Top stories', snippet: 'Read more' }), 'newsletter')
+  assert.equal(triageLocally({ sender: 'Shop', address: 'deals@shop.com', subject: 'Sale', snippet: '' }), 'newsletter')
+  assert.equal(triageLocally({ sender: 'Ana', address: 'ana@gmail.com', subject: 'Weekly', snippet: 'Click to unsubscribe' }), 'newsletter')
+  assert.equal(triageLocally({ sender: 'GitHub', address: 'noreply@github.com', subject: 'New sign-in', snippet: '' }), 'fyi')
+  assert.equal(triageLocally({ sender: 'Amazon', address: 'ship@amazon.com', subject: 'Your order has shipped', snippet: '' }), 'fyi')
+  assert.equal(triageLocally({ sender: 'Sarah Kim', address: 'sarah@acme.com', subject: 'Launch moved?', snippet: 'Can you check the deck before Friday' }), null)
+})

@@ -74,7 +74,7 @@ export const wordCount = (segs: RecordSegment[]) => segs.reduce((n, s) => n + s.
 
 /** The transcript as plain text. A call labels whose side each stretch is ("Me" / "Call"). */
 export function transcriptText(segs: RecordSegment[], kind: RecordKind): string {
-  const sorted = [...segs].sort((a, b) => a.at - b.at)
+  const sorted = (kind === 'call' ? withoutEcho(segs) : [...segs]).sort((a, b) => a.at - b.at)
   const both = kind === 'call' && sorted.some((s) => s.src === 'mic') && sorted.some((s) => s.src === 'call')
   const out: string[] = []
   let last: RecordSegment['src'] | null = null
@@ -162,4 +162,62 @@ export function notesHtml(title: string, markdown: string): string {
 export function fileTitle(title: string, at: number): string {
   const d = new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   return `${title.replace(/[/:\\]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 70)} — ${d}`
+}
+
+const tokens = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean)
+
+/**
+ * Without headphones the mic hears the other side of a call too, so their words would appear twice (once as
+ * "Call", once as "Me"). Runs of 3+ of the mic's words that the call said in the same order within a few
+ * seconds are the echo and are dropped (one word missed, added or heard differently doesn't break a run);
+ * a mic sentence with almost nothing left goes entirely.
+ * Ported from Coucou's NoteModels.removingEchoWords (MIT, Louis Raillé: THIRD_PARTY_NOTICES.md), per
+ * sentence instead of per word since Watson keeps sentence times only.
+ */
+export function withoutEcho(segs: RecordSegment[], windowMs = 6000, minRun = 3): RecordSegment[] {
+  const call = segs.filter((s) => s.src === 'call')
+  if (!call.length) return [...segs]
+  const out: RecordSegment[] = []
+  for (const seg of segs) {
+    if (seg.src !== 'mic') {
+      out.push(seg)
+      continue
+    }
+    const words = seg.text.trim().split(/\s+/).filter(Boolean)
+    const a = words.map((w) => tokens(w).join(''))
+    const b = call.filter((c) => Math.abs(c.at - seg.at) <= windowMs).flatMap((c) => tokens(c.text))
+    const echo = new Array<boolean>(words.length).fill(false)
+    let i = 0
+    while (i < a.length) {
+      let span = 0
+      if (a[i]) {
+        for (let j = 0; j < b.length; j++) {
+          if (b[j] !== a[i]) continue
+          let x = i + 1
+          let y = j + 1
+          let run = 1
+          while (x < a.length && y < b.length) {
+            if (a[x] === b[y]) {
+              run++
+              x++
+              y++
+            } else if (y + 1 < b.length && a[x] === b[y + 1]) y++
+            else if (x + 1 < a.length && a[x + 1] === b[y]) x++
+            else if (x + 1 < a.length && y + 1 < b.length && a[x + 1] === b[y + 1]) {
+              x++
+              y++
+            } else break
+          }
+          if (run >= minRun) span = Math.max(span, x - i)
+        }
+      }
+      if (span > 0) {
+        for (let k = i; k < i + span; k++) echo[k] = true
+        i += span
+      } else i++
+    }
+    const kept = words.filter((_, k) => !echo[k])
+    if (kept.length >= 2 || (kept.length && kept.length === words.length)) out.push(kept.length === words.length ? seg : { ...seg, text: kept.join(' ') })
+  }
+  return out
 }

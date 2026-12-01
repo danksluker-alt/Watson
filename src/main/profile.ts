@@ -6,6 +6,7 @@
 // one Haiku call reads the new turns (clipped to ~3k tokens) and the current profile (~1k tokens)
 // and answers with a JSON patch, which is validated and capped (shared/profile.ts). "Remember
 // that…" still saves at once. The old memory tool's facts (memory.json) are folded in once.
+import { normalizeRequest, repeatedRequests, repeatSuggestion } from '../shared/repeats'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -166,13 +167,21 @@ export class Profile extends EventEmitter {
   }
 
   /** One gentle suggestion not offered yet (for a daily brief); it's marked so it's offered only once. */
-  nextSuggestion(): string | null {
+  /** One suggestion for a daily brief: the digest's first, else a request the user keeps repeating (local). */
+  nextSuggestion(turns: HistoryTurn[] = []): string | null {
     this.load()
     const s = this.p.suggestions.find((x) => !x.offered)
-    if (!s) return null
-    s.offered = true
+    if (s) {
+      s.offered = true
+      this.save()
+      return s.text
+    }
+    const offered = new Set(this.p.offeredRepeats ?? [])
+    const r = repeatedRequests(turns, Date.now()).find((x) => !offered.has(normalizeRequest(x.text)))
+    if (!r) return null
+    this.p.offeredRepeats = [...offered, normalizeRequest(r.text)].slice(-50)
     this.save()
-    return s.text
+    return repeatSuggestion(r)
   }
 
   // ---- The Brain page ----

@@ -17,7 +17,7 @@ export type HelperEvent =
   | { ev: 'bargein' }
   /** Echo cancellation came on or went off for the mic (the plain-mic fallback, or a retry that worked). */
   | { ev: 'mic'; echo: boolean }
-  | { ev: 'wake' }
+  | { ev: 'wake'; continued?: boolean; session?: number }
   /** The hold-to-talk key went down or up, or another key was pressed while it was held. */
   | { ev: 'ptt'; state: 'down' | 'up' | 'other' }
   /** The hold-to-talk key can't be watched (Input Monitoring is off). */

@@ -288,3 +288,21 @@ export type ConnectAPI = {
   /** Draft card: bring Mail (and its draft window) to the front. */
   openMail: () => void
 }
+
+/**
+ * Mail that sorts itself, with no model call: bulk mail (an unsubscribe link, a marketing or newsletter
+ * sender) is a newsletter; automatic notices (a no-reply sender, receipts, codes, shipping) are FYI. Anything
+ * else (a real person) is left to the model. The idea (local rules first, each with its reason) is from
+ * Coucou's MailTriage; the rules are Watson's own.
+ */
+export function triageLocally(m: { sender: string; address?: string; subject: string; snippet: string }): TriageGroup | null {
+  const addr = (m.address ?? (/<([^>]+)>/.exec(m.sender)?.[1] ?? m.sender)).toLowerCase()
+  const local = addr.split('@')[0] ?? ''
+  const domain = addr.split('@')[1] ?? ''
+  const text = `${m.subject} ${m.snippet}`.toLowerCase()
+  const bulkSender = /^(newsletter|news|marketing|promo|promotions|offers|deals|digest|hello|info|team|updates?)\b/.test(local) || /(^|\.)(substack\.com|mailchimp|mcsv\.net|sendgrid|mailgun|beehiiv\.com|convertkit|klaviyo|hubspot(email)?\.)/.test(domain)
+  if (/\bunsubscribe\b|view (this email )?in (your )?browser|manage (your )?(email )?preferences/.test(text) || bulkSender) return 'newsletter'
+  const automatic = /^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer-daemon|bounces?|support|billing|receipts?|orders?|shipping|security|accounts?)\b/.test(local)
+  if (automatic || /\b(receipt|invoice|order (confirmation|#|number)|your order|has shipped|out for delivery|was delivered|verification code|security alert|new sign-in|password reset|one-time (code|password))\b/.test(text)) return 'fyi'
+  return null
+}

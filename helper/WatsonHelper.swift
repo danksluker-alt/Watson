@@ -115,6 +115,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     var silenceSeconds = 1.1
     /// listen.stop was asked: the mic runs a short tail, then recognition gets its final result.
     var stopping = false
+    /// The words up to "Hey Watson" in a wake session that became the request (dropped from what's heard).
+    var wakePrefix = ""
     /// When the mic last heard sound clearly above the room's noise (seconds since 1970), and that
     /// noise level (a slow average of quiet buffers). Audio thread. An "ummm" with no new words yet
     /// still counts as talking, so the turn isn't cut off mid-thought (idea from Coucou's VoiceEngine).
@@ -385,7 +387,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func scheduleEngineStop() {
         stopEngineWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.listening, self.engineRunning else { return }
+            guard let self, !self.listening, self.engineRunning, self.gate.state == .off else { return }
             self.engine.inputNode.removeTap(onBus: 0)
             self.engine.stop()
             self.engineRunning = false
@@ -397,6 +399,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     // Audio thread.
     func handleInput(_ buffer: AVAudioPCMBuffer) {
         lastBufferAt.set(Date().timeIntervalSince1970)
+        if gate.state != .off, !isListening.get() || gate.state == .collecting {
+            if let out = convert(buffer) { gateInput(buffer, out) }
+            return
+        }
         guard isListening.get() else { return }
         if let ch = buffer.floatChannelData?[0] {
             let n = Int(buffer.frameLength)
@@ -424,10 +430,16 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                 emit(["ev": "level", "value": min(1.0, Double(rms) * 12)])
             }
         }
-        guard let req = request.get(), let conv = inputConverter else { return }
+        guard let req = request.get(), let out = convert(buffer) else { return }
+        if out.frameLength > 0 { req.append(out) }
+    }
+
+    /// One input buffer in the recognizer's format (16 kHz mono). Audio thread.
+    func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let conv = inputConverter else { return nil }
         let ratio = recFormat.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: capacity) else { return }
+        guard let out = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: capacity) else { return nil }
         var fed = false
         var err: NSError?
         conv.convert(to: out, error: &err) { _, status in
@@ -438,14 +450,109 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         }
         if let err {
             if !convErrorLogged { convErrorLogged = true; log("Audio conversion failed: \(err.localizedDescription)") }
+            return nil
+        }
+        return out
+    }
+
+    // MARK: "Hey Watson" behind a voice gate
+    // Speech recognition for the wake phrase runs only while someone is talking: the mic stays on, a cheap
+    // energy check (a slow noise floor, a voice well above it) opens a recognition session, and the last
+    // ~0.6 s before it opened is fed in first, so "Hey" isn't lost. Quiet for 2 s without the phrase: the
+    // session ends and the gate waits again. (After Coucou's EnergyVAD + wake spotter, MIT.)
+
+    final class Gate {
+        enum State { case off, armed, collecting }
+        let lock = NSLock()
+        var state: State = .off
+        var ring: [AVAudioPCMBuffer] = []
+        var frames: AVAudioFrameCount = 0
+        var floor: Float = 0
+        var loud = 0
+        var calibrated = 0
+    }
+    let gate = Gate()
+
+    /// Audio thread: keep the last ~0.6 s, and open recognition when a voice starts.
+    func gateInput(_ raw: AVAudioPCMBuffer, _ out: AVAudioPCMBuffer) {
+        guard let ch = raw.floatChannelData?[0] else { return }
+        let n = Int(raw.frameLength)
+        var sum: Float = 0
+        for i in 0..<n { sum += ch[i] * ch[i] }
+        let rms = sqrt(sum / Float(max(n, 1)))
+        gate.lock.lock()
+        defer { gate.lock.unlock() }
+        gate.ring.append(out)
+        gate.frames += out.frameLength
+        while gate.frames > 9_600, gate.ring.count > 1 { gate.frames -= gate.ring.removeFirst().frameLength }
+        guard gate.state == .armed else { return }
+        // About half a second to learn the room before anything counts.
+        if gate.calibrated < 20 {
+            gate.calibrated += 1
+            gate.floor = gate.floor == 0 ? rms : gate.floor * 0.9 + rms * 0.1
             return
         }
-        if out.frameLength > 0 { req.append(out) }
+        if rms > max(0.008, gate.floor * 5) {
+            gate.loud += 1
+            if gate.loud >= 2 {
+                gate.state = .collecting
+                DispatchQueue.main.async { [weak self] in self?.openFromGate() }
+            }
+        } else {
+            gate.loud = 0
+            gate.floor = gate.floor * 0.97 + rms * 0.03
+        }
+    }
+
+    func armGate() {
+        gate.lock.lock()
+        gate.state = .armed
+        gate.loud = 0
+        gate.lock.unlock()
+        do { try ensureEngine() } catch { log("Mic for “Hey Watson” failed: \(error.localizedDescription)") }
+    }
+
+    func disarmGate() {
+        gate.lock.lock()
+        gate.state = .off
+        gate.ring.removeAll()
+        gate.frames = 0
+        gate.calibrated = 0
+        gate.lock.unlock()
+        gateQuiet?.invalidate()
+        gateQuiet = nil
+    }
+
+    var gateQuiet: Timer?
+
+    /// Main thread: a voice started. A wake session opens and gets what was heard just before.
+    func openFromGate() {
+        guard wakeWanted, gate.state == .collecting, !listening, !Rest.resting else { return disarmGate() }
+        do { try startListening(silence: nil, wake: true) } catch {
+            disarmGate()
+            emit(["ev": "error", "message": error.localizedDescription])
+            return
+        }
+        gate.lock.lock()
+        if let req = request.get() { for b in gate.ring { req.append(b) } }
+        gate.ring.removeAll()
+        gate.frames = 0
+        gate.state = .off
+        gate.lock.unlock()
+        voicedAt.set(Date().timeIntervalSince1970)
+        let sid = session
+        gateQuiet?.invalidate()
+        gateQuiet = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard sid == self.session, self.wakeMode else { self.gateQuiet?.invalidate(); self.gateQuiet = nil; return }
+            if Date().timeIntervalSince1970 - self.voicedAt.get() > 2.0 { self.restartWake(sid) }
+        }
     }
 
     // MARK: Recognition
 
     func startListening(silence: Double?, wake: Bool = false, punctuation: Bool = true) throws {
+        if !wake { disarmGate() }
         endRecognition(cancel: true)
         try checkPermissions()
         if let silence { silenceSeconds = silence }
@@ -485,6 +592,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         let sid = session
         lastText = ""
         lastChange = Date()
+        wakePrefix = ""
         stopping = false
         voicedAt.set(0)
         request.set(req)
@@ -515,17 +623,18 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func startWake() {
         wakeWanted = true
         if listening { return } // a real listen (or the wake session itself) is already running
+        // Nobody to hear (screen locked or asleep) or Low Power Mode: "Hey Watson" rests; `Rest` starts it
+        // again when that ends. (Coucou's voice engine pauses its wake word the same way.)
+        if Rest.resting { return }
         // A recognizer that fails at once would otherwise restart every 0.3 s forever.
         let now = Date()
         wakeStarts = wakeStarts.filter { now.timeIntervalSince($0) < 20 } + [now]
-        if wakeStarts.count > 8 {
+        if wakeStarts.count > 12 { // the gate opens at most every ~2.5 s, so only failures get here
             wakeWanted = false
             log("“Hey Watson” keeps failing to start; pausing it.")
             return
         }
-        do { try startListening(silence: nil, wake: true) } catch {
-            emit(["ev": "error", "message": error.localizedDescription])
-        }
+        armGate()
     }
 
     func restartWake(_ sid: Int) {
@@ -541,12 +650,44 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     func onWakeResult(_ sid: Int, text: String?, isFinal: Bool, error: String?) {
         // Watson's own voice saying its name must not wake it.
+        if let text, !isSpeaking, !isFinal, error == nil, let m = Voice.lastWakeMatch(text) {
+            // "Hey Watson, what's the weather" in one breath: the same recognition carries straight on as
+            // the request (no restart that would lose the words said meanwhile). Words before the wake
+            // phrase are dropped; the app adopts this session. (Coucou's wake spotter works the same way.)
+            wakeMode = false
+            wakeOnly.set(false)
+            wakeTimer?.invalidate()
+            wakeTimer = nil
+            silenceSeconds = 1.1
+            wakePrefix = String(text[..<m.upperBound])
+            lastText = Voice.afterWake(text, prefix: wakePrefix)
+            lastChange = Date()
+            endpointTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.checkEndpoint() }
+            emit(["ev": "wake", "continued": true, "session": sid])
+            emit(["ev": "listening", "session": sid])
+            if !lastText.isEmpty { emit(["ev": "partial", "text": lastText, "session": sid]) }
+            return
+        }
         if let text, !isSpeaking, Voice.wakePhrase.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
             endRecognition(cancel: true)
             emit(["ev": "wake"])
             return
         }
         if isFinal || error != nil { restartWake(sid) }
+    }
+
+    /// The end of the last "hey Watson" in the words heard so far.
+    static func lastWakeMatch(_ text: String) -> Range<String.Index>? {
+        let all = wakePhrase.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        guard let last = all.last else { return nil }
+        return Range(last.range, in: text)
+    }
+
+    /// The request after the wake phrase ("Hey Watson, what's the weather" → "What's the weather").
+    static func afterWake(_ text: String, prefix: String) -> String {
+        var rest = text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : (lastWakeMatch(text).map { String(text[$0.upperBound...]) } ?? text)
+        rest = rest.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",.!?")))
+        return rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
     /// Lower Watson's voice the moment the user starts talking over it; restore it if no words follow.
@@ -566,9 +707,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         outEngine.mainMixerNode.outputVolume = 1
     }
 
-    func onResult(_ sid: Int, text: String?, isFinal: Bool, error: String?) {
+    func onResult(_ sid: Int, text raw: String?, isFinal: Bool, error: String?) {
         guard sid == session, listening else { return }
-        if wakeMode { return onWakeResult(sid, text: text, isFinal: isFinal, error: error) }
+        if wakeMode { return onWakeResult(sid, text: raw, isFinal: isFinal, error: error) }
+        // A request that started with "Hey Watson": only the words after it.
+        let text = raw.map { wakePrefix.isEmpty ? $0 : Voice.afterWake($0, prefix: wakePrefix) }
         if let text, !text.isEmpty, text != lastText {
             lastText = text
             lastChange = Date()
@@ -3322,7 +3465,9 @@ func handle(_ msg: [String: Any]) {
         reply(id)
     case "wake.stop":
         voice.wakeWanted = false
+        voice.disarmGate()
         if voice.wakeMode { voice.endRecognition(cancel: true) }
+        voice.scheduleEngineStop()
         reply(id)
     case "speak":
         voice.speak(id: msg["speakId"] as? String ?? UUID().uuidString, text: msg["text"] as? String ?? "")
@@ -4049,12 +4194,53 @@ enum ClipboardWatch {
     }
 }
 
+/// When nobody can be using the Mac (screen locked or asleep) or it's in Low Power Mode, the helper's
+/// idle work rests: the pointer timer stops and "Hey Watson" lets go of the mic. Both come back after.
+enum Rest {
+    static var locked = false
+    static var screensAsleep = false
+    static var resting: Bool { locked || screensAsleep || ProcessInfo.processInfo.isLowPowerModeEnabled }
+    static var was = false
+
+    static func start() {
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in screensAsleep = true; changed() }
+        ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in screensAsleep = false; changed() }
+        let dn = DistributedNotificationCenter.default()
+        dn.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in locked = true; changed() }
+        dn.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in locked = false; changed() }
+        NotificationCenter.default.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in changed() }
+    }
+
+    static func changed() {
+        let now = resting
+        guard now != was else { return }
+        was = now
+        if now {
+            PointerWatch.stop()
+            voice.disarmGate()
+            if voice.wakeMode { voice.endRecognition(cancel: true) } // wakeWanted stays: it comes back
+            voice.scheduleEngineStop()
+        } else {
+            PointerWatch.schedule(0.125)
+            if voice.wakeWanted && !voice.listening { voice.startWake() }
+        }
+        log("Idle work \(now ? "resting" : "back")")
+    }
+}
+
 /// One light timer for the pointer: the hidden island's peek, a full-screen menu bar, and file drags.
 enum PointerWatch {
     static var timer: Timer?
     static var interval: TimeInterval = 0.125
 
+    static func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
     static func schedule(_ every: TimeInterval) {
+        guard !Rest.resting else { return stop() }
         guard timer == nil || interval != every else { return }
         timer?.invalidate()
         interval = every
@@ -4068,9 +4254,12 @@ enum PointerWatch {
             let busy = DragWatch.active || NSEvent.pressedMouseButtons & 1 == 1 || ((MenuBarWatch.enabled || MenuBarWatch.peek) && topNear)
             schedule(busy ? 0.04 : 0.125)
         }
+        // Lets macOS group the helper's wake-ups with others (less battery at rest).
+        timer?.tolerance = every * 0.3
     }
 }
 
+Rest.start()
 PointerWatch.schedule(0.125)
 
 // Read stdin on a background thread; handle commands on the main thread.

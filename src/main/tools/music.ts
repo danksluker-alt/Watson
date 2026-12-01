@@ -86,3 +86,40 @@ export async function nowPlaying(app: MusicApp): Promise<NowPlayingData | null> 
     state: state.includes('playing') ? 'playing' : 'paused',
   }
 }
+
+/**
+ * While the user talks to Watson live, music playing in Spotify or Music is turned down to a quarter so the
+ * mic hears them; `unduckMusic` puts it back unless the volume was changed meanwhile ("louder" as the
+ * command). Apps that aren't running are never launched. (Coucou's voice engine does the same.)
+ * Returns what to restore: "spotify:<volume>;music:<volume>;".
+ */
+export async function duckMusic(): Promise<string> {
+  const part = (app: string, key: string) => `
+    if application "${app}" is running then
+      tell application "${app}"
+        if player state is playing then
+          set v to sound volume
+          if v > 8 then
+            set sound volume to (round (v / 4))
+            set out to out & "${key}:" & v & ";"
+          end if
+        end if
+      end tell
+    end if`
+  return osascript(`set out to ""${part('Spotify', 'spotify')}${part('Music', 'music')}
+    return out`).catch(() => '')
+}
+
+export async function unduckMusic(ducked: string): Promise<void> {
+  const lines = [...ducked.matchAll(/(spotify|music):(\d+);/g)].map(([, key, v]) => {
+    const app = key === 'spotify' ? 'Spotify' : 'Music'
+    const low = Math.round(Number(v) / 4)
+    // Only if it's still where Watson put it (the user, or the command itself, may have changed it).
+    return `if application "${app}" is running then
+      tell application "${app}"
+        if (sound volume) is ${low} or (sound volume) is ${low - 1} or (sound volume) is ${low + 1} then set sound volume to ${v}
+      end tell
+    end if`
+  })
+  if (lines.length) await osascript(lines.join('\n')).catch(() => '')
+}

@@ -70,3 +70,18 @@ test('durations and file names', () => {
   assert.equal(duration(3_725_000), '1:02:05')
   assert.ok(!/[/:]/.test(fileTitle('A/B: notes', Date.parse('2026-11-30T16:00:00Z'))))
 })
+
+test('call echo: the other side heard through the speakers is dropped from my words', async () => {
+  const { withoutEcho, transcriptText } = await import('../src/shared/recording.ts')
+  const t0 = 1_000_000
+  const segs = [
+    { src: 'call' as const, text: 'Can we move the launch to Friday next week?', at: t0 },
+    { src: 'mic' as const, text: 'can we move the launch to Friday next week', at: t0 + 400 },
+    { src: 'mic' as const, text: 'Yes, Friday works for me.', at: t0 + 5000 },
+    { src: 'call' as const, text: 'Great, I will tell the team.', at: t0 + 9000 },
+    { src: 'mic' as const, text: 'I will tell the team about the budget too.', at: t0 + 30_000 },
+  ]
+  const kept = withoutEcho(segs).filter((s) => s.src === 'mic').map((s) => s.text)
+  assert.deepEqual(kept, ['Yes, Friday works for me.', 'I will tell the team about the budget too.'])
+  assert.ok(!/Me: can we move/i.test(transcriptText(segs, 'call')))
+})

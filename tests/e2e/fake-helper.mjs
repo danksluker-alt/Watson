@@ -848,6 +848,16 @@ http
     if (req.url === '/wake') {
       if (!waking) return res.end(JSON.stringify({ ok: false }))
       waking = false
+      if (body.continued) {
+        // Like the real helper: "Hey Watson, …" in one breath carries on as the request in the same session.
+        session++
+        listening = true
+        lastPartial = ''
+        out({ ev: 'wake', continued: true, session })
+        out({ ev: 'listening', session })
+        if (body.text) await say(body.text)
+        return res.end(JSON.stringify({ ok: true }))
+      }
       out({ ev: 'wake' })
       return res.end(JSON.stringify({ ok: true }))
     }
