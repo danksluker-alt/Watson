@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMa
 import path from 'node:path'
 import type { AskData, Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
-import { Delegations, joinNames } from './delegate'
+import { Delegations, findAgent, joinNames } from './delegate'
 import { Helper, type HelperEvent } from './helper'
 import { PinnedWidgets } from './pinned'
 import { TrayPopover, trayImage } from './trayPopover'
@@ -28,7 +28,7 @@ import { weeklyRecap } from '@shared/recap'
 import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
-import { osascript, runOs, asString } from './tools/os'
+import { appScript, osascript, runOs, asString } from './tools/os'
 import type { AutomationItem } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
@@ -71,7 +71,8 @@ import { AwakeClock, PendingHandoffs } from './durableHandoffs'
 import { capabilities } from './capabilities'
 import { dialog } from 'electron'
 import fs from 'node:fs'
-import { startConnect, stopConnect } from './connect'
+import { resolveRecipient, startConnect, stopConnect } from './connect'
+import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
 import { attachedFile, FileLibrary, openFile, pickFiles, revealFile } from './library'
 import { resolveAttachments } from './attachFiles'
 import { AgentAsks } from './agentAsks'
@@ -242,6 +243,34 @@ function homeTarget(win: BrowserWindow): { x: number; y: number; notch: boolean;
   // A notch: the window's top is the screen's top (its band holds the notch, drawn by the page).
   const y = Math.round(p.notch ? d.bounds.y : Math.max(wa.y, p.top))
   return { x: Math.round(clamp(p.x - w / 2, wa.x, wa.x + wa.width - w)), y, notch: p.notch, neck: p.neck }
+}
+
+/**
+ * The dashboard was dragged: the pill (or circle) goes with it, staying on its top centre, so the two never come
+ * apart. While dragging the overlay window just moves; on release the pill's new spot is saved. A notch never moves.
+ */
+function followHome(win: BrowserWindow, save: boolean) {
+  if (win.isDestroyed() || INVISIBLE || getSettings().pillShape === 'notch' || store.state.layout.dir === 'up' || !win.isVisible()) return sendAttached(win)
+  const b = win.getBounds()
+  const t = homeTarget(win)
+  if (t && Math.abs(b.x - t.x) < 2 && Math.abs(b.y - t.y) < 2) return sendAttached(win)
+  const x = b.x + b.width / 2
+  const display = screen.getDisplayNearestPoint({ x: Math.round(x), y: b.y })
+  const wa = display.workArea
+  const y = Math.max(wa.y + EDGE, b.y)
+  if (save) {
+    updateSettings({ pillPlace: { displayId: display.id, label: display.label, fx: (x - wa.x) / wa.width, fy: (y - wa.y) / wa.height } })
+    placeOverlay()
+  } else {
+    const ov = liveOverlay()
+    if (ov && !ov.isDestroyed()) {
+      const wx = Math.round(clamp(x - OVERLAY_W / 2, wa.x, wa.x + wa.width - OVERLAY_W))
+      ov.setPosition(wx, Math.round(y - EDGE))
+      const centerX = Math.round(x - wx)
+      if (store.state.layout.centerX !== centerX) store.set({ layout: { ...store.state.layout, centerX } })
+    }
+  }
+  sendAttached(win)
 }
 
 /** Puts the dashboard under the pill, centred on it. */
@@ -952,7 +981,11 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
   attachHome(homeWin)
   // The page may not be listening yet when it's first placed: tell it again once it has loaded.
   homeWin.webContents.on('did-finish-load', () => homeWin && sendAttached(homeWin))
-  homeWin.on('moved', () => homeWin && sendAttached(homeWin))
+  // The dashboard and the pill are one: dragging the dashboard carries the pill along (saved where it's let go).
+  // A notch is fixed to the screen's top, so a dashboard hanging from it stays put (setMovable below).
+  homeWin.setMovable(getSettings().pillShape !== 'notch')
+  homeWin.on('move', () => homeWin && followHome(homeWin, false))
+  homeWin.on('moved', () => homeWin && followHome(homeWin, true))
   for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) homeWin.on(ev as 'show', () => homeWin && sendAttached(homeWin))
   homeWin.on('resized', () => homeWin && sendAttached(homeWin))
   // Closing folds it back into the pill first.
@@ -1285,6 +1318,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
+  if (next.pillShape !== prev.pillShape && homeWin && !homeWin.isDestroyed()) homeWin.setMovable(next.pillShape !== 'notch')
   if (next.pillShape !== store.state.pillShape) {
     // Changed in Settings: the island reshapes as the window glides there (same as the shape picker).
     store.set({ pillShape: next.pillShape, layout: overlayPlacement().layout })
@@ -2289,7 +2323,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     },
     look: async (app, wantShot, wholePage) => {
       // Everything on the page (a semester of homework): the full text, scrolled parts too, no picture.
-      const fullPage = Boolean(wholePage) || wantsWholePage(text)
+      const fullPage = Boolean(wholePage) || (wantsWholePage(text) && !asksToSee(text))
       // "The problem on my screen" with no app named: one picture of the whole screen (the PDF beside the
       // app you were in counts), with the front window's text.
       const whole = !fullPage && !app && POINTS_AT.test(text)
@@ -2339,6 +2373,68 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
+    sendLater: async (p) => {
+      const words = p.text.trim()
+      if (!words) return 'Not scheduled: say what the message should say.'
+      let at: Date
+      try {
+        at = sendTime(p.at, p.in_minutes)
+      } catch (e) {
+        return `Not scheduled: ${e instanceof Error ? e.message : String(e)}`
+      }
+      const when = whenLabel(at)
+      let send: ScheduledSend
+      let contact: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' | 'Email' } | undefined
+      if (p.to_kind === 'ai') {
+        const agent = findAgent(p.to)
+        if (!agent) return `Not scheduled: no AI called “${p.to}” is turned on. Turn it on in Settings → AI apps.`
+        const c = (p.chat ?? '').trim()
+        const chat = !c || /^new$/i.test(c) ? 'new' : 'current'
+        send = { kind: 'agent', agentId: agent.id, name: agent.name, text: words, chat, ...(chat === 'current' && !/^(current|same)$/i.test(c) ? { chatTitle: c } : {}) }
+      } else if (p.to_kind === 'email') {
+        let r: { address: string; name?: string }
+        try {
+          r = await resolveRecipient(p.to)
+        } catch (e) {
+          return `Not scheduled: ${e instanceof Error ? e.message : String(e)}`
+        }
+        send = { kind: 'email', name: r.name ?? r.address, address: r.address, subject: (p.subject ?? '').trim().slice(0, 200), text: words }
+        contact = { name: send.name, detail: r.address, via: 'Email' }
+      } else {
+        let name = p.to.trim()
+        let number = looksLikePhone(name) ? name : ''
+        let photo: string | undefined
+        if (!number) {
+          const found = await findContacts(name)
+          const exact = found.people.filter((x) => x.name.toLowerCase() === name.toLowerCase())
+          const people = (exact.length ? exact : found.people).filter((x) => pickPhone(x))
+          if (!people.length) return `Not scheduled: ${found.people.length ? `${found.people[0].name} has no phone number in Contacts.` : `there's no one called “${name}” in Contacts.`}`
+          if (people.length > 1) return `Several contacts match: ${people.slice(0, 5).map((x) => x.name).join(', ')}. Ask which one (nothing was scheduled).`
+          name = people[0].name
+          number = pickPhone(people[0]) ?? ''
+          photo = await contactPhoto(people[0].id)
+        }
+        const via = p.via === 'whatsapp' ? 'WhatsApp' : 'Messages'
+        if (via === 'WhatsApp') {
+          const wa = whatsAppNumber(number, macRegion())
+          if (!wa) return `Not scheduled: ${name}'s number (${number}) has no country code, so WhatsApp can't find them. Add it in Contacts (like +1 801…).`
+          number = wa
+        }
+        send = { kind: 'message', name, number, via, text: words }
+        contact = { name, detail: number, photo, via }
+      }
+      // The exact words, who and when, approved once now: at that time Watson sends it without asking again.
+      const ok = await approve(`Send to ${sendTarget(send)} ${when}?`, words, 'Schedule', { ...send, at: at.getTime() }, contact ? { contact } : {})
+      if (!ok) return 'Not scheduled: the user didn’t approve it.'
+      const frozen: ScheduledSend = { ...send, text: ok.text }
+      try {
+        automations.add({ action: 'send', value: JSON.stringify(frozen), ...slot(at), repeat: 'once', label: `Send to ${frozen.name}` })
+      } catch (e) {
+        return `Not scheduled: ${e instanceof Error ? e.message : String(e)}`
+      }
+      console.log(`[watson] scheduled a ${frozen.kind} send`)
+      return `Scheduled: it goes to ${sendTarget(frozen)} ${when}. It's in Automations if they want to cancel it.`
+    },
     sendMessage: async (to, text, via) => {
       const words = text.trim()
       if (!words) return 'Say what the message should say.'
@@ -2617,7 +2713,7 @@ async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen 
   const act = store.activity(fullPage ? `Reading all of ${target.name}` : `Looking at ${target.name}`)
   try {
     // `full`: the helper walks the whole page for longer (scrolled-out parts are in the page's accessibility tree too).
-    const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match, ...(fullPage ? { full: true } : {}) }, fullPage ? 20_000 : 12_000)
+    const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match, ...(fullPage ? { full: true } : {}) }, fullPage ? 26_000 : 12_000)
     if (target.match && !r.matched) {
       store.finishActivity(act, 'done')
       return widgetsInstead(target.name)
@@ -3084,16 +3180,49 @@ let confirmSeq = 0
 const confirmQueue: PendingConfirm[] = []
 
 /** A scheduled automation is due. Shutting down, restarting and sleeping wait a minute first. */
-/** Resolves when Watson is idle and nothing waits to be said (checked every 5 s), or after `maxMs` anyway. */
-function whenQuiet(maxMs: number): Promise<void> {
-  const quiet = () => store.state.phase === 'idle' && !responding && !store.state.confirm && !activeDraft() && !setup.active && attention.free('background', attentionNow())
-  if (quiet()) return Promise.resolve()
+/** A message approved earlier goes out now, exactly as approved (no second card). */
+async function runScheduledSend(a: AutomationItem) {
+  const p = parseSend(a.value)
+  if (!p) throw new Error('The scheduled message was unreadable, so nothing was sent.')
+  const to = sendTarget(p)
+  let said: string
+  if (p.kind === 'agent') {
+    // Typed into the AI's app like any hand-off (one at a time); its answer comes back as usual.
+    await delegations.start(p.agentId, p.text, false, { reviewed: true, chat: p.chat, ...(p.chatTitle ? { chatTitle: p.chatTitle } : {}) })
+    said = `I sent your scheduled message to ${p.name}. I'll tell you what it says.`
+  } else if (p.kind === 'message') {
+    if (p.via === 'WhatsApp') {
+      const r = await sendWhatsApp(p.number, p.text)
+      said = r === 'ready' ? `Your scheduled WhatsApp to ${p.name} is written in WhatsApp; press Return there to send it.` : `I sent your scheduled WhatsApp to ${p.name}.`
+    } else {
+      await sendIMessage(p.number, p.text)
+      said = `I sent your scheduled message to ${p.name}.`
+    }
+  } else {
+    if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonMailSent?: unknown[] }).__watsonMailSent ??= []).push({ to: p.address, subject: p.subject })
+    else await appScript('Mail', 'sending your scheduled email with')(sendMailScript({ to: p.address, subject: p.subject, body: p.text }), 30_000)
+    said = `I sent your scheduled email to ${p.name}.`
+  }
+  console.log(`[watson] scheduled ${p.kind} send done`)
+  new Notification({ title: 'Watson', body: said }).show()
+  history.addTurn({ mode: 'text', you: '', watson: said })
+  announce(said, { title: `Sent to ${to}`, blocks: [{ type: 'text', markdown: `> ${p.text.replace(/\n/g, '\n> ')}` }] }, 'background')
+}
+
+/**
+ * True once Watson is idle and nothing waits to be said (checked every 5 s); false if that never happened
+ * within `maxMs`. Never resolves true while you talk, dictate, read a card or have a draft open.
+ */
+function whenQuiet(maxMs: number): Promise<boolean> {
+  const quiet = () => store.state.phase === 'idle' && !listening && !responding && !store.state.confirm && !activeDraft() && !setup.active && attention.free('background', attentionNow())
+  if (quiet()) return Promise.resolve(true)
   return new Promise((resolve) => {
     const started = Date.now()
     const t = setInterval(() => {
-      if (quiet() || Date.now() - started > maxMs) {
+      const ok = quiet()
+      if (ok || Date.now() - started > maxMs) {
         clearInterval(t)
-        resolve()
+        resolve(ok)
       }
     }, 5000)
   })
@@ -3126,9 +3255,14 @@ async function runAutomation(a: AutomationItem) {
     else if (a.action === 'announce') {
       new Notification({ title: 'Watson', body: a.value ?? a.label }).show()
       announce(a.value ?? a.label, null, 'background')
+    } else if (a.action === 'send') {
+      await runScheduledSend(a)
     } else if (a.action === 'ask') {
-      // A request on a schedule ("Share today's scripture"): run like a typed one, in a quiet moment.
-      await whenQuiet(10 * 60_000)
+      // A request on a schedule ("Share today's scripture"): run like a typed one, in a quiet moment, never over you.
+      if (!(await whenQuiet(2 * 3600_000))) {
+        new Notification({ title: 'Watson', body: `Skipped “${a.label}”: you were busy with Watson for two hours.` }).show()
+        return console.log('[watson] automation skipped: never a quiet moment')
+      }
       askTyped(a.value?.trim() || a.label)
     } else {
       const level = Number(a.value)
@@ -3933,7 +4067,7 @@ function registerIpc() {
       // Same conversation in that app (an answer to its question), or a new one from the dashboard.
       const title = typeof chatTitle === 'string' && chatTitle.trim() ? chatTitle.trim().slice(0, 200) : undefined
       const { job } = await delegations.start(String(agentId), t, false, { chat: fresh ? 'new' : 'current', ...(title && !fresh ? { chatTitle: title } : {}) })
-      history.addTurn({ mode: 'text', you: t, watson: `Sent to ${job.agent}.`, blocks: [{ type: 'delegation', data: job }] })
+      history.addTurn({ mode: 'text', you: t, watson: '', blocks: [{ type: 'delegation', data: job }] })
       brain.noteHandoff(job.agent, t, '(waiting for the answer)', fresh ? `I asked ${job.agent} in a new chat.` : `I sent your answer to ${job.agent}.`)
       store.set({ panel: { title: fresh ? `Asked ${job.agent}` : `Your answer to ${job.agent}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true })
       armCollapse()
@@ -4296,9 +4430,9 @@ function registerIpc() {
       return { items: [], lists: [], note: e instanceof Error ? e.message : String(e) }
     }
   })
-  ipcMain.handle('today:complete', async (_e, title: unknown) => {
+  ipcMain.handle('today:complete', async (_e, title: unknown, id: unknown) => {
     try {
-      await completeReminder(helper, String(title ?? '').slice(0, 300))
+      await completeReminder(helper, String(title ?? '').slice(0, 300), typeof id === 'string' ? id.slice(0, 200) : undefined)
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -4308,8 +4442,8 @@ function registerIpc() {
     const t = String(title ?? '').trim().slice(0, 300)
     if (!t) return { ok: false, error: 'Type what to be reminded of.' }
     try {
-      await addReminders(helper, { items: [{ title: t }], list: typeof list === 'string' && list.trim() ? list.trim() : undefined })
-      return { ok: true }
+      const r = await addReminders(helper, { items: [{ title: t }], list: typeof list === 'string' && list.trim() ? list.trim() : undefined })
+      return r.added.length ? { ok: true } : { ok: false, error: `“${t}” is already in ${r.list}.` }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }

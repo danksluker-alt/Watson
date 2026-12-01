@@ -2521,14 +2521,16 @@ enum Apple {
 
     /// Marks one incomplete reminder done: an exact title match wins, otherwise a single
     /// reminder containing the words. Several possible matches is an error that lists them.
-    static func completeReminder(_ match: String, _ done: @escaping (Result<[String: Any], Error>) -> Void) {
+    /// `id` (from reminders.list): exactly that reminder, even when two have the same title in different lists.
+    static func completeReminder(_ match: String, id: String? = nil, _ done: @escaping (Result<[String: Any], Error>) -> Void) {
         let pred = eventStore.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         eventStore.fetchReminders(matching: pred) { found in
             let all = found ?? []
             let q = match.trimmingCharacters(in: .whitespaces).lowercased()
+            let byId = (id ?? "").isEmpty ? [] : all.filter { $0.calendarItemIdentifier == id }
             let exact = all.filter { ($0.title ?? "").lowercased() == q }
             let partial = all.filter { ($0.title ?? "").lowercased().contains(q) }
-            let pick = exact.count == 1 ? exact : partial
+            let pick = byId.count == 1 ? byId : exact.count == 1 ? exact : partial
             DispatchQueue.main.async {
                 func fail(_ m: String) { done(.failure(NSError(domain: "watson", code: 4, userInfo: [NSLocalizedDescriptionKey: m]))) }
                 guard !q.isEmpty, let r = pick.first else { return fail("There's no open reminder called \"\(match)\".") }
@@ -2626,7 +2628,8 @@ extension Capture {
 enum TextReader {
     static func lines(_ img: CGImage) -> [String] {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
+        // Fast is plenty for a widget's large, clear text, and keeps a read of many widgets quick.
+        request.recognitionLevel = .fast
         request.usesLanguageCorrection = false
         do {
             try VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
@@ -2748,6 +2751,7 @@ enum DesktopWidgets {
     static func composite(ids: [UInt32]?, maxSide: Int, quality: Double, done: @escaping (Result<[String: Any], Error>) -> Void) {
         let items = list().filter { ids == nil || ids!.contains($0.id) }
         guard !items.isEmpty else { return done(.success(["names": [String](), "widgets": [[String: Any]]()])) }
+        let started = Date()
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
             let windows = content?.windows ?? []
             var images = [CGImage?](repeating: nil, count: items.count)
@@ -2794,7 +2798,9 @@ enum DesktopWidgets {
                     NSBezierPath(roundedRect: badge, xRadius: 8.5, yRadius: 8.5).fill()
                     label.draw(at: CGPoint(x: badge.midX - ts.width / 2, y: badge.midY - ts.height / 2), withAttributes: attrs)
                     // Its words too (Apple's text recognition, on this Mac): Watson can answer from them without the picture.
-                    listed.append(["index": n + 1, "id": Int(items[i].id), "name": items[i].name, "width": Int(r.width), "height": Int(r.height), "text": TextReader.lines(images[i]!).joined(separator: "\n")])
+                    // (Only within the first 6 s, so many widgets never make the whole read time out.)
+                    let words = Date().timeIntervalSince(started) < 6 ? TextReader.lines(images[i]!).joined(separator: "\n") : ""
+                    listed.append(["index": n + 1, "id": Int(items[i].id), "name": items[i].name, "width": Int(r.width), "height": Int(r.height), "text": words])
                 }
                 NSGraphicsContext.restoreGraphicsState()
                 guard let out = ctx.makeImage(),
@@ -3990,7 +3996,7 @@ func handle(_ msg: [String: Any]) {
     case "reminders.complete":
         Apple.access(.reminder) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders."); return }
-            Apple.completeReminder(msg["title"] as? String ?? "") { result in
+            Apple.completeReminder(msg["title"] as? String ?? "", id: msg["id"] as? String) { result in
                 switch result {
                 case .success(let data): reply(id, data: data)
                 case .failure(let error): reply(id, ok: false, error: error.localizedDescription)

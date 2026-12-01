@@ -99,6 +99,8 @@ export type ToolHost = {
   buildPrompt?: (goal: string, agentId: string, answers: string | undefined) => Promise<string>
   /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
   sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp') => Promise<string>
+  /** A message Watson sends by itself later (an AI chat, a person, an email): approved on a card now. */
+  sendLater?: (p: { to_kind: 'ai' | 'person' | 'email'; to: string; text: string; at?: string; in_minutes?: number; via?: 'messages' | 'whatsapp'; chat?: string; subject?: string }) => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
   capabilities?: () => Promise<{ text: string; data: CapabilitiesData }>
   helper: Helper
@@ -431,6 +433,25 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' }, via: { type: 'string', enum: ['messages', 'whatsapp'] } }, required: ['to', 'text'] },
     },
     {
+      name: 'send_later',
+      description:
+        'Send something LATER, by Watson itself at that time: a message to one of the user\'s AIs (to_kind ai: "tell Claude in my budget chat … in 30 minutes"), a text or WhatsApp to a person (to_kind person), or an email (to_kind email). Watson shows the exact words, who and when on a card now; the user approves it once, and at that time it is sent without asking again. Listed under Automations, where it can be cancelled. Use this whenever the user says when ("in 30 minutes", "at 5", "tomorrow at 9"); for right now use delegate / message_person instead. Write the message as the user would send it, without quotes.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          to_kind: { type: 'string', enum: ['ai', 'person', 'email'] },
+          to: { type: 'string', description: 'The AI (claude, chatgpt, claude-duet…), the person (as in Contacts) or a phone number, or an email address or name' },
+          text: { type: 'string' },
+          in_minutes: { type: 'number', description: 'Minutes from now ("in 30 minutes" = 30)' },
+          at: { type: 'string', description: 'Local time "HH:mm" (today, else tomorrow) or "YYYY-MM-DDTHH:mm"' },
+          chat: { type: 'string', description: 'For an AI: "new" (default), "current", or the name of one of its chats' },
+          via: { type: 'string', enum: ['messages', 'whatsapp'] },
+          subject: { type: 'string', description: 'For an email' },
+        },
+        required: ['to_kind', 'to', 'text'],
+      },
+    },
+    {
       name: 'save_link',
       description: 'Keep a website in the dashboard\'s Library for quick access ("save this page", "keep this site"). Leave url out for the page open in the user\'s browser.',
       input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
@@ -490,7 +511,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'automation',
       description:
-        'Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
+        '(To send a message, an AI request or an email later, use send_later instead.) Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
       input_schema: {
         type: 'object',
         properties: {
@@ -1426,6 +1447,13 @@ export class Brain {
         const c = await worldClock(cities)
         host.addBlocks([{ type: 'clock', data: c }])
         return JSON.stringify(clockForModel(c))
+      }
+      case 'send_later': {
+        const p = (input ?? {}) as Parameters<NonNullable<ToolHost['sendLater']>>[0]
+        if (!host.sendLater) return 'Scheduling messages isn\'t available here.'
+        const said = await host.sendLater({ ...p, to: String(p.to ?? ''), text: String(p.text ?? '') })
+        const status = /^Scheduled/.test(said) ? 'done' : /^Not scheduled/.test(said) ? 'failed' : 'pending'
+        return outcome({ tool: name, status, what: 'the scheduled message', ...(status === 'failed' ? { why: said.replace(/^Not scheduled:\s*/, '') } : status === 'pending' ? { why: 'nothing was scheduled yet' } : {}) }, said)
       }
       case 'message_person': {
         const { to, text, via } = (input ?? {}) as { to?: string; text?: string; via?: 'messages' | 'whatsapp' }

@@ -497,7 +497,7 @@
 - Motion: new words fade in from a blur (`components/Words.tsx`, keyed by absolute position); titles use
   `.blur-in`; the island's grow bounce fades out for big shapes (`growFor`); `useApproach` (pointer within
   120 px and closing in) cuts the hover delay to 60 ms; dashboard tabs slide by direction (`data-dir`)
-  with one `.tab-sweep`; the music widget's prev/next unfold on hover and a skip slides the new track in.
+  (no sweep of light: mid-motion it read as a flicker); the music widget's prev/next unfold on hover and a skip slides the new track in.
 - Idle cost on the real Mac (M1, measured with `top`): an endless CSS animation anywhere on the visible
   overlay keeps the GPU process drawing 60 fps (`pill-breathe` cost ~16%); the orb's rest frames wait on a
   `setTimeout`, not a skipping 60 Hz requestAnimationFrame. e2e can't see this (invisible test windows don't
@@ -781,4 +781,18 @@
   WidgetKit widget, so Apple widgets are read from the desktop (they may sit behind windows).
 - Today reminders card keeps what you just added at the top (`added`), so a long dated list never hides it.
 - e2e `E2E_SHOTS=off` also stubs every window's `screenshot()`.
+- Send later (`send_later` brain tool → `host.sendLater` in index.ts; pure parts in `src/shared/scheduledSend.ts`): a message
+  for an AI (`kind: 'agent'`, a chat by name via `chatTitle`), a person (Messages/WhatsApp, Contacts lookup like
+  message_person) or an email (`resolveRecipient`), at `in_minutes` or `at` (`sendTime`: 1 min to 30 days). One `approve()`
+  card now (words, who, when; editable; button Schedule), then a once-only automation `action: 'send'` whose value is
+  the frozen `ScheduledSend`. At that time `runScheduledSend` sends it with no second card (agent: `delegations.start`
+  with `reviewed: true`; email: `sendMailScript`, only ever for an approved scheduled email: the draft tool still never
+  sends). Listed and cancellable in Automations (`sendLine`). e2e "Send later: …".
+- The dashboard and the pill are one: dragging the dashboard carries the overlay pill along (`followHome`: live on
+  `move`, saved as `pillPlace` on `moved`); in notch style the dashboard isn't movable (`setMovable`).
+- Dashboard fades: `.home-head::after` shows only once the page has scrolled (`data-scrolled` on `.home-main`), the ask
+  box's only while more lies below (`data-more`).
+- Ask automations wait for a quiet moment (`whenQuiet`: never while listening, responding, a card or a draft) and are
+  skipped after 2 h rather than cutting in. Reminders tick off by id (helper `reminders.complete {id}`).
+  `wantsWholePage` needs a list noun plus where it goes (reminders, calendar, add…), and never overrides "look/see".
 

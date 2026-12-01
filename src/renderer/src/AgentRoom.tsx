@@ -124,7 +124,7 @@ function DeskCard({ d, now, onOpen }: { d: Desk; now: number; onOpen: () => void
         </div>
         {d.today > 0 && (
           <span className="desk-count" title={`${d.today} today · about ${total} tokens (estimated from the text)`}>
-            {d.today} · ≈{formatTokens(total)}
+            {d.today} today
           </span>
         )}
         <span className="desk-open" aria-hidden>

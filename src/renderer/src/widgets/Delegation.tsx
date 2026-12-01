@@ -1,3 +1,4 @@
+import { chatWorthShowing } from '@shared/agentRoom'
 import { useState } from 'react'
 import type { DelegationData } from '@shared/types'
 import { Check, Chevron, Warning } from '../components/Icons'
@@ -52,7 +53,7 @@ export function DelegationCard({ data }: { data: DelegationData }) {
         </div>
       )}
       {data.context && ctx && <div className="delegation-context-text">{data.context}</div>}
-      {data.chat && <div className="delegation-chat">In “{data.chat}”</div>}
+      {chatWorthShowing(data.chat, data.prompt) && <div className="delegation-chat">In “{data.chat}”</div>}
       {data.status === 'done' && data.watchingUntil && data.watchingUntil > Date.now() && <div className="delegation-watch">Watching for new messages</div>}
       {busy && data.status === 'waiting' && data.reply && <div className="delegation-live">{data.reply.trim().split('\n').filter(Boolean).pop()?.slice(-140)}</div>}
       {data.error && <div className="delegation-error">{data.error}</div>}

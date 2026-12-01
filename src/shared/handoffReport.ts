@@ -61,7 +61,16 @@ export function clipSpoken(text: string, maxWords = 45, maxSentences = 3): strin
   // The AI's closing question matters more than a middle sentence.
   const last = all[all.length - 1]
   if (last && /\?["”’)]?$/.test(last) && !said.includes(last) && last.split(/\s+/).length <= 25) {
-    const keep = out.slice(0, Math.max(1, maxSentences - 1))
+    // Room for the question: earlier sentences only while they fit the words left, else just the question.
+    const room = maxWords - last.split(/\s+/).length
+    const keep: string[] = []
+    let n = 0
+    for (const x of out.slice(0, maxSentences - 1)) {
+      const w = x.split(/\s+/).length
+      if (n + w > room) break
+      keep.push(x)
+      n += w
+    }
     said = `${keep.join(' ')} ${last}`.trim()
   }
   return said
@@ -93,5 +102,5 @@ export function looksInterim(text: string): boolean {
 
 /** The answer talks about something to look at (a chart, a screenshot, a picture): worth showing its window. */
 export function mentionsVisual(text: string): boolean {
-  return /\b(chart|graph|diagram|screenshot|image|picture|photo|illustration|mock-?up|map|plot|table below|visuali[sz]ation|rendered|preview)\b/i.test(text)
+  return /\b(chart|graph|diagram|screenshot|illustration|mock-?ups?|plot|visuali[sz]ation)\b/i.test(text) || /\b(here(?:'s| is| are)|see|below is|i (?:made|created|generated|drew)|attached)\b[^.]{0,30}\b(image|picture|photo|map)s?\b/i.test(text)
 }

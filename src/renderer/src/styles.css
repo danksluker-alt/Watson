@@ -15551,3 +15551,42 @@ html[data-appearance='glass'] .card {
   font-weight: 700;
   vertical-align: 1px;
 }
+
+/* ---- Review polish ---- */
+/* The hourly forecast spreads across the card's whole width (no empty gap on the right). */
+.weather-hour {
+  flex: 1 0 46px;
+}
+/* A comparison sits on the panel itself: the two answers are the cards, no card around them. */
+.card.compare {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+/* The title's and the ask box's fades appear only when there's something under them. */
+.home-head::after,
+.home-ask::before {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.home-main[data-scrolled='1'] .home-head::after,
+.home-main[data-more='1'] .home-ask::before {
+  opacity: 1;
+}
+/* A section that folds says so: a small chevron turns when it opens. */
+.skill-fold::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s ease;
+}
+.skill-fold.open::before {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.msg-via.mail {
+  background: linear-gradient(180deg, #4aa3ff, #1d7cf2);
+}

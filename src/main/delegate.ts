@@ -714,7 +714,7 @@ export class Delegations {
       // Options to tap go back to this agent, in the same conversation.
       const extra = (panel?.blocks ?? []).map((b) => (b.type === 'choices' ? { ...b, data: { ...b.data, agentId: agent.id, agent: agent.name } } : b))
       // A chart, screenshot or picture in the answer: a picture of the AI's window to look at (shown only).
-      const picture = mentionsVisual(reply) ? await this.windowPicture(agent) : null
+      const picture = agent.kind === 'app' && mentionsVisual(reply) ? await this.windowPicture(agent) : null
       if (this.stale(gen)) return
       const blocks: Block[] = [...(job ? [{ type: 'delegation' as const, data: job }] : []), ...extra, ...(picture ? [picture] : [])]
       const shown: Panel = { title: panel?.title ?? `From ${agent.name}`, subtitle: panel?.subtitle, blocks }

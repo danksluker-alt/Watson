@@ -292,3 +292,16 @@ export function chatGroups(jobs: RoomJob[]): { title: string; count: number; at:
   }
   return [...m.values()].sort((a, b) => b.at - a.at)
 }
+
+const words = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/**
+ * Worth saying which chat a request went into: not when the chat is just named after the request itself (a new
+ * chat titles itself from its first message, "Make the hero headline on…").
+ */
+export function chatWorthShowing(chat: string | undefined, prompt: string): boolean {
+  const c = words((chat ?? '').replace(/(…|\.\.\.)$/, ''))
+  if (!c) return false
+  const p = words(prompt)
+  return !(p.startsWith(c) || c.startsWith(p.slice(0, Math.max(12, c.length))))
+}

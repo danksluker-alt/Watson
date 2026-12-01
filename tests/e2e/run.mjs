@@ -805,6 +805,45 @@ await scenario('Automations: New opens on top of everything; an “Ask Watson”
   return `form and routine editor on top; “${auto.value}” daily at 7:15; ran: "${said.slice(0, 80)}…" shown once on a card`
 })
 
+await scenario('Send later: a message for Claude’s budget chat in 30 minutes, approved now, sent by Watson itself; a text at 5 pm', async () => {
+  await reset()
+  const auto = () => overlay.evaluate(() => window.watson.getState()).then((st) => st.automations)
+  // The card: the exact words, who and when; nothing is scheduled until Schedule.
+  await talk('In 30 minutes, tell Claude in my Quarterly budget review chat to add a line for the new office rent')
+  await overlay.waitForSelector('.confirm .btn.primary', { timeout: 15_000 })
+  const card = await overlay.textContent('.confirm')
+  assert(/Quarterly budget review/.test(card) && /office rent/.test(card) && /Schedule/.test(card), `card: ${card.slice(0, 200)}`)
+  assert(!(await auto()).some((a) => a.action === 'send'), 'scheduled before the OK')
+  await shot('99-send-later-card')
+  await overlay.click('.confirm .btn.primary')
+  const job = await until(async () => (await auto()).find((a) => a.action === 'send'), 8000)
+  const p = JSON.parse(job.value)
+  assert(p.kind === 'agent' && p.chatTitle === 'Quarterly budget review' && job.repeat === 'once', job.value)
+  const due = new Date(job.nextAt)
+  assert(Math.abs(due.getTime() - (Date.now() + 30 * 60_000)) < 120_000, `due ${due}`)
+  // Its time comes: typed into that chat with no second card.
+  const before = (await helper('/state')).sent.length
+  await app.evaluate((_e, id) => globalThis.__watsonRunAutomation(id), job.id)
+  const went = await until(async () => (await helper('/state')).sent.slice(before).find((x) => /office rent/.test(x.text)), 20_000)
+  assert(went.openChat === 'Quarterly budget review' && !went.newChat, JSON.stringify(went))
+  assert(!(await overlay.$('.confirm .btn.primary:has-text("Send")')), 'asked again at send time')
+  // Its answer comes back like any hand-off: let it finish so nothing pops up in the next scenario.
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).jobs.filter((j) => /office rent/.test(j.prompt)).every((j) => ['done', 'failed'].includes(j.status)), 30_000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 15_000).catch(() => {})
+  // A text to a person at 5 pm: their contact card now, Messages sends it then.
+  await reset()
+  await talk('At 5 pm text Anabel I’m on my way')
+  await overlay.waitForSelector('.confirm.message .msg-to', { timeout: 15_000 })
+  await overlay.click('.confirm .btn.primary')
+  const text = await until(async () => (await auto()).find((a) => a.action === 'send' && /Anabel/.test(a.label)), 8000)
+  assert(text.time === '17:00', `time ${text.time}`)
+  const ex = (await helper('/state')).exec.length
+  await app.evaluate((_e, id) => globalThis.__watsonRunAutomation(id), text.id)
+  await until(async () => (await helper('/state')).exec.slice(ex).find((e) => /application "Messages"/.test(e.script) && /send/.test(e.script)), 8000)
+  for (const a of await auto()) if (a.action === 'send') await overlay.evaluate((id) => window.watson.removeAutomation(id), a.id)
+  return `Claude message approved for ${due.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} and typed into “Quarterly budget review” when run, no second card; text to Anabel at 5 pm sent with Messages`
+})
+
 await scenario('Stock chart, switching range', async () => {
   await talk('How is Apple stock doing today?')
   await overlay.waitForSelector('.stock')
@@ -1414,7 +1453,14 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
       const r = document.querySelector('.island').getBoundingClientRect()
       return { top: Math.round(r.top), h: Math.round(r.height), y: window.screenY }
     })
-    const rest = await notchBox()
+    // Measured once it has stopped moving (the reshape animation may still be settling).
+    let rest = await notchBox()
+    for (let i = 0; i < 30; i++) {
+      await sleep(80)
+      const b = await notchBox()
+      if (b.h === rest.h && b.top === rest.top) break
+      rest = b
+    }
     await helper('/menubar', { shown: true })
     const grown = await until(async () => {
       const b = await notchBox()
@@ -2215,8 +2261,9 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   assert((await win.textContent('.ag-meter')).includes('tokens'), 'no token meter')
   assert((await win.textContent('.ag-thread')).includes('Watson’s take'), "no Watson's take in the conversation")
   // The Claude app's own sidebar chats are listed (read-only), and picking one sends into it by name.
-  await win.waitForSelector('.ag-chat.app:has-text("Quarterly budget review")', { timeout: 8000 })
-  await win.click('.ag-chat.app:has-text("Quarterly budget review")')
+  // (Listed under the app's chats, or under "Chats Watson used" once an earlier scenario sent into it.)
+  await win.waitForSelector('.ag-chats .ag-chat:has-text("Quarterly budget review")', { timeout: 8000 })
+  await win.click('.ag-chats .ag-chat:has-text("Quarterly budget review")')
   await win.waitForSelector('.ag-main-head:has-text("Quarterly budget review")', { timeout: 3000 })
   assert((await win.textContent('.ag-sent-note')).includes('Quarterly budget review'), `box goes to: ${await win.textContent('.ag-sent-note')}`)
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28c-agent-computer.png') })

@@ -161,7 +161,7 @@ async function triage(p: z.infer<typeof TriageInput>, host: ToolHost): Promise<s
  * and Contacts whose name has those whole words ("Sam" is never "Samsung"). Several different people: an
  * error that asks which (no draft is written). `reply`: their latest message, to answer it.
  */
-async function resolveRecipient(to: string, reply = false): Promise<{ address: string; name?: string; replyTo?: MailMessage }> {
+export async function resolveRecipient(to: string, reply = false): Promise<{ address: string; name?: string; replyTo?: MailMessage }> {
   const t = to.trim()
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { address: t }
   const addr = (m: MailMessage) => m.address || senderAddress(m.sender)

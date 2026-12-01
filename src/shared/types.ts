@@ -129,7 +129,8 @@ export type TimersData = { items: TimerItem[]; highlight?: string }
 
 /** Something Watson does on its own at a set time ("turn off my Mac at 11 pm every night"). */
 /** `ask`: a request Watson runs at that time as if you'd asked it ("Share today's Book of Mormon scripture"). */
-export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce' | 'ask'
+/** `send`: a message approved now and sent by Watson at that time (value = a frozen ScheduledSend, shared/scheduledSend.ts). */
+export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce' | 'ask' | 'send'
 export type AutomationRepeat = 'once' | 'daily' | 'weekdays' | 'weekends'
 export type AutomationItem = {
   id: string
@@ -354,7 +355,7 @@ export type PendingConfirm = {
   /** A caution under the body ("Over 25 MB: Claude may not take it"). */
   warning?: string
   /** A message to someone: who (their Contacts photo), their number and the app it goes through. */
-  contact?: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' }
+  contact?: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' | 'Email' }
 }
 
 /** What Watson can do on this Mac right now (the capabilities tool and its card). */
@@ -663,7 +664,7 @@ export type WatsonAPI = {
   /** Open reminders for a Today card (one list, or all) and the names of every list. */
   todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
   /** Ticks a reminder off (by its title, as the helper finds it). */
-  completeReminder: (title: string) => Promise<{ ok: boolean; error?: string }>
+  completeReminder: (title: string, id?: string) => Promise<{ ok: boolean; error?: string }>
   /** Adds one reminder from a Today card. */
   addTodayReminder: (title: string, list?: string) => Promise<{ ok: boolean; error?: string }>
   /** Reads the Mac's Focus again now. */

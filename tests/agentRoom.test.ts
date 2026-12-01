@@ -121,3 +121,17 @@ test('a plan or progress note is not the answer; results and questions are', asy
   assert.equal(mentionsVisual('Here is the chart of prices over time.'), true)
   assert.equal(mentionsVisual('The deal ends Monday.'), false)
 })
+
+test('a long first sentence stays trimmed when a question is kept', async () => {
+  const { clipSpoken } = await import('../src/shared/handoffReport.ts')
+  const s = clipSpoken(`${'word '.repeat(60).trim()}. Want me to continue?`, 30, 3)
+  assert.ok(s.split(/\s+/).length <= 30, s)
+  assert.ok(s.endsWith('Want me to continue?'))
+})
+
+test('a chat named after the request itself is not worth showing', async () => {
+  const { chatWorthShowing } = await import('../src/shared/agentRoom.ts')
+  assert.equal(chatWorthShowing('Make the hero headline on', 'Make the hero headline on my website shorter and open a PR'), false)
+  assert.equal(chatWorthShowing('Quarterly budget review', 'Add a line for the new office rent.'), true)
+  assert.equal(chatWorthShowing(undefined, 'x'), false)
+})

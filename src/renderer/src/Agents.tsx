@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { BrainArea, BrainProfile } from '@shared/profile'
 import { matchArea } from '@shared/profile'
+import { chatWorthShowing } from '@shared/agentRoom'
 import type { CompareData, DelegationData, HistoryData, UIState } from '@shared/types'
 import { Chevron, Search, Sparkle } from './components/Icons'
 import { Markdown } from './components/Markdown'
@@ -88,10 +89,10 @@ function JobCard({ j, area, open, onToggle }: { j: Job; area: BrainArea | null; 
             )}
           </div>
           <div className="job-prompt">{j.prompt}</div>
-          {(area || j.chat || j.attachedFrom || j.context || j.screenshot) && (
+          {(area || chatWorthShowing(j.chat, j.prompt) || j.attachedFrom || j.context || j.screenshot) && (
             <div className="job-meta">
               {area && <AreaTag area={area} />}
-              {j.chat && <span className="job-meta-item">In “{j.chat}”</span>}
+              {chatWorthShowing(j.chat, j.prompt) && <span className="job-meta-item">In “{j.chat}”</span>}
               {j.attachedFrom && <span className="job-meta-item delegation-attached">+ {j.attachedFrom}’s answer</span>}
               {j.screenshot && <span className="job-meta-item">+ screenshot of {j.screenshot.of}</span>}
               {j.context && (

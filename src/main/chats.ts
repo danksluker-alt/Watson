@@ -184,8 +184,9 @@ export const WHOLE_PAGE_MAX = 60_000
 export function wantsWholePage(text: string): boolean {
   const t = text.toLowerCase()
   if (/\b(whole|entire|full)\s+(page|list|semester|schedule|syllabus|table)\b/.test(t)) return true
-  if (/\b(all|every|everything)\b[^.?!]{0,40}\b(tasks?|assignments?|homework|items?|due dates?|deadlines?|quizz?(es)?|exams?|readings?|things|rows|entries|events|classes|courses)\b/.test(t)) return true
-  return /\b(scroll|scrolled|below|further down|rest of (the|this) page)\b/.test(t)
+  // "all/every … assignments" only when they're to be put somewhere or listed out, not a question about the view.
+  const everything = /\b(all|every|everything)\b[^.?!]{0,40}\b(tasks?|assignments?|homework|due dates?|deadlines?|quizz?(es)?|exams?|readings?|events|classes|courses)\b/.test(t)
+  return everything && /\b(reminders?|calendar|add|put|copy|list (them|all|every)|make (a )?list|save)\b/.test(t)
 }
 
 /** The window's text for the model: duplicates dropped, clipped to a sensible size. */

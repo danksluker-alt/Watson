@@ -215,6 +215,8 @@ export function startMockApi(port) {
     if (/^when is my /.test(t)) return { tools: [{ name: 'get_calendar', input: { query: t.replace(/^when is my /, '').split(/\s+/)[0] } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }
+    if (/^in 30 minutes,? tell claude in my quarterly budget review chat/.test(t)) return { tools: [{ name: 'send_later', input: { to_kind: 'ai', to: 'claude', chat: 'Quarterly budget review', in_minutes: 30, text: 'Please add a line for the new office rent.' } }] }
+    if (/^at 5 ?pm,? text anabel/.test(t)) return { tools: [{ name: 'send_later', input: { to_kind: 'person', to: 'Anabel Costa', at: '17:00', text: "I'm on my way" } }] }
     if (t.includes('text anabel')) return { tools: [{ name: 'message_person', input: { to: 'Anabel Costa', text: "I'm on my way" } }] }
     if (t.includes('to my pantry list')) return { tools: [{ name: 'add_reminder', input: { titles: ['Bread', 'Fail me', 'Eggs'], list: 'groceries' } }] }
     if (t.includes('to my groceries list')) return { tools: [{ name: 'add_reminder', input: { titles: ['Lettuce', 'Garlic', 'Avocado'], list: 'groceries' } }] }
@@ -287,7 +289,7 @@ export function startMockApi(port) {
       return `${j.name} is at ${j.price}, ${j.change.startsWith('+') ? 'up' : 'down'} ${j.change.split('(')[1].replace(/[()]/g, '').split(' ')[0]} today.`
     }
     if (t.includes('calendar') || t.includes('my day') || t.includes('dentist')) return t.includes('add') ? `${r} You're free then.` : 'You have four things today: standup at 9:30, a design review at 11:30, lunch with Ana and the gym at 6:30.'
-    if (t.includes('to my groceries list') || t.includes('to my pantry list') || t.includes('text anabel')) return `${r}`
+    if (t.includes('to my groceries list') || t.includes('to my pantry list') || t.includes('text anabel') || /^in 30 minutes,? tell claude/.test(t)) return `${r}`
     if (t.startsWith('remind me')) return `${r} I'll remind you.`
     if (t.includes('reminders')) return 'You have three reminders. Renewing your passport is overdue.'
     if (t.includes('note')) return 'Your latest note is the launch checklist from this morning.'

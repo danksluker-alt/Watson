@@ -10,6 +10,7 @@ import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
+import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
 import { pillWidth, useLive } from './pill'
 import { Blocks } from './widgets/Blocks'
@@ -72,9 +73,19 @@ function AutomationIcon({ a }: { a: AutomationItem }) {
       return <Mic size={16} />
     case 'ask':
       return <Sparkle size={16} />
+    case 'send':
+      return <ArrowUp size={16} />
     default:
       return <Bolt size={16} />
   }
+}
+
+/** A scheduled message in the list: who it goes to and how it starts. */
+function sendLine(value: string | undefined): string {
+  const p = parseSend(value)
+  if (!p) return ''
+  const words = p.text.replace(/\s+/g, ' ')
+  return ` · ${sendTarget(p)} · “${words.length > 60 ? `${words.slice(0, 59)}…` : words}”`
 }
 
 /** Ready-made requests for an "Ask Watson" automation (any words work). */
@@ -116,7 +127,7 @@ function NewAutomation({ onClose }: { onClose: () => void }) {
           </button>
         </header>
         <div className="r-sheet-body auto-form">
-          <label className="auto-field">
+          <div className="auto-field" role="group" aria-label="Do">
             <span>Do</span>
             <div className="r-chips">
               {WHAT.map((w) => (
@@ -125,9 +136,9 @@ function NewAutomation({ onClose }: { onClose: () => void }) {
                 </button>
               ))}
             </div>
-          </label>
+          </div>
           {need && (
-            <label className="auto-field">
+            <div className="auto-field">
               <span>{need}</span>
               {what === 'ask' ? (
                 <textarea className="r-input" rows={2} value={value} autoFocus placeholder="Share today’s scripture from the Book of Mormon" onChange={(e) => (setValue(e.target.value), setError(''))} />
@@ -143,7 +154,7 @@ function NewAutomation({ onClose }: { onClose: () => void }) {
                   ))}
                 </div>
               )}
-            </label>
+            </div>
           )}
           <div className="auto-when-row">
             <label className="auto-field">
@@ -208,6 +219,7 @@ function Automations({ s }: { s: UIState | null }) {
                   <div className="auto-when">
                     {a.enabled ? describeSchedule(a.time, a.repeat, a.nextAt) : a.repeat === 'once' && a.lastRunAt ? 'Done' : 'Off'}
                     {(a.action === 'announce' || a.action === 'ask') && a.value ? ` · “${a.value}”` : ''}
+                    {a.action === 'send' && sendLine(a.value)}
                   </div>
                 </div>
                 <button role="switch" aria-checked={a.enabled} aria-label={a.enabled ? 'Turn off' : 'Turn on'} className={a.enabled ? 'toggle on' : 'toggle'} onClick={() => window.watson.setAutomationEnabled(a.id, !a.enabled)} />
@@ -336,24 +348,46 @@ export function HomePage() {
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTab] = useState<Tab>('today')
+  // The fades under the title and above the ask box show only when content actually sits under them.
+  useEffect(() => {
+    const update = () => {
+      const main = document.querySelector<HTMLElement>('.home-main')
+      const el = main?.querySelector<HTMLElement>('.home-scroll')
+      if (!main || !el) return
+      main.dataset.scrolled = el.scrollTop > 4 ? '1' : ''
+      main.dataset.more = el.scrollHeight - el.scrollTop - el.clientHeight > 4 ? '1' : ''
+    }
+    const onScroll = (e: Event) => (e.target as HTMLElement)?.classList?.contains('home-scroll') && update()
+    document.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', update)
+    // Content arrives after the tab opens (lists load, cards grow): check again as it settles.
+    const ro = new ResizeObserver(update)
+    const watch = () => document.querySelectorAll('.home-scroll > *').forEach((n) => ro.observe(n))
+    const t = setTimeout(() => (update(), watch()), 60)
+    const t2 = setTimeout(update, 600)
+    return () => {
+      document.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', update)
+      ro.disconnect()
+      clearTimeout(t)
+      clearTimeout(t2)
+    }
+  }, [tab])
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   const [focus, setFocus] = useState<HomeFocus | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   // Turns that arrive while the window is open slide in; the ones already there don't animate on open.
   const openedAt = useRef(Date.now())
-  // Tab changes slide the way the sidebar goes (down the list = from the right), with a soft sweep of light.
+  // Tab changes slide the way the sidebar goes (down the list = from the right). No sweep of light: mid-motion it read as a flicker.
   // Worked out once per tab change, during render, so a later re-render can't flip it back to 'next'.
   const prevTab = useRef(tab)
   const dir = useRef<'next' | 'prev'>('next')
-  const sweepCount = useRef(0)
   if (prevTab.current !== tab) {
     dir.current = orderOf(tab) >= orderOf(prevTab.current) ? 'next' : 'prev'
-    sweepCount.current += 1
     prevTab.current = tab
   }
   const tabDir = dir.current
-  const sweeps = sweepCount.current
 
   useEffect(() => {
     void window.watson.getHistory().then(setH)
@@ -509,7 +543,6 @@ export function HomePage() {
       </aside>
 
       <main className="home-main" data-tab={tab} data-dir={tabDir}>
-        {sweeps > 0 && <div key={sweeps} className="tab-sweep" aria-hidden />}
         {s?.confirm && (
           <div className="needs-you">
             <div className="needs-title">

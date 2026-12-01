@@ -766,7 +766,8 @@ async function handle(msg) {
       return reply(id, { title: msg.title, list: r.list, listId: `list-${r.list.toLowerCase()}`, created: !known })
     }
     case 'reminders.complete': {
-      const i = reminders.findIndex((r) => r.title.toLowerCase().includes(String(msg.title).toLowerCase()))
+      const byId = msg.id ? reminders.findIndex((r) => r.id === msg.id) : -1
+      const i = byId >= 0 ? byId : reminders.findIndex((r) => r.title.toLowerCase().includes(String(msg.title).toLowerCase()))
       if (i < 0) return reply(id, undefined, false, `There's no open reminder called "${msg.title}".`)
       const [r] = reminders.splice(i, 1)
       log.reminderDone.push(r.title)

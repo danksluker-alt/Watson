@@ -518,7 +518,7 @@ function RemindersCard({ list, now, editing }: { list?: string; now: Date; editi
 
   const tick = async (r: Rem) => {
     setTicking((t) => new Set(t).add(r.id))
-    const res = await window.watson.completeReminder(r.title)
+    const res = await window.watson.completeReminder(r.title, r.id)
     if (!res.ok) {
       setErr(res.error ?? 'Couldn’t check it off.')
       setTicking((t) => {
