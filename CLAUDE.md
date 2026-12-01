@@ -243,7 +243,8 @@
 - Personality: `personalityLine` in `src/main/personality.ts` (built only from settings, so the prompt cache
   holds) in the system prompt and hand-off summaries; tool `set_personality`. Never applies to delegate text.
 - Global Esc (`syncEscape` in index.ts) is registered only while phase ≠ idle and sends `ui:escape` to the
-  overlay (same path as its Esc). e2e calls `globalThis.__watsonEscape` (set when `WATSON_INVISIBLE`).
+  overlay (same path as its Esc), except while a card waits (`cardsWaiting`: confirm, `confirmQueue`, chat pick):
+  then it only stops voice and mic, so an Esc meant for another app never declines a send. e2e calls `globalThis.__watsonEscape` (set when `WATSON_INVISIBLE`).
   Esc during a listen: mic off, island back to its resting size. Dictated (review) words so far become
   `parked` with `quiet: true` (a small dot on the circle, no wide unsent pill); live words are dropped.
 - Menu bar icon: template PNGs in `resources/tray` (drawn by `scripts/make-tray-icons.mjs`, `npm run tray-icons`;

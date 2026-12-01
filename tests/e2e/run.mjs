@@ -973,6 +973,11 @@ await scenario('Two requests that need an OK are asked one after the other', asy
   await talk('Email both Sarah and Sam that the launch moved')
   await overlay.waitForSelector('.confirm', { timeout: 10_000 })
   const first = await overlay.textContent('.confirm')
+  // Esc typed in another app (Terminal, an editor) never answers the cards: both are still waiting.
+  await app.evaluate(() => globalThis.__watsonEscape())
+  await sleep(400)
+  assert((await overlay.$('.confirm')) && (await overlay.textContent('.confirm')) === first, 'Esc in another app declined the card')
+  assert((await helper('/state')).sent.length === 0, 'sent on Esc')
   await overlay.click('.confirm .btn.primary')
   await until(async () => (await overlay.$('.confirm')) && (await overlay.textContent('.confirm')) !== first, 5000)
   await overlay.click('.confirm .btn.primary')
@@ -982,7 +987,7 @@ await scenario('Two requests that need an OK are asked one after the other', asy
   }, 15_000)
   assert(sent.some((x) => x.text.includes('Sarah')) && sent.some((x) => x.text.includes('Sam')), 'both should go out after their OK')
   await until(async () => (await spokenText()).match(/Claude answered/g)?.length === 2, 25_000)
-  return 'the second confirmation appeared after the first was answered; both went out'
+  return 'Esc in another app kept both cards; the second confirmation appeared after the first was answered; both went out'
 })
 
 await scenario('Sensitive request waits for “send”', async () => {

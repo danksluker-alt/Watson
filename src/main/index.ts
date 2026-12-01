@@ -994,8 +994,23 @@ function syncEscape(s: UIState) {
 }
 store.on('change', syncEscape)
 
-/** The same as Esc in the overlay: its newest draft text is kept first, then everything is dismissed. */
+/** Something waits for the user's answer: an OK card (on screen or queued) or a "which chat?" pick. */
+const cardsWaiting = () => Boolean(store.state.confirm) || confirmQueue.length > 0 || chatPicks.size > 0
+
+/**
+ * Esc typed while another app is in front. With a card waiting it only quiets Watson (voice and mic
+ * off): the cards stay until they're answered on screen, so an Esc meant for Terminal or an editor
+ * can never decline a send (the same rule as Coucou's island).
+ * Otherwise the same as Esc in the overlay: its newest draft text is kept first, then everything is dismissed.
+ */
 function globalEscape() {
+  if (cardsWaiting()) {
+    console.log('[watson] Esc in another app: voice and mic off, cards kept')
+    liveTalk = false
+    stopSpeech()
+    if (listening) stopListening(true)
+    return
+  }
   const o = liveOverlay()
   if (o) o.webContents.send('ui:escape')
   else dismiss()
