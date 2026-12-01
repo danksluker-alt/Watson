@@ -39,7 +39,7 @@ Watson does the running around for you:
 You need a Mac with Apple Silicon (M1 or newer) and an Anthropic API key
 ([console.anthropic.com](https://console.anthropic.com/settings/keys) → API keys).
 
-1. **Download** `Watson-0.1.0-arm64.dmg` and double-click it. A window opens with Watson and an
+1. **Download** `Watson-0.2.0-arm64.dmg` and double-click it. A window opens with Watson and an
    Applications folder.
 2. **Drag Watson onto Applications.** Then eject the disk image (the ⏏ button next to "Watson" in
    Finder's sidebar).
@@ -148,7 +148,7 @@ read aren't lost.
 | | How | What happens |
 |---|---|---|
 | **Dictate, then send** (default) | Click the circle, or ⌥ Space | While you talk, only your words show. Click them to finish by typing (the microphone stops). When you stop, the text sits on the island with a small bar: **Auto ⌄** (where it goes: tap it to pick Auto, an AI or the app you were in), then icons for keep talking 🎙, talk live (waveform), discard 🗑 and send ↑ (or Return). Nothing is sent before that. The waveform button on the listening bar switches to live talk mid-sentence. Watson speaks the answer, then the microphone goes off. |
-| **Talk live** | the waveform button (beside the pill on hover, on the listening bar, or in the dictation bar), ⌥⇧ Space, the right-click menu, or say **"Hey Watson"** | A spoken conversation: Watson answers as soon as you stop, you can talk over it, and it listens a few seconds for a follow-up. |
+| **Talk live** | the waveform button (beside the pill on hover, on the listening bar, or in the dictation bar), ⌥⇧ Space, the right-click menu, or say **"Hey Watson"** | A spoken conversation, like a call: Watson answers as soon as you stop and keeps listening until you've been quiet a while (45 s, Settings → Live talk waits for you). Talk over it to interrupt (with headphones always; on speakers when echo cancellation works). Side talk gets no answer, and an AI's answer is read in the first pause. |
 
 Settings → Voice swaps which one the click and ⌥ Space use. **Listen for "Hey Watson"** is off unless
 you turn it on: it listens on this Mac only (on-device speech recognition, nothing is sent anywhere),
@@ -202,6 +202,28 @@ typed: the words wait on the pill instead. **⌃⌘V** pastes your last dictatio
 While you dictate, the Mac's own sound (music, a video) is muted so the mic hears only you, and comes back as it
 was when you stop; talking live turns your music down instead (Settings → Talking → *Quiet music while I talk*). Letting go of the key no longer cuts
 off your last word: Watson listens a moment longer and waits for the final words.
+
+## Doing things for you in other apps
+
+- **Fill a form** ("fill out this form for me"): Watson reads the form in front of you, fills what it knows,
+  asks you once for the rest, and never touches passwords, card numbers or one-time codes. The whole form
+  shows on a card; it's submitted only when you press Submit there, and only if the page still matches.
+- **Spreadsheets** ("put 450 for food in my budget spreadsheet"): Excel (.xlsx) and CSV files. Every change
+  is listed on a card first ("B3: empty → 450"); a copy of the file is kept in Watson's backups. If the
+  workbook is open in Excel, close it first (or Watson types the values in for you).
+- **Type or copy** ("type my address here", "copy that"): into the app you were in, never pressing Return.
+- **Group chats** ("text the family group chat…"): Messages group chats by name. If Watson can't find it,
+  it lists your groups and offers another way (copy it and open Slack or WhatsApp, or ask an AI that's
+  connected to it).
+- **Google Calendar, Gmail, Drive, Notion, Slack…** ("add a weekly team sync with my Zoom link"): Watson
+  asks what it needs, then has Claude or ChatGPT do it through their own connector. It checks the account
+  you're looking at is the one connected; if it isn't, a card shows how to connect it in three steps.
+- **Spotify, exactly**: Settings → Music → Spotify connection (or the card shown the first time you play
+  something). Make a free app at developer.spotify.com, add the Redirect URI `http://127.0.0.1:43821/callback`,
+  paste its Client ID, and sign in once. Watson then plays the exact song, episode or playlist (Spotify
+  Premium is needed for that; otherwise Watson uses the Spotify app).
+- **Not now**: press × on a card that waits for you and it folds into the pill ("Needs your OK · tap to
+  open"); tap it later and it's exactly as you left it. Esc or Cancel on the card throws it away.
 
 ## Record a lecture or a call
 
