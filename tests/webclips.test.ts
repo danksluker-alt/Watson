@@ -101,3 +101,22 @@ test('a site icon: apple-touch-icon first, then the largest icon, then the usual
   ])
   assert.deepEqual(iconCandidates('', 'not a url'), [])
 })
+
+test('website widgets stay signed in: session cookies are kept 30 days, others untouched', async () => {
+  const { keepCookie } = await import('../src/shared/webclips.ts')
+  const now = Date.UTC(2026, 11, 1)
+  const kept = keepCookie({ name: 'sid', value: 'x', domain: '.robinhood.com', path: '/', secure: true, httpOnly: true, session: true, sameSite: 'lax' }, now)
+  assert.deepEqual(kept, { url: 'https://robinhood.com/', name: 'sid', value: 'x', domain: '.robinhood.com', path: '/', secure: true, httpOnly: true, sameSite: 'lax', expirationDate: now / 1000 + 30 * 86_400 })
+  assert.equal(keepCookie({ name: 'a', value: 'b', domain: 'x.com', session: false, expirationDate: 123 }, now), null)
+  const host = keepCookie({ name: '__Host-token', value: 'v', domain: 'learningsuite.byu.edu', path: '/', secure: true, session: true, hostOnly: true }, now)!
+  assert.equal(host.domain, undefined)
+  assert.equal(host.url, 'https://learningsuite.byu.edu/')
+})
+
+test('a website widget area turns into a clean figure', async () => {
+  const { areaFigures } = await import('../src/shared/webclips.ts')
+  const f = areaFigures('Investing\n$12,480.55\n+$256.10 (2.10%) Today\n1D 1W 1M 3M YTD 1Y ALL\nBuying power $310.22')
+  assert.deepEqual(f, { headline: '$12,480.55', label: 'Investing', sub: '+$256.10 (2.10%) Today', lines: ['1D 1W 1M 3M YTD 1Y ALL', 'Buying power $310.22'] })
+  assert.equal(areaFigures('Current grade\n94.2%\nHIST 201')?.headline, '94.2%')
+  assert.equal(areaFigures('Welcome back\nSign in to continue'), null)
+})

@@ -128,7 +128,8 @@ export type TimerItem = {
 export type TimersData = { items: TimerItem[]; highlight?: string }
 
 /** Something Watson does on its own at a set time ("turn off my Mac at 11 pm every night"). */
-export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce'
+/** `ask`: a request Watson runs at that time as if you'd asked it ("Share today's Book of Mormon scripture"). */
+export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce' | 'ask'
 export type AutomationRepeat = 'once' | 'daily' | 'weekdays' | 'weekends'
 export type AutomationItem = {
   id: string
@@ -229,6 +230,8 @@ export type Block =
   | { type: 'nowPlaying'; data: NowPlayingData }
   | { type: 'delegation'; data: DelegationData }
   | { type: 'compare'; data: CompareData }
+  /** A picture for the eyes only (an AI's window when its answer has a chart or image): never sent to the model or saved in history. */
+  | { type: 'image'; data: { src: string; caption?: string } }
   | { type: 'choices'; data: ChoicesData }
   | { type: 'ask'; data: AskData }
   | { type: 'agentAsk'; data: import('./agentAsk').AgentAsk }
@@ -262,7 +265,8 @@ export type Block =
  * window (cookies stay in its partition on this Mac). signin: the page asks to sign in; blocked: the
  * site refuses embedded sign-in (Google); error: it couldn't load.
  */
-export type WebClipData = { name: string; url: string; preset?: string; image?: string; width: number; height: number; state: 'ok' | 'signin' | 'blocked' | 'error' | 'new'; at: number }
+/** `figures`: the area's main number and its words, for the clean "numbers" look (src/shared/webclips.ts `areaFigures`). */
+export type WebClipData = { name: string; url: string; preset?: string; image?: string; width: number; height: number; state: 'ok' | 'signin' | 'blocked' | 'error' | 'new'; at: number; figures?: import('./webclips').AreaFigures | null }
 
 /** The main panel's card for an answer that opened in the side sheet; a click brings it back. */
 export type SheetLink = { id: string; title: string; provider: string; kind: string }
@@ -739,6 +743,8 @@ export type WatsonAPI = {
   openDraft: () => void
   setMuted: (muted: boolean) => void
   removeAutomation: (id: string) => void
+  /** A new scheduled automation from the dashboard's form (checked in the main process). */
+  addAutomation: (a: { action: AutomationAction; value?: string; time: string; repeat: AutomationRepeat; label?: string }) => Promise<{ ok: boolean; error?: string }>
   setAutomationEnabled: (id: string, enabled: boolean) => void
   /** Routines: save one from the editor (new when its id is unknown), delete, or run it now. */
   saveRoutine: (r: Routine) => void

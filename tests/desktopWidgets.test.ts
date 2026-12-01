@@ -54,3 +54,18 @@ test('a widget is found by its app or name only when exactly one fits', () => {
   assert.equal(findMacWidget(fixture, 'Canvas'), null)
   assert.equal(findMacWidget(fixture, ''), null)
 })
+
+test('a widget found by its words answers without a picture; unclear or wordless ones still send it', async () => {
+  const { widgetFromWords, widgetsText } = await import('../src/main/desktopWidgets.ts')
+  const ws = [
+    { name: 'To-do', text: 'Canvas\nEssay - Cell Structure\nFri 11:59 PM' },
+    { name: 'com.robinhood.release.Robinhood::Portfolio', text: 'Robinhood\nInvesting\n$12,480.55\n+$256.10 (2.10%) Today' },
+    { name: 'Photos', text: '' },
+  ]
+  const t = widgetFromWords(ws, 'Robinhood')
+  assert.ok(t && t.includes('$12,480.55') && t.includes('Robinhood'), t ?? 'null')
+  assert.equal(widgetFromWords(ws, 'Photos'), null)
+  assert.equal(widgetFromWords(ws, 'Spotify'), null)
+  assert.equal(widgetFromWords(ws, undefined), null)
+  assert.ok(widgetsText(['To-do', 'Photos'], undefined, new Date(), ['Canvas\nEssay', '']).includes('reads: “Canvas · Essay”'))
+})

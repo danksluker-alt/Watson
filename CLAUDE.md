@@ -754,4 +754,31 @@
   keeps a closing question); `isFiller` drops progress chatter in watched chats ("Searching the web…"), and short
   new messages are said with `gist` (no model call). The full answer stays in the panel and the agent's computer.
 - e2e `E2E_SHOTS=off` skips screenshots (checks only): Xvfb here sometimes times out taking pictures of the overlay.
+- Only the final answer: `looksInterim` (shared/handoffReport.ts) = a reply that is only a plan or progress note ("Okay, I'll
+  search for the deals…"). `waitForReply` keeps waiting while it sits still: up to `INTERIM_MS` (15 min,
+  `WATSON_INTERIM_MS`) for agent modes (Claude Duet browses with no Stop button), 10 s for a plain chat (its finished
+  message is its turn). Approvals/questions still surface at once (AgentAsks). An answer that mentions a chart/image/
+  screenshot (`mentionsVisual`) adds a picture of the AI's window (`windowPicture`: helper `screen.capture`, Screen
+  Recording) as an `image` block: shown only, never sent to a model, dropped from history (`keepable`).
+- Say it or show it: `replyRepeatsPanel` (shared/sayOrShow.ts) hides Watson's printed reply when ≥75% of its words are on
+  the panel's cards (still spoken); while a reply streams beside a card its first 7 words wait. Same rule in the
+  Conversation tab.
+- Notch light: the rim is clipped 7 px at the top (the shoulder rings carry the line down to there) and `.light-edgeline`
+  is two halves (`.l`/`.r`) running out from the shoulders along the screen edge; nothing draws across the notch's top.
+- Sheets inside the dashboard (routine editor, new automation, an agent's computer) render through `createPortal` into
+  document.body: inside `.home-scroll` the title and ask box (z-index 3, with fades) covered them.
+- Automations: action `ask` (value = a request run then via `askTyped`, after `whenQuiet`); the Scheduled section has a
+  New form (`NewAutomation` in Home.tsx → IPC `automation:add`, validated in main). Tool `scripture` (deferred):
+  a Book of Mormon verse word for word from churchofjesuschrist.org (`src/main/tools/scripture.ts`: chapter page, else
+  the site's content API; pure picks/parsing in shared/scripture.ts: `dailyChapter` walks all 239 chapters, `parseVerses`,
+  `parseReference`); never from memory. Card = quote + "Open in Gospel Library" link. e2e seam `__watsonRunAutomation`;
+  mock data `/scriptures/bofm/:slug/:ch`.
+- Widgets: helper `widgets.capture` returns each widget's words (`TextReader`, Apple Vision OCR on the Mac); a question
+  about one app whose widget is found by its words (`widgetFromWords`) is answered from text, no picture sent. Website
+  widgets: `keepSignedIn` (webclips.ts) keeps the private partition's session cookies 30 days (`keepCookie`) after
+  sign-in, after each good capture and on quit; tiles show `areaFigures` (main figure, label, change) unless the tile's
+  `look` param is 'picture' (right-click Show Numbers / Show Picture). macOS has no public API to host another app's
+  WidgetKit widget, so Apple widgets are read from the desktop (they may sit behind windows).
+- Today reminders card keeps what you just added at the top (`added`), so a long dated list never hides it.
+- e2e `E2E_SHOTS=off` also stubs every window's `screenshot()`.
 

@@ -67,6 +67,12 @@ async function until(check, timeout = 8000, step = 100) {
   }
 }
 
+// E2E_SHOTS=off: no picture is taken in any window (checks only); a slow virtual display can time out on them.
+if (process.env.E2E_SHOTS === 'off') {
+  const noShot = (w) => (w.screenshot = async () => Buffer.alloc(0))
+  app.windows().forEach(noShot)
+  app.on('window', noShot)
+}
 const appLog = fs.createWriteStream(path.join(shots, 'app.log'))
 app.process().stdout?.pipe(appLog)
 app.process().stderr?.pipe(appLog)
@@ -732,6 +738,71 @@ await scenario('Claude Duet: "Claude Do It" goes to Claude\'s agent mode, never 
   assert(/Claude Duet/.test(failed.error ?? ''), `error ${failed.error}`)
   assert(!(await helper('/state')).sent.length, 'something was typed')
   return 'mode switched before typing; plain Claude avoids Duet; missing Duet = nothing sent'
+})
+
+await scenario('Claude Duet researches: its "I\'ll search…" is not the answer; Watson waits, then reports only the result, with a picture', async () => {
+  await reset()
+  // An earlier scenario takes Duet out of the fake app; this one needs it there.
+  await helper('/duet', { missing: false })
+  const uiState = () => overlay.evaluate(() => window.watson.getState())
+  await talk('Have Claude Duet find Black Friday deals on smart glasses')
+  // The plan is on screen and the agent has gone quiet (no Stop button): still waiting, nothing reported.
+  await until(async () => (await uiState()).jobs.some((j) => /I'll search/.test(j.reply ?? '')), 15_000)
+  await sleep(6000)
+  const mid = (await uiState()).jobs.filter((j) => j.agent === 'Claude Duet').pop()
+  assert(mid && mid.status === 'waiting', `status while it browses: ${mid?.status} (${mid?.error ?? ''})`)
+  // The result: summarized from the real answer, with a picture of its window.
+  const said = await until(async () => {
+    const s = await uiState()
+    return s.jobs.some((j) => j.agent === 'Claude Duet' && j.status === 'done') && /239/.test(s.reply ?? '') ? s.reply : null
+  }, 30_000)
+  assert(!/has not returned|I'll search/i.test(said), `reported the plan: "${said}"`)
+  await overlay.waitForSelector('.answer-shot img', { timeout: 5000 })
+  await shot('96-duet-final-answer')
+  return `waited through "I'll search…" and a quiet spell; said "${said.slice(0, 90)}"; showed the window picture`
+})
+
+await scenario('Automations: New opens on top of everything; an “Ask Watson” automation shares today’s scripture, read aloud and shown once', async () => {
+  await reset()
+  const win = await openHome()
+  await goTab(win, 'Automations')
+  // The form for a scheduled one, and the routine editor: nothing (title, ask box, their fades) sits on them.
+  const onTop = (sel) => win.$eval(sel, (b) => {
+    const r = b.getBoundingClientRect()
+    const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    return el === b || b.contains(el)
+  })
+  await win.click('.routines .routines-head .chore-btn')
+  await win.waitForSelector('.r-sheet .chore-btn.primary', { timeout: 3000 })
+  assert(await onTop('.r-sheet .chore-btn.primary'), 'the routine editor’s Save is covered')
+  await win.click('.r-sheet .chore-btn:has-text("Cancel")')
+  await win.click('.auto-new')
+  await win.waitForSelector('.auto-sheet', { timeout: 3000 })
+  assert(await onTop('.auto-sheet .chore-btn.primary'), 'the new automation’s Save is covered')
+  await win.click('.auto-ideas .r-chip:has-text("scripture")')
+  await win.fill('.auto-sheet input[type=time]', '07:15')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '97-new-automation.png') })
+  await win.click('.auto-sheet .chore-btn.primary')
+  const auto = await until(async () => (await overlay.evaluate(() => window.watson.getState())).automations.find((x) => x.action === 'ask' && /scripture/i.test(x.value ?? '')), 3000)
+  assert(auto.time === '07:15' && auto.repeat === 'daily', JSON.stringify(auto))
+  await win.waitForSelector('.auto-row:has-text("scripture")', { timeout: 3000 })
+  // Its time comes: today's verse, word for word from the site, on a card with a Gospel Library link.
+  await app.evaluate((_e, id) => globalThis.__watsonRunAutomation(id), auto.id)
+  await overlay.waitForSelector('.panel-scroll blockquote', { timeout: 15_000 })
+  const card = await overlay.textContent('.panel-scroll')
+  assert(/Lord|father/.test(card) && /Open in Gospel Library/.test(card), `card: ${card.slice(0, 200)}`)
+  await shot('97b-scripture')
+  const said = await until(async () => {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    return st.phase !== 'thinking' && /today's scripture.*\. \S/.test(st.reply ?? '') ? st.reply : null
+  }, 15_000)
+  // Said aloud, shown once: the words that read the card out aren't printed above it again.
+  if (await overlay.$('.panel-scroll .reply')) {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    throw new Error(`the verse is printed twice: reply=${JSON.stringify(st.reply)} blocks=${JSON.stringify(st.panel?.blocks)}`)
+  }
+  await overlay.evaluate((id) => window.watson.removeAutomation(id), auto.id)
+  return `form and routine editor on top; “${auto.value}” daily at 7:15; ran: "${said.slice(0, 80)}…" shown once on a card`
 })
 
 await scenario('Stock chart, switching range', async () => {
@@ -2160,7 +2231,8 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28d-agent-chat.png') })
   // A new chat: the box says so, and the message goes with newChat.
   await win.click('.ag-chat.new')
-  assert((await win.textContent('.ag-sent-note')).includes('a new chat'), 'new chat not shown as the destination')
+  const dest = await until(async () => ((await win.textContent('.ag-sent-note')).includes('a new chat') ? true : null), 3000).catch(async () => win.textContent('.ag-sent-note'))
+  assert(dest === true, `new chat not shown as the destination: "${dest}"`)
   await win.keyboard.press('Escape')
   await until(async () => !(await win.$('.ag-computer')), 3000)
   return `${room.length} desks (${room.join(', ')}), idle ones ${[...new Set(acts)].join('/')} (${playing ? 'moving while looked at, ' : ''}still on blur); Claude's computer listed its app chats, sent into “Quarterly budget review” by name and filed it there`

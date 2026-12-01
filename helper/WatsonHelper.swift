@@ -26,6 +26,7 @@ import EventKit
 import Foundation
 import ScreenCaptureKit
 import Speech
+import Vision
 
 // MARK: - Output
 
@@ -2621,9 +2622,28 @@ extension Capture {
 
 // MARK: - Desktop widgets (read only)
 
+/// The words in a picture, read on this Mac by Apple's Vision text recognition (nothing leaves the Mac), top to bottom.
+enum TextReader {
+    static func lines(_ img: CGImage) -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        do {
+            try VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
+        } catch {
+            return []
+        }
+        let found: [VNRecognizedTextObservation] = request.results ?? []
+        return found
+            .sorted { $0.boundingBox.minY > $1.boundingBox.minY }
+            .compactMap { $0.topCandidates(1).first?.string }
+    }
+}
+
 /// The widgets on the desktop (Calendar, Stocks, third-party iPhone widgets like Canvas). They are
 /// windows of Notification Center at the desktop-widget layer, listed even while app windows cover
-/// them. Their accessibility tree isn't readable, so they are only ever captured as a picture.
+/// them. Their accessibility tree isn't readable, so they are captured as pictures (and their words read
+/// from those with `TextReader`).
 /// Nothing here clicks or changes them.
 enum DesktopWidgets {
     static let layer = -2147483601 // the window layer macOS puts desktop widgets on
@@ -2773,7 +2793,8 @@ enum DesktopWidgets {
                     NSColor(white: 0, alpha: 0.72).setFill()
                     NSBezierPath(roundedRect: badge, xRadius: 8.5, yRadius: 8.5).fill()
                     label.draw(at: CGPoint(x: badge.midX - ts.width / 2, y: badge.midY - ts.height / 2), withAttributes: attrs)
-                    listed.append(["index": n + 1, "id": Int(items[i].id), "name": items[i].name, "width": Int(r.width), "height": Int(r.height)])
+                    // Its words too (Apple's text recognition, on this Mac): Watson can answer from them without the picture.
+                    listed.append(["index": n + 1, "id": Int(items[i].id), "name": items[i].name, "width": Int(r.width), "height": Int(r.height), "text": TextReader.lines(images[i]!).joined(separator: "\n")])
                 }
                 NSGraphicsContext.restoreGraphicsState()
                 guard let out = ctx.makeImage(),

@@ -18,9 +18,33 @@ export function widgetLabel(name: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Widget'
 }
 
-/** What the model reads next to the numbered picture. `wanted` is the app the user asked about. */
-export function widgetsText(names: string[], wanted?: string, now = new Date()): string {
-  const list = names.map((n, i) => `${i + 1}. ${widgetLabel(n)}`).join('\n')
+const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
+const oneLine = (t: string) => t.replace(/\s*\n\s*/g, ' · ').trim()
+
+/**
+ * The one widget the user asked about, found by its words (read on the Mac) or its kind, when its words are
+ * enough to answer from: then no picture is sent at all (faster, cheaper). Null when it's unclear which one,
+ * or it has too few words (a chart, a photo): then the numbered picture goes as before.
+ */
+export function widgetFromWords(widgets: { name: string; text?: string }[], wanted: string | undefined, now = new Date()): string | null {
+  const q = wanted?.trim().toLowerCase()
+  if (!q) return null
+  const hits = widgets.filter((w) => (w.text ?? '').toLowerCase().includes(q) || widgetLabel(w.name).toLowerCase() === q)
+  if (hits.length !== 1) return null
+  const words = (hits[0].text ?? '').trim()
+  if (words.replace(/\s+/g, '').length < 15) return null
+  return [
+    `The user's ${wanted} desktop widget (${widgetLabel(hits[0].name)}), its words as read on the Mac, top to bottom:`,
+    clip(words, 3000),
+    'Answer from these words directly ("Your Robinhood widget shows…"). Numbers are exactly as the widget shows them; if something the user asks isn\'t here, say the widget doesn\'t show it.',
+    `${nowLine(now)} ${DATE_RULES}`,
+    'Read only: Watson cannot click or change widgets.',
+  ].join('\n')
+}
+
+/** What the model reads next to the numbered picture. `wanted` is the app the user asked about; `texts` each widget's words. */
+export function widgetsText(names: string[], wanted?: string, now = new Date(), texts: string[] = []): string {
+  const list = names.map((n, i) => `${i + 1}. ${widgetLabel(n)}${texts[i]?.trim() ? ` (reads: “${clip(oneLine(texts[i]), 300)}”)` : ''}`).join('\n')
   return [
     `Desktop widgets (${names.length}), numbered as in the attached picture:`,
     list,

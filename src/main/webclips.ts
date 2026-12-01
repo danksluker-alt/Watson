@@ -5,7 +5,7 @@
 // The area's text is kept for Watson to read. Read only: nothing on these pages is clicked or sent.
 import { app, BrowserWindow, WebContentsView, screen, session, type WebContents } from 'electron'
 import type { DashWidget, WebClipData } from '@shared/types'
-import { areaScript, hostName, looksSignedOut, pageState, presetOf, rectFromParam, rectToParam, textInRect, type ClipRect, type TextBox } from '@shared/webclips'
+import { areaFigures, areaScript, hostName, keepCookie, looksSignedOut, pageState, presetOf, rectFromParam, rectToParam, textInRect, type ClipRect, type TextBox } from '@shared/webclips'
 
 export const PARTITION = 'persist:webclips'
 /** The page's viewport, the same in the sign-in window and the hidden one (areas are in page pixels). */
@@ -76,6 +76,29 @@ function guardSession() {
   s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
   s.setPermissionCheckHandler(() => false)
   s.on('will-download', (e) => e.preventDefault())
+}
+
+/**
+ * Keeps the widgets' sign-ins across restarts: the partition's session cookies (dropped when Watson quits) are
+ * kept for 30 days, like ticking "Remember me". Only this private partition: Watson's other windows and your
+ * browser are never touched. Values are never logged.
+ */
+export async function keepSignedIn(): Promise<number> {
+  const s = session.fromPartition(PARTITION)
+  let kept = 0
+  for (const c of await s.cookies.get({})) {
+    const set = keepCookie(c)
+    if (!set) continue
+    try {
+      await s.cookies.set(set as unknown as Electron.CookiesSetDetails)
+      kept++
+    } catch {
+      /* a cookie the site marked in a way Chromium won't take back: left as it was */
+    }
+  }
+  await s.cookies.flushStore().catch(() => {})
+  if (kept) console.log(`[watson] web widgets: kept ${kept} sign-in cookies`)
+  return kept
 }
 
 function contain(wc: WebContents) {
@@ -189,13 +212,16 @@ export class WebClips {
         const crop = { x: Math.max(0, Math.round(area.x)), y: Math.max(0, Math.round(area.y)), width: Math.round(Math.min(area.w, VIEW_W - area.x)), height: Math.round(Math.min(area.h, VIEW_H - area.y)) }
         const img = await win.webContents.capturePage(crop)
         const size = img.getSize()
+        const text = textInRect(info.boxes, rect ?? { x: 0, y: info.scrollY, w: VIEW_W, h: VIEW_H })
         clip = {
           at: Date.now(),
-          text: textInRect(info.boxes, rect ?? { x: 0, y: info.scrollY, w: VIEW_W, h: VIEW_H }),
-          data: { ...base, state: 'ok', image: img.isEmpty() ? undefined : `data:image/jpeg;base64,${img.toJPEG(86).toString('base64')}`, width: size.width, height: size.height },
+          text,
+          data: { ...base, state: 'ok', image: img.isEmpty() ? undefined : `data:image/jpeg;base64,${img.toJPEG(86).toString('base64')}`, width: size.width, height: size.height, figures: areaFigures(text) },
         }
       }
       console.log(`[watson] web widget ${w.id}: ${clip.data.state}`)
+      // Sites refresh their session cookies on each visit: keep the fresh ones too.
+      if (clip.data.state === 'ok') void keepSignedIn()
     } catch (e) {
       console.warn(`[watson] web widget ${w.id}: couldn't load (${e instanceof Error ? e.message : e})`)
       clip = { at: Date.now(), text: '', data: { ...base, state: 'error' } }
@@ -280,8 +306,9 @@ export class WebClips {
       const added = this.auto?.phase === 'added' ? this.auto : null
       this.stopAuto()
       this.setup = null
-      // Signed in or a new area: a fresh picture.
+      // Signed in or a new area: a fresh picture. The sign-in is kept across restarts.
       if (id) this.clips.delete(id)
+      void keepSignedIn()
       this.changed()
       const aw = id ? this.widget(id) : undefined
       if (added && aw) this.onAutoAdded?.(aw.id, clipName(aw), added.whole)

@@ -38,14 +38,14 @@ import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
 import { Dashboard } from './dashboard'
-import { clipName, WebClips } from './webclips'
+import { clipName, keepSignedIn, WebClips } from './webclips'
 import { resolveSite } from '@shared/webclips'
 import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, withModes } from '@shared/aiApps'
-import { type DesktopWidget, findMacWidget, macWidgets, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
+import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
 import { Skills } from './skills'
@@ -2670,11 +2670,17 @@ async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: 
   if (!list.length) return null
   const act = store.activity('Reading your desktop widgets')
   try {
-    const r = await helper.request<{ image?: string; names: string[] }>('widgets.capture', { maxSide: 1280, quality: 0.75 }, 15_000)
+    const r = await helper.request<{ image?: string; names: string[]; widgets?: { name: string; text?: string }[] }>('widgets.capture', { maxSide: 1280, quality: 0.75 }, 20_000)
     store.finishActivity(act, 'done')
     if (!r.image || !r.names.length) return null
+    // The one asked about, readable from its words alone (read on the Mac): no picture goes to the model.
+    const words = widgetFromWords(r.widgets ?? [], app)
+    if (words) {
+      console.log('[watson] read a desktop widget from its words (no picture sent)')
+      return { text: words }
+    }
     console.log(`[watson] read the desktop widgets: ${r.names.length} in one picture`)
-    return { text: widgetsText(r.names, app), image: r.image }
+    return { text: widgetsText(r.names, app, new Date(), (r.widgets ?? []).map((w) => w.text ?? '')), image: r.image }
   } catch (e) {
     store.finishActivity(act, 'error')
     throw e
@@ -3078,6 +3084,21 @@ let confirmSeq = 0
 const confirmQueue: PendingConfirm[] = []
 
 /** A scheduled automation is due. Shutting down, restarting and sleeping wait a minute first. */
+/** Resolves when Watson is idle and nothing waits to be said (checked every 5 s), or after `maxMs` anyway. */
+function whenQuiet(maxMs: number): Promise<void> {
+  const quiet = () => store.state.phase === 'idle' && !responding && !store.state.confirm && !activeDraft() && !setup.active && attention.free('background', attentionNow())
+  if (quiet()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const started = Date.now()
+    const t = setInterval(() => {
+      if (quiet() || Date.now() - started > maxMs) {
+        clearInterval(t)
+        resolve()
+      }
+    }, 5000)
+  })
+}
+
 async function runAutomation(a: AutomationItem) {
   console.log(`[watson] automation due: ${a.action}`)
   try {
@@ -3105,6 +3126,10 @@ async function runAutomation(a: AutomationItem) {
     else if (a.action === 'announce') {
       new Notification({ title: 'Watson', body: a.value ?? a.label }).show()
       announce(a.value ?? a.label, null, 'background')
+    } else if (a.action === 'ask') {
+      // A request on a schedule ("Share today's scripture"): run like a typed one, in a quiet moment.
+      await whenQuiet(10 * 60_000)
+      askTyped(a.value?.trim() || a.label)
     } else {
       const level = Number(a.value)
       await macControl(a.action, a.action === 'volume' ? (Number.isFinite(level) ? level : 30) : undefined)
@@ -4242,6 +4267,24 @@ function registerIpc() {
   )
   // A click on a Watson tile opens the app it comes from (Weather, Calendar, …). Tests only record it.
   // The Today page's reminders cards: read, tick off and add (the same helper commands as the brain's tools).
+  // The Automations page's form: what, when, how often (the same store the voice tool uses).
+  ipcMain.handle('automation:add', (_e, raw: unknown) => {
+    const a = (raw ?? {}) as { action?: unknown; value?: unknown; time?: unknown; repeat?: unknown; label?: unknown }
+    const actions = ['ask', 'announce', 'open_app', 'quit_app', 'dark_mode', 'light_mode', 'mute', 'volume', 'sleep_display']
+    const repeats = ['once', 'daily', 'weekdays', 'weekends']
+    const action = String(a.action ?? '')
+    const time = String(a.time ?? '')
+    const value = typeof a.value === 'string' ? a.value.trim().slice(0, 500) : ''
+    if (!actions.includes(action)) return { ok: false, error: 'Pick what it should do.' }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'Pick a time.' }
+    if (['ask', 'announce', 'open_app', 'quit_app'].includes(action) && !value) return { ok: false, error: action === 'ask' ? 'Write what Watson should do.' : action === 'announce' ? 'Write what Watson should say.' : 'Name the app.' }
+    try {
+      automations.add({ action: action as AutomationItem['action'], value: value || undefined, time, repeat: (repeats.includes(String(a.repeat)) ? a.repeat : 'daily') as AutomationItem['repeat'], label: typeof a.label === 'string' && a.label.trim() ? a.label.trim().slice(0, 60) : undefined })
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
   ipcMain.handle('today:reminders', async (_e, list: unknown) => {
     if (!helper.ready) return { items: [], lists: [], note: 'Reminders need the voice helper running.' }
     try {
@@ -4800,6 +4843,11 @@ app.whenReady().then(() => {
   })
   automations.on('change', (list: AutomationItem[]) => store.set({ automations: list }))
   automations.on('run', (a: AutomationItem) => void runAutomation(a))
+  // Tests run one now (fake OS only).
+  if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonRunAutomation?: (id: string) => Promise<void> }).__watsonRunAutomation = async (id) => {
+    const a = automations.list().find((x) => x.id === id)
+    if (a) await runAutomation(a)
+  }
   automations.restore()
   routines.on('change', (list: Routine[]) => store.set({ routines: list }))
   // A scheduled routine speaks its brief on its own (or waits its turn if Watson is busy).
@@ -4874,6 +4922,8 @@ app.on('before-quit', () => {
   stopAwake(true)
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
+  // Website widgets stay signed in after the restart (their session cookies kept, then saved to disk).
+  void keepSignedIn()
 })
 app.on('will-quit', () => {
   quitting = true

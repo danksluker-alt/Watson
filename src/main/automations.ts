@@ -24,6 +24,7 @@ export const ACTION_LABEL: Record<AutomationAction, string> = {
   open_app: 'Open an app',
   quit_app: 'Quit an app',
   announce: 'Say something',
+  ask: 'Ask Watson',
 }
 
 export class Automations extends EventEmitter {

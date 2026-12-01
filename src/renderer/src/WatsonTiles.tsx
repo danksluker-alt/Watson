@@ -190,7 +190,7 @@ export function WatsonTilesSection({ query, version, openGallery }: { query: str
                 else window.watson.openKind(w.kind)
               }}
             >
-              <TileBody kind={w.kind} b={t.block} size={w.size} k={k} onSignIn={() => window.watson.openWebClip(w.id)} />
+              <TileBody kind={w.kind} b={t.block} size={w.size} k={k} look={w.params.look} onSignIn={() => window.watson.openWebClip(w.id)} />
               {editing ? (
                 <button className="wt-remove" aria-label="Remove" title="Remove" onClick={(e) => (e.stopPropagation(), remove(w.id))}>
                   <Minus size={11} />
@@ -230,6 +230,7 @@ export function WatsonTilesSection({ query, version, openGallery }: { query: str
           onPin={() => pin(menuTile.widget)}
           onRemove={() => remove(menuTile.widget.id)}
           onRefresh={() => void refresh(menuTile.widget.id)}
+          onLook={(look) => void commit(layout.map((x) => (x.id === menuTile.widget.id ? { ...x, params: { ...x.params, look } } : x)))}
         />
       )}
 
@@ -255,7 +256,7 @@ function moveTiles(ts: DashTile[], id: string, to: number): DashTile[] {
 }
 
 /** Right-click on a tile: sizes, edit, pin, remove (a website: refresh, change area, open, sign in again). */
-function TileMenu({ menu, w, onClose, onSize, onEdit, onPin, onRemove, onRefresh }: { menu: Menu; w: DashWidget; onClose: () => void; onSize: (s: TileSize) => void; onEdit: () => void; onPin: () => void; onRemove: () => void; onRefresh: () => void }) {
+function TileMenu({ menu, w, onClose, onSize, onEdit, onPin, onRemove, onRefresh, onLook }: { menu: Menu; w: DashWidget; onClose: () => void; onSize: (s: TileSize) => void; onEdit: () => void; onPin: () => void; onRemove: () => void; onRefresh: () => void; onLook: (look: 'numbers' | 'picture') => void }) {
   const info = kindInfo(w.kind as DashKind)
   const x = Math.min(menu.x, window.innerWidth - 220)
   const y = Math.min(menu.y, window.innerHeight - 260)
@@ -279,6 +280,9 @@ function TileMenu({ menu, w, onClose, onSize, onEdit, onPin, onRemove, onRefresh
         <div className="ctx-sep" />
         {w.kind === 'web' ? (
           <>
+            {item('Show Numbers', () => onLook('numbers'), w.params.look !== 'picture' ? 'checked' : 'size')}
+            {item('Show Picture', () => onLook('picture'), w.params.look === 'picture' ? 'checked' : 'size')}
+            <div className="ctx-sep" />
             {item('Refresh', onRefresh)}
             {item('Change Area…', () => window.watson.openWebClip(w.id, true))}
             {item('Open', () => window.watson.openWebClip(w.id))}

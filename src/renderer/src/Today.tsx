@@ -506,6 +506,8 @@ function RemindersCard({ list, now, editing }: { list?: string; now: Date; editi
   const [ticking, setTicking] = useState<Set<string>>(new Set())
   const [text, setText] = useState('')
   const [err, setErr] = useState('')
+  // What you just added stays at the top (a long list sorted by date would hide one with no date at the end).
+  const [added, setAdded] = useState<string[]>([])
   const load = useCallback(() => {
     void window.watson.todayReminders(list).then((r) => {
       setItems(r.items)
@@ -538,10 +540,13 @@ function RemindersCard({ list, now, editing }: { list?: string; now: Date; editi
     setText('')
     const res = await window.watson.addTodayReminder(t, list)
     if (!res.ok) setErr(res.error ?? 'Couldn’t add it.')
+    else setAdded((a) => [t.toLowerCase(), ...a].slice(0, 5))
     load()
   }
 
-  const shown = all ? (items ?? []) : (items ?? []).slice(0, 7)
+  const isNew = (r: Rem) => added.includes(r.title.trim().toLowerCase())
+  const ordered = [...(items ?? []).filter(isNew), ...(items ?? []).filter((r) => !isNew(r))]
+  const shown = all ? ordered : ordered.slice(0, 7)
   const overdue = (items ?? []).filter((i) => i.due && i.due < now.getTime()).length
   return (
     <>
@@ -557,7 +562,7 @@ function RemindersCard({ list, now, editing }: { list?: string; now: Date; editi
             const d = r.due ? dueLabel(r.due, now.getTime()) : null
             const done = ticking.has(r.id)
             return (
-              <li key={r.id} className={done ? 'done' : ''}>
+              <li key={r.id} className={`${done ? 'done' : ''}${isNew(r) ? ' fresh' : ''}`}>
                 <button className="rem-check" role="checkbox" aria-checked={done} aria-label={`Check off ${r.title}`} onClick={() => !done && void tick(r)} disabled={editing} style={{ '--c': r.color } as React.CSSProperties}>
                   <i />
                 </button>
@@ -662,7 +667,7 @@ function WidgetsCard() {
     <div className="today-tiles" aria-label="Widgets">
       {(tiles ?? []).map((t) => (
         <button key={t.widget.id} className="today-tile" data-type={t.widget.kind} onClick={() => (t.widget.kind === 'web' ? window.watson.openWebClip(t.widget.id) : window.watson.openKind(t.widget.kind))}>
-          <TileBody kind={t.widget.kind} b={t.block} size="small" k={0.82} onSignIn={() => window.watson.openWebClip(t.widget.id)} />
+          <TileBody kind={t.widget.kind} b={t.block} size="small" k={0.82} look={t.widget.params.look} onSignIn={() => window.watson.openWebClip(t.widget.id)} />
         </button>
       ))}
     </div>

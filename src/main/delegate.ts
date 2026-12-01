@@ -5,7 +5,7 @@
 // own account, plan and connectors, so a hand-off costs Watson only the summary.
 //
 // Every hand-off starts with something you said. Watson never loops on its own.
-import type { AgentTarget, CompareData, DelegationData, Panel } from '@shared/types'
+import type { AgentTarget, Block, CompareData, DelegationData, Panel } from '@shared/types'
 import { classifyAsk, type AskRead } from '@shared/agentAsk'
 import { SIZE_WARN, sizeLabel, type AttachedFile } from '@shared/files'
 import fs from 'node:fs'
@@ -13,7 +13,7 @@ import { chatOptions, currentChat, decideAuto, RECENT_CHAT_MS, type ChatMode, ty
 import { newText, replyFromWindows, type WindowRead, type WindowSnapshot } from './extract'
 import { joinNames, withAttachment, type Attachment } from './handoffText'
 import { handoffLooksRisky } from '@shared/handoffRisk'
-import { clipSpoken, gist, isFiller } from '@shared/handoffReport'
+import { clipSpoken, gist, isFiller, looksInterim, mentionsVisual } from '@shared/handoffReport'
 
 export { joinNames }
 import type { Helper } from './helper'
@@ -89,6 +89,11 @@ export type StartOptions = {
 /** How long the helper may take to get an agent's box ready (a closed app is launched first). */
 const SEND_DEADLINE_MS = 120_000
 
+/** How long a plan-only reply ("I'll research this…") may sit still before Watson reports it anyway. */
+const INTERIM_MS = Number(process.env.WATSON_INTERIM_MS) || 15 * 60_000
+/** For a plain chat: its turn ended with a plan ("I will set that up now"); a moment more in case text follows. */
+const INTERIM_CHAT_MS = 10_000
+
 /** How long Watson keeps an eye on a chat after its answer (long agentic work, later questions). */
 const WATCH_MS = 2 * 3600_000
 
@@ -129,6 +134,8 @@ type HandOffOptions = {
   stopWhen?: (reply: string) => boolean
   /** The app the text went into. */
   sent?: (bundleId: string) => void
+  /** How long a plan-only reply ("I'll search…") may sit still before it counts as the answer. */
+  interimMs?: number
 }
 
 const hostOf = (url?: string) => {
@@ -356,6 +363,19 @@ export class Delegations {
     return getSettings().browserBundleId || (await this.deps.helper.request<{ bundleId: string }>('browser.default').then((r) => r.bundleId).catch(() => ''))
   }
 
+  /** A picture of the AI's window (Screen Recording; nothing comes forward), or null when it can't be taken. */
+  private async windowPicture(agent: AgentTarget): Promise<Block | null> {
+    try {
+      const bundleId = agent.kind === 'web' ? await this.browser() : agent.bundleId
+      if (!bundleId) return null
+      const r = await this.deps.helper.request<{ image?: string }>('screen.capture', { bundleId, maxSide: 1600, quality: 0.8 }, 15_000)
+      return r.image ? { type: 'image', data: { src: `data:image/jpeg;base64,${r.image}`, caption: `${agent.name}’s window` } } : null
+    } catch (e) {
+      console.log(`[watson] no picture of ${agent.name}'s window: ${e instanceof Error ? e.message.slice(0, 80) : e}`)
+      return null
+    }
+  }
+
   /** The dashboard's list of an AI's chats (read-only; nothing comes forward or is pressed). */
   async chatsOf(agentId: string): Promise<{ chats: { title: string; current?: boolean }[]; note?: string }> {
     const agent = findAgent(agentId)
@@ -529,7 +549,9 @@ export class Delegations {
     const j = this.job(jobId)
     if (j && !j.free && opts.noteChat !== false) this.deps.pending?.add({ jobId, agentId: agent.id, agent: agent.name, prompt: j.prompt, typed: prompt, bundleId: sentTo, sentAt, ...(j.chat ? { chat: j.chat } : {}) })
     opts.sent?.(sentTo)
-    const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, opts, gen)
+    // Agent modes (Claude Duet) post a plan, go quiet without a Stop button while they browse, then answer: a
+    // plan-only reply waits up to 15 minutes. A chat's finished message is its turn: only a short grace.
+    const reply = await this.waitForReply(jobId, sentTo, before, prompt, agent.name, { interimMs: agent.mode ? INTERIM_MS : INTERIM_CHAT_MS, ...opts }, gen)
     this.update(jobId, { status: 'reading', reply })
     if (opts.noteChat !== false) await this.noteChat(agent, target, sentAt, true, gen, jobId)
     return reply
@@ -691,7 +713,10 @@ export class Delegations {
       const job = this.job(jobId)
       // Options to tap go back to this agent, in the same conversation.
       const extra = (panel?.blocks ?? []).map((b) => (b.type === 'choices' ? { ...b, data: { ...b.data, agentId: agent.id, agent: agent.name } } : b))
-      const blocks = [...(job ? [{ type: 'delegation' as const, data: job }] : []), ...extra]
+      // A chart, screenshot or picture in the answer: a picture of the AI's window to look at (shown only).
+      const picture = mentionsVisual(reply) ? await this.windowPicture(agent) : null
+      if (this.stale(gen)) return
+      const blocks: Block[] = [...(job ? [{ type: 'delegation' as const, data: job }] : []), ...extra, ...(picture ? [picture] : [])]
       const shown: Panel = { title: panel?.title ?? `From ${agent.name}`, subtitle: panel?.subtitle, blocks }
       this.deps.answered({ agent: agent.name, prompt, reply, spoken, panel: shown })
       const noShot = job?.screenshot?.attached === false ? `I couldn't attach the screenshot, so ${agent.name} only got the text. ` : ''
@@ -937,6 +962,10 @@ export class Delegations {
       }
       const stableFor = clock.now() - stableSince
       if (held) continue
+      // Only a plan or a progress note so far ("Okay, I'll search for the deals…"): agent modes say that, go
+      // quiet while they browse, then answer. That's not the answer: keep waiting (nothing is said meanwhile).
+      const interim = Boolean(reply) && looksInterim(reply)
+      if (interim && stableFor < (opts.interimMs ?? INTERIM_MS)) continue
       if (reply && !busy && stableFor >= Math.max(2.5 * poll, 4000)) return reply
       // Still "busy" with nothing new for a long while: the Stop button may be stuck on screen. A
       // minute was too short for agents running tools quietly (coding tasks).

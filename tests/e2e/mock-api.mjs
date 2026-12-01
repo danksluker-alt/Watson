@@ -147,6 +147,7 @@ export function startMockApi(port) {
         ] } }],
       }
     }
+    if (t.includes('<answer>') && t.includes('ray-ban')) return { text: t.includes("i'll search") && !t.includes('$239') ? 'Claude Duet has not returned the deals yet.' : 'Meta Ray-Ban glasses are $239 at Best Buy until December 2; the Even G2 has no deal this year.', tools: [] }
     if (t.includes('<answer>')) {
       const code = t.includes('```')
       return {
@@ -154,6 +155,8 @@ export function startMockApi(port) {
         tools: code ? [{ name: 'show_panel', input: { title: 'Claude’s changes', blocks: [{ type: 'text', markdown: '```tsx\n<h1>Know your cycle.</h1>\n<Button>Start free</Button>\n```' }, { type: 'list', items: [{ title: 'Pull request #142', detail: 'Ready for review' }] }] } }] : [],
       }
     }
+    if (/share today.?s scripture/.test(t)) return { tools: [{ name: 'scripture', input: {} }] }
+    if (/^have claude duet find black friday deals/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude-duet', request: 'Search for Black Friday deals on the Even Realities G2 and Meta Ray-Ban smart glasses', sensitive: false, chat: 'new' } }] }
     if (/^ask (claude and grok|everyone)/.test(t)) return { tools: [{ name: 'ask_several', input: { agents: ['claude', 'grok'], request: text.replace(/^ask (claude and grok|everyone)/i, '').trim().replace(/^./, (c) => c.toUpperCase()), sensitive: false } }] }
     if (t.startsWith('email both')) return { tools: [
       { name: 'delegate', input: { agent: 'claude', request: 'Email Sarah that the launch moved', sensitive: true } },
@@ -326,6 +329,16 @@ export function startMockApi(port) {
     // Connections (mock-connect.mjs): triage, Mail drafts, use_tool_server.
     const connected = connectReply(body, text, results)
     if (connected) return connected
+    // Today's verse came back: read it out word for word with its reference (the card shows the same words).
+    if (results.length && /share today.?s scripture/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('')
+      try {
+        const v = JSON.parse(r)
+        return { text: `Here is today's scripture, ${v.reference}. ${v.text}`, tools: [] }
+      } catch {
+        return { text: 'I could not get today’s scripture.', tools: [] }
+      }
+    }
     // The whole Learning Suite page came back: every assignment goes in ONE add_reminder call, each with its date.
     if (results.length && /homework from learning suite/i.test(text) && results.some((x) => JSON.stringify(x.content).includes('<screen_text>'))) {
       const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
@@ -548,6 +561,16 @@ export function startMockApi(port) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(f))
+    }
+    // A Book of Mormon chapter page, shaped like the Church's site (verse paragraphs with footnote letters).
+    if (url.pathname.startsWith('/scriptures/bofm/')) {
+      const [, , , slug, ch] = url.pathname.split('/')
+      res.setHeader('content-type', 'text/html')
+      return res.end(`<html><body><h1>${slug} ${ch}</h1>
+        <p class="verse" id="p1"><span class="verse-number">1 </span>And it came to pass that I, Nephi, said unto my <sup class="marker">a</sup>father: I will go and do the things which the Lord hath commanded.</p>
+        <p class="verse" id="p2"><span class="verse-number">2 </span>For I know that the Lord giveth no commandments unto the children of men, save he shall prepare a way for them.</p>
+        <p class="verse" id="p3"><span class="verse-number">3 </span>And it came to pass that when my father had heard these words he was exceedingly glad.</p>
+      </body></html>`)
     }
     // News feeds for the brief: /rss/<source>/<topic>.xml, fresh times; BBC and NPR share one story.
     const feed = url.pathname.match(/^\/rss\/(\w+)\/(\w+)\.xml$/)

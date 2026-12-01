@@ -7,6 +7,7 @@ import type { UIState } from '@shared/types'
 import { ArrowUp, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
+import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
 import { play } from './sounds'
 import { Blocks } from './widgets/Blocks'
@@ -1187,7 +1188,9 @@ export function Overlay() {
                         </div>
                       )}
 
-                      {s.reply && (
+                      {/* Said aloud, and already on a card below: not printed twice (while it's still coming in beside a
+                          card, its first few words wait until it's clear whether they only repeat the card). */}
+                      {s.reply && !replyRepeatsPanel(s.reply, s.panel?.blocks) && !(s.phase === 'thinking' && s.panel && s.reply.trim().split(/\s+/).length < 8) && (
                         <div className="reply">
                           <Markdown text={s.reply} />
                         </div>

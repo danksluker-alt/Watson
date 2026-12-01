@@ -268,9 +268,10 @@ function Empty({ kind, text, k }: { kind: DashKind; text: string; k: number }) {
   )
 }
 
-type Props = { kind: DashKind; b: Block | null; size: TileSize; k: number; onSignIn?: () => void }
+/** `look`: a website widget as its numbers (default when it has a figure) or as the picture of its area. */
+type Props = { kind: DashKind; b: Block | null; size: TileSize; k: number; onSignIn?: () => void; look?: string }
 
-export function TileBody({ kind, b, size, k, onSignIn }: Props) {
+export function TileBody({ kind, b, size, k, onSignIn, look }: Props) {
   const now = useNow(kind === 'timers' ? 1000 : 30_000)
   if (!b) {
     if (kind === 'nowPlaying') return <Empty kind={kind} text="Not Playing" k={k} />
@@ -674,6 +675,28 @@ export function TileBody({ kind, b, size, k, onSignIn }: Props) {
     }
     case 'webClip': {
       const d = b.data
+      // The clean look: the area's main number, what it is and how it changed (the picture stays one click away).
+      if (d.state === 'ok' && d.figures && look !== 'picture')
+        return (
+          <div className={`wt wt-web-num wt-${size}`}>
+            <div className="wt-web-num-top">
+              <KindIcon kind="web" preset={d.preset} url={d.url} size={Math.round(18 * k)} />
+              <span>{d.name}</span>
+            </div>
+            <div className="wt-grow" />
+            {d.figures.label && <div className="wt-web-num-label">{d.figures.label}</div>}
+            <div className="wt-web-num-big" style={{ fontSize: Math.round((size === 'small' ? 22 : 30) * k) }}>
+              {d.figures.headline}
+            </div>
+            {d.figures.sub && <div className={`wt-web-num-sub${/^[-−▼]|\(-/.test(d.figures.sub) ? ' down' : /^[+▲]/.test(d.figures.sub) ? ' up' : ''}`}>{d.figures.sub}</div>}
+            {size !== 'small' &&
+              d.figures.lines.slice(0, size === 'large' ? 4 : 2).map((l) => (
+                <div key={l} className="wt-web-num-line">
+                  {l}
+                </div>
+              ))}
+          </div>
+        )
       if (d.state === 'ok' && d.image)
         return (
           <div className="wt wt-web">

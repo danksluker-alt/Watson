@@ -15416,3 +15416,138 @@ html[data-appearance='glass'] .card {
 .today-page.editing .card-head {
   display: none;
 }
+
+/* A picture of an AI's window when its answer has a chart or image (shown only, never saved). */
+.answer-shot {
+  margin: 0;
+  padding: 6px;
+  overflow: hidden;
+}
+.answer-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: calc(var(--r-md) - 4px);
+}
+.answer-shot figcaption {
+  padding: 6px 4px 2px;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+
+/* Automations: a New button for scheduled ones, and their form. */
+.auto-empty {
+  margin: 8px 2px 0;
+  font-size: 12.5px;
+  color: var(--label-3);
+}
+.auto-sheet-title {
+  flex: 1;
+  font: 600 16px var(--display);
+  color: var(--label);
+}
+.auto-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 20px 16px;
+}
+.auto-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.auto-field > span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--label-3);
+}
+.auto-field textarea.r-input {
+  resize: vertical;
+  font: 13px/1.4 var(--font);
+}
+.auto-ideas {
+  margin-top: 2px;
+}
+.auto-ideas .r-chip {
+  font-weight: 500;
+}
+.auto-when-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* A website widget as its numbers: the site, what the figure is, the figure, how it changed. */
+.wt-web-num {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: linear-gradient(160deg, #1f2026, #15161b);
+}
+.wt-web-num-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label-2);
+  min-width: 0;
+}
+.wt-web-num-top span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wt-web-num-label {
+  font-size: 11px;
+  color: var(--label-3);
+}
+.wt-web-num-big {
+  font-family: var(--display);
+  font-weight: 650;
+  letter-spacing: -0.5px;
+  line-height: 1.05;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wt-web-num-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.wt-web-num-sub.up {
+  color: var(--green);
+}
+.wt-web-num-sub.down {
+  color: var(--red);
+}
+.wt-web-num-line {
+  font-size: 11px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rem-list li.fresh .rem-text b::after {
+  content: 'Added';
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: rgb(var(--accent-rgb));
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 1px;
+}

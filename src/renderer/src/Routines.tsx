@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 // Dashboard → Automations → Routines: a card per routine (its phrases, steps and schedule) and an
 // editor sheet: toggle and drag steps, edit phrases, the schedule and the news/stocks/sports options.
 import { useState } from 'react'
@@ -101,7 +102,9 @@ function Editor({ start, onClose }: { start: Routine; onClose: () => void }) {
     onClose()
   }
   const missing = STEP_KINDS.filter((k) => !r.steps.some((s) => s.kind === k) || STEPS[k].action)
-  return (
+  // Drawn on the page itself (a portal), not inside the scrolling list: there the title and the ask box,
+  // with their fades, sat on top of it and covered its buttons.
+  return createPortal(
     <div className="r-scrim" onClick={onClose}>
       <div className="r-sheet" role="dialog" aria-label="Edit routine" onClick={(e) => e.stopPropagation()}>
         <header className="r-sheet-head">
@@ -224,7 +227,8 @@ function Editor({ start, onClose }: { start: Routine; onClose: () => void }) {
           </button>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

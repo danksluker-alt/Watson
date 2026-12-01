@@ -114,6 +114,13 @@ export function BlockView({ block }: { block: Block }) {
       return <DelegationCard data={block.data} />
     case 'compare':
       return <CompareCard data={block.data} />
+    case 'image':
+      return (
+        <figure className="card answer-shot">
+          <img src={block.data.src} alt={block.data.caption ?? 'Picture'} />
+          {block.data.caption && <figcaption>{block.data.caption}</figcaption>}
+        </figure>
+      )
     case 'ask':
       return <AskCard data={block.data} />
     case 'choices':

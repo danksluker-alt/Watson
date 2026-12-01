@@ -99,3 +99,25 @@ test('an AI\'s requests grouped by the chat they went into', async () => {
   const g = chatGroups([job({ chat: 'Trip plan', at: NOW - 5000 }), job({ chat: 'Resume', at: NOW - 1000, status: 'waiting' }), job({ chat: 'Trip plan', at: NOW - 3000 }), job({})])
   assert.deepEqual(g.map((x) => [x.title, x.count, x.live]), [['Resume', 1, true], ['Trip plan', 2, false]])
 })
+
+test('a plan or progress note is not the answer; results and questions are', async () => {
+  const { looksInterim, mentionsVisual } = await import('../src/shared/handoffReport.ts')
+  for (const t of [
+    "Okay, I'll search for Black Friday deals on the Even Realities G2 and Meta Ray-Ban glasses.",
+    "I'll start researching this now and get back to you with what I find.",
+    'Let me look into that. Searching the web…',
+    "Sure! I'm gathering the current prices from a few retailers.",
+    'On it.',
+  ])
+    assert.equal(looksInterim(t), true, t)
+  for (const t of [
+    'Meta Ray-Ban (Gen 2) is $299 at Best Buy until Dec 2; the Even G2 is $599 with no deal.',
+    'Should I include refurbished models?',
+    "I'll need your login to continue. Can you sign in?",
+    'Here is what I found:\n- Best Buy: 20% off\n- Amazon: no deal',
+    'The Even G2 has no Black Friday deal this year. Meta Ray-Ban glasses are 25 percent off at Amazon and Target until Monday.',
+  ])
+    assert.equal(looksInterim(t), false, t)
+  assert.equal(mentionsVisual('Here is the chart of prices over time.'), true)
+  assert.equal(mentionsVisual('The deal ends Monday.'), false)
+})

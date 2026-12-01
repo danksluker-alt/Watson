@@ -86,7 +86,8 @@ export function Light({ mode, level, levelSource, speakSource, dir = 'down', cap
         <>
           <div className="light-shoulder l" />
           <div className="light-shoulder r" />
-          <div className="light-edgeline" />
+          <div className="light-edgeline l" />
+          <div className="light-edgeline r" />
         </>
       )}
     </div>

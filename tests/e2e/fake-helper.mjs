@@ -254,6 +254,23 @@ function simulateAnswer(target, text, url) {
   }
   win.lines.push(text)
   if (agent === 'apply') return simulateApproval(win)
+  // An agent mode that researches: a plan first, quiet (no Stop button) while it browses, then the result.
+  if (/black friday deals/i.test(text)) {
+    setTimeout(() => {
+      win.busy = true
+      win.lines.push("Okay, I'll search for Black Friday deals on both glasses and get back to you.")
+    }, 600 * answerScale)
+    setTimeout(() => (win.busy = false), 1200 * answerScale)
+    setTimeout(() => {
+      win.busy = true
+      win.lines.push('Meta Ray-Ban (Gen 2): $239 at Best Buy, 20% off until Dec 2.', 'Even Realities G2: $599, no Black Friday deal this year.', 'I added a price chart below.')
+    }, 9000 * answerScale)
+    setTimeout(() => {
+      win.busy = false
+      win.lines.push('Copy', 'Retry')
+    }, 9800 * answerScale)
+    return
+  }
   if (/upload my portfolio/i.test(text)) return simulateUpload(win)
   const lines = REPLIES[agent]
   // Its Copy button gives the Markdown as written (headings and all).

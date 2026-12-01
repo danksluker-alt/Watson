@@ -262,3 +262,47 @@ export function iconCandidates(html: string, pageUrl: string): string[] {
   for (const p of ['/apple-touch-icon.png', '/favicon.ico']) list.push(new URL(p, base).toString())
   return [...new Set(list)]
 }
+
+/** A cookie as Electron lists it (only what keeping one needs). */
+export type KeptCookie = { name: string; value: string; domain?: string; hostOnly?: boolean; path?: string; secure?: boolean; httpOnly?: boolean; session?: boolean; expirationDate?: number; sameSite?: string }
+
+/**
+ * Sites keep you signed in with "session" cookies that a browser drops when it quits, so a website widget
+ * was signed out after every restart. Each such cookie of the widgets' own partition is kept for 30 days
+ * (the same as "Remember me"); cookies that already expire are left as they are. Returns what to set, or null.
+ */
+export function keepCookie(c: KeptCookie, now = Date.now(), days = 30): Record<string, unknown> | null {
+  if (!c.session || c.expirationDate) return null
+  const host = (c.domain ?? '').replace(/^\./, '')
+  if (!host) return null
+  const url = `${c.secure ? 'https' : 'http'}://${host}${c.path || '/'}`
+  // __Host- cookies must have no Domain attribute (and path /, secure); host-only cookies keep theirs off too.
+  const domain = c.name.startsWith('__Host-') || c.hostOnly ? undefined : c.domain
+  const sameSite = c.sameSite === 'lax' || c.sameSite === 'strict' || c.sameSite === 'no_restriction' ? c.sameSite : undefined
+  return { url, name: c.name, value: c.value, ...(domain ? { domain } : {}), path: c.path || '/', secure: Boolean(c.secure), httpOnly: Boolean(c.httpOnly), ...(sameSite ? { sameSite } : {}), expirationDate: Math.round(now / 1000) + days * 86_400 }
+}
+
+export type AreaFigures = { headline: string; label?: string; sub?: string; lines: string[] }
+
+const FIGURE = /^[+\-−]?\s?[$€£¥]?\s?[+\-−]?\d[\d,.\s]*(?:[%kKmMbB]|\s?(?:USD|EUR|GBP|pts|points))?$/
+const CHANGE = /^[+\-−▲▼]|\(\s*[+\-−]?\d[\d.,]*\s?%\s*\)|\b(today|this week|past (day|week|month|year)|all time|ytd)\b/i
+
+/**
+ * The area's numbers for a clean widget: its main figure ("$12,480.55"), the words that name it ("Investing"),
+ * the change line under it ("+$256.10 (2.10%) Today") and a few more lines. Null when there's no figure
+ * (then the widget shows the picture of the area).
+ */
+export function areaFigures(text: string): AreaFigures | null {
+  const lines = text
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l && l.length <= 80)
+  const i = lines.findIndex((l) => FIGURE.test(l) && /\d/.test(l) && (/[$€£¥%]/.test(l) || l.replace(/\D/g, '').length >= 2))
+  if (i < 0) return null
+  const headline = lines[i]
+  const label = lines.slice(0, i).reverse().find((l) => !FIGURE.test(l) && l.length <= 40)
+  const next = lines[i + 1]
+  const sub = next && CHANGE.test(next) ? next : undefined
+  const rest = lines.filter((l, j) => j !== i && l !== label && l !== sub).slice(0, 4)
+  return { headline, ...(label ? { label } : {}), ...(sub ? { sub } : {}), lines: rest }
+}

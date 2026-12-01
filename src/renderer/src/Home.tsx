@@ -1,13 +1,15 @@
+import { createPortal } from 'react-dom'
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
-import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
+import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
 import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
+import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Orb } from './components/Orb'
 import { pillWidth, useLive } from './pill'
 import { Blocks } from './widgets/Blocks'
@@ -68,12 +70,115 @@ function AutomationIcon({ a }: { a: AutomationItem }) {
       return <Speaker size={16} off={a.action === 'mute'} />
     case 'announce':
       return <Mic size={16} />
+    case 'ask':
+      return <Sparkle size={16} />
     default:
       return <Bolt size={16} />
   }
 }
 
+/** Ready-made requests for an "Ask Watson" automation (any words work). */
+const ASK_IDEAS = ['Share today’s scripture from the Book of Mormon', 'Brief me on today', 'What’s due on my School list this week?', 'Give me one word of encouragement for today']
+const WHAT: { id: AutomationItem['action']; label: string; needs?: string }[] = [
+  { id: 'ask', label: 'Ask Watson', needs: 'What Watson should do' },
+  { id: 'announce', label: 'Say something', needs: 'The words' },
+  { id: 'open_app', label: 'Open an app', needs: 'App name' },
+  { id: 'dark_mode', label: 'Dark mode' },
+  { id: 'light_mode', label: 'Light mode' },
+  { id: 'mute', label: 'Mute the Mac' },
+]
+
+/** The form for a new scheduled automation: what, the words or app, a time, how often. */
+function NewAutomation({ onClose }: { onClose: () => void }) {
+  const [what, setWhat] = useState<AutomationItem['action']>('ask')
+  const [value, setValue] = useState('')
+  const [time, setTime] = useState('08:00')
+  const [repeat, setRepeat] = useState<AutomationItem['repeat']>('daily')
+  const [error, setError] = useState('')
+  const need = WHAT.find((w) => w.id === what)?.needs
+  const save = async () => {
+    const r = await window.watson.addAutomation({ action: what, value: need ? value : undefined, time, repeat })
+    if (r.ok) onClose()
+    else setError(r.error ?? 'Couldn’t save it.')
+  }
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  return createPortal(
+    <div className="r-scrim" onClick={onClose}>
+      <div className="r-sheet auto-sheet" role="dialog" aria-label="New automation" onClick={(e) => e.stopPropagation()}>
+        <header className="r-sheet-head">
+          <b className="auto-sheet-title">New automation</b>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Close size={10} />
+          </button>
+        </header>
+        <div className="r-sheet-body auto-form">
+          <label className="auto-field">
+            <span>Do</span>
+            <div className="r-chips">
+              {WHAT.map((w) => (
+                <button key={w.id} className={what === w.id ? 'r-chip on' : 'r-chip'} onClick={() => (setWhat(w.id), setError(''))}>
+                  {w.label}
+                </button>
+              ))}
+            </div>
+          </label>
+          {need && (
+            <label className="auto-field">
+              <span>{need}</span>
+              {what === 'ask' ? (
+                <textarea className="r-input" rows={2} value={value} autoFocus placeholder="Share today’s scripture from the Book of Mormon" onChange={(e) => (setValue(e.target.value), setError(''))} />
+              ) : (
+                <input className="r-input" value={value} autoFocus placeholder={what === 'open_app' ? 'Spotify' : 'Time to stretch'} onChange={(e) => (setValue(e.target.value), setError(''))} />
+              )}
+              {what === 'ask' && (
+                <div className="r-chips auto-ideas">
+                  {ASK_IDEAS.map((i) => (
+                    <button key={i} className="r-chip" onClick={() => setValue(i)}>
+                      {i}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </label>
+          )}
+          <div className="auto-when-row">
+            <label className="auto-field">
+              <span>At</span>
+              <input className="r-input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            </label>
+            <label className="auto-field">
+              <span>Repeat</span>
+              <select className="r-input" value={repeat} onChange={(e) => setRepeat(e.target.value as AutomationItem['repeat'])}>
+                <option value="daily">Every day</option>
+                <option value="weekdays">Weekdays</option>
+                <option value="weekends">Weekends</option>
+                <option value="once">Once</option>
+              </select>
+            </label>
+          </div>
+          {error && <div className="card-err">{error}</div>}
+        </div>
+        <footer className="r-sheet-foot">
+          <span className="r-spacer" />
+          <button className="chore-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="chore-btn primary" onClick={() => void save()}>
+            Save
+          </button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 function Automations({ s }: { s: UIState | null }) {
+  const [making, setMaking] = useState(false)
   const list = s?.automations ?? []
   const timers = s?.timers ?? []
   const left = (ms: number) => {
@@ -83,10 +188,15 @@ function Automations({ s }: { s: UIState | null }) {
   return (
     <div className="auto-page">
       <RoutinesSection s={s} head={<SectionHead icon={<Sparkle size={12} />} tone="auto" title="Routines" />} />
-      {!list.length && !timers.length && <Empty icon={<Bolt size={22} />} tone="auto" text="Nothing scheduled" />}
-      {list.length > 0 && (
-        <section>
+      <section>
+        <div className="routines-head">
           <SectionHead icon={<Bolt size={12} />} tone="auto" title="Scheduled" />
+          <button className="chore-btn small auto-new" onClick={() => setMaking(true)}>
+            <Plus size={11} /> New
+          </button>
+        </div>
+        {!list.length && <p className="auto-empty">Nothing scheduled. Make one, or say “every morning at 7, share a scripture”.</p>}
+        {list.length > 0 && (
           <div className="auto-list">
             {list.map((a) => (
               <div key={a.id} className={a.enabled ? 'auto-row' : 'auto-row off'}>
@@ -97,7 +207,7 @@ function Automations({ s }: { s: UIState | null }) {
                   <div className="auto-title">{a.label}</div>
                   <div className="auto-when">
                     {a.enabled ? describeSchedule(a.time, a.repeat, a.nextAt) : a.repeat === 'once' && a.lastRunAt ? 'Done' : 'Off'}
-                    {a.action === 'announce' && a.value ? ` · “${a.value}”` : ''}
+                    {(a.action === 'announce' || a.action === 'ask') && a.value ? ` · “${a.value}”` : ''}
                   </div>
                 </div>
                 <button role="switch" aria-checked={a.enabled} aria-label={a.enabled ? 'Turn off' : 'Turn on'} className={a.enabled ? 'toggle on' : 'toggle'} onClick={() => window.watson.setAutomationEnabled(a.id, !a.enabled)} />
@@ -107,8 +217,9 @@ function Automations({ s }: { s: UIState | null }) {
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
+      {making && <NewAutomation onClose={() => setMaking(false)} />}
       {timers.length > 0 && (
         <section>
           <SectionHead icon={<Clock size={12} />} tone="timer" title="Timers and alarms" />
@@ -333,7 +444,7 @@ export function HomePage() {
                         </span>
                       </div>
                     )}
-                    {t.watson && (
+                    {t.watson && !replyRepeatsPanel(t.watson, t.blocks) && (
                       <div className={t.watson.startsWith('⚠︎') ? 'bubble watson err' : 'bubble watson'}>
                         <Markdown text={t.watson} />
                       </div>

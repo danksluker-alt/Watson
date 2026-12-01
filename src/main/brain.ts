@@ -29,6 +29,7 @@ import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
+import { bookOfMormonVerse } from './tools/scripture'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
 import { profile } from './profile'
@@ -213,6 +214,7 @@ const ContactsInput = z.object({ action: z.enum(['find']).optional(), query: z.s
 const MailInput = z.object({ action: z.enum(['unread', 'search']), query: z.string().optional() })
 const ShortcutsInput = z.object({ action: z.enum(['list', 'run']), name: z.string().optional() })
 const ClockInput = z.object({ cities: z.array(z.string()).max(5) })
+const ScriptureInput = z.object({ reference: z.string().optional() })
 const MacInput = z.object({
   action: z.enum(['volume', 'volume_up', 'volume_down', 'mute', 'unmute', 'dark_mode', 'light_mode', 'toggle_appearance', 'sleep_display']),
   level: z.number().optional(),
@@ -488,12 +490,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'automation',
       description:
-        'Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce) + label?. list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
+        'Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
       input_schema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['create', 'list', 'delete'] },
-          do: { type: 'string', enum: ['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce'] },
+          do: { type: 'string', enum: ['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce', 'ask'] },
           value: { type: 'string' },
           time: { type: 'string', description: 'Local time HH:mm (24 h)' },
           date: { type: 'string', description: 'YYYY-MM-DD, only for a one-off on a specific day' },
@@ -503,6 +505,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         },
         required: ['action'],
       },
+    },
+    {
+      name: 'scripture',
+      description:
+        'A verse from the Book of Mormon, word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s verse (a new one each day). Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
+      input_schema: { type: 'object', properties: { reference: { type: 'string', description: 'e.g. "Alma 32:21" or "Moroni 10"; omit for today\'s verse' } } },
     },
     {
       name: 'mac',
@@ -617,7 +625,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'desktop_widgets',
       description:
-        'Read only: a website widget on the dashboard named like the app (as text), else the desktop widgets (Canvas, banks, fitness…: one numbered picture). For an app Watson has no tool for that isn\'t open in a window. Answer from it; draw the items with show_panel.',
+        'Read only: a website widget on the dashboard named like the app (as text), else the desktop widgets (Canvas, banks, fitness…: their words read on the Mac, plus one numbered picture when needed). For an app Watson has no tool for that isn\'t open in a window, and for questions those widgets answer: net worth, portfolio or account balance (the user\'s finance app, e.g. Robinhood), grades and homework (Canvas), steps. Answer from it; draw the items with show_panel.',
       input_schema: {
         type: 'object',
         properties: { app: { type: 'string', description: 'The app or widget the user asked about, if any' } },
@@ -731,7 +739,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt',
+  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1464,6 +1472,19 @@ export class Brain {
         } catch (e) {
           host.finishActivity(a, false)
           throw e
+        }
+      }
+      case 'scripture': {
+        const { reference } = ScriptureInput.parse(input)
+        const a = host.activity(reference ? `Opening ${reference}` : 'Finding today’s scripture')
+        try {
+          const v = await bookOfMormonVerse(reference)
+          host.addBlocks([{ type: 'text', markdown: `> ${v.text}\n\n**${v.reference}** · [Open in Gospel Library](${v.url})` }])
+          host.finishActivity(a, true)
+          return JSON.stringify({ reference: v.reference, text: v.text, note: 'Shown on a card with a link. Read the verse aloud word for word with its reference; at most one short sentence of your own.' })
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw new Error(`${e instanceof Error ? e.message : e} Don't quote it from memory; offer the link to Gospel Library instead.`)
         }
       }
       case 'mac': {

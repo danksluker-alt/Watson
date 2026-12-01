@@ -356,7 +356,14 @@
 /* ---------- A notch: light down its sides and round its bottom, never across its top; its shoulders and the
    screen's top edge carry the line on, out to both ends of the bar. ---------- */
 .light[data-light][data-notch] .light-rim {
-  clip-path: inset(1.5px -80px -80px -80px);
+  /* The shoulder's ring brings the line down to 7 px, where the side's straight edge takes over. */
+  clip-path: inset(7px -80px -80px -80px);
+}
+/* Nothing else draws on the notch's top either: the travelling trace and the top-edge variant stop below it. */
+.light[data-light][data-notch] .light-trace,
+.light[data-light][data-notch] .light-edge,
+.light[data-light][data-notch] .light-sheen {
+  clip-path: inset(2px -80px -80px -80px);
 }
 .light-shoulder,
 .light-edgeline {
@@ -378,14 +385,20 @@
   right: -7px;
   background: radial-gradient(circle at 100% 100%, transparent 5.6px, var(--rim-color) 6.1px, var(--rim-color) 7px, transparent 7.4px);
 }
-/* Along the screen's top edge, the whole width of the bar, fading only at the very ends. */
+/* Along the screen's top edge, out from each shoulder to the ends of the bar, never across the notch itself (a
+   line there would look like a gap between the notch and the screen's edge). Fades only at the far ends. */
 .light-edgeline {
   top: 0;
-  left: 50%;
-  width: 100vw;
+  width: 50vw;
   height: 1.5px;
-  translate: -50% 0;
-  background: linear-gradient(90deg, transparent 0%, var(--rim-color) 10%, var(--rim-color) 90%, transparent 100%);
+}
+.light-edgeline.l {
+  right: calc(100% + 6px);
+  background: linear-gradient(270deg, var(--rim-color) 0%, var(--rim-color) 80%, transparent 100%);
+}
+.light-edgeline.r {
+  left: calc(100% + 6px);
+  background: linear-gradient(90deg, var(--rim-color) 0%, var(--rim-color) 80%, transparent 100%);
 }
 .light-edgeline::after {
   content: '';
@@ -395,8 +408,14 @@
   top: 0;
   height: 10px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--rim-color) 45%, transparent), transparent);
-  -webkit-mask: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
-  mask: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+.light-edgeline.l::after {
+  -webkit-mask: linear-gradient(270deg, #000 0%, #000 76%, transparent 100%);
+  mask: linear-gradient(270deg, #000 0%, #000 76%, transparent 100%);
+}
+.light-edgeline.r::after {
+  -webkit-mask: linear-gradient(90deg, #000 0%, #000 76%, transparent 100%);
+  mask: linear-gradient(90deg, #000 0%, #000 76%, transparent 100%);
 }
 
 /* A notch sample: hanging from the top of the stage (the stage's top is the "screen edge"), drawn at 2×. */

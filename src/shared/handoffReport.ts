@@ -71,3 +71,27 @@ export function clipSpoken(text: string, maxWords = 45, maxSentences = 3): strin
 export function gist(text: string, maxWords = 28): string {
   return clipSpoken(text, maxWords, 2)
 }
+
+/** Opening words of a plan or a progress note ("I'll search for the deals…", "Let me look into that"). */
+const PLAN =
+  /^(?:(?:ok(?:ay)?|sure|got it|great|alright|absolutely|of course|perfect|understood|yes)[,.!]?\s*)?(?:i'?ll|i will|i'?m going to|i am going to|let me|let's|i'?m (?:now |currently )?(?:searching|looking|checking|researching|starting|working|going|pulling|gathering|digging|reading|browsing|opening|comparing)|i'?ll start|starting|searching|looking|researching|checking|working on|gathering|pulling up|give me a (?:moment|minute|sec)|one moment|hang on|on it|first,? i'?ll|to (?:find|answer) (?:this|that),? i'?ll)\b/i
+
+/**
+ * An agent's reply that is only a plan or a progress note, not a result: "Okay, I'll search for Black Friday deals
+ * on both and get back to you." Agent modes (Claude Duet, ChatGPT's agent) post one, go quiet while they browse,
+ * and only then write the answer, so Watson keeps waiting instead of reporting it. A question is never interim
+ * (the user has to answer it), nor is anything with results in it (prices, percentages, links, a list).
+ */
+export function looksInterim(text: string): boolean {
+  const plain = plainText(text)
+  if (!plain || plain.length > 420) return false
+  if (/\?\s*["”’)]?$/.test(plain)) return false
+  if (/[$€£]\s?\d|\d\s?%|https?:\/\/|^\s*(?:[-*•]|\d+[.)])\s+\S/m.test(text)) return false
+  const parts = sentences(plain)
+  return parts.length > 0 && parts.every((x) => PLAN.test(x.trim()) || isFiller(x))
+}
+
+/** The answer talks about something to look at (a chart, a screenshot, a picture): worth showing its window. */
+export function mentionsVisual(text: string): boolean {
+  return /\b(chart|graph|diagram|screenshot|image|picture|photo|illustration|mock-?up|map|plot|table below|visuali[sz]ation|rendered|preview)\b/i.test(text)
+}

@@ -15,7 +15,8 @@ const file = () => path.join(app.getPath('userData'), 'history.json')
 /** Widgets are rebuilt from live data, so only small blocks are worth keeping. */
 function keepable(blocks: Block[] | undefined): Block[] | undefined {
   if (!blocks?.length) return undefined
-  const small = blocks.filter((b) => JSON.stringify(b).length < 40_000)
+  // Pictures stay on screen only (they're big and may be private).
+  const small = blocks.filter((b) => b.type !== 'image' && JSON.stringify(b).length < 40_000)
   return small.length ? small : undefined
 }
 
