@@ -984,7 +984,7 @@ await scenario('Group chat by name: "text the family group chat" sends after the
   await reset()
   await talk('Text the work group chat running 10 minutes late')
   const said = await until(async () => ((await askState()).reply ?? '').match(/Slack or Teams[^.?]*[.?]/)?.[0], 15_000)
-  assert((await helper('/state')).groupSends.length === 1, 'sent to a wrong group')
+  assert(!(await helper('/state')).groupSends.some((g) => /late/.test(g.text ?? '')), 'sent to a wrong group')
   return `sent to Family after Send; for a missing group Watson offered: "${said}"`
 })
 

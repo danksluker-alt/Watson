@@ -397,6 +397,13 @@ function execFake(cmd, args) {
     log.quits.push(quit[1])
     return ''
   }
+  // Messages' named group chats, and a send to one of them.
+  if (script.includes('-- watson:chats')) return 'iMessage;+;chat1\tAcme Company Team\t9\niMessage;+;chat2\tFamily 🏡\t5\niMessage;+;chat4\tSoccer Moms\t7\n'
+  if (script.includes('-- watson:sendchat')) {
+    const m = /send "((?:[^"\\]|\\.)*)" to chat id "([^"]+)"/.exec(script)
+    log.groupSends.push({ chat: m?.[2], text: m?.[1] })
+    return ''
+  }
   if (script.includes('get volume settings')) return '60,false'
   if (cmd.endsWith('pmset')) return "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t76%; discharging; 4:21 remaining present: true"
   if (script.includes('application "Notes"')) {
@@ -412,13 +419,6 @@ function execFake(cmd, args) {
       return ''
     }
     // Notes whose title has the words; one note by id; lines added; does it exist.
-    // Messages' named group chats, and a send to one of them.
-    if (script.includes('-- watson:chats')) return 'iMessage;+;chat1\tAcme Company Team\t9\niMessage;+;chat2\tFamily 🏡\t5\niMessage;+;chat4\tSoccer Moms\t7\n'
-    if (script.includes('-- watson:sendchat')) {
-      const m = /send "((?:[^"\\]|\\.)*)" to chat id "([^"]+)"/.exec(script)
-      log.groupSends.push({ chat: m?.[2], text: m?.[1] })
-      return ''
-    }
     if (script.includes('-- watson:candidates')) {
       const q = (/name contains "([^"]*)"/.exec(script)?.[1] ?? '').toLowerCase()
       return notes.filter((n) => n[1].toLowerCase().includes(q)).map((n) => [n[0], n[1], n[2]].join(FS)).join(RS) + RS

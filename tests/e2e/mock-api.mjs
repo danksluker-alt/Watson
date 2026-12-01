@@ -54,6 +54,10 @@ export function startMockApi(port) {
   /** Decide the model's first move for a user request. */
   function plan(text) {
     const t = text.toLowerCase()
+    if (/^add a weekly team sync on my google calendar/.test(t)) return { text: 'What time on Mondays, and should I use your Zoom link?', tools: [] }
+    if (/^mondays at 9.*zoom/.test(t)) return { tools: [{ name: 'via_connected_ai', input: { service: 'google_calendar', request: 'Add an event "Team sync" every Monday 9:00–9:30 AM starting December 7, 2026, with the Zoom link https://zoom.us/j/5550100 in the location and description.' } }] }
+    if (/^text the family group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the family group chat', text: 'Dinner is at 7' } }] }
+    if (/^text the work group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the work group chat', text: 'Running 10 minutes late' } }] }
     // A Markdown answer with a wide table (long titles, long links), a list and a bare address.
     if (/^list free econ study resources/.test(t)) {
       return {
@@ -216,10 +220,6 @@ export function startMockApi(port) {
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }
     if (/^fill out this form for me/.test(t)) return { tools: [{ name: 'fill_form', input: { action: 'read' } }] }
-    if (/^add a weekly team sync on my google calendar/.test(t)) return { text: 'What time on Mondays, and should I use your Zoom link?', tools: [] }
-    if (/^mondays at 9.*zoom/.test(t)) return { tools: [{ name: 'via_connected_ai', input: { service: 'google_calendar', request: 'Add an event "Team sync" every Monday 9:00–9:30 AM starting December 7, 2026, with the Zoom link https://zoom.us/j/5550100 in the location and description.' } }] }
-    if (/^text the family group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the family group chat', text: 'Dinner is at 7' } }] }
-    if (/^text the work group chat/.test(t)) return { tools: [{ name: 'message_person', input: { to: 'the work group chat', text: 'Running 10 minutes late' } }] }
     if (/^put 450 for food in my budget spreadsheet/.test(t)) return { tools: [{ name: 'spreadsheet', input: { action: 'read', file: 'my budget spreadsheet' } }] }
     if (/^my phone is/.test(t)) return { tools: [{ name: 'fill_form', input: { action: 'fill', values: [{ field: 2, value: '801 555 0100' }] } }] }
     if (/^in 30 minutes,? tell claude in my quarterly budget review chat/.test(t)) return { tools: [{ name: 'send_later', input: { to_kind: 'ai', to: 'claude', chat: 'Quarterly budget review', in_minutes: 30, text: 'Please add a line for the new office rent.' } }] }

@@ -2,7 +2,7 @@
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
 import { ArrowUp, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { MusicMark } from './components/MusicMark'
@@ -46,33 +46,37 @@ const contentMotion = {
 const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 280, drop: 360, shelf: 460 }
 type Mode = keyof typeof WIDTH
 
-function useMeasuredHeight() {
+function useMeasuredHeight(mode: string) {
   const [h, setH] = useState(0)
   const observer = useRef<ResizeObserver | null>(null)
-  // A callback ref, so measuring starts whenever the element actually mounts.
-  // Each view layer gets this ref; the newest one to mount is measured. An old layer leaving later
-  // (after its fade) must not stop that, so a null call is ignored.
-  // Layers still on the page, oldest first: when the measured one is removed (a brief layer that came and went
-  // while the panel stayed), measuring moves back to the newest one left; a removed element reads 0 px, which once
-  // folded the island down to its header while a card waited.
-  const layers = useRef<HTMLDivElement[]>([])
-  const watch = useCallback((el: HTMLDivElement) => {
+  const watched = useRef<Element | null>(null)
+  // The layer of the current mode is measured (each layer says which it is in data-layer). Not "the newest to mount":
+  // a brief layer that came and went while the panel stayed once left the island measuring a removed element (0 px),
+  // folded down to its header while a card waited. An old layer fading out is never measured.
+  const layers = useRef(new Map<string, HTMLDivElement>())
+  const current = useRef(mode)
+  const sync = useCallback(() => {
+    const el = layers.current.get(current.current)
+    if (!el || !el.isConnected || el === watched.current) return
+    watched.current = el
     observer.current?.disconnect()
     observer.current = new ResizeObserver(([e]) => {
-      if (!e.target.isConnected) {
-        const next = layers.current.filter((x) => x.isConnected).pop()
-        if (next && next !== e.target) watch(next)
-        return
-      }
-      setH(Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height))
+      if (e.target.isConnected) setH(Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height))
     })
     observer.current.observe(el)
   }, [])
-  const ref = useCallback((el: HTMLDivElement | null) => {
-    if (!el) return
-    layers.current = [...layers.current.filter((x) => x.isConnected && x !== el), el]
-    watch(el)
-  }, [watch])
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el?.dataset.layer) return
+      layers.current.set(el.dataset.layer, el)
+      sync()
+    },
+    [sync],
+  )
+  useLayoutEffect(() => {
+    current.current = mode
+    sync()
+  }, [mode, sync])
   return [ref, h] as const
 }
 
@@ -496,7 +500,7 @@ export function Overlay() {
     const t = setTimeout(() => setHoverLong(true), near ? 60 : 220)
     return () => clearTimeout(t)
   }, [hover, near])
-  const [contentRef, contentH] = useMeasuredHeight()
+  const [contentRef, contentH] = useMeasuredHeight(s ? modeOf(s) : 'pill')
   // A card that waits for a pick (choices, an AI's question) is scrolled fully into view when it appears:
   // its options and Send button must never sit under the fade at the bottom.
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -721,6 +725,7 @@ export function Overlay() {
             {mode === 'pill' && (
               <motion.div
                 key="pill"
+                data-layer="pill"
                 ref={contentRef}
                 style={pillLayer}
                 role="button"
@@ -1012,6 +1017,7 @@ export function Overlay() {
             {mode === 'compact' && (
               <motion.div
                 key="compact"
+                data-layer="compact"
                 ref={contentRef}
                 style={layer(WIDTH.compact)}
                 className="compact"
@@ -1048,7 +1054,7 @@ export function Overlay() {
             )}
 
             {mode === 'drop' && (
-              <motion.div key="drop" ref={contentRef} style={layer(WIDTH.drop)} className={dropOver ? 'drop-zone over' : 'drop-zone'} data-side={dropSide} {...contentMotion}>
+              <motion.div key="drop" data-layer="drop" ref={contentRef} style={layer(WIDTH.drop)} className={dropOver ? 'drop-zone over' : 'drop-zone'} data-side={dropSide} {...contentMotion}>
                 <span className={dropOver && dropSide === 'ask' ? 'drop-half on' : 'drop-half'}>
                   <span className="drop-icon" aria-hidden>
                     <Sparkle size={15} />
@@ -1070,7 +1076,7 @@ export function Overlay() {
             )}
 
             {mode === 'shelf' && s.shelf && (
-              <motion.div key="shelf" ref={contentRef} style={layer(WIDTH.shelf)} className="shelf" {...contentMotion}>
+              <motion.div key="shelf" data-layer="shelf" ref={contentRef} style={layer(WIDTH.shelf)} className="shelf" {...contentMotion}>
                 <div className="shelf-head">
                   <span className="shelf-title">Shelf</span>
                   <span className="shelf-actions">
@@ -1109,7 +1115,7 @@ export function Overlay() {
             )}
 
             {mode === 'accessory' && s.accessory && (
-              <motion.div key="accessory" ref={contentRef} style={layer(WIDTH.accessory)} className="accessory" {...contentMotion}>
+              <motion.div key="accessory" data-layer="accessory" ref={contentRef} style={layer(WIDTH.accessory)} className="accessory" {...contentMotion}>
                 <Earbuds kind={s.accessory.kind} />
                 <div className="acc-text">
                   <div className="acc-name">{s.accessory.name}</div>
@@ -1124,6 +1130,7 @@ export function Overlay() {
             {mode === 'dictate' && (
               <motion.div
                 key="dictate"
+                data-layer="dictate"
                 ref={contentRef}
                 style={layer(WIDTH.dictate)}
                 className="dictate"
@@ -1138,6 +1145,7 @@ export function Overlay() {
             {mode === 'panel' && (
               <motion.div
                 key="panel"
+                data-layer="panel"
                 ref={contentRef}
                 style={layer(WIDTH.panel)}
                 className="panel"
