@@ -111,10 +111,10 @@ struct Tile: View {
 
 /// Watson's dark tile, washed with a state's colour from the top corner.
 struct WatsonBackground: View {
-    var tint: Color = Color(red: 0.45, green: 0.35, blue: 0.95)
+    var tint: Color = WatsonDesign.Light.violet
 
     var body: some View {
-        LinearGradient(colors: [tint.opacity(0.5), Color(red: 0.05, green: 0.05, blue: 0.09)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [tint.opacity(0.5), WatsonDesign.Surface.background], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -124,7 +124,7 @@ struct WatsonStatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "WatsonStatus", provider: SnapshotProvider()) { entry in
             WatsonStatusView(entry: entry)
-                .containerBackground(for: .widget) { WatsonBackground(tint: entry.snapshot.lastPhase?.color ?? Color(red: 0.45, green: 0.35, blue: 0.95)) }
+                .containerBackground(for: .widget) { WatsonBackground(tint: entry.snapshot.lastPhase?.color ?? WatsonDesign.Light.violet) }
                 .widgetURL(URL(string: "watson://listen"))
         }
         .configurationDisplayName("Watson")
@@ -170,7 +170,7 @@ struct DoneForYouWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DoneForYou", provider: SnapshotProvider()) { entry in
             DoneForYouView(entry: entry)
-                .containerBackground(for: .widget) { Color(red: 0.07, green: 0.07, blue: 0.1) }
+                .containerBackground(for: .widget) { WatsonDesign.Surface.panelBottom }
                 .widgetURL(URL(string: "watson://open"))
         }
         .configurationDisplayName("Done for you")
@@ -246,7 +246,7 @@ struct QuickAsksWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "QuickAsks", provider: SnapshotProvider()) { entry in
             QuickAsksView(entry: entry)
-                .containerBackground(for: .widget) { Color(red: 0.07, green: 0.07, blue: 0.1) }
+                .containerBackground(for: .widget) { WatsonDesign.Surface.panelBottom }
         }
         .configurationDisplayName("Quick asks")
         .description("One tap and Watson answers: what you ask most, and what fits the time of day.")
@@ -313,7 +313,7 @@ struct RememberedWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Remembered", provider: SnapshotProvider()) { entry in
             RememberedView(entry: entry)
-                .containerBackground(for: .widget) { WatsonBackground(tint: Color(red: 0.62, green: 0.45, blue: 1.0)) }
+                .containerBackground(for: .widget) { WatsonBackground(tint: WatsonDesign.Light.violet) }
                 .widgetURL(URL(string: "watson://open"))
         }
         .configurationDisplayName("Remembered")

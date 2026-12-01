@@ -618,3 +618,9 @@
   (memories.json, listed on the user message). App → widgets: `WidgetSnapshot` JSON in App Group
   `group.app.watsonvoice.phone` (`SharedStore`; without it the widgets show defaults), then `reloadAllTimelines`.
   Coucou-style motion: `PoppingOrb` (`.id` + `.orbSwap`), `.contentTransition`, `Tile`/`WidgetOrb` respect tinted rendering.
+- Shared look: `design/watson-design.json` (accent, surfaces, light colours + per-state modes + durations, orb, radii,
+  motion) → `npm run design` (`scripts/make-design.mjs`) → `src/shared/design.ts` (Mac: light/tokens.ts, orbShapes
+  ORB_COLORS/dotCount, Orb.tsx timings/spin) and `ios/Shared/WatsonDesign.swift` (iPhone). Never edit the generated files;
+  tests/design.test.ts fails when they're stale. iPhone matches the Mac: `WatsonOrb` = the Mac's particle orb in a
+  SwiftUI Canvas (`OrbDrawing`, `LiveOrb` for motion), `Island` (black capsule + `IslandLight`: bleed/halo/rim/edge from
+  `WatsonDesign.LightModes`), `TalkCircle`, `PanelShape` bubbles. CSS colours in styles.css aren't generated yet.

@@ -8,15 +8,16 @@
 import { useEffect, useRef } from 'react'
 import type { Phase } from '@shared/types'
 import { dotCount, ORB_DEFAULT_COLOR, shapePoints, type OrbShape } from '@shared/orbShapes'
+import { DESIGN } from '@shared/design'
 
 export type OrbArea = { shape: OrbShape; color: string }
 
 /** The shapes "thinking" drifts through when it doesn't know the area yet. */
 const THINK: OrbShape[] = ['icosahedron', 'torus', 'helix', 'octahedron', 'disc', 'cube']
-const MORPH_MS = 1150
+const MORPH_MS = DESIGN.orb.morphMs
 const STAGGER_MS = 320
-const COLOR_MS = 900
-const BUCKETS = 7
+const COLOR_MS = DESIGN.orb.colorMs
+const BUCKETS = DESIGN.orb.depthBands
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
@@ -162,7 +163,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
       const s = live.current
       const reduce = still.matches
       // Where the dots are headed and in which colour.
-      const want = rgb(s.recording === 'on' ? '#ff7a6b' : s.recording === 'paused' ? '#c4c8d2' : (s.area?.color ?? ORB_DEFAULT_COLOR))
+      const want = rgb(s.recording === 'on' ? DESIGN.orb.recording : s.recording === 'paused' ? DESIGN.orb.paused : (s.area?.color ?? ORB_DEFAULT_COLOR))
       if (want.join() !== colorTo.join()) {
         colorFrom = color
         colorTo = want
@@ -199,7 +200,7 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
       waveW += ((s.recording && !reduce ? 1 : 0) - waveW) * Math.min(1, dt * 5)
       recTarget *= 0.9
       recLevel += ((s.recording === 'on' ? recTarget : 0) - recLevel) * 0.3
-      const spin = reduce ? 0 : s.phase === 'thinking' ? 0.75 : s.phase === 'speaking' ? 0.32 : s.phase === 'listening' ? 0.26 : 0.16
+      const spin = reduce ? 0 : s.phase === 'thinking' ? DESIGN.orb.spin.thinking : s.phase === 'speaking' ? DESIGN.orb.spin.speaking : s.phase === 'listening' ? DESIGN.orb.spin.listening : DESIGN.orb.spin.idle
       rot += spin * dt
       let scale = 1
       if (!reduce) {

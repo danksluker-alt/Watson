@@ -26,6 +26,8 @@ final class WatsonModel: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var heard = ""
+    /// The voice's loudness while listening (0…1): the orb and the island's light swell with it.
+    @Published private(set) var level: Double = 0
     /// What Watson is doing right now ("Checking your calendar"), shown under the orb.
     @Published private(set) var step: String?
     @Published var muted: Bool = UserDefaults.standard.bool(forKey: "muted") {
@@ -47,6 +49,10 @@ final class WatsonModel: ObservableObject {
         memories = Self.loadMemories()
         snapshot = SharedStore.load()
         publishWidgets()
+        voice.onLevel = { [weak self] v in
+            guard let self, self.phase == .listening else { return }
+            self.level = v
+        }
         voice.onSpeakingDone = { [weak self] in
             guard let self, self.phase == .speaking else { return }
             self.phase = .idle
@@ -83,6 +89,7 @@ final class WatsonModel: ObservableObject {
             }, onFinal: { [weak self] words in
                 guard let self else { return }
                 self.heard = ""
+                self.level = 0
                 if words.isEmpty {
                     self.phase = .idle
                     self.live.cancel()
@@ -162,6 +169,7 @@ final class WatsonModel: ObservableObject {
         voice.cancel()
         voice.stopSpeaking()
         step = nil
+        level = 0
         phase = .idle
         live.cancel()
     }

@@ -1,6 +1,9 @@
 // Watson's particle orb: where each dot sits for a shape. Every shape is n points inside the unit
 // sphere (x, y, z in [-1, 1]; y up), placed along edges for the wireframes and on surfaces for the
-// rest, deterministic (no randomness) so the same shape always looks the same. Pure, no imports.
+// rest, deterministic (no randomness) so the same shape always looks the same. Pure; colours and dot
+// counts come from the shared design (design/watson-design.json).
+
+import { DESIGN } from './design.ts'
 
 export const ORB_SHAPES = ['sphere', 'icosahedron', 'cube', 'octahedron', 'tetrahedron', 'helix', 'torus', 'disc', 'clusters'] as const
 export type OrbShape = (typeof ORB_SHAPES)[number]
@@ -8,7 +11,7 @@ export type OrbShape = (typeof ORB_SHAPES)[number]
 export const isOrbShape = (v: unknown): v is OrbShape => typeof v === 'string' && (ORB_SHAPES as readonly string[]).includes(v)
 
 /** The colours an area can take (the Brain page's palette). The first is Watson's own. */
-export const ORB_COLORS = ['#a9b4ff', '#8fd6a0', '#7fe0c4', '#f2a0b6', '#5fd0e0', '#f4c08a', '#c9a6ff', '#ff9f8a'] as const
+export const ORB_COLORS = DESIGN.orb.palette
 export const ORB_DEFAULT_COLOR = ORB_COLORS[0]
 
 export const SHAPE_LABEL: Record<OrbShape, string> = {
@@ -24,7 +27,7 @@ export const SHAPE_LABEL: Record<OrbShape, string> = {
 }
 
 /** How many dots an orb of this size (CSS px) draws: about 120 at 22 px, 900 at the 220 px hero. */
-export const dotCount = (size: number) => Math.round(Math.max(120, Math.min(900, 60 + size * 3.85)))
+export const dotCount = (size: number) => Math.round(Math.max(DESIGN.orb.dots.min, Math.min(DESIGN.orb.dots.max, DESIGN.orb.dots.base + size * DESIGN.orb.dots.perPoint)))
 
 type V = [number, number, number]
 

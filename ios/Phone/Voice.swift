@@ -1,4 +1,5 @@
 import AVFoundation
+import QuartzCore
 import Speech
 
 // Listening and speaking. A listen ends by itself after a short pause in what you say (or a tap), then the
@@ -14,6 +15,9 @@ final class Voice: NSObject {
     private let synth = AVSpeechSynthesizer()
     private var onFinal: ((String) -> Void)?
     var onSpeakingDone: (() -> Void)?
+    /// The mic's loudness while listening (0…1), about 20 times a second.
+    var onLevel: ((Double) -> Void)?
+    private var lastLevelAt = 0.0
 
     override init() {
         super.init()
@@ -54,8 +58,9 @@ final class Voice: NSObject {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak request] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak request] buffer, _ in
             request?.append(buffer)
+            self?.measure(buffer)
         }
         engine.prepare()
         try engine.start()
@@ -77,6 +82,20 @@ final class Voice: NSObject {
         }
         // Nothing said at all: give up after a while.
         silence = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.finish() }
+    }
+
+    /// Loudness of one buffer, dB-scaled to 0…1 (like the Mac's mic level), sent ~20 times a second.
+    private func measure(_ buffer: AVAudioPCMBuffer) {
+        guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+        let now = CACurrentMediaTime()
+        guard now - lastLevelAt > 0.05 else { return }
+        lastLevelAt = now
+        var sum: Float = 0
+        for i in 0..<Int(buffer.frameLength) { sum += data[i] * data[i] }
+        let rms = (sum / Float(buffer.frameLength)).squareRoot()
+        let db = 20 * log10(max(rms, 0.000_01))
+        let level = Double(max(0, min(1, (db + 50) / 40)))
+        DispatchQueue.main.async { self.onLevel?(level) }
     }
 
     /// Ends the listen and hands over what was heard (nothing, if nothing was said).

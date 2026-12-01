@@ -18,13 +18,14 @@ enum ActionKind: String, Codable, Hashable {
         }
     }
 
+    /// Each kind's colour, from Watson's shared light colours (design/watson-design.json).
     var color: Color {
         switch self {
-        case .calendar: return Color(red: 1.0, green: 0.36, blue: 0.40)
-        case .reminder: return Color(red: 1.0, green: 0.62, blue: 0.04)
-        case .contact: return Color(red: 0.55, green: 0.55, blue: 0.62)
-        case .memory: return Color(red: 0.62, green: 0.45, blue: 1.0)
-        case .answer: return Color(red: 0.25, green: 0.62, blue: 1.0)
+        case .calendar: return WatsonDesign.Light.red
+        case .reminder: return WatsonDesign.Light.amber
+        case .contact: return WatsonDesign.Light.ice
+        case .memory: return WatsonDesign.Light.violet
+        case .answer: return WatsonDesign.Light.blue
         }
     }
 }

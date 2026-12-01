@@ -19,7 +19,8 @@
     "e2e": "npm run build && node tests/e2e/run.mjs",
     "e2e:linux": "npm run build && xvfb-run -a node tests/e2e/run.mjs",
     "icon": "node scripts/make-icon.mjs",
-    "tray-icons": "node scripts/make-tray-icons.mjs"
+    "tray-icons": "node scripts/make-tray-icons.mjs",
+    "design": "node scripts/make-design.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

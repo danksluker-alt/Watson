@@ -4,8 +4,8 @@ import SwiftUI
 // What Watson is doing, shared by the app (which starts and updates the Live Activity) and the widget
 // extension (which draws it in the Dynamic Island and on the Lock Screen).
 //
-// The phase colours match the Mac app's light: blue listening, violet thinking, amber waiting for you,
-// green done, red error.
+// The phase colours are the Mac app's light colours (design/watson-design.json): blue listening, violet
+// thinking, amber waiting for you, mint done, red error.
 
 enum WatsonPhase: String, Codable, Hashable {
     case listening
@@ -15,14 +15,27 @@ enum WatsonPhase: String, Codable, Hashable {
     case done
     case error
 
+    /// The state's light colour, the same as the Mac's island light (WatsonDesign, from design/watson-design.json).
     var color: Color {
         switch self {
-        case .listening: return Color(red: 0.25, green: 0.62, blue: 1.0)
-        case .thinking: return Color(red: 0.62, green: 0.45, blue: 1.0)
-        case .working: return Color(red: 0.40, green: 0.70, blue: 1.0)
-        case .waiting: return .orange
-        case .done: return Color(red: 0.27, green: 0.85, blue: 0.55)
-        case .error: return Color(red: 1.0, green: 0.36, blue: 0.40)
+        case .listening: return WatsonDesign.Light.blue
+        case .thinking: return WatsonDesign.Light.violet
+        case .working: return WatsonDesign.Light.ice
+        case .waiting: return WatsonDesign.Light.amber
+        case .done: return WatsonDesign.Light.mint
+        case .error: return WatsonDesign.Light.red
+        }
+    }
+
+    /// The glow under the island for this state (the Mac's light modes).
+    var light: WatsonDesign.LightMode {
+        switch self {
+        case .listening: return WatsonDesign.LightModes.listening
+        case .thinking: return WatsonDesign.LightModes.thinking
+        case .working: return WatsonDesign.LightModes.working
+        case .waiting: return WatsonDesign.LightModes.approve
+        case .done: return WatsonDesign.LightModes.done
+        case .error: return WatsonDesign.LightModes.error
         }
     }
 
