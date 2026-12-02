@@ -1059,3 +1059,8 @@
   keep each dropped segment; main merges every partial and the final (`heardSoFar`, reset in `startListening`), and the
   helper does the same (`heardKept`/`heardSegment`, `Voice.startedOver`/`joinHeard`), so either side alone is enough. A
   revision (same first word, a short guess growing) is never a new start. Fake helper `/say {segments}` replays it.
+- Other apps' sound: while voice processing (echo cancellation) runs, macOS ducks every other app's audio, even at
+  `duckingLevel: .min`. So the mic uses it only for a real listen: "Hey Watson" (gate and wake sessions) always runs the
+  plain mic (`ensureEngine(idle: true)`), a real listen rebuilds to voice processing when the running mic is plain, and
+  when a listen ends `releaseEngine` turns voice processing off and drops the engine (a stopped engine with it still on
+  can keep the ducking); with "Hey Watson" on, the mic carries on plain. (YouTube was quieter until Watson quit.)

@@ -274,7 +274,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         lastBufferAt.set(Date().timeIntervalSince1970)
         rebuildEngine()
         guard listening else { return }
-        do { try ensureEngine() } catch { emit(["ev": "error", "message": error.localizedDescription]) }
+        do { try ensureEngine(idle: wakeMode) } catch { emit(["ev": "error", "message": error.localizedDescription]) }
     }
 
     /// While listening, the mic must keep delivering audio. If it goes quiet for over a second
@@ -307,6 +307,16 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         engine = AVAudioEngine()
         engineRunning = false
         observeConfigurationChanges()
+    }
+
+    /// Stops the mic and lets go of voice processing entirely (a stopped engine whose input still has voice
+    /// processing on can keep other apps' sound turned down): turned off, then a fresh engine.
+    func releaseEngine() {
+        let hadVP = engine.inputNode.isVoiceProcessingEnabled
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        if hadVP { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+        rebuildEngine()
     }
 
     /// Starts the voice engine (output only).
@@ -376,10 +386,21 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Engine
 
-    func ensureEngine() throws {
+    /// `idle`: only "Hey Watson" listens (Watson isn't talking, so there's no echo to cancel). Voice processing is
+    /// then left off: while it runs, macOS turns every other app's sound down (even at the smallest ducking
+    /// level), and "Hey Watson" keeps the mic on the whole time Watson is open, so YouTube and the browser
+    /// played quieter until Watson quit. It's on only for a real listen, and released as soon as that ends.
+    func ensureEngine(idle: Bool = false) throws {
         stopEngineWork?.cancel()
-        if engineRunning && engine.isRunning { return }
-        let tryVP = echoCancellation && !voiceProcessingFailed
+        let wantVP = !idle && echoCancellation && !voiceProcessingFailed
+        if engineRunning && engine.isRunning {
+            let hasVP = engine.inputNode.isVoiceProcessingEnabled
+            // The running mic is the wrong kind: a plain one (from "Hey Watson") for a real listen that wants echo
+            // cancellation, or one with voice processing for "Hey Watson". Rebuilt, never reconfigured in place.
+            if hasVP == wantVP { return }
+            releaseEngine()
+        }
+        let tryVP = wantVP
         if tryVP && vpFailedAt != nil { log("Trying echo cancellation again.") }
         do {
             try startEngine(voiceProcessing: tryVP)
@@ -405,7 +426,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                         AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
                 }
             } catch {
+                // Counted as a failure, so the next listen doesn't rebuild the mic to try again at once.
                 log("Echo cancellation unavailable: \(error.localizedDescription)")
+                markVoiceProcessingFailed()
             }
         } else if input.isVoiceProcessingEnabled {
             try? input.setVoiceProcessingEnabled(false)
@@ -452,10 +475,16 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func scheduleEngineStop() {
         stopEngineWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.listening, self.engineRunning, self.gate.state == .off else { return }
-            self.engine.inputNode.removeTap(onBus: 0)
-            self.engine.stop()
-            self.engineRunning = false
+            guard let self, !self.listening, self.engineRunning else { return }
+            if self.gate.state != .off {
+                // "Hey Watson" carries on with the mic: a plain one, so other apps play at full volume again.
+                if self.engine.inputNode.isVoiceProcessingEnabled {
+                    self.releaseEngine()
+                    do { try self.ensureEngine(idle: true) } catch { log("Mic for “Hey Watson” failed: \(error.localizedDescription)") }
+                }
+                return
+            }
+            self.releaseEngine()
         }
         stopEngineWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
@@ -575,7 +604,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         gate.state = .armed
         gate.loud = 0
         gate.lock.unlock()
-        do { try ensureEngine() } catch { log("Mic for “Hey Watson” failed: \(error.localizedDescription)") }
+        do { try ensureEngine(idle: true) } catch { log("Mic for “Hey Watson” failed: \(error.localizedDescription)") }
     }
 
     func disarmGate() {
@@ -648,12 +677,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         // A new listen (not one carrying straight on from the last): echo cancellation may be tried again.
         // "Hey Watson" keeps the mic running between its sessions, so a retry that is due rebuilds the
         // mic then (only while Watson is idle, never in the middle of a conversation).
-        if vpFailedAt != nil {
-            let fresh = !(engineRunning && engine.isRunning)
-            if fresh || wake { vpRetryArmed = true }
-            if wake && !fresh && echoCancellation && !voiceProcessingFailed && !engine.inputNode.isVoiceProcessingEnabled { rebuildEngine() }
-        }
-        try ensureEngine()
+        // ("Hey Watson" itself never uses echo cancellation: see ensureEngine.)
+        if vpFailedAt != nil && !wake { vpRetryArmed = true }
+        try ensureEngine(idle: wake)
         session += 1
         let sid = session
         lastText = ""
