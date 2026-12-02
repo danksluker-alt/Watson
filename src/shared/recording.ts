@@ -1,7 +1,10 @@
 // Recording a lecture or a call: pure rules (titles, summary styles, the transcript text, and the
 // AI's answer turned into an Apple Note). The audio never leaves the Mac; only this text does.
 
-export type RecordKind = 'lecture' | 'call'
+/** lecture = a class through the mic; meeting = people in the room through the mic; call = a call on this Mac (both sides). */
+export type RecordKind = 'lecture' | 'call' | 'meeting'
+
+export const KIND_LABEL: Record<RecordKind, string> = { lecture: 'Lecture', call: 'Call', meeting: 'Meeting' }
 /** mic = the room (a lecture, or your side of a call); call = what the Mac played (everyone else). */
 export type RecordSegment = { src: 'mic' | 'call'; text: string; at: number }
 
@@ -57,7 +60,7 @@ export function matchRecordCommand(text: string): { action: 'start'; kind?: Reco
 /** A name for the recording: the calendar event going on now, else "Lecture" / "Call" and the date. */
 export function recordingTitle(kind: RecordKind, at: number, event?: { title: string; start: number; end: number } | null): string {
   if (event && event.start - 10 * 60_000 <= at && at < event.end && event.title.trim()) return event.title.trim().slice(0, 80)
-  return kind === 'lecture' ? 'Lecture' : 'Call'
+  return KIND_LABEL[kind] ?? 'Recording'
 }
 
 export const dateLabel = (at: number) => new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -96,17 +99,21 @@ export function transcriptText(segs: RecordSegment[], kind: RecordKind): string 
 
 /** What the AI is asked to do with the attached transcript. */
 export function summaryPrompt(style: SummaryStyle, kind: RecordKind, title: string, at: number, ms: number): string {
-  const what = kind === 'lecture' ? 'a lecture' : 'a call'
+  const what = kind === 'lecture' ? 'a lecture' : kind === 'meeting' ? 'a meeting in a room, from one microphone (so who said what can’t be told apart)' : 'a call'
   const head = `The attached file is the transcript of ${what} ("${title}", ${dateLabel(at)}, ${duration(ms)} long), transcribed automatically, so some words may be misheard: fix obvious ones from context.`
   const ask: Record<SummaryStyle, string> = {
     key:
       kind === 'lecture'
         ? 'Give me the main points as a short bulleted list under a few clear headings. Include definitions, formulas, dates, and anything the lecturer said will be on an exam or is due.'
-        : 'Give me the key takeaways as a short bulleted list: decisions made, important points, open questions, and who is doing what next.',
+        : kind === 'meeting'
+          ? 'Give me the key takeaways as a short bulleted list by topic: what was discussed, decisions made, open questions and next steps. Don’t guess who said what.'
+          : 'Give me the key takeaways as a short bulleted list: decisions made, important points, open questions, and who is doing what next.',
     notes:
       kind === 'lecture'
         ? 'Write detailed class notes in the order the topics came up, with headings, bullets, definitions, formulas and examples, as a careful student would.'
-        : 'Write detailed meeting notes in the order things came up, with headings and bullets, and end with decisions and next steps.',
+        : kind === 'meeting'
+          ? 'Write detailed meeting notes by topic, in the order things came up, with headings and bullets, and end with decisions and next steps. Don’t attribute points to people.'
+          : 'Write detailed meeting notes in the order things came up, with headings and bullets, and end with decisions and next steps.',
     study: 'Make a study guide: the key concepts with short explanations, important terms and definitions, then 5–10 practice questions with answers at the end.',
     actions: 'List every action item, deadline and commitment, with who owns it and when it is due if that was said, then a two-line summary.',
   }

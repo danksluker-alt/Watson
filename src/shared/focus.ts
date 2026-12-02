@@ -34,6 +34,18 @@ export function modeName(configs: unknown, id: string): string | null {
   return null
 }
 
+/** Every Focus set up on the Mac, by name (for "which Focus opens this view"); Sleep and Driving left out. */
+export function modeNames(configs: unknown): string[] {
+  const names = new Set<string>()
+  for (const d of arr(obj(configs)?.data))
+    for (const [id, v] of Object.entries(obj(obj(d)?.modeConfigurations) ?? {})) {
+      const n = obj(obj(v)?.mode)?.name
+      const name = typeof n === 'string' && n.trim() ? n.trim() : BUILT_IN[id]
+      if (name && name !== 'Sleep' && name !== 'Driving') names.add(name.slice(0, 40))
+    }
+  return [...names].slice(0, 20)
+}
+
 /** Built-in modes, named even without ModeConfigurations.json. */
 const BUILT_IN: Record<string, string> = {
   'com.apple.focus.work': 'Work',

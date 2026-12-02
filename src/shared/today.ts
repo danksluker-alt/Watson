@@ -1,94 +1,200 @@
-// The Today page as a workspace: a few views (All, School, Work, Personal), each its own set of cards in
-// the user's order and sizes. Pure (no DOM, no Electron): layouts, edits, and which view a Focus means.
-// Saved in settings `today`; `cleanToday` repairs anything old or hand-edited.
+// The Today page as a workspace: views (Everything plus the ones you use: School, Work, Personal, or your own),
+// each with its own cards in your order and sizes, its own calendars, and the Focus that opens it. Pure (no DOM,
+// no Electron): layouts, edits, which view a Focus means, and the "moment" a class or meeting is happening.
+// Saved in settings `today`; `cleanToday` repairs anything old or hand-edited (the first version had four fixed
+// views and `view: 'auto'`).
 
-export type TodayView = 'all' | 'school' | 'work' | 'personal'
-export const VIEWS: TodayView[] = ['all', 'school', 'work', 'personal']
-export const VIEW_LABEL: Record<TodayView, string> = { all: 'Everything', school: 'School', work: 'Work', personal: 'Personal' }
+/** A view's id: 'all' always exists; the built-ins are 'school', 'work', 'personal'; your own are `v-…`. */
+export type TodayView = string
+export const BUILT_IN_VIEWS = ['all', 'school', 'work', 'personal'] as const
+/** Icons a view can wear (drawn in the renderer). */
+export type ViewIcon = 'all' | 'school' | 'work' | 'personal' | 'home' | 'heart' | 'star' | 'gym' | 'church' | 'travel' | 'code' | 'music'
+export const VIEW_ICONS: ViewIcon[] = ['school', 'work', 'personal', 'home', 'heart', 'star', 'gym', 'church', 'travel', 'code', 'music']
+
+export type ViewDef = { id: TodayView; name: string; icon: ViewIcon }
+
+const BUILT_IN_DEFS: Record<string, ViewDef> = {
+  all: { id: 'all', name: 'Everything', icon: 'all' },
+  school: { id: 'school', name: 'School', icon: 'school' },
+  work: { id: 'work', name: 'Work', icon: 'work' },
+  personal: { id: 'personal', name: 'Personal', icon: 'personal' },
+}
 
 /** What a card shows. `reminders` can be pinned to one Reminders list ("School"). */
-export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'modes' | 'widgets' | 'agents' | 'insights' | 'suggestion'
-export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'done', 'modes', 'widgets', 'agents', 'insights', 'suggestion']
-export const CARD_INFO: Record<CardKind, { title: string; about: string; multiple?: boolean }> = {
-  now: { title: 'Right now', about: 'AIs working, questions waiting on you, timers' },
-  events: { title: 'Schedule', about: "Today's events on a time line, then what's next" },
-  reminders: { title: 'Reminders', about: 'Tick off, add, see what’s due first. Pin one list.', multiple: true },
-  done: { title: 'Done for you', about: 'What Watson did today' },
-  modes: { title: 'Modes', about: 'Start Study Buddy, Quiz Night or your own' },
-  widgets: { title: 'Widgets', about: 'Your first dashboard widgets' },
-  agents: { title: 'AI team', about: 'Who is working, and a quick message to any of them' },
-  insights: { title: 'This week', about: 'Requests, hand-offs, streak and cost' },
-  suggestion: { title: 'Suggestion', about: 'One idea from your Brain' },
+export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'modes' | 'widgets' | 'agents' | 'insights' | 'suggestion' | 'inbox' | 'people'
+export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'done', 'modes', 'widgets', 'agents', 'insights', 'suggestion']
+export const CARD_INFO: Record<CardKind, { title: string; about: string; multiple?: boolean; size: CardSize }> = {
+  now: { title: 'Right now', about: 'AIs working, questions waiting on you, timers', size: 'full' },
+  events: { title: 'Schedule', about: 'Today on a time line, from the calendars you pick for this view', size: 'full' },
+  reminders: { title: 'Reminders', about: 'Tick off and add. Pin one list, or show them all', multiple: true, size: 'half' },
+  inbox: { title: 'Inbox', about: 'Your newest mail, unread first', size: 'half' },
+  people: { title: 'People', about: 'Your favorite people, one tap to message', size: 'half' },
+  done: { title: 'Done for you', about: 'What Watson did today', size: 'half' },
+  modes: { title: 'Modes', about: 'Start Study Buddy, Quiz Night or your own', size: 'full' },
+  widgets: { title: 'Widgets', about: 'Your first dashboard widgets', size: 'half' },
+  agents: { title: 'AI team', about: 'Who is working, and a click to their desks', size: 'half' },
+  insights: { title: 'This week', about: 'Requests, hand-offs, streak and cost', size: 'full' },
+  suggestion: { title: 'Suggestion', about: 'One idea from your Brain', size: 'full' },
 }
 
 export type CardSize = 'half' | 'full'
 export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string }
+
+/** A calendar shown on Today: an Apple one by its name, or a linked feed (Google, Outlook…) by its id. */
+export type CalendarKey = `apple:${string}` | `feed:${string}`
+
 export type TodayPrefs = {
-  /** 'auto' = follow the Mac's Focus (Work → Work…), else the view picked by hand. */
-  view: TodayView | 'auto'
+  /** The view picked by hand. */
+  view: TodayView
+  /** Follow the Mac's Focus: a Focus that opens a view switches to it while it's on. */
+  followFocus: boolean
+  /** The views you use, in order ('all' is always first). */
+  views: ViewDef[]
   layouts: Record<TodayView, TodayCard[]>
   /** A Focus name (lower case) → the view it opens. Unknown names are guessed by `viewForFocus`. */
   focusViews: Record<string, TodayView>
+  /** Each view's calendars; missing or empty = every calendar. */
+  calendars: Record<TodayView, CalendarKey[]>
+  /** The People card's favorites, by their name in Contacts. */
+  people: string[]
+  /** Moments put away for today ("record this class"): `${kind}:${eventStart}`. */
+  dismissed: string[]
 }
 
 let seq = 0
-const newId = (kind: CardKind) => `${kind}-${Date.now().toString(36)}${(++seq).toString(36)}`
+const newId = (kind: string) => `${kind}-${Date.now().toString(36)}${(++seq).toString(36)}`
 const card = (kind: CardKind, size: CardSize, list?: string): TodayCard => ({ id: `${kind}${list ? `-${list.toLowerCase()}` : ''}`, kind, size, ...(list ? { list } : {}) })
 
 /** Starting layouts: every view leads with what's live and the day's schedule, then its own things. */
-export function defaultLayouts(): Record<TodayView, TodayCard[]> {
-  return {
-    all: [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('done', 'half'), card('modes', 'full'), card('widgets', 'half'), card('agents', 'half'), card('insights', 'full'), card('suggestion', 'full')],
-    school: [card('now', 'full'), card('events', 'full'), card('reminders', 'half', 'School'), card('modes', 'half'), card('agents', 'half'), card('done', 'half')],
-    work: [card('now', 'full'), card('events', 'full'), card('reminders', 'half', 'Work'), card('agents', 'half'), card('done', 'half'), card('widgets', 'half')],
-    personal: [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('widgets', 'half'), card('modes', 'full'), card('insights', 'full')],
+export function defaultLayout(view: TodayView): TodayCard[] {
+  switch (view) {
+    case 'all':
+      return [
+        card('now', 'full'),
+        card('events', 'full'),
+        card('reminders', 'half'),
+        card('inbox', 'half'),
+        card('people', 'half'),
+        card('done', 'half'),
+        card('modes', 'full'),
+        card('agents', 'half'),
+        card('widgets', 'half'),
+        card('insights', 'full'),
+      ]
+    case 'school':
+      return [card('now', 'full'), card('events', 'full'), card('reminders', 'half', 'School'), card('modes', 'half'), card('agents', 'half'), card('done', 'half')]
+    case 'work':
+      return [card('now', 'full'), card('events', 'full'), card('inbox', 'half'), card('reminders', 'half', 'Work'), card('people', 'half'), card('agents', 'half')]
+    case 'personal':
+      return [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('people', 'half'), card('inbox', 'half'), card('modes', 'half'), card('insights', 'full')]
+    default:
+      return [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('done', 'half')]
   }
 }
 
-export function defaultToday(): TodayPrefs {
-  return { view: 'auto', layouts: defaultLayouts(), focusViews: {} }
+/**
+ * The views someone starts with: Everything and Personal always; School and Work only when something on the Mac says
+ * they fit (a calendar, a Reminders list or a Focus named like them), since not everyone studies or works yet. With
+ * nothing known, all four (each easy to hide).
+ */
+export function defaultViews(hints?: { school: boolean; work: boolean }): ViewDef[] {
+  const v = [BUILT_IN_DEFS.all]
+  if (!hints || hints.school) v.push(BUILT_IN_DEFS.school)
+  if (!hints || hints.work) v.push(BUILT_IN_DEFS.work)
+  v.push(BUILT_IN_DEFS.personal)
+  return v
 }
 
-const isView = (v: unknown): v is TodayView => typeof v === 'string' && (VIEWS as string[]).includes(v)
+/** Does anything on the Mac look like school or work? Names of calendars, Reminders lists and Focuses. */
+export function viewHints(names: string[]): { school: boolean; work: boolean } {
+  const all = names.join(' | ')
+  return {
+    school: /\b(school|class(es)?|course|university|college|campus|byu|canvas|semester|homework|study|lecture)\b/i.test(all) || names.some((n) => /^[A-Z]{2,5}\s?\d{2,4}\b/.test(n)),
+    work: /\b(work|office|job|team|company|clients?|meetings?)\b/i.test(all),
+  }
+}
+
+export function defaultToday(hints?: { school: boolean; work: boolean }): TodayPrefs {
+  const views = defaultViews(hints)
+  return { view: 'all', followFocus: true, views, layouts: Object.fromEntries(views.map((v) => [v.id, defaultLayout(v.id)])), focusViews: {}, calendars: {}, people: [], dismissed: [] }
+}
+
 const isKind = (v: unknown): v is CardKind => typeof v === 'string' && (CARD_KINDS as string[]).includes(v)
+const isIcon = (v: unknown): v is ViewIcon => v === 'all' || (typeof v === 'string' && (VIEW_ICONS as string[]).includes(v))
+const cleanName = (v: unknown, n = 40) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '')
+
+function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
+  if (!Array.isArray(list)) return fallback
+  const seen = new Set<string>()
+  return list
+    .filter((c): c is TodayCard => Boolean(c) && isKind((c as TodayCard).kind))
+    .map((c) => ({
+      id: typeof c.id === 'string' && c.id ? c.id.slice(0, 60) : newId(c.kind),
+      kind: c.kind,
+      size: (c.size === 'full' ? 'full' : 'half') as CardSize,
+      ...(typeof c.list === 'string' && c.list.trim() ? { list: c.list.trim().slice(0, 60) } : {}),
+    }))
+    .filter((c) => {
+      const key = CARD_INFO[c.kind].multiple ? c.id : c.kind
+      if (seen.has(key) || seen.has(c.id)) return false
+      seen.add(key)
+      seen.add(c.id)
+      return true
+    })
+    .slice(0, 24)
+}
 
 /** Saved prefs made safe: unknown cards dropped, repeats of single cards removed, missing views refilled. */
-export function cleanToday(raw: unknown): TodayPrefs {
-  const d = defaultToday()
+export function cleanToday(raw: unknown, hints?: { school: boolean; work: boolean }): TodayPrefs {
+  const d = defaultToday(hints)
   if (!raw || typeof raw !== 'object') return d
-  const r = raw as Partial<TodayPrefs>
-  const layouts = {} as Record<TodayView, TodayCard[]>
-  for (const v of VIEWS) {
-    const list = Array.isArray(r.layouts?.[v]) ? r.layouts![v] : null
-    if (!list) {
-      layouts[v] = d.layouts[v]
-      continue
-    }
-    const seen = new Set<string>()
-    layouts[v] = list
-      .filter((c): c is TodayCard => Boolean(c) && isKind((c as TodayCard).kind))
-      .map((c) => ({ id: typeof c.id === 'string' && c.id ? c.id.slice(0, 60) : newId(c.kind), kind: c.kind, size: (c.size === 'full' ? 'full' : 'half') as CardSize, ...(typeof c.list === 'string' && c.list.trim() ? { list: c.list.trim().slice(0, 60) } : {}) }))
-      .filter((c) => {
-        const key = CARD_INFO[c.kind].multiple ? c.id : c.kind
-        if (seen.has(key) || seen.has(c.id)) return false
-        seen.add(key)
-        seen.add(c.id)
-        return true
-      })
-      .slice(0, 24)
+  const r = raw as Partial<TodayPrefs> & { view?: string; views?: unknown }
+  // Views: the saved list (Everything first, no repeats); the first version had none saved (all four).
+  const views: ViewDef[] = []
+  const savedViews = Array.isArray(r.views) ? (r.views as unknown[]) : (BUILT_IN_VIEWS as readonly string[]).map((id) => BUILT_IN_DEFS[id])
+  for (const x of savedViews) {
+    const o = x as Partial<ViewDef> | null
+    const id = typeof o?.id === 'string' ? o.id.slice(0, 40) : ''
+    if (!id || views.some((v) => v.id === id) || id === 'all') continue
+    if (!BUILT_IN_DEFS[id] && !/^v-[\w-]+$/.test(id)) continue
+    views.push({ id, name: cleanName(o?.name) || BUILT_IN_DEFS[id]?.name || 'View', icon: isIcon(o?.icon) && o?.icon !== 'all' ? o.icon : (BUILT_IN_DEFS[id]?.icon ?? 'star') })
   }
+  const allDef = (savedViews as Partial<ViewDef>[]).find((v) => v?.id === 'all')
+  views.unshift({ ...BUILT_IN_DEFS.all, ...(cleanName(allDef?.name) ? { name: cleanName(allDef?.name) } : {}) })
+  const layouts: Record<TodayView, TodayCard[]> = {}
+  for (const v of views) layouts[v.id] = cleanCards(r.layouts?.[v.id], defaultLayout(v.id))
+  const has = (id: unknown): id is TodayView => typeof id === 'string' && views.some((v) => v.id === id)
   const focusViews: Record<string, TodayView> = {}
-  for (const [k, v] of Object.entries(r.focusViews ?? {})) if (isView(v) && k.trim()) focusViews[k.trim().toLowerCase().slice(0, 60)] = v
-  return { view: r.view === 'auto' || isView(r.view) ? r.view : 'auto', layouts, focusViews }
+  for (const [k, v] of Object.entries(r.focusViews ?? {})) if (has(v) && k.trim()) focusViews[k.trim().toLowerCase().slice(0, 60)] = v
+  const calendars: Record<TodayView, CalendarKey[]> = {}
+  for (const [k, list] of Object.entries(r.calendars ?? {}))
+    if (has(k) && Array.isArray(list)) calendars[k] = [...new Set(list.filter((x): x is CalendarKey => typeof x === 'string' && /^(apple|feed):.{1,80}$/.test(x)))].slice(0, 30)
+  const people = [...new Set((Array.isArray(r.people) ? r.people : []).map((x) => cleanName(x, 60)).filter(Boolean))].slice(0, 8)
+  const dismissed = (Array.isArray(r.dismissed) ? r.dismissed : []).filter((x): x is string => typeof x === 'string').slice(-20)
+  // The first version: view 'auto' = follow the Focus.
+  const legacyAuto = r.view === 'auto'
+  return {
+    view: has(r.view) ? r.view : 'all',
+    followFocus: typeof r.followFocus === 'boolean' ? r.followFocus : legacyAuto || r.view === undefined ? true : false,
+    views,
+    layouts,
+    focusViews,
+    calendars,
+    people,
+    dismissed,
+  }
 }
+
+export const viewDef = (p: TodayPrefs, id: TodayView): ViewDef => p.views.find((v) => v.id === id) ?? BUILT_IN_DEFS[id] ?? { id, name: 'View', icon: 'star' }
 
 // ---- Edits (each returns new prefs) ----
 
 const withLayout = (p: TodayPrefs, view: TodayView, cards: TodayCard[]): TodayPrefs => ({ ...p, layouts: { ...p.layouts, [view]: cards } })
+const cardsOf = (p: TodayPrefs, view: TodayView) => p.layouts[view] ?? []
 
 /** Moves a card to the position of another (drag and drop), or one step with `delta`. */
 export function moveCard(p: TodayPrefs, view: TodayView, id: string, to: string | number): TodayPrefs {
-  const list = [...p.layouts[view]]
+  const list = [...cardsOf(p, view)]
   const from = list.findIndex((c) => c.id === id)
   if (from < 0) return p
   const target = typeof to === 'number' ? Math.max(0, Math.min(list.length - 1, from + to)) : list.findIndex((c) => c.id === to)
@@ -99,53 +205,202 @@ export function moveCard(p: TodayPrefs, view: TodayView, id: string, to: string 
 }
 
 export function removeCard(p: TodayPrefs, view: TodayView, id: string): TodayPrefs {
-  return withLayout(p, view, p.layouts[view].filter((c) => c.id !== id))
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).filter((c) => c.id !== id),
+  )
 }
 
-export function resizeCard(p: TodayPrefs, view: TodayView, id: string): TodayPrefs {
-  return withLayout(p, view, p.layouts[view].map((c) => (c.id === id ? { ...c, size: c.size === 'full' ? 'half' : 'full' } : c)))
+export function resizeCard(p: TodayPrefs, view: TodayView, id: string, size?: CardSize): TodayPrefs {
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => (c.id === id ? { ...c, size: size ?? (c.size === 'full' ? 'half' : 'full') } : c)),
+  )
 }
 
 /** Pins a reminders card to one list ('' = all lists). */
 export function setCardList(p: TodayPrefs, view: TodayView, id: string, list: string): TodayPrefs {
-  return withLayout(p, view, p.layouts[view].map((c) => (c.id === id ? { ...c, list: list.trim() || undefined } : c)).map((c) => (c.list ? c : { id: c.id, kind: c.kind, size: c.size })))
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view)
+      .map((c) => (c.id === id ? { ...c, list: list.trim() || undefined } : c))
+      .map((c) => (c.list ? c : { id: c.id, kind: c.kind, size: c.size })),
+  )
 }
 
-/** Adds a card at the end (a single card already there just stays). */
-export function addCard(p: TodayPrefs, view: TodayView, kind: CardKind, list?: string): TodayPrefs {
-  const have = p.layouts[view]
+/** Adds a card (at the end, or at `at`); a single card already there just stays. */
+export function addCard(p: TodayPrefs, view: TodayView, kind: CardKind, list?: string, at?: number): TodayPrefs {
+  const have = cardsOf(p, view)
   if (!CARD_INFO[kind].multiple && have.some((c) => c.kind === kind)) return p
-  const size: CardSize = kind === 'events' || kind === 'now' || kind === 'insights' ? 'full' : 'half'
-  return withLayout(p, view, [...have, { id: newId(kind), kind, size, ...(list?.trim() ? { list: list.trim() } : {}) }])
+  const c: TodayCard = { id: newId(kind), kind, size: CARD_INFO[kind].size, ...(list?.trim() ? { list: list.trim() } : {}) }
+  const next = [...have]
+  next.splice(at === undefined ? next.length : Math.max(0, Math.min(next.length, at)), 0, c)
+  return withLayout(p, view, next)
 }
 
 /** Cards that can still be added to a view. */
 export function addable(p: TodayPrefs, view: TodayView): CardKind[] {
-  return CARD_KINDS.filter((k) => CARD_INFO[k].multiple || !p.layouts[view].some((c) => c.kind === k))
+  return CARD_KINDS.filter((k) => CARD_INFO[k].multiple || !cardsOf(p, view).some((c) => c.kind === k))
 }
 
 export function resetView(p: TodayPrefs, view: TodayView): TodayPrefs {
-  return withLayout(p, view, defaultLayouts()[view])
+  return withLayout(p, view, defaultLayout(view))
+}
+
+/** A new view of your own ("Church", "Gym"), starting with the basics; it opens right away. */
+export function addView(p: TodayPrefs, name: string, icon: ViewIcon = 'star'): TodayPrefs {
+  const n = cleanName(name)
+  if (!n) return p
+  // A built-in that was hidden comes back as itself.
+  const built = Object.values(BUILT_IN_DEFS).find((b) => b.id !== 'all' && b.name.toLowerCase() === n.toLowerCase() && !p.views.some((v) => v.id === b.id))
+  const def: ViewDef = built ?? {
+    id: `v-${
+      n
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 20) || 'view'
+    }-${Date.now().toString(36).slice(-4)}`,
+    name: n,
+    icon,
+  }
+  if (p.views.length >= 8) return p
+  return { ...p, views: [...p.views, def], layouts: { ...p.layouts, [def.id]: p.layouts[def.id] ?? defaultLayout(def.id) }, view: def.id }
+}
+
+/** Removes a view (never Everything); a Focus that opened it opens nothing now. */
+export function removeView(p: TodayPrefs, id: TodayView): TodayPrefs {
+  if (id === 'all' || !p.views.some((v) => v.id === id)) return p
+  const layouts = { ...p.layouts }
+  delete layouts[id]
+  const calendars = { ...p.calendars }
+  delete calendars[id]
+  const focusViews = Object.fromEntries(Object.entries(p.focusViews).filter(([, v]) => v !== id))
+  return { ...p, views: p.views.filter((v) => v.id !== id), layouts, calendars, focusViews, view: p.view === id ? 'all' : p.view }
+}
+
+export function renameView(p: TodayPrefs, id: TodayView, name: string, icon?: ViewIcon): TodayPrefs {
+  const n = cleanName(name)
+  return { ...p, views: p.views.map((v) => (v.id === id ? { ...v, ...(n ? { name: n } : {}), ...(icon && id !== 'all' ? { icon } : {}) } : v)) }
+}
+
+/** Sets which Focus opens a view (one Focus per view; '' = none). */
+export function setViewFocus(p: TodayPrefs, id: TodayView, focus: string): TodayPrefs {
+  const focusViews = Object.fromEntries(Object.entries(p.focusViews).filter(([, v]) => v !== id))
+  const key = focus.trim().toLowerCase()
+  if (key) focusViews[key] = id
+  return { ...p, focusViews }
+}
+
+/** The Focus that opens a view: one set by hand, else a known Focus whose name it guesses. */
+export function focusForView(p: TodayPrefs, id: TodayView, known: string[] = []): string | null {
+  const set = Object.entries(p.focusViews).find(([, v]) => v === id)?.[0]
+  if (set) return known.find((k) => k.toLowerCase() === set) ?? set.replace(/\b\w/g, (c) => c.toUpperCase())
+  return known.find((k) => !p.focusViews[k.toLowerCase()] && viewForFocus(k, {}, p.views) === id) ?? null
+}
+
+/** Turns a calendar on or off for a view (empty = all of them; the first change starts from `all`). */
+export function toggleCalendar(p: TodayPrefs, view: TodayView, key: CalendarKey, all: CalendarKey[]): TodayPrefs {
+  const cur = p.calendars[view]?.length ? p.calendars[view] : all
+  const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]
+  const calendars = { ...p.calendars }
+  // Everything picked = no filter (new calendars show up by themselves).
+  if (all.length && all.every((k) => next.includes(k))) delete calendars[view]
+  else calendars[view] = next
+  return { ...p, calendars }
+}
+
+/** Is this calendar shown in a view? */
+export function calendarShown(p: TodayPrefs, view: TodayView, key: CalendarKey): boolean {
+  const list = p.calendars[view]
+  return !list?.length || list.includes(key)
+}
+
+export function addPerson(p: TodayPrefs, name: string): TodayPrefs {
+  const n = cleanName(name, 60)
+  if (!n || p.people.some((x) => x.toLowerCase() === n.toLowerCase())) return p
+  return { ...p, people: [...p.people, n].slice(0, 8) }
+}
+
+export function removePerson(p: TodayPrefs, name: string): TodayPrefs {
+  return { ...p, people: p.people.filter((x) => x !== name) }
 }
 
 // ---- Focus ----
 
 /** Which view a Focus means: the user's own choice first, then its name ("Work", "School", "Study"…). */
-export function viewForFocus(focus: string | null | undefined, map: Record<string, TodayView> = {}): TodayView | null {
+export function viewForFocus(focus: string | null | undefined, map: Record<string, TodayView> = {}, views?: ViewDef[]): TodayView | null {
   const name = (focus ?? '').trim().toLowerCase()
   if (!name) return null
-  if (map[name]) return map[name]
-  if (/\b(work|office|job|meeting|shift)\b/.test(name)) return 'work'
-  if (/\b(school|study|studying|class|classes|homework|college|university|uni|lecture|learning)\b/.test(name)) return 'school'
-  if (/\b(personal|home|family|weekend|fitness|gym|reading|gaming|mindfulness|free time)\b/.test(name)) return 'personal'
-  return null
+  const exists = (v: TodayView) => !views || views.some((x) => x.id === v)
+  if (map[name] && exists(map[name])) return map[name]
+  // A view of your own with the Focus's name ("Church" Focus → "Church" view).
+  const own = views?.find((v) => v.id !== 'all' && v.name.toLowerCase() === name)
+  if (own) return own.id
+  const guess = /\b(work|office|job|meeting|shift)\b/.test(name)
+    ? 'work'
+    : /\b(school|study|studying|class|classes|homework|college|university|uni|lecture|learning)\b/.test(name)
+      ? 'school'
+      : /\b(personal|home|family|weekend|fitness|gym|reading|gaming|mindfulness|free time)\b/.test(name)
+        ? 'personal'
+        : null
+  return guess && exists(guess) ? guess : null
 }
 
-/** The view to show: a hand pick, else the Focus's view, else everything. */
+/** The view to show: the Focus's view while following it, else the one picked by hand. */
 export function activeView(p: TodayPrefs, focus: string | null | undefined): { view: TodayView; byFocus: boolean } {
-  if (p.view !== 'auto') return { view: p.view, byFocus: false }
-  const v = viewForFocus(focus, p.focusViews)
-  return v ? { view: v, byFocus: true } : { view: 'all', byFocus: false }
+  const exists = (v: TodayView) => p.views.some((x) => x.id === v)
+  if (p.followFocus) {
+    const v = viewForFocus(focus, p.focusViews, p.views)
+    if (v && exists(v)) return { view: v, byFocus: true }
+  }
+  return { view: exists(p.view) ? p.view : 'all', byFocus: false }
+}
+
+// ---- Moments: a class or a meeting happening now (Watson offers to record it into notes) ----
+
+export type MomentEvent = { title: string; start: number; end: number; calendar?: string; location?: string; allDay?: boolean }
+/** before = starts within 10 min; live = on now; after = ended in the last 45 min (any homework or follow-ups?). */
+export type Moment = { kind: 'class' | 'meeting'; event: MomentEvent; key: string; live: boolean; phase: 'before' | 'live' | 'after' }
+
+const CLASS_TITLE = /\b(lecture|class|seminar|lab|section|lesson|tutorial|recitation|discussion|course)\b|^[A-Z]{2,5}\s?-?\d{2,4}[A-Z]?\b/i
+const CLASS_CAL = /\b(school|class(es)?|course|university|college|campus|byu|canvas|semester|uni)\b/i
+const MEETING = /\b(meeting|sync|stand-?up|1:1|one on one|interview|review|retro|planning|kickoff|kick-off|huddle|check-?in|standup|all-hands|offsite|brainstorm|demo)\b/i
+const WORK_CAL = /\b(work|office|team|company)\b/i
+
+/**
+ * A class or a meeting on now (or starting within 10 minutes), for the "record it into notes" card: a class by its
+ * title ("HIST 201", "Lecture"), its calendar ("School") or the School view; a meeting by its title or a Work
+ * calendar/view. All-day events and ones put away today never count.
+ */
+export function momentNow(events: MomentEvent[], now: number, view: TodayView, dismissed: string[] = []): Moment | null {
+  const kindOf = (e: MomentEvent): Moment['kind'] | null => {
+    const isClass = CLASS_TITLE.test(e.title) || CLASS_CAL.test(e.calendar ?? '') || (view === 'school' && !MEETING.test(e.title))
+    if (isClass) return 'class'
+    return MEETING.test(e.title) || WORK_CAL.test(e.calendar ?? '') || view === 'work' ? 'meeting' : null
+  }
+  const timed = events.filter((e) => !e.allDay && e.end - e.start <= 5 * 3600_000)
+  const on = timed.filter((e) => e.start - 10 * 60_000 <= now && now < e.end).sort((a, b) => Math.abs(a.start - now) - Math.abs(b.start - now))
+  for (const e of on) {
+    const kind = kindOf(e)
+    if (!kind) continue
+    const key = `${kind}:${e.start}`
+    if (dismissed.includes(key)) continue
+    return { kind, event: e, key, live: e.start <= now, phase: e.start <= now ? 'live' : 'before' }
+  }
+  // Just over: a box for the homework or follow-ups, while you still remember them.
+  const over = timed.filter((e) => e.end <= now && now - e.end < 45 * 60_000).sort((a, b) => b.end - a.end)
+  for (const e of over) {
+    const kind = kindOf(e)
+    if (!kind) continue
+    const key = `after:${kind}:${e.start}`
+    if (dismissed.includes(key)) continue
+    return { kind, event: e, key, live: false, phase: 'after' }
+  }
+  return null
 }
 
 /** "Wed, Dec 2" / "Today 11:59 PM" / "Overdue · Mon" for a reminder's due time. */

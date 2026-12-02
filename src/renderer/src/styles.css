@@ -17610,3 +17610,1315 @@ button.room-chip:focus-visible {
     animation: none !important;
   }
 }
+
+/* ================= Today, iOS pass: view chips, cards like widgets, Edit wiggle, moment card, sheets ================= */
+.today-views {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.view-chips {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+.view-chips::-webkit-scrollbar {
+  display: none;
+}
+.view-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px 0 11px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label-2);
+  font: 500 12.5px/1 var(--font);
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    box-shadow 0.18s,
+    transform 0.15s;
+}
+.view-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label);
+}
+.view-chip:active {
+  transform: scale(0.96);
+}
+.view-chip.on {
+  background: #f2f2f5;
+  color: #111114;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  font-weight: 600;
+}
+.view-chip.add {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.view-chip:focus-visible,
+.focus-chip:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+  outline-offset: 2px;
+}
+.view-by-focus {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -5px;
+  border-radius: 50%;
+  background: #5e5ce6;
+  color: #fff;
+}
+.focus-chip {
+  flex: none;
+  height: 30px;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+}
+.focus-chip svg {
+  opacity: 0.75;
+}
+.focus-chip.on {
+  color: #fff;
+  background: rgba(94, 92, 230, 0.28);
+  box-shadow: inset 0 0 0 0.5px rgba(160, 158, 255, 0.5);
+}
+.focus-chip.on svg {
+  opacity: 1;
+  color: #b7b5ff;
+}
+.hero-glance {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--hairline);
+  color: var(--label-2);
+}
+
+/* Cards: rounder, a little lifted, a coloured icon badge in the header (like a widget's app icon). */
+.today-cards {
+  gap: 14px;
+}
+.today-card2 {
+  border-radius: 20px;
+  padding: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.025)), var(--card);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 0.5px var(--hairline),
+    0 6px 20px rgba(0, 0, 0, 0.16);
+}
+.today-card2 .card-drag {
+  padding: 15px 17px;
+  border-radius: inherit;
+  outline: none;
+}
+.today-card2.k-now,
+.today-card2.k-suggestion,
+.today-card2.k-insights {
+  background: none;
+  box-shadow: none;
+}
+.today-card2.k-now .card-drag,
+.today-card2.k-suggestion .card-drag,
+.today-card2.k-insights .card-drag {
+  padding: 0;
+}
+.today-card2.k-widgets .card-drag {
+  padding: 10px;
+}
+.card-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: #fff;
+  background: var(--card-tint, rgba(255, 255, 255, 0.14));
+}
+.k-events .card-icon {
+  --card-tint: #ff453a;
+}
+.k-inbox .card-icon {
+  --card-tint: #0a84ff;
+}
+.k-people .card-icon {
+  --card-tint: #30d158;
+}
+.k-done .card-icon {
+  --card-tint: #64d2ff;
+}
+.k-modes .card-icon {
+  --card-tint: #bf5af2;
+}
+.k-agents .card-icon {
+  --card-tint: #ff9f0a;
+}
+.card-head h3 {
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: var(--label);
+}
+.people-glyph,
+.team-glyph,
+.grid-glyph,
+.bars-glyph {
+  display: block;
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: var(--m) center / contain no-repeat;
+  mask: var(--m) center / contain no-repeat;
+}
+.people-glyph {
+  --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='5.5' cy='5' r='2.5'/%3E%3Ccircle cx='11.5' cy='6' r='2'/%3E%3Cpath d='M1 14c.5-3 2.4-4.5 4.5-4.5S9.5 11 10 14Zm9.6 0c-.2-1.6-.8-2.8-1.6-3.6.7-.6 1.6-.9 2.5-.9 1.9 0 3.2 1.4 3.5 4.5Z'/%3E%3C/svg%3E");
+}
+.team-glyph {
+  --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='12' height='8' rx='1.5'/%3E%3Crect x='6' y='12' width='4' height='2' rx='.5'/%3E%3C/svg%3E");
+}
+.grid-glyph {
+  --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='6' height='6' rx='1.5'/%3E%3Crect x='9' y='1' width='6' height='6' rx='1.5'/%3E%3Crect x='1' y='9' width='6' height='6' rx='1.5'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1.5'/%3E%3C/svg%3E");
+}
+.bars-glyph {
+  --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='8' width='3' height='6' rx='1'/%3E%3Crect x='6.5' y='4' width='3' height='10' rx='1'/%3E%3Crect x='11' y='2' width='3' height='12' rx='1'/%3E%3C/svg%3E");
+}
+
+/* Edit: cards wiggle for a moment (iPhone style), − removes, a bar to size and move; the content holds still under it. */
+.today-page.editing .today-card2 {
+  padding-top: 0;
+  cursor: grab;
+  /* A short wiggle when Edit starts says "these move now", then the cards hold still (easy to hit, nothing runs). */
+  animation: today-wiggle 0.24s ease-in-out var(--wiggle-delay, 0s) 4 alternate;
+}
+.today-page.editing .today-card2 .card-drag {
+  padding-top: 52px;
+}
+.today-page.editing .today-card2.k-now .card-drag,
+.today-page.editing .today-card2.k-suggestion .card-drag,
+.today-page.editing .today-card2.k-insights .card-drag {
+  padding: 52px 12px 12px;
+}
+.today-page.editing .today-card2.k-now,
+.today-page.editing .today-card2.k-suggestion,
+.today-page.editing .today-card2.k-insights {
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.today-page.editing .today-card2:hover,
+.today-page.editing .today-card2:focus-within,
+.today-page.editing .today-card2.dragging {
+  animation: none;
+}
+@keyframes today-wiggle {
+  from {
+    transform: rotate(-0.35deg);
+  }
+  to {
+    transform: rotate(0.35deg);
+  }
+}
+.card-drag:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), 0.8);
+}
+.card-remove {
+  position: absolute;
+  z-index: 3;
+  top: -7px;
+  left: -7px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #3a3a40;
+  color: #fff;
+  box-shadow:
+    0 0 0 2px var(--bg, #121216),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  animation: today-pop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.card-remove:hover {
+  background: #ff453a;
+}
+@keyframes today-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+.card-edit-bar {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 16px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-edit-name {
+  flex: 1;
+  min-width: 0;
+  font: 600 12.5px/1.2 var(--font);
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.size-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.size-switch button {
+  width: 28px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label-3);
+  cursor: pointer;
+}
+.size-switch button.on {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--label);
+}
+.sz-half,
+.sz-full {
+  display: block;
+  height: 9px;
+  border-radius: 2px;
+  border: 1.4px solid currentColor;
+}
+.sz-half {
+  width: 8px;
+}
+.sz-full {
+  width: 15px;
+}
+.card-move {
+  display: inline-flex;
+  gap: 2px;
+}
+.card-move button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label-2);
+  font: 600 12px/1 var(--font);
+  cursor: pointer;
+}
+.card-move button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--label);
+}
+.card-move button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.today-add {
+  width: 100%;
+  justify-content: center;
+  min-height: 64px;
+  border-radius: 20px;
+}
+
+/* Schedule: the view's calendars as dots, a click picks them. */
+.cal-dots {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px 3px 7px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--label-2);
+  font: 500 11.5px var(--font);
+  cursor: pointer;
+}
+.cal-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+.cal-dots i + i {
+  margin-left: -3px;
+}
+.cal-dots span {
+  margin-left: 4px;
+}
+.cal-dots:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.11);
+}
+.card-head .today-count + .cal-dots {
+  margin-left: 8px;
+}
+
+/* The class or meeting on now: one tap records it. */
+.moment-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 69, 58, 0.22), transparent 55%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+    var(--card);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 120, 110, 0.35),
+    0 8px 26px rgba(0, 0, 0, 0.22);
+}
+.moment-card.meeting {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(10, 132, 255, 0.24), transparent 55%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+    var(--card);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(100, 170, 255, 0.35),
+    0 8px 26px rgba(0, 0, 0, 0.22);
+}
+.moment-icon,
+.moment-rec {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.moment-rec i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 4px rgba(255, 69, 58, 0.25);
+  animation: moment-rec 1.6s ease-in-out infinite;
+}
+@keyframes moment-rec {
+  50% {
+    box-shadow: 0 0 0 7px rgba(255, 69, 58, 0.08);
+  }
+}
+.moment-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.moment-text b {
+  font: 600 14px/1.25 var(--display);
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moment-text b em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--label-2);
+}
+.moment-text span {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--label-2);
+}
+.moment-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.moment-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: #fff;
+  color: #111;
+  font: 600 13px/1 var(--font);
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+.moment-go i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff3b30;
+}
+.moment-go:hover {
+  transform: translateY(-1px);
+}
+.moment-go:active {
+  transform: scale(0.97);
+}
+.moment-go:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+.moment-x {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label-2);
+  cursor: pointer;
+}
+.moment-x:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--label);
+}
+
+/* Inbox */
+.inbox-list,
+.people-row {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.inbox-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border: 0;
+  border-top: 0.5px solid var(--hairline);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.inbox-list li:first-child button {
+  border-top: 0;
+}
+.inbox-list button:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.inbox-avatar {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: hsl(var(--h) 45% 38%);
+  color: #fff;
+  font: 600 11.5px var(--font);
+}
+.inbox-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.inbox-text b,
+.inbox-text span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbox-text b {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--label-2);
+}
+.inbox-text span {
+  font-size: 12px;
+  color: var(--label-3);
+}
+.inbox-list .unread .inbox-text b {
+  font-weight: 650;
+  color: var(--label);
+}
+.inbox-list .unread .inbox-text b::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #0a84ff;
+  vertical-align: 1px;
+}
+.inbox-list time {
+  flex: none;
+  font-size: 11px;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* People */
+.people-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 6px;
+}
+.person {
+  position: relative;
+}
+.person-btn,
+.person-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 58px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--label-2);
+  cursor: pointer;
+}
+.person-btn:hover .person-face,
+.person.on .person-face {
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 0 0 4px #30d158;
+}
+.person-face {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(160deg, hsl(var(--h, 220) 35% 52%), hsl(var(--h, 220) 40% 34%));
+  color: #fff;
+  font: 600 17px var(--display);
+  transition: box-shadow 0.18s;
+}
+.person-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.person-face.add {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: var(--label-2);
+}
+.person.missing .person-face {
+  opacity: 0.5;
+}
+.person-name {
+  max-width: 100%;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.person-x {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #3a3a40;
+  color: #fff;
+  cursor: pointer;
+}
+.people-find,
+.people-msg {
+  margin-top: 10px;
+  display: flex;
+  gap: 6px;
+}
+.people-find {
+  flex-direction: column;
+}
+.people-find input,
+.people-msg input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label);
+  font: 13px var(--font);
+  outline: none;
+}
+.people-find input:focus,
+.people-msg input:focus {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.6);
+}
+.people-find button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--label);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.people-find button:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.people-find button span {
+  color: var(--label-3);
+}
+.people-sent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #30d158;
+}
+
+/* Sheets */
+.today-sheet {
+  width: min(460px, calc(100vw - 48px));
+  max-height: calc(100vh - 80px);
+}
+.today-sheet.wide {
+  width: min(640px, calc(100vw - 48px));
+}
+.today-sheet-body {
+  overflow-y: auto;
+  padding: 4px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sheet-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sheet-sec h4,
+.cal-list h4,
+.focus-setup h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--label-3);
+}
+.sheet-sec.danger {
+  padding-top: 12px;
+  border-top: 0.5px solid var(--hairline);
+}
+.sheet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--label-2);
+}
+.sheet-field input {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label);
+  font: 13.5px var(--font);
+  outline: none;
+}
+.sheet-field input:focus {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.6);
+}
+.sheet-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--label-3);
+}
+.sheet-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--label-2);
+}
+.sheet-confirm span {
+  flex: 1;
+}
+.btn.danger {
+  background: #ff453a;
+  color: #fff;
+}
+.danger-text {
+  color: #ff6961 !important;
+  align-self: flex-start;
+}
+.icon-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.icon-pick button {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--label-2);
+  cursor: pointer;
+}
+.icon-pick button.on {
+  background: rgba(var(--accent-rgb), 0.25);
+  color: var(--label);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.7);
+}
+.focus-picks,
+.view-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip,
+.view-idea {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label-2);
+  font: 500 12.5px var(--font);
+  cursor: pointer;
+}
+.chip:hover,
+.view-idea:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--label);
+}
+.chip.on {
+  background: #5e5ce6;
+  color: #fff;
+}
+.chip-input {
+  height: 28px;
+  width: 140px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label);
+  font: 12.5px var(--font);
+  outline: none;
+}
+.new-view-form,
+.cal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cal-list h4 {
+  margin: 8px 0 4px;
+}
+.cal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--label-3);
+  font: 13px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.cal-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.cal-row.on {
+  color: var(--label);
+}
+.cal-swatch {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: #fff;
+  opacity: 0.35;
+}
+.cal-row.on .cal-swatch {
+  opacity: 1;
+}
+.cal-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-sub {
+  font-size: 11px;
+  color: var(--label-3);
+}
+.cal-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: rgb(var(--accent-rgb));
+  font: 600 12.5px var(--font);
+  cursor: pointer;
+}
+.cal-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cal-source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  text-align: left;
+  cursor: pointer;
+}
+.cal-source:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.cal-source b {
+  display: block;
+  font-size: 13.5px;
+}
+.cal-source em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--label-3);
+}
+.src-logo {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 9px;
+  color: #fff;
+  font: 700 15px var(--display);
+}
+.src-logo.google {
+  background: conic-gradient(from -45deg, #ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0);
+}
+.src-logo.outlook {
+  background: #0a64c8;
+}
+.src-logo.icloud {
+  background: linear-gradient(160deg, #5ac8fa, #007aff);
+}
+.src-logo.other {
+  background: #48484e;
+}
+.cal-mac {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.cal-mac p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--label-2);
+}
+.cal-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--label-2);
+}
+.cal-steps b {
+  color: var(--label);
+}
+.focus-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.focus-status.on {
+  background: rgba(94, 92, 230, 0.18);
+}
+.focus-moon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: #5e5ce6;
+  color: #fff;
+}
+.focus-status > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.focus-status b {
+  font-size: 14px;
+  color: var(--label);
+}
+.focus-status span {
+  font-size: 12px;
+  color: var(--label-2);
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--label-2);
+  cursor: pointer;
+}
+.switch-row input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.switch-row i {
+  position: relative;
+  width: 36px;
+  height: 22px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 0.2s;
+}
+.switch-row i::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.switch-row input:checked + i {
+  background: #30d158;
+}
+.switch-row input:checked + i::after {
+  transform: translateX(14px);
+}
+.switch-row input:focus-visible + i {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.8);
+}
+.focus-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 159, 10, 0.08);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 159, 10, 0.3);
+}
+.focus-setup-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.focus-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--label-2);
+}
+.focus-alt summary {
+  font-size: 12px;
+  color: var(--label-3);
+  cursor: pointer;
+}
+.focus-alt p {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--label-2);
+}
+.focus-alt code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  font: 11.5px var(--mono);
+}
+.focus-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  color: #30d158;
+}
+.focus-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.focus-map-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.focus-map-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--label);
+}
+.focus-map-row select {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  font: 500 12px var(--font);
+}
+
+/* The gallery: cards to add, like the iPhone's widget gallery. */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+.gallery-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+.gallery-item:hover {
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(-1px);
+}
+.gallery-item:active {
+  transform: scale(0.98);
+}
+.gallery-item b {
+  font-size: 13.5px;
+}
+.gallery-item > span:not(.gallery-icon) {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--label-3);
+}
+.gallery-item em {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--label-3);
+}
+.gallery-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: #fff;
+  background: var(--card-tint, #48484e);
+}
+.gallery-icon .people-glyph,
+.gallery-icon .team-glyph,
+.gallery-icon .grid-glyph,
+.gallery-icon .bars-glyph {
+  width: 14px;
+  height: 14px;
+}
+.g-events {
+  --card-tint: #ff453a;
+}
+.g-inbox {
+  --card-tint: #0a84ff;
+}
+.g-people {
+  --card-tint: #30d158;
+}
+.g-reminders {
+  --card-tint: #ff9f0a;
+}
+.g-done {
+  --card-tint: #64d2ff;
+}
+.g-modes {
+  --card-tint: #bf5af2;
+}
+.g-agents {
+  --card-tint: #ff9f0a;
+}
+.g-now,
+.g-suggestion {
+  --card-tint: #5e5ce6;
+}
+.g-insights {
+  --card-tint: #30b0c7;
+}
+.gallery-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gallery-list {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  font-size: 13px;
+  cursor: pointer;
+}
+.gallery-list:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.gallery-list span {
+  color: var(--label-3);
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-page.editing .today-card2,
+  .moment-rec i,
+  .card-remove {
+    animation: none !important;
+  }
+}
+.moment-card.after {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(48, 209, 88, 0.18), transparent 55%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02)),
+    var(--card);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(80, 220, 120, 0.3),
+    0 8px 26px rgba(0, 0, 0, 0.22);
+}
+.moment-add input {
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  font: 13px var(--font);
+  outline: none;
+  box-sizing: border-box;
+}
+.moment-add input:focus {
+  box-shadow: 0 0 0 2px rgba(48, 209, 88, 0.55);
+}
+.moment-text .moment-added {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #30d158;
+}
+.card-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--label-3);
+}

@@ -17,6 +17,12 @@ export function parseLocal(s: string): Date {
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
+/** Linked calendars (Google and other iCal feeds, main/calendarFeeds.ts) join every calendar read. */
+let linked: ((from: number, to: number) => Promise<CalEvent[]>) | null = null
+export function setLinkedCalendars(fn: typeof linked): void {
+  linked = fn
+}
+
 type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string }
 
 /**
@@ -30,7 +36,8 @@ export async function getCalendar(helper: Helper, range: string, highlight?: str
   const day = (i: number) => new Date(span.from.getFullYear(), span.from.getMonth(), span.from.getDate() + i)
   const to = day(span.days)
   const raw = await helper.request<RawEvent[]>('calendar.events', { from: span.from.getTime() / 1000, to: to.getTime() / 1000 }, 60_000)
-  const events: CalEvent[] = raw.map((e) => ({ ...e, start: e.start * 1000, end: e.end * 1000 })).filter((e) => !q || eventMatches(q, e))
+  const more = linked ? await linked(span.from.getTime(), to.getTime()).catch(() => []) : []
+  const events: CalEvent[] = [...raw.map((e) => ({ ...e, start: e.start * 1000, end: e.end * 1000 })), ...more].sort((a, b) => a.start - b.start).filter((e) => !q || eventMatches(q, e))
   const out: CalendarData['days'] = []
   for (let i = 0; i < span.days; i++) {
     const d = day(i)

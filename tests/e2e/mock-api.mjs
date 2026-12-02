@@ -575,6 +575,35 @@ export function startMockApi(port) {
       return res.end(JSON.stringify(message(body, r)))
     }
     if (url.pathname === '/v1/search' || url.pathname === '/v1/forecast') dataRequests.push({ path: url.pathname, name: url.searchParams.get('name'), lat: url.searchParams.get('latitude'), lon: url.searchParams.get('longitude') })
+    // A Google-style calendar feed (the "secret address in iCal format"): a class on now and a daily standup.
+    if (url.pathname === '/calendar/ical/private-abc/basic.ics') {
+      const z = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
+      const now = Date.now()
+      const day0 = new Date()
+      day0.setHours(23, 0, 0, 0)
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'X-WR-CALNAME:Work Calendar',
+        'BEGIN:VEVENT',
+        'UID:class-1',
+        `DTSTART:${z(now - 10 * 60_000)}`,
+        `DTEND:${z(now + 40 * 60_000)}`,
+        'SUMMARY:HIST 201 Section 004',
+        'LOCATION:B002 JFSB',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:standup-1',
+        `DTSTART:${z(day0.getTime() - 7 * 86_400_000)}`,
+        `DTEND:${z(day0.getTime() - 7 * 86_400_000 + 15 * 60_000)}`,
+        'RRULE:FREQ=DAILY',
+        'SUMMARY:Team standup',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n')
+      res.writeHead(200, { 'Content-Type': 'text/calendar' })
+      return res.end(ics)
+    }
     if (url.pathname === '/__data') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(dataRequests))

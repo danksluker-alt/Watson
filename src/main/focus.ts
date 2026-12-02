@@ -5,16 +5,17 @@
 // nothing else from those files is kept or logged.
 import fs from 'node:fs'
 import path from 'node:path'
-import { parseFocus } from '@shared/focus'
+import { modeNames, parseFocus } from '@shared/focus'
 import { homeDir } from './tuneup'
 
-export type FocusState = { name: string | null; source: 'system' | 'shortcut' | null; access: 'ok' | 'denied' | 'missing' }
+export type FocusState = { name: string | null; source: 'system' | 'shortcut' | null; access: 'ok' | 'denied' | 'missing'; modes?: string[] }
 
 export class FocusWatch {
   private system: string | null = null
   private systemAt = 0
   private shortcut: { name: string | null; at: number } | null = null
   private access: FocusState['access'] = 'missing'
+  private modes: string[] = []
   private timer: ReturnType<typeof setInterval> | undefined
   private last = ''
 
@@ -22,7 +23,8 @@ export class FocusWatch {
 
   start(): void {
     this.read()
-    this.timer ??= setInterval(() => this.read(), 30_000)
+    // Every 10 s: two small files, so turning a Focus on switches Today's view almost at once.
+    this.timer ??= setInterval(() => this.read(), 10_000)
     this.timer.unref?.()
   }
 
@@ -50,6 +52,7 @@ export class FocusWatch {
         /* built-in names still work */
       }
       name = parseFocus(assertions, configs)
+      this.modes = modeNames(configs)
       this.access = 'ok'
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
@@ -66,7 +69,7 @@ export class FocusWatch {
   current(): FocusState {
     const sys = this.access === 'ok' ? { name: this.system, at: this.systemAt } : null
     const pick = this.shortcut && (!sys || this.shortcut.at >= sys.at) ? { ...this.shortcut, source: 'shortcut' as const } : sys ? { ...sys, source: 'system' as const } : null
-    return { name: pick?.name ?? null, source: pick?.name ? pick.source : null, access: this.access }
+    return { name: pick?.name ?? null, source: pick?.name ? pick.source : null, access: this.access, ...(this.modes.length ? { modes: this.modes } : {}) }
   }
 
   private emit(): void {

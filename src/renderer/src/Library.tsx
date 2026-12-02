@@ -2,6 +2,7 @@
 // (listen, read the transcript, open their notes), notes it wrote, and websites you asked it to keep.
 import { useEffect, useMemo, useState } from 'react'
 import type { Creation, LibraryData, LibraryRecording, LibrarySkill } from '@shared/types'
+import { KIND_LABEL } from '@shared/recording'
 import { SHARE_TARGETS, SOURCE_LABEL } from '@shared/skills'
 import { Globe, Note, Play, Sparkle } from './components/Icons'
 
@@ -137,7 +138,7 @@ export function LibraryPage({ query }: { query: string }) {
                       {x.r.recovered && <span className="lib-badge">Recovered</span>}
                     </span>
                     <span className="lib-meta">
-                      {x.r.kind === 'lecture' ? 'Lecture' : 'Call'} · {time(x.r.startedAt)} · {clock(x.r.ms)} · {x.r.words.toLocaleString('en-US')} words
+                      {KIND_LABEL[x.r.kind] ?? 'Recording'} · {time(x.r.startedAt)} · {clock(x.r.ms)} · {x.r.words.toLocaleString('en-US')} words
                       {x.notes && <> · Notes by {x.notes.by ?? 'AI'}</>}
                     </span>
                   </span>

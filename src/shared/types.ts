@@ -51,7 +51,11 @@ export type CalEvent = {
   calendar: string
   color: string
   location?: string
+  /** A linked calendar's id (Google and other iCal feeds); none = the Mac's own Calendar. */
+  feed?: string
 }
+
+export type CalendarFeedInfo = { id: string; name: string; color: string; source: 'google' | 'outlook' | 'icloud' | 'other' }
 
 export type CalendarData = {
   range: string
@@ -486,7 +490,7 @@ export type UIState = {
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
   /** The Mac's Focus ("Work", "School"), for the Today page's view. `access`: can Watson read the Focus files. */
-  focus?: { name: string | null; source: 'system' | 'shortcut' | null; access: 'ok' | 'denied' | 'missing' }
+  focus?: { name: string | null; source: 'system' | 'shortcut' | null; access: 'ok' | 'denied' | 'missing'; modes?: string[] }
   layout: IslandLayout
   pillShape: PillShape
   lightIntensity?: 'subtle' | 'normal' | 'vivid'
@@ -741,6 +745,17 @@ export type WatsonAPI = {
   spotifyDashboard: () => void
   /** Open reminders for a Today card (one list, or all) and the names of every list. */
   todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
+  /** The Mac's calendars (named as their events name them) and the linked ones (Google, Outlook… by iCal address). */
+  todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
+  /** Today's events from every calendar (the page filters them per view). */
+  todayEvents: () => Promise<{ events: CalEvent[]; note?: string }>
+  todayHints: () => Promise<{ school: boolean; work: boolean }>
+  addCalendarFeed: (url: string, name?: string) => Promise<{ ok: boolean; feed?: CalendarFeedInfo; error?: string }>
+  removeCalendarFeed: (id: string) => Promise<{ ok: boolean }>
+  renameCalendarFeed: (id: string, name: string, color?: string) => Promise<{ ok: boolean }>
+  todayPeople: (names: string[]) => Promise<{ name: string; found: boolean; full?: string; phone?: boolean; email?: boolean; photo?: string }[]>
+  findPeople: (q: string) => Promise<{ name: string; detail: string }[]>
+  todayOpen: (which: 'google' | 'outlook' | 'icloud' | 'accounts' | 'fullDisk' | 'focus') => void
   /** Ticks a reminder off (by its title, as the helper finds it). */
   completeReminder: (title: string, id?: string) => Promise<{ ok: boolean; error?: string }>
   /** Adds one reminder from a Today card. */
@@ -758,7 +773,7 @@ export type WatsonAPI = {
   /** Answer the "which chat?" card of a hand-off: an option's index, or -1 to send nothing. */
   pickChat: (jobId: string, index: number) => void
   /** Start recording a lecture (the room) or a call (what the Mac plays, and the mic). */
-  startRecording: (kind: 'lecture' | 'call') => void
+  startRecording: (kind: 'lecture' | 'call' | 'meeting', title?: string) => void
   finishRecording: () => void
   summarizeRecording: (id: string, style: import('./recording').SummaryStyle, place: import('./recording').SavePlace, agentId: string) => void
   /** Opens the saved note (or file) for a recording. */

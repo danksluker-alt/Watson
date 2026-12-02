@@ -19,7 +19,9 @@ import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
 import { history } from './history'
 import { getStock } from './tools/stocks'
-import { addReminders, completeReminder, getCalendar, getReminders } from './tools/calendar'
+import { addReminders, completeReminder, getCalendar, getReminders, setLinkedCalendars } from './tools/calendar'
+import { CalendarFeeds } from './calendarFeeds'
+import { viewHints } from '@shared/today'
 import { existingList } from '@shared/reminderList'
 import { focusFromUrl } from '@shared/focus'
 import { FocusWatch } from './focus'
@@ -124,6 +126,11 @@ if (!app.requestSingleInstanceLock()) app.quit()
 
 // The Mac's Focus for the Today page (files when allowed, else a Shortcuts automation's watson://focus link).
 const focusWatch = new FocusWatch((f) => store.set({ focus: f }))
+/** Google and other calendars linked by their iCal address: they join every calendar read. */
+const calendarFeeds = new CalendarFeeds()
+setLinkedCalendars((from, to) => calendarFeeds.events(from, to))
+let appleCalendars: { list: { name: string; color: string }[]; at: number } = { list: [], at: 0 }
+const peopleCache = new Map<string, { at: number; person: { name: string; found: boolean; full?: string; phone?: boolean; email?: boolean; photo?: string } }>()
 /** watson:// links: watson://focus?name=Work (a Shortcuts Focus automation), watson://focus?off. */
 function openWatsonUrl(url: string): void {
   const focus = focusFromUrl(url)
@@ -4148,13 +4155,13 @@ async function askRecordKind() {
   store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
 }
 
-async function startRecording(kind: RecordKind) {
+async function startRecording(kind: RecordKind, named?: string) {
   // The question card (if it was up) folds away: the pill shows the recording.
   if (store.state.panel?.blocks.some((b) => b.type === 'recordAsk')) store.set({ panel: null, expanded: false })
   store.set({ reply: '' })
   if (store.state.phase !== 'idle') goIdle()
   if (recordings.active) return
-  const title = recordingTitle(kind, Date.now(), store.state.glance?.nextEvent)
+  const title = named ?? recordingTitle(kind, Date.now(), store.state.glance?.nextEvent)
   try {
     await recordings.start(kind, title)
   } catch (e) {
@@ -4364,7 +4371,11 @@ function registerRecordingIpc() {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
     }
   })
-  ipcMain.on('recording:start', (_e, kind: RecordKind) => void startRecording(kind === 'call' ? 'call' : 'lecture'))
+  // Today's "Record this class/meeting": titled after the event. A meeting while a call app is open records the call.
+  ipcMain.on('recording:start', async (_e, kind: RecordKind, title: unknown) => {
+    const k: RecordKind = kind === 'call' ? 'call' : kind === 'meeting' ? ((await openCallApp()) ? 'call' : 'meeting') : 'lecture'
+    void startRecording(k, typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : undefined)
+  })
   ipcMain.on('recording:finish', () => void finishRecording())
   ipcMain.on('recording:pause', () => void recordings.pause())
   ipcMain.on('recording:resume', () => void resumeRecording())
@@ -5104,6 +5115,114 @@ function registerIpc() {
     }
   })
   ipcMain.on('focus:refresh', () => focusWatch.read())
+  // ---- Today: calendars per view (Apple's by name, linked Google/iCal feeds), people, setup pages ----
+  ipcMain.handle('today:calendars', async () => {
+    let apple: { name: string; color: string }[] = []
+    if (helper.ready && Date.now() - appleCalendars.at < 5 * 60_000) apple = appleCalendars.list
+    else if (helper.ready) {
+      try {
+        // The Mac's calendars, as their events name them (a month around today).
+        const from = new Date()
+        from.setDate(from.getDate() - 7)
+        const to = new Date(from)
+        to.setDate(to.getDate() + 45)
+        const raw = await helper.request<{ calendar: string; color: string }[]>('calendar.events', { from: from.getTime() / 1000, to: to.getTime() / 1000 }, 60_000)
+        const seen = new Map<string, string>()
+        for (const e of raw) if (e.calendar && !seen.has(e.calendar)) seen.set(e.calendar, e.color)
+        apple = [...seen.entries()].map(([name, color]) => ({ name, color })).sort((a, b) => a.name.localeCompare(b.name))
+        appleCalendars = { list: apple, at: Date.now() }
+      } catch {
+        apple = appleCalendars.list
+      }
+    }
+    return { apple, feeds: calendarFeeds.list() }
+  })
+  ipcMain.handle('today:events', async () => {
+    try {
+      const c = await getCalendar(helper, 'today')
+      return { events: c.days.flatMap((d) => d.events) }
+    } catch (e) {
+      return { events: [], note: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:addFeed', async (_e, url: unknown, name: unknown) => {
+    try {
+      const f = await calendarFeeds.add(String(url ?? '').slice(0, 2000), typeof name === 'string' ? name : undefined)
+      dashboardChanged()
+      return { ok: true, feed: f }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:removeFeed', (_e, id: unknown) => {
+    calendarFeeds.remove(String(id ?? ''))
+    dashboardChanged()
+    return { ok: true }
+  })
+  ipcMain.handle('today:renameFeed', (_e, id: unknown, name: unknown, color: unknown) => {
+    calendarFeeds.rename(String(id ?? ''), String(name ?? ''), typeof color === 'string' ? color : undefined)
+    dashboardChanged()
+    return { ok: true }
+  })
+  // What on the Mac looks like school or work (calendars, lists, Focuses): only for the first layout.
+  ipcMain.handle('today:hints', async () => {
+    const names: string[] = [...(store.state.focus?.modes ?? [])]
+    try {
+      if (helper.ready) names.push(...new Set((await getReminders(helper)).items.map((i) => i.list)))
+    } catch {
+      /* no Reminders access: calendars and Focuses still tell */
+    }
+    try {
+      if (helper.ready) names.push(...new Set((await getCalendar(helper, 'week')).days.flatMap((d) => d.events.map((e) => `${e.calendar} | ${e.title}`))))
+    } catch {
+      /* no Calendar access */
+    }
+    return viewHints(names)
+  })
+  // The People card: favorites by name, with their picture and whether Watson can message them.
+  ipcMain.handle('today:people', async (_e, names: unknown) => {
+    const list = (Array.isArray(names) ? names : []).filter((n): n is string => typeof n === 'string').slice(0, 8)
+    return Promise.all(
+      list.map(async (name) => {
+        const hit = peopleCache.get(name)
+        if (hit && Date.now() - hit.at < 30 * 60_000) return hit.person
+        try {
+          const found = (await findContacts(name)).people
+          const p = found.find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? found[0]
+          const person = { name, found: Boolean(p), ...(p ? { full: p.name, phone: Boolean(p.phones.length), email: Boolean(p.emails.length) } : {}), ...(p ? { photo: await contactPhoto(p.id) } : {}) }
+          peopleCache.set(name, { at: Date.now(), person })
+          return person
+        } catch {
+          return { name, found: false }
+        }
+      }),
+    )
+  })
+  ipcMain.handle('today:findPeople', async (_e, q: unknown) => {
+    const query = String(q ?? '').trim().slice(0, 60)
+    if (query.length < 2) return []
+    try {
+      return (await findContacts(query)).people.slice(0, 6).map((p) => ({ name: p.name, detail: p.phones[0]?.value ?? p.emails[0]?.value ?? p.organization ?? '' }))
+    } catch {
+      return []
+    }
+  })
+  // Pages Today's setup cards open: Google Calendar's settings (for its secret address), the Mac's Internet Accounts
+  // (add Google or Outlook to Calendar), Full Disk Access (so Watson can see the Focus). Nothing else can be opened.
+  ipcMain.on('today:open', (_e, which: unknown) => {
+    const pages: Record<string, string> = {
+      google: 'https://calendar.google.com/calendar/r/settings',
+      outlook: 'https://outlook.live.com/calendar/0/options/calendar/SharedCalendars',
+      icloud: 'https://www.icloud.com/calendar/',
+      accounts: 'x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension',
+      fullDisk: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+      focus: 'x-apple.systempreferences:com.apple.Focus-Settings.extension',
+    }
+    const url = pages[String(which)]
+    if (!url) return
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonTodayOpened?: string[] }).__watsonTodayOpened ??= []).push(String(which))
+    void shell.openExternal(url)
+  })
   // "Open in <AI>" on an agent's computer: its Mac app, else its website. Nothing is typed or pressed.
   ipcMain.handle('spotify:status', () => ({ connected: spotifyConnected(), clientId: getSettings().spotifyClientId }))
   ipcMain.handle('spotify:connect', async (_e, clientId: unknown) => {

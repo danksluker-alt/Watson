@@ -1,26 +1,57 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeView, addCard, addable, cleanToday, defaultToday, dueLabel, moveCard, removeCard, resizeCard, setCardList, viewForFocus } from '../src/shared/today.ts'
+import {
+  activeView,
+  addCard,
+  addable,
+  addPerson,
+  addView,
+  calendarShown,
+  cleanToday,
+  defaultToday,
+  dueLabel,
+  focusForView,
+  momentNow,
+  moveCard,
+  removeCard,
+  removePerson,
+  removeView,
+  renameView,
+  resizeCard,
+  setCardList,
+  setViewFocus,
+  toggleCalendar,
+  viewForFocus,
+  viewHints,
+  type CalendarKey,
+} from '../src/shared/today.ts'
 
 test('every view starts with what is live and the schedule; School pins the School list', () => {
   const p = defaultToday()
-  for (const v of ['all', 'school', 'work', 'personal'] as const) assert.deepEqual(p.layouts[v].slice(0, 2).map((c) => c.kind), ['now', 'events'])
+  for (const v of ['all', 'school', 'work', 'personal'] as const)
+    assert.deepEqual(
+      p.layouts[v].slice(0, 2).map((c) => c.kind),
+      ['now', 'events'],
+    )
   assert.equal(p.layouts.school.find((c) => c.kind === 'reminders')?.list, 'School')
-  assert.equal(p.view, 'auto')
+  assert.equal(p.view, 'all')
+  assert.equal(p.followFocus, true)
 })
 
 test('edits: move, drag onto another, resize, remove, add, pin a list', () => {
   let p = defaultToday()
   const ids = () => p.layouts.work.map((c) => c.kind)
-  p = moveCard(p, 'work', 'done', -1)
-  assert.deepEqual(ids().slice(2, 5), ['reminders', 'done', 'agents'])
-  p = moveCard(p, 'work', 'widgets', 'now')
-  assert.equal(ids()[0], 'widgets')
-  p = resizeCard(p, 'work', 'widgets')
+  p = moveCard(p, 'work', 'people', -1)
+  assert.deepEqual(ids().slice(2, 5), ['inbox', 'people', 'reminders'])
+  p = moveCard(p, 'work', 'people', 'now')
+  assert.equal(ids()[0], 'people')
+  p = resizeCard(p, 'work', 'people')
   assert.equal(p.layouts.work[0].size, 'full')
   p = removeCard(p, 'work', 'agents')
   assert.ok(!ids().includes('agents'))
   assert.ok(addable(p, 'work').includes('agents') && addable(p, 'work').includes('reminders') && !addable(p, 'work').includes('events'))
+  p = addCard(p, 'work', 'agents', undefined, 1)
+  assert.equal(ids()[1], 'agents')
   p = addCard(p, 'work', 'reminders', 'Errands')
   p = addCard(p, 'work', 'events')
   assert.equal(p.layouts.work.filter((c) => c.kind === 'reminders').length, 2)
@@ -31,9 +62,19 @@ test('edits: move, drag onto another, resize, remove, add, pin a list', () => {
 })
 
 test('saved prefs are repaired', () => {
-  const p = cleanToday({ view: 'bogus', layouts: { work: [{ id: 'a', kind: 'events', size: 'huge' }, { id: 'b', kind: 'events' }, { kind: 'nope' }, { id: 'r1', kind: 'reminders', list: ' Work ' }] }, focusViews: { ' MTC ': 'work', x: 'nowhere' } })
-  assert.equal(p.view, 'auto')
-  assert.deepEqual(p.layouts.work.map((c) => [c.kind, c.size, c.list ?? null]), [['events', 'half', null], ['reminders', 'half', 'Work']])
+  const p = cleanToday({
+    view: 'bogus',
+    layouts: { work: [{ id: 'a', kind: 'events', size: 'huge' }, { id: 'b', kind: 'events' }, { kind: 'nope' }, { id: 'r1', kind: 'reminders', list: ' Work ' }] },
+    focusViews: { ' MTC ': 'work', x: 'nowhere' },
+  })
+  assert.equal(p.view, 'all')
+  assert.deepEqual(
+    p.layouts.work.map((c) => [c.kind, c.size, c.list ?? null]),
+    [
+      ['events', 'half', null],
+      ['reminders', 'half', 'Work'],
+    ],
+  )
   assert.equal(p.layouts.all.length, defaultToday().layouts.all.length)
   assert.deepEqual(p.focusViews, { mtc: 'work' })
   assert.deepEqual(cleanToday(null), defaultToday())
@@ -49,7 +90,123 @@ test('a Focus picks the view: your own mapping, then its name', () => {
   const p = defaultToday()
   assert.deepEqual(activeView(p, 'Work'), { view: 'work', byFocus: true })
   assert.deepEqual(activeView(p, null), { view: 'all', byFocus: false })
-  assert.deepEqual(activeView({ ...p, view: 'personal' }, 'Work'), { view: 'personal', byFocus: false })
+  // A hand pick shows while no Focus opens a view; following off, the hand pick always wins.
+  assert.deepEqual(activeView({ ...p, view: 'personal' }, null), { view: 'personal', byFocus: false })
+  assert.deepEqual(activeView({ ...p, view: 'personal' }, 'Work'), { view: 'work', byFocus: true })
+  assert.deepEqual(activeView({ ...p, view: 'personal', followFocus: false }, 'Work'), { view: 'personal', byFocus: false })
+  // A view that was removed never opens.
+  assert.deepEqual(activeView(removeView(p, 'work'), 'Work'), { view: 'all', byFocus: false })
+})
+
+test('the first version (view auto, four fixed views) carries over', () => {
+  const p = cleanToday({ view: 'auto', layouts: { school: [{ id: 'e', kind: 'events', size: 'full' }] }, focusViews: { mtc: 'work' } })
+  assert.equal(p.followFocus, true)
+  assert.deepEqual(
+    p.views.map((v) => v.id),
+    ['all', 'school', 'work', 'personal'],
+  )
+  assert.deepEqual(
+    p.layouts.school.map((c) => c.kind),
+    ['events'],
+  )
+  const hand = cleanToday({ view: 'school' })
+  assert.equal(hand.view, 'school')
+  assert.equal(hand.followFocus, false)
+})
+
+test('views fit the person: School and Work only when something says so; add, rename, hide, give a Focus', () => {
+  assert.deepEqual(
+    defaultToday(viewHints(['Home', 'Groceries', 'Family'])).views.map((v) => v.id),
+    ['all', 'personal'],
+  )
+  assert.deepEqual(
+    defaultToday(viewHints(['HIST 201 Section 004', 'MTC - Work', 'Home'])).views.map((v) => v.id),
+    ['all', 'school', 'work', 'personal'],
+  )
+  let p = defaultToday(viewHints(['Home']))
+  p = addView(p, 'Church', 'church')
+  const church = p.views.at(-1)!
+  assert.equal(church.name, 'Church')
+  assert.equal(p.view, church.id)
+  assert.deepEqual(
+    p.layouts[church.id].slice(0, 2).map((c) => c.kind),
+    ['now', 'events'],
+  )
+  // A built-in hidden earlier comes back as itself.
+  p = addView(p, 'school')
+  assert.ok(p.views.some((v) => v.id === 'school'))
+  p = renameView(p, church.id, 'Sunday', 'heart')
+  assert.equal(p.views.find((v) => v.id === church.id)?.name, 'Sunday')
+  // A Focus named like your own view opens it; one set by hand moves with the view.
+  assert.equal(viewForFocus('Sunday', p.focusViews, p.views), church.id)
+  p = setViewFocus(p, 'school', 'Study')
+  assert.equal(activeView(p, 'Study').view, 'school')
+  assert.equal(focusForView(p, 'school', ['Study', 'Work']), 'Study')
+  assert.equal(focusForView({ ...p, views: [...p.views, { id: 'work', name: 'Work', icon: 'work' }] }, 'work', ['Study', 'Work']), 'Work')
+  p = setViewFocus(p, 'school', '')
+  assert.equal(focusForView(p, 'school', []), null)
+  // Everything can't go; removing a view forgets its layout, calendars and Focus.
+  assert.equal(removeView(p, 'all'), p)
+  p = setViewFocus(p, church.id, 'Sabbath')
+  p = removeView(p, church.id)
+  assert.ok(!p.views.some((v) => v.id === church.id) && !p.layouts[church.id] && !Object.values(p.focusViews).includes(church.id))
+  assert.equal(p.view, 'school')
+  assert.equal(removeView(p, 'school').view, 'all')
+})
+
+test('calendars per view: all by default; turning some off; everything on again = no filter', () => {
+  const all: CalendarKey[] = ['apple:Home', 'apple:HIST 201', 'feed:g1']
+  let p = defaultToday()
+  assert.ok(all.every((k) => calendarShown(p, 'work', k)))
+  p = toggleCalendar(p, 'work', 'apple:Home', all)
+  p = toggleCalendar(p, 'work', 'apple:HIST 201', all)
+  assert.deepEqual(p.calendars.work, ['feed:g1'])
+  assert.ok(!calendarShown(p, 'work', 'apple:Home') && calendarShown(p, 'work', 'feed:g1') && calendarShown(p, 'personal', 'apple:Home'))
+  p = toggleCalendar(p, 'work', 'apple:Home', all)
+  p = toggleCalendar(p, 'work', 'apple:HIST 201', all)
+  assert.equal(p.calendars.work, undefined)
+  const saved = cleanToday({ ...p, calendars: { work: ['feed:g1', 'bogus', 'feed:g1'], nowhere: ['feed:g1'] } })
+  assert.deepEqual(saved.calendars, { work: ['feed:g1'] })
+})
+
+test('people: added once by name, at most eight', () => {
+  let p = defaultToday()
+  p = addPerson(p, ' Mom ')
+  p = addPerson(p, 'mom')
+  assert.deepEqual(p.people, ['Mom'])
+  for (let i = 0; i < 10; i++) p = addPerson(p, `Friend ${i}`)
+  assert.equal(p.people.length, 8)
+  p = removePerson(p, 'Mom')
+  assert.ok(!p.people.includes('Mom'))
+})
+
+test('the moment: a class or a meeting on now (or within 10 minutes), never all-day, never put away', () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 2, h, m).getTime()
+  const e = (title: string, h: number, len = 50, calendar = 'Home') => ({ title, start: at(h), end: at(h) + len * 60_000, calendar })
+  const events = [e('HIST 201 Section 004', 10), e('Lunch', 12), e('MTC - Work', 12, 240, 'Work'), e('Design review', 16, 60, 'Home'), { ...e('Finals week', 0, 1440), allDay: true }]
+  const cls = momentNow(events, at(10, 5), 'all')!
+  assert.equal(cls.kind, 'class')
+  assert.equal(cls.event.title, 'HIST 201 Section 004')
+  assert.ok(cls.live)
+  // Ten minutes before: offered, not yet live.
+  assert.equal(momentNow(events, at(9, 52), 'all')?.live, false)
+  assert.equal(momentNow(events, at(9, 40), 'all'), null)
+  // A work shift (by its calendar) and a review (by its title) are meetings; lunch is nothing.
+  assert.equal(momentNow(events, at(13), 'all')?.kind, 'meeting')
+  assert.equal(momentNow([e('Lunch', 12)], at(12, 10), 'all'), null)
+  assert.equal(momentNow(events, at(16, 10), 'all')?.event.title, 'Design review')
+  // In the School view anything on now is a class; put away = gone for that event.
+  assert.equal(momentNow([e('Office hours', 14)], at(14, 5), 'school')?.kind, 'class')
+  assert.equal(momentNow(events, at(10, 5), 'all', [cls.key]), null)
+  assert.equal(cls.phase, 'live')
+  // Just over (within 45 minutes): a box for homework; later, nothing.
+  const after = momentNow([e('HIST 201 Section 004', 10)], at(11, 5), 'all')!
+  assert.equal(after.phase, 'after')
+  assert.equal(after.kind, 'class')
+  assert.equal(momentNow([e('HIST 201 Section 004', 10)], at(11, 45), 'all'), null)
+  assert.equal(momentNow([e('HIST 201 Section 004', 10)], at(11, 5), 'all', [after.key]), null)
+  // Something on now wins over something just over.
+  assert.equal(momentNow([e('HIST 201 Section 004', 10), e('Design review', 11)], at(11, 5), 'all')?.event.title, 'Design review')
 })
 
 test('due labels', () => {

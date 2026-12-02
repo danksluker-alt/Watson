@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { RecordAskData, RecordingCardData } from '@shared/types'
-import type { SavePlace, SummaryStyle } from '@shared/recording'
+import { KIND_LABEL, type SavePlace, type SummaryStyle } from '@shared/recording'
 import { Back, Check, Checklist, Chevron, List, Monitor, Note, Play, Sparkle, Wave } from '../components/Icons'
 import { AgentMark } from '../components/AgentMark'
 
@@ -115,7 +115,7 @@ export function RecordingCard({ data }: { data: RecordingCardData }) {
           <i />
           <i />
         </span>
-        <span>{`${data.kind === 'lecture' ? 'Lecture' : 'Call'} · ${clock(data.endedAt - data.startedAt)} · ${data.words.toLocaleString('en-US')} words`}</span>
+        <span>{`${KIND_LABEL[data.kind] ?? 'Recording'} · ${clock(data.endedAt - data.startedAt)} · ${data.words.toLocaleString('en-US')} words`}</span>
         {step >= 0 && !empty && data.step === 'choose' && (
           <span className="rq-progress" aria-label={`Question ${step + 1} of ${steps.length}`}>
             {steps.map((k, i) => (

@@ -993,3 +993,20 @@
   keeps the request; `requestText` drops `<system-reminder>`s. The pill's coding note shows the newest step.
 - Pill hover: the words/face/logos keep `QUICK_CLEAR` (44) from each end (`.pill-core` max-width) so a long note never runs
   under the dashboard button.
+- Today, iOS pass (Today.tsx page, TodayCards.tsx cards, TodaySheets.tsx sheets; rules in src/shared/today.ts): views are a
+  list (`views: ViewDef[]`, Everything always first, built-ins school/work/personal, your own `v-…`, max 8); a new profile
+  gets School/Work only when `viewHints` sees school/work names in calendars, Reminders lists or Focuses (`today:hints`).
+  `followFocus` + `view` replace the old `view: 'auto'` (migrated in `cleanToday`); a hand pick while a Focus holds a view
+  turns following off; the Focus sheet turns it back on and has one button to Full Disk Access (`today:open fullDisk`,
+  then polls `refreshFocus`); `FocusState.modes` lists the Mac's Focuses for "which Focus opens this view". Clicking the
+  active view chip opens its sheet (name, icon, Focus, calendars, remove). Per-view calendars: `calendars[view]` keys
+  `apple:<name>` / `feed:<id>` (empty = all; `toggleCalendar`). Linked calendars (Google/Outlook/iCloud/any iCal):
+  `src/main/calendarFeeds.ts` (address encrypted with safeStorage in calendar-feeds.json, memory under WATSON_FAKE_OS,
+  10 min cache, a day of stale copy), parsed by `src/shared/ics.ts` (RRULE/EXDATE/RECURRENCE-ID/TZID); they join every
+  calendar read via `setLinkedCalendars` in tools/calendar.ts, so Watson's own calendar answers see them. Cards add
+  `inbox` (Mail via dashPreview 'mail') and `people` (`today.people` names; `today:people` photos, `today:findPeople`;
+  a message goes through `ask("Text X: …")` so the usual Send card shows). `momentNow`: a class/meeting on now (or
+  within 10 min) → MomentCard "Record class/meeting" (`startRecording(kind, title)`; RecordKind `meeting` = the room,
+  summarized by topic, no speaker attribution; a meeting while a call app runs records the call); just ended (45 min) →
+  a box adding homework/follow-ups to School/Work. Edit = a one-second wiggle, − badge, size switch, ↑↓, drag, gallery
+  sheet. e2e "Today: …" links a mock Google feed (`/calendar/ical/private-abc/basic.ics` in mock-api).
