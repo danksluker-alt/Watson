@@ -92,6 +92,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** An app's menu commands: list them, or press one (risky ones ask first). index.ts runMenu. */
+  menu?: (p: { app?: string; command?: string; filter?: string }) => Promise<string>
   /** Coding agents' status and plan limits (codingAgents.ts). */
   coding?: (refreshLimits: boolean) => Promise<string>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
@@ -516,6 +518,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { text: { type: 'string' }, into: { type: 'string', enum: ['app', 'clipboard'] } }, required: ['text'] },
     },
     {
+      name: 'menu_command',
+      description:
+        'Do something in a Mac app through its own menu bar: the most reliable way to act in any app ("make this plain text", "export this as PDF", "turn on the ruler", "new private window", "sort by date"). app = the app\'s name, or leave it out for the app the user was in. Leave command out to get that app\'s menus (filter = a word to narrow them); then call again with command = the menu item\'s title, or "Menu > Item" when the title is in several menus. Commands that close, send, delete or quit ask the user first. A greyed-out command means it can\'t be done right now (say why, e.g. nothing selected).',
+      input_schema: { type: 'object', properties: { app: { type: 'string' }, command: { type: 'string' }, filter: { type: 'string' } } },
+    },
+    {
       name: 'save_link',
       description: 'Keep a website in the dashboard\'s Library for quick access ("save this page", "keep this site"). Leave url out for the page open in the user\'s browser.',
       input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
@@ -831,7 +839,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
+  'battery', 'coding_agents', 'menu_command', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1565,6 +1573,21 @@ export class Brain {
           if (act !== 'submit') return said
           const status = /^Submitted/.test(said) ? 'done' : /^Not submitted/.test(said) ? 'failed' : 'pending'
           return outcome({ tool: name, status, what: 'the form', ...(status === 'failed' ? { why: said.replace(/^Not submitted:\s*/, '') } : {}) }, said)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
+      }
+      case 'menu_command': {
+        if (!host.menu) return 'Menu commands aren\'t available here.'
+        const p = (input ?? {}) as { app?: string; command?: string; filter?: string }
+        if (!p.command) return host.menu(p)
+        const a = host.activity(`Using the menu: ${p.command}`)
+        try {
+          const said = await host.menu(p)
+          const ok = /^Done:/.test(said)
+          host.finishActivity(a, ok)
+          return ok ? outcome({ tool: name, status: 'done', what: p.command }, said) : /^UNVERIFIED/.test(said) ? outcome({ tool: name, status: 'unverified', what: p.command }, said) : said
         } catch (e) {
           host.finishActivity(a, false)
           throw e

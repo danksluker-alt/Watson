@@ -1,6 +1,7 @@
 // The island: a black pill at the top of the screen that springs open into
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
+import type { MenuEntry } from '@shared/menus'
 import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
 import { moodOf } from '@shared/mascot'
@@ -230,6 +231,36 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
   )
 }
 
+/** "/words" in the composer: the front app's menu commands that match (main caches them briefly), run with Enter. */
+function useSlashCommands(text: string, clear: () => void) {
+  const q = text.startsWith('/') ? text.slice(1).trim() : null
+  const [found, setFound] = useState<{ app: string; items: MenuEntry[] }>({ app: '', items: [] })
+  const [at, setAt] = useState(0)
+  useEffect(() => {
+    if (q === null) return setFound({ app: '', items: [] })
+    let on = true
+    const t = setTimeout(() => void window.watson.menuSearch(q).then((r) => on && (setFound(r), setAt(0))).catch(() => {}), 120)
+    return () => {
+      on = false
+      clearTimeout(t)
+    }
+  }, [q])
+  const items = q === null ? [] : found.items
+  return {
+    app: found.app,
+    items,
+    at,
+    set: setAt,
+    move: (d: number) => setAt((i) => (i + d + items.length) % items.length),
+    run: (i = at) => {
+      const m = items[i]
+      if (!m) return
+      window.watson.menuRun(m.path)
+      clear()
+    },
+  }
+}
+
 /** Sends the open draft's newest text right away (Esc must not lose the last keystrokes). */
 let flushOpenDraft: (() => void) | null = null
 
@@ -330,6 +361,8 @@ function DraftEditor({ s }: { s: UIState }) {
     )
   }
 
+  const slash = useSlashCommands(text, () => setText(''))
+
   const destIcon = (id: string, size = 13) => {
     if (id === 'watson') return <Sparkle size={size} />
     if (id === 'insert') return <InsertText size={size} />
@@ -358,14 +391,32 @@ function DraftEditor({ s }: { s: UIState }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            // "/" + words: the front app's menu commands; ↑↓ pick, Enter runs one (no model call).
+            if (slash.items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+              e.preventDefault()
+              slash.move(e.key === 'ArrowDown' ? 1 : -1)
+              return
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
+              if (slash.items.length) return slash.run()
               send()
             }
           }}
-          placeholder="Ask anything…"
+          placeholder="Ask anything… (/ for the app’s menu commands)"
           spellCheck
         />
+        {slash.items.length > 0 && (
+          <div className="slash-list" role="listbox" aria-label={`${slash.app} menu commands`}>
+            {slash.items.map((m, i) => (
+              <button key={m.path.join('>')} role="option" aria-selected={i === slash.at} className={i === slash.at ? 'on' : ''} onMouseEnter={() => slash.set(i)} onClick={() => slash.run(i)}>
+                <span className="slash-path">{m.path.slice(0, -1).join(' › ')}</span>
+                <span className="slash-title">{m.path.at(-1)}</span>
+                {m.keys && <kbd>{m.keys}</kbd>}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="composer-bar">
           <motion.div layout className={more ? 'dest open' : 'dest'} transition={{ type: 'spring', stiffness: 520, damping: 38 }}>
             {more ? (

@@ -46,6 +46,14 @@ export function connectReply(body, text, results) {
     const out = /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/.exec(r)?.[1] ?? r.slice(0, 80)
     return { text: find ? `Your notes say: ${out}` : `Done: ${out}`, tools: [] }
   }
+  // Menu commands (menu_command): plain text in the app the user was in; closing asks first.
+  const menu = /^(make this plain text|close this document|copy this)$/i.exec(text.trim().split('\n')[0])
+  if (menu) {
+    const command = /plain/i.test(menu[1]) ? 'Make Plain Text' : /close/i.test(menu[1]) ? 'Close' : 'Copy'
+    if (!results.length) return call('menu_command', { command })
+    if (r.includes('said no')) return { text: "Okay, I left it open.", tools: [] }
+    return { text: /Done:/.test(r) ? `Done: ${command}.` : /greyed out/.test(r) ? "Copy is greyed out: nothing's selected." : `(mock: ${r.slice(0, 120)})`, tools: [] }
+  }
   // A web connection (Connections scenario): the turn's note already lists Tracker's tools, so it calls straight away.
   const ticket = /^create a ticket in tracker for (the [a-z ]+? bug)/i.exec(text.trim())
   if (ticket) {

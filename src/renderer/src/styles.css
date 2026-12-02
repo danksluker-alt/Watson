@@ -16943,3 +16943,40 @@ html[data-appearance='glass'] .card {
 .cg-limit[data-tone='high'] .cg-bar i {
   background: #ff6b5f;
 }
+
+/* The composer's "/": the front app's menu commands (Overlay.tsx useSlashCommands). */
+.slash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 0 6px;
+  padding: 4px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.slash-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--label);
+}
+.slash-list button.on {
+  background: rgba(var(--accent-rgb), 0.28);
+}
+.slash-path {
+  font-size: 11px;
+  color: var(--label-3);
+}
+.slash-title {
+  flex: 1;
+}
+.slash-list kbd {
+  font: inherit;
+  font-size: 11px;
+  color: var(--label-3);
+}

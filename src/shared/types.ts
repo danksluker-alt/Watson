@@ -941,6 +941,9 @@ export type WatsonAPI = {
   }
   answerElicit: (id: string, action: 'accept' | 'decline', values: Record<string, string | boolean>) => void
   refreshCodingLimits: () => Promise<CodingView>
+  /** The front app's menu commands matching the words (the composer's "/"). */
+  menuSearch: (q: string) => Promise<{ app: string; items: import('./menus').MenuEntry[] }>
+  menuRun: (path: string[]) => void
   /** The window was hidden (false) or shown again (true). */
   onWindowVisible: (cb: (visible: boolean) => void) => () => void
   /** Watson's Brain (the Brain tab): what Watson knows about the user, kept on this Mac. */

@@ -20,7 +20,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+const log = { menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
@@ -632,6 +632,20 @@ async function handle(msg) {
       return reply(id, LOCATION)
     case 'apps.installed':
       return reply(id, (msg.bundleIds ?? []).filter((b) => INSTALLED.includes(b)))
+    case 'ax.menuPaths':
+      // TextEdit's menus (a few), for the menu_command tool and the composer's "/".
+      return reply(id, msg.bundleId === USER_APP ? [
+        { path: ['File', 'New'], enabled: true, keys: '⌘N' },
+        { path: ['File', 'Export as PDF…'], enabled: true },
+        { path: ['File', 'Close'], enabled: true, keys: '⌘W' },
+        { path: ['Edit', 'Copy'], enabled: false, keys: '⌘C' },
+        { path: ['Format', 'Make Plain Text'], enabled: true, keys: '⇧⌘T' },
+        { path: ['Format', 'Font', 'Bold'], enabled: true, keys: '⌘B' },
+        { path: ['View', 'Show Ruler'], enabled: true },
+      ] : [])
+    case 'ax.menuRun':
+      log.menuRuns.push({ bundleId: msg.bundleId, path: msg.path })
+      return reply(id, { pressed: true })
     case 'apps.running':
       return reply(id, [{ name: 'Claude', bundleId: CLAUDE }, { name: 'TextEdit', bundleId: USER_APP }, { name: 'Safari', bundleId: BROWSER }])
     case 'frontmost':

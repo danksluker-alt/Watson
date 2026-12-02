@@ -1294,6 +1294,50 @@ enum AX {
         }
     }
 
+    /// A menu item's shortcut as shown in menus ("⇧⌘T"), or "".
+    static func menuKeys(_ item: AXUIElement) -> String {
+        let ch = string(item, "AXMenuItemCmdChar") ?? ""
+        if ch.isEmpty { return "" }
+        let mods = (attr(item, "AXMenuItemCmdModifiers") as? Int) ?? 0
+        // Modifier bits: 1 shift, 2 option, 4 control, 8 = no command.
+        var keys = ""
+        if mods & 4 != 0 { keys += "⌃" }
+        if mods & 2 != 0 { keys += "⌥" }
+        if mods & 1 != 0 { keys += "⇧" }
+        if mods & 8 == 0 { keys += "⌘" }
+        return keys + ch
+    }
+
+    /// Every command in an app's menus as a path (["Format", "Font", "Bold"]), whether it is enabled now and its
+    /// shortcut. Submenus three levels deep at most, 600 items; the Apple menu is left out. Read only.
+    static func menuPaths(_ app: AXUIElement) -> [[String: Any]] {
+        guard let barRef = attr(app, kAXMenuBarAttribute) else { return [] }
+        let bar = barRef as! AXUIElement
+        var out: [[String: Any]] = []
+        func walk(_ items: [AXUIElement], _ path: [String], _ depth: Int) {
+            for item in items {
+                if out.count >= 600 { return }
+                let t = (string(item, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if t.isEmpty { continue }
+                let sub = children(item).flatMap { children($0) }
+                if !sub.isEmpty {
+                    if depth < 3 { walk(sub, path + [t], depth + 1) }
+                    continue
+                }
+                var entry: [String: Any] = ["path": path + [t], "enabled": (attr(item, kAXEnabledAttribute) as? Bool) ?? true]
+                let keys = menuKeys(item)
+                if !keys.isEmpty { entry["keys"] = keys }
+                out.append(entry)
+            }
+        }
+        for (i, top) in children(bar).enumerated() where i > 0 {
+            let title = (string(top, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty { continue }
+            walk(children(top).flatMap { children($0) }, [title], 1)
+        }
+        return out
+    }
+
     /// A button's visible label (title, else description).
     static func buttonLabel(_ el: AXUIElement) -> String {
         let t = (string(el, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3927,6 +3971,26 @@ func handle(_ msg: [String: Any]) {
         axQueue.async {
             guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
             guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            reply(id, data: ["pressed": AX.pressMenu(pair.1, path)])
+        }
+    case "ax.menuPaths":
+        // Read only: every menu command of an app, with its path, enabled state and shortcut.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            reply(id, data: AX.menuPaths(pair.1))
+        }
+    case "ax.menuRun":
+        // Presses one menu command by its full path, bringing the app forward first (some commands act on the front
+        // window only). Never called without the app's own path from ax.menuPaths.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let path = msg["path"] as? [String] ?? []
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            pair.0.activate()
+            Thread.sleep(forTimeInterval: 0.25)
             reply(id, data: ["pressed": AX.pressMenu(pair.1, path)])
         }
     case "ax.menus":

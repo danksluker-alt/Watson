@@ -274,6 +274,8 @@ const api: WatsonAPI = {
   },
   answerElicit: (id, action, values) => ipcRenderer.send('elicit:answer', id, action, values),
   refreshCodingLimits: () => ipcRenderer.invoke('coding:refreshLimits'),
+  menuSearch: (q) => ipcRenderer.invoke('menu:search', q),
+  menuRun: (path) => ipcRenderer.send('menu:run', path),
   // Connections (src/main/connect.ts).
   connect: {
     status: () => ipcRenderer.invoke('connect:status'),

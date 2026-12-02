@@ -74,6 +74,7 @@ import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
 import { codingAgents } from './codingAgents'
+import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
@@ -2774,6 +2775,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const used = relevant.length ? ` It uses your ${relevant.map((k) => k.name).join(', ')} skill${relevant.length > 1 ? 's' : ''}.` : ''
       return `${note} The prompt is on the Send card to read or edit first.${used}`
     },
+    menu: (p) => runMenu(p),
     coding: async (refresh) => {
       if (refresh) await codingAgents.refreshClaudeUsage()
       return codingAgents.status()
@@ -3690,6 +3692,63 @@ function announce(spoken: string, panel: Panel | null, priority: Priority = 'ans
   attention.push(spoken, panel, priority)
   if (store.state.phase === 'idle' || (listening && !store.state.transcript)) deliverWaiting()
   else syncAttention()
+}
+
+// ---------------- Menu commands ----------------
+
+/** The app a request is about: one the user named (by its name among running apps), else the app they were in. */
+async function appFor(name?: string): Promise<{ bundleId: string; name: string } | null> {
+  if (name?.trim()) {
+    const running = helper.ready ? await helper.request<RunningApp[]>('apps.running', {}, 5000).catch(() => [] as RunningApp[]) : []
+    const q = name.trim().toLowerCase()
+    const hit = running.find((a) => a.name.toLowerCase() === q) ?? running.find((a) => a.name.toLowerCase().includes(q) || q.includes(a.name.toLowerCase()))
+    if (hit) return { bundleId: hit.bundleId, name: hit.name }
+    return null
+  }
+  if (store.state.insertTarget) return { bundleId: store.state.insertTarget, name: store.state.insertTargetName ?? 'the app' }
+  // Not opened from another app (typed in the dashboard): the app in front, if it isn't Watson.
+  const f = helper.ready ? await helper.request<{ bundleId?: string; name?: string }>('frontmost', {}, 3000).catch(() => null) : null
+  return f?.bundleId && !OWN_APP.test(f.bundleId) ? { bundleId: f.bundleId, name: f.name ?? 'the app' } : null
+}
+
+/**
+ * Lists an app's menus or presses one command by its full path (helper ax.menuPaths / ax.menuRun). A command that
+ * closes, sends, deletes or quits needs the OK card first, bound to that exact path.
+ */
+async function runMenu(p: { app?: string; command?: string; filter?: string }): Promise<string> {
+  if (!helper.ready) return 'The Mac helper isn’t running.'
+  const app = await appFor(p.app)
+  if (!app) return p.app ? `${p.app} isn’t open. Open it first (open_app), then try again.` : 'Which app? Say its name.'
+  const entries = await helper.request<MenuEntry[]>('ax.menuPaths', { bundleId: app.bundleId }, 10_000)
+  if (!entries.length) return `${app.name} has no menus Watson can read (it may need Accessibility, or it has no menu bar).`
+  if (!p.command) return `${app.name}'s menus (enabled commands):\n${menuDigest(entries, p.filter ?? '')}`
+  const hits = matchMenu(entries, p.command)
+  if (!hits.length) return `No menu command like “${p.command}” in ${app.name}. Its menus:\n${menuDigest(entries, '', 1500)}`
+  if (hits.length > 1) return `Several commands match in ${app.name}: ${hits.map(menuLabel).join('; ')}. Use "Menu > Item", or ask the user which.`
+  const e = hits[0]
+  if (!e.enabled) return `“${menuLabel(e)}” is greyed out in ${app.name} right now (usually nothing is selected, or it doesn't apply here). Nothing was done.`
+  if (menuNeedsOk(e)) {
+    const ok = await confirm(`${e.path.at(-1)!.replace(/[.…]+$/, '')} in ${app.name}?`, `Watson will choose ${menuLabel(e)} in ${app.name}.`, e.path.at(-1)!.replace(/[.…]+$/, ''), { payload: { bundleId: app.bundleId, path: e.path } })
+    if (!ok) return 'The user said no on the card: nothing was done.'
+  }
+  const r = await helper.request<{ pressed: boolean }>('ax.menuRun', { bundleId: app.bundleId, path: e.path }, 10_000)
+  console.log(`[watson] menu command ${r.pressed ? 'pressed' : 'not pressed'}`)
+  return r.pressed ? `Done: ${menuLabel(e)} in ${app.name}.` : `UNVERIFIED: chose ${menuLabel(e)} but ${app.name} didn't take it.`
+}
+
+/** The composer's "/": the user's app's menus, cached 20 s (reading a big app's menus takes a moment). */
+let menuCache: { bundleId: string; name: string; at: number; entries: MenuEntry[] } | null = null
+async function menuSearch(q: string): Promise<{ app: string; items: MenuEntry[] }> {
+  const app = await appFor()
+  if (!app || !helper.ready) return { app: '', items: [] }
+  if (!menuCache || menuCache.bundleId !== app.bundleId || Date.now() - menuCache.at > 20_000) {
+    const entries = await helper.request<MenuEntry[]>('ax.menuPaths', { bundleId: app.bundleId }, 10_000).catch(() => [] as MenuEntry[])
+    menuCache = { ...app, at: Date.now(), entries }
+  }
+  const all = menuCache.entries.filter((e) => e.enabled)
+  if (!q) return { app: app.name, items: all.slice(0, 8) }
+  const scored = all.map((e) => ({ e, s: menuScore(e, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
+  return { app: app.name, items: scored.slice(0, 8).map((x) => x.e) }
 }
 
 // ---------------- Glance: what the pill can show on its own ----------------
@@ -4655,6 +4714,16 @@ function registerIpc() {
     store.set({ notice: said })
   })
   ipcMain.on('ui:setMuted', (_e, muted: boolean) => setMuted(Boolean(muted)))
+  ipcMain.handle('menu:search', (_e, q: unknown) => menuSearch(typeof q === 'string' ? q.slice(0, 80) : ''))
+  // A pick from the "/" list: the same rules as the menu_command tool (risky ones ask first), by its exact path.
+  ipcMain.on('menu:run', (_e, path: unknown) => {
+    if (!Array.isArray(path) || !menuCache) return
+    const e = menuCache.entries.find((x) => x.path.join('\u0000') === path.map(String).join('\u0000'))
+    if (!e) return
+    void runMenu({ app: menuCache.name, command: e.path.join(' > ') }).then((said) => {
+      if (!/^Done:/.test(said)) store.set({ notice: said.replace(/^UNVERIFIED: /, '') })
+    })
+  })
   // Modes (the dashboard's Modes tab).
   ipcMain.handle('modes:list', () => ({ modes: modes.list(), active: modes.active()?.id ?? null }))
   ipcMain.on('modes:start', (_e, id: string) => startMode(String(id)))

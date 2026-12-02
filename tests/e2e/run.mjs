@@ -4906,6 +4906,40 @@ await scenario('Coding agents: Claude Code finishing a long task is said; a Code
   return 'the pill showed Claude Code working on Watson; its end was said ("finished in Watson after 4 minutes"); Codex at 92% went on the turn’s note; the dashboard lists both'
 })
 
+await scenario('Menu commands: "make this plain text" uses the app’s own menu; closing asks first; "/" in the box lists them', async () => {
+  await closeHome()
+  await reset(true)
+  const runs = async () => (await helper('/state')).menuRuns
+  await overlay.evaluate(() => window.watson.ask('make this plain text'))
+  const t = await lastTurn(/^make this plain text/)
+  assert(/Done: Make Plain Text/.test(t.watson), `said: ${t.watson}`)
+  assert(JSON.stringify((await runs()).at(-1)?.path) === '["Format","Make Plain Text"]', `ran: ${JSON.stringify(await runs())}`)
+  // Greyed out: nothing pressed, and the reason is said. (reset clears the helper's record.)
+  const n = 0
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('copy this'))
+  const g = await lastTurn(/^copy this/)
+  assert(/greyed out/.test(g.watson) && (await runs()).length === n, `greyed: ${g.watson}`)
+  // Closing a document: the OK card first; No = nothing pressed.
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('close this document'))
+  await confirmCard('Close in TextEdit?')
+  await answerCard(false)
+  await lastTurn(/^close this document/)
+  assert((await runs()).length === n, 'closed without an OK')
+  // The composer: "/plain" lists the command; Enter runs it (no model call).
+  const calls = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.takeOver(''))
+  await overlay.waitForSelector('.draft textarea', { timeout: 5000 })
+  await overlay.fill('.draft textarea', '/plain')
+  await overlay.waitForSelector('.slash-list button.on:has-text("Make Plain Text")', { timeout: 5000 })
+  await shot('127-slash-menu')
+  await overlay.press('.draft textarea', 'Enter')
+  await until(async () => (await runs()).length === n + 1, 5000)
+  assert((await apiRequests()).length === calls, 'the "/" command called the model')
+  return 'Make Plain Text pressed by its path; greyed-out Copy explained, not pressed; Close asked first (No = nothing); "/plain" in the box listed it and Enter ran it with no model call'
+})
+
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
   await closeHome()
   const before = (await apiRequests()).length
