@@ -1075,3 +1075,12 @@
 - Grok in the background: with the xAI key (Settings → AI apps → "Grok in the background"), `apiFor('grok')`
   (backgroundAi.ts) answers plain hand-offs and recording notes through xAI's API (`pickGrokModel` in
   src/shared/agentApi.ts picks the newest full Grok chat model from /v1/models, cached a day). Tests: `WATSON_XAI_URL` → mock `/xai`.
+- Answering an AI by voice (`parseAskAnswer`): only a whole answer counts. Yes/no = `YES_ONLY`/`NO_ONLY` (the whole
+  sentence), option picks only when every word is a pick word (`PICK_WORDS`) or a number, "tell/ask X …" only for a pronoun or
+  that AI's own name; anything else ("cancel my timer", "tell me a joke", "set a timer for 2 minutes") goes to Watson.
+  `COURTESY` closing offers ("Would you like me to expand…?", "Anything else?") never raise an ask.
+- Background hand-offs already asked (`Delegations.asking`) aren't called off when Watson's turn is stopped; the pill says
+  "Asking X · time" (`via` set while asking). A watched chat's new message says nothing when that AI's app is in front (you're
+  there) and quiet news posts no notification; `mutedNotice` skips words just notified (`recentNotes`).
+- Spoken summaries split sentences only at a stop followed by a space (`sentences` in handoffReport.ts: prices, versions,
+  e.g., Dr. stay whole).

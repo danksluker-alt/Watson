@@ -1611,6 +1611,8 @@ function mutedNotice(text: string) {
   if (voiceOn() || !text.trim() || !Notification.isSupported()) return
   if (BrowserWindow.getFocusedWindow()) return
   const body = readable(text).replace(/\s+/g, ' ').trim()
+  // A finished hand-off already posted its own notification with these words: not a second one.
+  if (recentNotes.some((n) => Date.now() - n.at < 15_000 && n.body.length > 12 && body.includes(n.body.slice(0, 60)))) return
   new Notification({ title: 'Watson', body: body.length > 220 ? `${body.slice(0, 217)}…` : body, silent: false }).show()
 }
 
@@ -4668,7 +4670,11 @@ function openVideo(id: string): Promise<void> {
 
 /** Notifications (tests record them instead: nothing appears on the owner's screen). */
 type NoteSeam = { __watsonNotes?: { title: string; body: string }[]; __watsonNoteClicks?: (() => void)[] }
+/** What was notified lately (bodies only, memory only): so the same words aren't posted twice. */
+const recentNotes: { body: string; at: number }[] = []
 function notify(title: string, body: string, onClick?: () => void) {
+  recentNotes.push({ body: readable(body).replace(/\s+/g, ' ').trim(), at: Date.now() })
+  if (recentNotes.length > 8) recentNotes.shift()
   if (process.env.WATSON_FAKE_OS || INVISIBLE) {
     const g = globalThis as NoteSeam
     ;(g.__watsonNotes ??= []).push({ title, body })

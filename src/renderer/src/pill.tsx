@@ -66,6 +66,8 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
     const j = g[0]
     if (j.status === 'confirming') items.push({ key, text: `${j.agent} · needs your OK`, tone: 'attention' })
     else if (j.status === 'choosing') items.push({ key, text: `${j.agent} · pick a chat`, tone: 'attention' })
+    // In the background nothing is typed: it's asked, and the time counts.
+    else if (j.status === 'sending' && j.via) items.push({ key, text: `Asking ${j.agent} · ${since}`, tone: 'job', agents: [j.agent], peek: since })
     else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job', agents: [j.agent] })
     // Picked up again after the Mac slept or Watson restarted: still waiting, nothing was sent twice.
     else if (j.status === 'waiting' && j.resumed && !j.reply) items.push({ key, text: `Waiting for ${j.agent}…`, tone: 'job' })

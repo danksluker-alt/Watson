@@ -169,6 +169,8 @@ export class Delegations {
   private lastChat = new Map<string, RememberedChat>()
   /** The last answer each AI gave through its command-line tool (memory only): a follow-up carries it along. */
   private background = new Map<string, { prompt: string; reply: string; at: number }>()
+  /** Jobs whose request already went to an AI in the background (not called off by stopping Watson's turn). */
+  private asking = new Set<string>()
   /** Screenshots waiting to be pasted, by job. Never in the store, history or log. */
   private images = new Map<string, string>()
 
@@ -223,7 +225,8 @@ export class Delegations {
   cancelJob(jobId: string): boolean {
     const j = this.job(jobId)
     // Being typed right now: too late to call off (it would come back as "waiting" anyway).
-    if (!j || !['confirming', 'choosing', 'sending'].includes(j.status) || this.typing.has(jobId)) return false
+    // Asked in the background already: like a typed one, it carries on (Esc on Watson's voice mustn't lose it).
+    if (!j || !['confirming', 'choosing', 'sending'].includes(j.status) || this.typing.has(jobId) || this.asking.has(jobId)) return false
     this.called.add(jobId)
     this.update(jobId, { status: 'failed', error: 'Cancelled' })
     // Its Send card or chat picker goes away too (nothing left to answer).
@@ -628,13 +631,17 @@ export class Delegations {
       const plain = !this.images.has(jobId) && !this.job(jobId)?.files?.length && !named && !agent.mode && (chat === 'new' || (chat === 'auto' && !this.lastChat.get(agent.id)) || followUp)
       if (plain && getSettings().backgroundHandoffs !== false && !this.stale(gen) && !this.called.has(jobId)) {
         const act = this.deps.store.activity(`Asking ${agent.name} in the background`)
-        // "sending" until it answers, so Stop (cancelJob) can still call it off.
-        this.update(jobId, { status: 'sending' })
+        // "sending" until it answers; already asked, so stopping Watson's own turn doesn't call it off (cancelJob).
+        this.update(jobId, { status: 'sending', via: 'in the background' })
+        this.asking.add(jobId)
         const asked = followUp && prior ? `Earlier you were asked:\n${prior.prompt.slice(0, 2000)}\n\nYou answered:\n${prior.reply.slice(0, 6000)}\n\nNow: ${prompt}` : prompt
         let r: Awaited<ReturnType<typeof askAgentCli>> = null
         try {
           r = await askAgentCli(agent.id, asked, signal)
+          // No CLI or API here after all: the app hand-off below, which a stop can still call off.
+          if (!r) this.asking.delete(jobId)
         } catch (e) {
+          this.asking.delete(jobId)
           this.deps.store.finishActivity(act, 'error')
           if (this.stale(gen) || this.called.has(jobId)) return
           const why = (e instanceof Error ? e.message : String(e)).slice(0, 200)
@@ -645,6 +652,7 @@ export class Delegations {
           return
         }
         if (r) {
+          this.asking.delete(jobId)
           this.deps.store.finishActivity(act, 'done', `${agent.name} answered`)
           if (this.stale(gen) || this.called.has(jobId)) return
           this.background.set(agent.id, { prompt, reply: r.text, at: Date.now() })
@@ -654,6 +662,7 @@ export class Delegations {
           return
         }
         // No command-line tool for this AI here: the usual hand-off.
+        this.update(jobId, { via: undefined })
         this.deps.store.finishActivity(act, 'done')
       }
       // A chat in the app is used now: later follow-ups go there, not to an old background exchange.
@@ -928,6 +937,11 @@ export class Delegations {
     if (this.askLocally(jobId, agent, typed, fresh, gen)) return
     // Progress chatter ("Searching the web…") stays on the dashboard: nothing is said or shown.
     if (isFiller(fresh)) return
+    // You're in that AI's app yourself (carrying on the chat there): you can see it; Watson stays out of it.
+    if (agent.kind === 'app' && agent.bundleId && this.deps.helper.ready) {
+      const front = await this.deps.helper.request<{ bundleId?: string }>('frontmost', {}, 3000).catch(() => null)
+      if (front?.bundleId === agent.bundleId) return
+    }
     // Not something the user just asked for: a short gist (no model call); the whole message is on the panel.
     const spoken = gist(fresh)
     const panel: Panel = { blocks: [{ type: 'text', markdown: fresh }] }
@@ -938,7 +952,8 @@ export class Delegations {
     const extra = (panel?.blocks ?? []).map((b) => (b.type === 'choices' ? { ...b, data: { ...b.data, agentId: agent.id, agent: agent.name } } : b))
     const shown: Panel = { title: `New from ${agent.name}`, subtitle: panel?.subtitle, blocks: [{ type: 'delegation', data: job }, ...extra] }
     this.deps.answered({ agent: agent.name, prompt: typed, reply: fresh, spoken, panel: shown })
-    this.deps.asks?.finished(job, `${agent.name} sent you a message`, spoken)
+    // Quiet news is the AI's logo in the pill, nothing more (no notification on top of it).
+    if (!this.deps.quiet) this.deps.asks?.finished(job, `${agent.name} sent you a message`, spoken)
     if (this.deps.quiet) this.deps.quiet(agent.name, `${agent.name} sent a new message. ${spoken}`, shown)
     else this.deps.announce(`${agent.name} sent a new message. ${spoken}`, shown)
   }

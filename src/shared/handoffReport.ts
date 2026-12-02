@@ -35,7 +35,25 @@ export function plainText(md: string): string {
     .trim()
 }
 
-const sentences = (t: string) => t.match(/[^.!?]+(?:[.!?]+["”’)]?|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? []
+/**
+ * Sentences, ending only at a stop followed by a space (or the end): "$3.99", "v2.5", "e.g. this", "Dr. Smith" and
+ * "U.S." stay inside their sentence (a split once made Watson say "A costs $3. 99.").
+ */
+const ABBR = /\b(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|st|no|approx|incl|u\.s|a\.m|p\.m)\.$/i
+export function sentences(t: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  const parts = t.split(/(?<=[.!?]["”’)]?)\s+/)
+  for (const p of parts) {
+    cur = cur ? `${cur} ${p}` : p
+    if (!ABBR.test(cur.trim()) && !/\b[A-Z]\.$/.test(cur.trim())) {
+      out.push(cur.trim())
+      cur = ''
+    }
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out.filter(Boolean)
+}
 
 /**
  * At most `maxSentences` sentences and about `maxWords` words, cut at a sentence or word boundary.

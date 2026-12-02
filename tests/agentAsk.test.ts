@@ -128,3 +128,30 @@ test('an approval button is pressed only while that same prompt is on screen', (
   assert.equal(approvalStillShown([{ ...win, buttons: ['Copy'] }], ask, 'Allow once'), false)
   assert.equal(approvalStillShown([], ask, 'Deny'), false)
 })
+
+test('a polite offer at the end of an answer is not a question waiting on the user', () => {
+  for (const q of ['Would you like me to expand on any section?', 'Do you want me to go deeper on the pricing?', 'Is there anything else you need?', 'Let me know if you want changes?', 'Does that help?', 'Want me to tweak the tone?'])
+    assert.equal(classifyAsk({ lines: ['Here is the summary of the three plans.', q] }), null, q)
+  assert.equal(classifyAsk({ lines: ['I drafted the cover letter.', 'Would you like me to submit it now?'] })?.kind, 'yesno')
+})
+
+test('only a real answer answers an AI: other requests go to Watson', () => {
+  const yesno = { kind: 'yesno' as const, agent: 'Claude' }
+  assert.equal(parseAskAnswer('Cancel my timer', yesno), null)
+  assert.equal(parseAskAnswer("Okay, what's on my calendar?", yesno), null)
+  assert.equal(parseAskAnswer('Stop the music', yesno), null)
+  assert.deepEqual(parseAskAnswer('Yes, go ahead', yesno), { type: 'yes' })
+  assert.deepEqual(parseAskAnswer('No thanks', yesno), { type: 'no' })
+  assert.equal(parseAskAnswer('Tell me a joke', yesno), null)
+  assert.equal(parseAskAnswer('Ask ChatGPT to write a poem', yesno), null)
+  assert.deepEqual(parseAskAnswer('Tell it to use the blue one', yesno), { type: 'text', text: 'use the blue one' })
+  assert.deepEqual(parseAskAnswer('Tell Claude that Friday works', yesno), { type: 'text', text: 'Friday works' })
+  const options = { kind: 'options' as const, agent: 'Claude', options: [{ title: 'A skill' }, { title: 'A subagent' }, { title: 'A voice agent' }] }
+  assert.equal(parseAskAnswer('Set a timer for 2 minutes', options), null)
+  assert.deepEqual(parseAskAnswer('The second one, please', options), { type: 'options', picks: [1] })
+  assert.deepEqual(parseAskAnswer('2', options), { type: 'options', picks: [1] })
+  const approval = { kind: 'approval' as const, agent: 'Claude', buttons: ['Allow once', 'Always allow', 'Deny'] }
+  assert.equal(parseAskAnswer('Stop the music', approval), null)
+  assert.deepEqual(parseAskAnswer('Deny', approval), { type: 'button', label: 'Deny' })
+  assert.deepEqual(parseAskAnswer('Allow it', approval), { type: 'button', label: 'Allow once' })
+})

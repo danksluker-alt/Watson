@@ -104,6 +104,8 @@ export function classifyAsk(input: { lines: string[]; buttons?: string[]; dialog
   const last = lines[lines.length - 1]
   if (!/\?["'”’)]*\s*$/.test(last)) return null
   const q = lastSentence(last)
+  // A polite offer at the end of a finished answer isn't something waiting on the user.
+  if (COURTESY.test(q)) return null
   return { kind: YESNO.test(q) || /\(y(es)?\/n(o)?\)/i.test(q) ? 'yesno' : 'question', question: clip(q, 200) }
 }
 
@@ -114,9 +116,23 @@ export type AskAnswer = { type: 'options'; picks: number[] } | { type: 'button';
 
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']
 const CARDINALS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
-const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|please do|sounds good|that'?s fine|fine|approve|allow|confirm|correct|right)\b/i
-const NO = /^(no|nope|nah|don'?t|do not|never ?mind|cancel|stop|deny|reject|decline)\b/i
-const TELL = /^(?:(?:ok(?:ay)?|and|so)[, ]+)?(?:tell|say to|reply to|answer|ask) (?:it|them|him|her|that|[a-z][\w.-]{1,20})(?: that| to)?[,:]?\s+(.{2,})$/i
+/** A whole answer is only yes or no (with a few soft words): "okay, what's on my calendar?" and "cancel my timer" aren't. */
+const YES_ONLY = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|please do|sounds good|that'?s fine|fine|approve|allow|confirm|correct|right|send it|do that)( (please|go ahead|do it|thanks|thank you|sure|yes|that'?s right|sounds good|send it|go for it))*$/i
+const NO_ONLY = /^(no|nope|nah|don'?t|do not|never ?mind|cancel( that| it)?|stop( that)?|deny|reject|decline|not now|no thanks)( (thanks|thank you|please|don'?t|not now|don'?t do that|do not|leave it))*$/i
+/** Polite offers that close a finished answer ("Would you like me to expand on any section?"): not a question to answer. */
+const COURTESY =
+  /^(?:(?:so|and|also|or)[, ]+)?(?:(?:would|do) you (?:like|want) me to (?:expand|elaborate|explain|go (?:deeper|into)|dive|provide|share|add|give|help|tweak|adjust|refine|make (?:any )?changes|summari[sz]e|clarify|break)|want me to (?:expand|elaborate|explain|go (?:deeper|into)|add|tweak|adjust|refine)|(?:is there )?anything else|(?:do you have )?any (?:other |more )?questions|(?:can|may|shall) i help (?:with )?anything|how else can i help|does (?:this|that) help|let me know|hope (?:this|that) helps|need anything else)/i
+/** "tell it / them / that …" or the AI's own name; anything else ("tell me a joke", "ask ChatGPT to …") is a new request. */
+const TELL = /^(?:(?:ok(?:ay)?|and|so)[, ]+)?(?:tell|say to|reply to|answer|ask) (it|them|him|her|that|[a-z][\w.-]{1,20})(?: that| to)?[,:]?\s+(.{2,})$/i
+const PRONOUN = /^(it|them|him|her|that)$/i
+/** Words that only shape a pick ("the second one, please"); anything else means it's another request. */
+const PICK_WORDS = new Set(['the', 'a', 'option', 'options', 'number', 'numbers', 'pick', 'choose', 'go', 'with', 'i', "i'll", 'want', 'take', 'one', 'ones', 'please', "let's", 'lets', 'do', 'and', 'or', 'both', 'last', 'final', 'that', 'this', 'is', 'it', 'okay', 'ok', 'yes', 'just', 'like', 'prefer', 'id', "i'd", 'we', 'use', ...ORDINALS_LIST(), ...CARDINALS_LIST()])
+function ORDINALS_LIST() {
+  return ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']
+}
+function CARDINALS_LIST() {
+  return ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+}
 
 /** Option numbers in an answer: "2", "the second one", "two and four", "number 3", "the last one". */
 function picksOf(t: string, n: number): number[] {
@@ -142,7 +158,7 @@ export function parseAskAnswer(text: string, ask: Pick<AgentAsk, 'kind' | 'optio
     const buttons = ask.buttons ?? []
     const find = (re: RegExp) => buttons.find((b) => re.test(b))
     if (t.split(' ').length > 8) return null
-    if (NO.test(t) || /\b(deny|don'?t allow|reject|decline)\b/.test(t)) {
+    if (NO_ONLY.test(t) || /^(please )?(deny|don'?t allow|reject|decline)\b/.test(t)) {
       const b = find(DENY)
       return b ? { type: 'button', label: b } : null
     }
@@ -153,18 +169,21 @@ export function parseAskAnswer(text: string, ask: Pick<AgentAsk, 'kind' | 'optio
       const b = find(/always/i)
       return b ? { type: 'button', label: b } : null
     }
-    if (YES.test(t) || /\ballow\b/.test(t)) {
+    if (YES_ONLY.test(t) || /^(please )?(allow|approve)\b/.test(t)) {
       // The narrowest allow: "once" before "always".
       const b = find(/once|this (chat|session)/i) ?? buttons.find((x) => ALLOW.test(x) && !/always/i.test(x))
       return b ? { type: 'button', label: b } : null
     }
     return null
   }
-  if (tell) return { type: 'text', text: tell[1].trim() }
+  // "Tell it …" or "tell Claude …" (this AI's own name, its first word); "tell me …" is a request for Watson.
+  if (tell && (PRONOUN.test(tell[1]) || tell[1].toLowerCase() === (ask.agent ?? '').split(/\s+/)[0].toLowerCase())) return { type: 'text', text: tell[2].trim() }
   if (ask.kind === 'options') {
     const n = ask.options?.length ?? 0
     if (t.split(' ').length > 10) return null
-    let picks = picksOf(t, n)
+    // A pick, and nothing else: "set a timer for 2 minutes" has a number in it but isn't an answer.
+    const onlyPick = t.split(' ').every((w) => PICK_WORDS.has(w.replace(/[?']/g, (c) => (c === "'" ? "'" : ''))) || /^\d{1,2}$/.test(w))
+    let picks = onlyPick ? picksOf(t, n) : []
     if (!picks.length) {
       // Words from a title ("the subagent").
       const words = t.split(' ').filter((w) => w.length > 3 && !['that', 'this', 'with', 'please', 'want', 'choose', 'pick', 'option'].includes(w))
@@ -172,13 +191,12 @@ export function parseAskAnswer(text: string, ask: Pick<AgentAsk, 'kind' | 'optio
       const best = scored.sort((a, b) => b.s - a.s)[0]
       if (best && best.s > 0 && scored.filter((x) => x.s === best.s).length === 1) picks = [best.i]
     }
-    if (!picks.length) return NO.test(t) ? { type: 'no' } : null
+    if (!picks.length) return NO_ONLY.test(t) ? { type: 'no' } : null
     return { type: 'options', picks: ask.multiple ? picks : picks.slice(0, 1) }
   }
   if (ask.kind === 'yesno') {
-    if (t.split(' ').length > 8) return null
-    if (NO.test(t)) return { type: 'no' }
-    if (YES.test(t)) return { type: 'yes' }
+    if (NO_ONLY.test(t)) return { type: 'no' }
+    if (YES_ONLY.test(t)) return { type: 'yes' }
     return null
   }
   return null
