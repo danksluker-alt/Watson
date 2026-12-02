@@ -361,6 +361,12 @@ export function HomePage() {
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTab] = useState<Tab>('today')
+  // The talk shortcut as the user set it (it was always drawn as ⌥ Space).
+  const [hotkey, setHotkey] = useState('Alt+Space')
+  useEffect(() => {
+    void window.watson.getSettings().then((x) => x?.hotkey && setHotkey(x.hotkey))
+  }, [])
+  const hotkeyKeys = hotkey.replace('Alt', '⌥').replace('Option', '⌥').replace('Shift', '⇧').replace('Command', '⌘').replace('Control', '⌃').replace('Ctrl', '⌃').split('+')
   // The fades under the title and above the ask box show only when content actually sits under them.
   useEffect(() => {
     const update = () => {
@@ -655,8 +661,11 @@ export function HomePage() {
               ) : (
                 <div className="home-empty first-chat">
                   <Orb phase="idle" size={48} />
+                  <p className="first-chat-line">Talk or type to Watson. Everything you ask, and what your AIs answer, stays here.</p>
                   <p>
-                    <kbd>⌥</kbd> <kbd>Space</kbd>
+                    {hotkeyKeys.map((k) => (
+                      <kbd key={k}>{k}</kbd>
+                    ))}
                   </p>
                 </div>
               ))}

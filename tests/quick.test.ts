@@ -50,3 +50,17 @@ test('try again: plain retries only', async () => {
   for (const t of ['try again', 'Try again.', 'please try that again', 'retry', 'can you try it again?', 'do it again', 'one more time', 'okay, try again please']) assert.ok(isRetry(t), t)
   for (const t of ['try again to call mom', 'retry the summary of my lecture in Notes with Claude', 'again and again', 'try the new app']) assert.ok(!isRetry(t), t)
 })
+
+test('everyday phrasings stay local: a timer with a purpose, a focus length first, keep awake with a reason, a website', async () => {
+  const q = await import('../src/shared/quick.ts')
+  const { matchRecordCommand } = await import('../src/shared/recording.ts')
+  assert.deepEqual(q.matchTimer('Set a timer for 25 minutes for deep work'), { action: 'start', seconds: 1500, label: 'deep work' })
+  assert.deepEqual(q.matchTimer('set a timer for 10 minutes'), { action: 'start', seconds: 600 })
+  assert.deepEqual(q.matchFocus('Start a 50 minute focus session'), { action: 'start', minutes: 50 })
+  assert.deepEqual(q.matchAwake('Keep my Mac awake while I download this'), { action: 'start', minutes: 0 })
+  assert.deepEqual(q.matchAwake('keep my mac awake for 2 hours until the upload is done'), { action: 'start', minutes: 120 })
+  assert.deepEqual(q.siteFor('YouTube'), { name: 'YouTube', url: 'https://www.youtube.com' })
+  assert.equal(q.siteFor('Photoshop'), null)
+  assert.deepEqual(matchRecordCommand('Record this meeting'), { action: 'start', kind: 'meeting' })
+  assert.deepEqual(matchRecordCommand('Record this zoom call'), { action: 'start', kind: 'call' })
+})

@@ -79,6 +79,16 @@ for (const shape of shapes) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.focus())
   await sleep(1500)
   await grab('1-dashboard')
+  // Every place in the sidebar (the dashboard window alone, as it looks).
+  if (process.env.LOOK_PAGES) {
+    for (const name of ['Today', 'Conversation', 'AI agents', 'Widgets', 'Library']) {
+      await home.click(`.home-side nav button:has-text("${name}")`).catch(() => {})
+      await sleep(900)
+      await home.screenshot({ path: path.join(out, `${shape}-page-${name.replace(/ /g, '-').toLowerCase()}.png`) }).catch(() => {})
+    }
+    await home.click('.home-side nav button:has-text("Today")').catch(() => {})
+    await sleep(600)
+  }
   // Talk with the dashboard open: listening, then a typed question's answer, then rest again.
   await overlay.evaluate(() => window.watson.toggleListen())
   await sleep(900)
@@ -90,6 +100,16 @@ for (const shape of shapes) {
   await overlay.evaluate(() => window.watson.dismiss?.())
   await sleep(1500)
   await grab('4-back')
+  // Switching shape from the dashboard's own Settings path: the island glides to the new spot and stays there.
+  if (process.env.LOOK_SWITCH) {
+    const other = shape === 'notch' ? 'pill' : 'notch'
+    await overlay.evaluate((k) => window.watson.setSettings({ pillShape: k }), other)
+    await sleep(1400)
+    await grab(`5-switched-to-${other}`)
+    await overlay.evaluate((k) => window.watson.setSettings({ pillShape: k }), shape)
+    await sleep(1400)
+    await grab('6-switched-back')
+  }
   await app.close()
 }
 server.close()

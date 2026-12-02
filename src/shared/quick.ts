@@ -125,15 +125,17 @@ const clean = (text: string) => text.toLowerCase().replace(/[.!?,]/g, ' ').repla
 export function matchFocus(text: string): { action: 'start'; minutes: number } | { action: 'stop' } | null {
   const t = clean(text)
   if (/^(stop|end|cancel|finish) (the |my |this )?(focus|pomodoro)( session| timer)?$|^stop focusing$/.test(t)) return { action: 'stop' }
-  const m = /^(?:start |begin )?(?:a |my )?(?:focus|pomodoro)(?: session| timer)?(?: for (\S+) (?:minutes?|mins?))?$|^(?:let'?s |i want to |help me )?focus for (\S+) (?:minutes?|mins?)$/.exec(t)
+  const m = /^(?:start |begin )?(?:a |an |my )?(?:(\S+)[ -](?:minutes?|mins?) )?(?:focus|pomodoro)(?: session| timer| block)?(?: for (\S+) (?:minutes?|mins?))?$|^(?:let'?s |i want to |help me )?focus for (\S+) (?:minutes?|mins?)$/.exec(t)
   if (!m) return null
-  const minutes = m[1] ?? m[2] ? n(m[1] ?? m[2]) : 25
+  const said = m[1] ?? m[2] ?? m[3]
+  const minutes = said ? n(said) : 25
   return Number.isFinite(minutes) && minutes > 0 && minutes <= 240 ? { action: 'start', minutes } : null
 }
 
 /** "Keep my Mac awake (for 2 hours)", "let my Mac sleep". minutes 0 = until told otherwise (12 h at most). */
 export function matchAwake(text: string): { action: 'start'; minutes: number } | { action: 'stop' } | null {
-  const t = clean(text)
+  // A reason after it ("while I download this", "until the upload finishes") doesn't change the command.
+  const t = clean(text).replace(/ (?:while|until|till|so|because|since) .*$/, '')
   if (/^(let|allow) (my |the )?(mac|computer|screen) (go to )?sleep( again| now)?$|^stop keeping (my |the )?(mac|computer|screen) awake$|^(you can )?let it sleep$/.test(t)) return { action: 'stop' }
   const m = /^(?:keep|stay) (?:my |the )?(?:mac |computer |screen )?awake(?: for (\S+) (hours?|hrs?|minutes?|mins?))?$|^don'?t let (?:my |the )?(?:mac|computer|screen) sleep(?: for (\S+) (hours?|hrs?|minutes?|mins?))?$/.exec(t)
   if (!m) return null
@@ -195,7 +197,14 @@ const secondsOf = (num: string, unit: string): number => {
  * "cancel the timer". Lengths up to a day; labels are one word.
  */
 export function matchTimer(text: string): { action: 'start'; seconds: number; label?: string } | { action: 'cancel' } | null {
-  const t = plain(text)
+  // "…for 25 minutes for deep work": the purpose at the end becomes the label (one or two words).
+  let t = plain(text)
+  let purpose: string | undefined
+  const tail = / for ((?:the |my )?[a-z]+(?: [a-z]+)?)$/.exec(t)
+  if (tail && /(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)$/.test(t.slice(0, tail.index)) && !/^(?:seconds?|minutes?|hours?)$/.test(tail[1])) {
+    purpose = tail[1].replace(/^(?:the|my) /, '')
+    t = t.slice(0, tail.index)
+  }
   if (/^(?:cancel|stop|delete|remove|turn off|end)(?: the| my)? timer$/.test(t)) return { action: 'cancel' }
   const len = '(\\S+(?: (?:of|five))?) (seconds?|secs?|minutes?|mins?|hours?|hrs?)(?: and (?:a )?(half|\\S+ (?:seconds?|secs?|minutes?|mins?)))?'
   const opener = '(?:set|start|make|put on|give me|i need)? ?(?:a |an |the )?'
@@ -210,8 +219,35 @@ export function matchTimer(text: string): { action: 'start'; seconds: number; la
     seconds += secondsOf(num, unit)
   }
   if (!Number.isFinite(seconds) || seconds < 1 || seconds > 86_400) return null
-  const label = m.label && !/^(?:a|an|the|new|quick|another|my)$/.test(m.label) ? m.label : undefined
+  const label = m.label && !/^(?:a|an|the|new|quick|another|my)$/.test(m.label) ? m.label : purpose
   return { action: 'start', seconds: Math.round(seconds), ...(label ? { label } : {}) }
+}
+
+/** Well-known websites by the name people say, for "open YouTube" when there's no app by that name. */
+const SITES: Record<string, { name: string; url: string }> = {
+  youtube: { name: 'YouTube', url: 'https://www.youtube.com' },
+  gmail: { name: 'Gmail', url: 'https://mail.google.com' },
+  'google calendar': { name: 'Google Calendar', url: 'https://calendar.google.com' },
+  'google drive': { name: 'Google Drive', url: 'https://drive.google.com' },
+  'google docs': { name: 'Google Docs', url: 'https://docs.google.com' },
+  'google sheets': { name: 'Google Sheets', url: 'https://sheets.google.com' },
+  google: { name: 'Google', url: 'https://www.google.com' },
+  netflix: { name: 'Netflix', url: 'https://www.netflix.com' },
+  github: { name: 'GitHub', url: 'https://github.com' },
+  reddit: { name: 'Reddit', url: 'https://www.reddit.com' },
+  linkedin: { name: 'LinkedIn', url: 'https://www.linkedin.com' },
+  twitter: { name: 'X', url: 'https://x.com' },
+  x: { name: 'X', url: 'https://x.com' },
+  amazon: { name: 'Amazon', url: 'https://www.amazon.com' },
+  canvas: { name: 'Canvas', url: 'https://canvas.instructure.com' },
+  notion: { name: 'Notion', url: 'https://www.notion.so' },
+  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com' },
+  claude: { name: 'Claude', url: 'https://claude.ai' },
+  gemini: { name: 'Gemini', url: 'https://gemini.google.com' },
+  'google maps': { name: 'Google Maps', url: 'https://maps.google.com' },
+}
+export function siteFor(said: string): { name: string; url: string } | null {
+  return SITES[said.toLowerCase().replace(/\s+/g, ' ').replace(/\.com$/, '').trim()] ?? null
 }
 
 /** "Open Safari", "launch the Calculator app": the app's name as said, or null. The caller checks it exists. */

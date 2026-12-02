@@ -1098,3 +1098,7 @@
   ~/Pictures/Watson first; AppleScript tagged `-- watson:sendfiles`); WhatsApp can't take files. Pictures show on the Send
   card (`contact.images`, small copies). "my wife / my mom": `relationOf`/`relatedFor` (src/shared/relations.ts) over
   `myRelatedNames()` (the user's own Contacts card, `-- watson:related`); unknown = ask their name and remember it.
+- Quick paths (shared/quick.ts): a timer's purpose after its length is its label ("…for 25 minutes for deep work"),
+  "a 50 minute focus session" is local, keep-awake ignores a trailing reason ("while I download this"), and `siteFor`
+  opens well-known websites ("open YouTube", "open Gmail") when no app has that name. "Record this meeting" = kind
+  `meeting`: the call when a call app is open, else the room. Audit script idea: run phrases through every local matcher.

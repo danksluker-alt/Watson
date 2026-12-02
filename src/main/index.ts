@@ -120,7 +120,7 @@ import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, t
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
-import { calculate, findAppName, isRetry, formatNumber, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
+import { calculate, findAppName, isRetry, formatNumber, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { contactPhoto, groupChats, myRelatedNames, pickPhone, sendIMessage, sendIMessageFiles, sendToChat, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
@@ -590,6 +590,14 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   const said = matchOpen(text)
   const appName = said ? findAppName(said, appFolderNames()) : null
   if (appName) return later(openAppNow(appName), done)
+  // No app by that name but a well-known website ("open YouTube", "open Gmail"): its page in the browser.
+  const site = said ? siteFor(said) : null
+  if (site) {
+    if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`site:${site.url}`)
+    else void shell.openExternal(site.url)
+    console.log('[watson] opened a website on this Mac')
+    return done(`Opening ${site.name}.`, null)
+  }
   return false
 }
 
@@ -2370,7 +2378,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
   if (!unprompted && !store.state.confirm) {
     const rc = matchRecordCommand(text)
-    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind) : askRecordKind()
+    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
     if (rc?.action === 'pause' || rc?.action === 'resume') {
       store.set({ reply: '' })

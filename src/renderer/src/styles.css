@@ -18982,8 +18982,14 @@ button.room-chip:focus-visible {
 }
 .setup-steps {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  /* Two wide steps a row (four squeezed in a row wrapped each hint onto five short lines); four only when there's room. */
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 8px;
+}
+.setup-step em {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.35;
 }
 .setup-step {
   display: flex;
@@ -19826,4 +19832,15 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   border-radius: 14px;
   object-fit: cover;
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.first-chat .first-chat-line {
+  max-width: 300px;
+  margin: 14px auto 10px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--label-3);
+}
+.first-chat kbd + kbd {
+  margin-left: 4px;
 }

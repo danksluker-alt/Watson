@@ -51,7 +51,8 @@ export function matchRecordCommand(text: string): { action: 'start'; kind?: Reco
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:stop|finish|end) (?:the |this |my )?record(?:ing)?\b|^(?:i'?m |we'?re )?done recording\b|^(?:the )?(?:lecture|class|meeting|call) is over\b/.test(t)) return { action: 'stop' }
   if (t.split(' ').length > 9) return null
   const start = /^(?:(?:hey |ok |okay )?watson )?(?:please |can you |could you )?(?:start )?record(?:ing)? (?:this |the |my )?(lecture|class|lesson|talk|meeting|call|zoom(?: call| meeting)?|teams(?: call)?|google meet|meet)\b/.exec(t)
-  if (start) return { action: 'start', kind: /lecture|class|lesson|talk/.test(start[1]) ? 'lecture' : 'call' }
+  // "A meeting": the call when a call app is open, else the room (the caller decides); "a call"/Zoom/Teams: the call.
+  if (start) return { action: 'start', kind: /lecture|class|lesson|talk/.test(start[1]) ? 'lecture' : start[1] === 'meeting' ? 'meeting' : 'call' }
   // Just "start recording": Watson asks what (a meeting on this Mac, or the room).
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:start )?record(?:ing)?(?: something| this)?$/.test(t)) return { action: 'start' }
   return null

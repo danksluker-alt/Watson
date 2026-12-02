@@ -5,7 +5,7 @@ import { matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, su
 test('spoken record commands', () => {
   assert.deepEqual(matchRecordCommand('Record this lecture'), { action: 'start', kind: 'lecture' })
   assert.deepEqual(matchRecordCommand('Hey Watson, record the Zoom call.'), { action: 'start', kind: 'call' })
-  assert.deepEqual(matchRecordCommand('start recording the meeting'), { action: 'start', kind: 'call' })
+  assert.deepEqual(matchRecordCommand('start recording the meeting'), { action: 'start', kind: 'meeting' })
   assert.deepEqual(matchRecordCommand('Start recording'), { action: 'start' })
   assert.deepEqual(matchRecordCommand('Stop recording'), { action: 'stop' })
   assert.deepEqual(matchRecordCommand("I'm done recording"), { action: 'stop' })
