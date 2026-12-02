@@ -258,38 +258,10 @@
   animation: none !important;
 }
 
-/* The face's head colour (html[data-face-shell], from Today → the face's pen); cream is each finish's own. */
-html[data-face-shell='white'] .mascot { --m-shell1: #ffffff; --m-shell2: #c3c6d0; }
-html[data-face-shell='graphite'] .mascot { --m-shell1: #6a6e78; --m-shell2: #2b2d33; }
-html[data-face-shell='sky'] .mascot { --m-shell1: #bfe0ff; --m-shell2: #5b8fd6; }
-html[data-face-shell='mint'] .mascot { --m-shell1: #c9f2dc; --m-shell2: #5fae86; }
-html[data-face-shell='rose'] .mascot { --m-shell1: #ffd6de; --m-shell2: #d07a8c; }
-html[data-face-shell='gold'] .mascot { --m-shell1: #ffe7a8; --m-shell2: #c9962e; }
-
-/* Hats: hidden unless chosen; they may reach above the head, so the drawing doesn't clip. Too small to read under
-   20 px, so the smallest faces go without. */
+/* Hats can reach above the head: the drawing doesn't clip. Head colours, textures, hats and extras are drawn by
+   Mascot.tsx / faceParts.tsx from the chosen look (faceLook.ts). */
 .mascot svg {
   overflow: visible;
-}
-.mascot .m-hat {
-  display: none;
-}
-html[data-face-hat='beanie'] .mascot .m-hat-beanie,
-html[data-face-hat='top'] .mascot .m-hat-top,
-html[data-face-hat='cap'] .mascot .m-hat-cap,
-html[data-face-hat='santa'] .mascot .m-hat-santa,
-html[data-face-hat='crown'] .mascot .m-hat-crown,
-html[data-face-hat='headphones'] .mascot .m-hat-headphones {
-  display: inline;
-}
-/* A hat on: the lamp would sit under it. */
-html[data-face-hat]:not([data-face-hat='none']) .mascot .m-lamp {
-  opacity: 0;
-}
-
-/* Extras: a mustache, a bow, eyelashes, rosy cheeks (html[data-face-extras] lists the ones chosen). */
-.mascot .m-x {
-  display: none;
 }
 .mascot .m-lash {
   stroke: var(--m-eye);
@@ -297,21 +269,4 @@ html[data-face-hat]:not([data-face-hat='none']) .mascot .m-lamp {
   stroke-linecap: round;
   fill: none;
   opacity: 0.95;
-}
-html[data-face-extras~='mustache'] .mascot .m-x-mustache,
-html[data-face-extras~='bow'] .mascot .m-x-bow,
-html[data-face-extras~='lashes'] .mascot .m-x-lashes,
-html[data-face-extras~='cheeks'] .mascot .m-x-cheeks {
-  display: inline;
-}
-/* A bow and a hat together: the bow sits on the hat's band side, a little lower. */
-html[data-face-extras~='bow']:not([data-face-hat='none']) .mascot .m-x-bow {
-  transform: translate(3px, 17px);
-}
-/* On a top hat the band is higher, on headphones the bow sits on the band's side. */
-html[data-face-extras~='bow'][data-face-hat='top'] .mascot .m-x-bow {
-  transform: translate(15px, -4px) scale(0.85);
-}
-html[data-face-extras~='bow'][data-face-hat='headphones'] .mascot .m-x-bow {
-  transform: translate(0, 0);
 }

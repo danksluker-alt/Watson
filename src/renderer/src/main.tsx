@@ -2,6 +2,8 @@ import { MotionConfig } from 'motion/react'
 import type { ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
+import { setFaceLook } from './faceLook'
+import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'
 
 const hash = location.hash.replace('#', '')
 const widgetId = hash.startsWith('widget=') ? hash.slice('widget='.length) : null
@@ -14,10 +16,11 @@ const applyLook = (st: { accent?: string; appearance?: string; faceShell?: strin
   const de = document.documentElement
   if (st.accent) de.dataset.accent = st.accent
   if (st.appearance) de.dataset.appearance = st.appearance
-  // Watson's face everywhere (pill, notch, dashboard): its head colour and hat (mascot.css reads these).
+  // Watson's face everywhere (pill, notch, dashboard): its head, hat and extras (components/Mascot.tsx draws them).
   if (st.faceShell) de.dataset.faceShell = st.faceShell
   if (st.faceHat) de.dataset.faceHat = st.faceHat
   if (st.faceExtras) de.dataset.faceExtras = st.faceExtras.join(' ')
+  setFaceLook({ ...(st.faceShell ? { shell: st.faceShell as FaceShell } : {}), ...(st.faceHat ? { hat: st.faceHat as FaceHat } : {}), ...(st.faceExtras ? { extras: st.faceExtras as FaceExtra[] } : {}) })
 }
 void window.watson?.getState?.().then(applyLook).catch(() => {})
 window.watson?.onState?.(applyLook)

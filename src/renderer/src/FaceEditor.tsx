@@ -7,14 +7,17 @@ import { Mascot } from './components/Mascot'
 import type { Mood } from '@shared/mascot'
 import { Sheet } from './TodaySheets'
 
-export const SHELLS: { id: FaceShell; label: string; colour: string }[] = [
-  { id: 'cream', label: 'Cream', colour: '#ece4cf' },
-  { id: 'white', label: 'White', colour: '#f7f8fb' },
-  { id: 'graphite', label: 'Graphite', colour: '#55595f' },
-  { id: 'sky', label: 'Sky', colour: '#9fcbf7' },
-  { id: 'mint', label: 'Mint', colour: '#a9e5c6' },
-  { id: 'rose', label: 'Rose', colour: '#f6b9c6' },
-  { id: 'gold', label: 'Gold', colour: '#f2cf72' },
+export const SHELLS: { id: FaceShell; label: string }[] = [
+  { id: 'cream', label: 'Cream' },
+  { id: 'white', label: 'White' },
+  { id: 'graphite', label: 'Graphite' },
+  { id: 'sky', label: 'Sky' },
+  { id: 'mint', label: 'Mint' },
+  { id: 'rose', label: 'Rose' },
+  { id: 'fluffy', label: 'Fluffy' },
+  { id: 'rust', label: 'Rusty metal' },
+  { id: 'armor', label: 'Scratched armour' },
+  { id: 'gold', label: 'Polished gold' },
 ]
 export const HATS: { id: FaceHat; label: string }[] = [
   { id: 'none', label: 'No hat' },
@@ -62,44 +65,37 @@ export function FaceEditor({ onClose }: { onClose: () => void }) {
           <Mascot mood={mood} size={96} finish={s.faceFinish ?? 'phosphor'} />
         </div>
 
-        <section className="fe-group" aria-label="Head colour">
+        <section className="fe-group" aria-label="Head">
           <h4>Head</h4>
-          <div className="fe-swatches" role="radiogroup">
+          <div className="fe-tiles" role="radiogroup">
             {SHELLS.map((x) => (
-              <button
-                key={x.id}
-                role="radio"
-                aria-checked={(s.faceShell ?? 'cream') === x.id}
-                className={(s.faceShell ?? 'cream') === x.id ? 'fe-swatch on' : 'fe-swatch'}
-                style={{ background: x.colour }}
-                title={x.label}
-                aria-label={x.label}
-                onClick={() => void save({ faceShell: x.id })}
-              />
+              <Tile key={x.id} label={x.label} on={(s.faceShell ?? 'cream') === x.id} onPick={() => void save({ faceShell: x.id })}>
+                <Mascot mood="rest" size={40} still finish={s.faceFinish ?? 'phosphor'} shell={x.id} hat="none" extras={[]} />
+              </Tile>
             ))}
           </div>
         </section>
 
         <section className="fe-group" aria-label="Hat">
           <h4>Hat</h4>
-          <div className="fe-chips" role="radiogroup">
+          <div className="fe-tiles" role="radiogroup">
             {HATS.map((x) => (
-              <button key={x.id} role="radio" aria-checked={(s.faceHat ?? 'none') === x.id} className={(s.faceHat ?? 'none') === x.id ? 'fe-chip on' : 'fe-chip'} onClick={() => void save({ faceHat: x.id }, x.id === 'none' ? 'rest' : 'hello')}>
-                {x.label}
-              </button>
+              <Tile key={x.id} label={x.label} on={(s.faceHat ?? 'none') === x.id} onPick={() => void save({ faceHat: x.id }, x.id === 'none' ? 'rest' : 'hello')}>
+                <Mascot mood="rest" size={34} still finish={s.faceFinish ?? 'phosphor'} shell={s.faceShell ?? 'cream'} hat={x.id} extras={[]} />
+              </Tile>
             ))}
           </div>
         </section>
 
         <section className="fe-group" aria-label="Extras">
           <h4>Extras</h4>
-          <div className="fe-chips">
+          <div className="fe-tiles">
             {EXTRAS.map((x) => {
               const on = (s.faceExtras ?? []).includes(x.id)
               return (
-                <button key={x.id} role="checkbox" aria-checked={on} className={on ? 'fe-chip on' : 'fe-chip'} onClick={() => void save({ faceExtras: on ? (s.faceExtras ?? []).filter((e) => e !== x.id) : [...(s.faceExtras ?? []), x.id] }, on ? 'rest' : 'hello')}>
-                  {x.label}
-                </button>
+                <Tile key={x.id} label={x.label} on={on} check onPick={() => void save({ faceExtras: on ? (s.faceExtras ?? []).filter((e) => e !== x.id) : [...(s.faceExtras ?? []), x.id] }, on ? 'rest' : 'hello')}>
+                  <Mascot mood="rest" size={46} still finish={s.faceFinish ?? 'phosphor'} shell={s.faceShell ?? 'cream'} hat="none" extras={[x.id]} />
+                </Tile>
               )
             })}
           </div>
@@ -107,12 +103,11 @@ export function FaceEditor({ onClose }: { onClose: () => void }) {
 
         <section className="fe-group" aria-label="Eyes">
           <h4>Eyes</h4>
-          <div className="fe-chips" role="radiogroup">
+          <div className="fe-tiles" role="radiogroup">
             {EYES.map((x) => (
-              <button key={x.id} role="radio" aria-checked={(s.faceFinish ?? 'phosphor') === x.id} className={(s.faceFinish ?? 'phosphor') === x.id ? 'fe-chip on' : 'fe-chip'} onClick={() => void save({ faceFinish: x.id }, 'eager')}>
-                <i className="fe-dot" style={{ background: x.colour }} />
-                {x.label}
-              </button>
+              <Tile key={x.id} label={`${x.label} eyes`} on={(s.faceFinish ?? 'phosphor') === x.id} onPick={() => void save({ faceFinish: x.id }, 'eager')}>
+                <Mascot mood="rest" size={40} still finish={x.id} shell={s.faceShell ?? 'cream'} hat="none" extras={[]} />
+              </Tile>
             ))}
           </div>
         </section>
@@ -142,5 +137,14 @@ export function FaceEditor({ onClose }: { onClose: () => void }) {
         </label>
       </div>
     </Sheet>
+  )
+}
+
+/** One option shown as Watson wearing it; the name is the tooltip and what a screen reader says. */
+function Tile({ label, on, check, onPick, children }: { label: string; on: boolean; check?: boolean; onPick: () => void; children: React.ReactNode }) {
+  return (
+    <button className={on ? 'fe-tile on' : 'fe-tile'} role={check ? 'checkbox' : 'radio'} aria-checked={on} aria-label={label} title={label} onClick={onPick}>
+      {children}
+    </button>
   )
 }

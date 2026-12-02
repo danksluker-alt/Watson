@@ -39,6 +39,9 @@ await home.click('.today-face-pen')
 await home.waitForSelector('.face-editor', { timeout: 5000 })
 await sleep(800)
 await home.locator('.today-sheet').screenshot({ path: path.join(out, 'editor.png') })
+await home.evaluate(() => document.querySelector('.today-sheet-body')?.scrollTo(0, 400))
+await sleep(500)
+await home.locator('.today-sheet').screenshot({ path: path.join(out, 'editor-2.png') })
 const combos = [
   ['plain', {}],
   ['beanie-sky', { faceHat: 'beanie', faceShell: 'sky' }],
@@ -50,6 +53,10 @@ const combos = [
   ['girl-rose', { faceHat: 'none', faceShell: 'rose', faceExtras: ['bow', 'lashes', 'cheeks'] }],
   ['girl-bow-beanie', { faceHat: 'beanie', faceShell: 'white', faceExtras: ['bow', 'lashes'] }],
   ['amber-lashes', { faceHat: 'none', faceShell: 'cream', faceFinish: 'amber', faceExtras: ['lashes', 'cheeks'] }],
+  ['fluffy', { faceShell: 'fluffy', faceExtras: ['cheeks'] }],
+  ['rust', { faceShell: 'rust', faceHat: 'top' }],
+  ['armor', { faceShell: 'armor', faceHat: 'none', faceExtras: ['mustache'] }],
+  ['gold-crown', { faceShell: 'gold', faceHat: 'crown' }],
 ]
 for (const [name, patch] of combos) {
   await home.evaluate((p) => window.watson.setSettings({ faceHat: 'none', faceShell: 'cream', faceExtras: [], faceFinish: 'phosphor', ...p }), patch)

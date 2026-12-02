@@ -211,7 +211,7 @@ export type ElicitData = {
   error?: string
 }
 
-export type FaceShell = 'cream' | 'white' | 'graphite' | 'sky' | 'mint' | 'rose' | 'gold'
+export type FaceShell = 'cream' | 'white' | 'graphite' | 'sky' | 'mint' | 'rose' | 'gold' | 'fluffy' | 'rust' | 'armor'
 export type FaceHat = 'none' | 'beanie' | 'top' | 'cap' | 'santa' | 'crown' | 'headphones'
 export type FaceExtra = 'mustache' | 'bow' | 'lashes' | 'cheeks'
 

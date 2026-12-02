@@ -1118,3 +1118,11 @@
   arms get a half-pixel shadow/highlight, and the room has half-pixel details (wallpaper diamonds, wood grain in the
   panelling/desk/floor, two rows of keys, a catchlight in the eye, hair shine, mug sheen, CRT bezel shadow). Shapes and
   animations are unchanged. Zoomed review: scripts/shot-workers.mjs (pages) or a 4× device scale factor.
+- Face parts v2 (components/faceParts.tsx): `faceLook.ts` holds the window's chosen head/hat/extras (set from UIState in
+  main.tsx); Mascot draws only those (props `shell`/`hat`/`extras` override, for the editor's tiles). Heads: colours plus
+  textured `fluffy` (fuzzy rim via feDisplacementMap + fur noise), `rust` (noise blotches, pits, worn steel), `armor`
+  (steel sheen, scratches, seam, rivets), `gold` (polished: metal sheen + highlight); textures only when size ≥ 30
+  (`rich`). Every hat/extra is `Lit` (shape + gloss gradient; `metal` sheen for gold) with a soft drop shadow, inside the
+  head group. Editor options are tiles of Watson wearing each choice (`Tile`; names are tooltips/aria-labels).
+- One premium button style (end of styles.css): `--lit-glass`/`--lit-glow` (the live switch's lit glass, accent-tinted) on
+  `.btn.primary`, `.send-round.ready`, chosen chips/tiles, copy buttons. The Today pen is small frosted glass.

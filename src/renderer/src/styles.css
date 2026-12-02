@@ -20092,3 +20092,120 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .today-sheet .r-sheet-head b {
   flex: 1;
 }
+
+/* ---- One premium button style across the app (the live talk switch's lit glass) ----
+   Frosted glass lit from inside, tinted with the accent: a bright top edge, a soft inner rim and a gentle glow.
+   Every primary action (Send, Allow, Save, Connect…) and every chosen option uses it, so the app reads as one thing. */
+:root {
+  --lit-glass:
+    radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.05) 62%),
+    linear-gradient(160deg, rgba(var(--accent-rgb), 0.92), rgba(var(--accent-rgb), 0.68));
+  --lit-glow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.62),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    0 0 12px rgba(var(--accent-rgb), 0.38),
+    0 0 26px rgba(var(--accent-rgb), 0.16);
+  --lit-glow-hover:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.7),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.3),
+    0 0 16px rgba(var(--accent-rgb), 0.5),
+    0 0 32px rgba(var(--accent-rgb), 0.22);
+}
+.btn.primary,
+.send-round.ready,
+.fe-chip.on,
+.copy-field button,
+.today-sheet .btn.primary,
+.confirm .btn.primary {
+  color: #fff;
+  background: var(--lit-glass);
+  box-shadow: var(--lit-glow);
+  transition:
+    box-shadow 0.25s ease,
+    filter 0.2s ease,
+    transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.btn.primary:hover:not(:disabled),
+.send-round.ready:hover,
+.copy-field button:hover {
+  box-shadow: var(--lit-glow-hover);
+  filter: brightness(1.06);
+}
+.btn.primary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn.primary:disabled {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+  color: var(--label-3);
+}
+
+/* The editor's options: Watson wearing each one (FaceEditor.tsx). */
+.fe-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 8px;
+}
+.fe-tile {
+  height: 58px;
+  border: 0;
+  padding: 0;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(80% 80% at 50% 35%, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition:
+    transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1),
+    box-shadow 0.22s ease,
+    background 0.22s ease;
+}
+.fe-tile:hover {
+  transform: translateY(-1px);
+  background: radial-gradient(80% 80% at 50% 35%, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.03));
+}
+.fe-tile:active {
+  transform: scale(0.95);
+}
+.fe-tile.on {
+  background:
+    radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.02) 62%),
+    linear-gradient(160deg, rgba(var(--accent-rgb), 0.34), rgba(var(--accent-rgb), 0.16));
+  box-shadow: var(--lit-glow);
+}
+.fe-tile:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.9);
+  outline-offset: 2px;
+}
+.fe-tile .mascot {
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
+}
+
+/* The pen to edit Watson: small frosted glass, quiet until you look for it. */
+.today-face-pen {
+  width: 20px;
+  height: 20px;
+  right: -3px;
+  bottom: -2px;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(28, 28, 32, 0.62);
+  backdrop-filter: blur(10px) saturate(160%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.today-face-pen svg {
+  width: 9px;
+  height: 9px;
+}
+.today-face-pen:hover {
+  filter: none;
+  color: #fff;
+  background:
+    radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.04) 62%),
+    rgba(var(--accent-rgb), 0.55);
+  box-shadow: var(--lit-glow);
+}
