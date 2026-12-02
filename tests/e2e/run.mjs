@@ -4940,6 +4940,31 @@ await scenario('Menu commands: "make this plain text" uses the app’s own menu;
   return 'Make Plain Text pressed by its path; greyed-out Copy explained, not pressed; Close asked first (No = nothing); "/plain" in the box listed it and Enter ran it with no model call'
 })
 
+await scenario('Windows: side by side, to the other screen, save and restore a layout', async () => {
+  await closeHome()
+  await reset(true)
+  const sets = async () => (await helper('/state')).windowSets
+  await overlay.evaluate(() => window.watson.ask('put Claude and Safari side by side'))
+  const a = await lastTurn(/^put Claude and Safari/)
+  assert(/Claude and Safari side by side on Built-in/.test(a.watson), `said: ${a.watson}`)
+  const s1 = (await sets()).at(-1)
+  // Claude (named first) on the left, sent last so it ends up in front.
+  assert(s1.length === 2 && s1[1].bundleId.includes('claude') && s1[1].x === 8 && s1[0].x === 764 && s1[0].w === 740, `moves: ${JSON.stringify(s1)}`)
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('move Safari to my other screen'))
+  const b = await lastTurn(/^move Safari/)
+  assert(/on LG UltraFine/.test(b.watson) && (await sets()).at(-1)[0].x === 1520, `other: ${b.watson}`)
+  await reset(true)
+  await overlay.evaluate(() => window.watson.ask('save this layout as coding'))
+  const c = await lastTurn(/^save this layout/)
+  assert(/Saved “coding”: TextEdit, Claude, Safari/.test(c.watson), `save: ${c.watson}`)
+  await overlay.evaluate(() => window.watson.ask('restore my coding layout'))
+  const d = await lastTurn(/^restore my coding/)
+  const s3 = (await sets()).at(-1)
+  assert(/Restored “coding” \(3 windows\)/.test(d.watson) && s3.at(-1).bundleId === s3.find((x) => x.x === 100)?.bundleId, `restore: ${d.watson} ${JSON.stringify(s3)}`)
+  return 'Claude left + Safari right (Claude in front); Safari filled the LG display; “coding” saved with 3 windows and put back with the front window last'
+})
+
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
   await closeHome()
   const before = (await apiRequests()).length

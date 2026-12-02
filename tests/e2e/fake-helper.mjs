@@ -20,7 +20,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+const log = { windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
@@ -632,6 +632,21 @@ async function handle(msg) {
       return reply(id, LOCATION)
     case 'apps.installed':
       return reply(id, (msg.bundleIds ?? []).filter((b) => INSTALLED.includes(b)))
+    case 'windows.list':
+      return reply(id, {
+        windows: [
+          { bundleId: USER_APP, app: 'TextEdit', title: 'Notes.txt', x: 100, y: 120, w: 700, h: 500 },
+          { bundleId: CLAUDE, app: 'Claude', title: 'Claude', x: 300, y: 80, w: 1000, h: 800 },
+          { bundleId: BROWSER, app: 'Safari', title: 'Docs', x: 200, y: 60, w: 1100, h: 820 },
+        ],
+        displays: [
+          { index: 0, name: 'Built-in Retina Display', main: true, x: 0, y: 25, w: 1512, h: 920 },
+          { index: 1, name: 'LG UltraFine', x: 1512, y: 0, w: 2560, h: 1415 },
+        ],
+      })
+    case 'windows.set':
+      log.windowSets.push(msg.windows)
+      return reply(id, { moved: (msg.windows ?? []).map((w) => w.bundleId) })
     case 'ax.menuPaths':
       // TextEdit's menus (a few), for the menu_command tool and the composer's "/".
       return reply(id, msg.bundleId === USER_APP ? [

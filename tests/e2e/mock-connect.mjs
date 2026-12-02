@@ -46,6 +46,14 @@ export function connectReply(body, text, results) {
     const out = /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/.exec(r)?.[1] ?? r.slice(0, 80)
     return { text: find ? `Your notes say: ${out}` : `Done: ${out}`, tools: [] }
   }
+  // Windows (arrange_windows).
+  const win = /^(put claude and safari side by side|move safari to my other screen|save this layout as coding|restore my coding layout)$/i.exec(text.trim().split('\n')[0])
+  if (win) {
+    const w = win[1].toLowerCase()
+    const input = w.startsWith('put') ? { action: 'arrange', apps: ['Claude', 'Safari'], layout: 'side_by_side' } : w.startsWith('move') ? { action: 'arrange', apps: ['Safari'], layout: 'full', display: 'other' } : w.startsWith('save') ? { action: 'save', name: 'coding' } : { action: 'restore', name: 'coding' }
+    if (!results.length) return call('arrange_windows', input)
+    return { text: r.split('\n')[0].replace(/^UNVERIFIED: /, '').slice(0, 160), tools: [] }
+  }
   // Menu commands (menu_command): plain text in the app the user was in; closing asks first.
   const menu = /^(make this plain text|close this document|copy this)$/i.exec(text.trim().split('\n')[0])
   if (menu) {

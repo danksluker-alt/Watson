@@ -74,6 +74,7 @@ import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
 import { codingAgents } from './codingAgents'
+import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
 import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
@@ -2776,6 +2777,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return `${note} The prompt is on the Send card to read or edit first.${used}`
     },
     menu: (p) => runMenu(p),
+    windows: (p) => arrangeWindows(p),
     coding: async (refresh) => {
       if (refresh) await codingAgents.refreshClaudeUsage()
       return codingAgents.status()
@@ -3749,6 +3751,63 @@ async function menuSearch(q: string): Promise<{ app: string; items: MenuEntry[] 
   if (!q) return { app: app.name, items: all.slice(0, 8) }
   const scored = all.map((e) => ({ e, s: menuScore(e, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
   return { app: app.name, items: scored.slice(0, 8).map((x) => x.e) }
+}
+
+// ---------------- Arranging windows ----------------
+
+const layoutsFile = () => path.join(app.getPath('userData'), 'layouts.json')
+function savedLayouts(): Record<string, SavedLayout> {
+  try {
+    return JSON.parse(fs.readFileSync(layoutsFile(), 'utf8')) as Record<string, SavedLayout>
+  } catch {
+    return {}
+  }
+}
+
+/** Moves windows into a layout, or saves / restores a named one (layouts.json). Window titles are never logged. */
+async function arrangeWindows(p: { action: 'arrange' | 'save' | 'restore' | 'list'; apps?: string[]; layout?: string; display?: string; name?: string }): Promise<string> {
+  if (!helper.ready) return 'The Mac helper isn’t running.'
+  const { windows, displays } = await helper.request<{ windows: WindowInfo[]; displays: Display[] }>('windows.list', {}, 8000)
+  if (p.action === 'list') {
+    const apps = [...new Set(windows.map((w) => w.app))]
+    return `Open windows: ${apps.join(', ') || 'none'}. Displays: ${displays.map((d) => `${d.index + 1}. ${d.name}${d.main ? ' (main)' : ''}`).join('; ')}. Saved layouts: ${Object.values(savedLayouts()).map((l) => l.name).join(', ') || 'none'}.`
+  }
+  if (p.action === 'save') {
+    const name = (p.name ?? '').trim()
+    if (!name) return 'What should this layout be called?'
+    const all = savedLayouts()
+    const seen = new Set<string>()
+    // One window per app (the front-most), as it is now.
+    const keep = windows.filter((w) => !seen.has(w.bundleId) && seen.add(w.bundleId)).slice(0, 12)
+    all[layoutKey(name)] = { name, at: Date.now(), windows: keep.map((w) => ({ bundleId: w.bundleId, app: w.app, title: w.title, x: w.x, y: w.y, w: w.w, h: w.h })) }
+    fs.writeFileSync(layoutsFile(), JSON.stringify(all, null, 2))
+    console.log(`[watson] layout saved (${keep.length} windows)`)
+    return `Saved “${name}”: ${keep.map((w) => w.app).join(', ')}.`
+  }
+  if (p.action === 'restore') {
+    const all = savedLayouts()
+    const l = all[layoutKey(p.name ?? '')]
+    if (!l) return `There's no saved layout called “${p.name ?? ''}”. Saved ones: ${Object.values(all).map((x) => x.name).join(', ') || 'none yet'}.`
+    const open = new Set(windows.map((w) => w.bundleId))
+    const here = l.windows.filter((w) => open.has(w.bundleId))
+    // The first saved window was the front one: it goes last, so it ends up in front again.
+    const r = await helper.request<{ moved: string[] }>('windows.set', { windows: [...here].reverse().map((w) => ({ bundleId: w.bundleId, x: w.x, y: w.y, w: w.w, h: w.h })) }, 10_000)
+    const closed = l.windows.filter((w) => !open.has(w.bundleId)).map((w) => w.app)
+    return `Restored “${l.name}” (${r.moved.length} window${r.moved.length === 1 ? '' : 's'}).${closed.length ? ` Not open now: ${closed.join(', ')}.` : ''}`
+  }
+  const target = p.apps?.length ? p.apps : [(await appFor())?.name ?? '']
+  const { found, missing } = windowsFor(target, windows)
+  if (!found.length) return `I don't see a window for ${target.filter(Boolean).join(', ') || 'that app'}. Open it first.`
+  const layout = (LAYOUTS as string[]).includes(p.layout ?? '') ? (p.layout as Layout) : found.length > 1 ? 'side_by_side' : 'full'
+  const display = pickDisplay(p.display, displays, displayOf(found[0], displays))
+  if (!display) return `I can't find the display “${p.display}”. Displays: ${displays.map((d) => d.name).join(', ')}.`
+  const frames = layoutFrames(layout, display, found.length)
+  // The first named window goes last so it ends up in front.
+  const moves = found.map((w, i) => ({ bundleId: w.bundleId, title: w.title, ...frames[i] })).reverse()
+  const r = await helper.request<{ moved: string[] }>('windows.set', { windows: moves }, 10_000)
+  console.log(`[watson] arranged ${r.moved.length} windows`)
+  if (!r.moved.length) return `UNVERIFIED: macOS didn't let me move ${found.map((w) => w.app).join(' and ')}.`
+  return `Done: ${found.map((w) => w.app).join(' and ')} ${layout.replace(/_/g, ' ')} on ${display.name}.${missing.length ? ` Not open: ${missing.join(', ')}.` : ''}`
 }
 
 // ---------------- Glance: what the pill can show on its own ----------------

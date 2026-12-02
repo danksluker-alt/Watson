@@ -1137,6 +1137,66 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
 // MARK: - Accessibility: drive other apps
 
+/// Window arranging (read and move other apps' windows through Accessibility). Frames are in the global top-left
+/// coordinate space Accessibility uses (the main display's top-left corner is 0,0; y grows downward).
+enum Windows {
+    static func frame(_ w: AXUIElement) -> CGRect? {
+        var pRef: AnyObject?, sRef: AnyObject?
+        var p = CGPoint.zero, sz = CGSize.zero
+        guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pRef) == .success, let pv = pRef, AXValueGetValue(pv as! AXValue, .cgPoint, &p),
+              AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sRef) == .success, let sv = sRef, AXValueGetValue(sv as! AXValue, .cgSize, &sz) else { return nil }
+        return CGRect(origin: p, size: sz)
+    }
+
+    /// The displays' usable areas (without menu bar and Dock), top-left coordinates, the main display first.
+    static func displays() -> [[String: Any]] {
+        guard let main = NSScreen.screens.first else { return [] }
+        let top = main.frame.maxY
+        return NSScreen.screens.enumerated().map { i, sc in
+            let v = sc.visibleFrame
+            return ["index": i, "name": sc.localizedName, "x": v.minX, "y": top - v.maxY, "w": v.width, "h": v.height, "main": i == 0]
+        }
+    }
+
+    /// Visible windows of regular apps (title, app, frame), front-most app first. Minimized and tiny ones are left out.
+    static func list() -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isHidden }
+            .sorted { a, _ in a.processIdentifier == front }
+        for app in apps.prefix(30) {
+            guard let b = app.bundleIdentifier, b != Bundle.main.bundleIdentifier else { continue }
+            let el = AXUIElementCreateApplication(app.processIdentifier)
+            for w in AX.windows(el).prefix(8) {
+                if (AX.attr(w, kAXMinimizedAttribute) as? Bool) == true { continue }
+                guard let f = frame(w), f.width > 80, f.height > 60 else { continue }
+                out.append(["bundleId": b, "app": app.localizedName ?? b, "title": AX.string(w, kAXTitleAttribute) ?? "", "x": f.minX, "y": f.minY, "w": f.width, "h": f.height])
+            }
+        }
+        return out
+    }
+
+    /// Moves and sizes an app's window (its main window, or the one whose title contains `title`), then raises it.
+    static func set(bundleId: String, title: String?, rect: CGRect, raise: Bool) -> Bool {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { return false }
+        let el = AXUIElementCreateApplication(app.processIdentifier)
+        let list = AX.windows(el)
+        let w = title.flatMap { t in list.first { (AX.string($0, kAXTitleAttribute) ?? "").localizedCaseInsensitiveContains(t) } } ?? AX.mainWindow(el)
+        guard let win = w else { return false }
+        if (AX.attr(win, kAXMinimizedAttribute) as? Bool) == true { AXUIElementSetAttributeValue(win, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
+        var p = rect.origin, sz = rect.size
+        // Position, size, then position again: a window moved to another display may be resized by the system first.
+        if let pv = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, pv) }
+        if let sv = AXValueCreate(.cgSize, &sz) { AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, sv) }
+        if let pv = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, pv) }
+        if raise {
+            AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+            app.activate()
+        }
+        return true
+    }
+}
+
 enum AX {
     static func attr(_ el: AXUIElement, _ name: String) -> AnyObject? {
         var v: AnyObject?
@@ -3829,6 +3889,25 @@ func handle(_ msg: [String: Any]) {
     case "apps.installed":
         let ids = msg["bundleIds"] as? [String] ?? []
         reply(id, data: ids.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
+    case "windows.list":
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            var displays: [[String: Any]] = []
+            DispatchQueue.main.sync { displays = Windows.displays() }
+            reply(id, data: ["windows": Windows.list(), "displays": displays])
+        }
+    case "windows.set":
+        // Moves windows: [{bundleId, title?, x, y, w, h}], the last one raised (front). Only windows Watson was asked about.
+        let items = msg["windows"] as? [[String: Any]] ?? []
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
+            var moved: [String] = []
+            for (i, w) in items.enumerated() {
+                guard let b = w["bundleId"] as? String, let x = w["x"] as? Double, let y = w["y"] as? Double, let ww = w["w"] as? Double, let hh = w["h"] as? Double else { continue }
+                if Windows.set(bundleId: b, title: w["title"] as? String, rect: CGRect(x: x, y: y, width: ww, height: hh), raise: i == items.count - 1 || (w["raise"] as? Bool ?? false)) { moved.append(b) }
+            }
+            reply(id, data: ["moved": moved])
+        }
     case "frontmost":
         if let f = AX.frontmost() { reply(id, data: ["bundleId": f.bundleId, "name": f.name]) } else { reply(id, data: [String: String]()) }
     case "browser.default":

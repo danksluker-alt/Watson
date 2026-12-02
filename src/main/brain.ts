@@ -92,6 +92,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** Arrange, save or restore app windows (index.ts arrangeWindows). */
+  windows?: (p: { action: 'arrange' | 'save' | 'restore' | 'list'; apps?: string[]; layout?: string; display?: string; name?: string }) => Promise<string>
   /** An app's menu commands: list them, or press one (risky ones ask first). index.ts runMenu. */
   menu?: (p: { app?: string; command?: string; filter?: string }) => Promise<string>
   /** Coding agents' status and plan limits (codingAgents.ts). */
@@ -524,6 +526,22 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { app: { type: 'string' }, command: { type: 'string' }, filter: { type: 'string' } } },
     },
     {
+      name: 'arrange_windows',
+      description:
+        'Arrange app windows: "put Claude and Safari side by side", "Xcode on the left", "move this to my other screen", "make Notes full screen" (not macOS full screen: fills the display), "save this layout as coding", "restore my coding layout". action arrange (apps in the order they go: left to right, or main first), save, restore or list (the open windows and displays). apps = app names (leave out for the app the user was in). layout side_by_side | left | right | top | bottom | full | center | thirds | grid | main_and_side. display = this | other | main | a number | part of its name.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['arrange', 'save', 'restore', 'list'] },
+          apps: { type: 'array', items: { type: 'string' } },
+          layout: { type: 'string', enum: ['side_by_side', 'left', 'right', 'top', 'bottom', 'full', 'center', 'thirds', 'grid', 'main_and_side'] },
+          display: { type: 'string' },
+          name: { type: 'string', description: 'For save/restore: the layout\'s name' },
+        },
+        required: ['action'],
+      },
+    },
+    {
       name: 'save_link',
       description: 'Keep a website in the dashboard\'s Library for quick access ("save this page", "keep this site"). Leave url out for the page open in the user\'s browser.',
       input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
@@ -839,7 +857,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1573,6 +1591,21 @@ export class Brain {
           if (act !== 'submit') return said
           const status = /^Submitted/.test(said) ? 'done' : /^Not submitted/.test(said) ? 'failed' : 'pending'
           return outcome({ tool: name, status, what: 'the form', ...(status === 'failed' ? { why: said.replace(/^Not submitted:\s*/, '') } : {}) }, said)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
+      }
+      case 'arrange_windows': {
+        if (!host.windows) return 'Arranging windows isn\'t available here.'
+        const p = (input ?? {}) as Parameters<NonNullable<ToolHost['windows']>>[0]
+        if (p.action === 'list') return host.windows(p)
+        const a = host.activity(p.action === 'save' ? 'Saving the layout' : p.action === 'restore' ? 'Putting windows back' : 'Arranging windows')
+        try {
+          const said = await host.windows(p)
+          const ok = /^(Done|Saved|Restored)/.test(said)
+          host.finishActivity(a, ok)
+          return ok ? outcome({ tool: name, status: 'done', what: 'the windows' }, said) : said
         } catch (e) {
           host.finishActivity(a, false)
           throw e
