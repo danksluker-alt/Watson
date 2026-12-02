@@ -1798,6 +1798,8 @@ await scenario('Now playing: the song in the pill, play/pause and next on hover,
     const d = screen.getPrimaryDisplay()
     screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 200, y: d.workArea.y + 200 })
   })
+  // The invisible test window ignores the mouse, so "the pointer left" is sent by hand (React listens for mouseout).
+  await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
   await until(async () => !(await overlay.$('.pill.quick')), 3000).catch(() => {})
   await overlay.evaluate(() => window.watson.setPillShape('notch'))
   try {
@@ -3852,9 +3854,12 @@ await scenario('Particle orb: every area shape, a morph mid-way, the pill sizes,
   await win.click(`${card} .brain-card-orb`)
   await win.keyboard.press('Escape')
   await win.waitForSelector('.brain-sheet', { state: 'detached', timeout: 3000 })
-  // The pill: still a small orb (24 px as a circle, 4% more while the pointer lifts it).
-  const pill = await overlay.$eval('.pill .porb', (e) => ({ w: e.getBoundingClientRect().width, c: e.querySelector('canvas')?.width }))
-  assert(pill.w >= 21 && pill.w <= 25.5 && pill.c >= 22, `pill orb ${JSON.stringify(pill)}`)
+  // The pill: still a small orb (24 px as a circle, 4% more while the pointer lifts it), or Watson's face in its place
+  // (the face setting, on by default).
+  if (await overlay.$('.pill .porb')) {
+    const pill = await overlay.$eval('.pill .porb', (e) => ({ w: e.getBoundingClientRect().width, c: e.querySelector('canvas')?.width }))
+    assert(pill.w >= 21 && pill.w <= 25.5 && pill.c >= 22, `pill orb ${JSON.stringify(pill)}`)
+  } else assert(await overlay.$('.pill .mascot'), 'neither the orb nor the face on the pill')
   // Drawing stops while the window is hidden and starts again when it is back.
   const frames = () => win.evaluate(() => window.__watsonOrbFrames ?? 0)
   const f0 = await frames()

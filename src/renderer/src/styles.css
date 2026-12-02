@@ -17021,3 +17021,15 @@ html[data-appearance='glass'] .card {
 .setup-chip.rich.on .rich-text span {
   color: rgba(255, 255, 255, 0.78);
 }
+
+/* A view on its way out never takes clicks, even if its exit animation was cut short by a quick change (a text box
+   opened and closed within ~150 ms once stayed on top of the pill and swallowed the next click). */
+.island[data-mode='pill'] [data-layer]:not([data-layer='pill']),
+.island[data-mode='compact'] [data-layer]:not([data-layer='compact']),
+.island[data-mode='dictate'] [data-layer]:not([data-layer='dictate']),
+.island[data-mode='panel'] [data-layer]:not([data-layer='panel']),
+.island[data-mode='accessory'] [data-layer]:not([data-layer='accessory']),
+.island[data-mode='drop'] [data-layer]:not([data-layer='drop']),
+.island[data-mode='shelf'] [data-layer]:not([data-layer='shelf']) {
+  pointer-events: none !important;
+}
