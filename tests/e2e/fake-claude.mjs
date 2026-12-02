@@ -51,9 +51,9 @@ async function run() {
     const list = await call('list')
     if (!list.tools.some((t) => t.name === 'add_reminder')) answer = 'No reminder tool.'
     else {
-      out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__watson__add_reminder', input: { title: 'Call Mom' } }] } })
-      const r = await call('call', 'add_reminder', { title: 'Call Mom' })
-      answer = r.ok ? 'Done, I added Call Mom to your reminders.' : `It failed: ${r.error}`
+      out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__watson__add_reminder', input: { title: 'Call Grandma' } }] } })
+      const r = await call('call', 'add_reminder', { title: 'Call Grandma' })
+      answer = r.ok ? 'Done, I added Call Grandma to your reminders.' : `It failed: ${r.error}`
     }
   } else if (/you sort a person|output json/i.test(arg('--system-prompt') || '')) {
     answer = '{"items":[]}'

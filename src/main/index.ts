@@ -188,6 +188,14 @@ function load(win: BrowserWindow, hash = '') {
 
 /** Tests run the real app; WATSON_INVISIBLE keeps its windows off the user's screen (still rendered for screenshots). */
 const INVISIBLE = Boolean(process.env.WATSON_INVISIBLE)
+// Test windows are see-through: Chromium would otherwise treat them as hidden or covered and slow their animation
+// frames, so the motion checks saw a single frame. Test mode only.
+if (INVISIBLE) {
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+}
 
 function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions): BrowserWindow {
   const win = new BrowserWindow({
@@ -196,7 +204,9 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
     webPreferences: { preload: PRELOAD(), sandbox: true, contextIsolation: true, backgroundThrottling: !INVISIBLE },
   })
   if (INVISIBLE) {
-    win.setOpacity(0)
+    // 1%, not 0: Chromium stops drawing a fully transparent window (2 frames a second), so animations and the
+    // motion checks would stall. 1% is invisible to the eye.
+    win.setOpacity(0.01)
     // A test window is still on the user's screen, just see-through: the real mouse must never reach it
     // (a drag across the top of the screen once held the invisible pill into "Move or reshape", and the
     // pointer passing by opened its hover buttons). Playwright's clicks come through the page itself.

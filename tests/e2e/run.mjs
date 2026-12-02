@@ -1720,7 +1720,8 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
       const b = await notchBox()
       const w = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().width)
       seen = { ...b, w, restH: rest.h }
-      return w > 240 && Math.abs(b.h - rest.h) <= 1 ? { ...b, w } : null
+      // Wide, and no deeper than at rest (it never grows down for a peek).
+      return w > 240 && b.h <= rest.h + 1 ? { ...b, w } : null
     }, 3000, 50).catch(() => {
       throw new Error(`the peek: ${JSON.stringify(seen)}`)
     })
@@ -2096,13 +2097,14 @@ await scenario('On the Claude plan: no API call, Watson’s tools still run, Set
   try {
     const before = (await apiRequests()).length
     const adds = ((await helper('/state')).reminderAdds ?? []).length
-    await talk('Remind me to call Mom tonight')
+    // A reminder no earlier scenario made ("Call Mom" already exists by now, and Watson never adds it twice).
+    await talk('Remind me to call Grandma tonight')
     await until(async () => ((await helper('/state')).reminderAdds ?? []).length > adds, 15_000)
-    await until(async () => (await spokenText()).includes('Call Mom to your reminders'), 10_000)
+    await until(async () => (await spokenText()).includes('Call Grandma to your reminders'), 10_000)
     assert((await apiRequests()).length === before, `${(await apiRequests()).length - before} API calls on the plan`)
     const runs = fs.readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
     const last = runs.at(-1)
-    assert(last.tools && /haiku/.test(last.model) && /remind me to call mom/i.test(last.prompt), `run: ${JSON.stringify(last)}`)
+    assert(last.tools && /haiku/.test(last.model) && /remind me to call grandma/i.test(last.prompt), `run: ${JSON.stringify(last)}`)
     assert(await overlay.evaluate(() => window.watson.planStatus().then((p) => p.installed && p.signedIn)), 'plan status')
     return `answered through Claude Code (${last.model}), add_reminder ran in Watson, 0 API calls`
   } finally {
@@ -2550,12 +2552,20 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   const win = existing ?? (await opened)
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
+  // An agent's computer left open by an earlier scenario would cover the sidebar.
+  if (await win.$('.ag-computer')) {
+    await win.keyboard.press('Escape')
+    await until(async () => !(await win.$('.ag-computer')), 3000).catch(() => {})
+  }
   await win.click('nav button:has-text("Conversation")')
   await win.waitForSelector('.bubble.you', { timeout: 10_000 })
   const you = await win.$$eval('.bubble.you', (els) => els.length)
   assert(you >= 5, `only ${you} requests in the history`)
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27-window-chat.png') })
+  // The layout is made the first time it's read; an earlier scenario may have opened the dashboard before most
+  // widgets were asked about, so start over from what's been asked so far.
+  await overlay.evaluate(() => window.watson.setSettings({ dashboardWidgets: null }))
   await win.click('nav button:has-text("Widgets")')
   await win.waitForSelector('.wt-tile', { timeout: 10_000 })
   // Watson's widgets: the first layout comes from what was asked about (newest of each, widget kinds only).
@@ -3594,7 +3604,8 @@ await scenario('Daily brief: "Good morning, Watson" runs on this Mac', async () 
   const kinds = await overlay.$$eval('.brief-sec', (els) => els.map((e) => e.dataset.kind))
   for (const k of ['weather', 'calendar', 'reminders', 'news']) assert(kinds.includes(k), `sections: ${kinds.join(',')}`)
   const text = await overlay.textContent('.brief-card')
-  assert(text.includes('Send invoice to Acme') && text.includes('Overdue'), `reminders: ${text.slice(0, 300)}`)
+  // (The overdue one, "Renew passport", may already be checked off by an earlier scenario.)
+  assert(text.includes('Send invoice to Acme') && (text.includes('Overdue') || !text.includes('Renew passport')), `reminders: ${text.slice(0, 300)}`)
   // BBC and NPR both ran the rates story: it is listed once.
   const news = await overlay.$$eval('.brief-sec[data-kind="news"] .brief-title', (els) => els.map((e) => e.textContent))
   assert(news.length >= 3 && news.filter((n) => /central bank/i.test(n)).length === 1, `headlines: ${news.join(' | ')}`)
