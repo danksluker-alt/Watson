@@ -709,7 +709,7 @@ async function handle(msg) {
       }
       if (target === CLAUDE && msg.newChat) {
         const title = autoTitle(msg.text)
-        claudeChats.list = [title, ...claudeChats.list.filter((t) => t !== title)].slice(0, 8)
+        claudeChats.list = [title, ...claudeChats.list.filter((t) => t !== title)].slice(0, 40)
         claudeChats.current = title
       }
       // Claude Duet (a place inside the Claude app): switched to and checked first, or nothing is pasted.
