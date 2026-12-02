@@ -193,6 +193,23 @@ export async function appendToNote(query: string, text: string): Promise<NotesDa
   return { id: pick.note.id, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
 }
 
+/** Notes whose title has these words (a place being picked: "quote" → "Quotes", "Quote book"), newest first. */
+export async function notesTitled(words: string): Promise<NoteCandidate[]> {
+  return (await candidates(words)).sort((a, b) => b.modified - a.modified)
+}
+
+/** Adds lines to the end of one note, by its id (a place Watson remembers), and reads it back. */
+export async function appendById(id: string, text: string): Promise<NotesData & { id: string }> {
+  if (!text.trim()) throw new Error('Say what to add to the note.')
+  await osascript(`-- watson:append
+    tell application "Notes"
+      set x to note id ${asString(id)}
+      set body of x to (body of x) & ${asString(noteLinesHtml(text))}
+    end tell`, 20_000)
+  const n = await readById(id)
+  return { id, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
+}
+
 /** Whether a note with this id exists (an add read back by id). */
 export async function noteExists(id: string): Promise<boolean> {
   const out = await osascript(`-- watson:exists

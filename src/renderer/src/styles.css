@@ -19758,3 +19758,72 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   opacity: 0;
   pointer-events: none;
 }
+
+/* "Where should this go?" (save_to): what will be kept, then where. */
+.place-pick .place-preview {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-left: 2px solid rgba(var(--accent-rgb), 0.7);
+  border-radius: 0 8px 8px 0;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--label-2);
+  white-space: pre-line;
+  max-height: 120px;
+  overflow: hidden;
+}
+.place-pick .choice.make .choice-mark {
+  font-weight: 700;
+  color: rgb(var(--accent-rgb));
+}
+
+/* App logos on cards (components/AppMark.tsx): the real icon, or our drawn stand-in. */
+.app-mark {
+  display: block;
+  flex: none;
+  border-radius: 22%;
+}
+.app-mark.drawn {
+  border-radius: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+.choice-app {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.choice-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 11px/1 var(--font);
+  color: #fff;
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 0 2px #1c1c1f;
+}
+.msg-via {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* A message with pictures: they show as they'll arrive, on the right like the bubble. */
+.msg-images {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+.msg-images img {
+  max-width: 62%;
+  max-height: 180px;
+  border-radius: 14px;
+  object-fit: cover;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.35);
+}

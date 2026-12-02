@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
 import type { AskData, Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
@@ -112,13 +112,17 @@ import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
-import { createNoteHtml, showNote } from './tools/notes'
+import { relatedFor, relationOf } from '@shared/relations'
+import type { AppMarkName } from '@shared/types'
+import { appendById, createNote, createNoteHtml, noteExists, notesTitled, recentNotes, showNote } from './tools/notes'
+import { Places } from './places'
+import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, type PlaceOption } from '@shared/places'
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
 import { calculate, findAppName, isRetry, formatNumber, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { contactPhoto, groupChats, pickPhone, sendIMessage, sendToChat, sendWhatsApp } from './tools/messaging'
+import { contactPhoto, groupChats, myRelatedNames, pickPhone, sendIMessage, sendIMessageFiles, sendToChat, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
 import { findContacts } from './tools/contacts'
 
@@ -1612,7 +1616,7 @@ function mutedNotice(text: string) {
   if (BrowserWindow.getFocusedWindow()) return
   const body = readable(text).replace(/\s+/g, ' ').trim()
   // A finished hand-off already posted its own notification with these words: not a second one.
-  if (recentNotes.some((n) => Date.now() - n.at < 15_000 && n.body.length > 12 && body.includes(n.body.slice(0, 60)))) return
+  if (notedLately.some((n) => Date.now() - n.at < 15_000 && n.body.length > 12 && body.includes(n.body.slice(0, 60)))) return
   new Notification({ title: 'Watson', body: body.length > 220 ? `${body.slice(0, 217)}…` : body, silent: false }).show()
 }
 
@@ -2317,6 +2321,24 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return mode === 'voice' ? speakText(said) : goIdle()
     }
   }
+  // "Where should this go?" on screen: "the first one", "Quotes", "a new note" picks; "don't save it" drops it.
+  const placeCard = store.state.panel?.blocks.find((b): b is Extract<Block, { type: 'choices' }> => b.type === 'choices' && Boolean(b.data.pickPlace) && pendingPlaces.has(b.data.pickPlace!))
+  if (placeCard) {
+    const id = placeCard.data.pickPlace!
+    if (/^(don'?t|do not|never ?mind|cancel|forget it|no)\b.{0,20}$/i.test(text.trim())) {
+      void pickPlace(id, -1)
+      return goIdle()
+    }
+    const said = text.trim().toLowerCase()
+    const newOne = /\bnew (note|list)\b/.exec(said)
+    const byNew = newOne ? placeCard.data.options.findIndex((o) => o.title.toLowerCase().startsWith(`new ${newOne[1]}`)) : -1
+    const a = byNew >= 0 ? { type: 'options' as const, picks: [byNew] } : parseAskAnswer(text, { kind: 'options', agent: 'Watson', options: placeCard.data.options })
+    if (a?.type === 'options' && a.picks.length) {
+      store.set({ phase: 'thinking', reply: '' })
+      await pickPlace(id, a.picks[0])
+      return
+    }
+  }
   // "Which chat?" waiting: a number, "new chat" or a title picks; anything else moves on and the
   // request waits in the pill.
   const lastPick = [...chatPicks.values()].pop()
@@ -2872,11 +2894,22 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       console.log(`[watson] scheduled a ${frozen.kind} send`)
       return `Scheduled: it goes to ${sendTarget(frozen)} ${when}. It's in Automations if they want to cancel it.`
     },
-    sendMessage: async (to, text, via) => {
+    sendMessage: async (to, text, via, files) => {
       const words = text.trim()
-      if (!words) return 'Say what the message should say.'
-      // Who: a number as given, else the Contacts match (one clear person, or ask which).
+      // Files dropped on Watson (a screenshot): only real files that are there now; never a folder.
+      const attach = (files ?? []).map((f) => attachedFile(f.replace(/^~(?=\/)/, os.homedir()))).filter((f): f is NonNullable<ReturnType<typeof attachedFile>> => Boolean(f && !f.isDir))
+      if (files?.length && !attach.length) return 'Not sent: the file isn’t there anymore. Drop it on Watson again.'
+      if (!words && !attach.length) return 'Say what the message should say.'
+      if (attach.length && via === 'whatsapp') return 'Not sent: WhatsApp can’t take files from Watson. Ask whether to send it with Messages instead.'
+      // Who: a number as given, a relation from the user's own card ("my wife"), else the Contacts match (one clear person, or ask which).
       let name = to.trim()
+      const rel = relationOf(name)
+      if (rel) {
+        const who = relatedFor(rel.word, await myRelatedNames())
+        if (!who.length) return `Not sent: I don't know who your ${rel.word} is. Ask their name, then remember it with the brain tool ("${rel.word}: <name>") so next time is quicker; then send it.`
+        if (who.length > 1) return `Which ${rel.word}: ${who.join(' or ')}? Ask which one (nothing was sent).`
+        name = who[0]
+      }
       let number = looksLikePhone(name) ? name : ''
       let photo: string | undefined
       // "The company group chat": a Messages group chat by its name (WhatsApp groups can't be reached by link).
@@ -2909,8 +2942,31 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       // WhatsApp's link needs the country code: a number saved without one gets the Mac's region's.
       const waNumber = app === 'WhatsApp' ? whatsAppNumber(number, macRegion()) : null
       if (app === 'WhatsApp' && !waNumber) return `Not sent: ${name}'s number (${number}) has no country code, so WhatsApp can't find them. Add it in Contacts (like +1 801…), or say the whole number.`
-      const ok = await approve(`Send to ${name}?`, words, 'Send', { text: words, to: number, via: app }, { contact: { name, detail: number, photo, via: app } })
+      const files2 = attach.map(({ isDir: _d, ...f }) => f)
+      // Pictures show on the card as they'll arrive (small copies, on screen only; the files go as they are).
+      const images = files2
+        .filter((f) => /\.(png|jpe?g|heic|gif|webp|tiff?|bmp)$/i.test(f.path))
+        .slice(0, 3)
+        .map((f) => {
+          try {
+            const img = nativeImage.createFromPath(f.path)
+            return img.isEmpty() ? '' : img.resize({ width: Math.min(560, img.getSize().width || 560) }).toDataURL()
+          } catch {
+            return ''
+          }
+        })
+        .filter(Boolean)
+      const ok = await approve(`Send to ${name}?`, words, 'Send', { text: words, to: number, via: app, ...(files2.length ? { files: files2.map((f) => f.path) } : {}) }, { contact: { name, detail: number, photo, via: app, appIcon: await appIcon(app === 'WhatsApp' ? 'whatsapp' : 'messages'), ...(images.length ? { images } : {}) }, ...(files2.length ? { files: files2 } : {}) })
       if (!ok) return 'Not sent: the user didn’t send it.'
+      if (files2.length) {
+        try {
+          await sendIMessageFiles(number, ok.text, files2.map((f) => f.path))
+        } catch (e) {
+          throw new Error(`Messages didn't send it: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        console.log(`[watson] message with ${files2.length} file(s) sent with Messages`)
+        return `Sent it to ${name} with Messages${files2.length > 1 ? ` (${files2.length} files)` : ''}.`
+      }
       try {
         if (app === 'WhatsApp') {
           const r = await sendWhatsApp(waNumber!, ok.text)
@@ -3013,6 +3069,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     recordings: async (a) => recordingsTool(a),
     imageText: async (a) => imageText(a),
     openVideo: async (id) => openVideo(id),
+    saveTo: async (req) => saveToPlace(req),
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -3648,7 +3705,7 @@ function droppedNote(): string {
   if (!droppedForTurn.length) return ''
   const list = droppedForTurn.map((f) => `${f.name} (${f.path})`).join('; ')
   droppedForTurn = []
-  return `The user dropped these files on Watson with this request: ${list}. To give them to an AI, pass these exact paths in attach_files.`
+  return `The user dropped these files on Watson with this request: ${list}. To give them to an AI, pass these exact paths in attach_files; to send them to a person ("send it to my wife"), pass them as message_person files; to read text in an image, use image_text.`
 }
 
 async function submitDraft(text: string, target: string) {
@@ -4230,6 +4287,130 @@ function chooseChat(job: DelegationData, question: string, options: { title: str
   })
 }
 
+// ---------------- App icons (the real ones, from the Mac) ----------------
+
+const APP_PATHS: Record<AppMarkName, string[]> = {
+  notes: ['/System/Applications/Notes.app'],
+  reminders: ['/System/Applications/Reminders.app'],
+  messages: ['/System/Applications/Messages.app'],
+  mail: ['/System/Applications/Mail.app'],
+  whatsapp: ['/Applications/WhatsApp.app'],
+}
+const appIconCache = new Map<AppMarkName, string | null>()
+/** The app's own icon as a small data URL (cached), or undefined (tests, or the app isn't there: a drawn mark is used). */
+async function appIcon(name: AppMarkName): Promise<string | undefined> {
+  if (process.env.WATSON_FAKE_OS || process.platform !== 'darwin') return undefined
+  if (appIconCache.has(name)) return appIconCache.get(name) ?? undefined
+  let url: string | null = null
+  for (const p of APP_PATHS[name]) {
+    if (!fs.existsSync(p)) continue
+    try {
+      url = (await app.getFileIcon(p, { size: 'normal' })).toDataURL()
+      break
+    } catch {
+      /* next */
+    }
+  }
+  appIconCache.set(name, url)
+  return url ?? undefined
+}
+const withIcons = async <T extends { app?: AppMarkName }>(options: T[]): Promise<(T & { icon?: string })[]> => Promise.all(options.map(async (o) => (o.app ? { ...o, icon: await appIcon(o.app) } : o)))
+
+// ---------------- Keeping words in a named place (save_to) ----------------
+
+const places = new Places()
+type SaveRequest = { place: string; text?: string; items?: string[]; kind?: 'note' | 'list' | 'any'; style?: string }
+/** "Where should this go?" cards waiting for a tap or a spoken pick, by id. */
+const pendingPlaces = new Map<string, { key: string; options: PlaceOption[]; req: SaveRequest; at: number }>()
+let placeSeq = 0
+
+/** Writes into a place; a new note or list is made first. Remembers the place under its key. Returns what to say. */
+async function writePlace(where: Place | Exclude<PlaceOption, { kind: 'browse' }>, req: SaveRequest, key: string, learned: boolean): Promise<{ said: string; blocks: Block[] }> {
+  const remember = (p: Place) => {
+    const was = places.get(key)
+    places.set(key, p)
+    return learned && !(was && JSON.stringify(was) === JSON.stringify(p))
+  }
+  const named = (p: Place) => (p.kind === 'note' ? `“${p.title}”` : `your ${p.name} list`)
+  const later = (p: Place) => ` I'll keep ${key === 'note' ? 'these' : `${key}${/s$/.test(key) ? '' : 's'}`} in ${named(p)} from now on.`
+  if (where.kind === 'note' || where.kind === 'newNote') {
+    const body = noteText(req.text, req.items)
+    if (!body) throw new Error('Nothing to save.')
+    const r = where.kind === 'note' ? await appendById(where.id, body) : await createNote(where.title, body)
+    const place: Place = { kind: 'note', id: r.id, title: r.open?.title ?? (where.kind === 'note' ? where.title : where.title) }
+    const learnedNow = remember(place)
+    console.log(`[watson] saved to a note (${where.kind === 'newNote' ? 'new' : 'existing'})`)
+    return { said: `${where.kind === 'newNote' ? `Started a new note, “${place.title}”, with it.` : `Added to ${named(place)}.`}${learnedNow ? later(place) : ''}`, blocks: r.open ? [{ type: 'notes', data: { notes: [], open: r.open } }] : [] }
+  }
+  const items = listItems(req.text, req.items)
+  if (!items.length) throw new Error('Nothing to add to the list.')
+  const name = where.kind === 'list' ? where.name : where.name
+  const res = await addReminders(helper, { items: items.map((title) => ({ title })), list: name })
+  const place: Place = { kind: 'list', name: res.list }
+  const learnedNow = remember(place)
+  const data = await getReminders(helper, res.list, res.added[0]).catch(() => null)
+  return { said: `${res.added.length ? `Added ${res.added.length === 1 ? res.added[0] : `${res.added.length} things`} to ${res.list}.` : `All of it was already on ${res.list}.`}${learnedNow ? later(place) : ''}`, blocks: data ? [{ type: 'reminders', data }] : [] }
+}
+
+/** save_to: the remembered place, else one clear fit, else a card that asks (nothing is saved before a pick). */
+async function saveToPlace(req: SaveRequest): Promise<{ said: string; blocks?: Block[]; asked?: boolean }> {
+  const key = placeKey(req.place)
+  const want = req.kind ?? 'any'
+  const known = places.get(key)
+  if (known && (want === 'any' || want === known.kind)) {
+    // A note that was deleted since: forget it and ask again.
+    const there = known.kind === 'note' ? await noteExists(known.id).catch(() => true) : true
+    if (there) return writePlace(known, req, key, false)
+    places.forget(key)
+  }
+  const notes = want === 'list' ? [] : await notesTitled(key).catch(() => [])
+  const lists = want === 'note' ? [] : (await helper.request<{ list: string }[]>('reminders.list', {}, 30_000).catch(() => [])).map((r) => r.list)
+  const r = placeOptions(req.place, notes, lists, want)
+  if (r.auto) return writePlace(r.auto, req, key, true)
+  const id = `place-${++placeSeq}`
+  pendingPlaces.set(id, { key, options: r.options, req, at: Date.now() })
+  const preview = noteText(req.text, req.items)
+  const card: Block = { type: 'choices', data: { preview: preview.length > 280 ? `${preview.slice(0, 277)}…` : preview, options: await withIcons(r.options.map(optionLabel)), pickPlace: id } }
+  return { said: 'Asked where with a card; nothing is saved until they pick. Say one short sentence like "Where should I keep it?" (never list the options).', blocks: [card], asked: true }
+}
+
+/** A tap (or a spoken number) on the "Where should this go?" card. -1: don't save. */
+async function pickPlace(id: string, index: number) {
+  const p = pendingPlaces.get(id)
+  if (!p) return
+  pendingPlaces.delete(id)
+  const drop = () => {
+    const panel = store.state.panel
+    if (panel) store.set({ panel: { ...panel, blocks: panel.blocks.filter((b) => !(b.type === 'choices' && b.data.pickPlace === id)) } })
+  }
+  const choice = p.options[index]
+  // "Another note…": the same card, now listing recent notes (and the new one), still nothing saved.
+  if (choice?.kind === 'browse') {
+    const recent = (await recentNotes(8).catch(() => ({ notes: [] as { id: string; title: string }[] }))).notes.filter((n) => n.id && !p.options.some((o) => o.kind === 'note' && o.id === n.id))
+    const options: PlaceOption[] = [...recent.map((n) => ({ kind: 'note' as const, id: n.id, title: n.title })), ...p.options.filter((o) => o.kind === 'newNote')]
+    pendingPlaces.set(id, { ...p, options, at: Date.now() })
+    const panel = store.state.panel
+    const shown = await withIcons(options.map(optionLabel))
+    if (panel) store.set({ panel: { ...panel, blocks: panel.blocks.map((b) => (b.type === 'choices' && b.data.pickPlace === id ? { ...b, data: { ...b.data, options: shown, question: 'Which note?' } } : b)) } })
+    return
+  }
+  if (!choice) {
+    drop()
+    return announce('Okay, I didn’t save it.', null, 'turn')
+  }
+  try {
+    const r = await writePlace(choice, p.req, p.key, true)
+    const panel = store.state.panel
+    const rest = (panel?.blocks ?? []).filter((b) => !(b.type === 'choices' && b.data.pickPlace === id) && b.type !== 'notes' && b.type !== 'reminders')
+    store.set({ panel: { title: panel?.title ?? 'Saved', blocks: [...rest, ...r.blocks] }, expanded: true })
+    history.addTurn({ mode: 'text', you: '', watson: r.said })
+    announce(r.said, null, 'turn')
+  } catch (e) {
+    drop()
+    store.set({ error: e instanceof Error ? e.message : String(e), expanded: true })
+  }
+}
+
 const delegations = new Delegations({
   takeAnswer: async (jobId, agent, reply) => takeConnectorAnswer(jobId, reply) ?? takeRecordingAnswer(jobId, agent, reply),
   // "Try again" after a failed hand-off sends that same request again (in a new chat), nothing guessed from earlier talk.
@@ -4671,10 +4852,10 @@ function openVideo(id: string): Promise<void> {
 /** Notifications (tests record them instead: nothing appears on the owner's screen). */
 type NoteSeam = { __watsonNotes?: { title: string; body: string }[]; __watsonNoteClicks?: (() => void)[] }
 /** What was notified lately (bodies only, memory only): so the same words aren't posted twice. */
-const recentNotes: { body: string; at: number }[] = []
+const notedLately: { body: string; at: number }[] = []
 function notify(title: string, body: string, onClick?: () => void) {
-  recentNotes.push({ body: readable(body).replace(/\s+/g, ' ').trim(), at: Date.now() })
-  if (recentNotes.length > 8) recentNotes.shift()
+  notedLately.push({ body: readable(body).replace(/\s+/g, ' ').trim(), at: Date.now() })
+  if (notedLately.length > 8) notedLately.shift()
   if (process.env.WATSON_FAKE_OS || INVISIBLE) {
     const g = globalThis as NoteSeam
     ;(g.__watsonNotes ??= []).push({ title, body })
@@ -5073,6 +5254,7 @@ function registerIpc() {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
     }
   })
+  ipcMain.on('place:pick', (_e, id: string, index: number) => void pickPlace(String(id), Number.isInteger(Number(index)) ? Number(index) : -1))
   ipcMain.on('agent:pickChat', (_e, jobId: string, index: number) => {
     const i = Number(index)
     chatPicks.get(String(jobId))?.resolve(Number.isInteger(i) && i >= 0 ? i : null)

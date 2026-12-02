@@ -80,6 +80,64 @@ end tell`,
 }
 
 /**
+ * Sends files (a screenshot dropped on Watson) with Messages, then the words if any. Messages only sends files it may
+ * read, so each is copied into ~/Pictures/Watson first (files elsewhere were seen to fail without an error).
+ */
+export async function sendIMessageFiles(to: string, text: string, files: string[]): Promise<void> {
+  const dir = path.join(os.homedir(), 'Pictures', 'Watson')
+  const copies: string[] = []
+  if (process.env.WATSON_FAKE_OS) copies.push(...files)
+  else {
+    fs.mkdirSync(dir, { recursive: true })
+    for (const f of files) {
+      const dest = path.join(dir, `${Date.now()}-${path.basename(f)}`)
+      fs.copyFileSync(f, dest)
+      copies.push(dest)
+    }
+  }
+  const sends = copies.map((c) => `send (POSIX file ${asString(c)}) to participant ${asString(to)} of svc`).join('\n    ')
+  const words = text.trim() ? `\n    send ${asString(text)} to participant ${asString(to)} of svc` : ''
+  await osascript(
+    `-- watson:sendfiles
+tell application "Messages"
+  try
+    set svc to 1st account whose service type = iMessage
+  on error
+    set svc to 1st account whose service type = SMS
+  end try
+    ${sends}${words}
+end tell`,
+    40_000,
+  )
+}
+
+/** The user's own card's related names in Contacts ("wife: Ana Lima"), for "send it to my wife". */
+export async function myRelatedNames(): Promise<{ label: string; name: string }[]> {
+  const out = await osascript(
+    `-- watson:related
+set fs to character id 31
+set rs to character id 30
+set out to ""
+tell application "Contacts"
+  set me to my card
+  if me is missing value then return ""
+  repeat with r in related names of me
+    set out to out & (label of r) & fs & (value of r) & rs
+  end repeat
+end tell
+return out`,
+    8000,
+  ).catch(() => '')
+  return out
+    .split('\u001e')
+    .filter((r) => r.includes('\u001f'))
+    .map((r) => {
+      const [label, name] = r.split('\u001f')
+      return { label: label.trim(), name: name.trim() }
+    })
+}
+
+/**
  * Opens WhatsApp on the person's chat (`phone`: digits with the country code) with the words filled in,
  * then presses Return, but only once WhatsApp itself is in front (a slow launch or another app taking the
  * front never gets the keystroke). 'ready': the words wait in WhatsApp for the user's Return.

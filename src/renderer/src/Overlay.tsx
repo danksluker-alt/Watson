@@ -13,6 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
+import { AppMark } from './components/AppMark'
 import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
@@ -180,7 +181,10 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
             <span className="msg-name">{c.contact.name}</span>
             <span className="msg-detail">{c.contact.detail}</span>
           </span>
-          <span className={`msg-via ${c.contact.via === 'WhatsApp' ? 'wa' : c.contact.via === 'Email' ? 'mail' : 'im'}`}>{c.contact.via}</span>
+          <span className={`msg-via ${c.contact.via === 'WhatsApp' ? 'wa' : c.contact.via === 'Email' ? 'mail' : 'im'}`}>
+            <AppMark app={c.contact.via === 'WhatsApp' ? 'whatsapp' : c.contact.via === 'Email' ? 'mail' : 'messages'} icon={c.contact.appIcon} size={16} />
+            {c.contact.via}
+          </span>
         </div>
       ) : c.tool ? (
         <div className="tool-head">
@@ -195,6 +199,13 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
         </div>
       ) : (
         <div className="confirm-title">{c.title}</div>
+      )}
+      {c.contact?.images && c.contact.images.length > 0 && (
+        <div className="msg-images">
+          {c.contact.images.map((src, i) => (
+            <img key={i} src={src} alt="" draggable={false} />
+          ))}
+        </div>
       )}
       {c.tool ? (
         <dl className="tool-fields">
@@ -213,7 +224,7 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
           {text}
         </div>
       )}
-      {c.files && c.files.length > 0 && (
+      {c.files && c.files.length > 0 && !(c.contact?.images?.length && c.contact.images.length === c.files.length) && (
         <div className="file-chips">
           {c.files.map((f) => (
             <FileChip key={f.name} name={f.name} kind={f.kind} size={f.size} />

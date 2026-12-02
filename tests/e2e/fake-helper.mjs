@@ -404,6 +404,15 @@ function execFake(cmd, args) {
     log.groupSends.push({ chat: m?.[2], text: m?.[1] })
     return ''
   }
+  // The user's own Contacts card: their wife; and files sent with Messages.
+  if (script.includes('-- watson:related')) return ['_$!<Spouse>!$_', 'Ana Lima'].join(FS) + RS + ['_$!<Mother>!$_', 'Maria Lima'].join(FS) + RS
+  if (script.includes('-- watson:sendfiles')) {
+    const files = [...script.matchAll(/POSIX file "([^"]+)"/g)].map((m) => m[1])
+    const to = /to participant "([^"]+)"/.exec(script)?.[1]
+    const words = /send "((?:[^"\\]|\\.)*)" to participant/.exec(script)?.[1]
+    log.fileSends = [...(log.fileSends ?? []), { to, files, text: words }]
+    return ''
+  }
   if (script.includes('get volume settings')) return '60,false'
   if (cmd.endsWith('pmset')) return "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t76%; discharging; 4:21 remaining present: true"
   if (script.includes('application "Notes"')) {

@@ -852,6 +852,45 @@ await scenario('Claude Duet researches: its "I\'ll search…" is not the answer;
   return `waited through "I'll search…" and a quiet spell; said "${said.slice(0, 90)}"; showed the window picture`
 })
 
+await scenario('Saving what you say: a quote asks where once (a new “Quotes” note), the next goes straight there; a shopping list picked by voice', async () => {
+  await reset()
+  const st = () => helper('/state')
+  const made = (await st()).notesMade.length
+  // First time: no note fits "quote", so Watson asks, with what will be saved on the card.
+  await overlay.evaluate(() => window.watson.ask('Add this quote to my quote notes: the best way out is always through, Robert Frost'))
+  await overlay.waitForSelector('.place-pick .choice', { timeout: 10_000 })
+  const preview = await overlay.textContent('.place-pick .place-preview')
+  assert(/The best way out is always through/.test(preview), `preview ${preview}`)
+  assert((await st()).notesMade.length === made, 'saved before a pick')
+  await sleep(400)
+  await shot('131-save-where')
+  // "Another note…" lists recent notes on the same card (nothing saved yet).
+  await overlay.click('.place-pick .choice:has-text("Another note")')
+  await overlay.waitForSelector('.place-pick .choice:has-text("Launch checklist")', { timeout: 5000 })
+  assert((await st()).notesMade.length === made && !((await st()).notesAppended ?? []).length, 'saved while browsing')
+  await overlay.click('.place-pick .choice:has-text("New note: Quotes")')
+  await until(async () => (await st()).notesMade.length === made + 1, 8000)
+  await until(async () => /I'll keep quotes in “Quotes”/.test(await overlay.evaluate(() => document.body.innerText)), 8000)
+  // Next time: straight into that note, no card.
+  const appended = ((await st()).notesAppended ?? []).length
+  await overlay.evaluate(() => window.watson.ask('Save this to my quote book: be still and know'))
+  await until(async () => ((await st()).notesAppended ?? []).length === appended + 1, 10_000)
+  const last = (await st()).notesAppended.at(-1)
+  assert(last.added.some((l) => l.includes('Be still, and know')), `added ${JSON.stringify(last)}`)
+  assert(!(await overlay.$('.place-pick')), 'asked again for a known place')
+  // A shopping list: lists first; "a new list" said out loud picks it.
+  const adds = (await st()).reminderAdds.length
+  await overlay.evaluate(() => window.watson.ask('Put eggs, milk and bread on my shopping list'))
+  await overlay.waitForSelector('.place-pick .choice', { timeout: 10_000 })
+  const first = await overlay.textContent('.place-pick .choice:first-child .choice-title')
+  assert(/list/i.test(first), `first option ${first}`)
+  await overlay.evaluate(() => window.watson.ask('A new list'))
+  await until(async () => (await st()).reminderAdds.length === adds + 3, 8000)
+  const lists = (await st()).reminderAdds.slice(adds).map((r) => `${r.list}:${r.title}`)
+  assert(lists.join(',') === 'Shopping list:Eggs,Shopping list:Milk,Shopping list:Bread', `added ${lists.join(',')}`)
+  return 'asked once with a preview and a "New note: Quotes" option; the next quote went straight to “Quotes”; the shopping list went to a new Reminders list picked by voice'
+})
+
 await scenario('YouTube: video suggestions as covers to swipe, a click plays one, "play the TED one" and "open a video about…" play straight away', async () => {
   await reset()
   const opened = () => app.evaluate(() => (globalThis.__watsonOpened ?? []).filter((o) => o.startsWith('youtube:')))
@@ -3551,6 +3590,27 @@ await scenario('Drop a file on the pill: it opens for the drop, the text box car
   await overlay.click('.confirm .btn:not(.primary)')
   await pointer('away')
   return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
+})
+
+await scenario('Drop a screenshot on Watson and say “send it to my wife”: her card from Contacts, the picture on the Send card, sent with Messages', async () => {
+  await reset()
+  const shotFile = path.join(userData, 'Desktop', 'Screenshot 2026-12-02 at 11.04.png')
+  fs.mkdirSync(path.dirname(shotFile), { recursive: true })
+  fs.writeFileSync(shotFile, Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex'))
+  await overlay.evaluate((p) => window.watson.dropFiles([p]), shotFile)
+  await overlay.waitForSelector('.draft-files .file-chip', { timeout: 3000 })
+  await overlay.evaluate(() => window.watson.submitDraft('Send it to my wife', 'watson'))
+  // Her card: the name from the user's own Contacts card (Spouse), the Messages logo, and the screenshot.
+  await overlay.waitForSelector('.confirm.message .msg-name:has-text("Ana Lima")', { timeout: 10_000 })
+  await overlay.waitForSelector('.confirm .file-chip:has-text("Screenshot")', { timeout: 3000 })
+  assert(await overlay.$('.confirm .msg-via .app-mark'), 'no Messages logo on the card')
+  assert(!((await helper('/state')).fileSends ?? []).length, 'sent before Send')
+  await sleep(400)
+  await shot('132-send-screenshot-to-wife')
+  await overlay.click('.confirm .btn.primary')
+  const sent = await until(async () => ((await helper('/state')).fileSends ?? [])[0], 8000)
+  assert(sent.files[0] === shotFile && /555-0134|555 0134|\+1/.test(sent.to ?? ''), `sent ${JSON.stringify(sent)}`)
+  return 'the dropped screenshot went to Ana Lima (Spouse on the user’s card) through Messages after one Send'
 })
 
 await scenario('Drop a screenshot with no file behind it: Watson keeps it, it survives clicking away, and its text goes to the clipboard', async () => {

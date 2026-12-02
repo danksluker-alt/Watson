@@ -164,6 +164,9 @@ export function startMockApi(port) {
       }
     }
     if (/share today.?s scripture/.test(t)) return { tools: [{ name: 'scripture', input: {} }] }
+    if (/^add this quote to my quote notes/.test(t)) return { tools: [{ name: 'save_to', input: { place: 'my quote notes', text: '“The best way out is always through.” — Robert Frost', style: 'clean' } }] }
+    if (/^save this to my quote book/.test(t)) return { tools: [{ name: 'save_to', input: { place: 'my quote book', text: '“Be still, and know.”', style: 'exact' } }] }
+    if (/^put eggs, milk and bread on my shopping list/.test(t)) return { tools: [{ name: 'save_to', input: { place: 'my shopping list', items: ['Eggs', 'Milk', 'Bread'] } }] }
     if (/^find me (a )?videos? (about|on) /.test(t)) return { tools: [{ name: 'youtube', input: { action: 'suggest', query: t.replace(/^find me (a )?videos? (about|on) /, '').replace(/[?.!]+$/, '') } }] }
     if (/^play the (second|third|ted) one/.test(t)) return { tools: [{ name: 'youtube', input: { action: 'play', which: t.replace(/^play /, '') } }] }
     if (/^open a youtube video (about|on) /.test(t)) return { tools: [{ name: 'youtube', input: { action: 'play', query: t.replace(/^open a youtube video (about|on) /, '').replace(/[?.!]+$/, '') } }] }
@@ -384,6 +387,12 @@ export function startMockApi(port) {
       if (/Submitted/.test(r)) return { text: 'Submitted the job application.', tools: [] }
       if (/Not submitted/.test(r)) return { text: 'I left it filled for you to check.', tools: [] }
     }
+    // save_to: the card asks where (one short question), or the place it went.
+    if (results.length && /^(add this quote|save this to my quote|put eggs)/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('')
+      if (/Asked where/.test(r)) return { text: 'Where should I keep it?', tools: [] }
+      return { text: (r.match(/(Added to [^.]*\.|Started a new note[^.]*\.)/) ?? ['Saved.'])[0], tools: [] }
+    }
     // YouTube: one short sentence, never the list or a link.
     if (results.length && /^(find me (a )?videos?|play the|open a youtube video)/i.test(text)) {
       const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('')
@@ -484,6 +493,15 @@ export function startMockApi(port) {
     }
     // Heard without the talk key and clearly not for Watson: stay quiet.
     if (text.includes('Heard without the user pressing') && /my friend|anyway/i.test(text)) return { text: '<silent>', tools: [] }
+    // A screenshot dropped on Watson with "send it to my wife": the exact path from the note, to Messages.
+    if (/send (it|this|the screenshot) to my wife/i.test(text) && !results.length) {
+      const file = /\((\/[^)]+?\.png)\)/.exec(JSON.stringify(body.messages ?? []))?.[1]
+      if (file) return { text: '', tools: [{ name: 'message_person', input: { to: 'my wife', text: 'Look at this!', files: [file] } }] }
+    }
+    if (/send (it|this|the screenshot) to my wife/i.test(text) && results.length) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('')
+      return { text: /Sent it to ([^.]+) with Messages/.test(r) ? `Sent it to ${/Sent it to ([^ ]+ [^ ]+)/.exec(r)?.[1] ?? 'her'}.` : 'Not sent.', tools: [] }
+    }
     const p = plan(text)
     return { text: p.text ?? '', tools: (p.tools ?? []).filter((t) => toolNames.has(t.name)) }
   }

@@ -1081,6 +1081,20 @@
   `COURTESY` closing offers ("Would you like me to expand…?", "Anything else?") never raise an ask.
 - Background hand-offs already asked (`Delegations.asking`) aren't called off when Watson's turn is stopped; the pill says
   "Asking X · time" (`via` set while asking). A watched chat's new message says nothing when that AI's app is in front (you're
-  there) and quiet news posts no notification; `mutedNotice` skips words just notified (`recentNotes`).
+  there) and quiet news posts no notification; `mutedNotice` skips words just notified (`notedLately`).
 - Spoken summaries split sentences only at a stop followed by a space (`sentences` in handoffReport.ts: prices, versions,
   e.g., Dr. stay whole).
+- Saving what you say (brain tool `save_to`; pure rules `src/shared/places.ts`, store `src/main/places.ts` = places.json):
+  `placeKey` ("my quote notes" → "quote"); a remembered place is used at once (a deleted note is forgotten and asked
+  again); else `placeOptions` over notes titled with the key (`notesTitled`) and Reminders lists: one clear fit is used
+  and remembered, otherwise a `choices` card with `pickPlace` + `preview` (`PlacePickCard`: app logos, "New note: Quotes" /
+  "New list: …", "Another note…" lists recent notes on the same card, "Don't save"); IPC `place:pick`, or by voice in
+  handleUtterance (numbers, titles, "a new list", "don't save it"). Nothing is written before a pick. The model writes the
+  text: loyal and cleaned by default, verbatim on "word for word", polished or with additions only when asked.
+- App logos (`components/AppMark.tsx`): the real icon read from the Mac (`appIcon` in index.ts: app.getFileIcon of
+  /System/Applications/Notes.app etc., cached; none under WATSON_FAKE_OS) or our own drawing; on place options and the
+  message card's app tag.
+- Messages with files: `message_person` `files` (paths from `droppedNote`) → `sendIMessageFiles` (copies into
+  ~/Pictures/Watson first; AppleScript tagged `-- watson:sendfiles`); WhatsApp can't take files. Pictures show on the Send
+  card (`contact.images`, small copies). "my wife / my mom": `relationOf`/`relatedFor` (src/shared/relations.ts) over
+  `myRelatedNames()` (the user's own Contacts card, `-- watson:related`); unknown = ask their name and remember it.

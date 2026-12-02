@@ -211,16 +211,23 @@ export type ElicitData = {
   error?: string
 }
 
+/** Apps Watson draws a logo for: their real icon from the Mac (`icon`, a data URL) or a drawn stand-in. */
+export type AppMarkName = 'notes' | 'reminders' | 'messages' | 'whatsapp' | 'mail'
+
 export type ChoicesData = {
   question?: string
   /** `say`: tapping it asks Watson this (a card Watson offers itself, with no agent to answer). */
-  options: { title: string; detail?: string; say?: string }[]
+  options: { title: string; detail?: string; say?: string; app?: AppMarkName; icon?: string }[]
   /** More than one may be picked. */
   multiple?: boolean
   agentId?: string
   agent?: string
   /** The "which chat?" card of a hand-off waiting to be sent (its job id): a tap picks the chat. */
   pickChat?: string
+  /** "Where should this go?" for words being saved (save_to): a tap picks the note or list. */
+  pickPlace?: string
+  /** What will be saved, shown above the options. */
+  preview?: string
 }
 
 /** Several AIs asked the same thing, side by side, with Watson's read on where they agree. */
@@ -385,7 +392,7 @@ export type PendingConfirm = {
   /** A caution under the body ("Over 25 MB: Claude may not take it"). */
   warning?: string
   /** A message to someone: who (their Contacts photo), their number and the app it goes through. */
-  contact?: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' | 'Email' }
+  contact?: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' | 'Email'; appIcon?: string; images?: string[] }
   /** A connected app's tool: the app, the action in plain words, each argument as a line (connections.ts). */
   tool?: import('./connections').ToolCallView
 }
@@ -736,6 +743,8 @@ export type WatsonAPI = {
   pillMenu: () => void
   /** Plays a YouTube video (by id) in the browser. */
   openVideo: (id: string) => void
+  /** Picks where words are saved (index; -1 = don't save). */
+  pickPlace: (id: string, index: number) => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
   /** `newChat`: start a new conversation in that AI instead of answering in the current one. */
   replyToAgent: (agentId: string, text: string, newChat?: boolean, chatTitle?: string) => void

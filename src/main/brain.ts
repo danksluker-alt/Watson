@@ -104,6 +104,8 @@ export type ToolHost = {
   menu?: (p: { app?: string; command?: string; filter?: string }) => Promise<string>
   /** Coding agents' status and plan limits (codingAgents.ts). */
   coding?: (refreshLimits: boolean) => Promise<string>
+  /** Keeps words in a named place (a note or a Reminders list): there at once if known, else a card to pick it. */
+  saveTo?: (p: { place: string; text?: string; items?: string[]; kind?: 'note' | 'list' | 'any'; style?: string }) => Promise<{ said: string; blocks?: Block[]; asked?: boolean }>
   /** Opens a YouTube video in the user's browser (it starts playing there). */
   openVideo?: (id: string) => Promise<void>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
@@ -117,7 +119,7 @@ export type ToolHost = {
   /** Writes a prompt for another AI with the user's matching skills, then hands it off behind the Send card. */
   buildPrompt?: (goal: string, agentId: string, answers: string | undefined) => Promise<string>
   /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
-  sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp') => Promise<string>
+  sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp', files?: string[]) => Promise<string>
   /** The form in front of the user: read it, fill fields, or submit it after the user's OK. */
   form?: (action: 'read' | 'fill' | 'submit', a: { app?: string; values?: { field: number; value: string }[] }) => Promise<string>
   /** A song/episode/playlist on Spotify: its Web API when connected (exact), else the app; offers the connection once. */
@@ -246,6 +248,7 @@ const MailInput = z.object({ action: z.enum(['unread', 'search']), query: z.stri
 const ShortcutsInput = z.object({ action: z.enum(['list', 'run']), name: z.string().optional() })
 const ClockInput = z.object({ cities: z.array(z.string()).max(5) })
 const ScriptureInput = z.object({ reference: z.string().optional() })
+const SaveToInput = z.object({ place: z.string(), text: z.string().optional(), items: z.array(z.string()).optional(), kind: z.enum(['note', 'list', 'any']).optional(), style: z.string().optional() })
 const YouTubeInput = z.object({ action: z.enum(['suggest', 'play']), query: z.string().optional(), which: z.string().optional() })
 /** The videos shown last (memory only), so "play the second one" picks from what's on screen. */
 let lastVideos: { query: string; items: Video[] } | null = null
@@ -393,7 +396,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'add_reminder',
       description:
-        'Add reminders to Apple Reminders, always in ONE call however many: a shopping list as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Groceries"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
+        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Groceries"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
       input_schema: {
         type: 'object',
         properties: {
@@ -413,6 +416,23 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       name: 'complete_reminder',
       description: 'Check off (complete) one of the user\'s open reminders by its title or words in it. Shows the updated list.',
       input_schema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+    },
+    {
+      name: 'save_to',
+      description:
+        'Keep something the user says in a place they name, in Apple Notes or Reminders: a quote ("add this quote to my quote notes"), a thought or idea ("save this to my thoughts"), a shopping list ("put eggs, milk and bread on my shopping list"). Use this whenever they name a place by what it holds; Watson finds the place, asks once with a card if it isn\'t clear (then say one short sentence like "Where should I keep it?" and nothing more), and remembers it for next time. ' +
+        'Write `text` (or `items` for separate things) like this: by default stay loyal to their words and only clean them (drop ums, false starts and repeats, fix grammar and punctuation; add nothing); "word for word" / "exactly as I said" = verbatim; "make it better / clearer / polish it" = improved, same meaning and voice; "add some ideas / a few more things" = theirs plus a few good additions. A quote goes in curly quotes with its author after an em dash if they said who. Words said in an earlier sentence ("save that") are the ones they mean. Afterwards say one short line (where it went).',
+      input_schema: {
+        type: 'object',
+        properties: {
+          place: { type: 'string', description: 'Where, in their words: "my quote notes", "shopping list", "thoughts"' },
+          text: { type: 'string', description: 'What to keep (a quote, a thought, a paragraph)' },
+          items: { type: 'array', items: { type: 'string' }, description: 'Separate things (a shopping list)' },
+          kind: { type: 'string', enum: ['note', 'list', 'any'], description: 'note or list only if they said (e.g. "in Notes", "in Reminders")' },
+          style: { type: 'string', enum: ['clean', 'exact', 'improved', 'expanded'] },
+        },
+        required: ['place'],
+      },
     },
     {
       name: 'notes',
@@ -462,8 +482,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'message_person',
-      description: 'Text a person with Messages (default) or WhatsApp: "text Mom I\'m on my way", "WhatsApp Sam the address". to = their name as in Contacts, a phone number, or a Messages group chat by its name ("the family group chat"; if Watson can\'t find it, it lists their groups: ask which, or offer another way). Watson shows a card with their photo, number and the words; nothing is sent until the user presses Send. Write the message as the user would, in first person, without quotes.',
-      input_schema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' }, via: { type: 'string', enum: ['messages', 'whatsapp'] } }, required: ['to', 'text'] },
+      description: 'Text a person with Messages (default) or WhatsApp: "text Mom I\'m on my way", "WhatsApp Sam the address", and send them files the user dropped on Watson ("send this screenshot to my wife": files = the dropped paths, text may be empty or a short line). to = their name as in Contacts, a relation as the user said it ("my wife", "my mom": Watson looks it up on their own Contacts card), a phone number, or a Messages group chat by its name ("the family group chat"; if Watson can\'t find it, it lists their groups: ask which, or offer another way). Watson shows a card with their photo, number, the words and the files; nothing is sent until the user presses Send. Write the message as the user would, in first person, without quotes.',
+      input_schema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' }, via: { type: 'string', enum: ['messages', 'whatsapp'] }, files: { type: 'array', items: { type: 'string' }, description: 'Exact paths of files the user dropped on Watson' } }, required: ['to'] },
     },
     {
       name: 'send_later',
@@ -1716,12 +1736,12 @@ export class Brain {
         return outcome({ tool: name, status, what: 'the scheduled message', ...(status === 'failed' ? { why: said.replace(/^Not scheduled:\s*/, '') } : status === 'pending' ? { why: 'nothing was scheduled yet' } : {}) }, said)
       }
       case 'message_person': {
-        const { to, text, via } = (input ?? {}) as { to?: string; text?: string; via?: 'messages' | 'whatsapp' }
+        const { to, text, via, files } = (input ?? {}) as { to?: string; text?: string; via?: 'messages' | 'whatsapp'; files?: string[] }
         if (!host.sendMessage) return 'Messages aren\'t available here.'
-        const said = await host.sendMessage(String(to ?? ''), String(text ?? ''), via)
+        const said = await host.sendMessage(String(to ?? ''), String(text ?? ''), via, Array.isArray(files) ? files.map(String) : undefined)
         // Sent: done (WhatsApp can't be read back: unverified). Waiting in WhatsApp for Return, or a question
         // first (who? which one?): pending. Declined or impossible: failed. Never a "sent" that wasn't.
-        const status = /^Sent to /.test(said) ? (via === 'whatsapp' ? 'unverified' : 'done') : /^(Not sent|Messages aren)/.test(said) ? 'failed' : 'pending'
+        const status = /^Sent (to|it to) /.test(said) ? (via === 'whatsapp' ? 'unverified' : 'done') : /^(Not sent|Messages aren)/.test(said) ? 'failed' : 'pending'
         return outcome({ tool: name, status, what: 'the message', ...(status === 'failed' ? { why: said.replace(/^Not sent:\s*/, '') } : status === 'pending' ? { why: 'nothing was sent yet' } : {}) }, said)
       }
       case 'image_text': {
@@ -1735,6 +1755,21 @@ export class Brain {
         if (!host.recordings) return 'Recordings aren\'t available here.'
         const said = await host.recordings(a)
         return a.action === 'notes' ? outcome({ tool: name, status: 'pending', what: 'the notes', why: 'they are being written in the background' }, said) : said
+      }
+      case 'save_to': {
+        const p = SaveToInput.parse(input)
+        if (!host.saveTo) return 'Saving to notes isn’t available here.'
+        if (!p.text?.trim() && !p.items?.some((i) => i.trim())) throw new Error('Nothing to save: ask what they want kept.')
+        const a = host.activity(`Saving to ${p.place}`)
+        try {
+          const r = await host.saveTo(p)
+          if (r.blocks?.length) host.addBlocks(r.blocks)
+          host.finishActivity(a, true, r.asked ? 'Asked where to keep it' : undefined)
+          return r.asked ? r.said : outcome({ tool: name, status: 'done', what: p.place }, r.said)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
       }
       case 'youtube': {
         const { action, query, which } = YouTubeInput.parse(input)

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { ChoicesData } from '@shared/types'
 import { ArrowUp, Check, Mic } from '../components/Icons'
+import { AppMark } from '../components/AppMark'
 
 /** "Which chat?" before a hand-off: one tap picks the chat and sends; nothing goes out before. */
 function ChatPickCard({ data, jobId }: { data: ChoicesData; jobId: string }) {
@@ -38,8 +39,53 @@ function ChatPickCard({ data, jobId }: { data: ChoicesData; jobId: string }) {
   )
 }
 
+/** "Where should this go?": what will be kept, then the notes and lists that fit (and a new one); one tap saves it there. */
+function PlacePickCard({ data, id }: { data: ChoicesData; id: string }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const pick = (i: number) => {
+    if (picked !== null) return
+    // "Another note…" only lists more notes on this same card: nothing is picked yet.
+    if (i >= 0 && data.options[i]?.title.startsWith('Another note')) return window.watson.pickPlace(id, i)
+    setPicked(i)
+    window.watson.pickPlace(id, i)
+  }
+  return (
+    <div className="card choices place-pick">
+      {data.preview && <blockquote className="place-preview">{data.preview}</blockquote>}
+      {data.question && <div className="choices-q">{data.question}</div>}
+      <div className="choices-list" role="radiogroup">
+        {data.options.map((o, i) => (
+          <button key={i} className={`${picked === i ? 'choice on' : 'choice'}${o.title.startsWith('New ') ? ' make' : ''}`} onClick={() => pick(i)} role="radio" aria-checked={picked === i} disabled={picked !== null && picked !== i}>
+            {o.app ? (
+              <span className="choice-app">
+                <AppMark app={o.app} icon={o.icon} size={26} />
+                {(picked === i || o.title.startsWith('New ')) && <span className="choice-badge">{picked === i ? <Check size={9} /> : '+'}</span>}
+              </span>
+            ) : (
+              <span className="choice-mark">{picked === i ? <Check size={12} /> : o.title.startsWith('New ') ? '+' : i + 1}</span>
+            )}
+            <span className="choice-text">
+              <span className="choice-title">{o.title}</span>
+              {o.detail && <span className="choice-detail">{o.detail}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {picked === null && (
+        <div className="choices-send">
+          <span className="choices-hint">Tap one or say it. Watson remembers it for next time.</span>
+          <button className="btn" onClick={() => pick(-1)}>
+            Don’t save
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ChoicesCard({ data }: { data: ChoicesData }) {
   if (data.pickChat) return <ChatPickCard data={data} jobId={data.pickChat} />
+  if (data.pickPlace) return <PlacePickCard data={data} id={data.pickPlace} />
   if (!data.agentId && data.options.some((o) => o.say)) return <OfferCard data={data} />
   return <AgentChoicesCard data={data} />
 }
