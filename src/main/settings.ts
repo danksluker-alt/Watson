@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: Settings = {
   wakeWord: false,
   // New installs get Watson's natural male voice; a saved choice is kept.
   voiceGender: 'male',
+  voiceCharacter: 'watson',
+  soundStyle: 'chirps',
   muted: false,
   sounds: true,
   musicApp: 'spotify',

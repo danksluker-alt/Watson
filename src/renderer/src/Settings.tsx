@@ -1,4 +1,6 @@
 // Settings, kept simple: a few plain groups, everything technical folded into Advanced.
+import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
+import { play } from './sounds'
 import { SpotifyConnect } from './widgets/SpotifyConnect'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
@@ -501,6 +503,15 @@ export function SettingsPage() {
         <Row label="Mute Watson" hint="Answers are shown instead of spoken. Your Mac’s sound isn’t changed.">
           <Toggle on={s.muted} onChange={(v) => { window.watson.setMuted(v); setS({ ...s, muted: v }) }} />
         </Row>
+        <Row label="Character" hint="Who speaks: Watson the butler, Sparky (bright and quick), Terminal (a calm retro computer) or Whisper (soft, for late at night). Each has its own voice, pace and manner.">
+          <div className="segmented light">
+            {(Object.keys(CHARACTERS) as VoiceCharacter[]).map((k) => (
+              <button key={k} className={(s.voiceCharacter ?? 'watson') === k ? 'on' : ''} title={CHARACTERS[k].sub} onClick={() => void saveVoice({ voiceCharacter: k })}>
+                {CHARACTERS[k].name}
+              </button>
+            ))}
+          </div>
+        </Row>
         <Row label="Voice" hint={voiceHint}>
           <div className="segmented light">
             {(['male', 'female', 'any'] as const).map((g) => (
@@ -665,6 +676,24 @@ export function SettingsPage() {
         <Row label="Sounds" hint="Soft chimes when Watson listens and answers">
           <Toggle on={s.sounds} onChange={(v) => save({ sounds: v })} />
         </Row>
+        {s.sounds && (
+          <Row label="Sound style" hint="Soft chimes, or Watson's own little robot chirps (a hello, a curious hmm, a happy done).">
+            <div className="segmented light">
+              {(['chirps', 'chimes'] as const).map((k) => (
+                <button
+                  key={k}
+                  className={(s.soundStyle ?? 'chirps') === k ? 'on' : ''}
+                  onClick={() => {
+                    void save({ soundStyle: k })
+                    play('arrived', k)
+                  }}
+                >
+                  {k === 'chirps' ? 'Chirps' : 'Chimes'}
+                </button>
+              ))}
+            </div>
+          </Row>
+        )}
         <Row label="Let me talk over Watson on speakers" hint="Echo cancellation: the mic ignores Watson's own voice">
           <Toggle on={s.echoCancellation} onChange={(v) => save({ echoCancellation: v })} />
         </Row>

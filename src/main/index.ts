@@ -11,7 +11,7 @@ import { installFileLog } from './log'
 import { getSettings, secretStatus, setSecret, updateSettings } from './settings'
 import { Speaker } from './speaker'
 import { ensureNeuralVoice, NeuralSpeech, neuralVoice } from './tts/neural'
-import { neuralSpeaks, pickNeuralVoice } from '@shared/neuralVoices'
+import { neuralSpeaks } from '@shared/neuralVoices'
 import { Store } from './store'
 import * as music from './tools/music'
 import { setExecBridge } from './tools/os'
@@ -78,6 +78,7 @@ import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay } from './spotifyApi'
 import { isClientId } from '@shared/spotify'
+import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
 import { attachedFile, FileLibrary, openFile, pickFiles, revealFile } from './library'
@@ -1319,6 +1320,7 @@ function syncFromSettings(s: Settings) {
     agents: s.agents.filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.name })),
     handTo: withModes(s.agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })),
     sounds: s.sounds,
+    soundStyle: s.soundStyle,
     muted: s.muted,
     capture: store.state.phase === 'idle' && !activeDraft() ? s.inputMode : store.state.capture,
   })
@@ -1350,7 +1352,7 @@ function setSettings(patch: Partial<Settings>): Settings {
 /** With the natural voice chosen (and English), get its files: the model once, then each chosen voice. */
 function syncNeural(s: Settings) {
   if (s.voiceEngine !== 'neural' || !neuralSpeaks(s.speechLocale)) return
-  const voice = pickNeuralVoice(s.voiceGender, s.neuralVoice, s.speechLocale)
+  const voice = characterVoice(s.voiceCharacter, s.voiceGender, s.neuralVoice, s.speechLocale)
   // After a failed download only Retry (Settings) tries again, so a bad network isn't hammered.
   if (neural.status.state === 'missing' || neural.status.state === 'downloading') neural.download(voice).catch(() => {})
   else if (neural.ready) neural.ensureVoice(voice).catch(() => {})
@@ -1446,7 +1448,7 @@ function say(sentence: string) {
 function neuralVoiceNow(): string | null {
   const s = getSettings()
   if (s.voiceEngine !== 'neural' || !neuralSpeaks(s.speechLocale) || !neural.ready) return null
-  const voice = pickNeuralVoice(s.voiceGender, s.neuralVoice, s.speechLocale)
+  const voice = characterVoice(s.voiceCharacter, s.voiceGender, s.neuralVoice, s.speechLocale)
   if (neural.hasVoice(voice)) return voice
   // A newly chosen voice is fetched (half a megabyte); the Apple voice speaks meanwhile.
   neural.ensureVoice(voice).catch(() => {})
@@ -1457,7 +1459,7 @@ function speakSentence(sentence: string) {
   spokenLog.push({ text: sentence, at: Date.now() })
   recentSpoken()
   const voice = neuralVoiceNow()
-  if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed * (modes.active()?.pace ?? 1))
+  if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed * characterPace(getSettings().voiceCharacter) * (modes.active()?.pace ?? 1))
   else helper.send('speak', { speakId: `s${++speakSeq}`, text: sentence })
 }
 
@@ -4158,7 +4160,7 @@ function configureHelper(s: Settings) {
   // The names people say for their AIs, modes included ("Claude Duet", heard as "Claude Do It").
   const vocabulary = [...new Set(withModes(s.agents).flatMap((a) => [a.name, a.name.split(/[\s(]/)[0], ...(a.aliases ?? []).filter((x) => x.includes(' ')).slice(0, 2)]))]
   vocabulary.push(...wordbookVocabulary(s.wordbook))
-  helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
+  helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * characterPace(s.voiceCharacter) * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
   if (s.holdKey === 'off') helper.send('keys.unwatch')
   else helper.send('keys.watch', { key: s.holdKey })
@@ -4564,8 +4566,9 @@ function registerIpc() {
     if (!helper.ready) return
     const st = getSettings()
     // A natural voice chosen just now is fetched first (half a megabyte), so the sample is that voice.
-    if (st.voiceEngine === 'neural' && neuralSpeaks(st.speechLocale) && neural.ready) await neural.ensureVoice(pickNeuralVoice(st.voiceGender, st.neuralVoice, st.speechLocale)).catch(() => {})
-    speakSentence("Hi, I'm Watson. This is how I sound.")
+    if (st.voiceEngine === 'neural' && neuralSpeaks(st.speechLocale) && neural.ready) await neural.ensureVoice(characterVoice(st.voiceCharacter, st.voiceGender, st.neuralVoice, st.speechLocale)).catch(() => {})
+    const c = CHARACTERS[characterOf(st.voiceCharacter)]
+    speakSentence(c.name === 'Watson' ? "Hi, I'm Watson. This is how I sound." : c.sample)
   })
   ipcMain.handle('tts:status', () => neural.status)
   ipcMain.on('tts:download', () => void ensureNeuralVoice().catch(() => {}))

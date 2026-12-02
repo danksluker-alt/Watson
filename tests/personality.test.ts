@@ -42,5 +42,5 @@ test('"stop calling me sir, call me Dan" and "reset" become settings', () => {
   assert.deepEqual(personalityPatch({ address: 'none' }), { address: 'none' })
   assert.deepEqual(personalityPatch({ style: 'custom', custom: 'a pirate' }), { personality: 'custom', customPersonality: 'a pirate' })
   assert.deepEqual(personalityPatch({ style: 'friendly' }), { personality: 'friendly' })
-  assert.deepEqual(personalityPatch({ reset: true }), { personality: 'butler', customPersonality: '', address: 'sir' })
+  assert.deepEqual(personalityPatch({ reset: true }), { personality: 'butler', customPersonality: '', address: 'sir', voiceCharacter: 'watson' })
 })

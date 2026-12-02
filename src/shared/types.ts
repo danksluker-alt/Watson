@@ -463,6 +463,8 @@ export type UIState = {
   appearance?: 'dark' | 'glass'
   /** Watson's face (components/Mascot.tsx) in the pill, the notch and the dashboard; false = the orb alone. */
   face?: boolean
+  /** Interface sounds: chimes or chirps (Settings → Voice). */
+  soundStyle?: 'chimes' | 'chirps'
   /** The face's screen: green phosphor, amber terminal or the classic blue. */
   faceFinish?: 'phosphor' | 'amber' | 'classic'
   /** The face doesn't blink or glance (tests: nothing may animate on a resting island while they check). */
@@ -519,6 +521,10 @@ export type Settings = {
   wakeWord: boolean
   /** Which kind of voice "Best available" prefers. */
   voiceGender: 'male' | 'female' | 'any'
+  /** Who speaks: Watson (the butler), Sparky, Terminal or Whisper (shared/voiceCharacters.ts). */
+  voiceCharacter: 'watson' | 'sparky' | 'terminal' | 'whisper'
+  /** Interface sounds: soft chimes, or Watson's own little robot chirps. */
+  soundStyle: 'chimes' | 'chirps'
   /** Watson's own voice is off (the Mac's sound isn't touched). */
   muted: boolean
   sounds: boolean

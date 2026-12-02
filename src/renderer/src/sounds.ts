@@ -35,10 +35,76 @@ function tone(freq: number, start: number, dur: number, gain = 0.07, type: Oscil
   osc2.stop(t + dur + 0.05)
 }
 
-export type Sound = 'listen' | 'done-listening' | 'sent' | 'arrived' | 'error' | 'ring'
+export type Sound = 'listen' | 'done-listening' | 'sent' | 'arrived' | 'error' | 'ring' | 'ask' | 'hello' | 'sleep'
+export type SoundStyle = 'chimes' | 'chirps'
 
-export function play(sound: Sound) {
+/** A little robot chirp: a slide from f0 to f1, with an optional warble (Watson's own voice, no recordings). */
+function chirp(f0: number, f1: number, start: number, dur: number, gain = 0.07, type: OscillatorType = 'triangle', vib = 0) {
+  const a = audio()
+  const t = a.currentTime + start
+  const o = a.createOscillator()
+  const g = a.createGain()
+  o.type = type
+  o.frequency.setValueAtTime(f0, t)
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur)
+  if (vib) {
+    const l = a.createOscillator()
+    const lg = a.createGain()
+    l.frequency.value = vib
+    lg.gain.value = f0 * 0.04
+    l.connect(lg).connect(o.frequency)
+    l.start(t)
+    l.stop(t + dur)
+  }
+  g.gain.setValueAtTime(0, t)
+  g.gain.linearRampToValueAtTime(gain, t + 0.012)
+  g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+  o.connect(g).connect(a.destination)
+  o.start(t)
+  o.stop(t + dur + 0.02)
+}
+
+/** Watson's chirps (Settings → Sound style → Chirps): short, soft, never a loop. A timer still rings the bell. */
+function chirps(sound: Sound) {
+  switch (sound) {
+    case 'listen': // a blip up: the mic is on
+      chirp(520, 980, 0, 0.09, 0.06, 'sine')
+      break
+    case 'done-listening': // a soft "got it"
+      chirp(900, 640, 0, 0.08, 0.05, 'sine')
+      break
+    case 'sent': // a quick upward whoop as it goes
+      chirp(440, 1400, 0, 0.16, 0.05)
+      break
+    case 'arrived': // a bright little arpeggio: it worked
+      chirp(660, 660, 0, 0.08, 0.06)
+      chirp(880, 880, 0.09, 0.08, 0.06)
+      chirp(1320, 1320, 0.18, 0.16, 0.06)
+      break
+    case 'error': // a gentle "aww", never a buzz
+      chirp(520, 210, 0, 0.4, 0.06, 'triangle', 9)
+      break
+    case 'ask': // a questioning two-note lift
+      chirp(520, 520, 0, 0.1, 0.055)
+      chirp(620, 900, 0.12, 0.18, 0.055)
+      break
+    case 'hello': // two friendly chirps, up then higher
+      chirp(700, 1100, 0, 0.1, 0.055)
+      chirp(900, 1500, 0.13, 0.14, 0.055)
+      break
+    case 'sleep': // a slow sigh down
+      chirp(500, 160, 0, 0.7, 0.045, 'sine')
+      break
+    case 'ring':
+      for (const [i, f] of [1046.5, 1318.5, 1568].entries()) tone(f, i * 0.16, 0.55, 0.09)
+      tone(2093, 0.48, 0.7, 0.05)
+      break
+  }
+}
+
+export function play(sound: Sound, style: SoundStyle = 'chimes') {
   try {
+    if (style === 'chirps') return chirps(sound)
     switch (sound) {
       case 'listen':
         tone(880, 0, 0.16)
@@ -56,6 +122,10 @@ export function play(sound: Sound) {
         tone(988, 0.09, 0.18, 0.06)
         tone(1318.5, 0.18, 0.32, 0.06)
         break
+      case 'ask':
+        tone(988, 0, 0.14, 0.04)
+        tone(1174.7, 0.09, 0.2, 0.04)
+        break
       case 'ring':
         // A bright three-note bell, like the Clock app's "Radial" but shorter.
         for (const [i, f] of [1046.5, 1318.5, 1568].entries()) tone(f, i * 0.16, 0.55, 0.09)
@@ -65,6 +135,7 @@ export function play(sound: Sound) {
         tone(330, 0, 0.18, 0.06, 'triangle')
         tone(262, 0.12, 0.26, 0.06, 'triangle')
         break
+      // hello and sleep are quiet with chimes
     }
   } catch {
     /* audio unavailable */

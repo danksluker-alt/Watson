@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { NeuralStatus } from '@shared/types'
-import { pickNeuralVoice } from '@shared/neuralVoices'
+import { characterVoice } from '@shared/voiceCharacters'
 import { getSettings } from '../settings'
 import { chunkForTts } from './kokoroText'
 import type { WorkerIn, WorkerOut } from './worker'
@@ -290,7 +290,7 @@ export function neuralVoice(): NeuralVoice {
 export function ensureNeuralVoice(): Promise<void> {
   const s = getSettings()
   const voice = neuralVoice()
-  const id = pickNeuralVoice(s.voiceGender, s.neuralVoice, s.speechLocale)
+  const id = characterVoice(s.voiceCharacter, s.voiceGender, s.neuralVoice, s.speechLocale)
   return voice.status.state === 'error' ? voice.retry(id) : voice.download(id)
 }
 

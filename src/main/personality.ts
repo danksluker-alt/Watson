@@ -2,6 +2,7 @@
 // same between requests (prompt caching keeps working). It never makes answers longer, and it
 // never applies to what Watson writes to other AIs on the user's behalf.
 import type { Settings } from '@shared/types'
+import { characterOf, CHARACTERS } from '../shared/voiceCharacters.ts'
 
 export type Personality = Settings['personality']
 export type Address = Settings['address']
@@ -23,20 +24,24 @@ export function addressLine(address: Address, name: string): string {
 }
 
 /** The personality line for the system prompt (1–3 short sentences). */
-export function personalityLine(s: Pick<Settings, 'personality' | 'customPersonality' | 'address' | 'userName'>): string {
+export function personalityLine(s: Pick<Settings, 'personality' | 'customPersonality' | 'address' | 'userName'> & { voiceCharacter?: Settings['voiceCharacter'] }): string {
   const custom = s.customPersonality.replace(/\s+/g, ' ').trim().slice(0, 200)
   const style = s.personality === 'custom' && custom ? `Your manner: ${custom}.`.replace(/\.\.$/, '.') : STYLE[s.personality === 'custom' ? 'butler' : s.personality] ?? STYLE.butler
   return [
     style,
     addressLine(s.address, s.userName),
+    CHARACTERS[characterOf(s.voiceCharacter)].manner,
     'Stay just as brief. Text you write for the user\'s other AIs (delegate, ask_several) is in the user\'s own plain words, without this manner.',
-  ].join(' ')
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 /** Settings changes from set_personality ("stop calling me sir, call me Dan", "be more casual", "reset"). */
-export function personalityPatch(input: { style?: string; custom?: string; address?: string; name?: string; reset?: boolean }): Partial<Settings> {
-  if (input.reset) return { personality: 'butler', customPersonality: '', address: 'sir' }
+export function personalityPatch(input: { style?: string; custom?: string; address?: string; name?: string; reset?: boolean; character?: string }): Partial<Settings> {
+  if (input.reset) return { personality: 'butler', customPersonality: '', address: 'sir', voiceCharacter: 'watson' }
   const patch: Partial<Settings> = {}
+  if (input.character && input.character in CHARACTERS) patch.voiceCharacter = input.character as Settings['voiceCharacter']
   if (input.style === 'butler' || input.style === 'friendly' || input.style === 'direct') patch.personality = input.style
   if (input.style === 'custom' || (input.custom && !input.style)) {
     const c = (input.custom ?? '').trim().slice(0, 200)

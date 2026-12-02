@@ -863,3 +863,11 @@
   Finish = setting `faceFinish` phosphor (default) | amber | classic (Settings → Look → Face screen; `UIState.faceFinish`, CSS
   `data-finish` vars `--m-eye/--m-glass*/--m-shell*`). Moods map: wait = curious, ok = asking (one brow), error = sorry
   (inner lids raised), music = content, eager = wide. Sounds and voice characters from the study aren't built yet.
+- Voice characters (`src/shared/voiceCharacters.ts`, setting `voiceCharacter`, Settings → Voice → Character, or by voice via
+  `set_personality` `character`): watson (the butler, the user's own voice pick), sparky (am_puck/af_bella, pace 1.08), terminal
+  (am_fenrir/af_kore, 0.93), whisper (am_michael/af_nicole, 0.88). `characterVoice` replaces `pickNeuralVoice` at every call
+  site, `characterPace` multiplies the natural voice's speed and the Apple voice's rate, and the character's one-line manner joins
+  `personalityLine` (settings-only, so the prompt cache holds). Test plays the character's own sample; reset → watson.
+- Sounds: `soundStyle` chirps (default) | chimes (Settings → Voice → Sound style, under Sounds). `play(sound, style)` in
+  renderer/sounds.ts: chirps are Web Audio slides/warbles (listen, done-listening, sent, arrived, error, ask, hello, sleep); a
+  timer still rings the bell. New moments in `useSounds`: a card appears (ask), a greeting (hello), hiding (sleep).

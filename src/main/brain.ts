@@ -258,6 +258,7 @@ const PersonalityInput = z.object({
   address: z.enum(['sir', 'maam', 'name', 'none']).optional(),
   name: z.string().optional(),
   reset: z.boolean().optional(),
+  character: z.enum(['watson', 'sparky', 'terminal', 'whisper']).optional(),
 })
 const WIDGETS = ['weather', 'stock', 'calendar', 'reminders', 'notes', 'mail', 'clock', 'battery', 'now_playing', 'timers'] as const
 const PinInput = z.object({
@@ -624,7 +625,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'set_personality',
       description:
-        'Change how Watson talks or addresses the user, when they ask ("be more casual", "stop calling me sir", "call me Dan", "talk like a pirate", "reset your personality"). Saved for good. Then confirm in one short line, in the new manner.',
+        'Change how Watson talks or addresses the user, when they ask ("be more casual", "stop calling me sir", "call me Dan", "talk like a pirate", "reset your personality"), or which voice character speaks ("be Sparky", "use the terminal voice", "whisper mode": character watson | sparky | terminal | whisper). Saved for good. Then confirm in one short line, in the new manner.',
       input_schema: {
         type: 'object',
         properties: {
@@ -633,6 +634,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           address: { type: 'string', enum: ['sir', 'maam', 'name', 'none'] },
           name: { type: 'string', description: 'What to call the user' },
           reset: { type: 'boolean', description: 'Back to the butler, calling the user sir' },
+          character: { type: 'string', enum: ['watson', 'sparky', 'terminal', 'whisper'], description: 'Which voice character speaks' },
         },
       },
     },

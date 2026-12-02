@@ -112,13 +112,18 @@ function useSounds(s: UIState | null) {
     const p = prev.current
     prev.current = s
     if (!s || !p || !s.sounds) return
-    if (p.phase === 'idle' && s.phase === 'listening') play('listen')
-    if (p.phase === 'listening' && s.phase === 'thinking') play('done-listening')
-    if (!p.draft && s.draft) play('done-listening')
-    if (!p.error && s.error) play('error')
+    const style = s.soundStyle ?? 'chirps'
+    const say = (x: Parameters<typeof play>[0]) => play(x, style)
+    if (p.phase === 'idle' && s.phase === 'listening') say('listen')
+    if (p.phase === 'listening' && s.phase === 'thinking') say('done-listening')
+    if (!p.draft && s.draft) say('done-listening')
+    if (!p.error && s.error) say('error')
+    if (!p.confirm && s.confirm) say('ask')
+    if (!p.greeting && s.greeting) say('hello')
+    if (!p.veiled && s.veiled) say('sleep')
     const was = (id: string) => p.jobs.find((x) => x.jobId === id)?.status
-    if (s.jobs.some((j) => j.status === 'waiting' && was(j.jobId) === 'sending')) play('sent')
-    if (s.jobs.some((j) => j.status === 'done' && was(j.jobId) !== 'done')) play('arrived')
+    if (s.jobs.some((j) => j.status === 'waiting' && was(j.jobId) === 'sending')) say('sent')
+    if (s.jobs.some((j) => j.status === 'done' && was(j.jobId) !== 'done')) say('arrived')
   }, [s])
 
   // A timer that went off rings every 2.5 s until it's stopped, even with interface sounds off.
