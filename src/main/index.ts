@@ -2448,8 +2448,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         }
       }
       const r = await music.play('spotify', query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
-      // The first time without the connection: offer it once (the song still plays through the app meanwhile).
-      if (!spotifyConnected() && !getSettings().spotifyOffered) {
+      // The first time without the connection: offer it (the song still plays through the app meanwhile). Offered
+      // again whenever the app couldn't start what was asked, since the connection is what fixes that.
+      const appFailed = /couldn['’]t start|didn['’]t start|not found|couldn['’]t find/i.test(r)
+      if (!spotifyConnected() && (!getSettings().spotifyOffered || appFailed)) {
         updateSettings({ spotifyOffered: true })
         host.addBlocks([{ type: 'spotifyConnect' }])
         return `${r}${note} Tell the user in one short sentence: connecting Spotify (steps on screen, about two minutes) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
