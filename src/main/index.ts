@@ -1741,7 +1741,7 @@ function sayNews(): boolean {
   newsTimer = null
   store.set({ news: null })
   if (!n) return false
-  attention.push(n.spoken, n.panel, 'turn')
+  attention.pushFirst(n.spoken, n.panel, 'turn')
   return deliverWaiting(true)
 }
 

@@ -74,6 +74,11 @@ export class Attention {
     }
   }
 
+  /** Something the user just asked to hear (a click): ahead of everything else waiting. */
+  pushFirst(spoken: string, panel: Panel | null, priority: Priority) {
+    this.queue.unshift({ spoken, panel, priority, at: this.clock() })
+  }
+
   clear() {
     this.queue = []
   }

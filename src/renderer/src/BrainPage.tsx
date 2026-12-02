@@ -517,7 +517,7 @@ export function BrainPage() {
         <div className="brain-hero-text">
           <h2>What I know about you</h2>
           <p>
-            <Lock size={9} /> On this Mac only · updated {ago(p.lastDigestAt || p.updatedAt)}
+            <Lock size={9} /> On this Mac only · {p.lastDigestAt || p.updatedAt ? `updated ${ago(p.lastDigestAt || p.updatedAt)}` : 'nothing learned yet'}
           </p>
         </div>
         <div className="brain-switches">
