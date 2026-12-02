@@ -1042,3 +1042,15 @@
 - Background hand-offs: a failed CLI answer never falls back to typing into an app (it says so; "try again" re-runs it via
   `deps.failed` → `lastFailed`); a follow-up within 30 min (`chat` current/auto) carries the earlier exchange. Recording notes
   run once per recording (`notesRunning`).
+- Settings: groups fold from their title (`Group` in Settings.tsx: the h2 is the button, `Collapse` animates, folded titles
+  kept in localStorage `watson.settings.folded`); Advanced is a `<details open>` whose summary toggles a `Collapse`.
+  `useSlidingThumbs` slides every `.segmented.light` selection (`--seg-x/--seg-w`, MutationObserver on classes).
+  Look starts with `LookPreview` (src/renderer/src/LookPreview.tsx): a little desktop with the shape, face, light (cycling
+  listening/thinking/done), and an answer panel in the chosen style and accent; a change rings its part and the caption says
+  what it changed (`WHAT`). The pill's behaviour switches are their own group, "On the pill". Sliders save on release
+  (`RangeSetting`); number boxes save on blur (`SecondsInput`, also the budget: an emptied box keeps the old value).
+  Spotify: a full-width `row.stacked`, the redirect address in `CopyField` (click selects and copies). Harness:
+  `scripts/look-settings.mjs <out>` (LOOK_STEPS = JSON [[name, selector]…] clicked and photographed).
+- The overlay is guarded every 4 s on macOS (`guardOverlay`): always on top, its Spaces behaviour (`stillAcrossSpaces`), and a
+  notch put back on the top edge when nothing is moving it; also run after a Space change and 0.9 s after a reshape, which
+  re-asks the level and all-Spaces in full.

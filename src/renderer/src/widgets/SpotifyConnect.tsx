@@ -1,7 +1,7 @@
 // Connect Spotify (its Web API, with the user's own client ID): the three steps, one box for the Client ID, and Connect.
 // The same piece on the card Watson shows the first time it plays something on Spotify and in Settings → Music.
 import { useEffect, useState } from 'react'
-import { SPOTIFY_REDIRECT, SPOTIFY_STEPS, isClientId } from '@shared/spotify'
+import { SPOTIFY_REDIRECT, isClientId } from '@shared/spotify'
 
 export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean; onSkip?: () => void }) {
   const [status, setStatus] = useState<{ connected: boolean; clientId: string } | null>(null)
@@ -41,14 +41,27 @@ export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean;
     )
   return (
     <div className={compact ? 'spotify-connect compact' : 'spotify-connect'}>
-      <ol className="connect-steps">
-        {SPOTIFY_STEPS.map((s, i) => (
-          <li key={i}>
-            <span className="connect-n">{i + 1}</span>
-            {s}
-            {s.includes(SPOTIFY_REDIRECT) && <CopyButton text={SPOTIFY_REDIRECT} label="Copy the Redirect URI" />}
-          </li>
-        ))}
+      <ol className="connect-steps spotify-steps">
+        <li>
+          <span className="connect-n">1</span>
+          <span className="step-body">
+            Sign in to Spotify for Developers (developer.spotify.com/dashboard) with your Spotify account.
+            <button type="button" className="btn small step-btn" onClick={() => window.watson.spotifyDashboard()}>
+              Open Spotify for Developers
+            </button>
+          </span>
+        </li>
+        <li>
+          <span className="connect-n">2</span>
+          <span className="step-body">
+            Create app: any name and description. Paste this as its Redirect URI, tick Web API, and save.
+            <CopyField text={SPOTIFY_REDIRECT} label="Redirect URI" />
+          </span>
+        </li>
+        <li>
+          <span className="connect-n">3</span>
+          <span className="step-body">Open the app’s Settings, copy its Client ID and paste it here:</span>
+        </li>
       </ol>
       <div className="spotify-row">
         <input
@@ -69,9 +82,6 @@ export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean;
       </div>
       {error && <p className="spotify-error">{error}</p>}
       <div className="spotify-foot">
-        <button className="link-btn" onClick={() => window.watson.spotifyDashboard()}>
-          Open Spotify for Developers
-        </button>
         {onSkip && (
           <button className="link-btn quiet" onClick={onSkip}>
             Keep using the Spotify app
@@ -116,5 +126,36 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
     >
       {done ? 'Copied' : 'Copy'}
     </button>
+  )
+}
+
+/**
+ * An address to paste somewhere else: shown whole in a box (one click selects all of it) with a Copy button that
+ * says when it's done. Clicking the box copies it too.
+ */
+export function CopyField({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false)
+  const copy = () => {
+    window.watson.copyText(text)
+    setDone(true)
+    setTimeout(() => setDone(false), 1600)
+  }
+  return (
+    <span className={done ? 'copy-field done' : 'copy-field'}>
+      <input
+        readOnly
+        value={text}
+        aria-label={label}
+        spellCheck={false}
+        onFocus={(e) => e.currentTarget.select()}
+        onClick={(e) => {
+          e.currentTarget.select()
+          copy()
+        }}
+      />
+      <button type="button" onClick={copy} aria-label={`Copy the ${label}`}>
+        {done ? 'Copied ✓' : 'Copy'}
+      </button>
+    </span>
   )
 }

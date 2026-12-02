@@ -2,7 +2,7 @@
 import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
 import { play } from './sounds'
 import { SpotifyConnect } from './widgets/SpotifyConnect'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
 import { LightPreview } from './light/LightPreview'
@@ -13,6 +13,8 @@ import { FreeAnswersRow, FreeOrderRow } from './FreeSettings'
 import { HOLD_KEYS } from '@shared/holdToTalk'
 import { AboutGroup, ConnectGroup, ToolServersGroup } from './ConnectSettings'
 import { WordbookEditor } from './WordbookSettings'
+import { Collapse } from './components/Collapse'
+import { LookPreview } from './LookPreview'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
   const [name, setName] = useState('')
@@ -49,16 +51,95 @@ const host = (u?: string) => {
 
 type Tone = 'blue' | 'red' | 'pink' | 'purple' | 'orange' | 'green' | 'gray'
 
+/**
+ * Every segmented control under `root` gets a selection that slides to the picked button instead of jumping: its
+ * spot is measured whenever a button's class changes (any control, including ones in other files' groups).
+ */
+function useSlidingThumbs(root: React.RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el) return
+    const place = () => {
+      for (const seg of el.querySelectorAll<HTMLElement>('.segmented.light')) {
+        const on = seg.querySelector<HTMLElement>(':scope > button.on')
+        if (!on || !on.offsetWidth) {
+          seg.removeAttribute('data-thumb')
+          continue
+        }
+        const x = `${on.offsetLeft}px`
+        const w = `${on.offsetWidth}px`
+        if (seg.style.getPropertyValue('--seg-x') === x && seg.style.getPropertyValue('--seg-w') === w) continue
+        const first = !seg.hasAttribute('data-thumb')
+        seg.style.setProperty('--seg-x', x)
+        seg.style.setProperty('--seg-w', w)
+        // Placed at once the first time, slides after that.
+        seg.setAttribute('data-thumb', first ? 'still' : 'moving')
+      }
+    }
+    place()
+    const mo = new MutationObserver(place)
+    mo.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    const ro = new ResizeObserver(place)
+    ro.observe(el)
+    return () => {
+      mo.disconnect()
+      ro.disconnect()
+    }
+  }, [root])
+}
+
+/** Which groups you folded away (remembered on this Mac only, per viewer). */
+function useFolded(title?: string): [boolean, () => void] {
+  const key = 'watson.settings.folded'
+  const read = (): string[] => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '[]') as string[]
+    } catch {
+      return []
+    }
+  }
+  const [folded, setFolded] = useState(() => Boolean(title && read().includes(title)))
+  const toggle = () => {
+    if (!title) return
+    const next = !folded
+    setFolded(next)
+    try {
+      const list = read().filter((t) => t !== title)
+      localStorage.setItem(key, JSON.stringify(next ? [...list, title] : list))
+    } catch {
+      /* storage off: it just isn't remembered */
+    }
+  }
+  return [folded, toggle]
+}
+
+/** A titled box of settings. Its title folds it away and opens it again (it grows and shrinks, nothing pops). */
 function Group({ title, icon, tone = 'gray', children }: { title?: string; icon?: ReactNode; tone?: Tone; children: ReactNode }) {
+  const [folded, toggle] = useFolded(title)
   return (
-    <section className="group">
+    <section className={folded ? 'group folded' : 'group'}>
       {title && (
-        <h2>
+        <h2
+          className="group-toggle"
+          role="button"
+          tabIndex={0}
+          aria-expanded={!folded}
+          onClick={toggle}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              toggle()
+            }
+          }}
+        >
           {icon && <span className={`group-icon ${tone}`}>{icon}</span>}
           {title}
+          <Chevron size={10} className="group-chevron" open={!folded} />
         </h2>
       )}
-      <div className="group-box">{children}</div>
+      <Collapse open={!folded}>
+        <div className="group-box">{children}</div>
+      </Collapse>
     </section>
   )
 }
@@ -220,6 +301,10 @@ export function SettingsPage() {
   const [perm, setPerm] = useState<PermissionStatus | null>(null)
   const [assistantApps, setAssistantApps] = useState<string[] | null>(null)
   const [where, setWhere] = useState<LocationInfo | null>(null)
+  const [allLights, setAllLights] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useSlidingThumbs(root)
+  const [advanced, setAdvanced] = useState(false)
 
   useEffect(() => {
     void window.watson.getSettings().then(setS)
@@ -269,7 +354,7 @@ export function SettingsPage() {
     return window.watson.onNeuralStatus(setNeural)
   }, [])
 
-  if (!s || !secrets) return <div className="settings" />
+  if (!s || !secrets) return <div className="settings" ref={root} />
 
   // One voice picker: Watson's natural voices (English) first, then the Mac's voices.
   const natural = s.voiceEngine === 'neural' && neuralSpeaks(s.speechLocale) && neural?.state !== 'off'
@@ -303,7 +388,7 @@ export function SettingsPage() {
   const keys = s.hotkey.replace('Alt', '⌥').replace('Shift', '⇧').replace('Command', '⌘').split('+')
 
   return (
-    <div className="settings">
+    <div className="settings" ref={root}>
       <div className="drag" />
       <header className="settings-hero">
         <Orb phase="idle" size={48} />
@@ -437,34 +522,12 @@ export function SettingsPage() {
       </Group>
 
       <Group title="Look" icon={<Sparkle size={11} />} tone="purple">
+        <LookPreview s={s} />
         <Row label="Shape" hint="At rest: a pill, a small circle, or a notch hanging from the top of the screen.">
           <div className="segmented light">
             {(['pill', 'circle', 'notch'] as const).map((k) => (
               <button key={k} className={s.pillShape === k ? 'on' : ''} onClick={() => void save({ pillShape: k })}>
                 {k === 'pill' ? 'Pill' : k === 'circle' ? 'Circle' : 'Notch'}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Watson's face" hint="A small face beside the orb in the pill and the notch, and on the dashboard. It shows what Watson is doing.">
-          <Toggle on={s.mascot !== false} onChange={(v) => save({ mascot: v })} />
-        </Row>
-        {s.mascot !== false && (
-          <Row label="Face screen" hint="The colour of Watson's eyes: green phosphor, amber terminal, or the classic blue.">
-            <div className="segmented light">
-              {(['phosphor', 'amber', 'classic'] as const).map((k) => (
-                <button key={k} className={(s.faceFinish ?? 'phosphor') === k ? 'on' : ''} onClick={() => void save({ faceFinish: k })}>
-                  {k === 'phosphor' ? 'Green' : k === 'amber' ? 'Amber' : 'Classic'}
-                </button>
-              ))}
-            </div>
-          </Row>
-        )}
-        <Row label="Light" hint="How strongly Watson glows while it listens, works or needs you.">
-          <div className="segmented light">
-            {(['subtle', 'normal', 'vivid'] as const).map((k) => (
-              <button key={k} className={s.lightIntensity === k ? 'on' : ''} onClick={() => void save({ lightIntensity: k })}>
-                {k === 'subtle' ? 'Subtle' : k === 'normal' ? 'Normal' : 'Vivid'}
               </button>
             ))}
           </div>
@@ -485,6 +548,42 @@ export function SettingsPage() {
             ))}
           </div>
         </Row>
+        <Row label="Light" hint="How strongly Watson glows while it listens, works or needs you.">
+          <div className="segmented light">
+            {(['subtle', 'normal', 'vivid'] as const).map((k) => (
+              <button key={k} className={s.lightIntensity === k ? 'on' : ''} onClick={() => void save({ lightIntensity: k })}>
+                {k === 'subtle' ? 'Subtle' : k === 'normal' ? 'Normal' : 'Vivid'}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row label="Watson's face" hint="A small face beside the orb in the pill and the notch, and on the dashboard. It shows what Watson is doing.">
+          <Toggle on={s.mascot !== false} onChange={(v) => save({ mascot: v })} />
+        </Row>
+        {s.mascot !== false && (
+          <Row label="Face screen" hint="The colour of Watson's eyes: green phosphor, amber terminal, or the classic blue.">
+            <div className="segmented light">
+              {(['phosphor', 'amber', 'classic'] as const).map((k) => (
+                <button key={k} className={(s.faceFinish ?? 'phosphor') === k ? 'on' : ''} onClick={() => void save({ faceFinish: k })}>
+                  {k === 'phosphor' ? 'Green' : k === 'amber' ? 'Amber' : 'Classic'}
+                </button>
+              ))}
+            </div>
+          </Row>
+        )}
+        <Row label="Every light, side by side">
+          <button className="btn small" aria-expanded={allLights} onClick={() => setAllLights((v) => !v)}>
+            {allLights ? 'Hide' : 'Show'}
+          </button>
+        </Row>
+        <Collapse open={allLights}>
+          <div className="look-preview">
+            <LightPreview intensity={s.lightIntensity ?? 'normal'} />
+          </div>
+        </Collapse>
+      </Group>
+
+      <Group title="On the pill" icon={<Grid size={11} />} tone="gray">
         {/* Three separate switches (a segmented control read as one choice among three). */}
         {(
           [
@@ -517,9 +616,6 @@ export function SettingsPage() {
             <Toggle on={s.clipboardHistory} onChange={(v) => void save({ clipboardHistory: v })} />
           </span>
         </Row>
-        <div className="look-preview">
-          <LightPreview intensity={s.lightIntensity ?? 'normal'} />
-        </div>
       </Group>
 
       <Group title="Voice" icon={<Speaker size={12} />} tone="pink">
@@ -580,11 +676,13 @@ export function SettingsPage() {
           )}
         </Row>
         <Row label="Speaking rate">
+          <span className="range-ends">Slower</span>
           {natural ? (
-            <input type="range" min={0.8} max={1.25} step={0.05} value={s.neuralSpeed} onChange={(e) => save({ neuralSpeed: Number(e.target.value) })} />
+            <RangeSetting key="n" min={0.8} max={1.25} step={0.05} value={s.neuralSpeed} onSave={(v) => void saveVoice({ neuralSpeed: v })} />
           ) : (
-            <input type="range" min={0.4} max={0.62} step={0.01} value={s.speechRate} onChange={(e) => save({ speechRate: Number(e.target.value) })} />
+            <RangeSetting key="a" min={0.4} max={0.62} step={0.01} value={s.speechRate} onSave={(v) => void saveVoice({ speechRate: v })} />
           )}
+          <span className="range-ends">Faster</span>
         </Row>
         <Row label="Language">
           <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value })}>
@@ -655,9 +753,13 @@ export function SettingsPage() {
           </div>
         </Row>
         {s.musicApp === 'spotify' && (
-          <Row label="Spotify connection" hint="Your own Spotify Client ID lets Watson play exactly what you ask for (Spotify Premium)">
+          <div className="row stacked">
+            <div className="row-label">
+              <span>Spotify connection</span>
+              <span className="row-sub">Optional. With your own free Spotify developer app, Watson plays exactly the song, album or episode you ask for (needs Spotify Premium). Without it, Watson uses the Spotify app.</span>
+            </div>
             <SpotifyConnect />
-          </Row>
+          </div>
         )}
         <Row label="Desktop widgets">
           <button className="btn small" onClick={() => window.watson.openWindow('widgets')}>
@@ -684,10 +786,19 @@ export function SettingsPage() {
         )}
       </Group>
 
-      <details className="advanced">
-        <summary>
-          <Chevron size={11} /> Advanced
+      {/* Advanced grows open and folds away (the native <details> only popped); the summary is its button. */}
+      <details className="advanced" open>
+        <summary
+          aria-expanded={advanced}
+          className={advanced ? 'on' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            setAdvanced((v) => !v)
+          }}
+        >
+          <Chevron size={11} open={advanced} /> Advanced
         </summary>
+        <Collapse open={advanced}>
 
         <Group title="Shortcuts and listening">
         <Row label="Talk shortcut" hint="e.g. Alt+Space, Command+Shift+Space">
@@ -735,7 +846,7 @@ export function SettingsPage() {
           <Row label="Spend at most, per day" hint="Watson stops calling the Claude API after this">
             <span className="money">
               $
-              <input type="number" min={0} step={0.1} value={s.dailyBudgetUsd} onChange={(e) => save({ dailyBudgetUsd: Number(e.target.value) })} />
+              <SecondsInput value={s.dailyBudgetUsd} min={0} max={1000} step={0.1} fallback={s.dailyBudgetUsd} onSave={(v) => save({ dailyBudgetUsd: v })} />
             </span>
           </Row>
         </Group>
@@ -808,6 +919,7 @@ export function SettingsPage() {
             </Row>
           </Group>
         )}
+        </Collapse>
       </details>
 
       <AboutGroup ui={{ Group, Row, Toggle }} />
@@ -817,11 +929,14 @@ export function SettingsPage() {
 
 /** A number box that lets you type freely (no clamping per keystroke: "60" used to become 10, then 100) and saves the
  *  clamped value on blur or Enter. */
-function SecondsInput({ value, min, max, fallback, onSave }: { value: number; min: number; max: number; fallback: number; onSave: (v: number) => void }) {
+function SecondsInput({ value, min, max, step = 1, fallback, onSave }: { value: number; min: number; max: number; step?: number; fallback: number; onSave: (v: number) => void }) {
   const [text, setText] = useState(String(value))
   useEffect(() => setText(String(value)), [value])
   const commit = () => {
-    const v = Math.max(min, Math.min(max, Math.round(Number(text)) || fallback))
+    // An empty or unreadable box keeps what was there (an emptied budget box once saved $0 mid-typing).
+    const n = text.trim() === '' || !Number.isFinite(Number(text)) ? fallback : Number(text)
+    const places = (String(step).split('.')[1] ?? '').length
+    const v = Number(Math.max(min, Math.min(max, Math.round(n / step) * step)).toFixed(places))
     setText(String(v))
     if (v !== value) onSave(v)
   }
@@ -831,12 +946,44 @@ function SecondsInput({ value, min, max, fallback, onSave }: { value: number; mi
       className="narrow"
       min={min}
       max={max}
+      step={step}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur()
       }}
+    />
+  )
+}
+
+/** A slider that moves freely and saves once, when you let go (it used to save, and re-render, on every step). */
+function RangeSetting({ value, min, max, step, onSave }: { value: number; min: number; max: number; step: number; onSave: (v: number) => void }) {
+  const [v, setV] = useState(value)
+  const held = useRef(false)
+  useEffect(() => {
+    if (!held.current) setV(value)
+  }, [value])
+  const commit = (next: number) => {
+    held.current = false
+    if (Math.abs(next - value) > step / 2) onSave(next)
+  }
+  return (
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={v}
+      onPointerDown={() => (held.current = true)}
+      onChange={(e) => {
+        const next = Number(e.target.value)
+        setV(next)
+        // Arrow keys: no pointer, so each step saves.
+        if (!held.current) commit(next)
+      }}
+      onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
+      onPointerCancel={(e) => commit(Number((e.target as HTMLInputElement).value))}
     />
   )
 }

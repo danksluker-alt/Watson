@@ -65,6 +65,22 @@ export async function keepStillAcrossSpaces(win: BrowserWindow): Promise<void> {
   }
 }
 
+/** Whether the window still has the behaviour set above (false: something reset it; null: can't tell here). */
+export async function stillAcrossSpaces(win: BrowserWindow): Promise<boolean | null> {
+  if (process.platform !== 'darwin' || process.env.WATSON_FAKE_OS || win.isDestroyed()) return null
+  const o = await runtime()
+  if (!o || win.isDestroyed()) return null
+  try {
+    const nswin = o.sendP(o.decodePtr(win.getNativeWindowHandle()), o.sel('window'))
+    if (!nswin) return null
+    const cur = BigInt(o.sendU(nswin, o.sel('collectionBehavior')))
+    const want = BigInt(CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY)
+    return (cur & want) === want && (cur & BigInt(MOVE_TO_ACTIVE_SPACE | MANAGED)) === 0n
+  } catch {
+    return null
+  }
+}
+
 /**
  * The collection behaviour alone still lets macOS draw the island out and back in during a swipe. Like the
  * notch apps (NotchDrop's CGSSpace), the window also goes into a Space of its own that sits above the others at

@@ -1084,7 +1084,7 @@ await scenario('Spotify: the first play offers the connection; with a Client ID 
   await reset()
   await talk('Play Clair de Lune on Spotify')
   await overlay.waitForSelector('.spotify-card .spotify-input', { timeout: 20_000 })
-  const steps = await overlay.textContent('.spotify-card')
+  const steps = `${await overlay.textContent('.spotify-card')} ${await overlay.inputValue('.spotify-card .copy-field input')}`
   assert(/developer\.spotify\.com/.test(steps) && /127\.0\.0\.1:43821\/callback/.test(steps), `steps ${steps.slice(0, 200)}`)
   await sleep(700)
   await shot('104-spotify-connect')
@@ -3810,8 +3810,28 @@ await scenario('Settings window', async () => {
   await win.setViewportSize({ width: 640, height: 3200 }).catch(() => {})
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '20b-settings-advanced.png'), fullPage: true })
+  // Look shows each change live and says what it changed; the accent recolours the picture's button at once.
+  const look = '.group:has(h2:text-is("Look"))'
+  await win.click(`${look} .swatch.orange`)
+  await until(async () => /Accent: orange/.test((await win.textContent(`${look} .look-caption`)) ?? ''), 3000)
+  const send = await win.$eval(`${look} .look-send`, (el) => getComputedStyle(el).backgroundColor)
+  assert(send === 'rgb(255, 149, 0)', `preview accent ${send}`)
+  await win.click(`${look} .row:has-text("Style") button:has-text("Glass")`)
+  await until(async () => /Glass/.test((await win.textContent(`${look} .look-caption`)) ?? ''), 3000)
+  assert(await win.$eval(`${look} .look-live`, (el) => el.hasAttribute('data-glass')), 'preview not glass')
+  // The segmented selection slides to the picked button (its spot is measured, not jumped).
+  const thumb = await win.$eval(`${look} .row:has-text("Style") .segmented`, (el) => ({ t: el.dataset.thumb, x: el.style.getPropertyValue('--seg-x'), on: el.querySelector('button.on')?.offsetLeft }))
+  assert(thumb.t === 'moving' && thumb.x === `${thumb.on}px`, `thumb ${JSON.stringify(thumb)}`)
+  await overlay.evaluate(() => window.watson.setSettings({ appearance: 'dark', accent: 'blue' }))
+  // A group folds away from its title and opens again; Advanced folds back.
+  await win.click('.group h2:text-is("Widgets")')
+  await until(async () => !(await win.isVisible('.group:has(h2:text-is("Widgets")) .row:has-text("Home city")')), 3000)
+  await win.click('.group h2:text-is("Widgets")')
+  await win.waitForSelector('.group:has(h2:text-is("Widgets")) .row:has-text("Home city")', { timeout: 3000 })
+  await win.click('.advanced > summary')
+  await until(async () => !(await win.isVisible('.advanced .group')), 3000)
   await win.close()
-  return `agents listed: ${agents.slice(0, 7).join(', ')}; personality ${call.join('/')}, ${name}; Advanced folded`
+  return `agents listed: ${agents.slice(0, 7).join(', ')}; personality ${call.join('/')}, ${name}; Advanced folded; Look previews live; groups fold`
 })
 
 // ---------------- Routines, Mac health, Desktop tidy, week plan ----------------

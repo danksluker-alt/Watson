@@ -104,7 +104,7 @@ import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
-import { keepStillAcrossSpaces, onActiveSpace } from './stationary'
+import { keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
@@ -352,6 +352,33 @@ function sendAttached(win: BrowserWindow) {
 let homeEmergingUntil = 0
 /** The dashboard stays on its own Space while the pill follows you to every Space: away from it, the pill stays. */
 let homeOffSpace = false
+/**
+ * The island must never come loose: on the screen's top edge as a notch, above every app, still across Spaces. A
+ * settings change, a display change or another window's activation once left a notch off the edge and blinking
+ * during swipes. Every few seconds (one native read) this puts back whatever changed: the level, the Spaces
+ * behaviour, and the window's spot when nothing is moving it.
+ */
+function guardOverlay() {
+  const win = liveOverlay()
+  if (!win || INVISIBLE || process.platform !== 'darwin') return
+  if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, 'screen-saver')
+  void stillAcrossSpaces(win).then((ok) => {
+    if (ok === false && !win.isDestroyed()) {
+      console.warn('[watson] the island lost its Spaces behaviour; put back')
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+      void keepStillAcrossSpaces(win)
+    }
+  })
+  // A notch that isn't on the top edge (nothing gliding, dragging or hiding it): back where it belongs.
+  if (getSettings().pillShape === 'notch' && !glide && !dragging && !store.state.veiled) {
+    const want = overlayPlacement().bounds
+    const b = win.getBounds()
+    if (Math.abs(b.y - want.y) > 1 || Math.abs(b.x - want.x) > 1 || b.width !== want.width) {
+      console.warn('[watson] the notch was off the top edge; put back')
+      win.setBounds(want)
+    }
+  }
+}
 function watchSpaces() {
   if (process.platform !== 'darwin' || INVISIBLE) return
   try {
@@ -361,8 +388,7 @@ function watchSpaces() {
         const home = homeWin && !homeWin.isDestroyed() ? homeWin : null
         homeOffSpace = home ? (await onActiveSpace(home)) === false : false
         if (home) sendAttached(home)
-        const o = liveOverlay()
-        if (o) void keepStillAcrossSpaces(o)
+        guardOverlay()
       }, 120)
     })
   } catch (e) {
@@ -4905,8 +4931,15 @@ function registerIpc() {
       const w = liveOverlay()
       // Exactly where it belongs once the glide is over, and still above every Space (a reshaped window is re-asked).
       if (w && !store.state.veiled && !dragging) placeOverlay()
-      if (w) void keepStillAcrossSpaces(w)
+      if (w) {
+        // Re-asked in full after a reshape: the level, every Space, still during swipes, its own Space.
+        w.setAlwaysOnTop(true, 'screen-saver')
+        w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+        void keepStillAcrossSpaces(w)
+      }
       if (home && !home.isDestroyed()) (wasAttached ? attachHome(home) : sendAttached(home))
+      // And once more after macOS has settled the new frame.
+      setTimeout(guardOverlay, 900)
     }, 520)
   }
   shapeNow = changeShape
@@ -5992,6 +6025,7 @@ if (process.env.WATSON_FAKE_OS) {
 
 app.whenReady().then(() => {
   watchSpaces()
+  if (!INVISIBLE && process.platform === 'darwin') setInterval(guardOverlay, 4000).unref?.()
   app.setName('Watson')
   installFileLog()
   if (process.platform === 'darwin') app.dock?.hide()

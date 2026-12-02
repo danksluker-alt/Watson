@@ -1569,9 +1569,6 @@ html[data-view='settings'] body {
   transition: transform 0.2s;
 }
 
-.advanced[open] > summary svg {
-  transform: rotate(90deg) !important;
-}
 
 .advanced .group h2 {
   font-size: 12px;
@@ -19177,4 +19174,394 @@ button.room-chip:focus-visible {
 html[data-appearance='glass'] .island.over-home:not(.notch),
 html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   background: rgba(16, 16, 19, 0.96);
+}
+
+/* Settings → Look: the live picture (LookPreview.tsx). A little desktop with the island at its top edge and an answer
+   panel; whatever changes gets a soft ring and a line underneath saying what it changed. */
+.look-live {
+  padding: 12px 12px 0;
+}
+.look-stage {
+  position: relative;
+  height: 196px;
+  border-radius: 12px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 15% 110%, rgba(255, 140, 90, 0.85), transparent 55%),
+    radial-gradient(90% 80% at 95% 0%, rgba(90, 120, 255, 0.9), transparent 60%),
+    linear-gradient(160deg, #1f3b73, #3b2a66 50%, #b4577a);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  isolation: isolate;
+}
+/* A few bright shapes on the wallpaper, so see-through glass reads as see-through. */
+.look-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 30% 72%, rgba(255, 230, 120, 0.9) 0 18px, transparent 19px),
+    radial-gradient(circle at 70% 78%, rgba(120, 255, 200, 0.75) 0 26px, transparent 27px),
+    linear-gradient(100deg, transparent 44%, rgba(255, 255, 255, 0.35) 44% 46%, transparent 46%);
+  z-index: -1;
+}
+.look-menubar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 14px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 10px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.look-menubar span {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.look-stage[data-shape='notch'] .look-menubar span:nth-child(n + 2) {
+  display: none;
+}
+.look-island {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  translate: -50% 0;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 11px;
+  border-radius: 17px;
+  background: #050506;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition:
+    width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.3s ease;
+  z-index: 2;
+}
+.look-island.circle {
+  padding: 0;
+  justify-content: center;
+}
+.look-island.notch {
+  top: 0;
+  height: 30px;
+  border-radius: 0 0 15px 15px;
+  justify-content: space-between;
+  padding: 0 10px;
+  background: #000;
+  box-shadow: none;
+}
+.look-shoulder {
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+.look-shoulder.l {
+  left: -10px;
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
+}
+.look-shoulder.r {
+  right: -10px;
+  background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px);
+}
+.look-live[data-glass] .look-island:not(.notch),
+.look-live[data-glass] .look-panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0) 60%),
+    rgba(22, 22, 28, 0.55);
+  backdrop-filter: blur(14px) saturate(160%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.34),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 10px 30px rgba(0, 0, 0, 0.3);
+}
+.look-island-text {
+  flex: 1;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+}
+.look-face {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.sample-orb.small {
+  width: 12px;
+  height: 12px;
+}
+.look-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50% 0;
+  width: min(360px, calc(100% - 40px));
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(32, 32, 36, 0.98) 0%, rgba(14, 14, 16, 0.98) 100%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16), 0 12px 30px rgba(0, 0, 0, 0.4);
+  transition: background 0.3s ease, box-shadow 0.3s ease;
+  z-index: 1;
+}
+.look-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #fff;
+}
+.look-panel p {
+  margin: 6px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.82);
+  user-select: none;
+  cursor: default;
+}
+.look-panel-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 10px;
+}
+.look-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.3s ease, color 0.3s ease;
+}
+.look-chip.on {
+  color: #fff;
+  background: rgba(var(--accent-rgb), 0.35);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.8);
+}
+.look-link {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgb(var(--accent-rgb));
+  transition: color 0.3s ease;
+}
+.look-send {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #fff;
+  background: rgb(var(--accent-rgb));
+  transition: background 0.3s ease;
+}
+/* The part that just changed: one soft ring that fades (not a loop). */
+.look-live .ring {
+  animation: look-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes look-ring {
+  0% {
+    outline: 2px solid rgba(255, 255, 255, 0.85);
+    outline-offset: 0;
+  }
+  100% {
+    outline: 2px solid rgba(255, 255, 255, 0);
+    outline-offset: 8px;
+  }
+}
+.look-face.ring {
+  outline-offset: 2px;
+}
+.look-caption {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+  color: var(--s-text);
+}
+.look-caption-text {
+  animation: look-caption 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.look-caption-text.quiet {
+  color: var(--s-text-2);
+  animation: none;
+}
+@keyframes look-caption {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(3px);
+  }
+}
+.look-live + .row {
+  border-top: 0.5px solid var(--s-line);
+}
+
+/* Settings groups fold away from their title (Settings.tsx Group): the title is a button, the chevron turns. */
+.group h2.group-toggle {
+  width: fit-content;
+  padding-right: 6px;
+  cursor: pointer;
+  border-radius: var(--r-xs);
+  user-select: none;
+}
+.group-toggle .group-chevron {
+  color: var(--s-text-2);
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.25s;
+}
+.group-toggle:hover .group-chevron,
+.group-toggle:focus-visible .group-chevron,
+.group.folded .group-chevron {
+  opacity: 1;
+}
+.group-toggle:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.6);
+  outline-offset: 2px;
+}
+.group.folded {
+  margin-bottom: 10px;
+}
+.group.folded h2 {
+  color: var(--s-text-2);
+}
+.advanced > summary {
+  cursor: pointer;
+}
+.advanced > summary:hover {
+  color: var(--s-text);
+}
+
+/* A row whose control needs the whole width under its name (the Spotify connection). */
+.row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+.row-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--s-text-2);
+}
+.spotify-steps .step-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.spotify-steps li {
+  align-items: flex-start;
+}
+.spotify-steps .connect-n {
+  transform: translateY(1px);
+}
+.step-btn {
+  margin: 0;
+}
+
+/* An address to paste elsewhere: the whole thing in a box, one click selects and copies it. */
+.copy-field {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-width: 420px;
+  border-radius: var(--r-sm, 8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.copy-field:hover,
+.copy-field:focus-within {
+  border-color: rgba(var(--accent-rgb), 0.6);
+}
+.copy-field.done {
+  border-color: rgba(48, 209, 88, 0.7);
+}
+.copy-field input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--label);
+  font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  outline: none;
+  cursor: pointer;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.copy-field button {
+  flex: none;
+  min-width: 74px;
+  padding: 0 12px;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(var(--accent-rgb), 0.2);
+  color: var(--label);
+  font: 600 11.5px/1 var(--font);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.copy-field button:hover {
+  background: rgba(var(--accent-rgb), 0.34);
+}
+.copy-field.done button {
+  background: rgba(48, 209, 88, 0.22);
+  color: #8ef0a8;
+}
+
+/* Settings segmented controls: the selection slides to the button you picked (positions set by useSlidingThumbs). */
+.settings .segmented.light {
+  position: relative;
+  isolation: isolate;
+}
+.settings .segmented.light[data-thumb]::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: var(--seg-w, 0);
+  transform: translateX(var(--seg-x, 0));
+  border-radius: var(--r-xs);
+  background: var(--s-box);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  z-index: -1;
+}
+.settings .segmented.light[data-thumb='moving']::before {
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.settings .segmented.light[data-thumb] button.on {
+  background: transparent;
+  box-shadow: none;
+}
+.settings .segmented.light button {
+  transition: color 0.2s ease;
+}
+.settings .segmented.light button:active {
+  transform: scale(0.97);
+}
+.settings .toggle {
+  transition: background 0.2s ease;
+}
+.range-ends {
+  font-size: 11px;
+  color: var(--s-text-2);
 }
