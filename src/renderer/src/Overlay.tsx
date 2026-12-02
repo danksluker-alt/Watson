@@ -10,7 +10,7 @@ import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
-import { ArrowUp, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
@@ -964,7 +964,7 @@ export function Overlay() {
                           </span>
                         )}
                         {shown?.tone === 'flash' && (
-                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : <Check size={11} />}</span>
+                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : shown.icon === 'note' ? <Bell size={11} /> : <Check size={11} />}</span>
                         )}
                         {shown?.tone === 'music' && shown.music && <MusicMark app={shown.music.app} size={16} />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}

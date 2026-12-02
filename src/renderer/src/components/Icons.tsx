@@ -383,6 +383,13 @@ export const Crop = ({ size, ...p }: P) => (
   </svg>
 )
 
+export const Bell = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />
+    <path d="M10 20.5a2 2 0 0 0 4 0" />
+  </svg>
+)
+
 export const Expand = ({ size, ...p }: P) => (
   <svg {...line(size, p)}>
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />

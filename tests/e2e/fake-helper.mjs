@@ -20,7 +20,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
@@ -632,6 +632,12 @@ async function handle(msg) {
       return reply(id, LOCATION)
     case 'apps.installed':
       return reply(id, (msg.bundleIds ?? []).filter((b) => INSTALLED.includes(b)))
+    case 'notifications.watch':
+      log.noteWatch.push(msg.on)
+      return reply(id, { on: msg.on, trusted: true })
+    case 'notifications.open':
+      log.noteOpens.push(msg.key)
+      return reply(id, { opened: true })
     case 'windows.list':
       return reply(id, {
         windows: [
@@ -942,6 +948,10 @@ http
     }
     if (req.url === '/noField') {
       noField = Boolean(body.on)
+      return res.end('{}')
+    }
+    if (req.url === '/notification') {
+      out({ ev: 'notification', key: body.key ?? String(Date.now()), desc: body.desc ?? '', texts: body.texts ?? [] })
       return res.end('{}')
     }
     if (req.url === '/clipboard') {

@@ -475,7 +475,7 @@ export type UIState = {
   /** Keeping the Mac awake (caffeinate) until this time; 0 = until told otherwise. */
   awake?: { until: number; since: number } | null
   /** A short moment on the pill: "Copied", "Screenshot saved", "Charging · 76%". */
-  flash?: { kind: 'copy' | 'screenshot' | 'charging'; text: string; until: number } | null
+  flash?: { kind: 'copy' | 'screenshot' | 'charging' | 'note'; text: string; until: number } | null
   /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
   greeting?: { text: string; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
@@ -601,6 +601,8 @@ export type Settings = {
   feedbackCopy: boolean
   /** Remember what I copy (text only, secrets hidden, 24 h, this Mac only) so Watson can use it later. */
   clipboardHistory: boolean
+  /** Read new notification banners (Accessibility) so Watson can list, summarize or act on them; shown on the pill. */
+  watchNotifications: boolean
   feedbackScreenshots: boolean
   feedbackCharging: boolean
   /** Silence the Mac's own sound (music, a video) while the user dictates; it comes back after. */

@@ -46,6 +46,12 @@ export function connectReply(body, text, results) {
     const out = /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/.exec(r)?.[1] ?? r.slice(0, 80)
     return { text: find ? `Your notes say: ${out}` : `Done: ${out}`, tools: [] }
   }
+  // Notifications.
+  if (/^what did i miss\??$/i.test(text.trim().split('\n')[0])) {
+    if (!results.length) return call('notifications', { action: 'list' })
+    const first = /\n1\. [^·]*· ([^\n]*)/.exec(r)?.[1] ?? r.slice(0, 120)
+    return { text: `Latest: ${first}`, tools: [] }
+  }
   // Clipboard history.
   if (/^what did i copy earlier\??$/i.test(text.trim().split('\n')[0])) {
     if (!results.length) return call('clipboard_history', { action: 'list' })

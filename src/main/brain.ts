@@ -92,6 +92,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** Recent notification banners (index.ts notificationsTool). */
+  notifications?: (p: { action: 'list' | 'open'; index?: number; filter?: string }) => Promise<string>
   /** The clipboard history (index.ts clips). */
   clips?: (p: { action: 'list' | 'get' | 'copy'; index?: number; query?: string }) => Promise<string>
   /** Arrange, save or restore app windows (index.ts arrangeWindows). */
@@ -550,6 +552,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'get', 'copy'] }, index: { type: 'number' }, query: { type: 'string' } }, required: ['action'] },
     },
     {
+      name: 'notifications',
+      description:
+        'Notifications that came in on this Mac in the last two hours (Slack, Messages, Mail, Teams…): "what did I miss", "summarize my notifications", "what did Dana say on Slack", "open that". action list (numbered, newest first; filter = an app or words) or open (presses that banner if it is still on screen). To answer one, use the right tool after (message_person for Messages/WhatsApp, a connection or hand-off for Slack), with the user\'s words.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'open'] }, index: { type: 'number' }, filter: { type: 'string' } }, required: ['action'] },
+    },
+    {
       name: 'save_link',
       description: 'Keep a website in the dashboard\'s Library for quick access ("save this page", "keep this site"). Leave url out for the page open in the user\'s browser.',
       input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
@@ -865,7 +873,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1603,6 +1611,10 @@ export class Brain {
           host.finishActivity(a, false)
           throw e
         }
+      }
+      case 'notifications': {
+        if (!host.notifications) return 'Notifications aren\'t available here.'
+        return host.notifications((input ?? {}) as { action: 'list' | 'open'; index?: number; filter?: string })
       }
       case 'clipboard_history': {
         if (!host.clips) return 'Clipboard history isn\'t available here.'

@@ -494,6 +494,9 @@ export function SettingsPage() {
             <Toggle on={s[k]} onChange={(v) => void save({ [k]: v })} />
           </Row>
         ))}
+        <Row label="Watch my notifications" hint="New banners show on the pill for a moment, and Watson can tell you what you missed or open one. Kept two hours, only in memory. Needs Accessibility.">
+          <Toggle on={s.watchNotifications} onChange={(v) => void save({ watchNotifications: v })} />
+        </Row>
         <Row label="Remember what I copy" hint="Text only, with passwords and keys left out, kept 24 hours on this Mac. Lets you say “send what I copied earlier to Claude”.">
           <span className="connect-actions">
             <button className="btn small" onClick={() => void window.watson.clearClips()}>

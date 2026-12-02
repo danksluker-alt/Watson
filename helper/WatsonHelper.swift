@@ -3889,6 +3889,14 @@ func handle(_ msg: [String: Any]) {
     case "apps.installed":
         let ids = msg["bundleIds"] as? [String] ?? []
         reply(id, data: ids.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
+    case "notifications.watch":
+        // Turns the banner watch on or off (the app's setting).
+        let want = msg["on"] as? Bool ?? true
+        DispatchQueue.main.async { want ? NotificationWatch.start() : NotificationWatch.stop() }
+        reply(id, data: ["on": want, "trusted": AXIsProcessTrusted()])
+    case "notifications.open":
+        let key = msg["key"] as? String ?? ""
+        DispatchQueue.main.async { reply(id, data: ["opened": NotificationWatch.open(key)]) }
     case "windows.list":
         axQueue.async {
             guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
@@ -4656,6 +4664,91 @@ enum ClipboardWatch {
     }
 }
 
+/// New notification banners, read through Accessibility on Notification Center's own windows (no notification database
+/// is read, the banners are left as they are). Each new banner becomes {ev:"notification", key, desc, texts:[{id, text}]};
+/// the app parses who it's from. Only while turned on (notifications.watch) and Accessibility is allowed.
+enum NotificationWatch {
+    static var observer: AXObserver?
+    static var pid: pid_t = 0
+    static var on = false
+    static var seen: [String] = []
+    /// Banners by key, so "open it" can press the real one while it's still on screen.
+    static var banners: [String: AXUIElement] = [:]
+
+    static func start() {
+        on = true
+        attach()
+    }
+
+    static func stop() {
+        on = false
+        if let o = observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode) }
+        observer = nil
+        pid = 0
+        banners = [:]
+    }
+
+    /// (Re)attaches to Notification Center's process; called on start and on the light timer (it restarts sometimes).
+    static func attach() {
+        guard on, AXIsProcessTrusted() else { return }
+        guard let nc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first else { return }
+        if nc.processIdentifier == pid, observer != nil { return }
+        if let o = observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode) }
+        observer = nil
+        pid = nc.processIdentifier
+        var obs: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { NotificationWatch.scan() }
+        }
+        guard AXObserverCreate(pid, callback, &obs) == .success, let o = obs else { return }
+        let app = AXUIElementCreateApplication(pid)
+        for n in [kAXWindowCreatedNotification, kAXLayoutChangedNotification, kAXCreatedNotification] {
+            AXObserverAddNotification(o, app, n as CFString, nil)
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+        observer = o
+    }
+
+    static func scan() {
+        guard on, pid != 0 else { return }
+        let app = AXUIElementCreateApplication(pid)
+        var found: [AXUIElement] = []
+        func walk(_ el: AXUIElement, _ depth: Int) {
+            if depth > 7 || found.count > 12 { return }
+            let sub = AX.string(el, kAXSubroleAttribute) ?? ""
+            if sub == "AXNotificationCenterBanner" || sub == "AXNotificationCenterAlert" { found.append(el); return }
+            for kid in AX.children(el) { walk(kid, depth + 1) }
+        }
+        for w in AX.windows(app) { walk(w, 0) }
+        for b in found {
+            var texts: [[String: String]] = []
+            func collect(_ el: AXUIElement, _ depth: Int) {
+                if depth > 5 || texts.count > 8 { return }
+                if AX.string(el, kAXRoleAttribute) == "AXStaticText", let v = AX.string(el, kAXValueAttribute), !v.isEmpty {
+                    texts.append(["id": AX.string(el, kAXIdentifierAttribute) ?? "", "text": String(v.prefix(500))])
+                }
+                for kid in AX.children(el) { collect(kid, depth + 1) }
+            }
+            collect(b, 0)
+            let desc = String((AX.string(b, kAXDescriptionAttribute) ?? "").prefix(600))
+            if texts.isEmpty && desc.isEmpty { continue }
+            let key = String((desc + texts.map { $0["text"] ?? "" }.joined(separator: "|")).hashValue)
+            banners[key] = b
+            if seen.contains(key) { continue }
+            seen.append(key)
+            if seen.count > 60 { seen.removeFirst(seen.count - 60) }
+            emit(["ev": "notification", "key": key, "desc": desc, "texts": texts])
+        }
+        if banners.count > 40 { banners = banners.filter { k, _ in seen.suffix(20).contains(k) } }
+    }
+
+    /// Presses a banner that's still on screen (it opens what it's about). False when it's gone.
+    static func open(_ key: String) -> Bool {
+        guard let b = banners[key] else { return false }
+        return AXUIElementPerformAction(b, kAXPressAction as CFString) == .success
+    }
+}
+
 /// What Spotify or Music is playing, from the apps' own broadcasts (no polling, nothing launched): each change
 /// of track or state becomes `{ev:"nowPlaying", app, state, title, artist}`; an app quitting says "stopped".
 enum NowPlayingWatch {
@@ -4735,6 +4828,7 @@ enum PointerWatch {
             MenuBarWatch.tick(p)
             DragWatch.tick()
             ClipboardWatch.tick()
+            if NotificationWatch.on && NotificationWatch.observer == nil { NotificationWatch.attach() }
             // Quicker while something is happening (at the top edge, the button held), calm otherwise.
             let topNear = NSScreen.screens.contains { NSMouseInRect(p, $0.frame, false) && $0.frame.maxY - p.y < 40 }
             let busy = DragWatch.active || NSEvent.pressedMouseButtons & 1 == 1 || ((MenuBarWatch.enabled || MenuBarWatch.peek) && topNear)

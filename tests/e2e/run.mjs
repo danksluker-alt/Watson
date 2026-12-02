@@ -4983,6 +4983,20 @@ await scenario('Clipboard history: a copy is remembered (secrets hidden), a pass
   return 'the Safari copy was kept with its token hidden; the 1Password copy was never stored; "what did I copy earlier" listed it'
 })
 
+await scenario('Notifications: a new banner shows on the pill; "what did I miss" lists it', async () => {
+  await closeHome()
+  await reset(true)
+  assert((await helper('/state')).noteWatch.includes(true), 'the banner watch was not turned on')
+  await helper('/notification', { key: 'n1', desc: 'Slack', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'are you free at 3?' }] })
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).flash?.text === 'Slack · Dana: are you free at 3?', 5000)
+  await overlay.waitForSelector('.pill-flash-icon.note', { timeout: 3000 }).catch(() => {})
+  await shot('128-notification-pill')
+  await overlay.evaluate(() => window.watson.ask('what did I miss?'))
+  const t = await lastTurn(/^what did I miss/)
+  assert(/Slack · Dana: are you free at 3\?/.test(t.watson), `said: ${t.watson}`)
+  return 'the Slack banner showed on the pill as "Slack · Dana: are you free at 3?" and "what did I miss" read it back'
+})
+
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
   await closeHome()
   const before = (await apiRequests()).length
