@@ -1126,3 +1126,13 @@
   head group. Editor options are tiles of Watson wearing each choice (`Tile`; names are tooltips/aria-labels).
 - One premium button style (end of styles.css): `--lit-glass`/`--lit-glow` (the live switch's lit glass, accent-tinted) on
   `.btn.primary`, `.send-round.ready`, chosen chips/tiles, copy buttons. The Today pen is small frosted glass.
+- Today quality pass: dark glass is the one button look (`--glass-dark`/`--glass-rim`, class `.glass-btn` (+ `.round`, `.on`,
+  `.quiet`); `--lit-glass`/`--lit-glow` now point at it with only a faint accent glow). A tap on Watson's face opens `FaceMenu`
+  (FaceMenu.tsx: the modes, Edit Watson, All modes; `.today-face-mode` ring = the mode he's in); hover shows the 28 px pen. Voice:
+  `matchModeCommand` also takes "<name> mode", "put me in …", "go into …". The Mac's Focuses become views by themselves
+  (`syncFocusViews` in shared/today.ts: once per Focus via `syncedFocuses`, never DND/Sleep/Driving…; turns following on); the
+  chip says "Sync Focus" only while Watson can't read Focus (Full Disk Access) and the "Make a Focus" link shows only when none
+  is known. "Right now" hides itself when nothing runs (Edit still shows it). Card edit bar: − in the corner, name (a reminders
+  list picker instead), `.card-actions` = one size toggle (labelled with the size it makes) + up/down. "Add a calendar" goes back
+  to where it was opened (`calBack`); the setup's "Your people" scrolls to People with its search open (`find`). Review harness:
+  `scripts/look-today.mjs <out>`.

@@ -202,8 +202,9 @@ export function matchModeCommand(text: string, modes: Mode[]): { action: 'start'
   if (/^(stop|end|exit|leave|quit|turn off|close)( the| this)?( \w+){0,3} mode$|^(normal|no) mode$/.test(t)) return { action: 'stop' }
   const off = /^(stop|end|exit|quit|turn off)( the)? (.+)$/.exec(t)
   if (off && modes.some((x) => norm(x.name) === norm(off[3]))) return { action: 'stop' }
-  const m = /^(start|begin|switch to|turn on|go to|enter|let'?s do|use)( the)? (.+?)( mode)?$/.exec(t)
-  if (!m) return null
-  const mode = modes.find((x) => norm(x.name) === norm(m[3]))
+  const m = /^(start|begin|switch to|switch into|turn on|go to|go into|get into|enter|activate|let'?s do|use|put (?:me|you|yourself) in(?:to)?)( the)? (.+?)( mode)?( please)?$/.exec(t)
+  const named = m?.[3] ?? /^(.+?) mode( on)?( please)?$/.exec(t)?.[1]
+  if (!named) return null
+  const mode = modes.find((x) => norm(x.name) === norm(named))
   return mode ? { action: 'start', mode } : null
 }

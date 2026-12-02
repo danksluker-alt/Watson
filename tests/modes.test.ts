@@ -60,5 +60,8 @@ test('switching by voice is matched here, without the model', () => {
   assert.deepEqual(matchModeCommand('stop study buddy', all), { action: 'stop' })
   assert.deepEqual(matchModeCommand('exit quiz night mode', all), { action: 'stop' })
   assert.equal(matchModeCommand('start a timer for 10 minutes', all), null)
+  assert.equal((matchModeCommand('Study buddy mode', all) as { mode: { id: string } }).mode.id, 'study-buddy')
+  assert.equal((matchModeCommand('Hey Watson, put me in quiz night mode please', all) as { mode: { id: string } }).mode.id, 'quiz-night')
+  assert.equal(matchModeCommand('dark mode', all), null)
   assert.equal(matchModeCommand('stop the music', all), null)
 })

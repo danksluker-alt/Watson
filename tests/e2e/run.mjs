@@ -896,6 +896,16 @@ await scenario('Watson’s face on Today: a tap makes him react and shows the pe
   const win = await openHome()
   await goTab(win, 'Today')
   await win.waitForSelector('.today-face-tap', { timeout: 8000 })
+  // His menu: a tap on a mode puts him in it (the ring on his face shows it), a second tap turns it off.
+  await win.click('.today-face-tap')
+  await win.waitForSelector('.face-menu .face-mode', { timeout: 3000 })
+  const firstMode = await win.getAttribute('.face-menu .face-mode', 'data-mode-id')
+  await win.click('.face-menu .face-mode')
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).mode?.id === firstMode || null, 4000)
+  await win.waitForSelector('.today-face-mode', { timeout: 3000 })
+  await win.click('.today-face-tap')
+  await win.click(`.face-menu .face-mode[data-mode-id="${firstMode}"]`)
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).mode || null, 4000)
   await win.click('.today-face-tap')
   await win.waitForSelector('.today-face[class*="react-"] .today-face-pen', { timeout: 2000 })
   await win.click('.today-face-pen')
@@ -2899,7 +2909,8 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   // No Focus: everything, led by what's live and the schedule.
   assert((await win.getAttribute('.today-page', 'data-view')) === 'all', 'not the Everything view')
   const kinds = await win.$$eval('.today-card2', (els) => els.map((e) => e.getAttribute('data-kind')))
-  assert(kinds[0] === 'now' && kinds[1] === 'events' && ['modes', 'reminders', 'inbox', 'people'].every((k) => kinds.includes(k)), `cards: ${kinds.join(', ')}`)
+  // Nothing running: "Right now" steps aside, so the schedule leads (Edit still shows it).
+  assert(kinds[0] === 'events' && !kinds.includes('now') && ['modes', 'reminders', 'inbox', 'people'].every((k) => kinds.includes(k)), `cards: ${kinds.join(', ')}`)
   await win.waitForSelector('.today-card2.k-inbox .inbox-list li', { timeout: 8000 })
   await win.waitForSelector('.today-card2.k-done li', { timeout: 5000 })
   const done = await win.$$eval('.today-card2.k-done li', (els) => els.length)

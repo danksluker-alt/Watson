@@ -20,6 +20,7 @@ import {
   resizeCard,
   setCardList,
   setViewFocus,
+  syncFocusViews,
   toggleCalendar,
   viewForFocus,
   viewHints,
@@ -253,4 +254,20 @@ test('For you: asks that fit the view and the hour, three at most', async () => 
   p = cleanToday({ ...p, layouts: { all: [...p.layouts.all, { id: 'x', kind: 'widget', size: 'half', widget: { kind: 'rm -rf', params: {} } }] } })
   assert.equal(p.layouts.all.filter((c) => c.kind === 'widget').length, 1)
   assert.equal(p.setupDone, false)
+})
+
+test("the Mac's Focuses become views once, and Today follows them", () => {
+  const p = defaultToday({ school: false, work: true })
+  const a = syncFocusViews(p, ['Work', 'Do Not Disturb', 'Church', 'Sleep'])
+  assert.ok(a.views.some((v) => v.name === 'Church' && v.icon === 'church'), 'a view for the Church Focus')
+  assert.ok(!a.views.some((v) => v.name === 'Do Not Disturb' || v.name === 'Sleep'))
+  assert.equal(a.views.filter((v) => v.id === 'work').length, 1, 'Work already had a view')
+  assert.equal(a.view, p.view, 'the view on screen stays')
+  assert.equal(a.followFocus, true)
+  assert.equal(activeView(a, 'Church').view, a.views.find((v) => v.name === 'Church')!.id)
+  // Synced once: the same list again changes nothing, and a removed view doesn't come back.
+  assert.equal(syncFocusViews(a, ['Work', 'Church']), a)
+  const removed = removeView(a, a.views.find((v) => v.name === 'Church')!.id)
+  assert.equal(syncFocusViews(removed, ['Church']), removed)
+  assert.deepEqual(cleanToday(a).syncedFocuses, a.syncedFocuses)
 })

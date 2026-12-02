@@ -6,6 +6,7 @@
 // sheets in TodaySheets.tsx.
 import { Mascot } from './components/Mascot'
 import { FaceEditor } from './FaceEditor'
+import { FaceMenu } from './FaceMenu'
 import type { Mood } from '@shared/mascot'
 
 type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
@@ -33,6 +34,7 @@ import {
   resizeCard,
   setCardList,
   shownSizes,
+  syncFocusViews,
   viewDef,
   type CalendarKey,
   type TodayCard,
@@ -77,6 +79,11 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const [prefs, setPrefs] = useState<TodayPrefs | null>(null)
   const [editing, setEditing] = useState(false)
   const [sheet, setSheet] = useState<SheetName>(null)
+  // Where "Add a calendar" goes back to: the view's settings when it was opened from there, else the page.
+  const [calBack, setCalBack] = useState<SheetName>(null)
+  const addCalendar = (back: SheetName) => (setCalBack(back), setSheet('addCal'))
+  // The setup's "Your people": the People card comes into view with its search open.
+  const [findPerson, setFindPerson] = useState(0)
   const [calOpen, setCalOpen] = useState(false)
   // What the cards found (for the For you row): overdue reminders, unread mail.
   const [counts, setCounts] = useState({ overdue: 0, unread: 0 })
@@ -122,9 +129,24 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
 
   const focus = s?.focus?.name ?? null
   const p = prefs ?? cleanToday(null)
+  // The Mac's own Focuses become views by themselves (once each), and Today follows them: nothing to set up.
+  const focusSeen = s?.focus?.access === 'ok' || Boolean(s?.focus?.source)
+  const macFocuses = (s?.focus?.modes ?? []).join('|')
+  useEffect(() => {
+    if (!prefs || !macFocuses) return
+    const next = syncFocusViews(prefs, macFocuses.split('|'))
+    if (next !== prefs) save(next)
+  }, [prefs, macFocuses, save])
   const { view, byFocus } = activeView(p, focus)
   const def = viewDef(p, view)
-  const cards = p.layouts[view] ?? []
+  const allCards = p.layouts[view] ?? []
+  // "Right now" with nothing running says nothing useful: it steps aside (Edit still shows it, to move or remove).
+  const busy =
+    (s?.jobs ?? []).some((j) => !['done', 'failed'].includes(j.status)) ||
+    (s?.asks ?? []).some((a) => a.state === 'open' || a.state === 'sending') ||
+    (s?.timers?.length ?? 0) > 0 ||
+    (s?.coding?.sessions ?? []).some((c) => c.working)
+  const cards = editing || busy ? allCards : allCards.filter((c) => c.kind !== 'now')
   const sizes = shownSizes(cards)
   const viewEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
   const moment = viewEvents ? momentNow(viewEvents, now.getTime(), view, p.dismissed) : null
@@ -159,6 +181,8 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const [reaction, setReaction] = useState<{ kind: Reaction; n: number } | null>(null)
   const [penShown, setPenShown] = useState(false)
   const [faceEditor, setFaceEditor] = useState(false)
+  const [faceMenu, setFaceMenu] = useState(false)
+  const closeFaceMenu = useCallback(() => setFaceMenu(false), [])
   useEffect(() => {
     if (!reaction) return
     const t = setTimeout(() => setReaction(null), 1400)
@@ -185,17 +209,21 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           <span className={`today-face${reaction ? ` react-${reaction.kind}` : ''}${penShown ? ' pen-shown' : ''}`} key={reaction?.n ?? 0}>
             <button
               className="today-face-tap"
-              aria-label="Watson (tap him)"
-              title="Tap me"
+              aria-label="Watson: modes and look"
+              aria-haspopup="menu"
+              aria-expanded={faceMenu}
+              title="Modes and look"
               onClick={() => {
-                // A tap: a different little reaction each time, and the pen to edit him shows for a few seconds.
+                // A tap: a different little reaction each time, his menu (modes, Edit Watson), and the pen shows.
                 setReaction((r) => ({ kind: REACTIONS[((r?.n ?? -1) + 1) % REACTIONS.length], n: (r?.n ?? -1) + 1 }))
                 setPenShown(true)
+                setFaceMenu((o) => !o)
               }}
             />
-            <button className="today-face-pen" aria-label="Edit Watson" title="Edit Watson: head, hat, eyes, voice" onClick={() => setFaceEditor(true)}>
-              <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
-                <path d="M11.2 2.2a1.6 1.6 0 0 1 2.3 2.3L5.4 12.6l-3 .8.8-3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+            <button className="today-face-pen" aria-label="Edit Watson" title="Edit Watson: head, hat, eyes, voice" onClick={() => (setFaceMenu(false), setFaceEditor(true))}>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+                <path d="M11.2 2.2a1.6 1.6 0 0 1 2.3 2.3L5.4 12.6l-3 .8.8-3z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                <path d="M9.6 3.8l2.6 2.6" stroke="currentColor" strokeWidth="1.6" />
               </svg>
             </button>
             <Mascot
@@ -217,10 +245,12 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
               modeColor={s?.mode?.color ?? s?.turnArea?.color}
               still={Boolean(s?.faceStill)}
             />
+            {s?.mode && <i className="today-face-mode" style={{ ['--mode' as string]: s.mode.color }} title={`${s.mode.name} mode`} aria-hidden />}
           </span>
         ) : (
           <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
         )}
+        {faceMenu && <FaceMenu s={s} onClose={closeFaceMenu} onEdit={() => setFaceEditor(true)} onAllModes={() => onOpen('modes')} />}
         <div className="today-hero-text">
           <h1>{greeting(now, settings)}</h1>
           <p>
@@ -233,15 +263,17 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           </p>
         </div>
         <button
-          className={`btn small${editing ? ' primary' : ''} today-edit`}
+          className={`glass-btn today-edit${editing ? ' on' : ''}`}
           onClick={() => {
             setEditing(!editing)
             setSheet(null)
             if (!editing && !p.edited) save({ ...p, edited: true })
           }}
           aria-pressed={editing}
+          title={editing ? 'Done arranging' : 'Arrange, resize and add cards'}
         >
-          {editing ? 'Done' : 'Edit'}
+          {editing ? <Check size={11} /> : <Grid4 />}
+          <span>{editing ? 'Done' : 'Edit'}</span>
         </button>
       </header>
 
@@ -278,29 +310,29 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           className={`focus-chip${focus ? ' on' : ''}${p.followFocus ? ' following' : ''}`}
           onClick={() => setSheet('focus')}
           aria-label="Focus"
-          title={p.followFocus ? 'Following your Mac’s Focus' : 'Not following Focus'}
+          title={!focusSeen ? 'Let Today follow your Mac’s Focus' : p.followFocus ? 'Today follows your Mac’s Focus' : 'Not following Focus'}
         >
           <Moon size={11} />
-          <span>{focus ?? (s?.focus?.access === 'ok' || s?.focus?.source ? 'Focus off' : 'Set up Focus')}</span>
+          <span>{focus ?? (focusSeen ? 'No Focus on' : 'Sync Focus')}</span>
         </button>
       </nav>
 
       {!p.setupDone && !editing && (
         <SetupCard
           steps={[
-            { id: 'calendars', label: 'Your calendars', hint: 'Apple’s are in already. Add Google or Outlook.', done: Boolean(cals && cals.feeds.length > 0), go: () => setSheet('addCal') },
+            { id: 'calendars', label: 'Your calendars', hint: 'Apple’s are in already. Add Google or Outlook.', done: Boolean(cals && cals.feeds.length > 0), go: () => addCalendar(null) },
             {
               id: 'people',
               label: 'Your people',
               hint: 'The ones you message most',
               done: p.people.length > 0,
-              go: () =>
-                cards.some((c) => c.kind === 'people')
-                  ? document.querySelector('.k-people .person-add')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-                  : save(addCard(p, view, 'people', undefined, 1)),
+              go: () => {
+                if (!allCards.some((c) => c.kind === 'people')) save(addCard(p, view, 'people', undefined, 1))
+                setFindPerson((n) => n + 1)
+              },
             },
-            { id: 'focus', label: 'Follow your Focus', hint: 'Work Focus on → Work view', done: s?.focus?.access === 'ok' || Boolean(s?.focus?.source), go: () => setSheet('focus') },
-            { id: 'edit', label: 'Make it yours', hint: 'Move, resize, add cards', done: p.edited, go: () => (setEditing(true), save({ ...p, edited: true })) },
+            { id: 'focus', label: 'Follow your Focus', hint: 'Your Mac’s Focuses switch Today', done: focusSeen, go: () => setSheet('focus') },
+            { id: 'edit', label: 'Make it yours', hint: 'Move, resize, add cards', done: p.edited, go: () => (setEditing(true), save({ ...p, edited: true }), window.scrollTo?.(0, 0)) },
           ]}
           onClose={() => save({ ...p, setupDone: true })}
         />
@@ -312,7 +344,7 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             <Sparkle size={10} /> For you
           </span>
           {suggestions.map((x) => (
-            <button key={x.id} className="for-you-chip" data-id={x.id} onClick={() => window.watson.ask(x.ask)}>
+            <button key={x.id} className="for-you-chip glass-btn" data-id={x.id} onClick={() => window.watson.ask(x.ask)}>
               {x.label}
             </button>
           ))}
@@ -357,21 +389,22 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
               cals={viewCals}
               onCalendars={() => setCalOpen(!calOpen)}
               calOpen={calOpen}
-              picker={<QuickCalendars p={p} view={view} cals={cals} onSave={save} onAdd={() => setSheet('addCal')} onMore={() => (setCalOpen(false), setSheet('view'))} />}
+              picker={<QuickCalendars p={p} view={view} cals={cals} onSave={save} onAdd={() => (setCalOpen(false), addCalendar(null))} onMore={() => (setCalOpen(false), setSheet('view'))} />}
               onOverdue={onOverdue}
               onUnread={onUnread}
               people={p.people}
               onAddPerson={(n) => save(addPerson(p, n))}
+              findPerson={findPerson}
               onRemovePerson={(n) => save(removePerson(p, n))}
             />
           </CardFrame>
         ))}
         {editing && (
           <div className="today-add-wrap">
-            <button className="today-add" onClick={() => setSheet('gallery')}>
+            <button className="today-add glass-btn" onClick={() => setSheet('gallery')}>
               <Plus size={14} /> Add a card
             </button>
-            <button className="btn small ghost today-reset" onClick={() => save(resetView(p, view))}>
+            <button className="glass-btn today-reset" onClick={() => save(resetView(p, view))}>
               Reset {def.name}
             </button>
           </div>
@@ -396,14 +429,14 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
         />
       )}
       {sheet === 'focus' && <FocusSheet p={p} s={s} onSave={save} onClose={() => setSheet(null)} />}
-      {sheet === 'view' && <ViewSheet p={p} view={view} s={s} cals={cals} onSave={save} onClose={() => setSheet(null)} onAddCalendar={() => setSheet('addCal')} />}
+      {sheet === 'view' && <ViewSheet p={p} view={view} s={s} cals={cals} onSave={save} onClose={() => setSheet(null)} onAddCalendar={() => addCalendar('view')} />}
       {sheet === 'addCal' && (
         <AddCalendarSheet
-          onClose={() => setSheet('view')}
+          onClose={() => setSheet(calBack)}
           onAdded={() => {
             loadCals()
             void window.watson.todayEvents().then((r) => setEvents(r.events))
-            setSheet('view')
+            setSheet(calBack)
           }}
         />
       )}
@@ -559,11 +592,11 @@ function CardFrame(props: {
       >
         {editing && (
           <>
-            <button className="card-remove" onClick={props.onRemove} aria-label={`Remove ${CARD_INFO[c.kind].title}`} title="Remove">
+            <button className="card-remove glass-btn round" onClick={props.onRemove} aria-label={`Remove ${CARD_INFO[c.kind].title}`} title="Remove">
               <Minus size={10} />
             </button>
             <div className="card-edit-bar">
-              <span className="card-edit-name">{c.kind === 'reminders' && c.list ? c.list : CARD_INFO[c.kind].title}</span>
+              {c.kind !== 'reminders' && <span className="card-edit-name">{CARD_INFO[c.kind].title}</span>}
               {c.kind === 'reminders' && (
                 <select className="card-list" value={c.list ?? ''} onChange={(e) => props.onList(e.target.value)} aria-label="Which list">
                   <option value="">All lists</option>
@@ -574,35 +607,26 @@ function CardFrame(props: {
                   ))}
                 </select>
               )}
-              <div className="size-switch" role="radiogroup" aria-label="Size">
-                <button
-                  role="radio"
-                  aria-checked={c.size === 'half'}
-                  className={c.size === 'half' ? 'on' : ''}
-                  onClick={() => c.size !== 'half' && props.onResize()}
-                  aria-label="Half width"
-                  title="Half width"
-                >
-                  <i className="sz-half" aria-hidden />
-                </button>
-                <button
-                  role="radio"
-                  aria-checked={c.size === 'full'}
-                  className={c.size === 'full' ? 'on' : ''}
-                  onClick={() => c.size !== 'full' && props.onResize()}
-                  aria-label="Full width"
-                  title="Full width"
-                >
-                  <i className="sz-full" aria-hidden />
-                </button>
-              </div>
-              <span className="card-move">
-                <button onClick={() => props.onMove(-1)} disabled={props.index === 0} aria-label="Move up" title="Move up">
-                  ↑
-                </button>
-                <button onClick={() => props.onMove(1)} disabled={props.index === props.count - 1} aria-label="Move down" title="Move down">
-                  ↓
-                </button>
+              <span className="card-actions">
+                {/* One button flips the size; its picture is the size it turns the card into. */}
+                <span className="size-switch">
+                  <button
+                    className="glass-btn round"
+                    onClick={props.onResize}
+                    aria-label={c.size === 'half' ? 'Full width' : 'Half width'}
+                    title={c.size === 'half' ? 'Make it wide' : 'Make it half width'}
+                  >
+                    <i className={c.size === 'half' ? 'sz-full' : 'sz-half'} aria-hidden />
+                  </button>
+                </span>
+                <span className="card-move">
+                  <button className="glass-btn round" onClick={() => props.onMove(-1)} disabled={props.index === 0} aria-label="Move up" title="Move up">
+                    <Chevron dir="up" />
+                  </button>
+                  <button className="glass-btn round" onClick={() => props.onMove(1)} disabled={props.index === props.count - 1} aria-label="Move down" title="Move down">
+                    <Chevron dir="down" />
+                  </button>
+                </span>
               </span>
             </div>
           </>
@@ -627,6 +651,7 @@ function CardBody(props: {
   people: string[]
   onAddPerson: (n: string) => void
   onRemovePerson: (n: string) => void
+  findPerson: number
   calOpen: boolean
   picker: ReactNode
   onOverdue: (n: number) => void
@@ -643,7 +668,7 @@ function CardBody(props: {
     case 'inbox':
       return <InboxCard now={now} onUnread={props.onUnread} />
     case 'people':
-      return <PeopleCard people={props.people} editing={editing} onAdd={props.onAddPerson} onRemove={props.onRemovePerson} />
+      return <PeopleCard people={props.people} editing={editing} onAdd={props.onAddPerson} onRemove={props.onRemovePerson} find={props.findPerson} />
     case 'done':
       return <DoneCard h={h} now={now} onOpen={onOpen} />
     case 'modes':
@@ -659,4 +684,24 @@ function CardBody(props: {
     case 'widget':
       return c.widget ? <WidgetCard w={c.widget} /> : null
   }
+}
+
+/** Four little squares: the Edit button's picture (arrange the cards). */
+function Grid4() {
+  return (
+    <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
+      <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.6" fill="currentColor" />
+      <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.6" fill="currentColor" />
+      <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.6" fill="currentColor" />
+      <rect x="9" y="9" width="5.5" height="5.5" rx="1.6" fill="currentColor" opacity="0.55" />
+    </svg>
+  )
+}
+
+function Chevron({ dir }: { dir: 'up' | 'down' }) {
+  return (
+    <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden style={dir === 'down' ? { transform: 'rotate(180deg)' } : undefined}>
+      <path d="M3.5 10.5 8 6l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
 }

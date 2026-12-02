@@ -477,7 +477,20 @@ export function InboxCard({ now, onUnread }: { now: Date; onUnread?: (n: number)
 type PersonView = { name: string; found: boolean; full?: string; phone?: boolean; email?: boolean; photo?: string }
 
 /** Your favorite people: a tap opens a little message box (Watson shows the message for your OK before sending). */
-export function PeopleCard({ people, editing, onAdd, onRemove }: { people: string[]; editing: boolean; onAdd: (name: string) => void; onRemove: (name: string) => void }) {
+export function PeopleCard({
+  people,
+  editing,
+  onAdd,
+  onRemove,
+  find = 0,
+}: {
+  people: string[]
+  editing: boolean
+  onAdd: (name: string) => void
+  onRemove: (name: string) => void
+  /** Bumped by the setup's "Your people": the card scrolls into view with its search open. */
+  find?: number
+}) {
   const [info, setInfo] = useState<PersonView[]>([])
   const [open, setOpen] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
@@ -486,6 +499,13 @@ export function PeopleCard({ people, editing, onAdd, onRemove }: { people: strin
   const [q, setQ] = useState('')
   const [found, setFound] = useState<{ name: string; detail: string }[]>([])
   const box = useRef<HTMLInputElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!find) return
+    setAdding(true)
+    // After the frame lays out (the card may have just been added): bring it into view.
+    requestAnimationFrame(() => root.current?.closest('.today-card2')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  }, [find])
   const key = people.join('|')
   useEffect(() => {
     if (!people.length) return setInfo([])
@@ -513,7 +533,7 @@ export function PeopleCard({ people, editing, onAdd, onRemove }: { people: strin
   return (
     <>
       <CardHead title="People" icon={<span className="people-glyph" aria-hidden />} />
-      <div className="people-row">
+      <div className="people-row" ref={root}>
         {shown.map((p) => (
           <div key={p.name} className={`person${open === p.name ? ' on' : ''}${p.found ? '' : ' missing'}`}>
             <button

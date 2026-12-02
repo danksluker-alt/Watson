@@ -514,7 +514,7 @@ export function FocusSheet({ p, s, onSave, onClose }: { p: TodayPrefs; s: UIStat
         </span>
         <div>
           <b>{f?.name ? `${f.name} is on` : 'No Focus is on'}</b>
-          <span>{ok ? 'Watson follows your Mac’s Focus.' : 'Watson can’t see your Focus yet.'}</span>
+          <span>{ok ? (p.followFocus ? 'Today switches with your Mac’s Focus.' : 'Today stays on the view you pick.') : 'Your Focuses are already on your Mac. Watson just needs to see them.'}</span>
         </div>
         <label className="switch-row" title="Open the matching view when a Focus turns on">
           <span>Follow Focus</span>
@@ -524,7 +524,7 @@ export function FocusSheet({ p, s, onSave, onClose }: { p: TodayPrefs; s: UIStat
       </section>
       {!ok && (
         <section className="focus-setup">
-          <h4>Let Watson see your Focus</h4>
+          <h4>One permission, then it’s automatic</h4>
           <ol className="cal-steps">
             <li>
               Open <b>Full Disk Access</b>.
@@ -560,7 +560,7 @@ export function FocusSheet({ p, s, onSave, onClose }: { p: TodayPrefs; s: UIStat
       )}
       {ok && (
         <p className="focus-ok">
-          <Check size={11} /> Connected. Turning on a Focus switches Today within seconds.
+          <Check size={11} /> {known.length ? `Synced with your Mac’s Focuses: ${known.slice(0, 4).join(', ')}${known.length > 4 ? '…' : ''}.` : 'Connected. Turning on a Focus switches Today within seconds.'}
         </p>
       )}
       <section className="sheet-sec">
@@ -587,9 +587,12 @@ export function FocusSheet({ p, s, onSave, onClose }: { p: TodayPrefs; s: UIStat
               )
             })}
         </div>
-        <button className="btn small ghost" onClick={() => window.watson.todayOpen('focus')}>
-          Set up Focuses on your Mac
-        </button>
+        {/* Only when Watson knows of no Focus at all: people who have Focuses never see a setup step. */}
+        {ok && !known.length && (
+          <button className="glass-btn" onClick={() => window.watson.todayOpen('focus')}>
+            Make a Focus on your Mac
+          </button>
+        )}
       </section>
     </Sheet>
   )

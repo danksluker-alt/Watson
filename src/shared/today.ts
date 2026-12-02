@@ -75,6 +75,8 @@ export type TodayPrefs = {
   setupDone: boolean
   /** Edit was used at least once (a step of that checklist). */
   edited: boolean
+  /** The Mac's Focuses already given a view (lower case), so a view you removed isn't made again. */
+  syncedFocuses: string[]
 }
 
 let seq = 0
@@ -143,6 +145,7 @@ export function defaultToday(hints?: { school: boolean; work: boolean }): TodayP
     dismissed: [],
     setupDone: false,
     edited: false,
+    syncedFocuses: [],
   }
 }
 
@@ -221,6 +224,7 @@ export function cleanToday(raw: unknown, hints?: { school: boolean; work: boolea
     dismissed,
     setupDone: r.setupDone === true,
     edited: r.edited === true,
+    syncedFocuses: [...new Set((Array.isArray(r.syncedFocuses) ? r.syncedFocuses : []).filter((x): x is string => typeof x === 'string').map((x) => x.trim().toLowerCase().slice(0, 60)))].slice(0, 30),
   }
 }
 
@@ -403,6 +407,42 @@ export function viewForFocus(focus: string | null | undefined, map: Record<strin
         ? 'personal'
         : null
   return guess && exists(guess) ? guess : null
+}
+
+/** Focuses that aren't a place to work from (a view for them would only be noise). */
+const NOT_A_VIEW = /^(do not disturb|sleep|driving|mindfulness|gaming|reduce interruptions)$/i
+
+/** The icon a Focus's view gets, from its name. */
+export function iconForFocus(name: string): ViewIcon {
+  const n = name.toLowerCase()
+  if (/school|study|class|homework|college|university|lecture/.test(n)) return 'school'
+  if (/work|office|job|meeting|shift/.test(n)) return 'work'
+  if (/fitness|gym|workout|run|sport/.test(n)) return 'gym'
+  if (/church|faith|scripture|temple|prayer/.test(n)) return 'church'
+  if (/code|coding|dev|build/.test(n)) return 'code'
+  if (/music|practice|band/.test(n)) return 'music'
+  if (/travel|trip|flight/.test(n)) return 'travel'
+  if (/home|family/.test(n)) return 'home'
+  if (/personal|me time|free/.test(n)) return 'personal'
+  return 'star'
+}
+
+/** The Mac's own Focuses become Today's views, by themselves: each Focus seen for the first time gets a view
+ *  (unless one already matches it, or it's Do Not Disturb, Sleep…), and following turns on. A Focus is only ever
+ *  synced once, so a view you remove stays removed. Returns `p` itself when nothing changed. */
+export function syncFocusViews(p: TodayPrefs, known: string[]): TodayPrefs {
+  const fresh = known.map((k) => k.trim()).filter((k) => k && !p.syncedFocuses.includes(k.toLowerCase()))
+  if (!fresh.length) return p
+  let next: TodayPrefs = { ...p, followFocus: p.syncedFocuses.length ? p.followFocus : true }
+  for (const name of fresh) {
+    if (!NOT_A_VIEW.test(name) && !viewForFocus(name, next.focusViews, next.views) && next.views.length < 8) {
+      const added = addView(next, name, iconForFocus(name))
+      const made = added.views.at(-1)
+      if (added !== next && made) next = { ...added, view: next.view, focusViews: { ...added.focusViews, [name.toLowerCase()]: made.id } }
+    }
+    next = { ...next, syncedFocuses: [...next.syncedFocuses, name.toLowerCase()].slice(-30) }
+  }
+  return next
 }
 
 /** The view to show: the Focus's view while following it, else the one picked by hand. */
