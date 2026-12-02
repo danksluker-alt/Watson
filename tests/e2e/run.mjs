@@ -4213,6 +4213,8 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
   await overlay.evaluate(() => window.watson.dismiss())
   // Once the mode's name has gone, the circle; then the pill shape and back (22 px ↔ 24 px orb).
   await until(async () => (await overlay.$('.island.circle')) !== null, 12_000, 50)
+  // The orb itself is checked: with Watson's face on, the circle shows the face instead of the orb.
+  await overlay.evaluate(() => window.watson.setSettings({ mascot: false }))
   await sleep(400)
   await overlay.evaluate(() => (window.__watsonOrbTrace = []))
   await overlay.evaluate(() => window.watson.setPillShape('pill'))
@@ -4224,6 +4226,7 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
     window.__watsonOrbTrace = undefined
     return t
   })
+  await overlay.evaluate(() => window.watson.setSettings({ mascot: true }))
   await overlay.evaluate(() => window.watson.stopMode())
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).mode, 3000)
   let jump = 0
