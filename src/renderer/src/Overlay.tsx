@@ -11,6 +11,7 @@ import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
+import { WIDTH, modeOf, type Mode } from './islandMode'
 import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
@@ -57,8 +58,6 @@ const QUICK_ROOM = 76
 const NOTE_ROOM = 92
 /** Room each hover button takes at the end of a pill with words: 9 px in + 28 px + a 7 px gap. */
 const QUICK_CLEAR = 44
-const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 280, drop: 360, shelf: 460 }
-type Mode = keyof typeof WIDTH
 
 function useMeasuredHeight(mode: string) {
   const [h, setH] = useState(0)
@@ -495,25 +494,8 @@ function DraftEditor({ s }: { s: UIState }) {
 
 // ---------------- Island ----------------
 
-const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
-
-/** pill (resting or live status), compact (listening/thinking/speaking), dictation, or the full panel. */
 /** A card on the panel that waits for the user (the × then puts it away instead of closing it). */
 const waitingBlock = (s: UIState) => Boolean(s.panel?.blocks.some(blockWaits))
-
-function modeOf(s: UIState): Mode {
-  if (s.arranging) return 'pill'
-  if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
-  // The dashboard is in front and shows the same things: stay a pill instead of covering it.
-  // Headphones just connected: a short moment, even over an answer left open (it comes back after).
-  if (s.accessory && s.phase === 'idle' && !s.confirm && !s.ringing && !s.draft && !s.homeAttached) return 'accessory'
-  if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
-  if (s.held && s.phase === 'idle' && !s.ringing) return 'pill'
-  const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
-  if (s.dropTarget && !s.confirm) return 'drop'
-  if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'
-  return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
-}
 
 /** While Watson listens: switch between dictating (Send when done) and a live conversation. */
 function LiveSwitch({ s, text = '' }: { s: UIState; text?: string }) {
@@ -851,7 +833,7 @@ export function Overlay() {
   return (
     <div className="stage">
       <motion.div
-        className={`island${hold.holding ? ' lifted' : ''}${circle && !notch ? ' circle' : ''}${notch ? ' notch' : ''}${notch && circle ? ' notch-rest' : ''}${wings ? ' notch-wings' : ''}`}
+        className={`island${hold.holding ? ' lifted' : ''}${circle && !notch ? ' circle' : ''}${notch ? ' notch' : ''}${notch && circle ? ' notch-rest' : ''}${wings ? ' notch-wings' : ''}${s.homeAttached && mode !== 'pill' ? ' over-home' : ''}`}
         data-mode={mode}
         data-phase={s.phase}
         data-capture={s.capture}

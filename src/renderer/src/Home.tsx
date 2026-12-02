@@ -16,6 +16,7 @@ import { Orb } from './components/Orb'
 import { Mascot } from './components/Mascot'
 import { notchWidths } from '@shared/notchSize'
 import { pillWidth, useLive } from './pill'
+import { modeOf } from './islandMode'
 import { Blocks } from './widgets/Blocks'
 import { BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
@@ -352,7 +353,11 @@ export function HomePage() {
   const tabFace = st?.face !== false
   const tabHousing = tabNotch ? (st?.layout.housing ?? 0) : 0
   const tabRealNotch = notchWidths(tabHousing).min > 0
-  const tabW = tabNotch && tabRound ? notchWidths(tabHousing).rest : tabRound ? 38 : pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0)
+  // A real notch is never narrower than the camera housing plus its wings, even with words in it.
+  const tabW = tabNotch && tabRound ? notchWidths(tabHousing).rest : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? notchWidths(tabHousing).rest : 0)
+  // You tapped the tab (or called Watson) with the dashboard open: the island opens from the tab's own spot, so the
+  // tab keeps its shape under it (still joined to the dashboard) and lets its contents go, so nothing shows through.
+  const tabTalking = Boolean(st?.homeAttached) && st != null && modeOf(st) !== 'pill'
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTab] = useState<Tab>('today')
@@ -508,7 +513,7 @@ export function HomePage() {
     // The frame holds the tab (the pill, or the notch) and the body below it as separate layers: the tab
     // morphs from the pill into a tab while the body grows out under it with its own rounded corners.
     <div
-      className={`home-frame${animClass}`}
+      className={`home-frame${animClass}${tabTalking ? ' talking' : ''}`}
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
       style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px` } as React.CSSProperties}
     >
@@ -516,8 +521,24 @@ export function HomePage() {
       <span className="home-notch-flare left" aria-hidden />
       <span className="home-notch-flare right" aria-hidden />
       {/* The pill itself, as this window's tab: click to talk, like the pill. */}
-      <button className={tabRound ? 'home-tab round' : 'home-tab'} onClick={() => window.watson.toggleListen()} aria-label="Talk to Watson" tabIndex={shape.attached.on ? 0 : -1}>
-        {tabRound && tabRealNotch ? null : tabFace && (tabRound || (tabNotch && !tabRealNotch)) ? (
+      <button
+        className={tabRound ? 'home-tab round' : 'home-tab'}
+        onClick={() => window.watson.toggleListen()}
+        onContextMenu={(e) => {
+          // The same short menu as the pill's right-click.
+          e.preventDefault()
+          window.watson.pillMenu()
+        }}
+        aria-label="Talk to Watson"
+        tabIndex={shape.attached.on ? 0 : -1}
+      >
+        {tabRound && tabRealNotch ? (
+          // A real notch: orb and face in the wings either side of the camera, like the overlay's resting notch.
+          <span className="home-tab-pair">
+            <Orb phase="idle" size={20} />
+            {tabFace && <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={22} still={Boolean(st?.faceStill)} />}
+          </span>
+        ) : tabFace && (tabRound || (tabNotch && !tabRealNotch)) ? (
           <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={tabNotch ? 24 : 26} still={Boolean(st?.faceStill)} />
         ) : (
           <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />

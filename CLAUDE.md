@@ -1030,3 +1030,15 @@
 - Shape changes (Settings or the picker) all go through `changeShape` (`shapeNow`): it re-places the dashboard that
   hung from the pill (`attachHome` after the glide), sets its movability, `placeOverlay` once the glide ends, and
   re-applies `keepStillAcrossSpaces`.
+- Talking over the open dashboard: `modeOf` lives in `src/renderer/src/islandMode.ts` (shared by Overlay and Home). While
+  `homeAttached` and the island isn't a pill, the dashboard frame gets `.talking` (the tab keeps its shape, its contents fade)
+  and the island `.over-home` (solid, so nothing shows through). `dismiss()` sets `tucked` back when the dashboard has focus,
+  so the tab takes over again. A real notch's tab shows orb + face in its wings (`.home-tab-pair`) and is never narrower than
+  `notchWidths(housing).rest`. Right-click on the tab = the pill's menu (`pill:menu` pops up on the sender's window).
+- Shape changes: `setSettings` measures whether the dashboard hung from the pill before saving (`homeAttachedNow`);
+  `changeShape` sets the new x/width at once and glides only y/height. Spaces: `watchSpaces` (NSWorkspace
+  ActiveSpaceDidChange → `onActiveSpace` in stationary.ts) keeps the pill when the dashboard is on another Space
+  (`homeOffSpace`) and re-applies `keepStillAcrossSpaces`; the overlay re-applies it 200 ms after it first shows.
+- Background hand-offs: a failed CLI answer never falls back to typing into an app (it says so; "try again" re-runs it via
+  `deps.failed` → `lastFailed`); a follow-up within 30 min (`chat` current/auto) carries the earlier exchange. Recording notes
+  run once per recording (`notesRunning`).

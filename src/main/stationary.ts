@@ -72,6 +72,7 @@ export async function keepStillAcrossSpaces(win: BrowserWindow): Promise<void> {
  * WindowServer calls (CoreGraphics' CGS*), so every step is guarded; a failure leaves the window as it was.
  */
 let space: bigint | null = null
+let logged: bigint | null = null
 async function ownSpace(o: Objc, nswin: unknown): Promise<void> {
   try {
     const koffi = (await import('koffi')).default
@@ -89,8 +90,11 @@ async function ownSpace(o: Objc, nswin: unknown): Promise<void> {
       show(cid, numbers(o, [space]))
     }
     const windowNumber = BigInt(o.sendU(nswin, o.sel('windowNumber')))
+    // Not on screen yet (no number): tried again once it shows.
+    if (windowNumber <= 0n || windowNumber > 0x7fffffffn) return
     add(cid, numbers(o, [windowNumber]), numbers(o, [space]))
-    console.log('[watson] the island has a Space of its own')
+    if (logged !== windowNumber) console.log('[watson] the island has a Space of its own')
+    logged = windowNumber
   } catch (e) {
     console.warn('[watson] no Space of its own for the island:', e instanceof Error ? e.message.slice(0, 120) : e)
   }
@@ -101,4 +105,19 @@ function numbers(o: Objc, values: bigint[]): unknown {
   const n = values.map((v) => o.sendI64(o.cls('NSNumber'), o.sel('numberWithLongLong:'), v))
   if (n.length !== 1) throw new Error('one value at a time')
   return o.sendObj(o.cls('NSArray'), o.sel('arrayWithObject:'), n[0])
+}
+
+/** Is this window on the Space being shown right now (null when that can't be told)? */
+export async function onActiveSpace(win: BrowserWindow): Promise<boolean | null> {
+  if (process.platform !== 'darwin' || process.env.WATSON_FAKE_OS || win.isDestroyed()) return null
+  const o = await runtime()
+  if (!o) return null
+  try {
+    const view = o.decodePtr(win.getNativeWindowHandle())
+    const nswin = o.sendP(view, o.sel('window'))
+    if (!nswin) return null
+    return (BigInt(o.sendU(nswin, o.sel('isOnActiveSpace'))) & 0xffn) !== 0n
+  } catch {
+    return null
+  }
 }

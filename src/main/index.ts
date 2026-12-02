@@ -104,7 +104,7 @@ import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
-import { keepStillAcrossSpaces } from './stationary'
+import { keepStillAcrossSpaces, onActiveSpace } from './stationary'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
@@ -263,7 +263,8 @@ function pillAnchorOnScreen(): { x: number; top: number; bottom: number; notch: 
   const win = liveOverlay()
   const { layout } = store.state
   if (!win || layout.dir === 'up') return null
-  const b = win.getBounds()
+  // Hidden (or gliding there): where the pill belongs, not the sleeping spot at the top.
+  const b = store.state.veiled ? overlayPlacement().bounds : win.getBounds()
   const notch = getSettings().pillShape === 'notch' && Boolean(layout.notch)
   const top = b.y + (notch ? 0 : EDGE)
   const h = notch ? 32 + (layout.cap ?? 0) : PILL_H
@@ -310,6 +311,14 @@ function followHome(win: BrowserWindow, save: boolean) {
   sendAttached(win)
 }
 
+/** The dashboard hangs from the pill right now (at the spot the current shape gives it). */
+function homeAttachedNow(): boolean {
+  const home = homeWin && !homeWin.isDestroyed() ? homeWin : null
+  const t = home ? homeTarget(home) : null
+  const b = home?.getBounds()
+  return Boolean(t && b && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
+}
+
 /** Puts the dashboard under the pill, centred on it. */
 function attachHome(win: BrowserWindow) {
   const t = homeTarget(win)
@@ -330,7 +339,7 @@ function sendAttached(win: BrowserWindow) {
   win.webContents.send('home:attached', { on, neck: t?.neck ?? 0, mode: t?.notch ? 'notch' : 'tab' })
   // The floating pill (or notch) steps aside only while the dashboard is the window in front (behind other
   // apps' windows its tab can't be seen, so the pill stays). Test windows can't take focus: never there.
-  const tab = on && !INVISIBLE && (win.isFocused() || Date.now() < homeEmergingUntil) && !homeFolded
+  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || Date.now() < homeEmergingUntil) && !homeFolded
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
 }
 
@@ -341,6 +350,25 @@ function sendAttached(win: BrowserWindow) {
  * changes (it would otherwise keep the old outline).
  */
 let homeEmergingUntil = 0
+/** The dashboard stays on its own Space while the pill follows you to every Space: away from it, the pill stays. */
+let homeOffSpace = false
+function watchSpaces() {
+  if (process.platform !== 'darwin' || INVISIBLE) return
+  try {
+    systemPreferences.subscribeWorkspaceNotification('NSWorkspaceActiveSpaceDidChangeNotification', () => {
+      // The window server settles the switch a moment after the notification.
+      setTimeout(async () => {
+        const home = homeWin && !homeWin.isDestroyed() ? homeWin : null
+        homeOffSpace = home ? (await onActiveSpace(home)) === false : false
+        if (home) sendAttached(home)
+        const o = liveOverlay()
+        if (o) void keepStillAcrossSpaces(o)
+      }, 120)
+    })
+  } catch (e) {
+    console.warn('[watson] spaces watch unavailable', e instanceof Error ? e.message : e)
+  }
+}
 let homeFolded = false
 function reshadow(win: BrowserWindow, ms: number) {
   if (process.platform !== 'darwin' || INVISIBLE) return
@@ -1017,6 +1045,8 @@ function createOverlay() {
     store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceStill: INVISIBLE })
     syncVeil()
     overlay?.showInactive()
+    // Again now that it's on screen: before its first showing the window has no number, so it can't join its own Space.
+    if (overlay) setTimeout(() => overlay && !overlay.isDestroyed() && void keepStillAcrossSpaces(overlay), 200)
     pushState(store.state)
   })
 }
@@ -1132,6 +1162,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
       if (win) emergeHome(win, () => {
         win.show()
         app.focus({ steal: true })
+        // macOS may nudge a framed window below the menu bar as it shows: put it back under the pill or notch.
+        setTimeout(() => !win.isDestroyed() && attachHome(win), 160)
       })
     }
   })
@@ -1146,6 +1178,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
   })
   homeWin.on('closed', () => {
     homeWin = null
+    homeOffSpace = false
     store.set({ tucked: false, homeAttached: false })
   })
 }
@@ -1435,6 +1468,8 @@ function syncFromSettings(s: Settings) {
 
 function setSettings(patch: Partial<Settings>): Settings {
   const prev = getSettings()
+  // Whether the dashboard hangs from the pill, measured with the old shape (after saving, it reads against the new one).
+  const homeWasAttached = 'pillShape' in patch && patch.pillShape !== prev.pillShape ? homeAttachedNow() : false
   const next = updateSettings(patch)
   if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey) registerHotkeys()
   configureHelper(next)
@@ -1442,7 +1477,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
   // Changed in Settings: exactly what the shape picker does (the island, the dashboard hanging from it, Spaces).
-  if (next.pillShape !== store.state.pillShape) shapeNow?.(next.pillShape)
+  if (next.pillShape !== store.state.pillShape) shapeNow?.(next.pillShape, homeWasAttached)
   if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
   if (next.appearance !== store.state.appearance || next.accent !== store.state.accent) store.set({ appearance: next.appearance, accent: next.accent })
   if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish) store.set({ face: next.mascot, faceFinish: next.faceFinish })
@@ -3312,7 +3347,7 @@ async function installedAssistants(): Promise<string[] | null> {
 }
 
 /** Changes Watson's shape with the glide (set where the IPC handlers are registered). */
-let shapeNow: ((shape: string) => void) | null = null
+let shapeNow: ((shape: string, attachedBefore?: boolean) => void) | null = null
 
 /** Setup's ▶: one character's sample, in its own voice (the Mac voice until the natural one is ready). */
 /** Bumped by every voice sample: only the newest one plays (no pile of repeats when choices change quickly). */
@@ -3548,6 +3583,8 @@ function dismiss() {
     error: null,
     notice: null,
     capture: getSettings().inputMode,
+    // Talking over an open dashboard: once that's done, the island hands back to the dashboard's tab.
+    ...(homeWin && !homeWin.isDestroyed() && homeWin.isFocused() ? { tucked: true } : {}),
   })
   // Esc never throws away your words: the draft goes into the pill (Discard deletes it).
   if (store.state.draft || heard) {
@@ -4844,22 +4881,25 @@ function registerIpc() {
   ipcMain.on('pill:drag', (_e, phase: string) => (getSettings().pillShape === 'notch' ? undefined : phase === 'start' ? startPillDrag() : endPillDrag()))
   ipcMain.on('pill:shape', (_e, shape: string) => changeShape(shape))
   ipcMain.on('setup:preview', (_e, character: unknown) => previewCharacter(String(character ?? '')))
-  const changeShape = (shape: string) => {
+  const changeShape = (shape: string, attachedBefore?: boolean) => {
     const pillShape = shape === 'circle' || shape === 'notch' ? shape : 'pill'
     // The dashboard hanging from the pill before the change follows it to the new shape's spot afterwards (it once
     // kept drawing the old shape where the old one was: a notch off the top edge, a pill drawn flat like a notch).
     const home = homeWin && !homeWin.isDestroyed() ? homeWin : null
-    const t0 = home ? homeTarget(home) : null
-    const hb = home?.getBounds()
-    const wasAttached = Boolean(t0 && hb && Math.abs(hb.x - t0.x) < 6 && Math.abs(hb.y - t0.y) < 6)
+    const wasAttached = attachedBefore ?? homeAttachedNow()
     updateSettings({ pillShape })
     syncMenubarWatch()
-    // The island reshapes while the window glides to its new spot (the top edge for a notch).
+    // The island reshapes while the window glides to its new spot (the top edge for a notch). The window takes its
+    // new width and x at once (the island's centre is set for those right away) and only glides up or down, so the
+    // island never jumps sideways mid-way (a notch's window is as wide as the screen, a pill's isn't).
     const { bounds, layout } = overlayPlacement()
     store.set({ pillShape, layout })
     const win = liveOverlay()
-    if (win && !store.state.veiled) glideOverlay(bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
-    else placeOverlay()
+    if (win && !store.state.veiled) {
+      const cur = win.getBounds()
+      win.setBounds({ x: bounds.x, width: bounds.width, y: cur.y, height: bounds.height })
+      glideOverlay(bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
+    } else placeOverlay()
     if (home) home.setMovable(pillShape !== 'notch')
     setTimeout(() => {
       const w = liveOverlay()
@@ -4971,8 +5011,10 @@ function registerIpc() {
     const i = Number(index)
     chatPicks.get(String(jobId))?.resolve(Number.isInteger(i) && i >= 0 ? i : null)
   })
-  ipcMain.on('pill:menu', () => {
-    Menu.buildFromTemplate(watsonMenu('pill')).popup({ window: liveOverlay() ?? undefined })
+  ipcMain.on('pill:menu', (e) => {
+    // From the pill, or from the dashboard's tab (the pill drawn there): the menu opens where the click was.
+    const from = BrowserWindow.fromWebContents(e.sender)
+    Menu.buildFromTemplate(watsonMenu('pill')).popup({ window: (from && !from.isDestroyed() ? from : null) ?? liveOverlay() ?? undefined })
   })
   ipcMain.on('timer:cancel', (_e, id: string) => timerStore.cancel(String(id)))
   ipcMain.on('timer:stopRinging', () => stopRinging())
@@ -5949,6 +5991,7 @@ if (process.env.WATSON_FAKE_OS) {
 // ---------------- App lifecycle ----------------
 
 app.whenReady().then(() => {
+  watchSpaces()
   app.setName('Watson')
   installFileLog()
   if (process.platform === 'darwin') app.dock?.hide()
