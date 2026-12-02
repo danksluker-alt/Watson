@@ -1079,6 +1079,7 @@ await scenario('Spreadsheet: "put 450 for food in my budget spreadsheet" reads i
   assert(backups.length === 1, `backups ${backups}`)
   const said = await until(async () => ((await askState()).reply ?? '').match(/Food is 450/)?.[0], 10_000)
   await overlay.evaluate(() => window.watson.dismiss())
+  await pickNext([]) // the picker's record from this scenario must not leak into the next
   return `B3 set to 450 after the OK (formula and labels kept, backup ${backups[0]}), said "${said}"`
 })
 
@@ -1359,12 +1360,19 @@ await scenario('Light: every state shows its own light on the island', async () 
   })
   // At rest nothing on the island animates: an endless CSS animation keeps the GPU process drawing 60 fps.
   await sleep(700) // the fade to rest (a CSS transition) ends
-  const running = await overlay.evaluate(() =>
-    document
-      .getAnimations()
-      .filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.island'))
-      .map((a) => `${a.constructor.name}:${a.animationName ?? a.transitionProperty}`),
-  )
+  // Short moves may still be finishing (the island's last resize, a colour fade): only what keeps going counts.
+  const sample = () =>
+    overlay.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.island'))
+        .map((a) => `${a.constructor.name}:${a.animationName ?? a.transitionProperty}`),
+    )
+  let running = await sample()
+  for (let i = 0; i < 12 && running.length; i++) {
+    await sleep(250)
+    running = await sample()
+  }
   assert(running.length === 0, `animations running on the resting island (each keeps the GPU drawing): ${running.join(', ')}`)
   await talk('Ask Claude to email Sarah that the launch moved to Friday')
   await overlay.waitForSelector('.confirm', { timeout: 10_000 })
@@ -1721,7 +1729,9 @@ await scenario('Now playing: the song in the pill, play/pause and next on hover,
   // A click re-arrives on the pill first if the hover lapsed (the page's idea of the pointer can shift).
   const press = async (label) => {
     for (let attempt = 1; attempt <= 3; attempt++) {
-      if (await overlay.click(`.pill-music-btn[aria-label="${label}"]`, { timeout: 2000 }).then(() => true).catch(() => false)) return
+      // Retries skip Playwright's "stable" wait: an invisible test window can stop giving it animation frames (the button
+      // itself doesn't move; measured).
+      if (await overlay.click(`.pill-music-btn[aria-label="${label}"]`, { timeout: 2000, force: attempt > 1 }).then(() => true).catch(() => false)) return
       await overlay.mouse.move(5, 700)
       await overlay.mouse.move(box.x - 3, box.y, { steps: 3 })
       await overlay.mouse.move(box.x, box.y, { steps: 3 })
@@ -1739,7 +1749,14 @@ await scenario('Now playing: the song in the pill, play/pause and next on hover,
   await helper('/nowPlaying', { app: 'spotify', state: 'paused', title: 'Blinding Lights', artist: 'The Weeknd' })
   await overlay.waitForSelector('.pill-label.music.paused', { timeout: 3000 })
   await overlay.waitForSelector('.pill-music-btn[aria-label="Play"]', { timeout: 3000 })
-  // The notch: Apple Music's mark left of the camera, bars on the right, at the resting depth.
+  // The notch: Apple Music's mark left of the camera, bars on the right, at the resting depth (pointer away: hovering
+  // a notch opens the full note instead of the peek).
+  await overlay.mouse.move(5, 700)
+  await app.evaluate(({ screen }) => {
+    const d = screen.getPrimaryDisplay()
+    screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 200, y: d.workArea.y + 200 })
+  })
+  await until(async () => !(await overlay.$('.pill.quick')), 3000).catch(() => {})
   await overlay.evaluate(() => window.watson.setPillShape('notch'))
   try {
     await overlay.waitForSelector('.island.notch', { timeout: 4000 })

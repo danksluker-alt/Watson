@@ -850,3 +850,10 @@
   leaning in, looking up); over a half it smiles and looks toward it (`lookAt` prop). Views on their way out (exit sets
   `pointer-events: none`) keep a still face (mascot.css), so a fading listening bar never animates on a resting island.
   The `watson` tool's tabs include `today` (and an unnamed tab opens Today).
+- Bug scan fixes: the face never stays frozen (A→B→A within the settle clears `settling`), a mood change mid-blink opens
+  the eyes, one shared pointer listener for all faces (rAF-batched, reset when the pointer leaves the window), the face
+  steps aside while a song's hover controls show (`faceAside`) and during a notch peek. Spotify: one sign-in at a time
+  (`connecting`), stray callbacks ignored, token exchange/refresh time out after 8 s and refresh is single-flight
+  (`refreshing`; a 400 signs out only if no newer token was saved). Hold-to-talk double-tap goes live (capture + liveTalk).
+  e2e: reset cancels timers and keep-awake (a Focus session leaked into every later pill), the spreadsheet scenario clears
+  the picker record, the light check waits up to 3 s for short moves to finish.

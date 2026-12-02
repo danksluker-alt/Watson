@@ -19,6 +19,44 @@ type Props = {
   className?: string
 }
 
+// One pointer listener for every face on the page (each face measures itself at most once a frame), and a reset when the
+// pointer leaves the window, so eyes never stay turned toward where it was.
+type PointerSub = (p: { x: number; y: number } | null) => void
+const subs = new Set<PointerSub>()
+let pending: { x: number; y: number } | null | undefined
+let frame = 0
+const flush = () => {
+  frame = 0
+  const p = pending ?? null
+  pending = undefined
+  for (const s of subs) s(p)
+}
+const queue = (p: { x: number; y: number } | null) => {
+  pending = p
+  if (!frame) frame = requestAnimationFrame(flush)
+}
+const onMove = (e: PointerEvent) => queue({ x: e.clientX, y: e.clientY })
+const onOut = (e: PointerEvent) => {
+  if (!e.relatedTarget) queue(null)
+}
+const onBlur = () => queue(null)
+function watchPointer(s: PointerSub): () => void {
+  if (!subs.size) {
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerout', onOut)
+    window.addEventListener('blur', onBlur)
+  }
+  subs.add(s)
+  return () => {
+    subs.delete(s)
+    if (!subs.size) {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerout', onOut)
+      window.removeEventListener('blur', onBlur)
+    }
+  }
+}
+
 export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null }: Props) {
   const id = useId().replace(/:/g, '')
   const ref = useRef<HTMLSpanElement>(null)
@@ -26,7 +64,8 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
   const [shown, setShown] = useState<Mood>(mood)
   const [settling, setSettling] = useState(false)
   useEffect(() => {
-    if (mood === shown) return
+    // Back to the mood already shown (A→B→A within the settle): nothing to settle, so never stay frozen.
+    if (mood === shown) return setSettling(false)
     setSettling(true)
     const t = setTimeout(() => {
       setShown(mood)
@@ -54,7 +93,10 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
       )
     }
     next()
-    return () => clearTimeout(t)
+    return () => {
+      clearTimeout(t)
+      setBlink(false) // a mood change mid-blink must not leave the eyes shut
+    }
   }, [shown, still])
 
   // Waiting on another AI: a glance toward it now and then (a timer, not an endless animation).
@@ -69,19 +111,11 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
   const [look, setLook] = useState({ x: 0, y: 0 })
   useEffect(() => {
     if (still) return
-    const move = (e: PointerEvent) => {
-      const r = ref.current?.getBoundingClientRect()
-      if (!r) return
-      const g = gaze(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2), Math.max(120, size * 3))
-      setLook((p) => (Math.abs(p.x - g.x) < 0.05 && Math.abs(p.y - g.y) < 0.05 ? p : g))
-    }
-    const away = () => setLook({ x: 0, y: 0 })
-    window.addEventListener('pointermove', move)
-    document.addEventListener('pointerleave', away)
-    return () => {
-      window.removeEventListener('pointermove', move)
-      document.removeEventListener('pointerleave', away)
-    }
+    return watchPointer((p) => {
+      const r = p && ref.current?.getBoundingClientRect()
+      const g = p && r ? gaze(p.x - (r.left + r.width / 2), p.y - (r.top + r.height / 2), Math.max(120, size * 3)) : { x: 0, y: 0 }
+      setLook((o) => (Math.abs(o.x - g.x) < 0.05 && Math.abs(o.y - g.y) < 0.05 ? o : g))
+    })
   }, [size, still])
 
   // A tap: a small squash and spring back.

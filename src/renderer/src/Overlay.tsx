@@ -615,7 +615,9 @@ export function Overlay() {
   const faceStill = Boolean(s.faceStill || reduceMotion)
   const mood = moodOf({ phase: s.phase, error: Boolean(s.error), needsYou: Boolean(s.confirm || s.held), tone: shown?.tone, musicPlaying: Boolean(s.nowPlaying?.playing), hidden: Boolean(s.veiled), modeColor: s.mode?.color ?? s.turnArea?.color })
   // A pill with words gets the face after them.
-  const faceW = face && mode === 'pill' && !circle ? 32 : 0
+  // While a song's controls show on hover they take the face's place at the end (it steps aside, then comes back).
+  const faceAside = quick && shown?.tone === 'music'
+  const faceW = face && mode === 'pill' && !circle && !faceAside ? 32 : 0
   const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
@@ -903,7 +905,7 @@ export function Overlay() {
                     </AnimatePresence>
                   )}
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
-                  {face && (notch || !circle) && <Mascot className="pill-face" mood={mood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
+                  {face && (notch || !circle) && !(notch && peek) && !faceAside && <Mascot className="pill-face" mood={mood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
                 </span>
                 <AnimatePresence initial={false}>
                   {quick && !circle && shown?.tone === 'music' && shown.music && (

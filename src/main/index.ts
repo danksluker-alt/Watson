@@ -4912,7 +4912,11 @@ function onPtt(type: PttEvent['type']) {
       if (dictateApp) endAppDictation()
       return stopListening(true)
     case 'handsFree':
-      if (!dictateApp) liveTalk = store.state.capture === 'live'
+      // A double-tap: hands-free, a live conversation (a draft being written stays a dictation).
+      if (!dictateApp && !activeDraft()) {
+        liveTalk = true
+        if (store.state.capture !== 'live') store.set({ capture: 'live' })
+      }
       if (dictateApp) {
         dictateApp.handsFree = true
         if (store.state.dictating) store.set({ dictating: { ...store.state.dictating, handsFree: true } })
@@ -5169,6 +5173,11 @@ if (process.env.WATSON_FAKE_OS) {
     ;(globalThis as NoteSeam).__watsonNoteClicks = []
     if (!keep) brain.resetConversation()
     if (!keep) webOffered.clear()
+    // A focus session or timer from an earlier scenario would sit in the pill for 25 minutes and change every later one.
+    if (!keep) {
+      timerStore.cancel('all')
+      stopAwake(true)
+    }
     attention.clear()
     attention.delivering = false
     // Tests wait less after a conversation (a scenario that checks the real wait sets it itself).

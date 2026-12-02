@@ -29,8 +29,15 @@ export function disconnectSpotify() {
 
 const b64url = (b: Buffer) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
+/** One sign-in at a time: a second Connect while the browser is open reuses the one waiting. */
+let connecting: Promise<void> | null = null
+export function connectSpotify(clientId: string, open?: (url: string) => void): Promise<void> {
+  connecting ??= signIn(clientId, open).finally(() => (connecting = null))
+  return connecting
+}
+
 /** Opens Spotify's sign-in in the browser and waits (2 min) for its answer on the local callback. */
-export async function connectSpotify(clientId: string, open: (url: string) => void = (u) => void shell.openExternal(u)): Promise<void> {
+async function signIn(clientId: string, open: (url: string) => void = (u) => void shell.openExternal(u)): Promise<void> {
   const verifier = b64url(randomBytes(48))
   const challenge = b64url(createHash('sha256').update(verifier).digest())
   const state = b64url(randomBytes(12))
@@ -38,7 +45,9 @@ export async function connectSpotify(clientId: string, open: (url: string) => vo
     const server = http.createServer((req, res) => {
       const u = new URL(req.url ?? '/', SPOTIFY_REDIRECT)
       if (u.pathname !== '/callback') return void res.writeHead(404).end()
-      const ok = u.searchParams.get('state') === state && u.searchParams.get('code')
+      // Not this sign-in's answer (a prefetch, an old tab reloaded): ignore it and keep waiting for the real one.
+      if (u.searchParams.get('state') !== state) return void res.writeHead(400).end()
+      const ok = u.searchParams.get('code')
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       res.end(
         `<!doctype html><meta charset="utf-8"><title>Watson</title><body style="font:16px -apple-system;background:#111;color:#eee;display:grid;place-items:center;height:90vh">${ok ? 'Spotify is connected to Watson. You can close this tab.' : 'Spotify didn’t connect. Go back to Watson and try again.'}</body>`,
@@ -59,6 +68,7 @@ export async function connectSpotify(clientId: string, open: (url: string) => vo
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECT, client_id: clientId, code_verifier: verifier }),
+    signal: AbortSignal.timeout(8000),
   })
   if (!r.ok) throw new Error(r.status === 400 ? 'Spotify refused the sign-in: check the Client ID and that the Redirect URI matches exactly.' : `Spotify sign-in failed (${r.status}).`)
   const j = (await r.json()) as { access_token: string; refresh_token: string; expires_in: number }
@@ -67,8 +77,15 @@ export async function connectSpotify(clientId: string, open: (url: string) => vo
   console.log('[watson] Spotify connected')
 }
 
-async function token(): Promise<string> {
-  if (access && access.until > Date.now()) return access.token
+/** One refresh at a time: two calls at once would spend the same refresh token, and the loser would sign the user out. */
+let refreshing: Promise<string> | null = null
+function token(): Promise<string> {
+  if (access && access.until > Date.now()) return Promise.resolve(access.token)
+  refreshing ??= refreshToken().finally(() => (refreshing = null))
+  return refreshing
+}
+
+async function refreshToken(): Promise<string> {
   const clientId = getSettings().spotifyClientId
   const refresh = readRefresh()
   if (!clientId || !refresh) throw new Error('signed out')
@@ -76,9 +93,11 @@ async function token(): Promise<string> {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId }),
+    signal: AbortSignal.timeout(8000),
   })
   if (!r.ok) {
-    if (r.status === 400) disconnectSpotify()
+    // Revoked: sign out, but only if nothing newer was saved meanwhile.
+    if (r.status === 400 && readRefresh() === refresh) disconnectSpotify()
     throw new Error('signed out')
   }
   const j = (await r.json()) as { access_token: string; refresh_token?: string; expires_in: number }
