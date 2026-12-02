@@ -484,6 +484,8 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     void f.run()
     return done(`Trying ${f.what} again, in the background.`, null)
   }
+  // Anything else asked moves on: a later "try again" never reaches back past it.
+  if (lastFailed && text.trim()) lastFailed = null
   const calc = calculate(text)
   if (calc) {
     const result = formatNumber(calc.value)
@@ -623,11 +625,18 @@ let lastDroppedImages: { paths: string[]; at: number } = { paths: [], at: 0 }
 
 /** The words in an image: the dropped one, the latest screenshot, or a path; on the clipboard when asked. */
 async function imageText(a: { which?: string; copy?: boolean }): Promise<string> {
-  const w = (a.which ?? '').trim()
+  const w = (a.which ?? '').trim().replace(/^~(?=\/)/, os.homedir())
   const isImg = (p: string) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p)
   let file: string | null = null
-  if (w && w.startsWith('/') && fs.existsSync(w) && isImg(w)) file = w
-  else if (w !== 'screenshot' && lastDroppedImages.paths.length && Date.now() - lastDroppedImages.at < 30 * 60_000) file = lastDroppedImages.paths[0]
+  const dropped = lastDroppedImages.paths.length && Date.now() - lastDroppedImages.at < 30 * 60_000 ? lastDroppedImages.paths[0] : null
+  if (w.startsWith('/')) {
+    // A path asked for by name: that one, or a plain answer, never another picture instead.
+    if (!fs.existsSync(w) || !isImg(w)) return `I can’t open ${path.basename(w)} as an image.`
+    file = w
+  } else if (w === 'dropped') {
+    if (!dropped) return 'I don’t see an image dropped on Watson. Drop it on the pill (or ask about your last screenshot).'
+    file = dropped
+  } else if (w !== 'screenshot' && dropped) file = dropped
   if (!file) {
     if (lastScreenshot && fs.existsSync(lastScreenshot.path)) file = lastScreenshot.path
     else {
@@ -2282,7 +2291,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     if (r) return runRoutineNow(r, mode, text)
   }
   const seq = utterSeq
-  if (!unprompted && !store.state.confirm && (await tryFreeAnswer(text, mode))) return
+  // A Library pick needs Watson's own tools (a free website knows nothing about it).
+  if (!unprompted && !store.state.confirm && !aboutForTurn && (await tryFreeAnswer(text, mode))) return
   // Stopped (Esc, the hotkey) while the free route was reading the screen: nothing more happens.
   if (seq !== utterSeq) return
   await runTurn(text, mode, unprompted && !store.state.confirm)
@@ -2598,7 +2608,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const prompt = connectorPrompt(service, request, account)
       const { note, job } = await delegations.start(agent.id, prompt, true, { chat: 'new' })
       started.push(job.jobId)
-      connectorJobs.set(job.jobId, { agentId: agent.id, agentName: agent.name, service, account })
+      connectorJobs.set(job.jobId, { agentId: agent.id, agentName: agent.name, service, account, prompt })
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a connector request was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
       console.log(`[watson] ${service.name} change handed to ${agent.name}${account ? ' (account on screen named)' : ''}`)
@@ -4140,6 +4150,11 @@ function chooseChat(job: DelegationData, question: string, options: { title: str
 
 const delegations = new Delegations({
   takeAnswer: async (jobId, agent, reply) => takeConnectorAnswer(jobId, reply) ?? takeRecordingAnswer(jobId, agent, reply),
+  // "Try again" after a failed hand-off sends that same request again (in a new chat), nothing guessed from earlier talk.
+  failed: ({ agentId, prompt }) => {
+    const name = enabledAgents().find((a) => a.id === agentId)?.name ?? 'the AI'
+    lastFailed = { what: `the request to ${name}`, at: Date.now(), run: () => void delegations.start(agentId, prompt, false, { chat: 'new' }).catch(() => {}) }
+  },
   helper,
   store,
   confirm,
@@ -4294,7 +4309,17 @@ function updateRecordingCard(id: string, over: Partial<RecordingCardData>) {
  * so it never fights you for the browser or the app. A failure shows on the card with Try again (and "try again" said or
  * typed right after re-runs exactly this, not the last conversation).
  */
-async function summarizeRecording(id: string, style: SummaryStyle, place: SavePlace, agentId: string) {
+async function summarizeRecording(id: string, style: SummaryStyle, place: SavePlace, agentId: string): Promise<void> {
+  // One run per recording at a time (Try again tapped and said, or the model asking twice, never makes two notes).
+  const running = notesRunning.get(id)
+  if (running) return running
+  const run = writeRecordingNotes(id, style, place, agentId).finally(() => notesRunning.delete(id))
+  notesRunning.set(id, run)
+  return run
+}
+const notesRunning = new Map<string, Promise<void>>()
+
+async function writeRecordingNotes(id: string, style: SummaryStyle, place: SavePlace, agentId: string) {
   const f = recordings.get(id)
   if (!f) return store.set({ error: 'That recording isn’t here anymore.' })
   const agent = enabledAgents().find((a) => a.id === agentId) ?? enabledAgents()[0]
@@ -4312,12 +4337,18 @@ async function summarizeRecording(id: string, style: SummaryStyle, place: SavePl
       fallback: async (p, t) => (await brain.oneShot('You write clear, well organised notes in Markdown from a transcript. Answer with the notes only.', `${p}\n\n--- Transcript ---\n${t}`, 3000)).text,
     })
     const shown = await saveRecordingNotes(f, { style, place }, r.by, r.text)
+    // The card that asked (if still on screen) shows it's done at once; the spoken line waits its turn.
+    const done = shown.panel.blocks.find((b) => b.type === 'recording')
+    if (done?.type === 'recording') updateRecordingCard(id, done.data)
     announce(shown.spoken, shown.panel)
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e)
     console.warn('[watson] recording notes failed:', why.slice(0, 160))
-    updateRecordingCard(id, { step: 'failed', style, place, agent: name, error: `The notes couldn’t be written: ${why.replace(/[.\s]+$/, '')}.` })
+    const error = `The notes couldn’t be written: ${why.replace(/[.\s]+$/, '')}.`
+    updateRecordingCard(id, { step: 'failed', style, place, agent: name, error })
     lastFailed = { what: `the notes from ${f.title}`, at: Date.now(), run: () => summarizeRecording(id, style, place, agentId) }
+    // Minutes later you've usually moved on: said (when it's quiet) with the card and its Try again.
+    announce(`I couldn't write the notes from ${f.title}. Say try again, or tap Try again.`, { title: f.title, blocks: [recordingCard(f, { step: 'failed', style, place, agent: name, error })] }, 'background')
   }
 }
 
@@ -4334,8 +4365,9 @@ function findRecording(which?: string): Finished | null {
   }
   const words = w.split(/[^a-z0-9]+/).filter((x) => x.length > 1 && !['today', 'todays', 's', 'the', 'my', 'recording', 'lecture', 'class', 'from', 'of'].includes(x))
   const today = w.includes('today') ? all.filter((r) => new Date(r.startedAt).toDateString() === new Date().toDateString()) : all
-  const hit = today.find((r) => words.every((x) => r.title.toLowerCase().includes(x))) ?? (words.length ? null : today[0])
-  return hit ?? today[0] ?? null
+  // Words that match nothing = nothing (the model lists them), never the newest one instead.
+  if (!words.length) return today[0] ?? null
+  return today.find((r) => words.every((x) => r.title.toLowerCase().includes(x))) ?? null
 }
 
 /** The recordings tool: list, read one's transcript, or write its notes in the background. */
@@ -4376,7 +4408,7 @@ let lastFailed: { what: string; at: number; run: () => Promise<void> | void } | 
 
 /** The AI's notes for a recording: saved where the user chose, shown as written (no summary call). */
 /** Hand-offs made through an AI's connector: if it answers that it isn't connected, Watson shows how to connect it. */
-const connectorJobs = new Map<string, { agentId: string; agentName: string; service: Service; account?: string }>()
+const connectorJobs = new Map<string, { agentId: string; agentName: string; service: Service; account?: string; prompt?: string }>()
 
 function takeConnectorAnswer(jobId: string, reply: string): { spoken: string; panel: Panel } | null {
   const r = connectorJobs.get(jobId)
@@ -4389,6 +4421,8 @@ function takeConnectorAnswer(jobId: string, reply: string): { spoken: string; pa
   const other = nc.account && r.account && nc.account !== r.account ? nc.account : undefined
   console.log(`[watson] ${r.agentName} isn't connected to ${r.service.name}${other ? ' (another account)' : ''}`)
   const card = connectCard(r.agentId, r.agentName, r.service, r.account, other)
+  // "Connect it, then say try again": that exact request runs again once it's connected.
+  if (r.prompt) lastFailed = { what: `the request to ${r.agentName}`, at: Date.now(), run: () => void delegations.start(r.agentId, r.prompt!, true, { chat: 'new' }).catch(() => {}) }
   const spoken = other
     ? `${r.agentName}'s ${r.service.name} is ${other}, not ${r.account}, so nothing changed. Connect the right account, then say try again.`
     : `${r.agentName} isn't connected to ${r.service.name} yet, so nothing changed. Here's how to connect it; then say try again.`
@@ -4735,7 +4769,8 @@ function askTyped(text: string, about?: unknown) {
   aboutForTurn = a && typeof a.id === 'string' && typeof a.title === 'string' ? { kind: String(a.kind ?? 'item').slice(0, 20), id: a.id.slice(0, 80), title: a.title.slice(0, 120) } : null
   if (listening) helper.send('listen.cancel')
   listening = false
-  void handleUtterance(String(text).slice(0, 4000), 'text')
+  // A Library pick belongs to this one request only (never a later spoken one).
+  void handleUtterance(String(text).slice(0, 4000), 'text').finally(() => (aboutForTurn = null))
 }
 
 function registerIpc() {

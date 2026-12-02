@@ -51,6 +51,8 @@ type Deps = {
   quiet?: (from: string, spoken: string, panel: Panel | null) => void
   /** An AI's answer came back: kept in the chat history and in Watson's short memory. */
   answered: (a: { agent: string; prompt: string; reply: string; spoken: string; panel: Panel | null }) => void
+  /** A hand-off that failed (so a plain "try again" can run exactly it again). */
+  failed?: (f: { agentId: string; prompt: string }) => void
   /** A job started for a purpose of its own (a recording's notes): it takes the answer as written,
    *  with no summary call, and says what to show and say. null = the usual summary. */
   takeAnswer?: (jobId: string, agent: string, reply: string) => Promise<{ spoken: string; panel: Panel } | null>
@@ -165,6 +167,8 @@ export class Delegations {
   private sending: Promise<unknown> = Promise.resolve()
   /** The chat Watson last used with each agent (title read after its answer), in memory only. */
   private lastChat = new Map<string, RememberedChat>()
+  /** The last answer each AI gave through its command-line tool (memory only): a follow-up carries it along. */
+  private background = new Map<string, { prompt: string; reply: string; at: number }>()
   /** Screenshots waiting to be pasted, by job. Never in the store, history or log. */
   private images = new Map<string, string>()
 
@@ -614,30 +618,46 @@ export class Delegations {
         prompt = approved.text
       }
       // In the background when the AI has its own command-line tool here (Claude Code, Codex, Gemini CLI): nothing opens
-      // and nothing is typed into an app or a browser you may be using. Only a plain request in a new chat: one with a
-      // screenshot, files, a chat picked by name, the current chat, or an agent mode (Claude Duet browses) needs the app.
+      // and nothing is typed into an app or a browser you may be using. A plain request (no screenshot, no files, no chat
+      // picked by name, not an agent mode) goes there when it starts something new, or follows up on an earlier background
+      // answer from the same AI (that exchange goes along, since the CLI keeps no chat). A failure says so and opens
+      // nothing: the app is never taken over behind your back ("try again" runs it again).
       const named = opts.chatTitle?.trim()
-      const plain = !this.images.has(jobId) && !this.job(jobId)?.files?.length && !named && !agent.mode && (chat === 'new' || chat === 'auto')
+      const prior = this.background.get(agent.id)
+      const followUp = Boolean(prior && Date.now() - prior.at < 30 * 60_000 && (chat === 'current' || chat === 'auto'))
+      const plain = !this.images.has(jobId) && !this.job(jobId)?.files?.length && !named && !agent.mode && (chat === 'new' || (chat === 'auto' && !this.lastChat.get(agent.id)) || followUp)
       if (plain && getSettings().backgroundHandoffs !== false && !this.stale(gen) && !this.called.has(jobId)) {
         const act = this.deps.store.activity(`Asking ${agent.name} in the background`)
-        this.update(jobId, { status: 'waiting' })
+        // "sending" until it answers, so Stop (cancelJob) can still call it off.
+        this.update(jobId, { status: 'sending' })
+        const asked = followUp && prior ? `Earlier you were asked:\n${prior.prompt.slice(0, 2000)}\n\nYou answered:\n${prior.reply.slice(0, 6000)}\n\nNow: ${prompt}` : prompt
+        let r: Awaited<ReturnType<typeof askAgentCli>> = null
         try {
-          const r = await askAgentCli(agent.id, prompt, signal)
-          if (r) {
-            this.deps.store.finishActivity(act, 'done', `${agent.name} answered`)
-            if (this.stale(gen) || this.called.has(jobId)) return
-            this.update(jobId, { status: 'reading', reply: r.text, chat: `${r.via} (in the background)` })
-            console.log(`[watson] hand-off to ${agent.name} answered in the background (${r.via})`)
-            await this.finish(jobId, agent, prompt, r.text, gen)
-            return
-          }
-          this.deps.store.finishActivity(act, 'done')
+          r = await askAgentCli(agent.id, asked, signal)
         } catch (e) {
           this.deps.store.finishActivity(act, 'error')
           if (this.stale(gen) || this.called.has(jobId)) return
-          console.warn(`[watson] background hand-off to ${agent.name} failed; using the app: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`)
+          const why = (e instanceof Error ? e.message : String(e)).slice(0, 200)
+          console.warn(`[watson] background hand-off to ${agent.name} failed: ${why}`)
+          this.update(jobId, { status: 'failed', error: why })
+          this.deps.failed?.({ agentId: agent.id, prompt })
+          this.deps.announce(`${agent.name} didn't answer in the background (${why.replace(/[.\s]+$/, '')}). Nothing was opened on your screen. Say try again, or ask me to use the ${agent.name} app.`, null)
+          return
         }
+        if (r) {
+          this.deps.store.finishActivity(act, 'done', `${agent.name} answered`)
+          if (this.stale(gen) || this.called.has(jobId)) return
+          this.background.set(agent.id, { prompt, reply: r.text, at: Date.now() })
+          this.update(jobId, { status: 'reading', reply: r.text, via: r.via })
+          console.log(`[watson] hand-off to ${agent.name} answered in the background (${r.via})`)
+          await this.finish(jobId, agent, prompt, r.text, gen)
+          return
+        }
+        // No command-line tool for this AI here: the usual hand-off.
+        this.deps.store.finishActivity(act, 'done')
       }
+      // A chat in the app is used now: later follow-ups go there, not to an old background exchange.
+      this.background.delete(agent.id)
       // A chat picked by name (a Mac app's sidebar entry): the helper opens it and checks its title, or types nothing.
       const target = named && agent.kind === 'app' && !agent.mode ? { newChat: false, openChat: named } : await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
       if (!target || this.stale(gen) || this.called.has(jobId)) return
@@ -649,6 +669,7 @@ export class Delegations {
       const message = e instanceof Error ? e.message : String(e)
       if (message === 'Cancelled' && this.called.has(jobId)) return
       this.update(jobId, { status: 'failed', error: message })
+      if (message !== 'Cancelled') this.deps.failed?.({ agentId: agent.id, prompt })
       this.deps.announce(`The hand-off to ${agent.name} didn't work. ${message}`, null)
     } finally {
       this.images.delete(jobId)

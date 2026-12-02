@@ -19,7 +19,18 @@ export function findBin(name: string): string | null {
   // nvm keeps each Node version's global tools apart: the newest one wins.
   try {
     const nvm = path.join(home, '.nvm/versions/node')
-    for (const v of fs.readdirSync(nvm).sort().reverse()) dirs.push(path.join(nvm, v, 'bin'))
+    const num = (v: string) =>
+      v
+        .replace(/^v/, '')
+        .split('.')
+        .map((x) => parseInt(x, 10) || 0)
+    const newer = (a: string, b: string) => {
+      const [x, y] = [num(a), num(b)]
+      for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (y[i] ?? 0) - (x[i] ?? 0)
+      return 0
+    }
+    // By version number (v22 before v9), not as text.
+    for (const v of fs.readdirSync(nvm).sort(newer)) dirs.push(path.join(nvm, v, 'bin'))
   } catch {
     /* no nvm */
   }
@@ -43,13 +54,13 @@ export function cliFor(agentId: string): Cli | null {
   const id = agentId.replace(/-(web|duet)$/, '')
   if (id === 'claude') {
     const bin = claudeBin()
+    // The whole prompt goes on stdin (one starting with "-" would otherwise be read as a flag).
     return bin
       ? {
           name: 'Claude Code',
           bin,
-          args: (prompt) => [
+          args: () => [
             '-p',
-            prompt,
             '--output-format',
             'text',
             '--setting-sources',
@@ -62,7 +73,7 @@ export function cliFor(agentId: string): Cli | null {
             '--mcp-config',
             '{"mcpServers":{}}',
           ],
-          promptOnStdin: false,
+          promptOnStdin: true,
           readOut: false,
         }
       : null
@@ -74,26 +85,46 @@ export function cliFor(agentId: string): Cli | null {
   }
   if (id === 'gemini') {
     const bin = findBin('gemini')
-    return bin ? { name: 'Gemini CLI', bin, args: (prompt) => ['-p', prompt], promptOnStdin: false, readOut: false } : null
+    // Gemini CLI adds what comes on stdin to its -p prompt: a short fixed lead, the request itself on stdin.
+    return bin ? { name: 'Gemini CLI', bin, args: () => ['-p', 'Do what the text below asks. Answer with the result only.'], promptOnStdin: true, readOut: false } : null
   }
   return null
 }
 
-/** Runs one CLI with the text on stdin; its answer, or an error with the tool's own words (clipped). */
+/**
+ * Runs one CLI with the text on stdin; its answer, or an error with the tool's own words (clipped). It runs in its own
+ * process group, so a timeout or Stop ends it and anything it started (Gemini CLI and npm's Codex start a second
+ * process that would keep the pipes open), first politely, then for sure; it always settles.
+ */
 function runCli(cli: Cli, prompt: string, input: string, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) return Promise.reject(new Error('Stopped.'))
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'watson-bg-'))
   const out = path.join(cwd, 'answer.md')
+  // Scripts installed with npm, nvm, Volta or Bun start with "#!/usr/bin/env node": their own folder (where node is) first.
+  const env = cliEnv()
+  env.PATH = [path.dirname(cli.bin), env.PATH ?? ''].join(':')
   return new Promise<string>((resolve, reject) => {
-    const child = spawn(cli.bin, cli.args(prompt, out), { cwd, env: cliEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
+    let settled = false
     let stdout = ''
     let stderr = ''
-    const timer = setTimeout(() => child.kill('SIGTERM'), TIMEOUT_MS)
-    const stop = () => child.kill('SIGTERM')
+    let killTimer: ReturnType<typeof setTimeout> | undefined
+    const child = spawn(cli.bin, cli.args(prompt, out), { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    const killAll = (sig: NodeJS.Signals) => {
+      try {
+        if (child.pid) process.kill(-child.pid, sig)
+      } catch {
+        /* already gone */
+      }
+    }
+    const stop = () => {
+      killAll('SIGTERM')
+      killTimer = setTimeout(() => killAll('SIGKILL'), 5000)
+    }
+    const timer = setTimeout(stop, TIMEOUT_MS)
     signal?.addEventListener('abort', stop)
-    child.stdout.on('data', (d: Buffer) => (stdout += d.toString('utf8')))
-    child.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString('utf8')).slice(-4000)))
-    child.on('error', (e) => reject(e))
-    child.on('close', (code) => {
+    const finish = (code: number | null, err?: Error) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       signal?.removeEventListener('abort', stop)
       let text = stdout
@@ -104,12 +135,22 @@ function runCli(cli: Cli, prompt: string, input: string, signal?: AbortSignal): 
           /* fall back to stdout */
         }
       fs.rmSync(cwd, { recursive: true, force: true })
+      // Anything it left running goes too.
+      killAll('SIGKILL')
+      if (killTimer) clearTimeout(killTimer)
       if (signal?.aborted) return reject(new Error('Stopped.'))
+      if (err) return reject(err)
       if (code === 0 && text.trim()) return resolve(text.trim())
-      reject(new Error(`${cli.name} didn’t answer (${(stderr.trim().split('\n').pop() ?? `exit ${code}`).slice(0, 160)})`))
-    })
+      reject(new Error(`${cli.name} didn’t answer (${(stderr.trim().split('\n').pop() || `exit ${code}`).slice(0, 160)})`))
+    }
+    child.stdout.on('data', (d: Buffer) => (stdout += d.toString('utf8')))
+    child.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString('utf8')).slice(-4000)))
+    child.on('error', (e) => finish(null, e))
+    // Settles on exit (a grandchild may hold the pipes open forever), after a short moment for the last output.
+    child.on('exit', (code) => setTimeout(() => finish(code), 300))
+    child.on('close', (code) => finish(code))
     child.stdin.on('error', () => {})
-    child.stdin.end(cli.promptOnStdin ? `${prompt}\n\n${input}` : input)
+    child.stdin.end(cli.promptOnStdin ? (input ? `${prompt}\n\n${input}` : prompt) : input)
   })
 }
 

@@ -171,6 +171,8 @@ export type DelegationData = {
   screenshot?: { of: string; attached?: boolean }
   /** The chat it went into, when Watson opened one by name. */
   chat?: string
+  /** Answered through the AI's own command-line tool ("Claude Code"), in the background: no chat in the app. */
+  via?: string
   /** A simple question sent to a free AI website (instead of Watson's own model). */
   free?: boolean
   /** The "Context about me" paragraph from Watson's Brain added after the request. */

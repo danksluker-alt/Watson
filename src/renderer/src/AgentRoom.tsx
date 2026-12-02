@@ -265,6 +265,7 @@ function Exchange({ j, name }: { j: RoomJob; name: string }) {
           {j.error && <div className="job-error">{j.error}</div>}
           <div className="ag-msg-meta">
             {STATUS[j.status] ?? j.status}
+            {j.via ? ` · through ${j.via}, in the background` : ''}
             {t.received ? ` · ≈${formatTokens(t.received)} tokens` : ''}
           </div>
           {j.summary && (
