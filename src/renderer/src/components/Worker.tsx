@@ -34,6 +34,55 @@ function pixels(rows: string[], pal: Palette, ox = 0, oy = 0): ReactNode[] {
   return out
 }
 
+/**
+ * The same rows drawn at twice the resolution, shaded: each pixel becomes four half-pixels, edges next to empty space
+ * get a darker outline on the far side and a rim of the screen's light (`rim`) on the side facing the monitor (right),
+ * and the top edge a soft highlight. The shapes and every animation stay exactly as they were; only the detail inside
+ * gets finer.
+ */
+function pixelsHD(rows: string[], pal: Palette, ox = 0, oy = 0, rim?: string): ReactNode[] {
+  const at = (x: number, y: number) => (y >= 0 && y < rows.length && x >= 0 && x < rows[y].length ? rows[y][x] : '.')
+  const empty = (c: string) => c === '.' || !pal[c]
+  const grid: (string | null)[][] = []
+  rows.forEach((row, y) => {
+    const top: (string | null)[] = []
+    const low: (string | null)[] = []
+    for (let x = 0; x < row.length; x++) {
+      const c = row[x]
+      if (empty(c)) {
+        top.push(null, null)
+        low.push(null, null)
+        continue
+      }
+      const base = pal[c]
+      const L = empty(at(x - 1, y)), R = empty(at(x + 1, y)), U = empty(at(x, y - 1)), D = empty(at(x, y + 1))
+      // A change of colour inside the shape is an edge too (hair against skin): a softer line there.
+      const inner = (n: string) => !empty(n) && n !== c
+      const outline = (f: number) => shade(base, f)
+      const lit = rim ? shade(base, 0.32, rim) : shade(base, 0.12, '#ffffff')
+      const tl = U ? shade(base, 0.14, '#ffffff') : L ? outline(-0.22) : inner(at(x - 1, y)) ? outline(-0.1) : base
+      const tr = R ? lit : U ? shade(base, 0.1, '#ffffff') : base
+      const bl = L || D ? outline(-0.26) : inner(at(x, y + 1)) ? outline(-0.08) : base
+      const br = R ? (D ? outline(-0.12) : lit) : D ? outline(-0.2) : base
+      top.push(tl, tr)
+      low.push(bl, br)
+    }
+    grid.push(top, low)
+  })
+  const out: ReactNode[] = []
+  grid.forEach((row, y) => {
+    let x = 0
+    while (x < row.length) {
+      const c = row[x]
+      let n = 1
+      while (x + n < row.length && row[x + n] === c) n++
+      if (c) out.push(<rect key={`${x}-${y}`} x={ox + x / 2} y={oy + y / 2} width={n / 2} height={0.5} fill={c} />)
+      x += n
+    }
+  })
+  return out
+}
+
 /** A colour moved toward black (f < 0) or toward `to` (f > 0). */
 export function shade(hex: string, f: number, to = '#000000'): string {
   const n = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
@@ -140,7 +189,12 @@ function arm(name: keyof typeof ARMS, pal: Palette, cls?: string) {
   return (
     <g className={cls}>
       {ARMS[name].map(([x, y, w, h, c], i) => (
-        <rect key={i} x={OX + x} y={OY + y} width={w} height={h} fill={pal[c]} />
+        <g key={i}>
+          <rect x={OX + x} y={OY + y} width={w} height={h} fill={pal[c]} />
+          {/* Half-pixel shading, like the body: a lit top edge and a shadow underneath. */}
+          {h >= 1 && <rect x={OX + x} y={OY + y + h - 0.5} width={w} height={0.5} fill={shade(pal[c], -0.2)} />}
+          {h >= 1.5 && <rect x={OX + x} y={OY + y} width={w} height={0.5} fill={shade(pal[c], 0.1, '#ffffff')} />}
+        </g>
       ))}
     </g>
   )
@@ -384,7 +438,15 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
       {Array.from({ length: 12 }, (_, i) => (
         <rect key={i} x={i * 4 + 2} y={0} width={1} height={22} fill="#29242f" />
       ))}
+      {/* Small diamonds between the stripes (half-pixel). */}
+      {Array.from({ length: 12 }, (_, i) =>
+        Array.from({ length: 5 }, (_, j) => <rect key={`dm${i}-${j}`} x={i * 4 + 0.25 + (j % 2) * 2} y={1.5 + j * 4} width={0.5} height={0.5} fill="#2f2936" />),
+      )}
       <rect x={0} y={22} width={W} height={8} fill="#2c2420" />
+      {/* Wood grain in the panelling. */}
+      {[22.9, 24.6, 26.2, 27.9].map((y, i) => (
+        <rect key={`pg${y}`} x={i % 2 ? 1 : 5} y={y} width={i % 2 ? 9 : 12} height={0.25} fill="#33291f" />
+      ))}
       <rect x={0} y={21.6} width={W} height={0.8} fill="#3d3029" />
       {[3, 15, 27, 39].map((x) => (
         <rect key={x} x={x} y={23.4} width={8.6} height={5} fill="none" stroke="#241d1a" strokeWidth={0.35} />
@@ -400,6 +462,22 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
       {[14, 28, 42].map((x) => (
         <rect key={`b${x}`} x={x} y={32.3} width={0.3} height={1.7} fill="#2c2119" />
       ))}
+      {/* Grain and knots in the planks (half-pixel). */}
+      {[
+        [2, 31, 3.5],
+        [10, 31.2, 5],
+        [24, 30.9, 4],
+        [31, 31.3, 3],
+        [40, 31, 4.5],
+        [4, 33, 4],
+        [17, 33.2, 6],
+        [32, 32.9, 3.5],
+        [44, 33.1, 3],
+      ].map(([x, y, w]) => (
+        <rect key={`fg${x}`} x={x} y={y} width={w} height={0.25} fill="#33261d" />
+      ))}
+      <rect x={12} y={30.9} width={0.5} height={0.5} fill="#2c2119" />
+      <rect x={37.5} y={33} width={0.5} height={0.5} fill="#2c2119" />
       {/* The screen's light on the wall */}
       {lit && <ellipse className="wk-wallglow" cx={35.5} cy={10} rx={13} ry={9} fill={`url(#${glowId})`} />}
       {/* Window (the sky follows the time of day), with a valance and a sill */}
@@ -415,7 +493,7 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
       <rect x={0.4} y={17} width={8.2} height={0.9} fill="#7d6249" />
       {clock(date)}
       {/* A plant by the window */}
-      {pixels(PLANT, { g: '#4f8a4a', G: '#6fae5e' }, -0.2, 20.2)}
+      {pixelsHD(PLANT, { g: '#4f8a4a', G: '#6fae5e' }, -0.2, 20.2, '#f5d98a')}
       <rect x={0.4} y={26} width={4.4} height={0.8} fill="#c77a50" />
       <rect x={0.8} y={26.8} width={3.6} height={3.2} fill="#b0643f" />
       <rect x={3.8} y={26.8} width={0.6} height={3.2} fill="#8e4f31" />
@@ -427,6 +505,10 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
         <rect x={8} y={29} width={8} height={1} />
       </g>
       <rect x={6} y={14} width={0.6} height={11} fill="#4a4e60" />
+      <rect x={7.5} y={24} width={10} height={0.5} fill="#4a4e60" />
+      <rect x={6.5} y={17} width={1} height={0.25} fill="#2e3140" />
+      <rect x={6.5} y={21} width={1} height={0.25} fill="#2e3140" />
+      <rect x={8.5} y={29} width={1.5} height={0.5} fill="#4a4e60" />
       <rect x={8} y={29.6} width={8} height={0.4} fill="#000" opacity={0.25} />
       {/* A day off: the hoodie hangs on the empty chair */}
       {away && (
@@ -439,13 +521,18 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
       {/* The worker (body bobs as one group) */}
       {!away && (
         <g className="wk-body">
-          {pixels(BODY, pal, OX, OY + 9)}
+          {pixelsHD(BODY, pal, OX, OY + 9, lit ? glow : undefined)}
           <rect x={OX + 9} y={OY + 22.7} width={4} height={0.3} fill="#8f897c" />
           {/* Asleep: the head rests on the folded arms on the desk */}
           <g className="wk-head" transform={asleep ? 'translate(6 6)' : undefined}>
-            {look.long && pixels(LONG_HAIR, pal, OX, OY)}
-            {pixels(HEAD, pal, OX, OY)}
+            {look.long && pixelsHD(LONG_HAIR, pal, OX, OY, lit ? glow : undefined)}
+            {pixelsHD(HEAD, pal, OX, OY, lit ? glow : undefined)}
+            {/* A shine on the hair and a soft shadow under the jaw. */}
+            <rect x={OX + 3.5} y={OY + 0.5} width={2} height={0.5} fill={shade(look.hair, 0.28, '#ffffff')} />
+            <rect x={OX + 2.5} y={OY + 1} width={1} height={0.5} fill={shade(look.hair, 0.16, '#ffffff')} />
             <rect className="wk-eye" x={OX + 8} y={eye.y} width={1} height={eye.h} fill={pal.e} />
+            {/* A catchlight (not when the eye is shut). */}
+            {eye.h >= 0.8 && <rect className="wk-eye" x={OX + 8.5} y={eye.y} width={0.5} height={0.5} fill="#ffffff" opacity={0.75} />}
             {pose === 'cheer' && <rect x={OX + 7} y={OY + 6} width={2} height={0.6} fill={pal.m} />}
             {(pose === 'asking' || pose === 'waitingOnYou') && <rect x={OX + 8} y={OY + 6} width={0.8} height={0.8} fill={pal.m} />}
             {extra(look, pal)}
@@ -490,12 +577,25 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
         <rect x={20} y={21} width={27.4} height={1.3} fill="#8b6448" />
         <rect x={20} y={21} width={27.4} height={0.35} fill="#a8805e" />
         <rect x={20} y={22.3} width={27.4} height={0.7} fill="#6a4a34" />
+        {[
+          [22, 21.6, 6],
+          [31, 21.8, 5],
+          [41, 21.5, 4.5],
+        ].map(([x, y, w]) => (
+          <rect key={`dg${x}`} x={x} y={y} width={w} height={0.25} fill="#7d5a40" />
+        ))}
+        {[24.2, 25.5, 28.6, 29.2].map((y) => (
+          <rect key={`pd${y}`} x={38} y={y} width={7.5} height={0.2} fill="#6e4f38" />
+        ))}
       </g>
       {/* Keyboard */}
       <rect x={21} y={19.9} width={9} height={1.1} fill="#d4cab1" />
       <rect x={21} y={20.7} width={9} height={0.3} fill="#a99f87" />
-      {Array.from({ length: 8 }, (_, i) => (
-        <rect key={i} x={21.5 + i * 1.05} y={20.1} width={0.7} height={0.4} fill="#aea48b" />
+      {Array.from({ length: 16 }, (_, i) => (
+        <rect key={`k1${i}`} x={21.3 + i * 0.53} y={20.05} width={0.38} height={0.28} fill="#aea48b" />
+      ))}
+      {Array.from({ length: 15 }, (_, i) => (
+        <rect key={`k2${i}`} x={21.55 + i * 0.53} y={20.42} width={0.38} height={0.26} fill={i === 6 || i === 7 ? '#c2b89f' : '#aea48b'} />
       ))}
       {/* A beige CRT: rounded case, recessed glass, scanlines, a status lamp on its chin */}
       <g>
@@ -510,6 +610,8 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
         <rect x={43.3} y={4.6} width={0.7} height={11.8} fill="#b9ad92" />
         <rect x={27.6} y={16.4} width={15.8} height={0.6} fill="#b9ad92" />
         <rect x={27.7} y={4.7} width={15.6} height={10.6} fill="#8f8573" />
+        <rect x={27.7} y={4.7} width={15.6} height={0.35} fill="#776e5f" />
+        <rect x={27.7} y={4.7} width={0.35} height={10.6} fill="#776e5f" />
         <rect x={28.4} y={5} width={14.2} height={10} fill={lit ? '#0c1713' : '#0a0c0b'} />
         <rect x={28} y={5.4} width={15} height={9.2} fill={lit ? '#0c1713' : '#0a0c0b'} />
         {lit && <rect className="wk-glow" x={28} y={5} width={15} height={10} fill={glow} opacity={0.12} />}
@@ -546,6 +648,8 @@ export function Worker({ pose, look, live, activity, now, done = 0 }: { pose: Po
           <rect x={44.9} y={18.4} width={1.8} height={2.6} fill="#e8e1d6" />
           <rect x={44.9} y={19.3} width={1.8} height={0.45} fill={look.hoodie} />
           <rect x={46.7} y={19} width={0.6} height={1.2} fill="#e8e1d6" />
+          <rect x={45.1} y={18.6} width={0.4} height={0.6} fill="#ffffff" opacity={0.7} />
+          <rect x={46.2} y={18.4} width={0.5} height={2.6} fill="#000" opacity={0.08} />
           {live && (
             <>
               <rect className="wk-steam s0" x={45.3} y={16.8} width={0.5} height={1} fill="#cfd6e2" opacity={0.5} />

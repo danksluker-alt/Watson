@@ -1113,3 +1113,8 @@
   button (`today-face-tap`: hop / wink / wow / spin, one-shot CSS), the pen (`today-face-pen`, on hover or after a tap) opens
   `FaceEditor` (FaceEditor.tsx: live face, head swatches, hats, extras, eyes, voice characters with ▶, face on/off).
   Review harness: `scripts/look-face.mjs <out>` (every combo at 2×).
+- Agents room at twice the detail (Worker.tsx): people and the plant go through `pixelsHD` (each pixel → four half-pixels:
+  a darker outline on the far edges, a rim of the screen's colour on the side facing the monitor, a soft top highlight),
+  arms get a half-pixel shadow/highlight, and the room has half-pixel details (wallpaper diamonds, wood grain in the
+  panelling/desk/floor, two rows of keys, a catchlight in the eye, hair shine, mug sheen, CRT bezel shadow). Shapes and
+  animations are unchanged. Zoomed review: scripts/shot-workers.mjs (pages) or a 4× device scale factor.
