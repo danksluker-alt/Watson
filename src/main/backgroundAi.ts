@@ -119,3 +119,11 @@ export async function answerInBackground(o: { agentId: string; agentName: string
   if (!text.trim()) throw new Error('The notes came back empty.')
   return { text: text.trim(), by: 'Watson', how: 'watson' }
 }
+
+/** A hand-off answered by the AI's own command-line tool (no app, no browser), or null when it has none here. */
+export async function askAgentCli(agentId: string, prompt: string, signal?: AbortSignal): Promise<{ text: string; via: string } | null> {
+  const cli = cliFor(agentId)
+  if (!cli) return null
+  const text = await runCli(cli, prompt, '', signal)
+  return { text, via: cli.name }
+}

@@ -756,6 +756,9 @@ export function SettingsPage() {
           <Row label="Share context with your AI apps" hint="A short line from Watson’s Brain, never sent to free sites">
             <Toggle on={s.shareContext} onChange={(v) => save({ shareContext: v })} />
           </Row>
+          <Row label="Ask in the background when possible" hint="When an AI's own command-line tool is installed (Claude Code, Codex, Gemini CLI), plain requests go through it: nothing opens on your screen.">
+            <Toggle on={s.backgroundHandoffs !== false} onChange={(v) => save({ backgroundHandoffs: v })} />
+          </Row>
           <Row label="Return to my app after sending">
             <Toggle on={s.returnFocusAfterHandoff} onChange={(v) => save({ returnFocusAfterHandoff: v })} />
           </Row>

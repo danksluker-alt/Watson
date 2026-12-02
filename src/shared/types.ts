@@ -596,6 +596,8 @@ export type Settings = {
   dailyBudgetUsd: number
   confirmHandoffs: boolean
   returnFocusAfterHandoff: boolean
+  /** Hand-offs go through the AI's own command-line tool when it's installed (nothing opens on screen). */
+  backgroundHandoffs?: boolean
   defaultAgent: string
   agents: AgentTarget[]
   pillShape: PillShape

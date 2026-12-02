@@ -18,6 +18,7 @@ import { clipSpoken, gist, isFiller, looksInterim, mentionsVisual } from '@share
 export { joinNames }
 import type { Helper } from './helper'
 import { getSettings } from './settings'
+import { askAgentCli } from './backgroundAi'
 import { matchAgent, modesOf, withModes } from '@shared/aiApps'
 import type { Store } from './store'
 import { AwakeClock, type PendingHandoff, type PendingHandoffs } from './durableHandoffs'
@@ -612,8 +613,32 @@ export class Delegations {
         if (approved.text !== prompt) this.update(jobId, { prompt: approved.text })
         prompt = approved.text
       }
-      // A chat picked by name (a Mac app's sidebar entry): the helper opens it and checks its title, or types nothing.
+      // In the background when the AI has its own command-line tool here (Claude Code, Codex, Gemini CLI): nothing opens
+      // and nothing is typed into an app or a browser you may be using. Only a plain request in a new chat: one with a
+      // screenshot, files, a chat picked by name, the current chat, or an agent mode (Claude Duet browses) needs the app.
       const named = opts.chatTitle?.trim()
+      const plain = !this.images.has(jobId) && !this.job(jobId)?.files?.length && !named && !agent.mode && (chat === 'new' || chat === 'auto')
+      if (plain && getSettings().backgroundHandoffs !== false && !this.stale(gen) && !this.called.has(jobId)) {
+        const act = this.deps.store.activity(`Asking ${agent.name} in the background`)
+        this.update(jobId, { status: 'waiting' })
+        try {
+          const r = await askAgentCli(agent.id, prompt, signal)
+          if (r) {
+            this.deps.store.finishActivity(act, 'done', `${agent.name} answered`)
+            if (this.stale(gen) || this.called.has(jobId)) return
+            this.update(jobId, { status: 'reading', reply: r.text, chat: `${r.via} (in the background)` })
+            console.log(`[watson] hand-off to ${agent.name} answered in the background (${r.via})`)
+            await this.finish(jobId, agent, prompt, r.text, gen)
+            return
+          }
+          this.deps.store.finishActivity(act, 'done')
+        } catch (e) {
+          this.deps.store.finishActivity(act, 'error')
+          if (this.stale(gen) || this.called.has(jobId)) return
+          console.warn(`[watson] background hand-off to ${agent.name} failed; using the app: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`)
+        }
+      }
+      // A chat picked by name (a Mac app's sidebar entry): the helper opens it and checks its title, or types nothing.
       const target = named && agent.kind === 'app' && !agent.mode ? { newChat: false, openChat: named } : await this.resolveChat(jobId, agent, chat, opts.shown, opts.speakPick, gen)
       if (!target || this.stale(gen) || this.called.has(jobId)) return
       const reply = await this.handOff(jobId, agent, prompt, target, {}, gen)

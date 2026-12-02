@@ -1016,3 +1016,8 @@
 - Recordings tool (`recordings`: list / read a transcript / notes in the background; `findRecording` by id, "today",
   "latest" or title words). Library rows: a click picks one (`LibraryPick`, the ask box shows "About: …" and sends it as
   `ask(text, about)` → `aboutNote()` on that turn's note); double-click opens; "Make notes" opens the recording card.
+- Background hand-offs (`backgroundHandoffs`, default on; Settings → AI apps): in `Delegations.runOne`, a plain request
+  (new/auto chat, no screenshot, no files, no chat by name, not an agent mode) goes to the AI's own CLI first
+  (`askAgentCli` in backgroundAi.ts: `claude -p`, `codex exec`, `gemini -p`, found by `findBin`); the job's `chat` says
+  "Claude Code (in the background)". No CLI, or it fails: the usual app/web hand-off. Under WATSON_FAKE_OS there are no
+  CLIs unless WATSON_BG_CLI is set, so e2e hand-offs still drive the fake helper.
