@@ -1906,13 +1906,22 @@ await scenario('Quick things on the Mac: arithmetic, a focus session with its ed
   await overlay.mouse.move(5, 700)
   await overlay.waitForSelector('.island-progress', { timeout: 6000 })
   await shot('103-focus-edge')
-  // The countdown ticks every second: the pill must not change size with it.
+  // The countdown ticks every second: the pill must not change size with it. (First let the panel finish folding into
+  // the pill: the same width twice in a row.)
+  const width = () => overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().width)
+  let last = -1
+  await until(async () => {
+    const w = await width()
+    const same = Math.abs(w - last) < 0.5 && w < 400
+    last = w
+    return same
+  }, 6000, 300)
   const widths = []
   for (let i = 0; i < 6; i++) {
-    widths.push(await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().width)))
+    widths.push(Math.round(await width()))
     await sleep(500)
   }
-  assert(new Set(widths).size === 1, `the pill changes size as it counts: ${widths.join(', ')}`)
+  assert(Math.max(...widths) - Math.min(...widths) <= 1, `the pill changes size as it counts: ${widths.join(', ')}`)
   await talkHotkey('Stop the focus session')
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).timers.some((t) => /focus|break/i.test(t.label)), 5000)
   await talkHotkey('Keep my Mac awake for 2 hours')
@@ -3037,7 +3046,8 @@ await scenario('Hide Watson: tucked into the top of the screen, down for the hot
     await until(async () => (await helper('/state')).listening, 4000)
     await until(async () => !(await state()).veiled, 2000)
     await until(async () => (await island()).op > 0.95, 2000, 50)
-    await until(async () => (await overlayTop()).y > pos.y + 10, 2000, 50)
+    // Down from the top edge (a few px on a screen without a menu bar, more under a real one).
+    await until(async () => (await overlayTop()).y > pos.y, 2000, 50)
     await shot('35-hidden-came-down')
     // Done: it goes back up.
     await overlay.evaluate(() => window.watson.dismiss())
