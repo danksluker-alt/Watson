@@ -119,7 +119,7 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
       <header className="today-hero">
         {s?.face !== false ? (
           <span className="today-face" title="Watson">
-            <Mascot mood={hello && s?.phase === 'idle' ? 'hello' : moodOf({ phase: s?.phase ?? 'idle', error: Boolean(s?.error), needsYou: Boolean(s?.confirm || s?.held), musicPlaying: Boolean(s?.nowPlaying?.playing), modeColor: s?.mode?.color ?? s?.turnArea?.color })} size={54} modeColor={s?.mode?.color ?? s?.turnArea?.color} still={Boolean(s?.faceStill)} />
+            <Mascot finish={s?.faceFinish ?? 'phosphor'} mood={hello && s?.phase === 'idle' ? 'hello' : moodOf({ phase: s?.phase ?? 'idle', error: Boolean(s?.error), needsYou: Boolean(s?.confirm || s?.held), musicPlaying: Boolean(s?.nowPlaying?.playing), modeColor: s?.mode?.color ?? s?.turnArea?.color })} size={54} modeColor={s?.mode?.color ?? s?.turnArea?.color} still={Boolean(s?.faceStill)} />
           </span>
         ) : (
           <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />

@@ -3,7 +3,7 @@
 // shape before the new motion starts, so nothing jumps. Only listening, thinking and speaking move all the time; the
 // quiet moods are still (an endless animation keeps the Mac's GPU drawing) and blink now and then on a timer.
 // The eyes follow the pointer when it comes near; a tap gives a small squash.
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { gaze, LAMP, type Mood } from '@shared/mascot'
 import './mascot.css'
 
@@ -16,6 +16,8 @@ type Props = {
   still?: boolean
   /** Where to look (−1…1 each way), e.g. toward the side a file is held over; else the pointer when it's near. */
   lookAt?: { x: number; y: number } | null
+  /** The screen's look: green phosphor (default), amber terminal, or the classic blue. */
+  finish?: 'phosphor' | 'amber' | 'classic'
   className?: string
 }
 
@@ -57,7 +59,7 @@ function watchPointer(s: PointerSub): () => void {
   }
 }
 
-export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null }: Props) {
+export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null, finish = 'phosphor' }: Props) {
   const id = useId().replace(/:/g, '')
   const ref = useRef<HTMLSpanElement>(null)
   // The mood on screen trails the asked one by a short settle, so the head eases back to round between motions.
@@ -127,14 +129,24 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
   }, [poke])
 
   const lamp = shown === 'mode' && modeColor ? modeColor : LAMP[shown]
-  const lookX = lookAt ? lookAt.x * 4 : shown === 'think' ? 3 : glance ? 4.5 : look.x * 3
-  const lookY = lookAt ? lookAt.y * 2.2 : shown === 'think' ? -3 : shown === 'ok' ? 3 : look.y * 2.2
+  // The expression: eyes (size, lift, sideways look) and the eyelids that cut into them.
+  const ex = EXPRESSIONS[shown]
+  const gx = lookAt ? lookAt.x * 4 : glance ? 4.5 : (ex.dx ?? 0) + (shown === 'rest' || shown === 'listen' || shown === 'eager' ? look.x * 3 : 0)
+  const gy = lookAt ? lookAt.y * 2.2 : shown === 'rest' || shown === 'listen' ? look.y * 2.2 : 0
+  const fine = size >= 40 // scanlines and grain only where there are enough pixels to see them
   const visor = 'M24 31 H76 Q87 31 87 42 V54 Q87 73 50 75 Q13 73 13 54 V42 Q13 31 24 31 Z'
+  const lidTop = (side: 0 | 1): CSSProperties => ({
+    transform: `translateY(${ex.lid[side]}px) rotate(${ex.tilt?.[side] ?? 0}deg)`,
+    transformOrigin: side ? '62px 41px' : '38px 41px',
+  })
+  const lidLow = (side: 0 | 1): CSSProperties => ({ transform: `translateY(${-ex.low[side]}px)` })
+  const eye = (side: 0 | 1): CSSProperties => ({ transform: `translate(${gx}px, ${ex.lift[side] + gy}px) scale(${ex.eyes[side]})` })
   return (
     <span
       ref={ref}
       className={`mascot ${className}`}
       data-mood={shown}
+      data-finish={finish}
       data-settle={settling ? '' : undefined}
       data-blink={blink ? '' : undefined}
       data-poke={poke ? '' : undefined}
@@ -146,23 +158,24 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
       <svg viewBox="0 0 100 100">
         <defs>
           <radialGradient id={`${id}s`} cx="38%" cy="28%" r="80%">
-            <stop offset="0" stopColor="#ffffff" />
-            <stop offset="0.5" stopColor="#f1f2f9" />
-            <stop offset="0.82" stopColor="#d3d7ea" />
-            <stop offset="1" stopColor="#b4b9d4" />
+            <stop offset="0" stopColor="var(--m-shell1)" />
+            <stop offset="0.55" stopColor="var(--m-shell1)" stopOpacity="0.93" />
+            <stop offset="1" stopColor="var(--m-shell2)" />
           </radialGradient>
           <linearGradient id={`${id}g`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#1c2033" />
-            <stop offset="0.45" stopColor="#0a0b16" />
-            <stop offset="1" stopColor="#04050b" />
+            <stop offset="0" stopColor="var(--m-glass1)" />
+            <stop offset="1" stopColor="var(--m-glass2)" />
           </linearGradient>
           <linearGradient id={`${id}h`} x1="0" y1="0" x2="1" y2="0">
             <stop offset="0" stopColor="#fff" stopOpacity="0" />
-            <stop offset="0.5" stopColor="#fff" stopOpacity="0.2" />
+            <stop offset="0.5" stopColor="#fff" stopOpacity="0.18" />
             <stop offset="1" stopColor="#fff" stopOpacity="0" />
           </linearGradient>
+          <pattern id={`${id}l`} width="2" height="1.6" patternUnits="userSpaceOnUse">
+            <rect width="2" height="0.6" fill="#000" />
+          </pattern>
           <filter id={`${id}w`} x="-60%" y="-60%" width="220%" height="220%">
-            <feGaussianBlur stdDeviation="1.3" result="b" />
+            <feGaussianBlur stdDeviation="1.4" result="b" />
             <feMerge>
               <feMergeNode in="b" />
               <feMergeNode in="b" />
@@ -172,51 +185,64 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
           <filter id={`${id}f`} x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="2.6" />
           </filter>
+          <clipPath id={`${id}c`}>
+            <path d={visor} />
+          </clipPath>
+          {/* Eyelids: shapes that hide part of each eye; sliding and tilting them makes the expression. */}
+          <mask id={`${id}m`} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <rect x="0" y="0" width="100" height="100" fill="#fff" />
+            <rect className="m-lid" x="26" y="22" width="24" height="18" fill="#000" style={lidTop(0)} />
+            <rect className="m-lid" x="50" y="22" width="24" height="18" fill="#000" style={lidTop(1)} />
+            <rect className="m-lid" x="26" y="60" width="24" height="16" fill="#000" style={lidLow(0)} />
+            <rect className="m-lid" x="50" y="60" width="24" height="16" fill="#000" style={lidLow(1)} />
+          </mask>
         </defs>
         <g className="m-head">
           <ellipse className="m-shell" cx="50" cy="50" rx="45" ry="45" fill={`url(#${id}s)`} />
-          <ellipse cx="50" cy="50" rx="44.4" ry="44.4" fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth="0.9" />
+          <ellipse cx="50" cy="50" rx="44.4" ry="44.4" fill="none" stroke="#fff" strokeOpacity="0.45" strokeWidth="0.9" />
+          {/* A built thing: a faint seam and two rivets. */}
+          <path d="M10 50 Q50 58 90 50" fill="none" stroke="#000" strokeOpacity="0.07" strokeWidth="0.8" />
+          <circle cx="9.5" cy="50" r="1.2" fill="#000" opacity="0.12" />
+          <circle cx="90.5" cy="50" r="1.2" fill="#000" opacity="0.12" />
           <circle className="m-lamp" cx="74" cy="19" r="2.6" />
           <path className="m-halo" d={visor} fill="none" strokeWidth="4" filter={`url(#${id}f)`} />
           <path d={visor} fill={`url(#${id}g)`} />
-          <path d={visor} fill="none" stroke="#000" strokeOpacity="0.4" strokeWidth="0.8" />
-          <rect x="22" y="33.5" width="56" height="7" rx="3.5" fill={`url(#${id}h)`} />
-          <g className="m-look" style={{ transform: `translate(${lookX}px, ${lookY}px)` }}>
-            <g filter={`url(#${id}w)`} fill="#bfe5ff" stroke="#bfe5ff">
-              <g className="m-set m-open" stroke="none">
-                <g className="m-eye">
-                  <rect x="33.5" y="42" width="10" height="16" rx="5" />
-                  <circle cx="36.6" cy="45.6" r="1.4" fill="#fff" />
+          <g clipPath={`url(#${id}c)`}>
+            <rect className="m-screen" x="13" y="31" width="74" height="44" />
+            <g mask={`url(#${id}m)`}>
+              <g className="m-eyes" filter={`url(#${id}w)`}>
+                <g className="m-eyepos" style={eye(0)}>
+                  <rect className="m-eye" x="32" y="41" width="12" height="17" rx="5.5" />
                 </g>
-                <g className="m-eye">
-                  <rect x="56.5" y="42" width="10" height="16" rx="5" />
-                  <circle cx="59.6" cy="45.6" r="1.4" fill="#fff" />
-                </g>
-              </g>
-              <g className="m-set m-smile" fill="none" strokeWidth="4.2" strokeLinecap="round">
-                <path className="m-eye" d="M33 54 Q38.5 45 44 54" />
-                <path className="m-eye" d="M56 54 Q61.5 45 67 54" />
-              </g>
-              <g className="m-set m-content" fill="none" strokeWidth="3.6" strokeLinecap="round">
-                <path className="m-eye" d="M33 50 Q38.5 55 44 50" />
-                <path className="m-eye" d="M56 50 Q61.5 55 67 50" />
-              </g>
-              <g className="m-set m-shut" fill="none" strokeWidth="3" strokeLinecap="round">
-                <path className="m-eye" d="M33 52 Q38.5 55 44 52" />
-                <path className="m-eye" d="M56 52 Q61.5 55 67 52" />
-              </g>
-              <g className="m-set m-worry" stroke="none">
-                <g transform="rotate(-16 38.5 51)">
-                  <rect className="m-eye" x="34" y="46" width="9" height="11" rx="4.5" />
-                </g>
-                <g transform="rotate(16 61.5 51)">
-                  <rect className="m-eye" x="57" y="46" width="9" height="11" rx="4.5" />
+                <g className="m-eyepos" style={eye(1)}>
+                  <rect className="m-eye" x="56" y="41" width="12" height="17" rx="5.5" />
                 </g>
               </g>
             </g>
+            {fine && <rect className="m-scan" x="13" y="31" width="74" height="44" fill={`url(#${id}l)`} />}
           </g>
+          <path d={visor} fill="none" stroke="#000" strokeOpacity="0.4" strokeWidth="0.8" />
+          <rect x="22" y="33.5" width="56" height="7" rx="3.5" fill={`url(#${id}h)`} />
         </g>
       </svg>
     </span>
   )
+}
+
+type Expression = { eyes: [number, number]; lift: [number, number]; lid: [number, number]; low: [number, number]; tilt?: [number, number]; dx?: number }
+/** Each mood's eyes and lids (from the retro study the owner picked): lids slide and tilt; eyes grow, shrink and look. */
+const EXPRESSIONS: Record<Mood, Expression> = {
+  rest: { eyes: [1, 1], lift: [0, 0], lid: [0, 0], low: [0, 0] },
+  hello: { eyes: [1.05, 1.05], lift: [-2, -2], lid: [0, 0], low: [7, 7] },
+  listen: { eyes: [1.12, 1.12], lift: [-1, -1], lid: [0, 0], low: [0, 0] },
+  think: { eyes: [0.9, 0.9], lift: [-3, -3], lid: [5, 5], low: [0, 0], dx: 3 },
+  mode: { eyes: [1, 1], lift: [0, 0], lid: [3, 3], low: [0, 0] },
+  speak: { eyes: [1.02, 1.02], lift: [-1, -1], lid: [0, 0], low: [5, 5] },
+  wait: { eyes: [1.15, 0.9], lift: [-1, 1], lid: [0, 5], low: [0, 0] },
+  ok: { eyes: [1, 1], lift: [2, 2], lid: [3, -3], low: [0, 0], tilt: [-8, 0] },
+  done: { eyes: [1, 1], lift: [-1, -1], lid: [0, 0], low: [9, 9] },
+  music: { eyes: [1, 1], lift: [0, 0], lid: [5, 5], low: [8, 8] },
+  error: { eyes: [0.95, 0.95], lift: [2, 2], lid: [7, 7], low: [0, 0], tilt: [-16, 16] },
+  sleep: { eyes: [1, 1], lift: [0, 0], lid: [14, 14], low: [0, 0] },
+  eager: { eyes: [1.25, 1.25], lift: [-2, -2], lid: [0, 0], low: [0, 0] },
 }

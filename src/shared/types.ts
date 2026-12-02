@@ -463,6 +463,8 @@ export type UIState = {
   appearance?: 'dark' | 'glass'
   /** Watson's face (components/Mascot.tsx) in the pill, the notch and the dashboard; false = the orb alone. */
   face?: boolean
+  /** The face's screen: green phosphor, amber terminal or the classic blue. */
+  faceFinish?: 'phosphor' | 'amber' | 'classic'
   /** The face doesn't blink or glance (tests: nothing may animate on a resting island while they check). */
   faceStill?: boolean
   accent?: 'blue' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite'
@@ -523,6 +525,8 @@ export type Settings = {
   musicApp: MusicApp
   /** Watson's face in the pill, the notch and the dashboard (Settings → Look). */
   mascot: boolean
+  /** The face's screen (Settings → Look). */
+  faceFinish: 'phosphor' | 'amber' | 'classic'
   /** Spotify Web API client ID (public; the refresh token is in the Keychain as 'spotify'). '' = not set. */
   spotifyClientId: string
   /** The connect-Spotify card was offered once (it isn't offered again). */

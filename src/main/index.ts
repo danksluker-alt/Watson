@@ -910,7 +910,7 @@ function createOverlay() {
     }, 800),
   )
   overlay.once('ready-to-show', () => {
-    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceStill: INVISIBLE })
+    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceStill: INVISIBLE })
     syncVeil()
     overlay?.showInactive()
     pushState(store.state)
@@ -1341,7 +1341,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   }
   if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
   if (next.appearance !== store.state.appearance || next.accent !== store.state.accent) store.set({ appearance: next.appearance, accent: next.accent })
-  if (next.mascot !== store.state.face) store.set({ face: next.mascot })
+  if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish) store.set({ face: next.mascot, faceFinish: next.faceFinish })
   syncNeural(next)
   buildTrayMenu()
   return next

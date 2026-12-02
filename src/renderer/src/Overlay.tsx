@@ -822,7 +822,7 @@ export function Overlay() {
                 </AnimatePresence>
                 <span className={face && notch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
                   {face && circle && !notch ? (
-                    <Mascot mood={mood} size={26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                    <Mascot finish={s.faceFinish ?? 'phosphor'} mood={mood} size={26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
                   ) : (
                   <span className="pill-orb">
                     <Orb
@@ -905,7 +905,7 @@ export function Overlay() {
                     </AnimatePresence>
                   )}
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
-                  {face && (notch || !circle) && !(notch && peek) && !faceAside && <Mascot className="pill-face" mood={mood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
+                  {face && (notch || !circle) && !(notch && peek) && !faceAside && <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={mood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
                 </span>
                 <AnimatePresence initial={false}>
                   {quick && !circle && shown?.tone === 'music' && shown.music && (
@@ -1073,7 +1073,7 @@ export function Overlay() {
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
-                {face && <Mascot className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
+                {face && <Mascot finish={s.faceFinish ?? 'phosphor'} className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
               </motion.div>
             )}
 
@@ -1089,7 +1089,7 @@ export function Overlay() {
                 </span>
                 {face ? (
                   <span className="drop-face" aria-hidden>
-                    <Mascot mood={dropOver ? 'hello' : 'eager'} size={34} still={faceStill} lookAt={dropOver ? { x: dropSide === 'ask' ? -1 : 1, y: 0.2 } : { x: 0, y: -0.6 }} />
+                    <Mascot finish={s.faceFinish ?? 'phosphor'} mood={dropOver ? 'hello' : 'eager'} size={34} still={faceStill} lookAt={dropOver ? { x: dropSide === 'ask' ? -1 : 1, y: 0.2 } : { x: 0, y: -0.6 }} />
                   </span>
                 ) : (
                   <span className="drop-divider" aria-hidden />

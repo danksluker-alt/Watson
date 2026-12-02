@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sounds: true,
   musicApp: 'spotify',
   mascot: true,
+  faceFinish: 'phosphor',
   spotifyClientId: '',
   spotifyOffered: false,
   browserBundleId: '',

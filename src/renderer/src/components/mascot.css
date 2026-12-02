@@ -1,11 +1,34 @@
-/* Watson's face (components/Mascot.tsx). Moods are data-mood; eye sets cross-fade; the head is a soft shell that
-   squashes and stretches. Only listen/think/speak animate endlessly; everything else is still at rest. */
+/* Watson's face (components/Mascot.tsx): a warm built shell, a glass screen with phosphor eyes and eyelids, a lamp.
+   Moods are data-mood (the eyes and lids are set inline per mood and ease between them); finishes are data-finish.
+   Only listen/think/speak animate endlessly; everything else is still at rest. */
 .mascot {
   position: relative;
   display: inline-block;
   flex: none;
   line-height: 0;
   --lamp: #8fcaff;
+  /* Phosphor (default): green eyes on a dark green screen, a warm off-white shell. */
+  --m-eye: #7dffb0;
+  --m-glass1: #0c1a12;
+  --m-glass2: #020604;
+  --m-shell1: #f4efe2;
+  --m-shell2: #b9ae95;
+  --m-screen: 0.3;
+}
+.mascot[data-finish='amber'] {
+  --m-eye: #ffbe55;
+  --m-glass1: #1d140a;
+  --m-glass2: #060402;
+  --m-shell1: #f6eddc;
+  --m-shell2: #b9a07a;
+}
+.mascot[data-finish='classic'] {
+  --m-eye: #bfe5ff;
+  --m-glass1: #1c2033;
+  --m-glass2: #04050b;
+  --m-shell1: #ffffff;
+  --m-shell2: #b4b9d4;
+  --m-screen: 0;
 }
 .mascot svg {
   width: 100%;
@@ -15,27 +38,46 @@
 .mascot .m-head {
   transform-origin: 50px 94px;
   transform-box: view-box;
-  transition: transform 0.24s cubic-bezier(0.3, 1.25, 0.5, 1);
+  transition: transform 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
-.mascot .m-look {
-  transform-box: view-box;
-  transition: transform 0.32s cubic-bezier(0.25, 1, 0.4, 1);
+/* The screen glows faintly in the eyes' colour (not on the classic finish). */
+.mascot .m-screen {
+  fill: var(--m-eye);
+  opacity: calc(var(--m-screen) * 0.35);
+  filter: blur(5px);
 }
-.mascot .m-set {
+.mascot .m-scan {
+  opacity: 0.5;
+}
+.mascot[data-finish='classic'] .m-scan {
   opacity: 0;
-  transition: opacity 0.2s ease;
 }
 .mascot .m-eye {
+  fill: var(--m-eye);
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 0.28s cubic-bezier(0.3, 1.3, 0.5, 1);
+  transition: transform 0.07s ease;
 }
-.mascot .m-set .m-eye {
-  transform: scaleY(0.6);
+.mascot .m-eyepos {
+  transform-box: view-box;
+  transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.mascot .m-eyepos:first-child {
+  transform-origin: 38px 49.5px;
+}
+.mascot .m-eyepos:last-child {
+  transform-origin: 62px 49.5px;
+}
+.mascot .m-lid {
+  transform-box: view-box;
+  transition: transform 0.35s cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+.mascot[data-blink] .m-eye {
+  transform: scaleY(0.08);
 }
 .mascot .m-lamp {
   fill: var(--lamp);
-  opacity: 0.5;
+  opacity: 0.55;
   filter: drop-shadow(0 0 1.5px var(--lamp));
   transition: fill 0.35s ease, opacity 0.35s ease;
 }
@@ -44,71 +86,38 @@
   opacity: 0;
   transition: opacity 0.35s ease, stroke 0.35s ease;
 }
-
-/* Which eyes each mood shows (they open into place from a squint). */
-.mascot:is([data-mood='rest'], [data-mood='listen'], [data-mood='think'], [data-mood='mode'], [data-mood='wait'], [data-mood='ok'], [data-mood='eager']) .m-open,
-.mascot:is([data-mood='hello'], [data-mood='done'], [data-mood='speak']) .m-smile,
-.mascot[data-mood='music'] .m-content,
-.mascot[data-mood='sleep'] .m-shut,
-.mascot[data-mood='error'] .m-worry {
-  opacity: 1;
-}
-.mascot:is([data-mood='rest'], [data-mood='listen'], [data-mood='think'], [data-mood='mode'], [data-mood='wait'], [data-mood='ok'], [data-mood='eager']) .m-open .m-eye,
-.mascot:is([data-mood='hello'], [data-mood='done'], [data-mood='speak']) .m-smile .m-eye,
-.mascot[data-mood='music'] .m-content .m-eye,
-.mascot[data-mood='sleep'] .m-shut .m-eye,
-.mascot[data-mood='error'] .m-worry .m-eye {
-  transform: scaleY(1);
-}
-.mascot[data-mood='listen'] .m-open .m-eye {
-  transform: scaleY(1.1);
-}
-.mascot[data-mood='eager'] .m-open .m-eye {
-  transform: scaleY(1.18) scaleX(1.06);
-}
-.mascot[data-mood='eager'] .m-head {
-  transform: translateY(-1.5px) scale(1.03, 1.05);
-}
-.mascot[data-mood='mode'] .m-open .m-eye {
-  transform: scaleY(0.82);
-}
-.mascot[data-mood='ok'] .m-open .m-eye {
-  transform: scaleY(0.78);
-}
-.mascot[data-blink] .m-open .m-eye {
-  transform: scaleY(0.08);
-  transition-duration: 0.07s;
-}
-
-/* The lamp and the rim. */
-.mascot:not([data-mood='rest']):not([data-mood='sleep']) .m-lamp {
+.mascot:not([data-mood='rest']):not([data-mood='sleep']) .m-lamp,
+.mascot[data-near] .m-lamp {
   opacity: 1;
 }
 .mascot[data-mood='sleep'] .m-lamp {
   opacity: 0.15;
 }
-.mascot[data-near] .m-lamp {
-  opacity: 1;
-}
 .mascot:is([data-mood='mode'], [data-mood='ok'], [data-mood='error']) .m-halo {
   opacity: 0.75;
 }
 
-/* Still poses (no endless motion). */
+/* Still poses of the head (no endless motion). */
 .mascot[data-mood='listen'] .m-head {
-  transform: scale(1.02, 1.03);
+  transform: scale(1.03, 1.04);
 }
 .mascot[data-mood='ok'] .m-head {
-  transform: scale(1.02, 0.98) rotate(2deg);
+  transform: rotate(-4deg);
 }
 .mascot[data-mood='wait'] .m-head {
-  transform: rotate(-2deg);
+  transform: rotate(-8deg);
 }
 .mascot[data-mood='music'] .m-head {
   transform: rotate(-4deg) scale(1.01, 0.99);
 }
+.mascot[data-mood='error'] .m-head {
+  transform: translateY(2px) scale(1.02, 0.97);
+}
 .mascot[data-mood='sleep'] .m-head {
-  transform: scale(1.015, 0.985) translateY(1px);
+  transform: scale(1.02, 0.98) translateY(1px);
+}
+.mascot[data-mood='eager'] .m-head {
+  transform: translateY(-2px) scale(0.97, 1.05);
 }
 
 /* Moving moods. */
@@ -134,14 +143,31 @@
 .mascot[data-poke] .m-head {
   animation: m-poke 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
 }
-/* Between moods: no motion, the head eases back to round first. */
+/* Between moods: the head eases back to round and the old screen flickers once, like a tube changing picture. */
 .mascot[data-settle] .m-head,
 .mascot[data-settle] .m-halo,
 .mascot[data-settle] .m-lamp {
   animation: none;
   transform: none;
 }
+.mascot[data-settle]:not([data-finish='classic']) .m-eyes {
+  animation: m-flick 0.18s steps(3) 1;
+}
 
+@keyframes m-flick {
+  0% {
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.35;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 1;
+  }
+}
 @keyframes m-listen {
   0%,
   100% {
@@ -163,10 +189,10 @@
 @keyframes m-muse {
   0%,
   100% {
-    transform: rotate(-2deg) scale(1, 1);
+    transform: rotate(2deg) scale(1, 1);
   }
   50% {
-    transform: rotate(3deg) scale(1.015, 0.99);
+    transform: rotate(6deg) scale(1.015, 0.99);
   }
 }
 @keyframes m-talk {

@@ -857,3 +857,9 @@
   (`refreshing`; a 400 signs out only if no newer token was saved). Hold-to-talk double-tap goes live (capture + liveTalk).
   e2e: reset cancels timers and keep-awake (a Focus session leaked into every later pill), the spreadsheet scenario clears
   the picker record, the light check waits up to 3 s for short moves to finish.
+- Retro face (the owner's pick from the retro study): warm built shell (seam, two rivets), lamp, a glass screen with phosphor
+  eyes and eyelids (an SVG `mask` of four lid rects per face; `EXPRESSIONS` in Mascot.tsx sets each mood's eye scale/lift/dx
+  and lid slide/tilt, eased by CSS transitions), scanlines only at 40 px+ (`fine`), a one-shot flicker while a mood settles.
+  Finish = setting `faceFinish` phosphor (default) | amber | classic (Settings → Look → Face screen; `UIState.faceFinish`, CSS
+  `data-finish` vars `--m-eye/--m-glass*/--m-shell*`). Moods map: wait = curious, ok = asking (one brow), error = sorry
+  (inner lids raised), music = content, eager = wide. Sounds and voice characters from the study aren't built yet.
