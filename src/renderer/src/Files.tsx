@@ -199,7 +199,7 @@ export function FilesPage({ query, agents }: { query: string; agents: UIState['a
             naming?.from === c ? null : (
               <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? 'files-cat on' : 'files-cat'} onClick={() => setCat(c)} onDoubleClick={() => c !== ALL && c !== OTHER && setNaming({ from: c, text: c })}>
                 {c}
-                <span className="files-cat-n">{count(c)}</span>
+                {count(c) > 0 && <span className="files-cat-n">{count(c)}</span>}
               </button>
             ),
           )}

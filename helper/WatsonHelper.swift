@@ -1169,6 +1169,8 @@ enum Windows {
         for app in apps.prefix(30) {
             guard let b = app.bundleIdentifier, !own.contains(b) else { continue }
             let el = AXUIElementCreateApplication(app.processIdentifier)
+            // One app that's beachballing costs half a second, not the default six (twice), for every window list.
+            AXUIElementSetMessagingTimeout(el, 0.5)
             for w in AX.windows(el).prefix(8) {
                 if (AX.attr(w, kAXMinimizedAttribute) as? Bool) == true { continue }
                 guard let f = frame(w), f.width > 80, f.height > 60 else { continue }
@@ -1182,6 +1184,7 @@ enum Windows {
     static func set(bundleId: String, title: String?, rect: CGRect, raise: Bool) -> Bool {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { return false }
         let el = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(el, 2)
         let list = AX.windows(el)
         let w = title.flatMap { t in list.first { (AX.string($0, kAXTitleAttribute) ?? "").localizedCaseInsensitiveContains(t) } } ?? AX.mainWindow(el)
         guard let win = w else { return false }
@@ -1209,6 +1212,15 @@ enum AX {
 
     static func children(_ el: AXUIElement) -> [AXUIElement] {
         (attr(el, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    }
+
+    /// An app's element for its menu bar: menus are native even in Electron and Chromium apps, so nothing is switched on
+    /// in the app (the full accessibility tree costs it CPU and memory, and can turn on screen-reader modes).
+    static func menuApp(_ bundleId: String) -> (NSRunningApplication, AXUIElement)? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { return nil }
+        let el = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(el, 1)
+        return (app, el)
     }
 
     static func appElement(_ bundleId: String) -> (NSRunningApplication, AXUIElement)? {
@@ -1373,12 +1385,14 @@ enum AX {
     /// Every command in an app's menus as a path (["Format", "Font", "Bold"]), whether it is enabled now and its
     /// shortcut. Submenus three levels deep at most, 600 items; the Apple menu is left out. Read only.
     static func menuPaths(_ app: AXUIElement) -> [[String: Any]] {
-        guard let barRef = attr(app, kAXMenuBarAttribute) else { return [] }
+        guard let barRef = attr(app, kAXMenuBarAttribute), CFGetTypeID(barRef) == AXUIElementGetTypeID() else { return [] }
         let bar = barRef as! AXUIElement
         var out: [[String: Any]] = []
+        // A slow app gets 6 s at most (the app gives up at 10): what was read by then is returned.
+        let until = Date().addingTimeInterval(6)
         func walk(_ items: [AXUIElement], _ path: [String], _ depth: Int) {
             for item in items {
-                if out.count >= 600 { return }
+                if out.count >= 600 || Date() > until { return }
                 let t = (string(item, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if t.isEmpty { continue }
                 let sub = children(item).flatMap { children($0) }
@@ -1578,6 +1592,8 @@ enum AX {
             guard pb.changeCount == ours else { return }
             pb.clearContents()
             if !saved.isEmpty { pb.writeObjects(saved) }
+            // Putting the user's own clipboard back isn't a new copy.
+            ClipboardWatch.last = pb.changeCount
         }
     }
 
@@ -2824,11 +2840,22 @@ enum Forms {
         usleep(300_000)
         let fields = scan(w).fields
         var out: [[String: Any]] = []
+        // The user's clipboard is saved once and put back once at the end (pasting field after field would otherwise
+        // save the previous field's text as "the user's clipboard").
+        let savedClip = AX.savePasteboard()
+        defer { AX.restorePasteboard(savedClip) }
+        var pid: pid_t = 0
+        AXUIElementGetPid(w, &pid)
+        let appEl = AXUIElementCreateApplication(pid)
+        var stopped: String? = nil
         for item in wanted {
             let i = (item["index"] as? NSNumber)?.intValue ?? -1
             let text = item["value"] as? String ?? ""
             let label = item["label"] as? String ?? ""
             var row: [String: Any] = ["index": i]
+            // The user switched apps mid-way: nothing more is pasted (it would land in whatever app is in front).
+            if stopped == nil, AX.frontmost()?.bundleId != bundleId { stopped = "the app wasn't in front any more" }
+            if let why = stopped { row["ok"] = false; row["why"] = why; out.append(row); continue }
             guard i >= 0, i < fields.count else { row["ok"] = false; row["why"] = "not on the page any more"; out.append(row); continue }
             let f = fields[i]
             if !label.isEmpty, f.label != label { row["ok"] = false; row["why"] = "the form changed"; out.append(row); continue }
@@ -2864,8 +2891,17 @@ enum Forms {
                 // Into the field, empty it, paste: the page sees a real input.
                 AXUIElementSetAttributeValue(f.el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
                 usleep(120_000)
+                // Paste only into this field: a field that didn't take focus would get the text added to the last one.
+                let focused = AX.attr(appEl, kAXFocusedUIElementAttribute)
+                guard let fe = focused, CFGetTypeID(fe) == AXUIElementGetTypeID(), CFEqual(fe, f.el) else {
+                    row["ok"] = false; row["why"] = "the field didn't take focus"; out.append(row); continue
+                }
+                guard AX.frontmost()?.bundleId == bundleId else {
+                    stopped = "the app wasn't in front any more"
+                    row["ok"] = false; row["why"] = stopped!; out.append(row); continue
+                }
                 AXUIElementSetAttributeValue(f.el, kAXValueAttribute as CFString, "" as CFString)
-                AX.paste(text)
+                AX.paste(text, restore: false)
                 let now = (AX.attr(f.el, kAXValueAttribute) as? String) ?? ""
                 row["ok"] = now.contains(text.prefix(40))
                 if row["ok"] as? Bool != true { row["why"] = "the text didn't show in the field" }
@@ -3792,8 +3828,9 @@ var recorderBox: AnyObject?
 func handle(_ msg: [String: Any]) {
     let id = msg["id"] as? String
     let cmd = msg["cmd"] as? String ?? ""
-    // Watson's own work in other apps may copy and paste: not the user's copying.
-    if cmd.hasPrefix("ax.") || cmd == "screen.read" { ClipboardWatch.axAt = Date() }
+    // Watson's own pasting is not the user's copying. Only the commands that write the clipboard quiet the watcher:
+    // read-only ones (ax.snapshot every few seconds while a chat is watched) used to hide most real copies for hours.
+    if ["ax.send", "ax.insert", "ax.edit", "ax.copyLast", "ax.fileDialog", "form.fill"].contains(cmd) { ClipboardWatch.axAt = Date() }
     switch cmd {
     case "configure":
         if let l = msg["locale"] as? String { voice.locale = l }
@@ -4067,7 +4104,7 @@ func handle(_ msg: [String: Any]) {
         let bundleId = msg["bundleId"] as? String ?? ""
         axQueue.async {
             guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
-            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            guard let pair = AX.menuApp(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
             reply(id, data: AX.menuPaths(pair.1))
         }
     case "ax.menuRun":
@@ -4077,7 +4114,7 @@ func handle(_ msg: [String: Any]) {
         let path = msg["path"] as? [String] ?? []
         axQueue.async {
             guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Accessibility permission is off."); return }
-            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            guard let pair = AX.menuApp(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
             pair.0.activate()
             Thread.sleep(forTimeInterval: 0.25)
             reply(id, data: ["pressed": AX.pressMenu(pair.1, path)])
@@ -4374,17 +4411,23 @@ func handle(_ msg: [String: Any]) {
     case "ax.caret":
         // Where the text cursor is in the focused app (screen points, top-left origin), read only:
         // the selection's bounds, else the focused field's lower-left corner.
-        let sys = AXUIElementCreateSystemWide()
+        // Polled every 160 ms on the main thread while dictating into an app: a frozen app gets a quarter second,
+        // never the default six, so listening and speaking commands are never held up behind it.
+        // (Asked of the front app's own element: a timeout set on the system-wide element would apply to every call.)
+        guard let front = NSWorkspace.shared.frontmostApplication else { reply(id, data: ["found": false]); return }
+        let frontEl = AXUIElementCreateApplication(front.processIdentifier)
+        AXUIElementSetMessagingTimeout(frontEl, 0.25)
         var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &focused) == .success, let el = focused else {
+        guard AXUIElementCopyAttributeValue(frontEl, kAXFocusedUIElementAttribute as CFString, &focused) == .success, let el = focused, CFGetTypeID(el) == AXUIElementGetTypeID() else {
             reply(id, data: ["found": false]); return
         }
         let field = el as! AXUIElement
+        AXUIElementSetMessagingTimeout(field, 0.25)
         var rangeRef: CFTypeRef?
         var rect = CGRect.null
         if AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success, let range = rangeRef {
             var boundsRef: CFTypeRef?
-            if AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute as CFString, range, &boundsRef) == .success, let b = boundsRef {
+            if AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute as CFString, range, &boundsRef) == .success, let b = boundsRef, CFGetTypeID(b) == AXValueGetTypeID() {
                 var r = CGRect.zero
                 if AXValueGetValue(b as! AXValue, .cgRect, &r), r.height > 0, r.origin.x > -10_000 { rect = r }
             }
@@ -4394,8 +4437,8 @@ func handle(_ msg: [String: Any]) {
             var sizeRef: CFTypeRef?
             var pos = CGPoint.zero
             var size = CGSize.zero
-            if AXUIElementCopyAttributeValue(field, kAXPositionAttribute as CFString, &posRef) == .success, let pv = posRef, AXValueGetValue(pv as! AXValue, .cgPoint, &pos),
-               AXUIElementCopyAttributeValue(field, kAXSizeAttribute as CFString, &sizeRef) == .success, let sv = sizeRef, AXValueGetValue(sv as! AXValue, .cgSize, &size) {
+            if AXUIElementCopyAttributeValue(field, kAXPositionAttribute as CFString, &posRef) == .success, let pv = posRef, CFGetTypeID(pv) == AXValueGetTypeID(), AXValueGetValue(pv as! AXValue, .cgPoint, &pos),
+               AXUIElementCopyAttributeValue(field, kAXSizeAttribute as CFString, &sizeRef) == .success, let sv = sizeRef, CFGetTypeID(sv) == AXValueGetTypeID(), AXValueGetValue(sv as! AXValue, .cgSize, &size) {
                 rect = CGRect(x: pos.x + 8, y: pos.y + max(0, size.height - 24), width: 2, height: min(20, size.height))
             }
         }
@@ -4649,17 +4692,21 @@ enum ClipboardWatch {
         last = n
         guard Date().timeIntervalSince(axAt) > 20 else { return }
         let types = pb.types ?? []
+        // Watson's own clipboard writes carry both markers (AX.paste): never the user's copy.
+        if types.contains(AX.transientType) && types.contains(AX.autoGeneratedType) { return }
         if types.contains(.fileURL) {
             let count = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ?? []).count
             emit(["ev": "clipboard", "kind": "file", "size": count])
         } else if types.contains(.png) || types.contains(.tiff) {
             emit(["ev": "clipboard", "kind": "image", "size": 0])
-        } else if let t = pb.string(forType: .string) {
-            // Password managers and apps' own transient copies mark them (nspasteboard.org): those are never kept
-            // in Watson's clipboard history. Only the kind, size and source app are sent, never the text.
+        } else if types.contains(.string) {
+            // Password managers and apps' own transient copies mark them (nspasteboard.org): those are never kept in
+            // Watson's clipboard history, and nothing of them is read, not even their length. Otherwise only the kind,
+            // size and source app are sent, never the text.
             let marks: Set<String> = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword"]
             let hidden = types.contains { marks.contains($0.rawValue) }
-            var ev: [String: Any] = ["ev": "clipboard", "kind": "text", "size": t.count, "private": hidden]
+            let size = hidden ? 0 : (pb.string(forType: .string)?.utf16.count ?? 0) // utf16: the length without walking the text
+            var ev: [String: Any] = ["ev": "clipboard", "kind": "text", "size": size, "private": hidden]
             if let app = NSWorkspace.shared.frontmostApplication?.localizedName { ev["app"] = app }
             emit(ev)
         }
@@ -4675,6 +4722,8 @@ enum NotificationWatch {
     static var on = false
     static var seen: [String] = []
     static var ticks = 0
+    /// One scan waiting at a time: a single banner fires many AX notifications.
+    static var scanQueued = false
     /// Banners by key, so "open it" can press the real one while it's still on screen.
     static var banners: [String: AXUIElement] = [:]
 
@@ -4701,13 +4750,23 @@ enum NotificationWatch {
         pid = nc.processIdentifier
         var obs: AXObserver?
         let callback: AXObserverCallback = { _, _, _, _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { NotificationWatch.scan() }
+            if NotificationWatch.scanQueued { return }
+            NotificationWatch.scanQueued = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                NotificationWatch.scanQueued = false
+                NotificationWatch.scan()
+            }
         }
-        guard AXObserverCreate(pid, callback, &obs) == .success, let o = obs else { return }
+        guard AXObserverCreate(pid, callback, &obs) == .success, let o = obs else { pid = 0; return }
         let app = AXUIElementCreateApplication(pid)
+        // A busy Notification Center (it also hosts the desktop widgets) never holds the helper for long.
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var added = 0
         for n in [kAXWindowCreatedNotification, kAXLayoutChangedNotification, kAXCreatedNotification] {
-            AXObserverAddNotification(o, app, n as CFString, nil)
+            if AXObserverAddNotification(o, app, n as CFString, nil) == .success { added += 1 }
         }
+        // Nothing registered (Notification Center still starting at login): try again on a later tick.
+        guard added > 0 else { pid = 0; return }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
         observer = o
     }
@@ -4715,6 +4774,7 @@ enum NotificationWatch {
     static func scan() {
         guard on, pid != 0 else { return }
         let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
         var found: [AXUIElement] = []
         func walk(_ el: AXUIElement, _ depth: Int) {
             if depth > 7 || found.count > 12 { return }
@@ -4833,7 +4893,7 @@ enum PointerWatch {
             ClipboardWatch.tick()
             // Re-attach when Notification Center restarted (a new process), checked about every 2 s.
             NotificationWatch.ticks += 1
-            if NotificationWatch.on && (NotificationWatch.observer == nil || NotificationWatch.ticks % 16 == 0) { NotificationWatch.attach() }
+            if NotificationWatch.on && NotificationWatch.ticks % 16 == 0 { NotificationWatch.attach() } // every ~2–4 s, never every tick
             // Quicker while something is happening (at the top edge, the button held), calm otherwise.
             let topNear = NSScreen.screens.contains { NSMouseInRect(p, $0.frame, false) && $0.frame.maxY - p.y < 40 }
             let busy = DragWatch.active || NSEvent.pressedMouseButtons & 1 == 1 || ((MenuBarWatch.enabled || MenuBarWatch.peek) && topNear)

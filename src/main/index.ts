@@ -1909,7 +1909,8 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'clipboard':
       if (e.kind === 'text' && !e.private) void rememberClip(e.app).catch(() => {})
-      if (getSettings().feedbackCopy) flashPill('copy', e.kind === 'image' ? 'Copied an image' : e.kind === 'file' ? `Copied ${e.size === 1 ? 'a file' : `${e.size} files`}` : `Copied · ${e.size.toLocaleString('en-US')} ${e.size === 1 ? 'character' : 'characters'}`)
+      // A password manager's copy says only "Copied" (never how long it is).
+      if (getSettings().feedbackCopy) flashPill('copy', e.kind === 'image' ? 'Copied an image' : e.kind === 'file' ? `Copied ${e.size === 1 ? 'a file' : `${e.size} files`}` : e.private || !e.size ? 'Copied' : `Copied · ${e.size.toLocaleString('en-US')} ${e.size === 1 ? 'character' : 'characters'}`)
       break
     case 'drag':
       if (e.state === 'start') startDropWatch()
