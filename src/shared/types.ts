@@ -446,7 +446,8 @@ export type UIState = {
   draft: Draft | null
   /** Unsent words put away in the pill (clicked away or Esc); a click brings them back. New dictation starts fresh.
    *  `quiet`: words from a listen stopped with Esc: the pill stays its resting size with a small dot. */
-  parked: { text: string; at: number; quiet?: boolean } | null
+  /** files: dropped files that were waiting with the words (they come back with them). */
+  parked: { text: string; at: number; quiet?: boolean; files?: import('./files').AttachedFile[] } | null
   insertTarget: string | null
   insertTargetName: string | null
   agents: { id: string; name: string }[]
@@ -794,6 +795,8 @@ export type WatsonAPI = {
   pauseRecording: () => void
   /** Files dropped on the pill (their paths). */
   dropFiles: (paths: string[]) => void
+  /** Bytes dropped with no file behind them (an image out of an app, a screenshot's thumbnail): saved, its path back. */
+  dropData: (name: string, data: ArrayBuffer) => Promise<string | null>
   /** Take one dropped file off the draft. */
   removeDraftFile: (path: string) => void
   /** The shelf: keep dropped files, open or close it, drag a file out, take one off, empty it, ask about them. */

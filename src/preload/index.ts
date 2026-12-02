@@ -89,6 +89,7 @@ const api: WatsonAPI = {
   openRecordingFile: (id: string, which: 'transcript' | 'audio') => ipcRenderer.send('recording:file', id, which),
   pauseRecording: () => ipcRenderer.send('recording:pause'),
   dropFiles: (paths) => ipcRenderer.send('drop:files', paths),
+  dropData: (name: string, data: ArrayBuffer) => ipcRenderer.invoke('drop:data', name, data),
   removeDraftFile: (p) => ipcRenderer.send('draft:removeFile', p),
   shelfAdd: (paths) => ipcRenderer.send('shelf:add', paths),
   shelfOpen: (open) => ipcRenderer.send('shelf:open', open),

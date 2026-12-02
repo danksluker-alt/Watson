@@ -24,6 +24,7 @@ import CoreAudio
 import CoreLocation
 import EventKit
 import Foundation
+import ImageIO
 import ScreenCaptureKit
 import Speech
 import Vision
@@ -2932,11 +2933,12 @@ enum Forms {
 
 /// The words in a picture, read on this Mac by Apple's Vision text recognition (nothing leaves the Mac), top to bottom.
 enum TextReader {
-    static func lines(_ img: CGImage) -> [String] {
+    /// `accurate`: a screenshot or photo the user wants the words of (slower, with language correction); fast is plenty
+    /// for a widget's large, clear text and keeps a read of many widgets quick.
+    static func lines(_ img: CGImage, accurate: Bool = false) -> [String] {
         let request = VNRecognizeTextRequest()
-        // Fast is plenty for a widget's large, clear text, and keeps a read of many widgets quick.
-        request.recognitionLevel = .fast
-        request.usesLanguageCorrection = false
+        request.recognitionLevel = accurate ? .accurate : .fast
+        request.usesLanguageCorrection = accurate
         do {
             try VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
         } catch {
@@ -4263,6 +4265,19 @@ func handle(_ msg: [String: Any]) {
     case "widgets.list":
         // Read only: the desktop widgets (names are blank without Screen Recording permission).
         reply(id, data: DesktopWidgets.list().map { ["id": Int($0.id), "name": $0.name, "width": Int($0.frame.width), "height": Int($0.frame.height)] as [String: Any] })
+    case "ocr.file":
+        // The words in an image file (a screenshot the user dropped, or their latest one), read on this Mac by Vision.
+        // Read only: the file isn't changed or kept.
+        guard let p = msg["path"] as? String,
+              let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            reply(id, ok: false, error: "That image couldn’t be opened.")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let text = TextReader.lines(img, accurate: true).joined(separator: "\n")
+            DispatchQueue.main.async { reply(id, data: ["text": text]) }
+        }
     case "widgets.capture":
         // One numbered picture of the desktop widgets (all, or the given ids). Needs Screen Recording.
         let ids = (msg["ids"] as? [Any])?.compactMap { ($0 as? NSNumber)?.uint32Value }
@@ -4662,14 +4677,19 @@ enum DragWatch {
     static var lastChange = NSPasteboard(name: .drag).changeCount
     static var active = false
 
-    /// With the button held, a new drag pasteboard holding file URLs = files being dragged.
+    /// With the button held, a new drag pasteboard holding files (or a promised file, or an image) = something to drop.
     static func tick() {
         let down = NSEvent.pressedMouseButtons & 1 == 1
         if down && !active {
             let pb = NSPasteboard(name: .drag)
             guard pb.changeCount != lastChange else { return }
             lastChange = pb.changeCount
-            guard pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return }
+            // Files from Finder, and also a screenshot dragged straight from its floating thumbnail (a file promise, not
+            // saved yet) or an image dragged out of an app: those once never woke the drop zone, so the drop was lost.
+            let types = pb.types ?? []
+            let promised = types.contains(NSPasteboard.PasteboardType("com.apple.NSFilePromiseItemMetaData")) || types.contains(NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")) || types.contains(NSPasteboard.PasteboardType(kPasteboardTypeFileURLPromise as String))
+            let image = types.contains(.png) || types.contains(.tiff)
+            guard pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || promised || image else { return }
             active = true
             emit(["ev": "drag", "state": "start"])
         } else if !down && active {

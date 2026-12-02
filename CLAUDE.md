@@ -1021,3 +1021,12 @@
   (`askAgentCli` in backgroundAi.ts: `claude -p`, `codex exec`, `gemini -p`, found by `findBin`); the job's `chat` says
   "Claude Code (in the background)". No CLI, or it fails: the usual app/web hand-off. Under WATSON_FAKE_OS there are no
   CLIs unless WATSON_BG_CLI is set, so e2e hand-offs still drive the fake helper.
+- Drops that aren't files yet (a screenshot dragged from its floating thumbnail = a file promise, an image out of an
+  app): helper `DragWatch` also wakes on promise/image pasteboards; the page saves the bytes via `dropData` (userData/
+  drops); an empty drop falls back to the screenshot saved in the last 3 min (`lastScreenshot`, from watchScreenshots)
+  or says what happened. Parked drafts keep their files (`parked.files`; a blur used to drop them). Shelved files also
+  go to Library → Files ('Shelf'). `image_text` tool: helper `ocr.file` (Vision, accurate) on the dropped image or the
+  latest screenshot; `copy` puts it on the clipboard. Settings text (steps, hints) is selectable; `CopyButton`.
+- Shape changes (Settings or the picker) all go through `changeShape` (`shapeNow`): it re-places the dashboard that
+  hung from the pill (`attachHome` after the glide), sets its movability, `placeOverlay` once the glide ends, and
+  re-applies `keepStillAcrossSpaces`.

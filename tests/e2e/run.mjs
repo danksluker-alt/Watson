@@ -3474,6 +3474,32 @@ await scenario('Drop a file on the pill: it opens for the drop, the text box car
   return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
 })
 
+await scenario('Drop a screenshot with no file behind it: Watson keeps it, it survives clicking away, and its text goes to the clipboard', async () => {
+  await reset()
+  // A screenshot dragged from its floating thumbnail has no path yet: the page hands Watson its bytes.
+  const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
+  const saved = await overlay.evaluate((b) => window.watson.dropData('Screenshot 2026-12-02 at 10.17.png', new Uint8Array(b).buffer), [...png])
+  assert(saved && saved.includes('drops'), `not kept: ${saved}`)
+  await overlay.evaluate((p) => window.watson.dropFiles([p]), saved)
+  await overlay.waitForSelector('.draft-files .file-chip:has-text("Screenshot")', { timeout: 3000 })
+  // Clicking away puts the draft away with its file (it once vanished), and a tap brings both back.
+  await app.evaluate(() => globalThis.__watsonTestPark?.())
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).parked?.files?.length === 1 || null, 3000)
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await overlay.waitForSelector('.draft-files .file-chip:has-text("Screenshot")', { timeout: 3000 })
+  // "Copy the text from this screenshot": read on the Mac, put on the clipboard.
+  await overlay.evaluate(() => window.watson.submitDraft('Copy the text from this screenshot to my clipboard', 'watson'))
+  const clip = await until(async () => {
+    const t = await app.evaluate(({ clipboard }) => clipboard.readText())
+    return t.includes('43821/callback') ? t : null
+  }, 10_000)
+  assert((await helper('/state')).ocr?.at(-1) === saved, 'read another image')
+  // An empty drop never vanishes silently: Watson says what happened.
+  await overlay.evaluate(() => window.watson.dropFiles([]))
+  await until(async () => /didn’t come through|screenshot/i.test((await overlay.evaluate(() => window.watson.getState())).notice ?? '') || null, 3000)
+  return `kept in drops, back after clicking away, its text copied (${clip.split('\n').length} lines); an empty drop explained itself`
+})
+
 await scenario('File shelf: files kept on the pill show as tiles, Ask moves them to the text box, Discard puts them back', async () => {
   await reset()
   const dir = path.join(userData, 'Docs')

@@ -618,6 +618,49 @@ async function screenshotFolder(): Promise<string> {
 
 let shotWatcher: fs.FSWatcher | null = null
 /** A new screenshot or screen recording file appears: "Screenshot saved". */
+/** Images the user dropped with their latest request (for image_text), kept for half an hour. */
+let lastDroppedImages: { paths: string[]; at: number } = { paths: [], at: 0 }
+
+/** The words in an image: the dropped one, the latest screenshot, or a path; on the clipboard when asked. */
+async function imageText(a: { which?: string; copy?: boolean }): Promise<string> {
+  const w = (a.which ?? '').trim()
+  const isImg = (p: string) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p)
+  let file: string | null = null
+  if (w && w.startsWith('/') && fs.existsSync(w) && isImg(w)) file = w
+  else if (w !== 'screenshot' && lastDroppedImages.paths.length && Date.now() - lastDroppedImages.at < 30 * 60_000) file = lastDroppedImages.paths[0]
+  if (!file) {
+    if (lastScreenshot && fs.existsSync(lastScreenshot.path)) file = lastScreenshot.path
+    else {
+      // Watson may have started after the screenshot: the newest one in the screenshots folder.
+      try {
+        const dir = await screenshotFolder()
+        const newest = fs
+          .readdirSync(dir)
+          .filter((n) => /^(screenshot|screen shot|captura de tela|capture d.écran)/i.test(n) && isImg(n))
+          .map((n) => ({ p: path.join(dir, n), t: fs.statSync(path.join(dir, n)).mtimeMs }))
+          .sort((x, y) => y.t - x.t)[0]
+        if (newest) file = newest.p
+      } catch {
+        /* no folder */
+      }
+    }
+  }
+  if (!file) return 'I don’t see an image: drop one on Watson, or take a screenshot first.'
+  if (!helper.ready) return 'Reading images needs the voice helper running.'
+  const r = await helper.request<{ text: string }>('ocr.file', { path: file }, 30_000)
+  const text = (r.text ?? '').trim()
+  if (!text) return `There’s no text I can read in ${path.basename(file)}.`
+  if (a.copy) {
+    clipboard.writeText((ownClip = text))
+    const lines = text.split('\n').length
+    return `Copied ${lines} line${lines === 1 ? '' : 's'} from ${path.basename(file)} to the clipboard. It starts: “${text.slice(0, 80)}${text.length > 80 ? '…' : ''}”`
+  }
+  return `Text in ${path.basename(file)}:\n${withoutSecrets(text).slice(0, 8000)}`
+}
+
+/** The newest screenshot saved while Watson ran: "copy the text from my screenshot", or a drop that came through empty. */
+let lastScreenshot: { path: string; at: number } | null = null
+
 async function watchScreenshots() {
   if (shotWatcher) return
   try {
@@ -632,6 +675,7 @@ async function watchScreenshots() {
           const st = fs.statSync(p)
           if (Date.now() - st.birthtimeMs > 15_000 || seen.has(n)) return
           seen.add(n)
+          if (!/record|gravação/i.test(n)) lastScreenshot = { path: p, at: Date.now() }
           if (getSettings().feedbackScreenshots) flashPill('screenshot', /record|gravação/i.test(n) ? 'Screen recording saved' : 'Screenshot saved')
         } catch {
           // Gone again (a temporary file).
@@ -680,11 +724,18 @@ function endDropWatch() {
 function dropFiles(paths: string[]) {
   const files = paths.map((p) => attachedFile(String(p))).filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir)).map(({ isDir: _d, ...f }) => f)
   store.set({ dropTarget: false })
-  if (!files.length) return store.set({ notice: 'Only files can be dropped here (not folders).', expanded: true })
+  if (!files.length) {
+    // A screenshot dragged from its floating thumbnail isn't a file yet: the one just saved stands in for it.
+    const shot = lastScreenshot && Date.now() - lastScreenshot.at < 3 * 60_000 && fs.existsSync(lastScreenshot.path) ? attachedFile(lastScreenshot.path) : null
+    if (shot && !shot.isDir && !paths.length) return dropFiles([lastScreenshot!.path])
+    return store.set({ notice: paths.length ? 'Only files can be dropped here (not folders).' : 'That didn’t come through as a file. Drop it again once it’s saved (a screenshot saves when its thumbnail goes away), or ask about “my last screenshot”.', expanded: true })
+  }
   const cur = store.state.draft
   const all = [...(cur?.files ?? []), ...files].filter((f, i, a) => a.findIndex((x) => x.path === f.path) === i).slice(0, 5)
   if (store.state.phase !== 'idle') goIdle()
   store.set({ draft: { id: ++draftSeq, text: cur?.text ?? '', files: all }, tucked: false, panel: null })
+  // Dragged from another app: Watson comes forward so the box keeps its focus (and the draft isn't put away at once).
+  if (process.platform === 'darwin' && !process.env.WATSON_INVISIBLE) app.focus({ steal: true })
   liveOverlay()?.focus()
   console.log(`[watson] ${files.length} file(s) dropped on the pill`)
 }
@@ -793,7 +844,7 @@ function placeOverlay() {
   const { bounds, layout } = overlayPlacement()
   if (!glide) win.setBounds(store.state.veiled ? veiledBounds() : bounds)
   const cur = store.state.layout
-  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap) store.set({ layout })
+  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing) store.set({ layout })
 }
 
 // ---------------- Hide Watson ----------------
@@ -1336,7 +1387,9 @@ function parkDraft() {
   const d = store.state.draft
   if (!d || listening || store.state.phase !== 'idle') return
   const text = d.text.trim()
-  const parked = text ? { text: store.state.parked ? `${store.state.parked.text}\n\n${text}` : text, at: Date.now() } : store.state.parked
+  // Dropped files wait with the words (a screenshot dropped from another app once vanished when Watson lost focus).
+  const files = [...(store.state.parked?.files ?? []), ...(d.files ?? [])].slice(0, 5)
+  const parked = text || files.length ? { text: store.state.parked && text ? `${store.state.parked.text}\n\n${text}` : text || store.state.parked?.text || '', at: Date.now(), ...(files.length ? { files } : {}) } : store.state.parked
   store.set({ draft: null, parked, expanded: false, error: null, capture: getSettings().inputMode })
   syncWake()
 }
@@ -1346,15 +1399,16 @@ function parkDraftNow() {
   const d = store.state.draft
   const text = d?.text.trim()
   if (!d) return
-  store.set({ draft: null, ...(text ? { parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${text}` : text, at: Date.now() } } : {}) })
+  const files = [...(store.state.parked?.files ?? []), ...(d.files ?? [])].slice(0, 5)
+  store.set({ draft: null, ...(text || files.length ? { parked: { text: store.state.parked && text ? `${store.state.parked.text}\n\n${text}` : text || store.state.parked?.text || '', at: Date.now(), ...(files.length ? { files } : {}) } } : {}) })
 }
 
 function openDraft() {
   const p = store.state.parked
   if (!p || store.state.draft) return
   // Too old to still matter (short ones only): let it go instead of reopening it.
-  if (draftExpired(p.text, p.at)) return store.set({ parked: null })
-  store.set({ draft: { id: ++draftSeq, text: p.text }, parked: null, expanded: true, tucked: false, capture: 'review' })
+  if (!p.files?.length && draftExpired(p.text, p.at)) return store.set({ parked: null })
+  store.set({ draft: { id: ++draftSeq, text: p.text, ...(p.files?.length ? { files: p.files } : {}) }, parked: null, expanded: true, tucked: false, capture: 'review' })
   liveOverlay()?.focus()
 }
 
@@ -1378,13 +1432,8 @@ function setSettings(patch: Partial<Settings>): Settings {
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
-  if (next.pillShape !== prev.pillShape && homeWin && !homeWin.isDestroyed()) homeWin.setMovable(next.pillShape !== 'notch')
-  if (next.pillShape !== store.state.pillShape) {
-    // Changed in Settings: the island reshapes as the window glides there (same as the shape picker).
-    store.set({ pillShape: next.pillShape, layout: overlayPlacement().layout })
-    syncMenubarWatch()
-    if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
-  }
+  // Changed in Settings: exactly what the shape picker does (the island, the dashboard hanging from it, Spaces).
+  if (next.pillShape !== store.state.pillShape) shapeNow?.(next.pillShape)
   if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
   if (next.appearance !== store.state.appearance || next.accent !== store.state.accent) store.set({ appearance: next.appearance, accent: next.accent })
   if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish) store.set({ face: next.mascot, faceFinish: next.faceFinish })
@@ -2873,6 +2922,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return codingAgents.status()
     },
     recordings: async (a) => recordingsTool(a),
+    imageText: async (a) => imageText(a),
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -3494,7 +3544,8 @@ function dismiss() {
     const text = [store.state.draft?.text.trim(), heard].filter(Boolean).join(' ')
     // Words from a listen stopped with Esc stay quietly: the island goes all the way back to rest.
     const quiet = !store.state.draft && (store.state.parked?.quiet ?? true)
-    store.set({ draft: null, ...(text ? { parked: { text: store.state.parked ? `${store.state.parked.text}\n\n${text}` : text, at: Date.now(), ...(quiet ? { quiet } : {}) } } : {}) })
+    const files = [...(store.state.parked?.files ?? []), ...(store.state.draft?.files ?? [])].slice(0, 5)
+    store.set({ draft: null, ...(text || files.length ? { parked: { text: store.state.parked && text ? `${store.state.parked.text}\n\n${text}` : text || store.state.parked?.text || '', at: Date.now(), ...(quiet && !files.length ? { quiet } : {}), ...(files.length ? { files } : {}) } } : {}) })
   }
   syncWake()
 }
@@ -3516,6 +3567,8 @@ async function submitDraft(text: string, target: string) {
   liveTalk = false
   if (target === 'watson') {
     droppedForTurn = files
+    const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
+    if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
     return handleUtterance(t, helper.ready ? 'voice' : 'text')
   }
   if (target === 'insert') {
@@ -4758,6 +4811,12 @@ function registerIpc() {
   ipcMain.on('setup:preview', (_e, character: unknown) => previewCharacter(String(character ?? '')))
   const changeShape = (shape: string) => {
     const pillShape = shape === 'circle' || shape === 'notch' ? shape : 'pill'
+    // The dashboard hanging from the pill before the change follows it to the new shape's spot afterwards (it once
+    // kept drawing the old shape where the old one was: a notch off the top edge, a pill drawn flat like a notch).
+    const home = homeWin && !homeWin.isDestroyed() ? homeWin : null
+    const t0 = home ? homeTarget(home) : null
+    const hb = home?.getBounds()
+    const wasAttached = Boolean(t0 && hb && Math.abs(hb.x - t0.x) < 6 && Math.abs(hb.y - t0.y) < 6)
     updateSettings({ pillShape })
     syncMenubarWatch()
     // The island reshapes while the window glides to its new spot (the top edge for a notch).
@@ -4766,6 +4825,14 @@ function registerIpc() {
     const win = liveOverlay()
     if (win && !store.state.veiled) glideOverlay(bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
     else placeOverlay()
+    if (home) home.setMovable(pillShape !== 'notch')
+    setTimeout(() => {
+      const w = liveOverlay()
+      // Exactly where it belongs once the glide is over, and still above every Space (a reshaped window is re-asked).
+      if (w && !store.state.veiled && !dragging) placeOverlay()
+      if (w) void keepStillAcrossSpaces(w)
+      if (home && !home.isDestroyed()) (wasAttached ? attachHome(home) : sendAttached(home))
+    }, 520)
   }
   shapeNow = changeShape
   ipcMain.on('pill:reset', () => {
@@ -4905,11 +4972,33 @@ function registerIpc() {
     void submitDraft(String(text ?? '').slice(0, 8000), String(target || 'watson'))
   })
   ipcMain.on('drop:files', (_e, paths: unknown) => dropFiles(Array.isArray(paths) ? paths.map(String).slice(0, 10) : []))
+  // Something dropped with no file behind it (an image dragged out of an app or a screenshot's thumbnail): kept in
+  // userData/drops so it can be asked about, shelved and attached like a file.
+  ipcMain.handle('drop:data', (_e, name: unknown, data: unknown) => {
+    try {
+      const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null
+      if (!bytes || !bytes.length || bytes.length > 50_000_000) return null
+      const dir = path.join(app.getPath('userData'), 'drops')
+      fs.mkdirSync(dir, { recursive: true })
+      const safe = String(name ?? 'Dropped image.png').replace(/[/\\:\0]/g, '-').slice(0, 80) || 'Dropped image.png'
+      const file = path.join(dir, `${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')} ${safe}`)
+      fs.writeFileSync(file, bytes)
+      return file
+    } catch {
+      return null
+    }
+  })
   // The shelf on the pill.
   ipcMain.on('shelf:add', async (_e, paths: unknown) => {
     store.set({ dropTarget: false })
-    const n = await shelf.add(Array.isArray(paths) ? paths.map(String).slice(0, 12) : [])
+    const list = Array.isArray(paths) ? paths.map(String).slice(0, 12) : []
+    const n = await shelf.add(list)
     if (n) console.log(`[watson] ${n} file(s) kept on the shelf`)
+    // Kept files also show in Library → Files (where people look for them later).
+    if (n) {
+      library.add(list.filter((x) => fs.existsSync(x)), 'Shelf')
+      libraryChanged()
+    }
   })
   ipcMain.on('shelf:open', (_e, open: boolean) => store.set({ shelfOpen: Boolean(open) && shelf.list().length > 0, ...(open ? { tucked: false } : {}) }))
   ipcMain.on('shelf:remove', (_e, p: string) => shelf.remove(String(p)))
@@ -5745,7 +5834,11 @@ function startConnections() {
 // announced), queued answers and unsent words go, the talking mode is back to the setting, and
 // (unless `keep`, for scenarios that build on the one before) the remembered chats and hand-offs too.
 if (process.env.WATSON_FAKE_OS) {
+  // Clicking away from an open draft (the overlay's blur): test windows can't take focus, so the test calls it.
+  ;(globalThis as { __watsonTestPark?: () => void }).__watsonTestPark = () => parkDraft()
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
+    lastDroppedImages = { paths: [], at: 0 }
+    lastFailed = null
     // Coding agents read in an earlier scenario (and their plan limits) don't carry over.
     if (!keep) codingAgents.forget()
     dismiss()

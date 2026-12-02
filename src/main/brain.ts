@@ -104,6 +104,8 @@ export type ToolHost = {
   coding?: (refreshLimits: boolean) => Promise<string>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
+  /** The words in an image (a dropped one, or the latest screenshot), read on the Mac; optionally put on the clipboard. */
+  imageText?: (a: { which?: string; copy?: boolean }) => Promise<string>
   /** The user's recordings (lectures, meetings, calls): list them, read one, or write its notes in the background. */
   recordings?: (a: { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }) => Promise<string>
   /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
@@ -558,6 +560,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       description:
         'Notifications that came in on this Mac in the last two hours (Slack, Messages, Mail, Teams…): "what did I miss", "summarize my notifications", "what did Dana say on Slack", "open that". action list (numbered, newest first; filter = an app or words) or open (presses that banner if it is still on screen). To answer one, use the right tool after (message_person for Messages/WhatsApp, a connection or hand-off for Slack), with the user\'s words.',
       input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'open'] }, index: { type: 'number' }, filter: { type: 'string' } }, required: ['action'] },
+    },
+    {
+      name: 'image_text',
+      description:
+        'Reads the words in an image on this Mac (on-device text recognition): the image the user dropped on Watson, or their latest screenshot. copy = true puts the text on the clipboard ("copy the text from my screenshot", "put that in my clipboard"). which = "dropped", "screenshot", or a file path.',
+      input_schema: { type: 'object', properties: { which: { type: 'string' }, copy: { type: 'boolean' } } },
     },
     {
       name: 'recordings',
@@ -1693,6 +1701,12 @@ export class Brain {
         // first (who? which one?): pending. Declined or impossible: failed. Never a "sent" that wasn't.
         const status = /^Sent to /.test(said) ? (via === 'whatsapp' ? 'unverified' : 'done') : /^(Not sent|Messages aren)/.test(said) ? 'failed' : 'pending'
         return outcome({ tool: name, status, what: 'the message', ...(status === 'failed' ? { why: said.replace(/^Not sent:\s*/, '') } : status === 'pending' ? { why: 'nothing was sent yet' } : {}) }, said)
+      }
+      case 'image_text': {
+        const a = (input ?? {}) as { which?: string; copy?: boolean }
+        if (!host.imageText) return 'Reading images isn\'t available here.'
+        const said = await host.imageText(a)
+        return a.copy && /^Copied/.test(said) ? outcome({ tool: name, status: 'done', what: 'the text' }, said) : said
       }
       case 'recordings': {
         const a = (input ?? {}) as { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }

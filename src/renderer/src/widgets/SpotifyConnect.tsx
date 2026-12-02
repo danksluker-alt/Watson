@@ -1,7 +1,7 @@
 // Connect Spotify (its Web API, with the user's own client ID): the three steps, one box for the Client ID, and Connect.
 // The same piece on the card Watson shows the first time it plays something on Spotify and in Settings → Music.
 import { useEffect, useState } from 'react'
-import { SPOTIFY_STEPS, isClientId } from '@shared/spotify'
+import { SPOTIFY_REDIRECT, SPOTIFY_STEPS, isClientId } from '@shared/spotify'
 
 export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean; onSkip?: () => void }) {
   const [status, setStatus] = useState<{ connected: boolean; clientId: string } | null>(null)
@@ -46,6 +46,7 @@ export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean;
           <li key={i}>
             <span className="connect-n">{i + 1}</span>
             {s}
+            {s.includes(SPOTIFY_REDIRECT) && <CopyButton text={SPOTIFY_REDIRECT} label="Copy the Redirect URI" />}
           </li>
         ))}
       </ol>
@@ -95,5 +96,25 @@ export function SpotifyCard() {
       </header>
       <SpotifyConnect compact onSkip={() => setSkipped(true)} />
     </div>
+  )
+}
+
+/** A small Copy button for an address or code the user has to paste somewhere else. */
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      className="copy-btn"
+      title={label}
+      aria-label={label}
+      onClick={() => {
+        window.watson.copyText(text)
+        setDone(true)
+        setTimeout(() => setDone(false), 1400)
+      }}
+    >
+      {done ? 'Copied' : 'Copy'}
+    </button>
   )
 }

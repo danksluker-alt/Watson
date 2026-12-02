@@ -19116,3 +19116,32 @@ button.room-chip:focus-visible {
   cursor: pointer;
   line-height: 1;
 }
+
+/* Words people copy (setup steps, addresses, hints, answers in Settings) can be selected. */
+.settings p,
+.settings li,
+.settings code,
+.settings .row-hint,
+.connect-steps li,
+.setup-card p,
+.cal-steps li,
+.focus-alt p,
+.sheet-note {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.copy-btn {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--label);
+  font: 600 11px/1.6 var(--font);
+  cursor: pointer;
+  vertical-align: 1px;
+}
+.copy-btn:hover {
+  background: rgba(var(--accent-rgb), 0.3);
+}

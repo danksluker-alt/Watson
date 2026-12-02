@@ -811,6 +811,9 @@ async function handle(msg) {
       // The model gets a JPEG (a tiny stand-in); the dashboard gets each widget's PNG.
       return reply(id, { allowed: true, widgets: shown.map((w) => ({ ...w, format: msg.format === 'png' ? 'png' : 'jpeg', image: msg.format === 'png' ? WIDGET_PNGS[w.id] : TINY_JPEG })) })
     }
+    case 'ocr.file':
+      log.ocr = [...(log.ocr ?? []), msg.path]
+      return reply(id, { text: 'Spotify connection\nRedirect URI: http://127.0.0.1:43821/callback' })
     case 'widgets.capture': {
       const ids = Array.isArray(msg.ids) && msg.ids.length ? msg.ids : null
       const shown = DESKTOP_WIDGETS.filter((w) => !ids || ids.includes(w.id))

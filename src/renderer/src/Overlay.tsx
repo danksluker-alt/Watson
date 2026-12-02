@@ -878,11 +878,23 @@ export function Overlay() {
         onDrop={(e) => {
           e.preventDefault()
           setDropOver(false)
-          const paths = Array.from(e.dataTransfer.files).map((f) => window.watson.files.pathFor(f)).filter(Boolean)
-          if (paths.length) {
-            if (dropSide === 'shelf') window.watson.shelfAdd(paths)
+          const side = dropSide
+          const files = Array.from(e.dataTransfer.files)
+          void (async () => {
+            const paths: string[] = []
+            for (const f of files) {
+              const p = window.watson.files.pathFor(f)
+              // No path behind it (a promised file or an image out of an app): its bytes are saved by Watson instead.
+              if (p) paths.push(p)
+              else if (f.size > 0) {
+                const saved = await window.watson.dropData(f.name || 'Dropped image.png', await f.arrayBuffer()).catch(() => null)
+                if (saved) paths.push(saved)
+              }
+            }
+            // Always tells main, even with nothing: it clears the drop zone and says what happened (never silently gone).
+            if (side === 'shelf' && paths.length) window.watson.shelfAdd(paths)
             else window.watson.dropFiles(paths)
-          }
+          })()
         }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}

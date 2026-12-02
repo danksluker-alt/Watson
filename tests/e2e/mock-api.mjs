@@ -354,6 +354,11 @@ export function startMockApi(port) {
       if (/Sent to Family/.test(r)) return { text: 'Sent to the family group chat.', tools: [] }
       if (/no group chat in Messages called/.test(r)) return { text: "I don't see a work group chat in Messages: your groups are Acme Company Team, Family and Soccer Moms. Is it one of those, or is it in Slack or Teams? I can copy the message and open the app for you.", tools: [] }
     }
+    // "Copy the text from this screenshot": image_text with copy, then a short line.
+    if (/^copy the text from this screenshot/i.test(text)) {
+      if (!results.length) return { tools: [{ name: 'image_text', input: { which: 'dropped', copy: true } }] }
+      return { text: 'Copied the text from your screenshot. Paste it anywhere with Command-V.', tools: [] }
+    }
     // "Summarize today's lecture": the recordings tool (notes in the background), then a short line.
     if (/^use today.s lecture recording to give me a summary/i.test(text)) {
       if (!results.length) return { tools: [{ name: 'recordings', input: { action: 'notes', which: 'today', style: 'key', place: 'notes' } }] }

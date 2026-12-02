@@ -143,7 +143,11 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
 }
 
 function liveItems(s: UIState, now: number): LiveItem[] {
-  const draft = s.parked && !s.parked.quiet && !s.draft ? [{ key: `draft-${s.parked.text.length}`, text: short(s.parked.text.trim(), 26), tone: 'unsent' as const }] : []
+  const nf = s.parked?.files?.length ?? 0
+  const draft =
+    s.parked && !s.parked.quiet && !s.draft
+      ? [{ key: `draft-${s.parked.text.length}-${nf}`, text: s.parked.text.trim() ? short(s.parked.text.trim(), 26) : `${nf === 1 ? (s.parked.files![0].name.length > 22 ? 'A file' : s.parked.files![0].name) : `${nf} files`} · tap to ask`, tone: 'unsent' as const }]
+      : []
   // A mode just switched on says so for a moment (after that the orb's shape and colour show it).
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
   // A panel put away while it waits for the user: it stays here until they open it again.
