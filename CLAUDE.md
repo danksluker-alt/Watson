@@ -978,3 +978,18 @@
   the island's 0.46 s no-bounce spring), so it glides between the centre and its place before the words; skipped next to a
   song (`glideFace`: CSS moves it then). The words leave through `AnimatePresence` (popLayout) instead of vanishing. Hovered
   words fade into the island's dark under the right-hand buttons (`.pill-fade`, `--solid` = the buttons' room).
+- Agents room, retro pass (components/Worker.tsx): a little office per desk: striped wallpaper over panelling, plank floor,
+  a window whose sky follows the hour (`sky`), a brass clock with the real time (`clock`, `now` prop), a plant, a beige CRT
+  with scanlines and a status lamp (`lamp`: green working, amber needs you, red stuck), an in-tray with one sheet per
+  request today (`done`), a mug that steams while working. Eyes blink (live, or idle under `.room-awake`), confetti once
+  on a cheer, pixel speech bubbles (text in an inner span). Review with `scripts/shot-workers.mjs`. The room header is a
+  summary strip (`.room-chip`: "X needs you" opens that computer, "working" points at the desk); desks keep their seats.
+  The computer folds away (`closing`, 180 ms); job answers and the Connections link form open with `Collapse`.
+- Your own coding sessions in the room: `RoomContext.coding` (UIState.coding.sessions) sits at `CODING_DESK` (Claude Code →
+  Claude, Codex → ChatGPT, Copilot, Cursor gets its own desk); a working session poses the desk (`fromCoding`) unless a
+  Watson hand-off is live; the plate shows its newest step. Its computer opens on a coding tab (`CodingTab`: request, step
+  feed, last words; no message box). Steps come from the logs (`describeTool`, last `STEPS`), `said` = its last text,
+  both through `withoutSecrets` in main. `systemNote` turns `<task-notification>` (a background task ended) into words and
+  keeps the request; `requestText` drops `<system-reminder>`s. The pill's coding note shows the newest step.
+- Pill hover: the words/face/logos keep `QUICK_CLEAR` (44) from each end (`.pill-core` max-width) so a long note never runs
+  under the dashboard button.

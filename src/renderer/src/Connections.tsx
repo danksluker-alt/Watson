@@ -12,6 +12,7 @@ import type { AgentLink, ConnectionsView, Preset } from '@shared/connections'
 import { AgentMark } from './components/AgentMark'
 import { Check, Close, Plus, Warning } from './components/Icons'
 import { ServiceMark } from './components/ServiceMark'
+import { Collapse } from './components/Collapse'
 
 const plain = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
@@ -269,7 +270,7 @@ function AgentCard({ agent, busy, run }: { agent: ConnectionsView['agents'][numb
           <Plus size={9} /> Add
         </button>
       </div>
-      {open && (
+      <Collapse open={open}>
         <LinkForm
           agent={agent}
           onSave={(service, account) =>
@@ -280,7 +281,7 @@ function AgentCard({ agent, busy, run }: { agent: ConnectionsView['agents'][numb
             })
           }
         />
-      )}
+      </Collapse>
     </div>
   )
 }

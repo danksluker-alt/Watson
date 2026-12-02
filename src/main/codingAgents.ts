@@ -22,6 +22,7 @@ import {
 } from '@shared/codingAgents'
 import type { CodingView } from '@shared/types'
 import { claudeBin } from './claudePlan'
+import { withoutSecrets } from '@shared/secrets'
 import { homeDir } from './tuneup'
 
 export type CodingDeps = {
@@ -300,6 +301,9 @@ class CodingAgents {
         lastAt: s.lastAt,
         tokens: totalTokens(s.tokens),
         ...(s.model ? { model: s.model } : {}),
+        // What it's doing in this turn, for its desk in the agents room (secrets hidden: logs can hold anything).
+        ...(s.said ? { said: withoutSecrets(s.said) } : {}),
+        ...(s.steps?.length ? { steps: s.steps.map((x) => ({ at: x.at, text: withoutSecrets(x.text) })) } : {}),
       }))
     return { sessions, limits: { ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) } }
   }
@@ -311,7 +315,11 @@ class CodingAgents {
     // Every new log line moves the last-activity time and the token counts: only a new minute or another thousand
     // tokens counts as a change, so the windows aren't refreshed twice a second while an agent works.
     const key = JSON.stringify(v, (k, val) =>
-      k === 'lastAt' && typeof val === 'number' ? Math.floor(val / 60_000) : ['input', 'output', 'cacheRead', 'cacheWrite'].includes(k) && typeof val === 'number' ? Math.round(val / 1000) : val,
+      (k === 'lastAt' || k === 'at') && typeof val === 'number'
+        ? Math.floor(val / 60_000)
+        : ['input', 'output', 'cacheRead', 'cacheWrite'].includes(k) && typeof val === 'number'
+          ? Math.round(val / 1000)
+          : val,
     )
     if (key === this.lastView) return
     this.lastView = key

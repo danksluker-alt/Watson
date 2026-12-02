@@ -135,3 +135,31 @@ test('a chat named after the request itself is not worth showing', async () => {
   assert.equal(chatWorthShowing('Quarterly budget review', 'Add a line for the new office rent.'), true)
   assert.equal(chatWorthShowing(undefined, 'x'), false)
 })
+
+test('your own Claude Code work shows at the Claude desk; a Watson hand-off still wins; Cursor gets a desk', () => {
+  const agents = [
+    { id: 'claude', name: 'Claude' },
+    { id: 'chatgpt', name: 'ChatGPT' },
+  ]
+  const cc = { kind: 'claude-code' as const, name: 'Claude Code', id: 's1', project: 'Watson', task: 'Fix the pill', working: true, startedAt: NOW - 120_000, lastAt: NOW - 1000, tokens: 5000, steps: [{ at: NOW - 1000, text: 'Editing pill.tsx' }] }
+  let d = desks(agents, [], NOW, new Set(), [], { coding: [cc] })
+  const claude = d.find((x) => x.id === 'claude')!
+  assert.equal(claude.pose, 'typing')
+  assert.ok(claude.fromCoding)
+  assert.equal(claude.say, 'Coding…')
+  assert.equal(claude.activity, undefined)
+  assert.equal(claude.coding?.[0].id, 's1')
+  // Thinking when its last step is a thought (or nothing yet).
+  d = desks(agents, [], NOW, new Set(), [], { coding: [{ ...cc, steps: [{ at: NOW, text: 'Thinking' }] }] })
+  assert.equal(d.find((x) => x.id === 'claude')!.pose, 'thinking')
+  // A live Watson hand-off to Claude keeps the desk.
+  d = desks(agents, [job({ status: 'waiting', reply: '' })], NOW, new Set(), [], { coding: [cc] })
+  assert.equal(d.find((x) => x.id === 'claude')!.fromCoding, undefined)
+  // Finished a moment ago: a cheer; long ago: idle, but never "away" for a desk Watson doesn't hand off to.
+  d = desks(agents, [], NOW, new Set(), [], { coding: [{ ...cc, kind: 'cursor', name: 'Cursor', working: false, lastAt: NOW - 2000 }] })
+  assert.equal(d.find((x) => x.id === 'cursor')!.pose, 'cheer')
+  d = desks(agents, [], NOW, new Set(), [], { coding: [{ ...cc, kind: 'cursor', name: 'Cursor', working: false, lastAt: NOW - 3600_000 }] })
+  const cursor = d.find((x) => x.id === 'cursor')!
+  assert.equal(cursor.pose, 'idle')
+  assert.notEqual(cursor.activity, 'away')
+})

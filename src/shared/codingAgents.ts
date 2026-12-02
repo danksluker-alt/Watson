@@ -33,7 +33,14 @@ export type CodingSession = {
   tokens: Tokens
   /** Message ids already counted (Claude Code logs a message once per content block). */
   seen?: string[]
+  /** What it did lately in this turn, oldest first (at most STEPS): "Editing brain.ts", "Running npm test". */
+  steps?: Step[]
+  /** The last thing it wrote (clipped): what you'd read in its chat right now. */
+  said?: string
 }
+
+export type Step = { at: number; text: string }
+export const STEPS = 6
 
 export type CodingEvent = { type: 'began'; at: number } | { type: 'ended'; at: number; aborted: boolean }
 
@@ -90,7 +97,93 @@ function promptText(content: unknown): string | null {
 }
 
 /** Claude Code's own bookkeeping that isn't the user asking for something. */
-const NOT_A_REQUEST = /^\s*(<command-name>|<local-command-stdout>|<command-message>|Caveat: The messages below|\[Request interrupted by user)/
+const NOT_A_REQUEST = /^\s*(<command-name>|<local-command-stdout>|<local-command-stderr>|<command-message>|<bash-stdout>|<bash-stderr>|Caveat: The messages below|\[Request interrupted by user)/
+
+/**
+ * A message the agent's own app put in the chat for it (a background task that finished, a reminder), not your words:
+ * its readable line ("Background task finished: npm test"), or null when it isn't one.
+ */
+export function systemNote(text: string): string | null {
+  const t = text.trim()
+  const tag = /^<([a-z][\w-]*)>/i.exec(t)?.[1]?.toLowerCase()
+  if (!tag) return null
+  const inner = (name: string) =>
+    new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i')
+      .exec(t)?.[1]
+      ?.replace(/<[^>]+>/g, ' ')
+      .trim()
+  if (tag === 'task-notification') {
+    const summary = inner('summary') ?? inner('description') ?? ''
+    const status = (inner('status') ?? '').toLowerCase()
+    const what = status === 'failed' || status === 'error' ? 'Background task failed' : status === 'killed' ? 'Background task stopped' : 'Background task finished'
+    return summary ? `${what}: ${clip(summary.replace(/^Background (command|task)\s*/i, ''), 70)}` : what
+  }
+  if (tag === 'system-reminder' || tag === 'user-prompt-submit-hook') return requestText(t) ? null : ''
+  return null
+}
+
+/** Your words with any notes the app tucked in (<system-reminder>…) taken out. */
+export function requestText(text: string): string {
+  return text
+    .replace(/<(system-reminder|user-prompt-submit-hook)>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const fileName = (p: unknown) => (typeof p === 'string' ? (p.split('/').filter(Boolean).at(-1) ?? p) : '')
+
+/** One tool call as a short line: "Editing brain.ts", "Running npm test", "Searching for pickModel". */
+export function describeTool(name: string, input: unknown): string {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const str = (k: string) => (typeof i[k] === 'string' ? (i[k] as string) : '')
+  const cmd = (c: string) => clip(c.split('\n')[0].replace(/^cd [^&;]+(&&|;)\s*/, ''), 48)
+  switch (name) {
+    case 'Edit':
+    case 'MultiEdit':
+    case 'Write':
+    case 'NotebookEdit':
+      return `${name === 'Write' ? 'Writing' : 'Editing'} ${fileName(str('file_path') || str('notebook_path')) || 'a file'}`
+    case 'Read':
+      return `Reading ${fileName(str('file_path')) || 'a file'}`
+    case 'Bash':
+      return str('description') ? clip(str('description'), 56) : `Running ${cmd(str('command')) || 'a command'}`
+    case 'Grep':
+    case 'Glob':
+      return `Searching for ${clip(str('pattern'), 40) || 'files'}`
+    case 'WebSearch':
+      return `Searching the web: ${clip(str('query'), 44)}`
+    case 'WebFetch':
+      return 'Reading a web page'
+    case 'Task':
+    case 'Agent':
+      return `Asked a helper: ${clip(str('description') || str('prompt'), 44)}`
+    case 'TodoWrite':
+    case 'TaskCreate':
+    case 'TaskUpdate':
+      return 'Updating its to-do list'
+    case 'shell':
+    case 'exec_command':
+    case 'local_shell': {
+      const c = Array.isArray(i.command) ? (i.command as string[]).filter((x) => !/^(bash|sh|zsh|-lc|-c)$/.test(x)).join(' ') : str('command') || str('cmd')
+      return `Running ${cmd(c) || 'a command'}`
+    }
+    case 'apply_patch':
+      return 'Editing files'
+    default:
+      return name.startsWith('mcp__') ? `Using ${name.split('__')[1] ?? 'a tool'}` : `Using ${name}`
+  }
+}
+
+function addStep(s: CodingSession, at: number, text: string) {
+  if (!text) return
+  const steps = (s.steps ??= [])
+  if (steps.at(-1)?.text === text) {
+    steps[steps.length - 1].at = at
+    return
+  }
+  steps.push({ at, text })
+  if (steps.length > STEPS) steps.splice(0, steps.length - STEPS)
+}
 
 function addUsage(t: Tokens, u: Record<string, unknown> | undefined) {
   if (!u) return
@@ -111,7 +204,12 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
   const at = ts(o.timestamp, now)
   s.lastAt = Math.max(s.lastAt, at)
   const begin = (task?: string) => {
-    if (task) s.task = clip(task)
+    if (task) {
+      s.task = clip(task)
+      // A new request: a new feed.
+      s.steps = []
+      s.said = undefined
+    }
     if (!s.working) {
       s.working = true
       s.turnStartedAt = at
@@ -134,10 +232,25 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
     const m = o.message as Record<string, unknown> | undefined
     if (o.type === 'user' && m) {
       const text = promptText(m.content)
+      const note = text ? systemNote(text) : null
       if (text && /^\s*\[Request interrupted by user/.test(text)) end(true)
-      else if (text && !NOT_A_REQUEST.test(text)) begin(text)
+      else if (note !== null) {
+        // The app woke it up (a background task ended): it works again on the same request.
+        if (note) {
+          if (!s.task) s.task = note
+          begin()
+          addStep(s, at, note)
+        }
+      } else if (text && !NOT_A_REQUEST.test(text) && requestText(text)) begin(requestText(text))
     } else if (o.type === 'assistant' && m) {
       if (typeof m.model === 'string' && !m.model.startsWith('<')) s.model = m.model
+      if (Array.isArray(m.content))
+        for (const b of m.content as Record<string, unknown>[]) {
+          if (!b || typeof b !== 'object') continue
+          if (b.type === 'thinking') addStep(s, at, 'Thinking')
+          else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) s.said = clip(b.text, 280)
+          else if (b.type === 'tool_use' && typeof b.name === 'string') addStep(s, at, describeTool(b.name, b.input))
+        }
       const key = `${m.id ?? ''}:${o.requestId ?? ''}`
       if (key !== ':' && !(s.seen ??= []).includes(key)) {
         s.seen.push(key)
@@ -156,11 +269,22 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
       s.project = base(p.cwd)
     }
     if (o.type === 'turn_context' && typeof p.model === 'string') s.model = p.model
+    if (o.type === 'response_item' && (p.type === 'function_call' || p.type === 'local_shell_call') && s.working) {
+      let args: unknown = p.arguments ?? p.action
+      if (typeof args === 'string')
+        try {
+          args = JSON.parse(args)
+        } catch {
+          args = {}
+        }
+      addStep(s, at, describeTool(typeof p.name === 'string' ? p.name : 'shell', args))
+    }
     if (o.type !== 'event_msg') return { events }
-    if (p.type === 'user_message' && typeof p.message === 'string') {
-      s.task = clip(p.message)
-      begin()
-    } else if (p.type === 'task_started') begin()
+    if (p.type === 'user_message' && typeof p.message === 'string' && requestText(p.message)) {
+      begin(requestText(p.message))
+    } else if (p.type === 'agent_message' && typeof p.message === 'string' && p.message.trim()) s.said = clip(p.message, 280)
+    else if (p.type === 'agent_reasoning') addStep(s, at, 'Thinking')
+    else if (p.type === 'task_started') begin()
     else if (p.type === 'task_complete') end(false)
     else if (p.type === 'turn_aborted') end(true)
     else if (p.type === 'token_count') {

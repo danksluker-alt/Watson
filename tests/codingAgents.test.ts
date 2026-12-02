@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyLine, claudeAppLimits, claudeUsageLimits, finishedLine, isWorking, limitsNote, newSession, totalTokens, windowLabel } from '../src/shared/codingAgents.ts'
+import {
+  applyLine,
+  claudeAppLimits,
+  claudeUsageLimits,
+  describeTool,
+  finishedLine,
+  isWorking,
+  limitsNote,
+  newSession,
+  requestText,
+  STEPS,
+  systemNote,
+  totalTokens,
+  windowLabel,
+} from '../src/shared/codingAgents.ts'
 
 const T0 = Date.parse('2026-12-02T10:00:00Z')
 const iso = (ms: number) => new Date(T0 + ms).toISOString()
@@ -134,4 +148,73 @@ test('the model hears about limits only when one is nearly used up', () => {
   )
   // A window that already reset doesn't count.
   assert.equal(limitsNote({ codex: [{ label: '5-hour', usedPercent: 99, resetsAt: T0 - 1 }] }, T0, fmt), '')
+})
+
+test('Claude Code: app notes read as plain words, and the turn keeps its request', () => {
+  assert.equal(
+    systemNote('<task-notification><task-id>b1</task-id><status>completed</status><summary>Background command "npm test" completed (exit code 0)</summary></task-notification>'),
+    'Background task finished: "npm test" completed (exit code 0)',
+  )
+  assert.equal(systemNote('<task-notification><status>failed</status></task-notification>'), 'Background task failed')
+  assert.equal(systemNote('<system-reminder>be brief</system-reminder>'), '')
+  assert.equal(systemNote('<system-reminder>x</system-reminder> Fix the pill'), null)
+  assert.equal(systemNote('Fix the pill'), null)
+  assert.equal(requestText('<system-reminder>x</system-reminder> Fix the pill'), 'Fix the pill')
+
+  const s = newSession('claude-code', 'n', '/h/.claude/projects/-a-Watson/n.jsonl')
+  applyLine(s, { type: 'user', timestamp: iso(0), message: { content: 'Polish the agents room' } }, T0)
+  applyLine(s, { type: 'assistant', requestId: 'r', timestamp: iso(1000), message: { id: 'a', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] } }, T0)
+  const e = applyLine(
+    s,
+    { type: 'user', timestamp: iso(2000), message: { content: '<task-notification><status>completed</status><summary>Background command "e2e" completed</summary></task-notification>' } },
+    T0,
+  )
+  assert.deepEqual(
+    e.events.map((x) => x.type),
+    ['began'],
+  )
+  assert.equal(s.task, 'Polish the agents room')
+  assert.ok(!s.task?.includes('<'))
+  assert.equal(s.steps?.at(-1)?.text, 'Background task finished: "e2e" completed')
+  // A session that only ever got a notification still reads as words.
+  const t = newSession('claude-code', 'm', 'x')
+  applyLine(t, { type: 'user', timestamp: iso(0), message: { content: '<task-notification><status>completed</status></task-notification>' } }, T0)
+  assert.equal(t.task, 'Background task finished')
+})
+
+test('the activity feed: tools as short lines, thinking, the last words, a new request starts fresh', () => {
+  assert.equal(describeTool('Edit', { file_path: '/a/src/main/brain.ts' }), 'Editing brain.ts')
+  assert.equal(describeTool('Bash', { command: 'cd /a && npm test' }), 'Running npm test')
+  assert.equal(describeTool('Bash', { command: 'x', description: 'Run the unit tests' }), 'Run the unit tests')
+  assert.equal(describeTool('Grep', { pattern: 'pickModel' }), 'Searching for pickModel')
+  assert.equal(describeTool('mcp__github__list_prs', {}), 'Using github')
+  assert.equal(describeTool('shell', { command: ['bash', '-lc', 'cargo build'] }), 'Running cargo build')
+
+  const s = newSession('claude-code', 'f', 'x')
+  applyLine(s, { type: 'user', timestamp: iso(0), message: { content: 'Fix it' } }, T0)
+  applyLine(s, { type: 'assistant', requestId: 'r1', timestamp: iso(1), message: { id: 'a1', content: [{ type: 'thinking', thinking: '…' }] } }, T0)
+  applyLine(s, { type: 'assistant', requestId: 'r1', timestamp: iso(2), message: { id: 'a1', content: [{ type: 'text', text: 'Looking at the pill first.' }] } }, T0)
+  applyLine(s, { type: 'assistant', requestId: 'r1', timestamp: iso(3), message: { id: 'a1', content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/a/pill.tsx' } }] } }, T0)
+  applyLine(s, { type: 'assistant', requestId: 'r1', timestamp: iso(4), message: { id: 'a1', content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/a/pill.tsx' } }] } }, T0)
+  assert.deepEqual(
+    s.steps?.map((x) => x.text),
+    ['Thinking', 'Reading pill.tsx'],
+  )
+  assert.equal(s.said, 'Looking at the pill first.')
+  for (let i = 0; i < 10; i++)
+    applyLine(s, { type: 'assistant', requestId: `q${i}`, timestamp: iso(10 + i), message: { id: `b${i}`, content: [{ type: 'tool_use', name: 'Read', input: { file_path: `/f${i}.ts` } }] } }, T0)
+  assert.equal(s.steps?.length, STEPS)
+  applyLine(s, { type: 'user', timestamp: iso(100), message: { content: 'Now the dashboard' } }, T0)
+  assert.deepEqual(s.steps, [])
+  assert.equal(s.said, undefined)
+
+  const c = newSession('codex', 'c', 'x')
+  applyLine(c, { type: 'event_msg', timestamp: iso(0), payload: { type: 'user_message', message: 'Add tests' } }, T0)
+  applyLine(c, { type: 'response_item', timestamp: iso(1), payload: { type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: ['bash', '-lc', 'npm test'] }) } }, T0)
+  applyLine(c, { type: 'event_msg', timestamp: iso(2), payload: { type: 'agent_message', message: 'All green.' } }, T0)
+  assert.deepEqual(
+    c.steps?.map((x) => x.text),
+    ['Running npm test'],
+  )
+  assert.equal(c.said, 'All green.')
 })

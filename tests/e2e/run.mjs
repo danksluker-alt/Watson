@@ -5058,12 +5058,61 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   const proj = path.join(home, '.claude', 'projects', '-Users-dana-Developer-Watson')
   fs.mkdirSync(proj, { recursive: true })
   const log = path.join(proj, 'sess-1.jsonl')
-  const at = (ms) => new Date(Date.now() + ms).toISOString()
+  // Times from one start, so the task reads "4 minutes" however long the checks in between take.
+  const t0 = Date.now()
+  const at = (ms) => new Date(t0 + ms).toISOString()
   const line = (o) => fs.appendFileSync(log, `${JSON.stringify(o)}\n`)
   line({ type: 'user', cwd: '/Users/dana/Developer/Watson', sessionId: 'sess-1', timestamp: at(-4 * 60_000), message: { role: 'user', content: 'Fix the flaky notch test' } })
   line({ type: 'assistant', requestId: 'r1', timestamp: at(-3 * 60_000), message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1200, output_tokens: 300 }, content: [] } })
   // Working: the pill says so.
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.working && x.project === 'Watson'), 8000)
+  // A background task's note in its log reads as words, never as <task-notification>; its steps make a live feed.
+  line({ type: 'assistant', requestId: 'r1b', timestamp: at(-2 * 60_000), message: { id: 'm1b', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/Users/dana/Developer/Watson/src/renderer/src/pill.tsx' } }] } })
+  line({ type: 'user', timestamp: at(-90_000), message: { role: 'user', content: '<task-notification><task-id>b7</task-id><status>completed</status><summary>Background command "npm test" completed (exit code 0)</summary></task-notification>' } })
+  line({ type: 'assistant', requestId: 'r1c', timestamp: at(-60_000), message: { id: 'm1c', content: [{ type: 'text', text: 'Tests pass; tightening the notch timing now.' }, { type: 'tool_use', name: 'Bash', input: { command: 'npm run e2e', description: 'Run the e2e suite' } }] } })
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.find((x) => x.project === 'Watson')?.steps?.length >= 3, 8000)
+  const pillWords = await overlay.evaluate(() => document.querySelector('.pill')?.textContent ?? '')
+  assert(!pillWords.includes('<'), `the pill shows raw tags: ${pillWords}`)
+  // Hovered, the dashboard button never sits on Watson's face, the logos or the words, however long they are.
+  {
+    let m = null
+    await until(async () => {
+      m = await overlay.evaluate(() => {
+        const isl = document.querySelector('.island')
+        if (!document.querySelector('.pill-quick:not(.live)')) isl?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+        const dash = document.querySelector('.pill-quick:not(.live)')?.getBoundingClientRect()
+        const parts = [...document.querySelectorAll('.pill-core .mascot, .pill-core .pill-agents, .pill-core .pill-text')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0)
+        return dash && parts.length ? { dashR: dash.right, first: Math.min(...parts.map((r) => r.left)), w: Math.round(isl.getBoundingClientRect().width) } : null
+      })
+      return m
+    }, 5000, 150).catch(() => null)
+    await sleep(700)
+    m = await overlay.evaluate(() => {
+      const dash = document.querySelector('.pill-quick:not(.live)')?.getBoundingClientRect()
+      const parts = [...document.querySelectorAll('.pill-core .mascot, .pill-core .pill-agents, .pill-core .pill-text')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0)
+      return dash && parts.length ? { dashR: dash.right, first: Math.min(...parts.map((r) => r.left)) } : null
+    })
+    if (m) assert(m.first >= m.dashR + 4, `the dashboard button covers the pill's start: ${JSON.stringify(m)}`)
+    await shot('126c-coding-pill-hover')
+    await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+  }
+  {
+    // Claude's desk shows the work (not a game), and its computer opens on the session's live tab.
+    const win = await openHome()
+    await win.click('.home-side nav button:has-text("AI agents")')
+    await win.waitForSelector('.desk[data-agent="claude"].live', { timeout: 6000 })
+    const status = await win.textContent('.desk[data-agent="claude"] .desk-status')
+    assert(/Run the e2e suite/.test(status), `Claude's desk status: ${status}`)
+    await win.click('.desk[data-agent="claude"]')
+    await win.waitForSelector('.ag-code .ag-code-feed li.now:has-text("Run the e2e suite")', { timeout: 5000 })
+    const feed = await win.textContent('.ag-code')
+    assert(feed.includes('Editing pill.tsx') && feed.includes('Background task finished') && feed.includes('Fix the flaky notch test') && !feed.includes('<task'), `coding tab: ${feed}`)
+    assert(!(await win.$('.ag-compose textarea')), 'a message box on your own coding session')
+    await winShot(win, '126b-coding-desk')
+    await win.keyboard.press('Escape')
+    await until(async () => !(await win.$('.ag-computer')), 3000)
+    await closeHome()
+  }
   const before = (await spokenText()).length
   line({ type: 'assistant', requestId: 'r2', timestamp: at(0), message: { id: 'm2', stop_reason: 'end_turn', usage: { output_tokens: 40 }, content: [{ type: 'text', text: 'Fixed.' }] } })
   // Not something you asked Watson for: only its logo on the pill for a moment, nothing said until you click.
@@ -5073,7 +5122,9 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   })
   await sleep(1500)
   assert(!(await spokenText()).slice(before).includes('Claude Code finished'), 'the coding agent was announced out loud')
-  await shot('126a-quiet-news')
+  // The note lasts 15 s; a slow virtual display can take longer than that for one picture of the overlay, so the
+  // click doesn't wait for it to finish.
+  await Promise.race([shot('126a-quiet-news'), sleep(3000)])
   await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => (await spokenText()).slice(before).includes('Claude Code finished in Watson after 4 minutes'), 8000)
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).news, 4000)

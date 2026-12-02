@@ -17223,3 +17223,390 @@ html[data-appearance='glass'] .island:not(.notch) .pill-fade {
   background: linear-gradient(90deg, transparent, rgba(16, 16, 20, 0.92) 22px);
   border-radius: 0 999px 999px 0;
 }
+
+/* ---- Agents room, retro pass: the office details in components/Worker.tsx. Working desks move; idle details only
+   while the room is awake; one-shot moments (confetti) play once when the pose arrives. ---- */
+.worker .wk-led.blink {
+  animation: wk-led 1.1s steps(1) infinite;
+}
+.worker:not(.live) .wk-led.blink {
+  animation: none;
+}
+.worker.pose-asking .wk-led.blink,
+.worker.pose-waitingOnYou .wk-led.blink {
+  animation: wk-led 0.7s steps(1) infinite;
+}
+@keyframes wk-led {
+  50% {
+    opacity: 0.25;
+  }
+}
+.worker.live .wk-steam {
+  animation: wk-blink 1.4s steps(1) infinite;
+}
+.worker.live .wk-steam.s1 {
+  animation-delay: -0.7s;
+}
+.worker .wk-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.worker.live .wk-eye,
+.room-awake .worker:not(.act-sleeping) .wk-eye {
+  animation: wk-eye-blink 4.6s steps(1) infinite;
+}
+@keyframes wk-eye-blink {
+  0%,
+  95% {
+    transform: none;
+  }
+  96% {
+    transform: scaleY(0.2);
+  }
+}
+.room-awake .worker .wk-star {
+  animation: wk-blink 2.6s steps(1) infinite;
+}
+.room-awake .worker .wk-star.s1 {
+  animation-delay: -0.9s;
+}
+.room-awake .worker .wk-star.s2 {
+  animation-delay: -1.7s;
+}
+.room-awake .worker .wk-cloud {
+  animation: wk-cloud 24s steps(12) infinite alternate;
+}
+@keyframes wk-cloud {
+  to {
+    transform: translateX(2.2px);
+  }
+}
+.worker .wk-sweat {
+  animation: wk-sweat 1.6s steps(3) infinite;
+}
+@keyframes wk-sweat {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(2px);
+    opacity: 0;
+  }
+}
+.worker .wk-conf {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wk-conf 1.5s cubic-bezier(0.3, 0.6, 0.5, 1) 0.1s 1;
+}
+.worker .wk-conf.c1,
+.worker .wk-conf.c4,
+.worker .wk-conf.c7 {
+  animation-delay: 0.25s;
+  animation-duration: 1.8s;
+}
+.worker .wk-conf.c2,
+.worker .wk-conf.c5 {
+  animation-delay: 0.18s;
+  animation-duration: 1.3s;
+}
+@keyframes wk-conf {
+  0% {
+    opacity: 1;
+    transform: translateY(-2px) rotate(0);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(13px) rotate(270deg);
+  }
+}
+.worker .wk-glass,
+.worker .wk-wallglow {
+  transition: opacity 0.3s;
+}
+.desk:hover .worker .wk-glass {
+  opacity: 0.16;
+}
+
+/* The scene as an old photo on a CRT: soft vignette and faint scanlines over everything (static). */
+.desk-scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 95% at 50% 45%, transparent 62%, rgba(10, 8, 6, 0.42)),
+    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.07) 0 1px, transparent 1px 3px);
+  border-radius: inherit;
+}
+.desk-scene {
+  background: #25212b;
+}
+.desk.live .desk-scene,
+.desk.act-sleeping .desk-scene,
+.desk.act-away .desk-scene {
+  background: #25212b;
+}
+
+/* Speech bubbles drawn like pixel art: stepped corners, a dark outline, a stepped tail. */
+.desk-bubble {
+  z-index: 2;
+  left: 5%;
+  top: 4%;
+  padding: 3px 8px 4px;
+  border-radius: 0;
+  font: 600 10.5px/1.25 ui-monospace, 'SF Mono', Menlo, monospace;
+  letter-spacing: -0.01em;
+  color: #1d1a17;
+  box-shadow:
+    0 -2px 0 -0px #1d1a17,
+    0 2px 0 0 #1d1a17,
+    -2px 0 0 0 #1d1a17,
+    2px 0 0 0 #1d1a17,
+    0 4px 0 0 rgba(0, 0, 0, 0.28);
+  overflow: visible;
+  clip-path: none;
+}
+.desk-bubble::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  bottom: -6px;
+  width: 4px;
+  height: 4px;
+  background: inherit;
+  box-shadow:
+    -2px 0 0 0 #1d1a17,
+    2px 0 0 0 #1d1a17,
+    0 2px 0 0 #1d1a17;
+}
+.desk-bubble.quiet {
+  font-weight: 500;
+}
+.desk-screen-mark.done {
+  color: #7cfc9a;
+  text-shadow: 0 0 8px rgba(124, 252, 154, 0.7);
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+/* The room's summary strip: who's working, who needs you, how much got done (clickable). */
+.room-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -2px 0 2px;
+}
+.room-chip {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  cursor: default;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+button.room-chip {
+  cursor: pointer;
+}
+button.room-chip:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--label);
+}
+button.room-chip:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+  outline-offset: 1px;
+}
+.room-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.room-chip.working i {
+  background: #7cfc9a;
+  box-shadow: 0 0 6px rgba(124, 252, 154, 0.7);
+}
+.room-chip.needs {
+  color: #ffcf7a;
+  background: rgba(255, 184, 76, 0.12);
+}
+.room-chip.needs i {
+  background: #ffb84c;
+}
+.room-chip.done i {
+  background: #f4f1ea;
+}
+.desk.flash {
+  animation: desk-flash 0.9s ease-out;
+}
+@keyframes desk-flash {
+  0%,
+  40% {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 207, 122, 0.95),
+      0 0 0 4px rgba(255, 184, 76, 0.25);
+  }
+}
+
+/* A desk working on your own coding session: its feed's newest line on the plate. */
+.desk-status .desk-step {
+  color: #9fe3b4;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+}
+
+/* Closing the computer: the same rise, backwards. */
+.ag-computer.closing {
+  animation: ag-fade-out 0.18s ease forwards;
+  pointer-events: none;
+}
+.ag-computer.closing .ag-monitor {
+  animation: ag-sink 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes ag-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ag-sink {
+  to {
+    transform: translateY(10px) scale(0.97);
+    opacity: 0;
+  }
+}
+.cx-chip.add svg {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cx-chip.add[aria-expanded='true'] svg {
+  transform: rotate(45deg);
+}
+.desk-bubble > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Your own coding session on its AI's computer: a little terminal tab, followed live from its log. */
+.ag-code {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ag-code-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: #0b120f;
+  box-shadow: inset 0 0 0 0.5px rgba(124, 252, 154, 0.18);
+  font: 500 12px/1.3 ui-monospace, 'SF Mono', Menlo, monospace;
+  color: #b8f5c9;
+}
+.ag-code-head b {
+  font-weight: 700;
+  color: #dfffe8;
+}
+.ag-code-project::before {
+  content: '~/';
+  opacity: 0.55;
+}
+.ag-code-meta {
+  margin-left: auto;
+  color: rgba(184, 245, 201, 0.65);
+  font-variant-numeric: tabular-nums;
+}
+.ag-code-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: #4c5a52;
+}
+.ag-code.working .ag-code-dot {
+  background: #7cfc9a;
+  box-shadow: 0 0 6px rgba(124, 252, 154, 0.8);
+  animation: wk-led 1.1s steps(1) infinite;
+}
+.ag-code-feed {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background:
+    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3px),
+    #0a0f0c;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.06), inset 0 0 24px rgba(0, 0, 0, 0.6);
+  font: 500 12px/1.65 ui-monospace, 'SF Mono', Menlo, monospace;
+  color: rgba(184, 245, 201, 0.72);
+}
+.ag-code-feed li {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  animation: ag-line-in 0.28s ease-out;
+}
+@keyframes ag-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+.ag-code-t {
+  flex: none;
+  opacity: 0.45;
+  font-variant-numeric: tabular-nums;
+}
+.ag-code-x {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-code-feed li.now {
+  color: #c8ffd8;
+  text-shadow: 0 0 6px rgba(124, 252, 154, 0.45);
+}
+.ag-code-feed li.now .ag-code-x::after {
+  content: '▍';
+  margin-left: 3px;
+  animation: wk-led 1s steps(1) infinite;
+}
+.ag-code-feed li.ag-code-none {
+  opacity: 0.6;
+  font-style: italic;
+}
+.ag-compose-note {
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--label-3);
+}
+.ag-chat.code .ag-chat-title {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-code *,
+  .ag-code-dot,
+  .ag-computer,
+  .ag-computer .ag-monitor,
+  .room-chip,
+  .desk.flash {
+    animation: none !important;
+  }
+}

@@ -3,6 +3,7 @@
 // unit-tested. Token counts are estimates from the text Watson typed and read back: the AI apps
 // don't show their own counts.
 
+import type { CodingKind, Step } from './codingAgents'
 import type { DelegationData } from './types'
 
 export type Pose =
@@ -35,6 +36,32 @@ export type Activity = 'sleeping' | 'gaming' | 'reading' | 'coffee' | 'music' | 
 export type RoomContext = {
   /** Your music is playing (Spotify or Music): idle workers put headphones on. */
   musicPlaying?: boolean
+  /** Coding agents you run yourself (Claude Code, Codex…): their work shows at that AI's desk. */
+  coding?: CodingWork[]
+}
+
+/** A coding agent's session as the room sees it (UIState.coding.sessions). */
+export type CodingWork = {
+  kind: CodingKind
+  name: string
+  id: string
+  project: string
+  task?: string
+  working: boolean
+  startedAt?: number
+  lastAt: number
+  tokens: number
+  model?: string
+  said?: string
+  steps?: Step[]
+}
+
+/** Which desk a coding agent sits at: Claude Code is Claude, Codex is ChatGPT; Cursor gets its own. */
+export const CODING_DESK: Record<CodingKind, { id: string; name: string }> = {
+  'claude-code': { id: 'claude', name: 'Claude' },
+  codex: { id: 'chatgpt', name: 'ChatGPT' },
+  copilot: { id: 'copilot', name: 'Copilot' },
+  cursor: { id: 'cursor', name: 'Cursor' },
 }
 
 export type RoomJob = DelegationData & { at?: number }
@@ -54,12 +81,16 @@ export type Desk = {
   activity?: Activity
   /** The line over its desk ('' = none). */
   say: string
+  /** Your own coding sessions at this desk (working first, then newest). */
+  coding?: CodingWork[]
+  /** The pose comes from a coding session, not a Watson hand-off. */
+  fromCoding?: boolean
 }
 
 /** The ones the owner uses most get the front desks; everything else follows by name. */
 export const FRONT_DESKS = ['claude-duet', 'claude', 'chatgpt', 'gemini']
 
-const CHEER_MS = 8_000
+export const CHEER_MS = 8_000
 const STUCK_MS = 60_000
 
 /** ~4 characters a token for English text: close enough for a meter, never shown as exact. */
@@ -85,6 +116,7 @@ export function formatTokens(n: number): string {
 }
 
 const live = (s: DelegationData['status']) => s !== 'done' && s !== 'failed'
+const LIVE_POSE = new Set<Pose>(['grab', 'thinking', 'typing', 'handing', 'waitingOnYou'])
 
 /** The worker's pose for one job. `asking`: the AI has an open question for you. */
 export function poseOf(j: RoomJob | null, now: number, asking = false): Pose {
@@ -145,8 +177,8 @@ function seed(id: string): number {
 }
 
 /** The idle worker's activity for this moment (pure: same desk, same time, same answer). */
-export function idleActivity(d: { id: string; enabled: boolean; job: RoomJob | null }, now: number, ctx: RoomContext = {}): Activity {
-  if (!d.enabled) return 'away'
+export function idleActivity(d: { id: string; enabled: boolean; job: RoomJob | null; coding?: CodingWork[] }, now: number, ctx: RoomContext = {}): Activity {
+  if (!d.enabled && !d.coding?.length) return 'away'
   const hour = new Date(now).getHours()
   if (hour >= 23 || hour < 6) return 'sleeping'
   if (!d.job) return 'hello'
@@ -179,8 +211,9 @@ export function activityCaption(a: Activity, today = 0): string {
 }
 
 /** The line over a desk: the pose's word, made to fit the moment (a race, a long think, a busy day). */
-export function deskCaption(d: Pick<Desk, 'pose' | 'job' | 'today' | 'activity'>, now: number, rivals: string[] = []): string {
+export function deskCaption(d: Pick<Desk, 'pose' | 'job' | 'today' | 'activity' | 'fromCoding'>, now: number, rivals: string[] = []): string {
   if (d.pose === 'idle') return d.activity ? activityCaption(d.activity, d.today) : ''
+  if (d.fromCoding) return d.pose === 'cheer' ? 'Done!' : d.pose === 'thinking' ? 'Thinking…' : 'Coding…'
   const j = d.job
   const since = j ? now - (j.startedAt ?? j.at ?? now) : 0
   if ((d.pose === 'thinking' || d.pose === 'typing') && rivals.length) return `Racing ${rivals[0]}!`
@@ -221,9 +254,29 @@ export function desks(agents: { id: string; name: string }[], jobs: RoomJob[], n
     // A live job always wins the desk; otherwise the newest.
     if (!prev || (live(j.status) && !live(prev.status)) || (live(j.status) === live(prev.status) && at >= (prev.at ?? prev.startedAt ?? 0))) latest.set(j.agentId, j)
   }
+  // Your own coding sessions sit at their AI's desk (a desk of its own when Watson doesn't hand off to it).
+  for (const c of ctx.coding ?? []) {
+    const seat = CODING_DESK[c.kind]
+    if (!seat) continue
+    const d = add(seat.id, seat.name, false)
+    ;(d.coding ??= []).push(c)
+  }
   for (const d of byId.values()) {
+    d.coding?.sort((a, b) => Number(b.working) - Number(a.working) || b.lastAt - a.lastAt)
     d.job = latest.get(d.id) ?? null
     d.pose = poseOf(d.job, now, asking.has(d.id))
+    // A Watson hand-off in progress wins; otherwise a coding session at work shows (or just finished: a cheer).
+    const c = d.coding?.[0]
+    if (c && !LIVE_POSE.has(d.pose) && d.pose !== 'asking') {
+      const last = c.steps?.at(-1)?.text
+      if (c.working) {
+        d.pose = !last || last === 'Thinking' ? 'thinking' : 'typing'
+        d.fromCoding = true
+      } else if (now - c.lastAt < CHEER_MS && d.pose === 'idle') {
+        d.pose = 'cheer'
+        d.fromCoding = true
+      }
+    }
     if (d.pose === 'idle') d.activity = idleActivity(d, now, ctx)
   }
   // Asked together ("ask Claude and Grok"): each one races the others while they work.

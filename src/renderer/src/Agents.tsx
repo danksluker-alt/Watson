@@ -9,6 +9,7 @@ import { matchArea } from '@shared/profile'
 import { chatWorthShowing } from '@shared/agentRoom'
 import type { CompareData, DelegationData, HistoryData, UIState } from '@shared/types'
 import { Chevron, Search, Sparkle } from './components/Icons'
+import { Collapse } from './components/Collapse'
 import { Markdown } from './components/Markdown'
 import { FileChip } from './components/FileChip'
 import { CompareCard } from './widgets/Compare'
@@ -114,11 +115,11 @@ function JobCard({ j, area, open, onToggle }: { j: Job; area: BrainArea | null; 
           {j.error && <div className="job-error">{j.error}</div>}
         </div>
       </div>
-      {open && j.reply && (
+      <Collapse open={open && Boolean(j.reply)}>
         <div className="job-reply">
-          <Markdown text={j.reply} />
+          <Markdown text={j.reply ?? ''} />
         </div>
-      )}
+      </Collapse>
     </article>
   )
 }

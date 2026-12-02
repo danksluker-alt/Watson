@@ -216,8 +216,11 @@ function codingItems(s: UIState, now: number): LiveItem[] {
   if (!working.length) return []
   const one = working[0]
   const mins = one.startedAt ? Math.max(1, Math.round((now - one.startedAt) / 60_000)) : 0
+  // What it's doing right now ("Editing pill.tsx"), else what you asked.
+  const step = one.steps?.at(-1)?.text
+  const sub = step && step !== 'Thinking' ? step : one.task
   const text = working.length > 1 ? `${working.length} coding agents working` : `${one.name} · ${short(one.project, 16)}${mins ? ` · ${mins} min` : ''}`
-  return [{ key: `coding-${working.map((x) => x.id).join('-')}`, text, tone: 'job', agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))], ...(one.task ? { sub: short(one.task, 34) } : {}) }]
+  return [{ key: `coding-${working.map((x) => x.id).join('-')}`, text, tone: 'job', agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))], ...(sub ? { sub: short(sub, 34) } : {}) }]
 }
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
