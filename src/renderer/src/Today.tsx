@@ -14,6 +14,8 @@ import {
   addCard,
   addPerson,
   addView,
+  addWidget,
+  forYou,
   calendarShown,
   CARD_INFO,
   cleanToday,
@@ -33,9 +35,25 @@ import {
   type ViewIcon,
 } from '@shared/today'
 import { Orb } from './components/Orb'
-import { Minus, Moon, Plus } from './components/Icons'
-import { AgentsCard, DoneCard, EventsCard, InboxCard, Insights, MomentCard, ModesCard, NowCard, PeopleCard, RemindersCard, SuggestionCard, useReload, WidgetsCard, type OpenTab } from './TodayCards'
-import { AddCalendarSheet, FocusSheet, GallerySheet, Sheet, ViewGlyph, ViewSheet, type Calendars } from './TodaySheets'
+import { Check, Minus, Moon, Plus, Sparkle } from './components/Icons'
+import {
+  AgentsCard,
+  DoneCard,
+  EventsCard,
+  InboxCard,
+  Insights,
+  MomentCard,
+  ModesCard,
+  NowCard,
+  PeopleCard,
+  RemindersCard,
+  SuggestionCard,
+  useReload,
+  WidgetCard,
+  WidgetsCard,
+  type OpenTab,
+} from './TodayCards'
+import { AddCalendarSheet, FocusSheet, GallerySheet, QuickCalendars, Sheet, ViewGlyph, ViewSheet, type Calendars } from './TodaySheets'
 
 function greeting(now: Date, s: Settings | null): string {
   const h = now.getHours()
@@ -53,6 +71,11 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const [prefs, setPrefs] = useState<TodayPrefs | null>(null)
   const [editing, setEditing] = useState(false)
   const [sheet, setSheet] = useState<SheetName>(null)
+  const [calOpen, setCalOpen] = useState(false)
+  // What the cards found (for the For you row): overdue reminders, unread mail.
+  const [counts, setCounts] = useState({ overdue: 0, unread: 0 })
+  const onOverdue = useCallback((n: number) => setCounts((c) => (c.overdue === n ? c : { ...c, overdue: n })), [])
+  const onUnread = useCallback((n: number) => setCounts((c) => (c.unread === n ? c : { ...c, unread: n })), [])
   const [dragId, setDragId] = useState<string | null>(null)
   const [events, setEvents] = useState<CalEvent[] | null>(null)
   const [cals, setCals] = useState<Calendars | null>(null)
@@ -112,6 +135,9 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
     cals ? [...cals.apple.map((c) => ({ key: `apple:${c.name}` as CalendarKey, ...c })), ...cals.feeds.map((f) => ({ key: `feed:${f.id}` as CalendarKey, name: f.name, color: f.color }))] : []
   ).filter((c) => calendarShown(p, view, c.key))
 
+  const nextEvent = (viewEvents ?? []).filter((e) => !e.allDay && e.start > now.getTime()).sort((a, b) => a.start - b.start)[0] ?? null
+  const suggestions = forYou(view, { hour: now.getHours(), overdue: counts.overdue, unread: counts.unread, next: nextEvent, now: now.getTime() })
+
   const pickView = (v: TodayView) => {
     // Picking by hand while a Focus holds another view: the Focus stops steering until you turn following back on.
     if (byFocus && v !== view) return save({ ...p, view: v, followFocus: false })
@@ -167,7 +193,15 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             ))}
           </p>
         </div>
-        <button className={`btn small${editing ? ' primary' : ''} today-edit`} onClick={() => (setEditing(!editing), setSheet(null))} aria-pressed={editing}>
+        <button
+          className={`btn small${editing ? ' primary' : ''} today-edit`}
+          onClick={() => {
+            setEditing(!editing)
+            setSheet(null)
+            if (!editing && !p.edited) save({ ...p, edited: true })
+          }}
+          aria-pressed={editing}
+        >
           {editing ? 'Done' : 'Edit'}
         </button>
       </header>
@@ -212,6 +246,40 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
         </button>
       </nav>
 
+      {!p.setupDone && !editing && (
+        <SetupCard
+          steps={[
+            { id: 'calendars', label: 'Your calendars', hint: 'Apple’s are in already. Add Google or Outlook.', done: Boolean(cals && cals.feeds.length > 0), go: () => setSheet('addCal') },
+            {
+              id: 'people',
+              label: 'Your people',
+              hint: 'The ones you message most',
+              done: p.people.length > 0,
+              go: () =>
+                cards.some((c) => c.kind === 'people')
+                  ? document.querySelector('.k-people .person-add')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+                  : save(addCard(p, view, 'people', undefined, 1)),
+            },
+            { id: 'focus', label: 'Follow your Focus', hint: 'Work Focus on → Work view', done: s?.focus?.access === 'ok' || Boolean(s?.focus?.source), go: () => setSheet('focus') },
+            { id: 'edit', label: 'Make it yours', hint: 'Move, resize, add cards', done: p.edited, go: () => (setEditing(true), save({ ...p, edited: true })) },
+          ]}
+          onClose={() => save({ ...p, setupDone: true })}
+        />
+      )}
+
+      {!editing && suggestions.length > 0 && (
+        <div className="for-you" aria-label="For you">
+          <span className="for-you-label">
+            <Sparkle size={10} /> For you
+          </span>
+          {suggestions.map((x) => (
+            <button key={x.id} className="for-you-chip" data-id={x.id} onClick={() => window.watson.ask(x.ask)}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <AnimatePresence initial={false}>
         {shownMoment && !editing && (
           <motion.div key={shownMoment.key} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.28 }}>
@@ -248,7 +316,11 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
               plan={settings?.modelSource === 'plan'}
               events={viewEvents}
               cals={viewCals}
-              onCalendars={() => setSheet('view')}
+              onCalendars={() => setCalOpen(!calOpen)}
+              calOpen={calOpen}
+              picker={<QuickCalendars p={p} view={view} cals={cals} onSave={save} onAdd={() => setSheet('addCal')} onMore={() => (setCalOpen(false), setSheet('view'))} />}
+              onOverdue={onOverdue}
+              onUnread={onUnread}
               people={p.people}
               onAddPerson={(n) => save(addPerson(p, n))}
               onRemovePerson={(n) => save(removePerson(p, n))}
@@ -275,7 +347,15 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
         )}
       </div>
 
-      {sheet === 'gallery' && <GallerySheet p={p} view={view} onClose={() => setSheet(null)} onAdd={(k, list) => (save(addCard(p, view, k, list)), setSheet(null))} />}
+      {sheet === 'gallery' && (
+        <GallerySheet
+          p={p}
+          view={view}
+          onClose={() => setSheet(null)}
+          onAdd={(k, list) => (save(addCard(p, view, k, list)), setSheet(null))}
+          onAddWidget={(k, params) => (save(addWidget(p, view, k, params)), setSheet(null))}
+        />
+      )}
       {sheet === 'focus' && <FocusSheet p={p} s={s} onSave={save} onClose={() => setSheet(null)} />}
       {sheet === 'view' && <ViewSheet p={p} view={view} s={s} cals={cals} onSave={save} onClose={() => setSheet(null)} onAddCalendar={() => setSheet('addCal')} />}
       {sheet === 'addCal' && (
@@ -290,6 +370,38 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
       )}
       {sheet === 'newView' && <NewViewSheet p={p} onClose={() => setSheet(null)} onAdd={(n, ic) => (save(addView(p, n, ic)), setSheet(null))} />}
     </div>
+  )
+}
+
+/** "Make Today yours": four steps a new person can take (each one tap), ticked off as they happen; × puts it away. */
+function SetupCard({ steps, onClose }: { steps: { id: string; label: string; hint: string; done: boolean; go: () => void }[]; onClose: () => void }) {
+  const left = steps.filter((x) => !x.done).length
+  useEffect(() => {
+    if (left) return
+    const t = setTimeout(onClose, 2500)
+    return () => clearTimeout(t)
+  }, [left, onClose])
+  return (
+    <section className="setup-strip" aria-label="Make Today yours">
+      <header>
+        <b>{left ? 'Make Today yours' : 'All set'}</b>
+        <span>{left ? `${steps.length - left} of ${steps.length}` : 'Today is yours now.'}</span>
+        <button className="moment-x" aria-label="Put away" title="Put away" onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <div className="setup-steps">
+        {steps.map((x) => (
+          <button key={x.id} className={`setup-step${x.done ? ' done' : ''}`} data-step={x.id} onClick={x.go} disabled={x.done}>
+            <i aria-hidden>{x.done ? <Check size={10} /> : null}</i>
+            <span>
+              <b>{x.label}</b>
+              <em>{x.hint}</em>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -476,17 +588,21 @@ function CardBody(props: {
   people: string[]
   onAddPerson: (n: string) => void
   onRemovePerson: (n: string) => void
+  calOpen: boolean
+  picker: ReactNode
+  onOverdue: (n: number) => void
+  onUnread: (n: number) => void
 }) {
   const { c, s, h, now, editing, onOpen } = props
   switch (c.kind) {
     case 'now':
       return <NowCard s={s} now={now} onOpen={onOpen} />
     case 'events':
-      return <EventsCard events={props.events} now={now} calendars={props.cals} onCalendars={props.onCalendars} />
+      return <EventsCard events={props.events} now={now} calendars={props.cals} onCalendars={props.onCalendars} picker={props.picker} pickerOpen={props.calOpen} />
     case 'reminders':
-      return <RemindersCard list={c.list} now={now} editing={editing} />
+      return <RemindersCard list={c.list} now={now} editing={editing} onOverdue={props.onOverdue} />
     case 'inbox':
-      return <InboxCard now={now} />
+      return <InboxCard now={now} onUnread={props.onUnread} />
     case 'people':
       return <PeopleCard people={props.people} editing={editing} onAdd={props.onAddPerson} onRemove={props.onRemovePerson} />
     case 'done':
@@ -501,5 +617,7 @@ function CardBody(props: {
       return <Insights h={h} now={now} plan={props.plan} />
     case 'suggestion':
       return <SuggestionCard />
+    case 'widget':
+      return c.widget ? <WidgetCard w={c.widget} /> : null
   }
 }

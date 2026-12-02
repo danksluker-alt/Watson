@@ -2,9 +2,9 @@
 // your people, what Watson did, modes, widgets, the AI team, the week and a suggestion; plus the moment card when a
 // class or meeting is on ("Record it into notes").
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Block, CalEvent, DashTile, DelegationData, HistoryData, MailMessage, UIState } from '@shared/types'
+import type { Block, CalEvent, DashKind, DashTile, DelegationData, HistoryData, MailMessage, UIState } from '@shared/types'
 import type { Mode } from '@shared/modes'
-import { dueLabel, type Moment } from '@shared/today'
+import { dueLabel, widgetTitle, type Moment } from '@shared/today'
 import { desks, lookOf } from '@shared/agentRoom'
 import { AgentMark, STATUS } from './widgets/Delegation'
 import { TileBody } from './widgets/DashTile'
@@ -234,7 +234,21 @@ function AfterCard({ m, onDismiss }: { m: Moment; onDismiss: () => void }) {
 }
 
 /** Today's events from the view's calendars on a time line, then what's next. */
-export function EventsCard({ events, now, calendars, onCalendars }: { events: CalEvent[] | null; now: Date; calendars: { name: string; color: string }[]; onCalendars: () => void }) {
+export function EventsCard({
+  events,
+  now,
+  calendars,
+  onCalendars,
+  picker,
+  pickerOpen,
+}: {
+  events: CalEvent[] | null
+  now: Date
+  calendars: { name: string; color: string }[]
+  onCalendars: () => void
+  picker?: React.ReactNode
+  pickerOpen?: boolean
+}) {
   const timed = (events ?? []).filter((e) => !e.allDay)
   const allDay = (events ?? []).filter((e) => e.allDay)
   const next = timed.filter((e) => e.end > now.getTime()).slice(0, 4)
@@ -246,13 +260,14 @@ export function EventsCard({ events, now, calendars, onCalendars }: { events: Ca
         </span>
         <h3>Schedule</h3>
         {next.length > 0 && <span className="today-count">{next.length} ahead</span>}
-        <button className="cal-dots" onClick={onCalendars} title="Which calendars this view shows" aria-label="Choose calendars">
+        <button className={`cal-dots${pickerOpen ? ' on' : ''}`} onClick={onCalendars} title="Which calendars this view shows" aria-label="Choose calendars" aria-expanded={Boolean(pickerOpen)}>
           {calendars.slice(0, 5).map((c) => (
             <i key={c.name} style={{ background: c.color }} />
           ))}
           <span>Calendars</span>
         </button>
       </header>
+      {pickerOpen && picker}
       {events === null ? (
         <div className="card-skeleton" aria-hidden />
       ) : !events.length ? (
@@ -290,7 +305,7 @@ export function EventsCard({ events, now, calendars, onCalendars }: { events: Ca
 type Rem = { id: string; title: string; due?: number; list: string; color: string }
 
 /** Open reminders (one list or all), soonest first: tick one off, or add one at the bottom. */
-export function RemindersCard({ list, now, editing }: { list?: string; now: Date; editing: boolean }) {
+export function RemindersCard({ list, now, editing, onOverdue }: { list?: string; now: Date; editing: boolean; onOverdue?: (n: number) => void }) {
   const [items, setItems] = useState<Rem[] | null>(null)
   const [note, setNote] = useState<string | undefined>()
   const [all, setAll] = useState(false)
@@ -339,6 +354,9 @@ export function RemindersCard({ list, now, editing }: { list?: string; now: Date
   const ordered = [...(items ?? []).filter(isNew), ...(items ?? []).filter((r) => !isNew(r))]
   const shown = all ? ordered : ordered.slice(0, 7)
   const overdue = (items ?? []).filter((i) => i.due && i.due < now.getTime()).length
+  useEffect(() => {
+    if (items && !list) onOverdue?.(overdue)
+  }, [items, list, overdue, onOverdue])
   return (
     <>
       <CardHead title={list ?? 'Reminders'} dot={items?.[0]?.color ?? '#ff9f0a'} count={items ? items.length : undefined} />
@@ -409,14 +427,18 @@ const ago = (ms: number, now: number) => {
 }
 
 /** Your newest mail (from Mail: iCloud, Gmail, Outlook… whatever accounts Mail has), unread first. */
-export function InboxCard({ now }: { now: Date }) {
+export function InboxCard({ now, onUnread }: { now: Date; onUnread?: (n: number) => void }) {
   const [mail, setMail] = useState<{ unread: number; messages: MailMessage[] } | null>(null)
   const [err, setErr] = useState('')
   useReload(
     () =>
       void window.watson
         .dashPreview('mail', {})
-        .then((b: Block | null) => (b?.type === 'mail' ? setMail(b.data) : setMail({ unread: 0, messages: [] })))
+        .then((b: Block | null) => {
+          const m = b?.type === 'mail' ? b.data : { unread: 0, messages: [] }
+          setMail(m)
+          onUnread?.(m.unread)
+        })
         .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Mail couldn’t be read.')),
     [],
   )
@@ -639,6 +661,32 @@ export function ModesCard({ s, onOpen }: { s: UIState | null; onOpen: (t: OpenTa
         })}
       </div>
     </>
+  )
+}
+
+/** One widget as its own card (weather, a clock, a stock…), drawn like the dashboard's; a click opens its app. */
+export function WidgetCard({ w }: { w: { kind: string; params: Record<string, string> } }) {
+  const [b, setB] = useState<Block | null>(null)
+  const kind = w.kind as DashKind
+  const key = JSON.stringify(w)
+  const load = useCallback(
+    () =>
+      void window.watson
+        .dashPreview(kind, w.params)
+        .then(setB)
+        .catch(() => setB(null)),
+    [key],
+  )
+  useReload(load, [load])
+  // Live ones refresh every minute; weather and stocks every ten.
+  useEffect(() => {
+    const t = setInterval(load, ['timers', 'nowPlaying', 'battery', 'clock'].includes(kind) ? 60_000 : 600_000)
+    return () => clearInterval(t)
+  }, [load, kind])
+  return (
+    <button className="today-widget" data-type={kind} onClick={() => window.watson.openKind(kind)} title={widgetTitle(w)}>
+      <TileBody kind={kind} b={b} size="medium" k={1} />
+    </button>
   )
 }
 

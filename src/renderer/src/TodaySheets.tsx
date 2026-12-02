@@ -11,6 +11,7 @@ import {
   renameView,
   removeView,
   setViewFocus,
+  TODAY_WIDGETS,
   toggleCalendar,
   VIEW_ICONS,
   viewDef,
@@ -159,7 +160,7 @@ export function Sheet({ title, onClose, children, back, wide, label }: { title: 
 export const calKeys = (c: Calendars | null): CalendarKey[] => [...(c?.apple ?? []).map((a) => `apple:${a.name}` as CalendarKey), ...(c?.feeds ?? []).map((f) => `feed:${f.id}` as CalendarKey)]
 
 /** The calendars a view shows: a switch per calendar, grouped by where it comes from, and "Add a calendar". */
-function CalendarList({ p, view, cals, onSave, onAdd }: { p: TodayPrefs; view: TodayView; cals: Calendars | null; onSave: (p: TodayPrefs) => void; onAdd: () => void }) {
+export function CalendarList({ p, view, cals, onSave, onAdd }: { p: TodayPrefs; view: TodayView; cals: Calendars | null; onSave: (p: TodayPrefs) => void; onAdd: () => void }) {
   const all = calKeys(cals)
   const row = (key: CalendarKey, name: string, color: string, sub?: string) => {
     const on = calendarShown(p, view, key)
@@ -188,6 +189,32 @@ function CalendarList({ p, view, cals, onSave, onAdd }: { p: TodayPrefs; view: T
       )}
       <button className="cal-add" onClick={onAdd}>
         <Plus size={10} /> Add a calendar
+      </button>
+    </div>
+  )
+}
+
+/** The Schedule card's quick picker: this view's calendars as switches, add one, or the view's full settings. */
+export function QuickCalendars({
+  p,
+  view,
+  cals,
+  onSave,
+  onAdd,
+  onMore,
+}: {
+  p: TodayPrefs
+  view: TodayView
+  cals: Calendars | null
+  onSave: (p: TodayPrefs) => void
+  onAdd: () => void
+  onMore: () => void
+}) {
+  return (
+    <div className="quick-cals" role="group" aria-label="Calendars in this view">
+      <CalendarList p={p} view={view} cals={cals} onSave={onSave} onAdd={onAdd} />
+      <button className="quick-cals-more" onClick={onMore}>
+        {viewDef(p, view).name} settings…
       </button>
     </div>
   )
@@ -580,15 +607,50 @@ const KIND_ICON: Record<CardKind, ReactNode> = {
   agents: <span className="team-glyph" aria-hidden />,
   insights: <span className="bars-glyph" aria-hidden />,
   suggestion: <Sparkle size={14} />,
+  widget: <span className="grid-glyph" aria-hidden />,
 }
 
 /** The gallery of cards to add to this view, like the iPhone's widget gallery; a reminders card asks for its list. */
-export function GallerySheet({ p, view, onAdd, onClose }: { p: TodayPrefs; view: TodayView; onAdd: (k: CardKind, list?: string) => void; onClose: () => void }) {
+export function GallerySheet({
+  p,
+  view,
+  onAdd,
+  onAddWidget,
+  onClose,
+}: {
+  p: TodayPrefs
+  view: TodayView
+  onAdd: (k: CardKind, list?: string) => void
+  onAddWidget: (kind: string, params: Record<string, string>) => void
+  onClose: () => void
+}) {
   const kinds = addable(p, view)
   const [lists, setLists] = useState<string[] | null>(null)
   const [pickList, setPickList] = useState(false)
+  const [widget, setWidget] = useState<(typeof TODAY_WIDGETS)[number] | null>(null)
+  const [param, setParam] = useState('')
   useEffect(() => void window.watson.todayReminders().then((r) => setLists(r.lists)), [])
   const def = viewDef(p, view)
+  if (widget?.param)
+    return (
+      <Sheet title={widget.name} onClose={onClose} back={() => (setWidget(null), setParam(''))}>
+        <form
+          className="new-view-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onAddWidget(widget.kind, param.trim() ? { [widget.param!.key]: param.trim() } : {})
+          }}
+        >
+          <label className="sheet-field">
+            <span>{widget.param.label}</span>
+            <input autoFocus value={param} onChange={(e) => setParam(e.target.value)} placeholder={widget.param.placeholder} aria-label={widget.param.label} maxLength={120} />
+          </label>
+          <button className="btn primary" disabled={widget.kind !== 'weather' && !param.trim()}>
+            Add {widget.name}
+          </button>
+        </form>
+      </Sheet>
+    )
   if (pickList)
     return (
       <Sheet title="Which Reminders list?" onClose={onClose} back={() => setPickList(false)}>
@@ -608,6 +670,7 @@ export function GallerySheet({ p, view, onAdd, onClose }: { p: TodayPrefs; view:
     )
   return (
     <Sheet title={`Add to ${def.name}`} onClose={onClose} wide label="Add a card">
+      <h4 className="gallery-h">Cards</h4>
       {!kinds.length && <p className="card-empty">Every card is already in this view.</p>}
       <div className="gallery">
         {kinds.map((k) => (
@@ -616,6 +679,18 @@ export function GallerySheet({ p, view, onAdd, onClose }: { p: TodayPrefs; view:
             <b>{CARD_INFO[k].title}</b>
             <span>{CARD_INFO[k].about}</span>
             <em>{CARD_INFO[k].size === 'full' ? 'Wide' : 'Half'}</em>
+          </button>
+        ))}
+      </div>
+      <h4 className="gallery-h">Widgets</h4>
+      <div className="gallery">
+        {TODAY_WIDGETS.map((w) => (
+          <button key={w.kind} className={`gallery-item g-widget w-${w.kind}`} data-widget={w.kind} onClick={() => (w.param ? setWidget(w) : onAddWidget(w.kind, {}))}>
+            <span className="gallery-icon">
+              <span className="grid-glyph" aria-hidden />
+            </span>
+            <b>{w.name}</b>
+            <span>{w.about}</span>
           </button>
         ))}
       </div>

@@ -2827,6 +2827,23 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   const saved = (await overlay.evaluate(() => window.watson.getSettings())).today
   const order = saved.layouts.all.map((c) => c.kind)
   assert(saved.view === 'all' && order.indexOf('events') === 2 && order.at(-1) === 'agents' && saved.layouts.all.find((c) => c.kind === 'done').size !== (doneSize.includes(' full') ? 'full' : 'half'), `saved: ${JSON.stringify(saved.layouts.all)}`)
+  // A widget as a card of its own: Weather in Lisbon, from the gallery's Widgets.
+  await win.click('.today-edit')
+  await sleep(1300)
+  await win.click('.today-add')
+  await win.click('.gallery-item[data-widget="weather"]')
+  await win.fill('.today-sheet input[aria-label="City"]', 'Lisbon')
+  await win.click('.today-sheet .btn.primary')
+  await win.click('.today-edit')
+  await win.waitForSelector('.today-card2.k-widget .today-widget[data-type="weather"]', { timeout: 5000 })
+  const wsaved = (await overlay.evaluate(() => window.watson.getSettings())).today.layouts.all.find((c) => c.kind === 'widget')
+  assert(wsaved?.widget?.params.location === 'Lisbon', `widget: ${JSON.stringify(wsaved)}`)
+  // A new person gets a "Make Today yours" checklist; "Make it yours" ticked itself off with Edit. Put it away.
+  await win.waitForSelector('.setup-strip .setup-step.done[data-step="edit"]', { timeout: 3000 })
+  await win.click('.setup-strip .moment-x')
+  await win.waitForSelector('.setup-strip', { state: 'detached', timeout: 3000 })
+  // For you: one-tap asks that fit the view (nothing runs until tapped).
+  assert((await win.$$('.for-you .for-you-chip')).length > 0, 'no For you asks on Everything')
   // A view of your own, from the ideas; its settings remove it again.
   await win.click('.view-chip.add')
   await win.click('.view-idea:has-text("Fitness")')

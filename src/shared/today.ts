@@ -21,8 +21,8 @@ const BUILT_IN_DEFS: Record<string, ViewDef> = {
 }
 
 /** What a card shows. `reminders` can be pinned to one Reminders list ("School"). */
-export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'modes' | 'widgets' | 'agents' | 'insights' | 'suggestion' | 'inbox' | 'people'
-export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'done', 'modes', 'widgets', 'agents', 'insights', 'suggestion']
+export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'modes' | 'widgets' | 'agents' | 'insights' | 'suggestion' | 'inbox' | 'people' | 'widget'
+export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'done', 'modes', 'widgets', 'agents', 'insights', 'suggestion', 'widget']
 export const CARD_INFO: Record<CardKind, { title: string; about: string; multiple?: boolean; size: CardSize }> = {
   now: { title: 'Right now', about: 'AIs working, questions waiting on you, timers', size: 'full' },
   events: { title: 'Schedule', about: 'Today on a time line, from the calendars you pick for this view', size: 'full' },
@@ -35,10 +35,22 @@ export const CARD_INFO: Record<CardKind, { title: string; about: string; multipl
   agents: { title: 'AI team', about: 'Who is working, and a click to their desks', size: 'half' },
   insights: { title: 'This week', about: 'Requests, hand-offs, streak and cost', size: 'full' },
   suggestion: { title: 'Suggestion', about: 'One idea from your Brain', size: 'full' },
+  widget: { title: 'Widget', about: 'Weather, stocks, a clock and more, right on Today', multiple: true, size: 'half' },
 }
 
+/** Widgets that can sit on Today as cards of their own (drawn like the dashboard's), and the one thing each asks. */
+export const TODAY_WIDGETS: { kind: string; name: string; about: string; param?: { key: string; label: string; placeholder: string } }[] = [
+  { kind: 'weather', name: 'Weather', about: 'Here, or any city', param: { key: 'location', label: 'City', placeholder: 'Where you are (leave empty)' } },
+  { kind: 'clock', name: 'World Clock', about: 'Times in other cities', param: { key: 'cities', label: 'Cities', placeholder: 'London, Tokyo' } },
+  { kind: 'stock', name: 'Stocks', about: 'A price and its day', param: { key: 'symbol', label: 'Symbol', placeholder: 'AAPL' } },
+  { kind: 'nowPlaying', name: 'Now Playing', about: 'Your music, with play and skip' },
+  { kind: 'notes', name: 'Notes', about: 'Your latest notes' },
+  { kind: 'battery', name: 'Battery', about: 'Charge and time left' },
+  { kind: 'timers', name: 'Timers', about: 'What’s counting down' },
+]
+
 export type CardSize = 'half' | 'full'
-export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string }
+export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string; widget?: { kind: string; params: Record<string, string> } }
 
 /** A calendar shown on Today: an Apple one by its name, or a linked feed (Google, Outlook…) by its id. */
 export type CalendarKey = `apple:${string}` | `feed:${string}`
@@ -59,6 +71,10 @@ export type TodayPrefs = {
   people: string[]
   /** Moments put away for today ("record this class"): `${kind}:${eventStart}`. */
   dismissed: string[]
+  /** The "Make Today yours" checklist was finished or put away. */
+  setupDone: boolean
+  /** Edit was used at least once (a step of that checklist). */
+  edited: boolean
 }
 
 let seq = 0
@@ -116,12 +132,31 @@ export function viewHints(names: string[]): { school: boolean; work: boolean } {
 
 export function defaultToday(hints?: { school: boolean; work: boolean }): TodayPrefs {
   const views = defaultViews(hints)
-  return { view: 'all', followFocus: true, views, layouts: Object.fromEntries(views.map((v) => [v.id, defaultLayout(v.id)])), focusViews: {}, calendars: {}, people: [], dismissed: [] }
+  return {
+    view: 'all',
+    followFocus: true,
+    views,
+    layouts: Object.fromEntries(views.map((v) => [v.id, defaultLayout(v.id)])),
+    focusViews: {},
+    calendars: {},
+    people: [],
+    dismissed: [],
+    setupDone: false,
+    edited: false,
+  }
 }
 
 const isKind = (v: unknown): v is CardKind => typeof v === 'string' && (CARD_KINDS as string[]).includes(v)
 const isIcon = (v: unknown): v is ViewIcon => v === 'all' || (typeof v === 'string' && (VIEW_ICONS as string[]).includes(v))
 const cleanName = (v: unknown, n = 40) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '')
+
+function cleanWidget(w: unknown): TodayCard['widget'] | null {
+  const o = w as TodayCard['widget']
+  if (!o || !TODAY_WIDGETS.some((x) => x.kind === o.kind)) return null
+  const params: Record<string, string> = {}
+  for (const [k, v] of Object.entries(o.params ?? {})) if (typeof v === 'string' && v.trim() && /^[a-z]{1,12}$/i.test(k)) params[k] = v.trim().slice(0, 120)
+  return { kind: o.kind, params }
+}
 
 function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
   if (!Array.isArray(list)) return fallback
@@ -133,7 +168,9 @@ function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
       kind: c.kind,
       size: (c.size === 'full' ? 'full' : 'half') as CardSize,
       ...(typeof c.list === 'string' && c.list.trim() ? { list: c.list.trim().slice(0, 60) } : {}),
+      ...(c.kind === 'widget' && cleanWidget(c.widget) ? { widget: cleanWidget(c.widget)! } : {}),
     }))
+    .filter((c) => c.kind !== 'widget' || c.widget)
     .filter((c) => {
       const key = CARD_INFO[c.kind].multiple ? c.id : c.kind
       if (seen.has(key) || seen.has(c.id)) return false
@@ -182,6 +219,8 @@ export function cleanToday(raw: unknown, hints?: { school: boolean; work: boolea
     calendars,
     people,
     dismissed,
+    setupDone: r.setupDone === true,
+    edited: r.edited === true,
   }
 }
 
@@ -241,9 +280,25 @@ export function addCard(p: TodayPrefs, view: TodayView, kind: CardKind, list?: s
   return withLayout(p, view, next)
 }
 
+/** A widget as a card of its own ("Weather in Lisbon"), half width. */
+export function addWidget(p: TodayPrefs, view: TodayView, kind: string, params: Record<string, string> = {}, at?: number): TodayPrefs {
+  const w = cleanWidget({ kind, params })
+  if (!w) return p
+  const next = [...cardsOf(p, view)]
+  next.splice(at === undefined ? next.length : Math.max(0, Math.min(next.length, at)), 0, { id: newId(`w-${kind}`), kind: 'widget', size: 'half', widget: w })
+  return withLayout(p, view, next)
+}
+
+/** A widget card's title: its kind's name, and the city or symbol it shows. */
+export function widgetTitle(w: { kind: string; params: Record<string, string> }): string {
+  const name = TODAY_WIDGETS.find((x) => x.kind === w.kind)?.name ?? 'Widget'
+  const what = w.params.location || w.params.symbol?.toUpperCase() || ''
+  return what ? `${name} · ${what}` : name
+}
+
 /** Cards that can still be added to a view. */
 export function addable(p: TodayPrefs, view: TodayView): CardKind[] {
-  return CARD_KINDS.filter((k) => CARD_INFO[k].multiple || !cardsOf(p, view).some((c) => c.kind === k))
+  return CARD_KINDS.filter((k) => k !== 'widget').filter((k) => CARD_INFO[k].multiple || !cardsOf(p, view).some((c) => c.kind === k))
 }
 
 export function resetView(p: TodayPrefs, view: TodayView): TodayPrefs {
@@ -435,5 +490,37 @@ export function shownSizes(cards: { size: CardSize }[]): CardSize[] {
     out.push('half')
     col = col === 0 ? 1 : 0
   })
+  return out
+}
+
+// ---- For you: a few one-tap asks that fit the view and the moment (nothing runs until you tap) ----
+
+export type ForYou = { id: string; label: string; ask: string }
+export type ForYouContext = { hour: number; overdue: number; unread: number; next?: { title: string; start: number } | null; now: number }
+
+/** Up to three asks for this view and time of day: a morning brief, getting ready for what's next, what's due. */
+export function forYou(view: TodayView, c: ForYouContext): ForYou[] {
+  const out: ForYou[] = []
+  const add = (id: string, label: string, ask: string) => out.length < 3 && !out.some((x) => x.id === id) && out.push({ id, label, ask })
+  const soon = c.next && c.next.start > c.now && c.next.start - c.now < 2 * 3600_000 ? c.next : null
+  if (c.hour >= 5 && c.hour < 11) add('brief', 'Daily brief', 'daily brief')
+  if (view === 'school') {
+    if (soon) add('prep', `Get ready for ${soon.title}`, `Help me get ready for ${soon.title}: what should I review?`)
+    add('due', 'What’s due this week?', 'What’s due this week in my reminders and calendar?')
+    add('study', 'Study Buddy', 'Start Study Buddy mode')
+    add('plan', 'Plan study time', 'Plan my week')
+  } else if (view === 'work') {
+    if (soon) add('prep', `Prep for ${soon.title}`, `Help me prepare for ${soon.title}`)
+    if (c.unread > 0) add('triage', `Sort ${c.unread} unread`, 'Triage my unread mail')
+    add('plan', 'Plan my week', 'Plan my week')
+  } else if (view === 'personal') {
+    add('weekend', 'This weekend', 'What’s on my calendar this weekend?')
+    add('weather', 'Weather this week', 'What’s the weather this week?')
+  } else {
+    if (c.overdue > 0) add('overdue', `${c.overdue} overdue`, 'What’s overdue in my reminders?')
+    if (soon) add('prep', `Ready for ${soon.title}?`, `Help me get ready for ${soon.title}`)
+    if (c.unread > 0) add('triage', `Sort ${c.unread} unread`, 'Triage my unread mail')
+  }
+  if (c.hour >= 18) add('tomorrow', 'Tomorrow at a glance', 'What’s on my calendar tomorrow?')
   return out
 }

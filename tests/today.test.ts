@@ -226,3 +226,31 @@ test('shownSizes: a half card alone on its row fills it; pairs stay halves', asy
   assert.deepEqual(shownSizes([h, h, h]), ['half', 'half', 'full'])
   assert.deepEqual(shownSizes([f, h, h, h, h]), ['full', 'half', 'half', 'half', 'half'])
 })
+
+test('For you: asks that fit the view and the hour, three at most', async () => {
+  const { forYou, addWidget, widgetTitle, cleanToday, defaultToday } = await import('../src/shared/today.ts')
+  const now = new Date(2026, 11, 2, 9).getTime()
+  const next = { title: 'HIST 201', start: now + 3600_000 }
+  const school = forYou('school', { hour: 9, overdue: 0, unread: 0, next, now })
+  assert.deepEqual(
+    school.map((x) => x.id),
+    ['brief', 'prep', 'due'],
+  )
+  assert.equal(school[1].label, 'Get ready for HIST 201')
+  assert.deepEqual(
+    forYou('work', { hour: 14, overdue: 0, unread: 4, next: null, now }).map((x) => x.label),
+    ['Sort 4 unread', 'Plan my week'],
+  )
+  assert.deepEqual(
+    forYou('all', { hour: 20, overdue: 2, unread: 0, next: null, now }).map((x) => x.id),
+    ['overdue', 'tomorrow'],
+  )
+  // Widgets as cards: kept with their city; unknown kinds dropped on load.
+  let p = addWidget(defaultToday(), 'all', 'weather', { location: 'Lisbon' })
+  const w = p.layouts.all.at(-1)!
+  assert.equal(w.kind, 'widget')
+  assert.equal(widgetTitle(w.widget!), 'Weather · Lisbon')
+  p = cleanToday({ ...p, layouts: { all: [...p.layouts.all, { id: 'x', kind: 'widget', size: 'half', widget: { kind: 'rm -rf', params: {} } }] } })
+  assert.equal(p.layouts.all.filter((c) => c.kind === 'widget').length, 1)
+  assert.equal(p.setupDone, false)
+})
