@@ -309,6 +309,14 @@ class CodingAgents {
     this.deps?.changed(v)
   }
 
+  /** Tests: forget every session and limit read so far (files are read again from their start). */
+  forget() {
+    this.files.clear()
+    this.limits = { at: 0 }
+    this.lastView = ''
+    this.publish(Date.now())
+  }
+
   /** For a turn's note: only when a plan is nearly used up. */
   note(now = Date.now()): string {
     return limitsNote({ ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) }, now, (t) =>

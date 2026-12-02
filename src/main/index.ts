@@ -5453,6 +5453,8 @@ function startConnections() {
 // (unless `keep`, for scenarios that build on the one before) the remembered chats and hand-offs too.
 if (process.env.WATSON_FAKE_OS) {
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
+    // Coding agents read in an earlier scenario (and their plan limits) don't carry over.
+    if (!keep) codingAgents.forget()
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
     store.set({ tucked: false, shelfOpen: false, nowPlaying: null })

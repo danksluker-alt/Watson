@@ -299,7 +299,7 @@ export function limitsNote(limits: Partial<Record<'claude' | 'codex', PlanLimit[
     const tight = (list ?? []).filter((l) => l.usedPercent >= 85 && (!l.resetsAt || l.resetsAt > now)).sort((a, b) => b.usedPercent - a.usedPercent)[0]
     if (tight)
       lines.push(
-        `${who === 'claude' ? 'Claude' : 'Codex/ChatGPT'}'s plan is at ${tight.usedPercent}% of its ${tight.label.toLowerCase()} limit${tight.resetsAt ? ` (resets ${fmt(tight.resetsAt)})` : ''}`,
+        `${who === 'claude' ? 'Claude' : 'Codex/ChatGPT'}'s plan is at ${tight.usedPercent}% of its ${tight.label.toLowerCase()} limit${tight.resetsAt ? `, resetting at ${fmt(tight.resetsAt)}` : ''}`,
       )
   }
   return lines.length ? `${lines.join('; ')}. For a hand-off, prefer another AI unless the user named that one, and say why in a few words.` : ''

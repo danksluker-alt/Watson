@@ -130,7 +130,7 @@ test('the model hears about limits only when one is nearly used up', () => {
   assert.equal(limitsNote({ claude: [{ label: '5-hour', usedPercent: 40 }] }, T0, fmt), '')
   assert.match(
     limitsNote({ claude: [{ label: '5-hour', usedPercent: 93, resetsAt: T0 + 1000 }] }, T0, fmt),
-    /^Claude's plan is at 93% of its 5-hour limit \(resets 3:40 PM\)\. For a hand-off, prefer another AI/,
+    /^Claude's plan is at 93% of its 5-hour limit, resetting at 3:40 PM\. For a hand-off, prefer another AI/,
   )
   // A window that already reset doesn't count.
   assert.equal(limitsNote({ codex: [{ label: '5-hour', usedPercent: 99, resetsAt: T0 - 1 }] }, T0, fmt), '')
