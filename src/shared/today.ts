@@ -162,3 +162,23 @@ export function dueLabel(due: number, now: number): { text: string; overdue: boo
   if (days < 7) return { text: `${d.toLocaleDateString('en-US', { weekday: 'long' })} ${time}`, overdue, soon: false }
   return { text: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }), overdue, soon: false }
 }
+
+/**
+ * The sizes cards are drawn at: a half card with no partner on its row (a full card or the end comes next) fills the
+ * row, so the page never shows a half card beside an empty gap. The saved sizes don't change.
+ */
+export function shownSizes(cards: { size: CardSize }[]): CardSize[] {
+  const out: CardSize[] = []
+  let col = 0
+  cards.forEach((c, i) => {
+    if (c.size === 'full') {
+      col = 0
+      return void out.push('full')
+    }
+    const next = cards[i + 1]
+    if (col === 0 && (!next || next.size === 'full')) return void out.push('full')
+    out.push('half')
+    col = col === 0 ? 1 : 0
+  })
+  return out
+}

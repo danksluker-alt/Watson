@@ -13678,7 +13678,9 @@ html[data-appearance='glass'] .card {
     transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
     filter 0.3s ease;
 }
-.pill.music-on .pill-orb {
+.pill.music-on .pill-orb,
+/* AI logos lead the note: the orb steps aside the same way (Watson's face stays at the end). */
+.pill.logos-on .pill-orb:not(.pill-mark) {
   max-width: 0;
   margin-right: -9px;
   opacity: 0;
@@ -13718,7 +13720,7 @@ html[data-appearance='glass'] .card {
 }
 .room-floor {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 10px;
 }
 .desk {
@@ -13840,6 +13842,9 @@ html[data-appearance='glass'] .card {
 .desk-name {
   font: 600 13px/1.2 var(--display);
   color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .desk-status {
   font-size: 11px;
@@ -13849,11 +13854,22 @@ html[data-appearance='glass'] .card {
   text-overflow: ellipsis;
 }
 .desk-count {
-  font: 500 11px/1 var(--mono);
-  color: var(--label-2);
-  padding: 4px 6px;
+  /* Today's count as the same small badge as the sidebar's (the words are in its tooltip), so names and statuses
+     get the room. */
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
   border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 /* Worker motion (two-frame poses take turns, like a sprite) */
@@ -14983,7 +14999,10 @@ html[data-appearance='glass'] .card {
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-pill);
-  font: 600 11px/1 inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--label-2);
   background: rgba(255, 255, 255, 0.08);

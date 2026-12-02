@@ -20,6 +20,7 @@ import {
   resetView,
   resizeCard,
   setCardList,
+  shownSizes,
   VIEW_LABEL,
   VIEWS,
   type CardKind,
@@ -106,6 +107,7 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const p = prefs ?? cleanToday(null)
   const { view, byFocus } = activeView(p, focus)
   const cards = p.layouts[view]
+  const sizes = shownSizes(cards)
   const pickView = (v: TodayView | 'auto') => save({ ...p, view: v })
 
   const onDrop = (e: DragEvent, target: string) => {
@@ -156,6 +158,7 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           <CardFrame
             key={c.id}
             c={c}
+            shown={editing ? c.size : sizes[i]}
             editing={editing}
             first={i === 0}
             last={i === cards.length - 1}
@@ -308,6 +311,8 @@ function AddCards({ kinds, onAdd, onClose }: { kinds: CardKind[]; onAdd: (k: Car
 /** One card's frame: in Customize, a grip to drag, arrows, a size switch, remove, and a list picker. */
 function CardFrame(props: {
   c: TodayCard
+  /** The size it's drawn at (a half card alone on its row fills it; Customize shows the saved size). */
+  shown: 'half' | 'full'
   editing: boolean
   first: boolean
   last: boolean
@@ -321,7 +326,7 @@ function CardFrame(props: {
   onRemove: () => void
   onList: (l: string) => void
 }) {
-  const { c, editing } = props
+  const { c, editing, shown } = props
   const [over, setOver] = useState(false)
   const [lists, setLists] = useState<string[] | null>(null)
   useEffect(() => {
@@ -329,7 +334,7 @@ function CardFrame(props: {
   }, [editing, c.kind, lists])
   return (
     <section
-      className={`today-card2 k-${c.kind} ${c.size}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}`}
+      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}`}
       data-card={c.id}
       data-kind={c.kind}
       draggable={editing}

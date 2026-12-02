@@ -126,8 +126,8 @@ function DeskCard({ d, now, onOpen, links }: { d: Desk; now: number; onOpen: () 
         </div>
         {links && <AgentLinksBadge links={links} agent={d.name} />}
         {d.today > 0 && (
-          <span className="desk-count" title={`${d.today} today · about ${total} tokens (estimated from the text)`}>
-            {d.today} today
+          <span className="desk-count" title={`${d.today} today · about ${total} tokens (estimated from the text)`} aria-label={`${d.today} today`}>
+            {d.today}
           </span>
         )}
         <span className="desk-open" aria-hidden>

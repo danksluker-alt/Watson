@@ -771,7 +771,7 @@ export function Overlay() {
   // While a song's controls show on hover they take the face's place at the end (it steps aside, then comes back).
   const faceAside = quick && shown?.tone === 'music'
   const faceW = face && mode === 'pill' && !circle && !faceAside && !faceOnly ? 32 : 0
-  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0) : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -908,7 +908,7 @@ export function Overlay() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') window.watson.toggleListen()
                 }}
-                className={`pill${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
+                className={`pill${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
                 {...hold.handlers}
                 onContextMenu={(e) => {
                   e.preventDefault()

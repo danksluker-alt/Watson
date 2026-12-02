@@ -950,3 +950,7 @@
 - Website widgets: `withoutSessionKey` (shared/webclips.ts) retries an address whose first folder is a session code
   (BYU Learning Suite `/.IqAf/…`) without it when the page asks to sign in; a failed capture keeps the last good reading
   for up to a day (`triedAt` keeps it from retrying on every request).
+- Polish rules: one count badge everywhere (sidebar `.home-side .count`, Today `.card-head .today-count`, desks
+  `.desk-count`: 20 px pill, 11 px semibold, number only, words in the tooltip). Today draws a half card with no partner
+  on its row full width (`shownSizes` in shared/today.ts; Customize shows saved sizes). A pill note whose AI logos lead
+  (`logos-on`) hides the orb like a song does (the face stays at the end).

@@ -60,3 +60,12 @@ test('due labels', () => {
   assert.equal(dueLabel(new Date('2026-12-17T23:59:00').getTime(), now).text, 'Thu, Dec 17')
   assert.ok(dueLabel(new Date('2026-11-30T09:00:00').getTime(), now).overdue)
 })
+
+test('shownSizes: a half card alone on its row fills it; pairs stay halves', async () => {
+  const { shownSizes } = await import('../src/shared/today.ts')
+  const h = { size: 'half' as const }
+  const f = { size: 'full' as const }
+  assert.deepEqual(shownSizes([h, f, h, h, f]), ['full', 'full', 'half', 'half', 'full'])
+  assert.deepEqual(shownSizes([h, h, h]), ['half', 'half', 'full'])
+  assert.deepEqual(shownSizes([f, h, h, h, h]), ['full', 'half', 'half', 'half', 'half'])
+})
