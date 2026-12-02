@@ -1135,4 +1135,7 @@
   is known. "Right now" hides itself when nothing runs (Edit still shows it). Card edit bar: − in the corner, name (a reminders
   list picker instead), `.card-actions` = one size toggle (labelled with the size it makes) + up/down. "Add a calendar" goes back
   to where it was opened (`calBack`); the setup's "Your people" scrolls to People with its search open (`find`). Review harness:
-  `scripts/look-today.mjs <out>`.
+  `scripts/look-today.mjs <out>`. The face menu also creates a mode ("Create your own mode": name + what Watson does →
+  `saveMode`, then it starts). Calendar sources show real logos (`components/CalLogo.tsx`: Apple Calendar/Outlook = the Mac's
+  app icons via IPC `app:icon` → `appIcon`, Google Calendar/iCloud = simple-icons; our own drawing otherwise). The dashboard
+  shortcut (`.pill-quick:not(.live)`, `.pair-dash`) has the live talk button's hover glow.

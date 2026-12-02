@@ -50,6 +50,7 @@ const api: WatsonAPI = {
   spotifyDashboard: () => ipcRenderer.send('spotify:dashboard'),
   todayReminders: (list?: string) => ipcRenderer.invoke('today:reminders', list),
   todayCalendars: () => ipcRenderer.invoke('today:calendars'),
+  appIcon: (name: string) => ipcRenderer.invoke('app:icon', name),
   todayEvents: () => ipcRenderer.invoke('today:events'),
   todayHints: () => ipcRenderer.invoke('today:hints'),
   addCalendarFeed: (url: string, name?: string) => ipcRenderer.invoke('today:addFeed', url, name),

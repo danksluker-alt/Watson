@@ -63,6 +63,7 @@ const esc = async () => {
 await shot('page')
 await step('face-hover', () => home.hover('.today-face'))
 await step('face-menu', () => home.click('.today-face-tap'))
+await step('face-menu-new', () => home.click('.face-menu .face-mode.add'))
 await esc()
 await step('edit', () => home.click('.today-edit'))
 await step('edit-resize', () => home.click('.today-card2:first-child .size-switch button:not(.on)'))

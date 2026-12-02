@@ -216,7 +216,7 @@ export type FaceHat = 'none' | 'beanie' | 'top' | 'cap' | 'santa' | 'crown' | 'h
 export type FaceExtra = 'mustache' | 'bow' | 'lashes' | 'cheeks'
 
 /** Apps Watson draws a logo for: their real icon from the Mac (`icon`, a data URL) or a drawn stand-in. */
-export type AppMarkName = 'notes' | 'reminders' | 'messages' | 'whatsapp' | 'mail'
+export type AppMarkName = 'notes' | 'reminders' | 'messages' | 'whatsapp' | 'mail' | 'calendar' | 'outlook'
 
 export type ChoicesData = {
   question?: string
@@ -777,6 +777,8 @@ export type WatsonAPI = {
   /** Open reminders for a Today card (one list, or all) and the names of every list. */
   todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
   /** The Mac's calendars (named as their events name them) and the linked ones (Google, Outlook… by iCal address). */
+  /** A Mac app's own icon (Calendar, Outlook…) as a data URL, or undefined (not installed, tests). */
+  appIcon: (name: AppMarkName) => Promise<string | undefined>
   todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
   /** Today's events from every calendar (the page filters them per view). */
   todayEvents: () => Promise<{ events: CalEvent[]; note?: string }>

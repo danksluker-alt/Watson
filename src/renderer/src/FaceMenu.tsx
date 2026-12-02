@@ -8,6 +8,22 @@ import { Orb } from './components/Orb'
 export function FaceMenu({ s, onEdit, onAllModes, onClose }: { s: UIState | null; onEdit: () => void; onAllModes: () => void; onClose: () => void }) {
   const [list, setList] = useState<Mode[] | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  // Your own mode, made right here: a name and what Watson should do; saved, then he goes into it.
+  const [making, setMaking] = useState(false)
+  const [name, setName] = useState('')
+  const [desc, setDesc] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const create = async () => {
+    if (!name.trim() || !desc.trim() || busy) return
+    setBusy(true)
+    const r = await window.watson.saveMode(name.trim(), desc.trim())
+    setBusy(false)
+    if (!r.ok) return setErr(r.error ?? 'Couldn’t save it.')
+    const made = (await window.watson.modes()).modes.filter((m) => m.custom && m.name.toLowerCase() === name.trim().toLowerCase()).at(-1)
+    if (made) window.watson.startMode(made.id)
+    onClose()
+  }
   useEffect(() => {
     const load = () => void window.watson.modes().then((r) => setList(r.modes))
     load()
@@ -20,7 +36,11 @@ export function FaceMenu({ s, onEdit, onAllModes, onClose }: { s: UIState | null
       if (ref.current?.contains(t) || t?.closest?.('.today-face')) return
       onClose()
     }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), onClose())
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      onClose()
+    }
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('keydown', key, true)
     return () => {
@@ -64,6 +84,41 @@ export function FaceMenu({ s, onEdit, onAllModes, onClose }: { s: UIState | null
           )
         })}
       </div>
+      {making ? (
+        <form
+          className="face-mode-new"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void create()
+          }}
+        >
+          <input value={name} onChange={(e) => (setName(e.target.value), setErr(''))} placeholder="Name, like Spanish Coach" maxLength={40} aria-label="Mode name" autoFocus />
+          <textarea
+            value={desc}
+            onChange={(e) => (setDesc(e.target.value), setErr(''))}
+            placeholder="What Watson does in it: “Talk to me only in Spanish and correct my mistakes.”"
+            rows={3}
+            aria-label="What Watson does in this mode"
+            onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && (e.preventDefault(), void create())}
+          />
+          {err && <p className="face-mode-err">{err}</p>}
+          <div className="face-mode-new-bar">
+            <button type="button" className="glass-btn quiet" onClick={() => setMaking(false)}>
+              Cancel
+            </button>
+            <button className="glass-btn on" disabled={!name.trim() || !desc.trim() || busy}>
+              {busy ? 'Saving…' : 'Create and start'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button className="face-mode add" role="menuitem" onClick={() => setMaking(true)}>
+          <span className="face-mode-orb plus" aria-hidden>
+            +
+          </span>
+          <span className="face-mode-name">Create your own mode</span>
+        </button>
+      )}
       <div className="face-menu-foot">
         <button className="glass-btn" role="menuitem" onClick={() => (onClose(), onEdit())}>
           <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>

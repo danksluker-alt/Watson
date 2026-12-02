@@ -4317,6 +4317,8 @@ const APP_PATHS: Record<AppMarkName, string[]> = {
   messages: ['/System/Applications/Messages.app'],
   mail: ['/System/Applications/Mail.app'],
   whatsapp: ['/Applications/WhatsApp.app'],
+  calendar: ['/System/Applications/Calendar.app'],
+  outlook: ['/Applications/Microsoft Outlook.app'],
 }
 const appIconCache = new Map<AppMarkName, string | null>()
 /** The app's own icon as a small data URL (cached), or undefined (tests, or the app isn't there: a drawn mark is used). */
@@ -5645,6 +5647,7 @@ function registerIpc() {
   })
   ipcMain.on('focus:refresh', () => focusWatch.read())
   // ---- Today: calendars per view (Apple's by name, linked Google/iCal feeds), people, setup pages ----
+  ipcMain.handle('app:icon', async (_e, name: unknown) => (typeof name === 'string' && name in APP_PATHS ? appIcon(name as AppMarkName) : undefined))
   ipcMain.handle('today:calendars', async () => {
     let apple: { name: string; color: string }[] = []
     if (helper.ready && Date.now() - appleCalendars.at < 5 * 60_000) apple = appleCalendars.list

@@ -21,7 +21,8 @@ import {
   type TodayView,
   type ViewIcon,
 } from '@shared/today'
-import { Calendar, Check, Close, Envelope, Globe, Lock, Moon, Plus, Sparkle, Trash } from './components/Icons'
+import { CalLogo } from './components/CalLogo'
+import { Calendar, Check, Close, Envelope, Lock, Moon, Plus, Sparkle, Trash } from './components/Icons'
 
 export type Calendars = { apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }
 
@@ -162,7 +163,7 @@ export const calKeys = (c: Calendars | null): CalendarKey[] => [...(c?.apple ?? 
 /** The calendars a view shows: a switch per calendar, grouped by where it comes from, and "Add a calendar". */
 export function CalendarList({ p, view, cals, onSave, onAdd }: { p: TodayPrefs; view: TodayView; cals: Calendars | null; onSave: (p: TodayPrefs) => void; onAdd: () => void }) {
   const all = calKeys(cals)
-  const row = (key: CalendarKey, name: string, color: string, sub?: string) => {
+  const row = (key: CalendarKey, name: string, color: string, sub?: string, src?: CalendarFeedInfo['source']) => {
     const on = calendarShown(p, view, key)
     return (
       <button key={key} className={`cal-row${on ? ' on' : ''}`} role="switch" aria-checked={on} onClick={() => onSave(toggleCalendar(p, view, key, all))} data-cal={key}>
@@ -170,7 +171,11 @@ export function CalendarList({ p, view, cals, onSave, onAdd }: { p: TodayPrefs; 
           {on && <Check size={9} />}
         </i>
         <span className="cal-name">{name}</span>
-        {sub && <span className="cal-sub">{sub}</span>}
+        {sub && (
+          <span className="cal-sub">
+            {src && <CalLogo src={src} size={14} />} {sub}
+          </span>
+        )}
       </button>
     )
   }
@@ -180,10 +185,14 @@ export function CalendarList({ p, view, cals, onSave, onAdd }: { p: TodayPrefs; 
         <div className="card-skeleton" aria-hidden />
       ) : (
         <>
-          {cals.apple.length > 0 && <h4>On this Mac</h4>}
+          {cals.apple.length > 0 && (
+            <h4 className="cal-group">
+              <CalLogo src="apple" size={16} /> Calendar on this Mac
+            </h4>
+          )}
           {cals.apple.map((c) => row(`apple:${c.name}`, c.name, c.color))}
-          {cals.feeds.length > 0 && <h4>Linked</h4>}
-          {cals.feeds.map((f) => row(`feed:${f.id}`, f.name, f.color, f.source === 'google' ? 'Google' : f.source === 'outlook' ? 'Outlook' : f.source === 'icloud' ? 'iCloud' : 'iCal'))}
+          {cals.feeds.length > 0 && <h4 className="cal-group">Linked</h4>}
+          {cals.feeds.map((f) => row(`feed:${f.id}`, f.name, f.color, f.source === 'google' ? 'Google' : f.source === 'outlook' ? 'Outlook' : f.source === 'icloud' ? 'iCloud' : 'iCal', f.source))}
           {!all.length && <p className="card-empty">No calendars yet. Watson reads the Mac’s Calendar app, or a calendar you link.</p>}
         </>
       )}
@@ -391,36 +400,28 @@ export function AddCalendarSheet({ onClose, onAdded }: { onClose: () => void; on
       <Sheet title="Add a calendar" onClose={onClose}>
         <div className="cal-sources">
           <button className="cal-source" onClick={() => setSrc('google')} data-src="google">
-            <span className="src-logo google" aria-hidden>
-              G
-            </span>
+            <CalLogo src="google" size={32} />
             <span>
               <b>Google Calendar</b>
               <em>Link a calendar by its private address</em>
             </span>
           </button>
           <button className="cal-source" onClick={() => setSrc('outlook')} data-src="outlook">
-            <span className="src-logo outlook" aria-hidden>
-              O
-            </span>
+            <CalLogo src="outlook" size={32} />
             <span>
               <b>Outlook</b>
               <em>A published calendar link</em>
             </span>
           </button>
           <button className="cal-source" onClick={() => setSrc('icloud')} data-src="icloud">
-            <span className="src-logo icloud" aria-hidden>
-              <Globe size={13} />
-            </span>
+            <CalLogo src="icloud" size={32} />
             <span>
               <b>iCloud or another Apple ID</b>
               <em>A shared calendar link</em>
             </span>
           </button>
           <button className="cal-source" onClick={() => setSrc('other')} data-src="other">
-            <span className="src-logo other" aria-hidden>
-              <Calendar size={13} />
-            </span>
+            <CalLogo src="other" size={32} />
             <span>
               <b>Any iCal link</b>
               <em>Sports, school, holidays…</em>
