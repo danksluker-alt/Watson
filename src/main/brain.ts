@@ -551,7 +551,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'type_text',
       description:
-        'Put text where the user needs it: into = "app" pastes it at the cursor of the app they were in before calling Watson (a field, a document, a chat box; Return is never pressed, nothing is sent), "clipboard" puts it on the clipboard for them to paste ("copy that", "copy this address"). For copying something from one place to another: read it (look, read_clipboard), then type_text it.',
+        'Put text where the user needs it: into = "app" pastes it at the cursor of the app they were in before calling Watson (a field, a document, a chat box; Return is never pressed, nothing is sent), "clipboard" puts it on the clipboard for them to paste ("copy that", "copy this address"; with Handoff on it pastes on their iPhone too). When they ask you to write something AND copy it ("write a Christmas post for my profile and copy it"), write it, show it with show_panel, then type_text it to the clipboard in the same turn, as plain text (no Markdown marks). For copying something from one place to another: read it (look, read_clipboard), then type_text it.',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, into: { type: 'string', enum: ['app', 'clipboard'] } }, required: ['text'] },
     },
     {

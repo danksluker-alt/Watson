@@ -9,11 +9,15 @@ const view = hash === 'workers' ? 'workers' : hash.startsWith('lights') ? 'light
 document.documentElement.dataset.view = view
 
 // The look chosen in Settings (accent colour, glass or dark) applies to every Watson window.
-const applyLook = (st: { accent?: string; appearance?: string } | null) => {
+const applyLook = (st: { accent?: string; appearance?: string; faceShell?: string; faceHat?: string; faceExtras?: string[] } | null) => {
   if (!st) return
   const de = document.documentElement
   if (st.accent) de.dataset.accent = st.accent
   if (st.appearance) de.dataset.appearance = st.appearance
+  // Watson's face everywhere (pill, notch, dashboard): its head colour and hat (mascot.css reads these).
+  if (st.faceShell) de.dataset.faceShell = st.faceShell
+  if (st.faceHat) de.dataset.faceHat = st.faceHat
+  if (st.faceExtras) de.dataset.faceExtras = st.faceExtras.join(' ')
 }
 void window.watson?.getState?.().then(applyLook).catch(() => {})
 window.watson?.onState?.(applyLook)

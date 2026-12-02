@@ -5,6 +5,12 @@
 // calendars linked by address). Rules in src/shared/today.ts, saved in settings `today`; cards in TodayCards.tsx,
 // sheets in TodaySheets.tsx.
 import { Mascot } from './components/Mascot'
+import { FaceEditor } from './FaceEditor'
+import type { Mood } from '@shared/mascot'
+
+type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
+const REACTIONS: Reaction[] = ['hop', 'wink', 'wow', 'spin']
+const REACTION_MOOD: Record<Reaction, Mood> = { hop: 'hello', wink: 'ok', wow: 'eager', spin: 'done' }
 import { moodOf } from '@shared/mascot'
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -149,6 +155,21 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
     setDragId(null)
   }
 
+  // The face: a tap makes him react (hop, wink, look around, wide eyes) and shows the pen that opens his editor.
+  const [reaction, setReaction] = useState<{ kind: Reaction; n: number } | null>(null)
+  const [penShown, setPenShown] = useState(false)
+  const [faceEditor, setFaceEditor] = useState(false)
+  useEffect(() => {
+    if (!reaction) return
+    const t = setTimeout(() => setReaction(null), 1400)
+    return () => clearTimeout(t)
+  }, [reaction])
+  useEffect(() => {
+    if (!penShown) return
+    const t = setTimeout(() => setPenShown(false), 5000)
+    return () => clearTimeout(t)
+  }, [penShown, reaction])
+
   // The day at a glance, under the greeting: what's left, what's due, who's working.
   const left = (viewEvents ?? []).filter((e) => !e.allDay && e.end > now.getTime()).length
   const working = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status)).length + (s?.coding?.sessions ?? []).filter((c) => c.working).length
@@ -158,13 +179,31 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
 
   return (
     <div className={`today-page${editing ? ' editing' : ''}`} data-view={view}>
+      {faceEditor && <FaceEditor onClose={() => setFaceEditor(false)} />}
       <header className="today-hero">
         {s?.face !== false ? (
-          <span className="today-face" title="Watson">
+          <span className={`today-face${reaction ? ` react-${reaction.kind}` : ''}${penShown ? ' pen-shown' : ''}`} key={reaction?.n ?? 0}>
+            <button
+              className="today-face-tap"
+              aria-label="Watson (tap him)"
+              title="Tap me"
+              onClick={() => {
+                // A tap: a different little reaction each time, and the pen to edit him shows for a few seconds.
+                setReaction((r) => ({ kind: REACTIONS[((r?.n ?? -1) + 1) % REACTIONS.length], n: (r?.n ?? -1) + 1 }))
+                setPenShown(true)
+              }}
+            />
+            <button className="today-face-pen" aria-label="Edit Watson" title="Edit Watson: head, hat, eyes, voice" onClick={() => setFaceEditor(true)}>
+              <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
+                <path d="M11.2 2.2a1.6 1.6 0 0 1 2.3 2.3L5.4 12.6l-3 .8.8-3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+              </svg>
+            </button>
             <Mascot
               finish={s?.faceFinish ?? 'phosphor'}
               mood={
-                hello && s?.phase === 'idle'
+                reaction && s?.phase === 'idle'
+                  ? REACTION_MOOD[reaction.kind]
+                  : hello && s?.phase === 'idle'
                   ? 'hello'
                   : moodOf({
                       phase: s?.phase ?? 'idle',

@@ -234,6 +234,10 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
           <path d={visor} fill={`url(#${id}g)`} />
           <g clipPath={`url(#${id}c)`}>
             <rect className="m-screen" x="13" y="31" width="74" height="44" />
+            <g className="m-x m-x-cheeks">
+              <ellipse cx="27" cy="63.5" rx="5.6" ry="3.1" fill="#ff8fb4" opacity="0.62" />
+              <ellipse cx="73" cy="63.5" rx="5.6" ry="3.1" fill="#ff8fb4" opacity="0.62" />
+            </g>
             <g mask={`url(#${id}m)`}>
               <g className="m-eyes" filter={`url(#${id}w)`}>
                 <g className="m-eyepos" style={eye(0)}>
@@ -243,11 +247,74 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
                   <rect className="m-eye" x="56" y="41" width="12" height="17" rx="5.5" />
                 </g>
               </g>
+              {/* Eyelashes: crisp (outside the glow), on each eye's outer corner, under the lids so they blink with it. */}
+              <g className="m-x m-x-lashes">
+                <g className="m-eyepos" style={eye(0)}>
+                  <path className="m-lash" d="M32.4 45.2 Q30.4 44.6 29 43.2 M33.4 42.7 Q31.6 41.6 30.7 40.4" />
+                </g>
+                <g className="m-eyepos" style={eye(1)}>
+                  <path className="m-lash" d="M67.6 45.2 Q69.6 44.6 71 43.2 M66.6 42.7 Q68.4 41.6 69.3 40.4" />
+                </g>
+              </g>
             </g>
             {fine && <rect className="m-scan" x="13" y="31" width="74" height="44" fill={`url(#${id}l)`} />}
           </g>
           <path d={visor} fill="none" stroke="#000" strokeOpacity="0.4" strokeWidth="0.8" />
           <rect x="22" y="33.5" width="56" height="7" rx="3.5" fill={`url(#${id}h)`} />
+          {/* Extras (Today → the face's pen), shown by html[data-face-extras] (mascot.css). They're part of the head, so they
+              hop, squash and tilt with it; the lashes ride on the eyes (below), so they blink with them. */}
+          <g className="m-x m-x-mustache">
+            <path d="M50 79.5 C46 76.5 40 76 35.5 78.5 C32 80.5 30 84 26.5 83.6 C29 87.5 36 88 41 85.8 C45 84 48 82.5 50 82 C52 82.5 55 84 59 85.8 C64 88 71 87.5 73.5 83.6 C70 84 68 80.5 64.5 78.5 C60 76 54 76.5 50 79.5 Z" fill="#4a3426" />
+            <path d="M37 79.8 C41 78.6 45 79 48 80.4" stroke="#fff" strokeOpacity="0.16" strokeWidth="0.9" fill="none" strokeLinecap="round" />
+          </g>
+          {/* Hats (Today → the face's pen): all drawn here, the chosen one shown by html[data-face-hat] (mascot.css). */}
+        <g className="m-hats">
+          <g className="m-hat m-hat-beanie">
+            <path d="M11 33 Q12 3 50 3 Q88 3 89 33 Z" fill="#3a5bd9" />
+            <path d="M22 9 Q50 -1 78 9" stroke="#fff" strokeOpacity="0.18" strokeWidth="3" fill="none" />
+            <rect x="9" y="26" width="82" height="11" rx="5.5" fill="#2c46b0" />
+            <path d="M14 31.5 H86" stroke="#fff" strokeOpacity="0.15" strokeWidth="1.2" strokeDasharray="2 2.4" />
+            <circle cx="50" cy="1" r="6" fill="#f2f2f2" />
+          </g>
+          <g className="m-hat m-hat-top">
+            <ellipse cx="50" cy="15" rx="31" ry="5.5" fill="#17171b" />
+            <rect x="33" y="-17" width="34" height="32" rx="3" fill="#202026" />
+            <rect x="33" y="6" width="34" height="6" fill="#b3263a" />
+            <rect x="36" y="-14" width="6" height="26" rx="3" fill="#fff" opacity="0.08" />
+          </g>
+          <g className="m-hat m-hat-cap">
+            <path d="M14 30 Q15 4 50 4 Q85 4 86 30 Z" fill="#e0433b" />
+            <path d="M60 27 Q92 24 99 33 Q84 35 60 33 Z" fill="#b8302a" />
+            <path d="M50 4 V29" stroke="#000" strokeOpacity="0.12" strokeWidth="1" />
+            <circle cx="50" cy="4.5" r="2.4" fill="#b8302a" />
+          </g>
+          <g className="m-hat m-hat-santa">
+            <path d="M14 28 Q26 -16 70 -9 Q86 -5 92 9 Q74 6 86 28 Z" fill="#d8262e" />
+            <path d="M30 10 Q50 -8 74 -4" stroke="#fff" strokeOpacity="0.15" strokeWidth="3" fill="none" />
+            <rect x="8" y="23" width="84" height="12" rx="6" fill="#f7f4ef" />
+            <circle cx="92" cy="9" r="6.5" fill="#f7f4ef" />
+          </g>
+          <g className="m-hat m-hat-crown">
+            <path d="M23 24 L26 2 L38 13 L50 -3 L62 13 L74 2 L77 24 Z" fill="#f0c247" stroke="#b48a1c" strokeWidth="1" strokeLinejoin="round" />
+            <rect x="22" y="21" width="56" height="7" rx="2" fill="#e0ae2c" />
+            <circle cx="50" cy="24.5" r="2.2" fill="#d23a4a" />
+            <circle cx="36" cy="24.5" r="1.6" fill="#3a7bd5" />
+            <circle cx="64" cy="24.5" r="1.6" fill="#3a7bd5" />
+          </g>
+          <g className="m-hat m-hat-headphones">
+            <path d="M9 52 Q8 2 50 2 Q92 2 91 52" stroke="#2a2a30" strokeWidth="6" fill="none" strokeLinecap="round" />
+            <rect x="0" y="40" width="14" height="25" rx="6" fill="#33333a" />
+            <rect x="86" y="40" width="14" height="25" rx="6" fill="#33333a" />
+            <rect x="3" y="44" width="4" height="17" rx="2" fill="var(--accent, #0a84ff)" opacity="0.8" />
+            <rect x="93" y="44" width="4" height="17" rx="2" fill="var(--accent, #0a84ff)" opacity="0.8" />
+          </g>
+        </g>
+        <g className="m-x m-x-bow">
+          <path d="M24 13.5 L12.5 6.5 Q9.5 13.5 12 20.5 Z" fill="#f2668b" />
+          <path d="M24 13.5 L35.5 6.5 Q38.5 13.5 36 20.5 Z" fill="#f2668b" />
+          <path d="M13.5 9.5 Q12 13.5 13.6 17.6 M34.5 9.5 Q36 13.5 34.4 17.6" stroke="#fff" strokeOpacity="0.3" strokeWidth="1" fill="none" />
+          <circle cx="24" cy="13.5" r="3.8" fill="#d9466d" />
+        </g>
         </g>
       </svg>
     </span>

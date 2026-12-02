@@ -1102,3 +1102,14 @@
   "a 50 minute focus session" is local, keep-awake ignores a trailing reason ("while I download this"), and `siteFor`
   opens well-known websites ("open YouTube", "open Gmail") when no app has that name. "Record this meeting" = kind
   `meeting`: the call when a call app is open, else the room. Audit script idea: run phrases through every local matcher.
+- "Copy it" (`matchCopy`, `copyableText` in shared/quick.ts; quickAction): the panel's text blocks, else the reply, else the
+  last history answer, cleaned of Markdown, on the clipboard (`ownClip`), no model call; the reply mentions Handoff
+  (Universal Clipboard pastes it on the iPhone). "Write … and copy it" = the model writes, shows, then `type_text` clipboard.
+- Watson's face, made yours: settings `faceShell` (cream/white/graphite/sky/mint/rose/gold), `faceHat` (none/beanie/cap/top/
+  santa/crown/headphones), `faceExtras` (mustache/lashes/cheeks/bow) → UIState → main.tsx sets html `data-face-shell/-hat/
+  -extras` on every window; mascot.css shows the matching parts. All parts are drawn in Mascot.tsx inside `.m-head` (they
+  hop/squash with it; the svg may overflow for tall hats); lashes sit on each eye's `m-eyepos` outside the glow but under the
+  lid mask (they blink); cheeks on the screen layer; the bow sits on a hat's band when one is on. Today: the face is a
+  button (`today-face-tap`: hop / wink / wow / spin, one-shot CSS), the pen (`today-face-pen`, on hover or after a tap) opens
+  `FaceEditor` (FaceEditor.tsx: live face, head swatches, hats, extras, eyes, voice characters with ▶, face on/off).
+  Review harness: `scripts/look-face.mjs <out>` (every combo at 2×).

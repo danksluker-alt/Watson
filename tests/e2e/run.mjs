@@ -891,6 +891,44 @@ await scenario('Saving what you say: a quote asks where once (a new “Quotes”
   return 'asked once with a preview and a "New note: Quotes" option; the next quote went straight to “Quotes”; the shopping list went to a new Reminders list picked by voice'
 })
 
+await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {
+  await reset()
+  const win = await openHome()
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-face-tap', { timeout: 8000 })
+  await win.click('.today-face-tap')
+  await win.waitForSelector('.today-face[class*="react-"] .today-face-pen', { timeout: 2000 })
+  await win.click('.today-face-pen')
+  await win.waitForSelector('.face-editor', { timeout: 4000 })
+  await win.click('.fe-chip:has-text("Cap")')
+  await win.click('.fe-chip:has-text("Mustache")')
+  await win.click('.fe-swatch[aria-label="Mint"]')
+  // Every window's face follows (the overlay's too), at once.
+  await until(async () => (await overlay.evaluate(() => [document.documentElement.dataset.faceHat, document.documentElement.dataset.faceExtras, document.documentElement.dataset.faceShell].join('|'))) === 'cap|mustache|mint', 4000)
+  assert(await win.$eval('.face-stage .m-hat-cap', (el) => getComputedStyle(el).display !== 'none'), 'cap not drawn')
+  const s = await overlay.evaluate(() => window.watson.getSettings())
+  assert(s.faceHat === 'cap' && s.faceExtras.includes('mustache') && s.faceShell === 'mint', `saved ${s.faceHat} ${s.faceExtras} ${s.faceShell}`)
+  await winShot(win, '133-face-editor')
+  await win.keyboard.press('Escape')
+  await overlay.evaluate(() => window.watson.setSettings({ faceHat: 'none', faceExtras: [], faceShell: 'cream' }))
+  return 'a tap made him react and showed the pen; cap, mustache and mint saved and drawn on every face'
+})
+
+await scenario('"Copy it": what Watson just wrote goes on the clipboard, cleaned for pasting, with no model call', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
+  await until(async () => /330 meters/.test(await overlay.evaluate(() => document.body.innerText)), 10_000)
+  const calls = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('Copy it'))
+  const copied = await until(async () => {
+    const t = await app.evaluate(({ clipboard }) => clipboard.readText())
+    return /330 meters/.test(t) ? t : null
+  }, 5000)
+  assert(!/[*#`]/.test(copied), `marks left: ${copied}`)
+  assert((await apiRequests()).length === calls, 'a model call for "copy it"')
+  return 'the last answer is on the clipboard (plain text), no API call'
+})
+
 await scenario('YouTube: video suggestions as covers to swipe, a click plays one, "play the TED one" and "open a video about…" play straight away', async () => {
   await reset()
   const opened = () => app.evaluate(() => (globalThis.__watsonOpened ?? []).filter((o) => o.startsWith('youtube:')))

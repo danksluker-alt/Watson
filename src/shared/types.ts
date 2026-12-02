@@ -211,6 +211,10 @@ export type ElicitData = {
   error?: string
 }
 
+export type FaceShell = 'cream' | 'white' | 'graphite' | 'sky' | 'mint' | 'rose' | 'gold'
+export type FaceHat = 'none' | 'beanie' | 'top' | 'cap' | 'santa' | 'crown' | 'headphones'
+export type FaceExtra = 'mustache' | 'bow' | 'lashes' | 'cheeks'
+
 /** Apps Watson draws a logo for: their real icon from the Mac (`icon`, a data URL) or a drawn stand-in. */
 export type AppMarkName = 'notes' | 'reminders' | 'messages' | 'whatsapp' | 'mail'
 
@@ -513,6 +517,10 @@ export type UIState = {
   soundStyle?: 'chimes' | 'chirps'
   /** The face's screen: green phosphor, amber terminal or the classic blue. */
   faceFinish?: 'phosphor' | 'amber' | 'classic'
+  /** The face's head colour and hat (Today → the face's pen). */
+  faceShell?: FaceShell
+  faceHat?: FaceHat
+  faceExtras?: FaceExtra[]
   /** The face doesn't blink or glance (tests: nothing may animate on a resting island while they check). */
   faceStill?: boolean
   accent?: 'blue' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite'
@@ -579,6 +587,11 @@ export type Settings = {
   mascot: boolean
   /** The face's screen (Settings → Look). */
   faceFinish: 'phosphor' | 'amber' | 'classic'
+  /** The face's head colour and its hat (Today → tap the face → the pen). */
+  faceShell: FaceShell
+  faceHat: FaceHat
+  /** Little extras on the face: a mustache, a bow, eyelashes, rosy cheeks. */
+  faceExtras: FaceExtra[]
   /** Spotify Web API client ID (public; the refresh token is in the Keychain as 'spotify'). '' = not set. */
   spotifyClientId: string
   /** The connect-Spotify card was offered once (it isn't offered again). */

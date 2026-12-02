@@ -120,7 +120,7 @@ import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, t
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
-import { calculate, findAppName, isRetry, formatNumber, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
+import { calculate, copyableText, findAppName, isRetry, formatNumber, matchCopy, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { contactPhoto, groupChats, myRelatedNames, pickPhone, sendIMessage, sendIMessageFiles, sendToChat, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
@@ -547,6 +547,17 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   }
   // Anything else asked moves on: a later "try again" never reaches back past it.
   if (lastFailed && text.trim()) lastFailed = null
+  // "Copy it": what Watson just wrote (the panel's text, else its last answer) goes on the clipboard, cleaned for pasting.
+  if (matchCopy(text)) {
+    const panelText = (store.state.panel?.blocks ?? []).filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text').map((b) => b.markdown).join('\n\n')
+    const turns = history.get().turns
+    const last = [...turns].reverse().find((t) => t.watson?.trim())?.watson ?? ''
+    const words = copyableText(panelText.trim() || store.state.reply.trim() || last)
+    if (!words) return done('There’s nothing of mine to copy yet. Ask me to write it first.', null)
+    clipboard.writeText((ownClip = withoutSecrets(words)))
+    console.log('[watson] copied the last answer')
+    return done(`Copied. With Handoff on, you can paste it on your iPhone too.`, null)
+  }
   const calc = calculate(text)
   if (calc) {
     const result = formatNumber(calc.value)
@@ -1083,7 +1094,7 @@ function createOverlay() {
     }, 800),
   )
   overlay.once('ready-to-show', () => {
-    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceStill: INVISIBLE })
+    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceShell: getSettings().faceShell, faceHat: getSettings().faceHat, faceExtras: getSettings().faceExtras, faceStill: INVISIBLE })
     syncVeil()
     overlay?.showInactive()
     // Again now that it's on screen: before its first showing the window has no number, so it can't join its own Space.
@@ -1521,7 +1532,8 @@ function setSettings(patch: Partial<Settings>): Settings {
   if (next.pillShape !== store.state.pillShape) shapeNow?.(next.pillShape, homeWasAttached)
   if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
   if (next.appearance !== store.state.appearance || next.accent !== store.state.accent) store.set({ appearance: next.appearance, accent: next.accent })
-  if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish) store.set({ face: next.mascot, faceFinish: next.faceFinish })
+  if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish || next.faceShell !== store.state.faceShell || next.faceHat !== store.state.faceHat || (next.faceExtras ?? []).join() !== (store.state.faceExtras ?? []).join())
+    store.set({ face: next.mascot, faceFinish: next.faceFinish, faceShell: next.faceShell, faceHat: next.faceHat, faceExtras: next.faceExtras ?? [] })
   syncNeural(next)
   buildTrayMenu()
   return next

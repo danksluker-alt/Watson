@@ -270,3 +270,27 @@ export function findAppName(said: string, appNames: string[]): string | null {
 export function isRetry(text: string): boolean {
   return /^\s*(?:(?:ok(?:ay)?|please|can you|could you)[,\s]+)*(?:try(?: it| that| this)? again|retry(?: it| that)?|do(?: it| that)? again|one more time|give it another (?:try|go))(?:[,\s]+please)?\s*[.!?]*\s*$/i.test(text)
 }
+
+/** "Copy it", "copy that", "copy the post to my clipboard": Watson's last words go on the clipboard (no model call). */
+export function matchCopy(text: string): boolean {
+  return /^copy(?: (?:it|that|this|them|the (?:post|text|draft|caption|message|description|answer|reply|list|email|poem|bio|note|whole thing|last (?:one|answer|reply))|what you (?:wrote|said)))?(?: (?:to|on|into) (?:my |the )?clipboard)?$/.test(plain(text))
+}
+
+/**
+ * Text to paste somewhere else (a post, a message): Markdown marks removed, links as their words, list items kept as
+ * lines, paragraphs kept.
+ */
+export function copyableText(markdown: string): string {
+  return markdown
+    .replace(/```[a-z]*\n?([\s\S]*?)```/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s{0,3}>\s?/gm, '')
+    .replace(/^(\s*)[-*+]\s+/gm, '$1• ')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1$2')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
