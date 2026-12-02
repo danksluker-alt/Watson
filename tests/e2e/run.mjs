@@ -199,6 +199,12 @@ await scenario('First run: setup in chat', async () => {
   const before = (await apiRequests()).length
   // reset() hid it (like Esc); Settings → Set up again starts it over.
   await overlay.evaluate(() => window.watson.startSetup())
+  // Watson wakes up and says hello first; Let's go appears once he has.
+  await overlay.waitForSelector('.setup-card[data-step="intro"] .mascot', { timeout: 5000 })
+  assert(await overlay.isDisabled('.setup-card[data-step="intro"] .intro-go button'), "Let's go before the hello")
+  await overlay.waitForSelector('.setup-card[data-step="intro"] .intro-go.show', { timeout: 6000 })
+  await shot('00-setup-intro')
+  await overlay.click('.setup-card[data-step="intro"] .intro-go button', { timeout: 6000 })
   await overlay.waitForSelector('.setup-card[data-step="address"]', { timeout: 5000 })
   await shot('00a-setup-address')
   // Nothing is chosen in advance and there is no Skip.
@@ -209,6 +215,14 @@ await scenario('First run: setup in chat', async () => {
   assert(await overlay.isDisabled('.setup-card[data-step="name"] .btn.primary'), 'Continue works with no name')
   await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
   await overlay.press('.setup-card[data-step="name"] input', 'Enter')
+  await overlay.waitForSelector('.setup-card[data-step="voice"] .setup-play', { timeout: 5000 })
+  assert((await overlay.$$('.setup-card[data-step="voice"] .setup-choice.rich')).length === 4, 'four voices')
+  await overlay.click('.setup-card[data-step="voice"] .setup-play >> nth=1')
+  await shot('00a2-setup-voice')
+  await tapSetup('voice', 'Watson')
+  await overlay.waitForSelector('.setup-card[data-step="look"] .shape-ic.notch', { timeout: 5000 })
+  await shot('00a3-setup-look')
+  await tapSetup('look', 'A circle')
   await tapSetup('talk', 'Answer as soon as you stop')
   await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
@@ -238,19 +252,23 @@ await scenario('First run: setup in chat', async () => {
   // Claude's app is installed, Grok's isn't: its website.
   const kinds = Object.fromEntries(s.agents.map((a) => [a.id, a.kind]))
   assert(kinds.claude === 'app' && kinds.grok === 'web' && !s.agents.some((a) => /-web$/.test(a.id)), `kinds ${JSON.stringify(kinds)}`)
+  assert(s.voiceCharacter === 'watson' && s.pillShape === 'circle', `voice ${s.voiceCharacter}, shape ${s.pillShape}`)
   const st = await helper('/state')
   assert(st.permAsks.join(',') === 'calendar,location', `asked for ${st.permAsks.join(',')}`)
   assert((await apiRequests()).length === before, 'setup called the API')
-  return 'greeted on a fresh profile; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); address, name, talking, AI apps, calendar and location set by taps; no API calls'
+  return 'Watson wakes up and says hello, then voice (▶ samples) and look; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); address, name, talking, AI apps, calendar and location set by taps; no API calls'
 })
 await scenario('Setup checks each permission: Open Settings, carries on by itself, resumes after a restart', async () => {
   // Like the real Mac: "Allow" on the location prompt didn't stick, and Screen Recording is off.
   await helper('/location', { unanswered: true, sticks: false })
   await helper('/screen', { allowed: false })
   await overlay.evaluate(() => window.watson.startSetup())
+  await overlay.click('.setup-card[data-step="intro"] .intro-go button', { timeout: 8000 })
   await tapSetup('address', 'By my name')
   await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
   await overlay.press('.setup-card[data-step="name"] input', 'Enter')
+  await tapSetup('voice', 'Watson')
+  await tapSetup('look', 'A circle')
   await tapSetup('talk', 'Answer as soon as you stop')
   await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })

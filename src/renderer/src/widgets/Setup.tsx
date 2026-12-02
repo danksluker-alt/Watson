@@ -2,7 +2,10 @@
 // there is no skipping: the way on is to pick (or type) an answer.
 import { useEffect, useState } from 'react'
 import type { NeuralStatus, SetupStep } from '@shared/types'
-import { Calendar, Check, Hand, Location, Mic, Monitor } from '../components/Icons'
+import { Calendar, Check, Hand, Location, Mic, Monitor, Play } from '../components/Icons'
+import { Mascot } from '../components/Mascot'
+import { play } from '../sounds'
+import type { Mood } from '@shared/mascot'
 
 const PERM_ICON: Record<string, React.ReactNode> = {
   'perm-voice': <Mic size={20} />,
@@ -49,6 +52,56 @@ export function SetupDone({ text }: { text: string }) {
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * The very first card: Watson wakes up. The screen flickers on, the eyes open and look around, then a little hop and a
+ * chirp to say hi; the words follow, then one button. Reduce Motion skips straight to the end.
+ */
+export function SetupIntro({ data }: { data: SetupStep }) {
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [mood, setMood] = useState<Mood>(still ? 'rest' : 'sleep')
+  const [stage, setStage] = useState(still ? 3 : 0)
+  const [sent, setSent] = useState(false)
+  useEffect(() => {
+    if (still) return
+    const at = (ms: number, fn: () => void) => setTimeout(fn, ms)
+    const t = [
+      at(500, () => setMood('rest')), // the screen comes on
+      at(1200, () => setMood('wait')), // a curious look around
+      at(2000, () => {
+        setMood('hello') // and a hop to say hi
+        play('hello', 'chirps')
+        setStage(1)
+      }),
+      at(2700, () => setStage(2)),
+      at(3300, () => {
+        setMood('rest')
+        setStage(3)
+      }),
+    ]
+    return () => t.forEach(clearTimeout)
+  }, [still])
+  const go = () => {
+    if (sent) return
+    setSent(true)
+    window.watson.answerSetup(data.id, ['go'], '')
+  }
+  return (
+    <div className="card setup-card setup-intro" data-step="intro">
+      <div className="intro-face">
+        <Mascot mood={mood} size={104} />
+        <span className="intro-shadow" aria-hidden />
+      </div>
+      <div className={stage >= 1 ? 'intro-hi show' : 'intro-hi'}>{data.question}</div>
+      <p className={stage >= 2 ? 'intro-note show' : 'intro-note'}>{data.note}</p>
+      <div className={stage >= 3 ? 'intro-go show' : 'intro-go'}>
+        <button className="btn primary" disabled={sent || stage < 3} onClick={go}>
+          {data.options[0]?.label ?? 'Let’s go'}
+        </button>
+      </div>
     </div>
   )
 }
@@ -123,12 +176,29 @@ export function SetupCard({ data }: { data: SetupStep }) {
         </div>
       )}
       {single ? (
-        <div className={data.options.length > 2 ? 'setup-choices grid' : 'setup-choices'}>
-          {data.options.map((o) => (
-            <button key={o.value} className={data.options.length === 1 ? 'setup-choice only' : 'setup-choice'} disabled={sent} onClick={() => send([o.value])}>
-              {o.label}
-            </button>
-          ))}
+        <div className={data.options.some((o) => o.sub) ? 'setup-choices list' : data.options.length > 2 ? 'setup-choices grid' : 'setup-choices'}>
+          {data.options.map((o) =>
+            o.sub ? (
+              <div key={o.value} className="setup-choice rich-wrap">
+                <button className="setup-choice rich" data-value={o.value} disabled={sent} onClick={() => send([o.value])}>
+                  {data.id === 'look' && <span className={`shape-ic ${o.value}`} aria-hidden />}
+                  <span className="rich-text">
+                    <b>{o.label}</b>
+                    <span>{o.sub}</span>
+                  </span>
+                </button>
+                {o.preview && (
+                  <button className="setup-play" aria-label={`Hear ${o.label}`} title={`Hear ${o.label}`} onClick={() => window.watson.previewCharacter(o.value)}>
+                    <Play size={11} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button key={o.value} className={data.options.length === 1 ? 'setup-choice only' : 'setup-choice'} disabled={sent} onClick={() => send([o.value])}>
+                {o.label}
+              </button>
+            ),
+          )}
         </div>
       ) : (
         <div className="setup-actions">

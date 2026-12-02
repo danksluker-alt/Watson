@@ -7,7 +7,7 @@ export type PermKey = 'microphone' | 'speech' | 'accessibility' | 'calendar' | '
 export type PermStepId = 'perm-voice' | 'perm-accessibility' | 'perm-calendar' | 'perm-location' | 'perm-screen'
 
 /** Every step there can be, in the order they are asked. */
-export const ORDER = ['address', 'name', 'key', 'perm-voice', 'talk', 'wake', 'apps', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen'] as const
+export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'key', 'perm-voice', 'talk', 'wake', 'apps', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen'] as const
 export type StepId = (typeof ORDER)[number]
 
 type Field = keyof PermissionStatus
@@ -59,7 +59,10 @@ export type PlanInput = {
 export function planSetup(i: PlanInput): StepId[] {
   const need = (id: PermStepId) => Boolean(i.perms) && missingFor(id, i.perms).length > 0
   const show: Record<StepId, boolean> = {
+    intro: true,
     address: true,
+    voice: true,
+    look: true,
     name: i.wantsName,
     key: !i.hasApiKey,
     'perm-voice': need('perm-voice'),

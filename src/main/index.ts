@@ -3133,8 +3133,26 @@ async function installedAssistants(): Promise<string[] | null> {
   return helper.request<string[]>('apps.installed', { bundleIds: ASSISTANT_BUNDLE_IDS }, 5000).catch(() => null)
 }
 
+/** Changes Watson's shape with the glide (set where the IPC handlers are registered). */
+let shapeNow: ((shape: string) => void) | null = null
+
+/** Setup's ▶: one character's sample, in its own voice (the Mac voice until the natural one is ready). */
+async function previewCharacter(character: string) {
+  if (!helper.ready) return
+  const st = getSettings()
+  const c = CHARACTERS[characterOf(character)]
+  stopSpeech()
+  const voice = characterVoice(character, st.voiceGender, st.neuralVoice, st.speechLocale)
+  if (st.voiceEngine === 'neural' && neuralSpeaks(st.speechLocale) && neural.ready) {
+    await neural.ensureVoice(voice).catch(() => {})
+    if (neural.hasVoice(voice)) return void neuralSpeech.speak(`p${++speakSeq}`, c.name === 'Watson' ? "Good day. I'm Watson, at your service." : c.sample, voice, st.neuralSpeed * c.pace)
+  }
+  speakSentence(c.name === 'Watson' ? "Good day. I'm Watson, at your service." : c.sample)
+}
+
 const setup = new Setup({
   settings: () => getSettings(),
+  setShape: (shape) => shapeNow?.(shape),
   // Only the step marker: no need to reconfigure the helper for that.
   save: (patch) => void (Object.keys(patch).every((k) => k === 'setupAt' || k === 'onboarded') ? updateSettings(patch) : setSettings(patch)),
   hasApiKey: () => secretStatus().anthropic || getSettings().modelSource === 'plan',
@@ -4313,7 +4331,9 @@ function registerIpc() {
   ipcMain.on('history:clear', () => history.clear())
   // A notch stays at the top centre: holding it doesn't move it.
   ipcMain.on('pill:drag', (_e, phase: string) => (getSettings().pillShape === 'notch' ? undefined : phase === 'start' ? startPillDrag() : endPillDrag()))
-  ipcMain.on('pill:shape', (_e, shape: string) => {
+  ipcMain.on('pill:shape', (_e, shape: string) => changeShape(shape))
+  ipcMain.on('setup:preview', (_e, character: unknown) => previewCharacter(String(character ?? '')))
+  const changeShape = (shape: string) => {
     const pillShape = shape === 'circle' || shape === 'notch' ? shape : 'pill'
     updateSettings({ pillShape })
     syncMenubarWatch()
@@ -4323,7 +4343,8 @@ function registerIpc() {
     const win = liveOverlay()
     if (win && !store.state.veiled) glideOverlay(bounds, 460, (t) => 1 - Math.pow(1 - t, 3))
     else placeOverlay()
-  })
+  }
+  shapeNow = changeShape
   ipcMain.on('pill:reset', () => {
     updateSettings({ pillPlace: null })
     placeOverlay()

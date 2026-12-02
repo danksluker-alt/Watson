@@ -871,3 +871,8 @@
 - Sounds: `soundStyle` chirps (default) | chimes (Settings → Voice → Sound style, under Sounds). `play(sound, style)` in
   renderer/sounds.ts: chirps are Web Audio slides/warbles (listen, done-listening, sent, arrived, error, ask, hello, sleep); a
   timer still rings the bell. New moments in `useSounds`: a card appears (ask), a greeting (hello), hiding (sleep).
+- Setup opens with Watson's hello (`intro` step, `SetupIntro` in widgets/Setup.tsx: the face boots sleep → rest → wait → hello
+  with the hello chirp, then the words and Let's go fade in; Reduce Motion = the end state at once; not counted in the dots).
+  Then address/name, `voice` (the four characters, ▶ = `setup:preview` speaks that character's sample, picking saves
+  `voiceCharacter`) and `look` (notch/pill/circle with little pictures; `setShape` = the same `changeShape` as `pill:shape`).
+  Options with a `sub` render as a one-column list (`.setup-choices.list`). e2e picks Watson and A circle.

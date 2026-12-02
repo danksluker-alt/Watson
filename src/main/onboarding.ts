@@ -9,6 +9,7 @@
 // Settings" for its exact pane and checks again every 1.5 s (for 2 minutes) and whenever Watson
 // comes to the front, moving on by itself once it is on. The current step is saved, so a restart
 // (Restart Watson, or macOS's own "Quit & Reopen") picks up where it was.
+import { CHARACTERS, characterOf } from '../shared/voiceCharacters.ts'
 import type { AgentTarget, PermissionStatus, SetupStep, Settings } from '@shared/types'
 import { assistantOf, chooseAssistant } from '@shared/aiApps'
 import { granted, isPermStep, missingFor, PERM_STEPS, planSetup, stepAfter, stepFrom, type PermKey, type PermStepId, type StepId } from './setupPlan'
@@ -18,6 +19,8 @@ export type { PermKey }
 export type SetupDeps = {
   settings: () => Settings
   save: (patch: Partial<Settings>) => void
+  /** Moves Watson to the chosen shape (notch, pill or circle), gliding there. */
+  setShape?: (shape: 'notch' | 'pill' | 'circle') => void
   hasApiKey: () => boolean
   saveApiKey: (key: string) => void
   /** The Claude plan was chosen: sign in to Claude if needed. */
@@ -65,7 +68,7 @@ const POLL_FOR_MS = 120_000
 
 export class Setup {
   active = false
-  private at: StepId = 'address'
+  private at: StepId = 'intro'
   private plan: StepId[] = []
   private name = ''
   private wantsName = false
@@ -156,9 +159,25 @@ export class Setup {
       }
     }
     switch (id) {
+      case 'intro':
+        return { question: 'Hi, I’m Watson.', note: 'I’ll live up here and help with anything on your Mac. A few quick questions to set me up: it takes about a minute.', options: [{ value: 'go', label: 'Let’s go' }] }
+      case 'voice':
+        return {
+          question: 'Which voice shall I speak with? Tap ▶ to hear each one.',
+          options: (Object.keys(CHARACTERS) as (keyof typeof CHARACTERS)[]).map((k) => ({ value: k, label: CHARACTERS[k].name, sub: CHARACTERS[k].sub, preview: true })),
+        }
+      case 'look':
+        return {
+          question: 'Where shall I live on your screen?',
+          options: [
+            { value: 'notch', label: 'In the notch', sub: 'At the top, around the camera' },
+            { value: 'pill', label: 'A pill', sub: 'A small bar you can move' },
+            { value: 'circle', label: 'A circle', sub: 'Just my face, anywhere' },
+          ],
+        }
       case 'address':
         return {
-          question: 'Good day. I’m Watson, at your service. How shall I address you?',
+          question: 'Lovely to meet you. How shall I address you?',
           options: [
             { value: 'sir', label: 'Sir' },
             { value: 'maam', label: 'Ma’am' },
@@ -203,8 +222,10 @@ export class Setup {
 
   private view(): SetupStep {
     const st = this.step(this.at)
-    const index = Math.max(0, this.plan.indexOf(this.at))
-    return { id: this.at, index, total: Math.max(this.plan.length, index + 1), ...st }
+    // The hello before the questions isn't one of them: the dots count only the questions.
+    const skip = this.plan[0] === 'intro' ? 1 : 0
+    const index = Math.max(0, this.plan.indexOf(this.at) - skip)
+    return { id: this.at, index, total: Math.max(this.plan.length - skip, index + 1), ...st }
   }
 
   /** A tap on the card. A step needs a real answer: an empty pick, or an empty box, keeps it open. */
@@ -265,6 +286,16 @@ export class Setup {
       return true
     }
     switch (id) {
+      case 'intro':
+        return false
+      case 'voice':
+        d.save({ voiceCharacter: characterOf(v) })
+        return false
+      case 'look': {
+        const shape = v === 'notch' || v === 'pill' || v === 'circle' ? v : 'circle'
+        d.setShape?.(shape)
+        return false
+      }
       case 'address': {
         const address = (['sir', 'maam', 'name', 'none'] as const).find((a) => a === v) ?? 'none'
         d.save({ address })

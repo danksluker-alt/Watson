@@ -3,7 +3,7 @@ import { RecordAskCard, RecordingCard } from './Recording'
 import { motion } from 'motion/react'
 import { PINNABLE, type Block } from '@shared/types'
 import { INSET, MacMirror } from './MacMirror'
-import { SetupCard, SetupDone } from './Setup'
+import { SetupCard, SetupDone, SetupIntro } from './Setup'
 import { Pin } from '../components/Icons'
 import { BatteryWidget, CalendarWidget, ClockWidget, ContactsWidget, MailWidget, NotesWidget, RemindersWidget, ShortcutsWidget } from './Apple'
 import { BarChart, LineChart } from '../components/Charts'
@@ -161,7 +161,7 @@ export function BlockView({ block }: { block: Block }) {
     case 'sheet':
       return <SheetLinkCard data={block.data} />
     case 'setup':
-      return block.data.id === 'done' ? <SetupDone key="done" text={block.data.question} /> : <SetupCard key={`${block.data.id}${block.data.waiting ? '-waiting' : ''}`} data={block.data} />
+      return block.data.id === 'done' ? <SetupDone key="done" text={block.data.question} /> : block.data.id === 'intro' ? <SetupIntro key="intro" data={block.data} /> : <SetupCard key={`${block.data.id}${block.data.waiting ? '-waiting' : ''}`} data={block.data} />
     case 'macWidget':
       return <MacMirror w={block.data} className="pinned-mirror" style={{ width: block.data.width - INSET * 2 }} />
     case 'brief':

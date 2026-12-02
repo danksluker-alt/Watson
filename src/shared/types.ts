@@ -291,7 +291,8 @@ export type SetupStep = {
   index: number
   total: number
   question: string
-  options: { value: string; label: string; on?: boolean; hint?: 'app' }[]
+  /** sub: a short second line; preview: a ▶ that plays it (voice characters). */
+  options: { value: string; label: string; on?: boolean; hint?: 'app'; sub?: string; preview?: boolean }[]
   multiple?: boolean
   /** A text box (name, API key) instead of, or with, the options. */
   input?: { placeholder: string; secret?: boolean }
@@ -696,6 +697,7 @@ export type WatsonAPI = {
   close: () => void
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => void
+  previewCharacter: (character: string) => void
   spotifyStatus: () => Promise<{ connected: boolean; clientId: string }>
   spotifyConnect: (clientId: string) => Promise<{ error?: string }>
   spotifyDisconnect: () => Promise<void>

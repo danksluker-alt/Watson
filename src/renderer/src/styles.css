@@ -15880,3 +15880,150 @@ html[data-appearance='glass'] .card {
   place-items: center;
   width: 44px;
 }
+
+/* Setup: Watson's hello (widgets/Setup.tsx SetupIntro), then choices with a second line, a ▶ to hear a voice, and little
+   pictures of where Watson can live. */
+.setup-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 22px 22px 18px;
+}
+.intro-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 4px 0 6px;
+}
+.intro-shadow {
+  position: absolute;
+  bottom: -8px;
+  width: 64px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  filter: blur(6px);
+}
+.intro-hi,
+.intro-note,
+.intro-go {
+  opacity: 0;
+  transform: translateY(6px);
+  filter: blur(4px);
+  transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1), filter 0.5s ease;
+}
+.intro-hi.show,
+.intro-note.show,
+.intro-go.show {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.intro-hi {
+  font: 600 22px/1.2 var(--display, inherit);
+  color: var(--label);
+  letter-spacing: -0.01em;
+}
+.intro-note {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--label-2);
+}
+.intro-go {
+  margin-top: 6px;
+}
+.intro-go .btn {
+  min-width: 160px;
+  min-height: 38px;
+}
+.setup-choices.list {
+  flex-direction: column;
+  gap: 6px;
+}
+.setup-choice.rich-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  min-height: 0;
+}
+.setup-choice.rich {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+}
+.rich-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rich-text b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.rich-text span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--label-3);
+}
+.setup-play {
+  flex: none;
+  width: 34px;
+  margin-left: 6px;
+  border-radius: var(--r-md);
+  display: grid;
+  place-items: center;
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  transition: background 0.18s;
+}
+.setup-play:hover {
+  background: rgba(var(--accent-rgb), 0.25);
+}
+.shape-ic {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 22px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.shape-ic::after {
+  content: '';
+  position: absolute;
+  background: #000;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.35);
+}
+.shape-ic.notch::after {
+  top: 0;
+  left: 9px;
+  width: 16px;
+  height: 7px;
+  border-radius: 0 0 5px 5px;
+}
+.shape-ic.pill::after {
+  top: 3px;
+  left: 8px;
+  width: 18px;
+  height: 7px;
+  border-radius: 4px;
+}
+.shape-ic.circle::after {
+  top: 3px;
+  left: 13px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
