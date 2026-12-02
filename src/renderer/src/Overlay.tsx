@@ -1085,7 +1085,13 @@ export function Overlay() {
                     <span className="drop-title">Ask Watson</span>
                   </span>
                 </span>
-                <span className="drop-divider" aria-hidden />
+                {face ? (
+                  <span className="drop-face" aria-hidden>
+                    <Mascot mood={dropOver ? 'hello' : 'eager'} size={34} still={faceStill} lookAt={dropOver ? { x: dropSide === 'ask' ? -1 : 1, y: 0.2 } : { x: 0, y: -0.6 }} />
+                  </span>
+                ) : (
+                  <span className="drop-divider" aria-hidden />
+                )}
                 <span className={dropOver && dropSide === 'shelf' ? 'drop-half on' : 'drop-half'}>
                   <span className="drop-icon" aria-hidden>
                     <Plus size={15} />

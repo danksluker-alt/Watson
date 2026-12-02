@@ -846,3 +846,7 @@
   glances by a timer, hello/done hop once, error shakes twice, a tap squashes. Eyes follow a pointer within ~3× its size
   (`gaze`). Placement: plain circle = the face instead of the orb; a pill with words = orb · words · face (+32 px); a resting
   notch = `.pill-core.pair` (orb left, face right); the compact bar ends with it; Today's hero shows it (hello for 2.2 s).
+- Face while dragging files: the drop zone puts the face between Ask Watson and Shelf (`.drop-face`, mood `eager`: wide eyes,
+  leaning in, looking up); over a half it smiles and looks toward it (`lookAt` prop). Views on their way out (exit sets
+  `pointer-events: none`) keep a still face (mascot.css), so a fading listening bar never animates on a resting island.
+  The `watson` tool's tabs include `today` (and an unnamed tab opens Today).

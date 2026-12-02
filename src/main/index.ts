@@ -2771,12 +2771,12 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return `Kept “${item.title}” in the Library (dashboard → Library).`
     },
     self: (action, tab) => {
-      const tabs: Record<string, HomeFocus['tab']> = { conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
+      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
       // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
       const later = (fn: () => void) => setTimeout(fn, 600)
       switch (action) {
         case 'dashboard':
-          later(() => openWindow({ focus: { tab: tabs[tab ?? ''] ?? 'chat' } }))
+          later(() => openWindow({ focus: { tab: tabs[tab ?? ''] ?? 'today' } }))
           return `Opened the dashboard${tab ? ` on ${tab}` : ''}.`
         case 'widget_gallery':
           later(() => openWindow({ focus: { tab: 'widgets', gallery: true } }))

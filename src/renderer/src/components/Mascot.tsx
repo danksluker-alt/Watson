@@ -14,10 +14,12 @@ type Props = {
   modeColor?: string | null
   /** No blinking or glancing (tests and Reduce Motion). */
   still?: boolean
+  /** Where to look (−1…1 each way), e.g. toward the side a file is held over; else the pointer when it's near. */
+  lookAt?: { x: number; y: number } | null
   className?: string
 }
 
-export function Mascot({ mood, size, modeColor, still = false, className = '' }: Props) {
+export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null }: Props) {
   const id = useId().replace(/:/g, '')
   const ref = useRef<HTMLSpanElement>(null)
   // The mood on screen trails the asked one by a short settle, so the head eases back to round between motions.
@@ -91,8 +93,8 @@ export function Mascot({ mood, size, modeColor, still = false, className = '' }:
   }, [poke])
 
   const lamp = shown === 'mode' && modeColor ? modeColor : LAMP[shown]
-  const lookX = shown === 'think' ? 3 : glance ? 4.5 : look.x * 3
-  const lookY = shown === 'think' ? -3 : shown === 'ok' ? 3 : look.y * 2.2
+  const lookX = lookAt ? lookAt.x * 4 : shown === 'think' ? 3 : glance ? 4.5 : look.x * 3
+  const lookY = lookAt ? lookAt.y * 2.2 : shown === 'think' ? -3 : shown === 'ok' ? 3 : look.y * 2.2
   const visor = 'M24 31 H76 Q87 31 87 42 V54 Q87 73 50 75 Q13 73 13 54 V42 Q13 31 24 31 Z'
   return (
     <span

@@ -724,12 +724,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'watson',
       description:
-        'Control Watson itself: dashboard (opens Watson\'s window on a tab: conversation, agents, files, widgets, automations, brain, modes), widget_gallery (the gallery to add a dashboard widget), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
+        'Control Watson itself: dashboard (opens Watson\'s window on a tab: today (the start page: today\'s events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, widgets, automations, brain, modes), widget_gallery (the gallery to add a dashboard widget), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
       input_schema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
-          tab: { type: 'string', enum: ['conversation', 'agents', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
+          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
       },

@@ -2557,6 +2557,10 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   const text = await win.textContent('.today-page')
   assert(!/\bTry\b|\bTip\b|\byou can\b/i.test(text), 'hint text on Today')
   await sleep(700)
+  await win.evaluate(() => document.querySelector('.home-scroll')?.scrollTo(0, 0))
+  await sleep(300)
+  await win.screenshot({ path: path.join(shots, '93a-today-top.png') })
+  assert(await win.$('.today-face .mascot'), "Watson's face isn't on Today")
   await win.screenshot({ path: path.join(shots, '93-today.png') })
   // A School Focus (a Shortcuts automation's link) switches to the School view, with the School list.
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?name=School'))

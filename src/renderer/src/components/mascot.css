@@ -46,14 +46,14 @@
 }
 
 /* Which eyes each mood shows (they open into place from a squint). */
-.mascot:is([data-mood='rest'], [data-mood='listen'], [data-mood='think'], [data-mood='mode'], [data-mood='wait'], [data-mood='ok']) .m-open,
+.mascot:is([data-mood='rest'], [data-mood='listen'], [data-mood='think'], [data-mood='mode'], [data-mood='wait'], [data-mood='ok'], [data-mood='eager']) .m-open,
 .mascot:is([data-mood='hello'], [data-mood='done'], [data-mood='speak']) .m-smile,
 .mascot[data-mood='music'] .m-content,
 .mascot[data-mood='sleep'] .m-shut,
 .mascot[data-mood='error'] .m-worry {
   opacity: 1;
 }
-.mascot:is([data-mood='rest'], [data-mood='listen'], [data-mood='think'], [data-mood='mode'], [data-mood='wait'], [data-mood='ok']) .m-open .m-eye,
+.mascot:is([data-mood='rest'], [data-mood='listen'], [data-mood='think'], [data-mood='mode'], [data-mood='wait'], [data-mood='ok'], [data-mood='eager']) .m-open .m-eye,
 .mascot:is([data-mood='hello'], [data-mood='done'], [data-mood='speak']) .m-smile .m-eye,
 .mascot[data-mood='music'] .m-content .m-eye,
 .mascot[data-mood='sleep'] .m-shut .m-eye,
@@ -62,6 +62,12 @@
 }
 .mascot[data-mood='listen'] .m-open .m-eye {
   transform: scaleY(1.1);
+}
+.mascot[data-mood='eager'] .m-open .m-eye {
+  transform: scaleY(1.18) scaleX(1.06);
+}
+.mascot[data-mood='eager'] .m-head {
+  transform: translateY(-1.5px) scale(1.03, 1.05);
 }
 .mascot[data-mood='mode'] .m-open .m-eye {
   transform: scaleY(0.82);
@@ -219,4 +225,9 @@
     animation: none !important;
     transition: none !important;
   }
+}
+/* A view on its way out (its exit sets pointer-events: none) keeps a still face: no motion while it fades. */
+[data-layer][style*='pointer-events: none'] .mascot *,
+[data-layer][style*='pointer-events: none'] .mascot {
+  animation: none !important;
 }

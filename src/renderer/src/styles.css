@@ -15873,3 +15873,10 @@ html[data-appearance='glass'] .card {
   flex: none;
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
 }
+/* Dropping files: Watson's face sits between the two halves and looks toward the one under the pointer. */
+.drop-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+}

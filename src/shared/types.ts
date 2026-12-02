@@ -316,7 +316,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'chat' | 'handoffs' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
+export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 

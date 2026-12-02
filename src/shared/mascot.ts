@@ -1,7 +1,8 @@
 // Watson's face (the mascot in the notch, the pill and the dashboard): which mood it shows for what Watson is doing.
 // Pure, unit-tested. The face itself is components/Mascot.tsx.
 
-export type Mood = 'rest' | 'hello' | 'listen' | 'think' | 'mode' | 'speak' | 'wait' | 'ok' | 'done' | 'music' | 'error' | 'sleep'
+/** eager: a file is being dragged near (wide eyes, leaning in). */
+export type Mood = 'rest' | 'hello' | 'listen' | 'think' | 'mode' | 'speak' | 'wait' | 'ok' | 'done' | 'music' | 'error' | 'sleep' | 'eager'
 
 export type MoodInput = {
   phase: 'idle' | 'listening' | 'thinking' | 'speaking'
@@ -49,6 +50,7 @@ export const LAMP: Record<Mood, string> = {
   music: '#c3b2ff',
   error: '#ff8b7a',
   sleep: '#8fcaff',
+  eager: '#9ff0c8',
 }
 
 /** Moods that move all the time; the rest stay still (an endless animation keeps the Mac's GPU busy). */
