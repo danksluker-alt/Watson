@@ -276,6 +276,7 @@ const api: WatsonAPI = {
   refreshCodingLimits: () => ipcRenderer.invoke('coding:refreshLimits'),
   menuSearch: (q) => ipcRenderer.invoke('menu:search', q),
   menuRun: (path) => ipcRenderer.send('menu:run', path),
+  clearClips: () => ipcRenderer.invoke('clips:clear'),
   // Connections (src/main/connect.ts).
   connect: {
     status: () => ipcRenderer.invoke('connect:status'),

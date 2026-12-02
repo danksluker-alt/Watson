@@ -46,6 +46,11 @@ export function connectReply(body, text, results) {
     const out = /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/.exec(r)?.[1] ?? r.slice(0, 80)
     return { text: find ? `Your notes say: ${out}` : `Done: ${out}`, tools: [] }
   }
+  // Clipboard history.
+  if (/^what did i copy earlier\??$/i.test(text.trim().split('\n')[0])) {
+    if (!results.length) return call('clipboard_history', { action: 'list' })
+    return { text: `You copied: ${r.split('\n')[0].replace(/^1\. /, '').slice(0, 160)}`, tools: [] }
+  }
   // Windows (arrange_windows).
   const win = /^(put claude and safari side by side|move safari to my other screen|save this layout as coding|restore my coding layout)$/i.exec(text.trim().split('\n')[0])
   if (win) {

@@ -599,6 +599,8 @@ export type Settings = {
   accent: 'blue' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite'
   /** Little moments on the pill: something copied, a screenshot saved, charging started. */
   feedbackCopy: boolean
+  /** Remember what I copy (text only, secrets hidden, 24 h, this Mac only) so Watson can use it later. */
+  clipboardHistory: boolean
   feedbackScreenshots: boolean
   feedbackCharging: boolean
   /** Silence the Mac's own sound (music, a video) while the user dictates; it comes back after. */
@@ -944,6 +946,7 @@ export type WatsonAPI = {
   /** The front app's menu commands matching the words (the composer's "/"). */
   menuSearch: (q: string) => Promise<{ app: string; items: import('./menus').MenuEntry[] }>
   menuRun: (path: string[]) => void
+  clearClips: () => Promise<void>
   /** The window was hidden (false) or shown again (true). */
   onWindowVisible: (cb: (visible: boolean) => void) => () => void
   /** Watson's Brain (the Brain tab): what Watson knows about the user, kept on this Mac. */

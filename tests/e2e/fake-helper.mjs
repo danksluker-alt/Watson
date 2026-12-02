@@ -945,7 +945,7 @@ http
       return res.end('{}')
     }
     if (req.url === '/clipboard') {
-      out({ ev: 'clipboard', kind: body.kind ?? 'text', size: body.size ?? 42 })
+      out({ ev: 'clipboard', kind: body.kind ?? 'text', size: body.size ?? 42, ...(body.private ? { private: true } : {}), ...(body.app ? { app: body.app } : {}) })
       return res.end('{}')
     }
     if (req.url === '/drag') {

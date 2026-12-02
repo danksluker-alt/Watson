@@ -4965,6 +4965,24 @@ await scenario('Windows: side by side, to the other screen, save and restore a l
   return 'Claude left + Safari right (Claude in front); Safari filled the LG display; “coding” saved with 3 windows and put back with the front window last'
 })
 
+await scenario('Clipboard history: a copy is remembered (secrets hidden), a password manager’s copy is not', async () => {
+  await closeHome()
+  await reset(true)
+  const copy = async (text, extra = {}) => {
+    await app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text)
+    await helper('/clipboard', { kind: 'text', size: text.length, ...extra })
+  }
+  await copy('Hunter2-Secret-Password!', { private: true, app: '1Password' })
+  await copy('The quarterly numbers are up 12% (token ghp_abcdefghijklmnopqrstuvwxyz0123456789)', { app: 'Safari' })
+  await until(async () => fs.existsSync(path.join(userData, 'clipboard.json')) && fs.readFileSync(path.join(userData, 'clipboard.json'), 'utf8').includes('quarterly'), 5000)
+  const saved = fs.readFileSync(path.join(userData, 'clipboard.json'), 'utf8')
+  assert(!saved.includes('Hunter2') && !saved.includes('ghp_') && saved.includes('[hidden:github-token]'), `saved: ${saved.slice(0, 200)}`)
+  await overlay.evaluate(() => window.watson.ask('what did I copy earlier?'))
+  const t = await lastTurn(/^what did I copy earlier/)
+  assert(/from Safari/.test(t.watson) && /quarterly numbers are up 12%/.test(t.watson), `said: ${t.watson}`)
+  return 'the Safari copy was kept with its token hidden; the 1Password copy was never stored; "what did I copy earlier" listed it'
+})
+
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
   await closeHome()
   const before = (await apiRequests()).length

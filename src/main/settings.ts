@@ -68,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appearance: 'dark',
   accent: 'blue',
   feedbackCopy: true,
+  clipboardHistory: true,
   feedbackScreenshots: true,
   feedbackCharging: true,
   muteWhileDictating: true,

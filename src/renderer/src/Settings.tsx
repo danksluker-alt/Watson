@@ -494,6 +494,14 @@ export function SettingsPage() {
             <Toggle on={s[k]} onChange={(v) => void save({ [k]: v })} />
           </Row>
         ))}
+        <Row label="Remember what I copy" hint="Text only, with passwords and keys left out, kept 24 hours on this Mac. Lets you say “send what I copied earlier to Claude”.">
+          <span className="connect-actions">
+            <button className="btn small" onClick={() => void window.watson.clearClips()}>
+              Clear
+            </button>
+            <Toggle on={s.clipboardHistory} onChange={(v) => void save({ clipboardHistory: v })} />
+          </span>
+        </Row>
         <div className="look-preview">
           <LightPreview intensity={s.lightIntensity ?? 'normal'} />
         </div>

@@ -92,6 +92,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** The clipboard history (index.ts clips). */
+  clips?: (p: { action: 'list' | 'get' | 'copy'; index?: number; query?: string }) => Promise<string>
   /** Arrange, save or restore app windows (index.ts arrangeWindows). */
   windows?: (p: { action: 'arrange' | 'save' | 'restore' | 'list'; apps?: string[]; layout?: string; display?: string; name?: string }) => Promise<string>
   /** An app's menu commands: list them, or press one (risky ones ask first). index.ts runMenu. */
@@ -542,6 +544,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'clipboard_history',
+      description:
+        'What the user copied in the last day (text only, passwords and keys left out): "what did I copy earlier", "send what I copied from Safari to Claude", "paste the address I copied". action list (newest first, numbered; query narrows), get (the full text of one: index from the list, or query = words in it or the app it came from), copy (put it back on the clipboard). To send one to an AI, get it, then delegate with its text. read_clipboard is only what is on the clipboard now.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'get', 'copy'] }, index: { type: 'number' }, query: { type: 'string' } }, required: ['action'] },
+    },
+    {
       name: 'save_link',
       description: 'Keep a website in the dashboard\'s Library for quick access ("save this page", "keep this site"). Leave url out for the page open in the user\'s browser.',
       input_schema: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } } },
@@ -857,7 +865,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1595,6 +1603,10 @@ export class Brain {
           host.finishActivity(a, false)
           throw e
         }
+      }
+      case 'clipboard_history': {
+        if (!host.clips) return 'Clipboard history isn\'t available here.'
+        return host.clips((input ?? {}) as { action: 'list' | 'get' | 'copy'; index?: number; query?: string })
       }
       case 'arrange_windows': {
         if (!host.windows) return 'Arranging windows isn\'t available here.'

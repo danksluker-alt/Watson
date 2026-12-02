@@ -47,7 +47,7 @@ export type HelperEvent =
   /** Files are being dragged somewhere on screen (start), or the drag ended. */
   | { ev: 'drag'; state: 'start' | 'end' }
   /** The user copied something: its kind and size only (characters, files), never what. */
-  | { ev: 'clipboard'; kind: 'text' | 'image' | 'file'; size: number }
+  | { ev: 'clipboard'; kind: 'text' | 'image' | 'file'; size: number; private?: boolean; app?: string }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 
