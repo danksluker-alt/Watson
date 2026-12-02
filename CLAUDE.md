@@ -1139,3 +1139,9 @@
   `saveMode`, then it starts). Calendar sources show real logos (`components/CalLogo.tsx`: Apple Calendar/Outlook = the Mac's
   app icons via IPC `app:icon` → `appIcon`, Google Calendar/iCloud = simple-icons; our own drawing otherwise). The dashboard
   shortcut (`.pill-quick:not(.live)`, `.pair-dash`) has the live talk button's hover glow.
+- Work chat (src/shared/workChat.ts, pure): a Google Chat banner (the Google Chat app, or a browser banner whose subtitle is
+  chat.google.com) → `workChatOf` (who, words, space) → `showWorkChat` in index.ts → `UIState.chat` → pill tone `chat`
+  (priority 72) with the Google Chat logo (`AgentMark` key `google`), name + first words, notch peek = first name. At work
+  (`atWork`: a Focus named like work, or Today on the Work view) it stays 9 s, else 5.5 s. A click (`ui:toggleListen`)
+  opens the banner (`notifications.open`), else chat.google.com. Needs Chrome's notifications for Google Chat on and
+  "Watch my notifications". Fake helper POST `/notification`.

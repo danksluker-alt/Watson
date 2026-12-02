@@ -5578,6 +5578,25 @@ await scenario('Notifications: a new banner shows on the pill; "what did I miss"
   return 'the Slack banner showed on the pill as "Slack · Dana: are you free at 3?" and "what did I miss" read it back'
 })
 
+await scenario('Work chat: a Google Chat message from the browser shows its logo, who wrote and the first words; a click opens it', async () => {
+  await closeHome()
+  await reset(true)
+  // At work (a Work Focus): the note stays longer.
+  await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?name=Work'))
+  await helper('/notification', { key: 'gc1', desc: 'Google Chrome', texts: [{ id: 'title', text: 'Mick Smith' }, { id: 'subtitle', text: 'chat.google.com' }, { id: 'body', text: 'Thank you for such incredible support of these missionaries' }] })
+  const st = await until(async () => (await overlay.evaluate(() => window.watson.getState())).chat ?? null, 5000)
+  assert(st.from === 'Mick Smith' && st.work === true && /^Thank you/.test(st.text), `chat: ${JSON.stringify(st)}`)
+  await overlay.waitForSelector('.pill .agent-mark[data-agent="google"]', { timeout: 3000 })
+  const words = await overlay.textContent('.pill')
+  assert(words.includes('Mick Smith') && !words.includes('chat.google.com'), `pill: ${words}`)
+  await shot('128b-work-chat-pill')
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('google-chat') || null, 4000)
+  assert(!(await overlay.evaluate(() => window.watson.getState())).chat, 'the chat note stayed after the click')
+  await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
+  return 'Mick Smith’s Google Chat message showed with the Chat logo (at work), and a click opened it'
+})
+
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {
   await closeHome()
   const before = (await apiRequests()).length

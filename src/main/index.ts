@@ -21,7 +21,7 @@ import { history } from './history'
 import { getStock } from './tools/stocks'
 import { addReminders, completeReminder, getCalendar, getReminders, setLinkedCalendars } from './tools/calendar'
 import { CalendarFeeds } from './calendarFeeds'
-import { viewHints } from '@shared/today'
+import { activeView, cleanToday, viewHints } from '@shared/today'
 import { existingList } from '@shared/reminderList'
 import { focusFromUrl } from '@shared/focus'
 import { FocusWatch } from './focus'
@@ -36,7 +36,7 @@ import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus } from './claudePlan'
 import { answerInBackground } from './backgroundAi'
-import { withoutSecrets } from '@shared/secrets'
+import { hideSecrets, withoutSecrets } from '@shared/secrets'
 import type { IslandLayout, PillPlace, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
@@ -80,6 +80,7 @@ import { connectionsNote, learnAgentLink } from './connections'
 import { codingAgents } from './codingAgents'
 import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
 import { addNote, noteLine, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
+import { atWork, chatNoteMs, workChatOf, type ChatMessage } from '@shared/workChat'
 import { addClip, clipLines, freshClips, pickClip, type Clip } from '@shared/clipHistory'
 import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
@@ -4107,8 +4108,38 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
     if (!mine) quietNews(n.app, `${n.app}: ${[n.title, n.body].filter(Boolean).join('. ')}`.slice(0, 220), null)
     return
   }
+  // Google Chat (the app, or chat.google.com in a browser): its logo, who wrote and the first words.
+  const chat = workChatOf(n)
+  if (chat) return showWorkChat(chat, e.key)
   // A quiet line on the pill for a moment (only when nothing else is going on); macOS shows its own banner too.
   flashPill('note', noteLine(notes[0]), 4200)
+}
+
+/** A work chat message on the pill/notch: a little longer while you're at work. A click opens the message. */
+let chatTimer: ReturnType<typeof setTimeout> | null = null
+let chatKey: string | null = null
+function showWorkChat(m: ChatMessage, key: string) {
+  const focus = store.state.focus?.name ?? null
+  const today = getSettings().today ? cleanToday(getSettings().today) : null
+  const work = atWork({ focus, view: today ? activeView(today, focus).view : null })
+  const id = `c${Date.now().toString(36)}`
+  const ms = chatNoteMs(work)
+  chatKey = key
+  store.set({ chat: { id, from: m.from, text: hideSecrets(m.text).text.slice(0, 200), ...(m.space ? { space: m.space } : {}), work, until: Date.now() + ms } })
+  if (chatTimer) clearTimeout(chatTimer)
+  chatTimer = setTimeout(() => {
+    chatTimer = null
+    if (store.state.chat?.id === id) store.set({ chat: null })
+  }, ms)
+  console.log(`[watson] work chat message (${work ? 'at work' : 'off work'})`)
+}
+/** A click on the chat note: the banner's own action if it's still there, else Google Chat in the browser. */
+async function openWorkChat() {
+  const key = chatKey
+  store.set({ chat: null })
+  const r = key && helper.ready ? await helper.request<{ opened: boolean }>('notifications.open', { key }, 4000).catch(() => ({ opened: false })) : { opened: false }
+  if (!r.opened && !process.env.WATSON_FAKE_OS) void shell.openExternal('https://chat.google.com/')
+  if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push('google-chat')
 }
 
 async function notificationsTool(p: { action: 'list' | 'open'; index?: number; filter?: string }): Promise<string> {
@@ -5087,6 +5118,8 @@ function registerIpc() {
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
+    // A work chat message on the pill: a click opens it.
+    if (store.state.chat && store.state.phase === 'idle' && !store.state.draft && !listening) return void openWorkChat()
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
     if (store.state.news && store.state.phase === 'idle' && !store.state.draft && !listening && sayNews()) return
     // Things waiting for the conversation to end (the pill counts them): a click says them now.

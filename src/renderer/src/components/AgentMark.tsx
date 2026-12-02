@@ -1,7 +1,7 @@
 // An AI's mark, like its app icon: the real logo where there is one (simple-icons, CC0), the icon the
 // AI's own website serves for the rest (cached by the main process), else its first letter.
 import { useEffect, useState } from 'react'
-import { siClaude, siDeepseek, siGooglegemini, siMeta, siMistralai, siPerplexity, type SimpleIcon } from 'simple-icons'
+import { siClaude, siDeepseek, siGooglechat, siGooglegemini, siMeta, siMistralai, siPerplexity, type SimpleIcon } from 'simple-icons'
 
 type Mark = { icon: SimpleIcon; bg: string; fg: string; gradient?: [string, string, string]; scale?: number }
 
@@ -12,6 +12,8 @@ const MARKS: Record<string, Mark> = {
   deepseek: { icon: siDeepseek, bg: '#FFFFFF', fg: '#4D6BFE' },
   meta: { icon: siMeta, bg: '#FFFFFF', fg: '#0467DF' },
   le: { icon: siMistralai, bg: '#FFFFFF', fg: '#FA520F', scale: 0.62 },
+  // Not an AI: Google Chat's logo for work chat messages on the pill.
+  google: { icon: siGooglechat, bg: '#FFFFFF', fg: '#00AC47', scale: 0.64 },
 }
 
 /** No public mark to bundle: the site's own icon (its apple-touch-icon) instead. */

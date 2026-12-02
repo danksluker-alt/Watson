@@ -502,6 +502,8 @@ export type UIState = {
   /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
    *  has Watson say it (never spoken or shown on its own). */
   news?: { id: string; from: string; until: number } | null
+  /** A work chat message (Google Chat) on the pill for a few seconds: who, the first words; `work` = you're at work. */
+  chat?: { id: string; from: string; text: string; space?: string; work: boolean; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
