@@ -3276,7 +3276,10 @@ await scenario('Website widget: sign in on the site, pick an area, a live pictur
     at('mouseUp', r.right + 4, r.bottom + 4)
   }, r)
   await until(async () => Boolean((await tile()).params.rect && (await tile()).params.rect !== 'page'), 5000)
-  await clipWin.click('.clipbar-done')
+  // Done closes this very window: the page may be gone before the click call returns.
+  await clipWin.click('.clipbar-done').catch((e) => {
+    if (!/closed/.test(String(e))) throw e
+  })
   await until(async () => !app.windows().includes(clipWin), 5000)
   const id = (await tile()).id
   await win.waitForSelector(`.wt-tile[data-id="${id}"] .wt-web img`, { timeout: 30_000 })
