@@ -72,6 +72,7 @@ import { capabilities } from './capabilities'
 import { dialog } from 'electron'
 import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
+import { connectionsNote, learnAgentLink } from './connections'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
@@ -2407,7 +2408,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return 'The box is shown. Say in a few words what to type there; nothing else yet.'
     },
     pinMacWidget: (app, where) => pinMacWidget(app, where),
-    confirm: (title, body, actionLabel) => confirm(title, body, actionLabel),
+    confirm: (title, body, actionLabel, extra) => confirm(title, body, actionLabel, extra),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
     spotifyPlay: async (query, kind) => {
       let note = ''
@@ -2773,7 +2774,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return `Kept “${item.title}” in the Library (dashboard → Library).`
     },
     self: (action, tab) => {
-      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
+      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
       // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
       const later = (fn: () => void) => setTimeout(fn, 600)
       switch (action) {
@@ -2823,7 +2824,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host,
       unprompted,
       noFree,
-      context: [delegations.recentContext(), droppedNote()].filter(Boolean).join('\n'),
+      context: [delegations.recentContext(), droppedNote(), connectionsNote(text)].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -3553,7 +3554,7 @@ const approvals = new Approvals()
 /** Approved, frozen payloads, handed to the code that runs them (approve()). */
 const approvedPayloads = new Map<string, unknown>()
 
-function confirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean } = {}): Promise<boolean> {
+function confirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean; tool?: PendingConfirm['tool'] } = {}): Promise<boolean> {
   return openConfirm(title, body, actionLabel, opts).done
 }
 
@@ -3618,7 +3619,7 @@ function editConfirm(id: string, text: string): string | null {
   return hash
 }
 
-function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean; files?: AttachedFile[]; warning?: string; contact?: PendingConfirm['contact'] } = {}): { id: string; done: Promise<boolean> } {
+function openConfirm(title: string, body: string, actionLabel: string, opts: { payload?: unknown; editable?: boolean; files?: AttachedFile[]; warning?: string; contact?: PendingConfirm['contact']; tool?: PendingConfirm['tool'] } = {}): { id: string; done: Promise<boolean> } {
   const id = `c${++confirmSeq}`
   const hash = approvals.bind(id, opts.payload ?? { title, body, actionLabel })
   const item: PendingConfirm = {
@@ -3632,6 +3633,7 @@ function openConfirm(title: string, body: string, actionLabel: string, opts: { p
     ...(opts.files?.length ? { files: opts.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind })) } : {}),
     ...(opts.warning ? { warning: opts.warning } : {}),
     ...(opts.contact ? { contact: opts.contact } : {}),
+    ...(opts.tool ? { tool: opts.tool } : {}),
   }
   if (store.state.confirm) confirmQueue.push(item)
   else store.set({ confirm: item, expanded: true })
@@ -3922,6 +3924,8 @@ function takeConnectorAnswer(jobId: string, reply: string): { spoken: string; pa
   if (!r) return null
   connectorJobs.delete(jobId)
   const nc = notConnected(reply)
+  // Remembered for the dashboard (the AI's connections) and for picking an AI next time.
+  learnAgentLink(r.agentId, r.service.id, nc ? undefined : r.account, !nc)
   if (!nc) return null
   const other = nc.account && r.account && nc.account !== r.account ? nc.account : undefined
   console.log(`[watson] ${r.agentName} isn't connected to ${r.service.name}${other ? ' (another account)' : ''}`)
@@ -5177,6 +5181,9 @@ function startConnections() {
     },
     ask: async (system, user, maxTokens) => (await brain.oneShot(system, user, maxTokens)).text,
     widgetsText: widgetsForApps,
+    // Agent modes (Claude Duet) share their app's connectors: listed once, under the app.
+    agents: () => getSettings().agents.filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.name })),
+    replaceBlocks: replaceEverywhere,
   })
 }
 

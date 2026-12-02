@@ -876,3 +876,18 @@
   Then address/name, `voice` (the four characters, ▶ = `setup:preview` speaks that character's sample, picking saves
   `voiceCharacter`) and `look` (notch/pill/circle with little pictures; `setShape` = the same `changeShape` as `pill:shape`).
   Options with a `sub` render as a one-column list (`.setup-choices.list`). e2e picks Watson and A circle.
+- Connections (dashboard → AI agents → Connections; `Connections.tsx`, main `src/main/connections.ts`, pure rules
+  `src/shared/connections.ts`): built-in Mac apps (`BUILT_IN`, status from permissions), Watson's own MCP servers
+  (`CATALOG` presets, any https address or command, or copied from Claude / Claude Code / Cursor / Windsurf / Codex
+  configs: `parseMcpConfig`/`parseCodexToml`, every env value and bearer header → Keychain), and what each AI reaches
+  through its own connectors (`agentLinks` in connect.json: learned in `takeConnectorAnswer` via `learnAgentLink`, added by
+  the user, plus Claude desktop's own mcpServers read live; `AgentLinksBadge` on desks, hover a row for the account).
+  `toolServers.ts`: stdio or Streamable HTTP (SSE fallback), key = `__token`, OAuth = `mcpAuth.ts` (`WatsonOAuth`, DCR,
+  loopback callback 127.0.0.1:43822 / `WATSON_MCP_AUTH_PORT`, tokens in the Keychain; a normal start never opens a
+  browser: `NeedsSignIn`), account read once from a whoami-style tool (`isWhoAmI`). Cost: `use_tool_server` (deferred)
+  lists tools as one line each (`toolDigest`, `describe` for one schema); a request that names a connection gets its
+  cached digest on the turn's note (`connectionsNote`), so no list round trip. Risky calls = `confirm` with a `tool` view
+  (`toolCallView`: app logo, action, every argument) bound to {server, tool, args}. A server's questions mid-call (MCP
+  elicitation, form or url) become `elicit` blocks (`widgets/Elicit.tsx`, `elicit:answer`; private fields are declined;
+  url pages open only on the user's click). e2e "Connections: …" runs `tests/e2e/fake-mcp-http.mjs` (OAuth + elicitation),
+  port `E2E_TRACKER_PORT`; opened pages in `__watsonConnections.opened`.

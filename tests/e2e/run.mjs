@@ -121,6 +121,12 @@ async function talk(text, { review = false } = {}) {
   await helper('/say', { text })
 }
 
+async function winShot(win, name) {
+  if (process.env.E2E_SHOTS === 'off') return
+  await sleep(350)
+  await win.screenshot({ path: path.join(shots, `${name}.png`) })
+}
+
 async function shot(name) {
   // E2E_SHOTS=off: checks only (a slow virtual display can time out taking pictures of the overlay).
   if (process.env.E2E_SHOTS === 'off') return
@@ -182,7 +188,7 @@ const tapSetup = async (step, label) => {
 }
 
 // The dashboard has five places; Files and Brain live under Library, Automations and Modes under Widgets.
-const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets' }
+const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets', Connections: 'AI agents' }
 async function goTab(win, name) {
   // Modes lives on Today now: its card's "All modes" opens the full list.
   if (name === 'Modes') {
@@ -4726,8 +4732,10 @@ await scenario('Tools from other apps: use_tool_server loads a local server’s 
     assert(first.tools.includes('use_tool_server') && !first.tools.some((n) => /search_notes|send_message/.test(n)), `first call's tools: ${first.tools.join(', ')}`)
     // A tool that sends: the card shows the exact arguments; No = nothing runs.
     await overlay.evaluate(() => window.watson.ask('Send Sam a hello with my notes tool'))
-    const body = await confirmCard('Use “send_message” in Test notes?')
+    const body = await confirmCard('Send message in Test notes?')
     assert(body.includes('"to": "Sam"') && body.includes('"text": "Hello!"'), `card: ${body}`)
+    // The card shows each argument as a plain line, under the app and the action.
+    await overlay.waitForSelector('.card.confirm.app-action .tool-field:has(dt:text-is("To")) dd:text-is("Sam")', { timeout: 5000 })
     assert(!calls().some((c) => c.name === 'send_message'), 'sent before the OK')
     await shot('73-tool-server-confirm')
     await answerCard(false)
@@ -4735,7 +4743,7 @@ await scenario('Tools from other apps: use_tool_server loads a local server’s 
     assert(/didn't send/.test(no.watson) && !calls().some((c) => c.name === 'send_message'), `declined: ${no.watson}`)
     await reset(true)
     await overlay.evaluate(() => window.watson.ask('Send Sam a hello with my notes tool'))
-    await confirmCard('Use “send_message” in Test notes?')
+    await confirmCard('Send message in Test notes?')
     await answerCard(true)
     await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.at(-1)?.watson?.includes('Sent to Sam'), 20_000)
     assert(calls().filter((c) => c.name === 'send_message').length === 1, `calls: ${JSON.stringify(calls())}`)
@@ -4752,6 +4760,101 @@ await scenario('Tools from other apps: use_tool_server loads a local server’s 
   } finally {
     const id = (await connectStatus()).toolServers.find((s) => s.name === 'Test notes')?.id
     if (id) await overlay.evaluate((x) => window.watson.connect.removeToolServer(x), id)
+  }
+})
+
+await scenario('Connections: copy from Claude, sign in to a web app, an AI’s connectors on hover, an OK card and a question card mid-task', async () => {
+  await closeHome()
+  const port = Number(process.env.E2E_TRACKER_PORT || 47811)
+  const log = path.join(userData, 'fake-tracker.log')
+  const { spawn } = await import('node:child_process')
+  const srv = spawn(process.execPath, [path.join(here, 'fake-mcp-http.mjs'), String(port), log], { stdio: 'ignore' })
+  const entries = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  // Claude desktop's config has a server Watson can copy; its key must end up in the Keychain, not connect.json.
+  const dir = path.join(userData, 'claude-cx')
+  fs.mkdirSync(dir, { recursive: true })
+  const cfg = path.join(dir, 'claude_desktop_config.json')
+  fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { watson: { command: 'x', args: [] }, github: { command: 'npx', args: ['-y', 'gh-mcp'], env: { GITHUB_TOKEN: 'ghp_secret123' } } } }))
+  const oldCfg = await app.evaluate((_e, p) => {
+    const old = process.env.WATSON_CLAUDE_CONFIG
+    process.env.WATSON_CLAUDE_CONFIG = p
+    return old ?? null
+  }, cfg)
+  const connectJson = () => fs.readFileSync(path.join(userData, 'connect.json'), 'utf8')
+  try {
+    await until(async () => (await fetch(`http://127.0.0.1:${port}/.well-known/oauth-authorization-server`).catch(() => null))?.ok, 8000)
+    const win = await openHome()
+    await win.setViewportSize({ width: 980, height: 900 }).catch(() => {})
+    await goTab(win, 'Connections')
+    await win.waitForSelector('.cx-page .cx-builtin:has-text("Calendar")', { timeout: 5000 })
+    // Copy from Claude: pick it, Copy.
+    await win.click('.cx-import:has(b:text-is("Claude")) .cx-chip:has-text("github")')
+    await win.click('.cx-import:has(b:text-is("Claude")) header .btn.primary')
+    await win.waitForSelector('.cx-row:has(b:text-is("github"))', { timeout: 5000 })
+    assert(!connectJson().includes('ghp_secret123') && /"from": "Claude"/.test(connectJson()), 'the copied key is in connect.json')
+    // Claude's own servers show on Claude (read from its config).
+    await win.waitForSelector('.cx-agent:has(header b:text-is("Claude")) .cx-chip:has-text("github")', { timeout: 5000 })
+    // Claude has Gmail: told by the user, with the account.
+    const claudeCard = '.cx-agent:has(header b:text-is("Claude"))'
+    await win.click(`${claudeCard} .cx-chip.add`)
+    await win.click(`${claudeCard} .cx-pick button:has-text("Gmail")`)
+    await win.fill(`${claudeCard} .cx-link-form .cx-input`, 'dana@gmail.com')
+    await win.click(`${claudeCard} .cx-link-form .btn.primary`)
+    await win.hover(`${claudeCard} .cx-chip:has-text("Gmail")`)
+    await win.waitForSelector(`${claudeCard} .cx-chip:has-text("Gmail") .cx-chip-tip:has-text("dana@gmail.com")`, { state: 'visible', timeout: 5000 })
+    await winShot(win, '120-connections-agent-hover')
+    // Add a connection → Any app: a web address that signs in with the browser.
+    await win.click('.cx-add')
+    await win.waitForSelector('.cx-sheet .cx-tile[data-preset="notion"]', { timeout: 5000 })
+    await winShot(win, '121-connections-add')
+    await win.click('.cx-sheet .cx-tile[data-preset="custom"]')
+    await win.fill('.cx-sheet .cx-field:has-text("Name") input', 'Tracker')
+    await win.fill('.cx-sheet .cx-field:has-text("Address") input', `http://127.0.0.1:${port}/mcp`)
+    await win.click('.cx-sheet .cx-form-actions .btn.primary')
+    // The sign-in page would open in the browser: the test plays the browser (it redirects back to Watson).
+    const authUrl = await until(async () => (await app.evaluate(() => globalThis.__watsonConnections.opened)).find((u) => u.includes('/authorize')), 15_000)
+    const back = await fetch(authUrl)
+    assert(back.ok, `callback answered ${back.status}`)
+    await win.waitForSelector('.cx-row:has(b:text-is("Tracker")) .cx-status.ready', { timeout: 15_000 })
+    const row = await win.textContent('.cx-row:has(b:text-is("Tracker"))')
+    assert(/dana@tracker\.dev/.test(row) && /3 tools/.test(row), `row: ${row}`)
+    assert(!connectJson().includes('trk-token-1'), 'the sign-in token is in connect.json')
+    assert(entries().some((e) => e.name === 'register' && e.client === 'Watson'), 'Watson did not register itself')
+    await win.evaluate(() => document.querySelector('.home-scroll')?.scrollTo(0, 0))
+    await winShot(win, '122-connections-page')
+    // The AI agents room: Claude's desk carries its connections; hovering lists them, a row shows the account.
+    await win.click('.home-side nav button:has-text("AI agents")')
+    await win.waitForSelector('.desk[data-agent="claude"] .agent-links', { timeout: 5000 })
+    await win.hover('.desk[data-agent="claude"] .agent-links')
+    await win.hover('.desk[data-agent="claude"] .agent-link-row:has-text("Gmail")')
+    await win.waitForSelector('.desk[data-agent="claude"] .agent-link-row:has-text("Gmail") .agent-link-account:has-text("dana@gmail.com")', { state: 'visible', timeout: 5000 })
+    await winShot(win, '123-agent-desk-connections')
+    await closeHome()
+    // A request that names Tracker: its tools are on that turn's note, so the model calls straight away (no list call).
+    await reset(true)
+    await overlay.evaluate(() => window.watson.ask('Create a ticket in Tracker for the login bug'))
+    await confirmCard('Create ticket in Tracker?')
+    await overlay.waitForSelector('.card.confirm.app-action .tool-field:has(dt:text-is("Title")) dd:text-is("the login bug")', { timeout: 5000 })
+    assert(!entries().some((e) => e.name === 'create_ticket'), 'created before the OK')
+    await shot('124-connection-ok-card')
+    await answerCard(true)
+    // The app asks which team: a card with its answers; a tap sends one.
+    await overlay.waitForSelector('.card.elicit .elicit-quick button:has-text("Web")', { timeout: 10_000 })
+    await shot('125-connection-question')
+    await overlay.click('.card.elicit .elicit-quick button:has-text("Web")')
+    const t = await lastTurn(/^Create a ticket in Tracker/)
+    assert(/TRK-1/.test(t.watson) && /Web team/.test(t.watson), `said: ${t.watson}`)
+    assert(entries().find((e) => e.name === 'elicit')?.result?.content?.team === 'web', 'the team did not reach the app')
+    return 'copied github from Claude (key in the Keychain); Gmail on Claude with its account on hover; Tracker signed in through its own page (account read by get_me); the desk shows Claude’s connections; a named app’s tools came on the turn’s note; OK card with plain fields; the app’s question answered by a tap'
+  } finally {
+    srv.kill()
+    const v = await overlay.evaluate(() => window.watson.connections.view())
+    for (const s of v.servers.filter((x) => x.name === 'Tracker' || x.name === 'github')) await overlay.evaluate((id) => window.watson.connections.remove(id), s.id)
+    await overlay.evaluate(() => window.watson.connections.unlink('claude', 'gmail'))
+    await app.evaluate((_e, p) => {
+      if (p) process.env.WATSON_CLAUDE_CONFIG = p
+      else delete process.env.WATSON_CLAUDE_CONFIG
+    }, oldCfg)
   }
 })
 

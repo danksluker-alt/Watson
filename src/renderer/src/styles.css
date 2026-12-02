@@ -10471,6 +10471,10 @@ html[data-view='home'] #root,
   --tone: #a45cf0;
 }
 
+.nav-icon.connections {
+  --tone: #34c7a5;
+}
+
 .nav-icon.files,
 .w-section-icon.files {
   --tone: #2fa8e6;
@@ -13705,8 +13709,8 @@ html[data-appearance='glass'] .card {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  position: relative;
   border-radius: var(--r-md);
-  overflow: hidden;
   cursor: pointer;
   background: #14161d;
   box-shadow:
@@ -13744,6 +13748,8 @@ html[data-appearance='glass'] .card {
 }
 .desk-scene {
   position: relative;
+  overflow: hidden;
+  border-radius: var(--r-md) var(--r-md) 0 0;
   aspect-ratio: 48 / 34;
   background:
     radial-gradient(120% 80% at 70% 20%, rgba(255, 255, 255, 0.05), transparent 60%),
@@ -16026,4 +16032,797 @@ html[data-appearance='glass'] .card {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+
+/* ---------------- Connections (Connections.tsx, components/ServiceMark.tsx) ---------------- */
+.svc-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+.svc-mark.site {
+  background: #fff;
+}
+.svc-mark.site img {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+}
+.svc-mark.letter {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label);
+  font-weight: 650;
+}
+.svc-mark.plus {
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.cx-page {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding-bottom: 28px;
+}
+.cx-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 10px;
+}
+.cx-head h3 {
+  margin: 0;
+  font-size: var(--t-card);
+  font-weight: 650;
+  color: var(--label);
+}
+.cx-sub {
+  flex-basis: 100%;
+  order: 3;
+  font-size: 12px;
+  color: var(--label-3);
+}
+.cx-add {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cx-agents {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+.cx-agent,
+.cx-import {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.cx-agent header,
+.cx-import header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+.cx-agent header b,
+.cx-import header b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.cx-agent-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.cx-import header .btn {
+  margin-left: auto;
+}
+.cx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cx-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 5px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  font-size: 12px;
+  color: var(--label);
+  outline: none;
+}
+.cx-chip .svc-mark {
+  border-radius: 50% !important;
+}
+.cx-chip.add {
+  padding: 0 11px;
+  color: var(--label-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+}
+.cx-chip.add:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.05);
+}
+.cx-chip.pick {
+  cursor: pointer;
+}
+.cx-chip.pick.on {
+  background: rgba(var(--accent-rgb), 0.22);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.55);
+}
+.cx-chip.pick.on svg {
+  margin: 0 4px;
+}
+.cx-chip-meta {
+  color: var(--label-3);
+  font-size: 11px;
+}
+.cx-chip-x {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -5px;
+  border-radius: 50%;
+  color: var(--label-3);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cx-chip:hover .cx-chip-x,
+.cx-chip:focus-within .cx-chip-x {
+  opacity: 1;
+}
+/* Hover (or focus) a chip: its kind and the signed-in account. */
+.cx-chip-tip,
+.agent-links-pop {
+  position: absolute;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 170px;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: #26262a;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 12px 30px rgba(0, 0, 0, 0.45);
+  font-size: 11.5px;
+  color: var(--label-2);
+  white-space: nowrap;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.16s, transform 0.16s;
+}
+.cx-chip-tip b {
+  color: var(--label);
+  font-size: 12.5px;
+}
+.cx-chip-account {
+  margin-top: 2px;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.cx-chip:hover .cx-chip-tip,
+.cx-chip:focus-visible .cx-chip-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.cx-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--hairline);
+}
+.cx-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.cx-pick button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.cx-pick button.on {
+  color: var(--label);
+  background: rgba(var(--accent-rgb), 0.22);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.55);
+}
+.cx-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.cx-input:focus {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.7);
+}
+.cx-input.small {
+  width: 150px;
+  height: 26px;
+}
+.cx-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cx-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.cx-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 14px;
+}
+.cx-row + .cx-row {
+  border-top: 0.5px solid var(--hairline);
+}
+.cx-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cx-row-text b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.cx-row-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.cx-row-text .cx-error {
+  color: #ff8a80;
+  white-space: normal;
+}
+.cx-status {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.06);
+}
+.cx-status.ready {
+  color: #5fdc8f;
+  background: rgba(95, 220, 143, 0.12);
+}
+.cx-status.sign-in,
+.cx-status.key {
+  color: #ffc35c;
+  background: rgba(255, 195, 92, 0.13);
+}
+.cx-status.error {
+  color: #ff8a80;
+  background: rgba(255, 138, 128, 0.13);
+}
+.cx-row[data-status='off'] .svc-mark,
+.cx-row[data-status='off'] .cx-row-text {
+  opacity: 0.5;
+}
+.cx-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx-keybox {
+  display: inline-flex;
+  gap: 6px;
+}
+.cx-toggle {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 0.18s;
+}
+.cx-toggle i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.cx-toggle.on {
+  background: #34c759;
+}
+.cx-toggle.on i {
+  transform: translateX(14px);
+}
+.cx-remove {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  color: var(--label-3);
+  font-size: 11px;
+}
+.cx-remove:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.08);
+}
+.cx-remove.armed {
+  color: #fff;
+  background: #e5484d;
+}
+.cx-empty-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 0 16px;
+  color: var(--label-2);
+  font-size: 12.5px;
+}
+.cx-empty-add:hover {
+  color: var(--label);
+}
+.cx-empty,
+.cx-said {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--label-3);
+}
+.cx-imports {
+  display: grid;
+  gap: 10px;
+}
+.cx-builtins {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.cx-builtin {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1px 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.cx-builtin b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.cx-builtin span:last-child {
+  grid-column: 2;
+  font-size: 11px;
+  color: var(--label-3);
+}
+.cx-builtin.off b {
+  color: var(--label-2);
+}
+.cx-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffc35c;
+}
+.cx-dot.ok {
+  background: #5fdc8f;
+}
+
+/* The Add sheet */
+.cx-sheet {
+  width: min(600px, calc(100vw - 48px));
+}
+.cx-sheet .r-sheet-head {
+  gap: 8px;
+}
+.cx-sheet .r-sheet-head b {
+  font-size: 14px;
+}
+.cx-sheet .r-sheet-head .icon-btn {
+  margin-left: auto;
+}
+.cx-sheet-lead {
+  margin: 4px 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--label-3);
+}
+.cx-sheet-lead + .cx-gallery + .cx-sheet-lead {
+  margin-top: 18px;
+}
+.cx-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.cx-gallery.small {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.cx-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  text-align: left;
+  transition: background 0.15s, transform 0.15s;
+}
+.cx-tile:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(-1px);
+}
+.cx-tile:disabled {
+  opacity: 0.5;
+}
+.cx-tile b {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+}
+.cx-tile span:not(.svc-mark) {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--label-3);
+}
+.cx-gallery.small .cx-tile {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+}
+.cx-gallery.small .cx-tile b {
+  margin: 0;
+  font-size: 12.5px;
+}
+.cx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cx-form-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cx-form-hero div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cx-form-hero b {
+  font-size: 15px;
+}
+.cx-form-hero span {
+  font-size: 12px;
+  color: var(--label-3);
+}
+.cx-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--label-2);
+}
+.cx-steps .link,
+.cx-field .link {
+  color: rgb(var(--accent-rgb));
+  font: inherit;
+}
+.cx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.cx-form .cx-error {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: #ff8a80;
+}
+.cx-form > .btn.small {
+  align-self: flex-start;
+}
+
+/* An AI's connections on its desk: a stack of logos; hover opens the list, hover a row shows its account. */
+.agent-links {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  outline: none;
+}
+.agent-links-stack {
+  display: inline-flex;
+}
+.agent-links-stack .svc-mark {
+  border-radius: 50% !important;
+  box-shadow: 0 0 0 1.5px #1c1c1f;
+}
+.agent-links-stack .svc-mark + .svc-mark {
+  margin-left: -5px;
+}
+.agent-links-more {
+  margin-left: 3px;
+  font-size: 10.5px;
+  color: var(--label-3);
+}
+.agent-links-pop {
+  left: auto;
+  right: -8px;
+  transform: translateY(4px);
+  gap: 4px;
+  min-width: 210px;
+}
+.agent-links-pop > b {
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label-3);
+}
+.agent-links:hover .agent-links-pop,
+.agent-links:focus-visible .agent-links-pop {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.agent-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  margin: 0 -4px;
+  border-radius: 6px;
+}
+.agent-link-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.agent-link-text {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  min-width: 0;
+}
+.agent-link-name {
+  color: var(--label);
+  font-size: 12px;
+}
+.agent-link-kind {
+  margin-left: 10px;
+  font-size: 10.5px;
+  color: var(--label-3);
+}
+.agent-link-account {
+  grid-column: 1 / -1;
+  max-height: 0;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--label-2);
+  opacity: 0;
+  transition: max-height 0.18s, opacity 0.18s;
+}
+.agent-link-row:hover .agent-link-account,
+.agent-links:focus-visible .agent-link-account {
+  max-height: 16px;
+  opacity: 1;
+}
+
+/* A connected app's action waiting for an OK: its logo, the action in plain words, every argument. */
+.card.confirm.app-action .tool-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tool-who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tool-action {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--label);
+}
+.tool-app {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.tool-fields {
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.tool-field {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+.tool-field + .tool-field {
+  border-top: 0.5px solid var(--hairline);
+}
+.tool-field dt {
+  color: var(--label-3);
+}
+.tool-field dd {
+  margin: 0;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--label);
+}
+.tool-field.none {
+  display: block;
+  color: var(--label-3);
+}
+
+/* A connected app asks something (widgets/Elicit.tsx). */
+.card.elicit .elicit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.elicit-app {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+}
+.elicit-message {
+  margin: 8px 0 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--label);
+}
+.elicit-url {
+  margin: -4px 0 10px;
+  font-size: 12px;
+  color: var(--label-3);
+}
+.elicit-quick,
+.elicit-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.elicit-options button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.elicit-options button.on {
+  color: var(--label);
+  background: rgba(var(--accent-rgb), 0.24);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.6);
+}
+.elicit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.elicit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.elicit-field.bool {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.elicit-field small {
+  font-size: 11px;
+}
+.elicit-input {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.elicit-input:focus {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.7);
+}
+.elicit-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #ff8a80;
+}
+.elicit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.elicit-done {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.card.elicit.answered {
+  opacity: 0.7;
+}
+
+/* The desk's connection list may spill past the desk (the scene keeps its own rounded clip). */
+.desk:has(.agent-links:hover),
+.desk:has(.agent-links:focus-visible) {
+  z-index: 6;
+}
+.desk .agent-links-pop {
+  bottom: calc(100% + 10px);
+  right: -10px;
 }

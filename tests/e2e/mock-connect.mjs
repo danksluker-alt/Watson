@@ -37,7 +37,7 @@ export function connectReply(body, text, results) {
   if (find || send) {
     if (!results.length) return call('use_tool_server', { server: 'Test notes', action: 'list' })
     if (failed) return { text: `Sorry, that didn't work: ${r.slice(0, 160)}`, tools: [] }
-    if (r.includes('"tools"') && !r.includes('<tool_output')) {
+    if (/ tools( matching [^:]*)?:\n/.test(r) && !r.includes('<tool_output')) {
       return find
         ? call('use_tool_server', { server: 'Test notes', action: 'call', tool: 'search_notes', arguments: { query: find[1] } })
         : call('use_tool_server', { server: 'Test notes', action: 'call', tool: 'send_message', arguments: { to: send[1], text: 'Hello!' } })
@@ -45,6 +45,16 @@ export function connectReply(body, text, results) {
     if (r.includes('said no')) return { text: "Okay, I didn't send it.", tools: [] }
     const out = /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/.exec(r)?.[1] ?? r.slice(0, 80)
     return { text: find ? `Your notes say: ${out}` : `Done: ${out}`, tools: [] }
+  }
+  // A web connection (Connections scenario): the turn's note already lists Tracker's tools, so it calls straight away.
+  const ticket = /^create a ticket in tracker for (the [a-z ]+? bug)/i.exec(text.trim())
+  if (ticket) {
+    const noted = JSON.stringify(body.messages ?? []).includes('create_ticket(title: string')
+    if (!results.length) return noted ? call('use_tool_server', { server: 'Tracker', action: 'call', tool: 'create_ticket', arguments: { title: ticket[1], priority: 'high' } }) : { text: '(mock: Tracker tools not noted)', tools: [] }
+    if (r.includes('said no')) return { text: "Okay, I didn't create it.", tools: [] }
+    if (failed) return { text: `Sorry, that didn't work: ${r.slice(0, 160)}`, tools: [] }
+    const out = /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/.exec(r)?.[1] ?? r.slice(0, 80)
+    return { text: out, tools: [] }
   }
   return null
 }

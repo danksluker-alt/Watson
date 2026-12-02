@@ -258,6 +258,21 @@ const api: WatsonAPI = {
   },
   // ---- Rich answers and the side sheet ----
   copyText: (text) => ipcRenderer.send('ui:copyText', String(text)),
+  connections: {
+    view: () => ipcRenderer.invoke('connections:view'),
+    add: (p) => ipcRenderer.invoke('connections:add', p),
+    remove: (id) => ipcRenderer.invoke('connections:remove', id),
+    enable: (id, on) => ipcRenderer.invoke('connections:enable', id, on),
+    check: (id) => ipcRenderer.invoke('connections:check', id),
+    signIn: (id) => ipcRenderer.invoke('connections:signIn', id),
+    setKey: (id, key) => ipcRenderer.invoke('connections:setKey', id, key),
+    importFrom: (app, names) => ipcRenderer.invoke('connections:import', app, names),
+    link: (agentId, service, account) => ipcRenderer.invoke('connections:link', agentId, service, account),
+    unlink: (agentId, service) => ipcRenderer.invoke('connections:unlink', agentId, service),
+    open: (url) => ipcRenderer.send('connections:open', url),
+    pickFolder: () => ipcRenderer.invoke('connections:pickFolder'),
+  },
+  answerElicit: (id, action, values) => ipcRenderer.send('elicit:answer', id, action, values),
   // Connections (src/main/connect.ts).
   connect: {
     status: () => ipcRenderer.invoke('connect:status'),

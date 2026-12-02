@@ -6,6 +6,7 @@ import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIStat
 import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { MacWidgetsSection } from './MacWidgets'
+import { ConnectionsPage } from './Connections'
 import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
@@ -266,14 +267,14 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
+const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', connections: 'Connections', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
 /** Five places in the sidebar. Library and Widgets each hold a few sections, picked in the page's header. */
 const NAV: Tab[] = ['today', 'chat', 'handoffs', 'widgets', 'library']
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { widgets: ['widgets', 'automations'], library: ['library', 'files', 'brain'] }
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'connections'], widgets: ['widgets', 'automations'], library: ['library', 'files', 'brain'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
-const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved' }
+const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Agents' }
 /** The sidebar place a section lives in (old tab names from voice or links still open the right one). */
 const placeOf = (t: Tab): Tab => OPENED_FROM[t] ?? (Object.entries(SECTIONS).find(([, list]) => list!.includes(t))?.[0] as Tab | undefined) ?? t
 /** Order for the slide direction: the place first, then the section inside it. */
@@ -600,6 +601,10 @@ export function HomePage() {
         ) : tab === 'brain' ? (
           <div key={tab} className="home-scroll">
             <BrainPage />
+          </div>
+        ) : tab === 'connections' ? (
+          <div key={tab} className="home-scroll">
+            <ConnectionsPage />
           </div>
         ) : tab === 'automations' ? (
           <div key={tab} className="home-scroll">

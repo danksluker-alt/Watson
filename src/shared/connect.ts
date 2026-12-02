@@ -88,10 +88,28 @@ export function mergeClaudeConfig(existing: string | null, entry: McpServerEntry
 // ---------------- Watson as an MCP client ----------------
 
 /** A local stdio MCP server the user added. Secret env values live in the Keychain, only their names here. */
-export type ToolServer = { id: string; name: string; command: string; args: string[]; envKeys: string[]; enabled: boolean }
+export type ToolServer = {
+  id: string
+  name: string
+  /** A command on this Mac ('' for a web address). */
+  command: string
+  args: string[]
+  envKeys: string[]
+  enabled: boolean
+  /** MCP over HTTP(S) instead of a command. */
+  url?: string
+  /** How a web address signs in: nothing, a key (Keychain), or the service's sign-in page in the browser. */
+  auth?: 'none' | 'token' | 'oauth'
+  /** The catalog entry it came from (shared/connections.ts). */
+  preset?: string
+  /** Who is signed in, when the server says (shown on hover). */
+  account?: string
+  /** Copied from another app's config. */
+  from?: string
+}
 
 /** What Settings shows for one server. */
-export type ToolServerInfo = ToolServer & { tools?: number; error?: string }
+export type ToolServerInfo = ToolServer & { tools?: number; error?: string; /** oauth, no saved sign-in yet (or it ran out). */ signedIn?: boolean }
 
 /** Tool annotations from the MCP spec (hints only). */
 export type ToolHints = { readOnlyHint?: boolean; destructiveHint?: boolean }

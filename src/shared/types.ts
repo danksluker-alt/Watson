@@ -191,6 +191,20 @@ export type DelegationData = {
  */
 export type AskData = { id: string; label: string; placeholder?: string; kind: 'text' | 'url' | 'secret'; button?: string; state?: 'open' | 'done' | 'cancelled'; note?: string; error?: string }
 
+/** A connected app asks the user something mid-task (MCP elicitation): a few fields, or a page to open. */
+export type ElicitData = {
+  id: string
+  app: string
+  /** Its website, for the icon. */
+  site?: string
+  message: string
+  fields?: import('./connections').ElicitField[]
+  /** url mode: the page the app wants opened (only after the user's click). */
+  url?: string
+  state: 'open' | 'done' | 'declined'
+  error?: string
+}
+
 export type ChoicesData = {
   question?: string
   /** `say`: tapping it asks Watson this (a card Watson offers itself, with no agent to answer). */
@@ -241,6 +255,7 @@ export type Block =
   | { type: 'image'; data: { src: string; caption?: string } }
   | { type: 'choices'; data: ChoicesData }
   | { type: 'ask'; data: AskData }
+  | { type: 'elicit'; data: ElicitData }
   | { type: 'agentAsk'; data: import('./agentAsk').AgentAsk }
   | { type: 'recording'; data: RecordingCardData }
   | { type: 'recordAsk'; data: RecordAskData }
@@ -317,7 +332,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
+export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -363,6 +378,8 @@ export type PendingConfirm = {
   warning?: string
   /** A message to someone: who (their Contacts photo), their number and the app it goes through. */
   contact?: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' | 'Email' }
+  /** A connected app's tool: the app, the action in plain words, each argument as a line (connections.ts). */
+  tool?: import('./connections').ToolCallView
 }
 
 /** What Watson can do on this Mac right now (the capabilities tool and its card). */
@@ -899,6 +916,22 @@ export type WatsonAPI = {
   copyText: (text: string) => void
   /** Connections: MCP server and client, updates, Mail drafts (shared/connect.ts). */
   connect: import('./connect').ConnectAPI
+  /** The dashboard's Connections (src/main/connections.ts). */
+  connections: {
+    view: () => Promise<import('./connections').ConnectionsView>
+    add: (p: { preset?: string; name?: string; address?: string; token?: string; folder?: string }) => Promise<import('./connections').ConnectionsView>
+    remove: (id: string) => Promise<import('./connections').ConnectionsView>
+    enable: (id: string, on: boolean) => Promise<import('./connections').ConnectionsView>
+    check: (id: string) => Promise<import('./connections').ConnectionsView>
+    signIn: (id: string) => Promise<import('./connections').ConnectionsView>
+    setKey: (id: string, key: string) => Promise<import('./connections').ConnectionsView>
+    importFrom: (app: string, names: string[]) => Promise<import('./connections').ConnectionsView>
+    link: (agentId: string, service: string, account?: string) => Promise<import('./connections').ConnectionsView>
+    unlink: (agentId: string, service: string) => Promise<import('./connections').ConnectionsView>
+    open: (url: string) => void
+    pickFolder: () => Promise<string | null>
+  }
+  answerElicit: (id: string, action: 'accept' | 'decline', values: Record<string, string | boolean>) => void
   /** The window was hidden (false) or shown again (true). */
   onWindowVisible: (cb: (visible: boolean) => void) => () => void
   /** Watson's Brain (the Brain tab): what Watson knows about the user, kept on this Mac. */

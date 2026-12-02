@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { SecretName } from '@shared/types'
 import type { ToolServer, UpdateInfo } from '@shared/connect'
+import type { AgentLink } from '@shared/connections'
 import { getSecret, setSecret } from './settings'
 
 export type ConnectData = {
@@ -13,12 +14,16 @@ export type ConnectData = {
   toolServers: ToolServer[]
   /** Tool counts seen when each server was last started (shown in Settings and to the model). */
   toolCounts: Record<string, number>
+  /** Each server's tools as short lines (toolDigest), kept so a request that names it needs no list call. */
+  toolDigests: Record<string, string>
+  /** What each AI can reach through its own connectors (learned from hand-offs or told by the user). */
+  agentLinks: AgentLink[]
   lastCheck: number
   latest: UpdateInfo | null
   skipped: string
 }
 
-const DEFAULTS: ConnectData = { mcpServer: false, toolServers: [], toolCounts: {}, lastCheck: 0, latest: null, skipped: '' }
+const DEFAULTS: ConnectData = { mcpServer: false, toolServers: [], toolCounts: {}, toolDigests: {}, agentLinks: [], lastCheck: 0, latest: null, skipped: '' }
 
 const file = () => path.join(app.getPath('userData'), 'connect.json')
 
@@ -63,6 +68,14 @@ export function serverEnv(s: ToolServer): Record<string, string> {
   return env
 }
 
+/** One stored value of a server (its key, or its sign-in: OAUTH_* names). */
+export const serverSecret = (serverId: string, key: string) => read(secretName(serverId, key))
+
+/** Keys that aren't env values: a web server's key and its sign-in. */
+export const TOKEN = '__token'
+export const OAUTH_TOKENS = '__oauth_tokens'
+export const OAUTH_CLIENT = '__oauth_client'
+
 export function clearServerSecrets(s: ToolServer) {
-  for (const k of s.envKeys) put(secretName(s.id, k), '')
+  for (const k of [...s.envKeys, TOKEN, OAUTH_TOKENS, OAUTH_CLIENT]) put(secretName(s.id, k), '')
 }

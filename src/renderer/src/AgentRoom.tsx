@@ -1,3 +1,5 @@
+import type { AgentLink } from '@shared/connections'
+import { AgentLinksBadge, useConnections } from './Connections'
 import { createPortal } from 'react-dom'
 // The agents room at the top of the dashboard's AI agents tab: a desk per AI with a little worker that
 // grabs Watson's requests and works on them, and finds something to do when there's nothing (a nap, a
@@ -89,7 +91,7 @@ function useAwake() {
   return awake
 }
 
-function DeskCard({ d, now, onOpen }: { d: Desk; now: number; onOpen: () => void }) {
+function DeskCard({ d, now, onOpen, links }: { d: Desk; now: number; onOpen: () => void; links?: AgentLink[] }) {
   const live = LIVE_POSES.has(d.pose)
   const total = d.tokens.sent + d.tokens.received
   const status = !d.enabled
@@ -122,6 +124,7 @@ function DeskCard({ d, now, onOpen }: { d: Desk; now: number; onOpen: () => void
           <span className="desk-name">{d.name}</span>
           <span className="desk-status">{status}</span>
         </div>
+        {links && <AgentLinksBadge links={links} agent={d.name} />}
         {d.today > 0 && (
           <span className="desk-count" title={`${d.today} today · about ${total} tokens (estimated from the text)`}>
             {d.today} today
@@ -437,6 +440,9 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   const working = room.filter((d) => LIVE_POSES.has(d.pose)).length
   const desk = room.find((d) => d.id === open)
   const close = useCallback(() => setOpen(null), [])
+  // What each AI reaches through its own connectors (Claude Duet shares Claude's).
+  const [cx] = useConnections()
+  const linksOf = (id: string) => cx?.agents.find((a) => a.id === id || a.id === id.replace(/-duet$/, ''))?.links
   const allJobs = useMemo(() => {
     const m = new Map<string, RoomJob>()
     for (const j of h.jobs) m.set(j.jobId, j)
@@ -457,7 +463,7 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       </h3>
       <div className="room-floor">
         {room.map((d) => (
-          <DeskCard key={d.id} d={d} now={now} onOpen={() => setOpen(d.id)} />
+          <DeskCard key={d.id} d={d} now={now} onOpen={() => setOpen(d.id)} links={linksOf(d.id)} />
         ))}
       </div>
       {desk && <Computer d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} />}

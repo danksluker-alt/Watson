@@ -8,6 +8,7 @@
 //     the model only sees a one-line summary of them.
 import { freshHistory } from '../shared/conversation'
 import { planRun } from './claudePlan'
+import { agentLinksLine } from './connections'
 import type { PlanContent, PlanToolDef } from './planSocket'
 import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
@@ -80,7 +81,7 @@ export type ToolHost = {
   /** Float a desktop widget's live mirror, or open the dashboard's Widgets tab (where they all are). */
   pinMacWidget: (app: string | undefined, screen: ScreenChoice | 'dashboard') => Promise<string>
   /** Ask the user to OK something (a card with Cancel and the action). */
-  confirm: (title: string, body: string, actionLabel: string) => Promise<boolean>
+  confirm: (title: string, body: string, actionLabel: string, extra?: { tool?: import('@shared/connections').ToolCallView; payload?: unknown }) => Promise<boolean>
   /** Add a website widget to the dashboard (or pick its area again); opens Watson's sign-in window when needed. */
   websiteWidget: (site: string, address: string | undefined, size: TileSize | undefined, changeArea: boolean) => Promise<string>
   /** Shows a box for one value; when the user fills it in, `then` (with {value}) runs as their next request. */
@@ -465,7 +466,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'via_connected_ai',
       description:
-        'Make changes in an online account Watson can\'t reach itself (Google Calendar, Gmail, Google Drive, Notion, Slack, Asana, Linear) through the user\'s Claude or ChatGPT, which can connect to it. Use it for e.g. "move my 3pm on Google Calendar", "add these meetings with my Zoom link". FIRST ask the user, in one short question, for anything you need and don\'t know (times, how it repeats, which link: use the Zoom link from their Brain if they have one); then write request as complete, exact instructions (titles, dates with the year, times with time zone if not local, attendees, the link). Watson reads which account is signed in on screen and the AI checks its connector uses that same account before changing anything; if it isn\'t connected, Watson shows the user how to connect it. The user sees the request on a Send card first. Apple Calendar, Reminders, Notes and Mail are Watson\'s own tools: use those for anything in the Mac\'s apps.',
+        'Make changes in an online account Watson can\'t reach itself (Google Calendar, Gmail, Google Drive, Notion, Slack, Asana, Linear) through the user\'s Claude or ChatGPT, which can connect to it. Use it for e.g. "move my 3pm on Google Calendar", "add these meetings with my Zoom link". FIRST ask the user, in one short question, for anything you need and don\'t know (times, how it repeats, which link: use the Zoom link from their Brain if they have one); then write request as complete, exact instructions (titles, dates with the year, times with time zone if not local, attendees, the link). Watson reads which account is signed in on screen and the AI checks its connector uses that same account before changing anything; if it isn\'t connected, Watson shows the user how to connect it. The user sees the request on a Send card first. Apple Calendar, Reminders, Notes and Mail are Watson\'s own tools: use those for anything in the Mac\'s apps. If the user connected that service to Watson directly (use_tool_server), use that instead.' + (agentLinksLine() ? ` Known connectors: ${agentLinksLine()} (pick that AI).` : ''),
       input_schema: {
         type: 'object',
         properties: {
@@ -731,7 +732,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
-          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
+          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
       },

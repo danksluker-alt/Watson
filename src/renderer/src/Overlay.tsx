@@ -1,6 +1,7 @@
 // The island: a black pill at the top of the screen that springs open into
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
+import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
 import { moodOf } from '@shared/mascot'
 import { notchWidths } from '@shared/notchSize'
@@ -162,7 +163,7 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
   useEffect(() => setText(c.body), [c.hash]) // eslint-disable-line react-hooks/exhaustive-deps
   const ok = () => window.watson.answerConfirm(c.id, true, c.hash, c.editable && text !== c.body ? text : undefined)
   return (
-    <motion.div className={`card confirm${c.changed ? ' changed' : ''}${c.contact ? ' message' : ''}`} data-hash={c.hash} initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
+    <motion.div className={`card confirm${c.changed ? ' changed' : ''}${c.contact ? ' message' : ''}${c.tool ? ' app-action' : ''}`} data-hash={c.hash} initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
       {c.contact ? (
         <div className="msg-to">
           <span className="msg-photo">{c.contact.photo ? <img src={c.contact.photo} alt="" draggable={false} /> : <span className="msg-initials">{initials(c.contact.name)}</span>}</span>
@@ -172,10 +173,31 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
           </span>
           <span className={`msg-via ${c.contact.via === 'WhatsApp' ? 'wa' : c.contact.via === 'Email' ? 'mail' : 'im'}`}>{c.contact.via}</span>
         </div>
+      ) : c.tool ? (
+        <div className="tool-head">
+          <ServiceMark name={c.tool.app} site={c.tool.site} size={30} />
+          <span className="tool-who">
+            <span className="tool-action">{c.tool.action}</span>
+            <span className="tool-app">
+              {c.tool.app}
+              {c.tool.account ? ` · ${c.tool.account}` : ''}
+            </span>
+          </span>
+        </div>
       ) : (
         <div className="confirm-title">{c.title}</div>
       )}
-      {c.editable && editing ? (
+      {c.tool ? (
+        <dl className="tool-fields">
+          {c.tool.fields.map((f) => (
+            <div key={f.label} className="tool-field">
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+          {!c.tool.fields.length && <div className="tool-field none">Nothing else to fill in.</div>}
+        </dl>
+      ) : c.editable && editing ? (
         <textarea className="confirm-edit" value={text} rows={Math.min(8, Math.max(2, text.split('\n').length + 1))} autoFocus onFocus={() => window.watson.focus()} onChange={(e) => setText(e.target.value)} onBlur={() => text !== c.body && window.watson.editConfirm(c.id, text)} />
       ) : (
         <div className={`confirm-body${c.editable ? ' editable' : ''}`} onClick={() => c.editable && setEditing(true)}>

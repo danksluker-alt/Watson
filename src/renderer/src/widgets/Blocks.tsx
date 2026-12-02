@@ -1,3 +1,4 @@
+import { ElicitCard } from './Elicit'
 import { AgentAskCard } from './AgentAsk'
 import { RecordAskCard, RecordingCard } from './Recording'
 import { motion } from 'motion/react'
@@ -132,6 +133,8 @@ export function BlockView({ block }: { block: Block }) {
       )
     case 'ask':
       return <AskCard data={block.data} />
+    case 'elicit':
+      return <ElicitCard data={block.data} />
     case 'choices':
       return <ChoicesCard data={block.data} />
     case 'agentAsk':

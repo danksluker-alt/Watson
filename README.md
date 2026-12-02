@@ -487,12 +487,19 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   wait for your OK on Watson's card. The entry (`out/main/mcp.js`, run by Watson's own binary with
   `ELECTRON_RUN_AS_NODE=1`) talks to the running Watson over an owner-only socket in its data folder
   with a random token rotated each launch. Off by default; local only.
-- **Watson uses other apps' tools (MCP client).** Settings → Advanced → **Tools from other apps**: add
-  a local server by name and command (`npx -y @org/server …`), with an optional secret env value kept
-  in the Keychain. The model only sees the server names plus one `use_tool_server` tool; a server's
-  tool list is loaded when it's needed. Tools that look like they send, delete, pay, post or change
-  something show their exact arguments on a confirm card first. Remote (HTTP/OAuth) servers aren't
-  supported.
+- **Connections (dashboard → AI agents → Connections).** One place for everything Watson can reach:
+  - *Your AIs' connections*: what Claude or ChatGPT reaches with its own connectors (Gmail, Google Calendar…).
+    Watson learns them from hand-offs, reads Claude desktop's own servers, or you add them. Each AI's desk shows
+    their logos; hover for the list, and hover a row for the account it uses.
+  - *Watson's connections*: apps Watson uses itself through MCP. Pick a ready-made one (Notion, Linear, Jira &
+    Confluence, Sentry, Hugging Face, GitHub, Figma, a folder, a browser), paste any MCP address or command, or
+    copy the servers Claude, Claude Code, Cursor, Windsurf or Codex already use. Web apps sign in through their
+    own page in your browser (or take a key); keys and sign-ins live in your Keychain.
+  - *Built into your Mac*: Calendar, Reminders, Notes, Mail, Messages, Contacts, music and Shortcuts, no setup.
+  - Anything that sends, changes or deletes shows a card with the app, the action and every value first. When an
+    app asks you something mid-task (which team, which project), Watson shows its question as a card.
+  - Cost: the model sees one `use_tool_server` tool (loaded only when needed) and each app's tools as one short
+    line each; a request that names a connection gets its tool lines right away, so there's no extra round trip.
 - **Mail.** "Triage my inbox" sorts the newest unread mail into Needs reply, FYI and Newsletters (one
   Haiku call on clipped senders, subjects and snippets; never a free website). "Draft a reply to Ana
   saying …" opens a draft in Mail and shows it on a card; Watson never sends mail.

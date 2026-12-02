@@ -94,8 +94,13 @@ export function ToolServersGroup({ ui }: { ui: UI }) {
   const ok = name.trim() && line.trim()
   return (
     <Group title="Tools from other apps">
+      <Row label="Web apps, sign-ins and more" hint="Notion, Linear, GitHub, apps your other AI apps use, and what each AI is connected to">
+        <button className="btn small" onClick={() => window.watson.openWindow('connections')}>
+          Open Connections
+        </button>
+      </Row>
       {st.toolServers.map((t) => (
-        <Row key={t.id} label={t.name} hint={[t.command, ...t.args].join(' ')}>
+        <Row key={t.id} label={t.name} hint={t.url ?? [t.command, ...t.args].join(' ')}>
           <span className="connect-actions tool-server" data-id={t.id}>
             {t.error ? (
               <span className="perm" title={t.error}>
