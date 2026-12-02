@@ -251,7 +251,7 @@ export const totalTokens = (t: Tokens) => t.input + t.output + t.cacheRead + t.c
  * The Claude desktop app's plan usage samples (~/Library/Application Support/Claude/plan-usage-history.json):
  * {samples:[{t, u:{fh, sd, so, sn}}]} = five-hour, seven-day (all, Opus, Sonnet) percentages. The newest one.
  */
-export function claudeAppLimits(text: string): PlanLimit[] {
+export function claudeAppLimits(text: string, now = Date.now()): PlanLimit[] {
   try {
     const j = JSON.parse(text) as { samples?: { t?: number; u?: Record<string, number> }[] }
     const last = (j.samples ?? [])
@@ -261,8 +261,10 @@ export function claudeAppLimits(text: string): PlanLimit[] {
     if (!last?.u) return []
     const out: PlanLimit[] = []
     const pct = (v: number) => (v <= 1 ? v * 100 : v)
-    if (typeof last.u.fh === 'number') out.push({ label: '5-hour', usedPercent: Math.round(pct(last.u.fh)), windowMinutes: 300 })
-    if (typeof last.u.sd === 'number') out.push({ label: 'Weekly', usedPercent: Math.round(pct(last.u.sd)), windowMinutes: 10080 })
+    // A sample older than its window says nothing about now (that window has reset since).
+    const age = last.t ? now - (last.t < 1e12 ? last.t * 1000 : last.t) : 0
+    if (typeof last.u.fh === 'number' && age < 5 * 3600_000) out.push({ label: '5-hour', usedPercent: Math.round(pct(last.u.fh)), windowMinutes: 300 })
+    if (typeof last.u.sd === 'number' && age < 7 * 86_400_000) out.push({ label: 'Weekly', usedPercent: Math.round(pct(last.u.sd)), windowMinutes: 10080 })
     return out
   } catch {
     return []

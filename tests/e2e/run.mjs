@@ -251,7 +251,7 @@ await scenario('First run: setup in chat', async () => {
   await shot('00b-setup-apps')
   await tapSetup('apps', 'Continue')
   // Calendars weren't answered yet: asked right here, Allow or Not now.
-  await overlay.waitForSelector('.setup-card[data-step="perm-calendar"] .setup-note:has-text("Used for your day")', { timeout: 5000 })
+  await overlay.waitForSelector('.setup-card[data-step="perm-calendar"] .setup-note:has-text("For your day")', { timeout: 5000 })
   await tapSetup('perm-calendar', 'Allow')
   // Location too: the same plain question, nothing chosen in advance.
   await overlay.waitForSelector('.setup-card[data-step="perm-location"]', { timeout: 5000 })

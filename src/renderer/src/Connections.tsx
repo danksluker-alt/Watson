@@ -157,6 +157,7 @@ export function ConnectionsPage() {
             <h3>Copy from your other apps</h3>
             <span className="cx-sub">Servers your other AI apps already use. Their keys go to your Keychain.</span>
           </header>
+          {v.notice && <p className="cx-said">{v.notice}</p>}
           <div className="cx-imports">
             {v.importable.map((g) => (
               <ImportGroup key={g.app} group={g} busy={busy === `import:${g.app}`} onCopy={(names) => run(`import:${g.app}`, () => window.watson.connections.importFrom(g.app, names))} />

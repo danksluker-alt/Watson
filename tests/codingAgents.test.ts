@@ -103,6 +103,7 @@ test('plan limits from Claude: the app’s history file and Claude Code’s usag
           { t: 2, u: { fh: 0.93, sd: 0.5 } },
         ],
       }),
+      3,
     ),
     [
       { label: '5-hour', usedPercent: 93, windowMinutes: 300 },
@@ -110,6 +111,12 @@ test('plan limits from Claude: the app’s history file and Claude Code’s usag
     ],
   )
   assert.deepEqual(claudeAppLimits('nope'), [])
+  // Too old: the five-hour window has reset since; the weekly one still counts.
+  const T = Date.parse('2026-12-02T12:00:00Z')
+  assert.deepEqual(
+    claudeAppLimits(JSON.stringify({ samples: [{ t: T - 6 * 3600_000, u: { fh: 0.95, sd: 0.4 } }] }), T).map((l) => l.label),
+    ['Weekly'],
+  )
   const u = claudeUsageLimits({ rate_limits: { five_hour: { utilization: 88, resets_at: '2026-12-02T12:00:00Z' }, seven_day: { utilization: 0.3 }, seven_day_opus: null } }, T0)
   assert.deepEqual(u, [
     { label: '5-hour', usedPercent: 88, windowMinutes: 300, resetsAt: Date.parse('2026-12-02T12:00:00Z') },

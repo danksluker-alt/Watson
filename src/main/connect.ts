@@ -115,7 +115,7 @@ export function connectTools(): Anthropic.Beta.BetaTool[] {
         type: 'object',
         properties: {
           server: { type: 'string' },
-          action: { type: 'string', enum: ['list', 'call'] },
+          action: { type: 'string', enum: ['list', 'describe', 'call'] },
           tool: { type: 'string' },
           filter: { type: 'string', description: 'For list: words to narrow the tools (e.g. "issue")' },
           arguments: { type: 'object', description: "For call: the tool's input" },

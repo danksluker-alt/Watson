@@ -2580,11 +2580,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     },
     typeText: async (text, into) => {
       if (into === 'clipboard') {
+        ownClip = text
         clipboard.writeText(text)
         return 'It\'s on the clipboard: they can paste it with ⌘V.'
       }
       const to = store.state.insertTarget
       if (!to) {
+        ownClip = text
         clipboard.writeText(text)
         return 'There was no app to type into, so it\'s on the clipboard instead: click where it goes and press ⌘V.'
       }
@@ -3738,9 +3740,16 @@ async function runMenu(p: { app?: string; command?: string; filter?: string }): 
   const hits = matchMenu(entries, p.command)
   if (!hits.length) return `No menu command like “${p.command}” in ${app.name}. Its menus:\n${menuDigest(entries, '', 1500)}`
   if (hits.length > 1) return `Several commands match in ${app.name}: ${hits.map(menuLabel).join('; ')}. Use "Menu > Item", or ask the user which.`
-  const e = hits[0]
+  return pressMenu(app, hits[0])
+}
+
+/** Menus in English, as far as the Mac's own language says (other languages: every command asks first). */
+const englishMenus = () => (app.getPreferredSystemLanguages()[0] ?? 'en').toLowerCase().startsWith('en')
+
+/** Presses exactly this menu entry (asking first when it closes, sends, deletes or quits). */
+async function pressMenu(app: { bundleId: string; name: string }, e: MenuEntry): Promise<string> {
   if (!e.enabled) return `“${menuLabel(e)}” is greyed out in ${app.name} right now (usually nothing is selected, or it doesn't apply here). Nothing was done.`
-  if (menuNeedsOk(e)) {
+  if (menuNeedsOk(e, englishMenus())) {
     const ok = await confirm(`${e.path.at(-1)!.replace(/[.…]+$/, '')} in ${app.name}?`, `Watson will choose ${menuLabel(e)} in ${app.name}.`, e.path.at(-1)!.replace(/[.…]+$/, ''), { payload: { bundleId: app.bundleId, path: e.path } })
     if (!ok) return 'The user said no on the card: nothing was done.'
   }
@@ -3778,7 +3787,8 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
     appNames = { at: Date.now(), names: [...new Set([...running.map((a) => a.name), ...COMMON_APPS])] }
   }
   const n = parseBanner(e.desc, e.texts, appNames.names)
-  if (!n) return
+  // Watson's own notifications (muted answers, timers) aren't news to read back.
+  if (!n || /^(Watson|Electron)$/i.test(n.app) || (n.app === 'Notification' && /^(Watson|Timer done|Alarm)$/.test(n.title))) return
   notes = addNote(notes, { key: e.key, ...n }, Date.now())
   // A quiet line on the pill for a moment (only when nothing else is going on); macOS shows its own banner too.
   flashPill('note', noteLine(notes[0]), 4200)
@@ -3816,9 +3826,15 @@ function saveClips(list: Clip[]) {
 }
 
 /** A text copy (never a password manager's): kept with secrets hidden, if the setting is on. Never logged. */
+/** What Watson itself last put on the clipboard (never kept as "something you copied"). */
+let ownClip = ''
+const PASSWORD_APPS = /^(Passwords|Keychain Access|1Password.*|Bitwarden|LastPass|Dashlane|KeePassXC|Enpass|NordPass|Proton Pass)$/i
+
 async function rememberClip(from?: string) {
-  if (!getSettings().clipboardHistory) return
-  const next = addClip(clips(), await clipboard.readText(), Date.now(), from)
+  if (!getSettings().clipboardHistory || (from && PASSWORD_APPS.test(from))) return
+  const text = await clipboard.readText()
+  if (!text || text === ownClip) return
+  const next = addClip(clips(), text, Date.now(), from)
   if (next) saveClips(next)
 }
 
@@ -3829,6 +3845,7 @@ async function clipTool(p: { action: 'list' | 'get' | 'copy'; index?: number; qu
   const c = pickClip(clips(), now, { index: p.index, query: p.query })
   if (!c) return 'I can’t find that one in what you copied today.'
   if (p.action === 'copy') {
+    ownClip = c.text
     clipboard.writeText(c.text)
     return `Done: it's back on the clipboard (${c.chars} characters${c.app ? ` from ${c.app}` : ''}).`
   }
@@ -3849,7 +3866,10 @@ function savedLayouts(): Record<string, SavedLayout> {
 /** Moves windows into a layout, or saves / restores a named one (layouts.json). Window titles are never logged. */
 async function arrangeWindows(p: { action: 'arrange' | 'save' | 'restore' | 'list'; apps?: string[]; layout?: string; display?: string; name?: string }): Promise<string> {
   if (!helper.ready) return 'The Mac helper isn’t running.'
-  const { windows, displays } = await helper.request<{ windows: WindowInfo[]; displays: Display[] }>('windows.list', {}, 8000)
+  const listed = await helper.request<{ windows: WindowInfo[]; displays: Display[] }>('windows.list', {}, 8000)
+  // Watson's own windows are never part of a layout.
+  const windows = listed.windows.filter((w) => !OWN_APP.test(w.bundleId))
+  const displays = listed.displays
   if (p.action === 'list') {
     const apps = [...new Set(windows.map((w) => w.app))]
     return `Open windows: ${apps.join(', ') || 'none'}. Displays: ${displays.map((d) => `${d.index + 1}. ${d.name}${d.main ? ' (main)' : ''}`).join('; ')}. Saved layouts: ${Object.values(savedLayouts()).map((l) => l.name).join(', ') || 'none'}.`
@@ -4682,7 +4702,7 @@ function registerIpc() {
   ipcMain.on('ui:confirmEdit', (_e, id: string, text: string) => void editConfirm(String(id), String(text ?? '')))
   ipcMain.on('ui:openSettings', () => openSettings())
   // Accessibility → Spoken Content, where Siri and Premium voices are downloaded (free).
-  ipcMain.on('ui:copyText', (_e, text: string) => clipboard.writeText(String(text ?? '').slice(0, 200_000)))
+  ipcMain.on('ui:copyText', (_e, text: string) => clipboard.writeText((ownClip = String(text ?? '').slice(0, 200_000))))
   sheet.registerIpc()
   ipcMain.on('ui:openVoiceSettings', () => void shell.openExternal('x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent'))
   ipcMain.on('ui:openExternal', (_e, url: string) => {
@@ -4866,7 +4886,8 @@ function registerIpc() {
     if (!Array.isArray(path) || !menuCache) return
     const e = menuCache.entries.find((x) => x.path.join('\u0000') === path.map(String).join('\u0000'))
     if (!e) return
-    void runMenu({ app: menuCache.name, command: e.path.join(' > ') }).then((said) => {
+    // Run by its exact entry (titles may hold "/" or "…", which a text match would split or tie).
+    void pressMenu({ bundleId: menuCache.bundleId, name: menuCache.name }, e).then((said) => {
       if (!/^Done:/.test(said)) store.set({ notice: said.replace(/^UNVERIFIED: /, '') })
     })
   })

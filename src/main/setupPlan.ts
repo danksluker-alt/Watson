@@ -69,11 +69,11 @@ export const PURPOSES: { value: Purpose; label: string; sub: string }[] = [
 
 /** What each permission is used for, in the user's terms (shown on its step). */
 export const USED_FOR: Record<PermStepId, string> = {
-  'perm-voice': 'Used for talking to me and dictating anywhere.',
-  'perm-accessibility': 'Used for handing off to your AIs, typing and using menus in apps, arranging windows and reading notifications.',
-  'perm-calendar': 'Used for your day: events, reminders, the daily brief.',
-  'perm-location': 'Used for local weather and answers about where you are.',
-  'perm-screen': 'Used when you ask about your screen, and for your desktop widgets.',
+  'perm-voice': 'So you can talk to me and dictate anywhere. Both stay on this Mac.',
+  'perm-accessibility': 'To hand off to your AIs, type and use menus in your apps, arrange windows and read notifications.',
+  'perm-calendar': 'For your day: events, reminders and the daily brief.',
+  'perm-location': 'For local weather and answers about where you are (roughly, never your exact spot).',
+  'perm-screen': 'For questions about what’s on your screen and your desktop widgets. macOS calls it Screen Recording; nothing is recorded.',
 }
 
 export function planSetup(i: PlanInput): StepId[] {

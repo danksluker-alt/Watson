@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { serverId, splitCommand, type ToolServer } from '@shared/connect'
+import { hideSecrets } from '@shared/secrets'
 import { CONNECT_PAGES, serviceOf } from '@shared/connectors'
 import {
   BUILT_IN,
@@ -138,7 +139,8 @@ export async function signInConnection(id: string) {
   try {
     const r = await toolServers.signIn(s)
     serverErrors.delete(id)
-    if (r.account) patchServer(id, { account: r.account })
+    // A server that needed no sign-in is plain from now on (it would otherwise ask to sign in forever).
+    patchServer(id, { ...(r.account ? { account: r.account } : {}), ...(r.noAuth ? { auth: 'none' as const } : {}) })
   } catch (e) {
     serverErrors.set(id, e instanceof Error ? e.message.slice(0, 200) : String(e))
     throw e
@@ -189,8 +191,16 @@ export function importFrom(app: string, names: string[]): number {
   const want = new Set(names.map((n) => n.toLowerCase()))
   const mine = connectData().toolServers
   let added = 0
+  const skipped: string[] = []
   for (const x of readSource(src)) {
     if (!want.has(x.name.toLowerCase()) || mine.some((m) => sameServer(m, x))) continue
+    // A key written into its command line, or a header other than a bearer token, can't go to the Keychain:
+    // not copied (connect.json never holds keys); the user adds it by hand with its key.
+    const otherHeaders = Object.keys(x.headers).filter((h) => !(h.toLowerCase() === 'authorization' && /^Bearer\s+/i.test(x.headers[h])))
+    if (Object.keys(hideSecrets(x.args.join(' ')).hidden).length || /--(api[-_]?key|token|secret|password)\b|authorization:/i.test(x.args.join(' ')) || otherHeaders.length) {
+      skipped.push(x.name)
+      continue
+    }
     const id = newId(x.name)
     let s: ToolServer
     if (x.url) {
@@ -211,9 +221,15 @@ export function importFrom(app: string, names: string[]): number {
     saveConnect({ toolServers: [...connectData().toolServers, s] })
     added++
   }
-  console.log(`[watson] copied ${added} connection(s) from another app`)
+  console.log(`[watson] copied ${added} connection(s) from another app${skipped.length ? `, ${skipped.length} left out (a key in the command)` : ''}`)
+  lastNotice = skipped.length
+    ? `Not copied: ${skipped.join(', ')}. ${skipped.length === 1 ? 'It has' : 'They have'} a key in the command or headers; add ${skipped.length === 1 ? 'it' : 'them'} with Add a connection → Any app, putting the key in the Key box.`
+    : ''
   return added
 }
+
+/** Said once on the page after an import that left something out. */
+let lastNotice = ''
 
 // ---------------- What each AI reaches ----------------
 
@@ -282,6 +298,7 @@ export async function connectionsView(): Promise<ConnectionsView> {
     importable: importable(),
     catalog: CATALOG,
     sharing: deps?.sharing() ?? { on: false, inClaude: false },
+    ...(lastNotice ? { notice: lastNotice } : {}),
   }
 }
 

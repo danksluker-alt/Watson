@@ -64,7 +64,14 @@ export function matchMenu(entries: MenuEntry[], query: string): MenuEntry[] {
 const RISKY =
   /\b(delete|remove|erase|trash|empty|send|post|publish|share|quit|close|log ?out|sign ?out|restart|shut ?down|purchase|buy|pay|order|revert|discard|replace all|clear|reset|uninstall|format disk|overwrite|move to|archive|unsubscribe|block|leave|end call|hang up|submit|merge|push|deploy|force)\b/i
 
-export const menuNeedsOk = (e: MenuEntry) => RISKY.test(e.path.join(' '))
+/** Shortcuts that quit, close, delete or discard, whatever the menu's language. */
+const RISKY_KEYS = /^(⌘Q|⌘W|⌘⌫|⇧⌘⌫|⌥⌘⌫|⇧⌘D|⌘D)$/
+
+/**
+ * Needs the OK card first. The risky words are English, so on a Mac in another language every command asks first
+ * (`english` false): which ones only show or format something can't be told apart reliably.
+ */
+export const menuNeedsOk = (e: MenuEntry, english = true) => !english || RISKY.test(e.path.join(' ')) || RISKY_KEYS.test(e.keys ?? '')
 
 /** "Format → Font → Bold (⌘B)". */
 export const menuLabel = (e: MenuEntry) => `${e.path.join(' → ')}${e.keys ? ` (${e.keys})` : ''}`

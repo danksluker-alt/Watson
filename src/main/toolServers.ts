@@ -137,7 +137,7 @@ class ToolServers {
    * to Watson's local callback, the code is traded for tokens (saved in the Keychain) and the server starts. Then the
    * account is read once from a whoami-style tool, if it has one.
    */
-  async signIn(s: ToolServer): Promise<{ tools: number; account?: string }> {
+  async signIn(s: ToolServer): Promise<{ tools: number; noAuth: boolean; account?: string }> {
     if (!s.url) throw new Error('Only web connections have a sign-in.')
     await this.stop(s.id)
     const auth = new WatsonOAuth(s, openPage)
@@ -147,18 +147,25 @@ class ToolServers {
     const { UnauthorizedError } = await import('@modelcontextprotocol/sdk/client/auth.js')
     const transport = new StreamableHTTPClientTransport(new URL(s.url), { authProvider: auth })
     const client = await this.client(s)
+    let needed = true
     try {
       await client.connect(transport)
+      // It let Watson in without a sign-in: nothing to wait for.
+      needed = false
+      wait.cancel()
     } catch (e) {
-      if (!(e instanceof UnauthorizedError)) throw new Error(`${s.name} couldn’t start its sign-in: ${e instanceof Error ? e.message.slice(0, 160) : e}`)
+      if (!(e instanceof UnauthorizedError)) {
+        wait.cancel()
+        throw new Error(`${s.name} couldn’t start its sign-in: ${e instanceof Error ? e.message.slice(0, 160) : e}`)
+      }
       await transport.finishAuth(await wait.code)
     } finally {
       void client.close().catch(() => {})
     }
-    console.log('[watson] signed in to a tool server')
+    console.log(`[watson] ${needed ? 'signed in to' : 'no sign-in needed for'} a tool server`)
     const tools = await this.tools(s)
     const account = await this.whoAmI(s, tools)
-    return { tools: tools.length, ...(account ? { account } : {}) }
+    return { tools: tools.length, noAuth: !needed, ...(account ? { account } : {}) }
   }
 
   /** Who's signed in, from a read-only whoami-style tool (no model call). */

@@ -47,6 +47,14 @@ const roots = (): { kind: CodingKind; dir: string; match: (rel: string) => boole
   ]
 }
 
+/** Codex's YYYY / YYYY/MM / YYYY/MM/DD folders: only today's and yesterday's (and their parents). */
+function recentDatePath(rel: string, now: number): boolean {
+  const parts = rel.split('/').filter((p) => /^\d+$/.test(p))
+  if (!parts.length) return true
+  const days = [new Date(now), new Date(now - 86_400_000)].map((d) => [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')])
+  return days.some((d) => parts.every((p, i) => p === d[i]))
+}
+
 /** Recent log files under a root (a few levels deep; sessions are nested by project or date). */
 function recentFiles(dir: string, match: (rel: string) => boolean, now: number, depth = 5, rel = ''): string[] {
   if (depth < 0) return []
@@ -61,12 +69,9 @@ function recentFiles(dir: string, match: (rel: string) => boolean, now: number, 
     const r = rel ? `${rel}/${e.name}` : e.name
     const full = path.join(dir, r)
     if (e.isDirectory()) {
-      // Date folders and project folders that haven't changed in a while hold no recent sessions.
-      try {
-        if (now - fs.statSync(full).mtimeMs > RECENT_MS * 4) continue
-      } catch {
-        continue
-      }
+      // A folder's own date doesn't change when a file inside it grows, so folders are never skipped by date; only
+      // Codex's dated folders (YYYY/MM/DD) are limited to the last two days.
+      if (/^\d{4}$|^\d{2}$/.test(e.name) && rel.split('/').length <= 3 && !recentDatePath(r, now)) continue
       out.push(...recentFiles(dir, match, now, depth - 1, r))
     } else if (match(`/${r}`)) {
       try {
@@ -90,7 +95,7 @@ class CodingAgents {
 
   start(deps: CodingDeps) {
     this.deps = deps
-    const every = Number(process.env.WATSON_CODING_POLL_MS || 0) || 20_000
+    const every = Number(process.env.WATSON_CODING_POLL_MS || 0) || 45_000
     // The first scan reads history quietly; after that, changes are news.
     this.scan(true)
     this.timer = setInterval(() => this.scan(false), every)
@@ -98,7 +103,12 @@ class CodingAgents {
     for (const r of roots()) {
       try {
         if (!fs.existsSync(r.dir)) continue
-        const w = fs.watch(r.dir, { recursive: true }, () => this.soon())
+        const w = fs.watch(r.dir, { recursive: true }, (_ev, name) => {
+          // The changed file is read at once; a full scan only runs on the timer.
+          const f = typeof name === 'string' ? path.join(r.dir, name) : ''
+          if (f && r.match(`/${name}`)) this.changed.add(`${r.kind}\u0000${f}`)
+          this.soon()
+        })
         w.on('error', () => {})
         this.watchers.push(w)
       } catch {
@@ -114,12 +124,20 @@ class CodingAgents {
   }
 
   private pending: NodeJS.Timeout | null = null
+  private changed = new Set<string>()
   private soon() {
     if (this.pending) return
     this.pending = setTimeout(() => {
       this.pending = null
-      this.scan(false)
-    }, 700)
+      const now = Date.now()
+      const files = [...this.changed]
+      this.changed.clear()
+      for (const k of files) {
+        const [kind, f] = k.split('\u0000') as [CodingKind, string]
+        this.read(f, kind, false, now)
+      }
+      this.publish(now)
+    }, 500)
   }
 
   scan(quiet: boolean) {
@@ -189,7 +207,7 @@ class CodingAgents {
     try {
       const st = fs.statSync(f)
       if (this.limits.claude && st.mtimeMs <= this.limits.at) return
-      const l = claudeAppLimits(fs.readFileSync(f, 'utf8'))
+      const l = claudeAppLimits(fs.readFileSync(f, 'utf8'), Date.now())
       if (l.length) this.limits = { ...this.limits, claude: l, at: Date.now() }
     } catch {
       /* no Claude app */

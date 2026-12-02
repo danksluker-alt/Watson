@@ -347,6 +347,9 @@ function DraftEditor({ s }: { s: UIState }) {
   const agent = s.agents.find((a) => a.id === to)
   const label = to === 'watson' ? 'Send' : to === 'insert' ? 'Type it' : `Send to ${agent?.name}`
 
+  // Before the early return below: hooks must run in the same order every render.
+  const slash = useSlashCommands(text, () => setText(''))
+
   if (listening) {
     return (
       <div className="dictation" onMouseDown={(e) => { e.preventDefault(); window.watson.takeOver(text) }} title="Click to type">
@@ -361,8 +364,6 @@ function DraftEditor({ s }: { s: UIState }) {
       </div>
     )
   }
-
-  const slash = useSlashCommands(text, () => setText(''))
 
   const destIcon = (id: string, size = 13) => {
     if (id === 'watson') return <Sparkle size={size} />
@@ -590,18 +591,33 @@ export function Overlay() {
   // Trackpad gestures over the island (shared/gestures.ts): pull down = dashboard, push up = put an answer away,
   // sideways over a song = next / previous.
   const wheel = useRef(newWheel())
+  // When the panel's own scrolling last reached its end: a swipe's momentum carrying on past it isn't a new gesture.
+  const bottomAt = useRef(0)
   const onWheel = (e: React.WheelEvent) => {
     if (!s) return
     const m = modeOf(s)
     const music = m === 'pill' && Boolean(s.nowPlaying?.title) && !s.panel
-    const open = m === 'panel' && s.phase === 'idle' && !s.confirm && !s.held
+    // Only a plain answer is put away this way: never a card that waits for the user, never setup.
+    const waits = Boolean(s.panel?.blocks.some((b) => blockWaits(b) || b.type === 'setup' || b.type === 'choices'))
+    const open = m === 'panel' && s.phase === 'idle' && !s.confirm && !s.held && !waits
     // A panel's own scrolling comes first: only when it can't scroll further does a push up close it.
-    if (m === 'panel' && scrollRef.current && scrollRef.current.scrollTop + scrollRef.current.clientHeight < scrollRef.current.scrollHeight - 2) return
+    const el = scrollRef.current
+    if (m === 'panel' && el) {
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
+        bottomAt.current = performance.now()
+        return
+      }
+      if (performance.now() - bottomAt.current < 400) {
+        bottomAt.current = performance.now()
+        return
+      }
+    }
     if (m !== 'pill' && !open) return
     const r = wheelGesture(wheel.current, e.deltaX, e.deltaY, performance.now(), { music, open })
     wheel.current = r.state
     if (r.gesture === 'open') window.watson.openWindow()
-    else if (r.gesture === 'close') window.watson.dismiss()
+    // close (not dismiss): anything still waiting would be put away in the pill, never declined.
+    else if (r.gesture === 'close') window.watson.close()
     else if ((r.gesture === 'next' || r.gesture === 'previous') && s.nowPlaying) window.watson.music(s.nowPlaying.app, r.gesture)
   }
   const [contentRef, contentH] = useMeasuredHeight(s ? modeOf(s) : 'pill')

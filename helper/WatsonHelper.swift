@@ -1162,10 +1162,12 @@ enum Windows {
     static func list() -> [[String: Any]] {
         var out: [[String: Any]] = []
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Watson's own windows (the app, its dev build, this helper) are never listed, saved or moved.
+        let own: Set<String> = ["com.watson.assistant", "com.github.Electron", Bundle.main.bundleIdentifier ?? ""]
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isHidden }
-            .sorted { a, _ in a.processIdentifier == front }
+            .sorted { ($0.processIdentifier == front ? 0 : 1) < ($1.processIdentifier == front ? 0 : 1) }
         for app in apps.prefix(30) {
-            guard let b = app.bundleIdentifier, b != Bundle.main.bundleIdentifier else { continue }
+            guard let b = app.bundleIdentifier, !own.contains(b) else { continue }
             let el = AXUIElementCreateApplication(app.processIdentifier)
             for w in AX.windows(el).prefix(8) {
                 if (AX.attr(w, kAXMinimizedAttribute) as? Bool) == true { continue }
@@ -4672,6 +4674,7 @@ enum NotificationWatch {
     static var pid: pid_t = 0
     static var on = false
     static var seen: [String] = []
+    static var ticks = 0
     /// Banners by key, so "open it" can press the real one while it's still on screen.
     static var banners: [String: AXUIElement] = [:]
 
@@ -4828,7 +4831,9 @@ enum PointerWatch {
             MenuBarWatch.tick(p)
             DragWatch.tick()
             ClipboardWatch.tick()
-            if NotificationWatch.on && NotificationWatch.observer == nil { NotificationWatch.attach() }
+            // Re-attach when Notification Center restarted (a new process), checked about every 2 s.
+            NotificationWatch.ticks += 1
+            if NotificationWatch.on && (NotificationWatch.observer == nil || NotificationWatch.ticks % 16 == 0) { NotificationWatch.attach() }
             // Quicker while something is happening (at the top edge, the button held), calm otherwise.
             let topNear = NSScreen.screens.contains { NSMouseInRect(p, $0.frame, false) && $0.frame.maxY - p.y < 40 }
             let busy = DragWatch.active || NSEvent.pressedMouseButtons & 1 == 1 || ((MenuBarWatch.enabled || MenuBarWatch.peek) && topNear)

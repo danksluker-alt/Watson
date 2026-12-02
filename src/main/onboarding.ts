@@ -47,11 +47,11 @@ export type SetupDeps = {
 type Step = { question: string; options: SetupStep['options']; multiple?: boolean; input?: SetupStep['input']; link?: SetupStep['link']; visual?: SetupStep['visual']; note?: string; waiting?: boolean }
 
 const QUESTIONS: Record<PermStepId, string> = {
-  'perm-voice': 'To hear and understand you, I’ll need your microphone and speech recognition. Both stay on this Mac.',
-  'perm-accessibility': 'To pass requests to your AI apps and read their answers, I’ll need Accessibility.',
-  'perm-calendar': 'Shall I keep an eye on your calendar and reminders?',
-  'perm-location': 'Shall I use your location for weather and local answers?',
-  'perm-screen': 'Shall I read your desktop widgets and look at your screen when you ask? That’s Screen Recording.',
+  'perm-voice': 'May I use your microphone and speech recognition?',
+  'perm-accessibility': 'May I use Accessibility?',
+  'perm-calendar': 'May I see your calendar and reminders?',
+  'perm-location': 'May I use your location?',
+  'perm-screen': 'May I see your screen when you ask?',
 }
 
 /** The status fields one macOS request answers. */
@@ -112,6 +112,8 @@ export class Setup {
     ]
     this.name = resumeAt && s.address === 'name' ? s.userName : ''
     this.wantsName = Boolean(resumeAt) && s.address === 'name'
+    // What it's for, as answered before a restart (else asked again).
+    this.purposes = resumeAt ? (s.setupPurposes ?? null) : null
     // Before the assistants are picked, Accessibility isn't planned (unless there is nothing to pick).
     this.agentsPicked = (Boolean(resumeAt) || !this.appOptions.length) && s.agents.some((a) => a.enabled)
     this.waiting = false

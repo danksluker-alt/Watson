@@ -83,7 +83,7 @@ let waiting: { cancel: () => void } | null = null
  * Listens on the callback until the browser comes back with this sign-in's code (an answer for another state is
  * ignored), 5 minutes at most. One sign-in at a time: a new one cancels the old.
  */
-export function waitForCode(provider: WatsonOAuth, service: string): { ready: Promise<void>; code: Promise<string> } {
+export function waitForCode(provider: WatsonOAuth, service: string): { ready: Promise<void>; code: Promise<string>; cancel: () => void } {
   waiting?.cancel()
   let ready!: () => void
   let failed!: (e: Error) => void
@@ -119,5 +119,5 @@ export function waitForCode(provider: WatsonOAuth, service: string): { ready: Pr
     server.listen(MCP_AUTH_PORT, '127.0.0.1', () => ready())
   })
   code.catch(() => {})
-  return { ready: readyP, code }
+  return { ready: readyP, code, cancel: () => waiting?.cancel() }
 }

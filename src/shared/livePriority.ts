@@ -8,8 +8,9 @@ export type Tone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' |
 export const PRIORITY: Record<Tone, number> = {
   attention: 100,
   greet: 95,
-  flash: 90,
   recording: 85,
+  // Short notes (a copy, a notification) never cover a recording or a timer's last minute (80).
+  flash: 75,
   timer: 70,
   job: 65,
   mode: 60,

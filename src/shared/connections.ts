@@ -400,6 +400,8 @@ export type ConnectionsView = {
   catalog: Preset[]
   /** Other AI apps may use Watson. */
   sharing: { on: boolean; inClaude: boolean }
+  /** Something to say after the last action (servers an import left out, and why). */
+  notice?: string
 }
 
 /** A server's state for the dashboard. */
