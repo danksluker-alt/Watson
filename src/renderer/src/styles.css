@@ -17033,3 +17033,15 @@ html[data-appearance='glass'] .card {
 .island[data-mode='shelf'] [data-layer]:not([data-layer='shelf']) {
   pointer-events: none !important;
 }
+/* The desk's plate (and its connections list) sits above the scene, whatever the worker is doing. */
+.desk-plate {
+  position: relative;
+  z-index: 4;
+}
+.desk .agent-links-pop {
+  z-index: 40;
+}
+/* A diagonal move from the logos up to a row stays inside: the bridge spans the list's width down past the logos. */
+.desk .agent-links-pop::after {
+  height: 34px;
+}
