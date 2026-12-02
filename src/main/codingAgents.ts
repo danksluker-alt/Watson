@@ -25,7 +25,8 @@ import { claudeBin } from './claudePlan'
 import { homeDir } from './tuneup'
 
 export type CodingDeps = {
-  announce: (spoken: string) => void
+  /** `from`: the agent's name (Claude Code, Codex…), for its logo. */
+  announce: (spoken: string, from?: string) => void
   changed: (view: CodingView) => void
 }
 
@@ -192,7 +193,7 @@ class CodingAgents {
           const said = finishedLine(st.session, e, startedAt, now)
           if (said) {
             console.log(`[watson] a coding agent finished a long task (${kind})`)
-            this.deps?.announce(said)
+            this.deps?.announce(said, CODING_NAMES[kind])
           }
         }
       }

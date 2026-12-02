@@ -3343,16 +3343,27 @@ html[data-view='home'] body {
 }
 
 .home-side .count {
+  /* One badge everywhere (sidebar and Today's cards): the same size, the number centred. */
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--r-pill);
   font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
   color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
   font-variant-numeric: tabular-nums;
 }
 
 .home-side .count.live {
   color: #fff;
-  background: var(--blue);
-  border-radius: var(--r-pill);
-  padding: 0 7px;
+  background: rgba(var(--accent-rgb), 0.85);
 }
 
 .home-side-foot {
@@ -9860,9 +9871,7 @@ html[data-view='webclip'] body {
 .home-side .count.attention {
   color: #1c1300;
   background: #ffb340;
-  border-radius: var(--r-pill);
-  padding: 0 7px;
-  font-weight: 600;
+  box-shadow: 0 0 10px rgba(255, 179, 64, 0.35);
 }
 
 .waiting-on-you {
@@ -12188,21 +12197,29 @@ html[data-view='home'] body {
 .island.notch .light-trace {
   clip-path: inset(1.5px -80px -80px -80px);
 }
-/* Its hover buttons sit inside it: a bit smaller, centred in its depth, evenly in from the ends. */
+/* Its hover buttons sit inside it: centred in its depth, 9 px in from the ends, with their own room
+   (QUICK_ROOM in Overlay.tsx) so the face and orb never crowd them. */
 .island.notch .pill-quick {
-  top: calc(50% - 12px);
-  left: 7px;
-  width: 24px;
-  height: 24px;
+  top: calc(50% - 14px);
+  left: 9px;
+  width: 28px;
+  height: 28px;
   background: rgba(255, 255, 255, 0.09);
 }
 .island.notch .pill-quick.live {
   left: auto;
-  right: 7px;
+  right: 9px;
 }
 .island.notch .pill-quick svg {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
+}
+/* A forgiving target: the click lands a few points around the visible circle too. */
+.pill-quick::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
 }
 
 /* ---- Dropping files on the pill ---- */
@@ -13671,7 +13688,7 @@ html[data-appearance='glass'] .card {
 }
 /* Hovered: the song makes room for the controls and fades out just before them, never under them. */
 .pill.music-quick .pill-core {
-  max-width: calc(100% - 64px - 52px - 10px);
+  max-width: calc(100% - 92px - 52px - 10px);
 }
 .pill.music-quick .pill-label.music {
   -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
@@ -14219,7 +14236,7 @@ html[data-appearance='glass'] .card {
   right: 94px;
 }
 .pill.music-quick.music-paused .pill-core {
-  max-width: calc(100% - 64px - 78px - 10px);
+  max-width: calc(100% - 92px - 78px - 10px);
 }
 
 /* ---- Agents room, round 2: idle activities, the chat list and the conversation on each computer ---- */
@@ -14954,9 +14971,22 @@ html[data-appearance='glass'] .card {
   height: 8px;
   flex: none;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.06);
 }
+/* A card's count: the same quiet badge as the sidebar's, not a big number. */
 .card-head .today-count {
   margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  font: 600 11px/1 inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
 }
 .card-action {
   margin-left: auto;
@@ -15858,12 +15888,96 @@ html[data-appearance='glass'] .card {
 }
 
 /* Watson's face in the island (components/Mascot.tsx): the orb on one side, the face on the other. */
+/* A real notch: the orb and the face in two equal 28 px slots, mirrored at the ends. Hovered, the orb's slot
+   becomes the dashboard button and the face's slot the live talk button, in place. */
 .pill-core.pair {
   width: 100%;
   max-width: none;
   justify-content: space-between;
-  padding: 0 12px;
+  /* Each 28 px slot sits concentric with the notch's lower corner (radius 20 when open): 20 − 14 = 6 px in. */
+  padding: 0 6px;
   box-sizing: border-box;
+}
+.pill-core.pair > .pill-orb,
+.pill-core.pair > .pill-face-slot,
+.pill-core.pair > .pair-btn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.pill-core.pair .pill-face {
+  margin: 0;
+}
+.pair-btn {
+  position: relative;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--label-2);
+  transition: background 0.18s, color 0.18s, box-shadow 0.3s, transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.pair-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+.pair-dash {
+  background: rgba(255, 255, 255, 0.09);
+  /* The orb turns into the button: it arrives from a soft blur in the same spot. */
+  animation: pair-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.pair-dash:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+/* Watson's head as the live button: a soft ring says it can be pressed; hovered, the live talk glow. */
+.pair-live {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.pair-live:hover {
+  transform: scale(1.08);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.3),
+    0 0 12px rgba(170, 160, 255, 0.5),
+    0 0 22px rgba(120, 190, 255, 0.25);
+}
+.pair-btn:active {
+  transform: scale(0.92);
+}
+@keyframes pair-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+    filter: blur(3px);
+  }
+}
+/* Words in the pill: the orb or face also opens the dashboard (a small lift says so). */
+.pill-face-slot {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.to-dash {
+  cursor: pointer;
+  border-radius: 50%;
+  transition: transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1), filter 0.2s;
+}
+.to-dash:hover {
+  transform: scale(1.12);
+  filter: brightness(1.15);
+}
+.to-dash:active {
+  transform: scale(0.94);
+}
+/* The × sits a clear step left of live talk, inside the room the pill keeps for it. */
+.island.notch .pill-dismiss {
+  right: 46px;
+}
+/* The face in the orb's place: no orb glow behind it. */
+.pill-orb.pill-mark::before {
+  display: none;
 }
 .pill-core .pill-face {
   margin-left: 1px;

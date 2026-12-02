@@ -180,6 +180,8 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const left = s.awake?.until ? Math.max(0, s.awake.until - now) : 0
   const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(left / 3600_000)} h ${Math.round((left % 3600_000) / 60_000)} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
+  // An AI tool reported something you didn't ask Watson for: just its logo for 15 s; a click has Watson say it.
+  const news = s.news && now < s.news.until + 300 ? [{ key: `news-${s.news.id}`, text: `${s.news.from} · tap to hear`, tone: 'news' as const, agents: [s.news.from === 'Codex' ? 'ChatGPT' : s.news.from], peek: 'New' }] : []
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   const list = [
     ...greet,
@@ -189,6 +191,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...mode,
     ...draft,
     ...queued,
+    ...news,
     ...jobItems(s.jobs, now),
     ...codingItems(s, now),
     ...timerItems(s.timers, now),

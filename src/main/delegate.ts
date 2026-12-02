@@ -45,6 +45,9 @@ type Deps = {
   /** A finished comparison, for the history. */
   compared: (c: CompareData) => void
   announce: (spoken: string, panel: Panel | null) => void
+  /** Something the user didn't ask Watson for (more posted later in a chat Watson used): the AI's logo for a moment,
+   *  said only if they click it. Falls back to `announce`. */
+  quiet?: (from: string, spoken: string, panel: Panel | null) => void
   /** An AI's answer came back: kept in the chat history and in Watson's short memory. */
   answered: (a: { agent: string; prompt: string; reply: string; spoken: string; panel: Panel | null }) => void
   /** A job started for a purpose of its own (a recording's notes): it takes the answer as written,
@@ -879,17 +882,9 @@ export class Delegations {
     if (this.askLocally(jobId, agent, typed, fresh, gen)) return
     // Progress chatter ("Searching the web…") stays on the dashboard: nothing is said or shown.
     if (isFiller(fresh)) return
-    let spoken: string
-    let panel: Panel | null
-    if (fresh.length > 500) {
-      // Long: one Haiku summary, like an answer.
-      const r = await this.deps.summarize(agent.name, typed, fresh)
-      spoken = clipSpoken(r.spoken)
-      panel = r.panel
-    } else {
-      spoken = gist(fresh)
-      panel = { blocks: [{ type: 'text', markdown: fresh }] }
-    }
+    // Not something the user just asked for: a short gist (no model call); the whole message is on the panel.
+    const spoken = gist(fresh)
+    const panel: Panel = { blocks: [{ type: 'text', markdown: fresh }] }
     if (this.stale(gen)) return
     this.update(jobId, { summary: spoken })
     const job = this.job(jobId)
@@ -898,7 +893,8 @@ export class Delegations {
     const shown: Panel = { title: `New from ${agent.name}`, subtitle: panel?.subtitle, blocks: [{ type: 'delegation', data: job }, ...extra] }
     this.deps.answered({ agent: agent.name, prompt: typed, reply: fresh, spoken, panel: shown })
     this.deps.asks?.finished(job, `${agent.name} sent you a message`, spoken)
-    this.deps.announce(`${agent.name} sent a new message. ${spoken}`, shown)
+    if (this.deps.quiet) this.deps.quiet(agent.name, `${agent.name} sent a new message. ${spoken}`, shown)
+    else this.deps.announce(`${agent.name} sent a new message. ${spoken}`, shown)
   }
 
   private async waitForReply(jobId: string, bundleId: string, before: WindowSnapshot[], prompt: string, agentName: string, opts: HandOffOptions & { requireFound?: boolean } = {}, gen = this.gen): Promise<string> {

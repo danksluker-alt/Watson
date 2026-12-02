@@ -100,6 +100,23 @@ export function rectFromParam(v: string | undefined): ClipRect | null {
 }
 
 /** What a loaded page is: the content, a sign-in page, or Google refusing embedded sign-in. */
+/**
+ * A site address without a session code in its first folder (BYU Learning Suite: learningsuite.byu.edu/.IqAf/student/…):
+ * that code expires, and the saved address then only ever shows a sign-in page. Without it the site signs in again
+ * from its own cookie and adds a fresh one. Anything else is returned unchanged.
+ */
+export function withoutSessionKey(url: string): string {
+  try {
+    const u = new URL(url)
+    const path = u.pathname.replace(/^\/\.[A-Za-z0-9_-]{2,12}(?=\/|$)/, '')
+    if (path === u.pathname) return url
+    u.pathname = path || '/'
+    return u.toString()
+  } catch {
+    return url
+  }
+}
+
 export function pageState(p: { url: string; text: string; password: boolean }): 'ok' | 'signin' | 'blocked' {
   let host = ''
   let path = ''

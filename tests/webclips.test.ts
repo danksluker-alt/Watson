@@ -120,3 +120,12 @@ test('a website widget area turns into a clean figure', async () => {
   assert.equal(areaFigures('Current grade\n94.2%\nHIST 201')?.headline, '94.2%')
   assert.equal(areaFigures('Welcome back\nSign in to continue'), null)
 })
+
+test('withoutSessionKey drops an expiring session code from the first folder only', async () => {
+  const { withoutSessionKey } = await import('../src/shared/webclips.ts')
+  assert.equal(withoutSessionKey('https://learningsuite.byu.edu/.IqAf/student/top/prioritizer'), 'https://learningsuite.byu.edu/student/top/prioritizer')
+  assert.equal(withoutSessionKey('https://learningsuite.byu.edu/.IqAf'), 'https://learningsuite.byu.edu/')
+  assert.equal(withoutSessionKey('https://example.com/student/.hidden/x'), 'https://example.com/student/.hidden/x')
+  assert.equal(withoutSessionKey('https://byu.instructure.com/courses/1'), 'https://byu.instructure.com/courses/1')
+  assert.equal(withoutSessionKey('not a url'), 'not a url')
+})

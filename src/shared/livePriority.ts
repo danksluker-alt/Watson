@@ -2,7 +2,7 @@
 // thing stays put; only things of equal weight take turns (an earlier version rotated everything every 4 s, so a
 // timer about to ring could be hidden behind a calendar event). Pure, unit-tested in tests/livePriority.test.ts.
 
-export type Tone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf' | 'music'
+export type Tone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf' | 'music' | 'news'
 
 /** Higher wins. A timer in its last minute counts as urgent (just under an AI waiting on you). */
 export const PRIORITY: Record<Tone, number> = {
@@ -17,6 +17,8 @@ export const PRIORITY: Record<Tone, number> = {
   unsent: 55,
   event: 50,
   done: 45,
+  // An AI tool finished something you didn't ask Watson for: its logo for 15 s, quietly (a click says it).
+  news: 40,
   awake: 30,
   shelf: 20,
   music: 10,

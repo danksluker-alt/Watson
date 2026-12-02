@@ -109,6 +109,31 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
     return () => clearInterval(i)
   }, [shown, still])
 
+  // Now and then at rest, a look around: left, right, back (a timer every minute or two, nothing running between).
+  const [wander, setWander] = useState(0)
+  useEffect(() => {
+    if (still || shown !== 'rest') return setWander(0)
+    let t: ReturnType<typeof setTimeout>
+    const steps = [-1, 0.9, 0]
+    const next = () => {
+      t = setTimeout(() => {
+        if (document.hidden) return next()
+        let i = 0
+        const step = () => {
+          setWander(steps[i])
+          if (++i < steps.length) t = setTimeout(step, 750)
+          else next()
+        }
+        step()
+      }, 50_000 + Math.random() * 60_000)
+    }
+    next()
+    return () => {
+      clearTimeout(t)
+      setWander(0)
+    }
+  }, [shown, still])
+
   // Eyes follow the pointer when it's near (window-wide pointer moves; nothing when it's far).
   const [look, setLook] = useState({ x: 0, y: 0 })
   useEffect(() => {
@@ -131,7 +156,7 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
   const lamp = shown === 'mode' && modeColor ? modeColor : LAMP[shown]
   // The expression: eyes (size, lift, sideways look) and the eyelids that cut into them.
   const ex = EXPRESSIONS[shown]
-  const gx = lookAt ? lookAt.x * 4 : glance ? 4.5 : (ex.dx ?? 0) + (shown === 'rest' || shown === 'listen' || shown === 'eager' ? look.x * 3 : 0)
+  const gx = lookAt ? lookAt.x * 4 : glance ? 4.5 : wander && !look.x ? wander * 4 : (ex.dx ?? 0) + (shown === 'rest' || shown === 'listen' || shown === 'eager' ? look.x * 3 : 0)
   const gy = lookAt ? lookAt.y * 2.2 : shown === 'rest' || shown === 'listen' ? look.y * 2.2 : 0
   const fine = size >= 40 // scanlines and grain only where there are enough pixels to see them
   const visor = 'M24 31 H76 Q87 31 87 42 V54 Q87 73 50 75 Q13 73 13 54 V42 Q13 31 24 31 Z'

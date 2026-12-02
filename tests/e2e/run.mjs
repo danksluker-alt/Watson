@@ -24,6 +24,16 @@ const HELPER_PORT = Number(process.env.E2E_HELPER_PORT ?? 47902)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const results = []
 
+// Safety first (two full runs once froze the owner's Mac): never two runs at once.
+{
+  const { execSync } = await import('node:child_process')
+  const others = execSync('pgrep -f "tests/e2e/[r]un.mjs" || true').toString().split('\n').map(Number).filter((p) => p && p !== process.pid && p !== process.ppid)
+  if (others.length) {
+    console.error(`Another e2e run is going (pid ${others.join(', ')}): not starting a second one.`)
+    process.exit(2)
+  }
+}
+
 const { server } = await startMockApi(API_PORT)
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'watson-e2e-'))
 
@@ -45,6 +55,8 @@ const app = await _electron.launch({
     WATSON_POLL_MS: '400',
     WATSON_CODING_POLL_MS: '1000',
     WATSON_INVISIBLE: '1',
+    // Frame-by-frame motion checks only when asked (E2E_MOTION=1): they keep every test window drawing nonstop.
+    WATSON_TEST_MOTION: process.env.E2E_MOTION ? '1' : '',
     // The natural voice uses a silent stand-in: no model, no download.
     WATSON_TTS: 'fake',
     // "Use my Claude plan" runs a stand-in for Claude Code; its runs are logged here.
@@ -53,6 +65,30 @@ const app = await _electron.launch({
     ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
   },
 })
+
+// Memory watchdog: the run stops at once if any of the test app's processes passes 2.5 GB (or all of them 5 GB).
+// A leaking GPU process once grew to 100 GB in six minutes and froze the Mac.
+const MEMORY_LIMIT_KB = Number(process.env.E2E_MEMORY_LIMIT_MB ?? 2500) * 1024
+const watchdog = setInterval(async () => {
+  const metrics = await app.evaluate(({ app: a }) => a.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, kb: m.memory.workingSetSize }))).catch(() => null)
+  if (!metrics) return
+  const total = metrics.reduce((n, m) => n + m.kb, 0)
+  const worst = metrics.reduce((a, m) => (m.kb > a.kb ? m : a), { kb: 0 })
+  if (worst.kb < MEMORY_LIMIT_KB && total < MEMORY_LIMIT_KB * 2) return
+  console.error(`\n✗ Stopped: the test app is using too much memory (${worst.type} ${Math.round(worst.kb / 1024)} MB, all ${Math.round(total / 1024)} MB).`)
+  const { execSync } = await import('node:child_process')
+  for (const m of metrics) {
+    try {
+      process.kill(m.pid, 'SIGKILL')
+    } catch {}
+  }
+  try {
+    execSync(`pkill -9 -P ${app.process().pid} || true`)
+    app.process().kill('SIGKILL')
+  } catch {}
+  process.exit(3)
+}, 3000)
+watchdog.unref()
 
 const helper = async (route, body) => {
   const res = await fetch(`http://127.0.0.1:${HELPER_PORT}${route}`, body ? { method: 'POST', body: JSON.stringify(body) } : undefined)
@@ -148,6 +184,8 @@ async function shot(name) {
 
 async function scenario(name, fn, { keep = false } = {}) {
   if (process.env.ONLY && !process.env.ONLY.toLowerCase().split('|').some((o) => name.toLowerCase().includes(o))) return
+  // Frame-by-frame motion checks need windows drawing nonstop: only with E2E_MOTION=1.
+  if (name.startsWith('Motion:') && !process.env.E2E_MOTION) return void console.log(`  - ${name} (skipped: E2E_MOTION=1 runs it)`)
   const started = Date.now()
   try {
     await reset(keep)
@@ -1669,6 +1707,75 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     // A note from an earlier scenario (an AI that just answered) may still be showing: wait for rest.
     await overlay.waitForSelector('.island.notch-rest', { timeout: 15_000 })
     await shot('98-notch-rest')
+    // Hovered, on a Mac without a camera housing and on one with it: the shortcuts get their own room (a clear gap
+    // to the face and orb), no date line hangs under the notch, and without a housing the face alone sits centred.
+    const hoverNotch = async (name) => {
+      await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+      // Hovered and settled (the widening springs for ~0.5 s); the hover is sent again if anything dropped it.
+      let wPrev = -1
+      await until(async () => {
+        const st = await overlay.evaluate(() => {
+          const isl = document.querySelector('.island')
+          if (!document.querySelector('.pill-quick.live, .pair-live')) isl?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+          return { on: Boolean(document.querySelector('.pill-quick.live, .pair-live')), w: Math.round(isl.getBoundingClientRect().width) }
+        })
+        const ok = st.on && st.w === wPrev
+        wPrev = st.w
+        return ok
+      }, 6000, 150)
+      const m = await overlay.evaluate(() => {
+        const box = (sel) => {
+          const e = document.querySelector(sel)
+          if (!e) return null
+          const r = e.getBoundingClientRect()
+          return { l: r.left, r: r.right, c: r.left + r.width / 2 }
+        }
+        const marks = [...document.querySelectorAll('.pill-core .mascot, .pill-core .porb')].map((e) => {
+          const r = e.getBoundingClientRect()
+          return { l: r.left, r: r.right, c: r.left + r.width / 2, orb: e.classList.contains('porb') }
+        })
+        return { island: box('.island'), dash: box('.pill-quick:not(.live)'), live: box('.pill-quick.live'), pairDash: box('.pair-dash'), pairLive: box('.pair-live'), marks, line: Boolean(document.querySelector('.hover-line')) }
+      })
+      await shot(name)
+      assert(!m.line, 'a date line hangs under the notch')
+      assert(m.marks.length, `nothing in the notch: ${JSON.stringify(m)}`)
+      await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+      await overlay.waitForSelector('.pill-quick, .pair-btn', { state: 'detached', timeout: 4000 })
+      return m
+    }
+    const plain = await hoverNotch('98h-notch-hover')
+    const firstMark = Math.min(...plain.marks.map((x) => x.l))
+    const lastMark = Math.max(...plain.marks.map((x) => x.r))
+    assert(plain.dash && plain.live && firstMark - plain.dash.r >= 10 && plain.live.l - lastMark >= 10, `the shortcuts crowd the face: ${JSON.stringify(plain)}`)
+    assert(plain.marks.length === 1 && !plain.marks[0].orb, `without a notch the face is alone: ${JSON.stringify(plain.marks)}`)
+    assert(Math.abs(plain.marks[0].c - plain.island.c) < 2, `the face isn't centred: ${JSON.stringify(plain)}`)
+    await app.evaluate(() => globalThis.__watsonHousing(32, 185))
+    try {
+      await until(async () => (await overlay.evaluate(() => window.watson.getState())).layout.housing === 185, 4000)
+      await sleep(900)
+      await shot('98i-notch-housing-rest')
+      // At rest: the orb and the face, mirrored at the ends.
+      await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+      await overlay.waitForSelector('.pair-btn', { state: 'detached', timeout: 4000 })
+      await sleep(700)
+      const restMarks = await overlay.evaluate(() => {
+        const i = document.querySelector('.island').getBoundingClientRect()
+        const c = (sel) => {
+          const r = document.querySelector(sel)?.getBoundingClientRect()
+          return r ? r.left + r.width / 2 - i.left : null
+        }
+        return { w: i.width, orb: c('.pill-core .porb'), face: c('.pill-core .mascot') }
+      })
+      assert(restMarks.orb !== null && restMarks.face !== null && Math.abs(restMarks.orb - (restMarks.w - restMarks.face)) < 2, `orb and face aren't mirrored: ${JSON.stringify(restMarks)}`)
+      // Hovered: no extra buttons; the orb's slot is the dashboard button and the face is the live button, mirrored.
+      const real = await hoverNotch('98j-notch-housing-hover')
+      assert(!real.dash && !real.live && real.pairDash && real.pairLive && !real.marks.some((x) => x.orb), `a real notch's corners: ${JSON.stringify(real)}`)
+      assert(Math.abs(real.pairDash.l - real.island.l - (real.island.r - real.pairLive.r)) < 2, `the corners aren't mirrored: ${JSON.stringify(real)}`)
+    } finally {
+      await app.evaluate(() => globalThis.__watsonHousing(0, 0))
+      await until(async () => !(await overlay.evaluate(() => window.watson.getState())).layout.housing, 4000)
+      await sleep(900)
+    }
     // A full-screen menu bar comes down: the notch grows from the edge (never leaves it), then shrinks back.
     const notchBox = () => overlay.evaluate(() => {
       const r = document.querySelector('.island').getBoundingClientRect()
@@ -4926,7 +5033,7 @@ await scenario('Connections: copy from Claude, sign in to a web app, an AI’s c
   }
 })
 
-await scenario('Coding agents: Claude Code finishing a long task is said; a Codex plan near its limit steers hand-offs', async () => {
+await scenario('Coding agents: Claude Code finishing a long task shows its logo quietly, a click says it; a Codex plan near its limit steers hand-offs', async () => {
   await closeHome()
   await reset(true)
   const home = path.join(userData, 'fake-home')
@@ -4941,9 +5048,21 @@ await scenario('Coding agents: Claude Code finishing a long task is said; a Code
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.working && x.project === 'Watson'), 8000)
   const before = (await spokenText()).length
   line({ type: 'assistant', requestId: 'r2', timestamp: at(0), message: { id: 'm2', stop_reason: 'end_turn', usage: { output_tokens: 40 }, content: [{ type: 'text', text: 'Fixed.' }] } })
-  await until(async () => (await spokenText()).slice(before).includes('Claude Code finished in Watson after 4 minutes'), 12_000)
+  // Not something you asked Watson for: only its logo on the pill for a moment, nothing said until you click.
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).news?.from === 'Claude Code', 12_000)
+  await overlay.waitForSelector('.pill .pill-label.news, .pill .notch-peek', { timeout: 6000 }).catch(async () => {
+    throw new Error(`no logo on the pill: ${await overlay.evaluate(() => document.querySelector('.pill')?.textContent)}`)
+  })
+  await sleep(1500)
+  assert(!(await spokenText()).slice(before).includes('Claude Code finished'), 'the coding agent was announced out loud')
+  await shot('126a-quiet-news')
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => (await spokenText()).slice(before).includes('Claude Code finished in Watson after 4 minutes'), 8000)
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).news, 4000)
   // Codex near its 5-hour limit: the next turn's note says so (and nothing is added when plans are fine).
-  const cdir = path.join(home, '.codex', 'sessions', '2026', '12', '02')
+  // Codex files its sessions by local date: today's folder.
+  const today = new Date()
+  const cdir = path.join(home, '.codex', 'sessions', String(today.getFullYear()), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0'))
   fs.mkdirSync(cdir, { recursive: true })
   fs.writeFileSync(path.join(cdir, 'rollout-x.jsonl'), [
     { type: 'session_meta', payload: { id: 'x', cwd: '/Users/dana/site' } },
@@ -4965,7 +5084,7 @@ await scenario('Coding agents: Claude Code finishing a long task is said; a Code
   // Later scenarios shouldn't see a plan near its limit.
   fs.rmSync(path.join(home, '.codex'), { recursive: true, force: true })
   fs.rmSync(proj, { recursive: true, force: true })
-  return 'the pill showed Claude Code working on Watson; its end was said ("finished in Watson after 4 minutes"); Codex at 92% went on the turn’s note; the dashboard lists both'
+  return 'the pill showed Claude Code working on Watson; its end showed only its logo, and a click said it ("finished in Watson after 4 minutes"); Codex at 92% went on the turn’s note; the dashboard lists both'
 })
 
 await scenario('Menu commands: "make this plain text" uses the app’s own menu; closing asks first; "/" in the box lists them', async () => {

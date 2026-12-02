@@ -26,3 +26,9 @@ test('equals take turns', () => {
   )
   assert.equal(pickLive([], 0), null)
 })
+
+test('quiet news from an AI tool never covers your own hand-offs, timers or events', () => {
+  assert.equal(pickLive([c('n', 'news'), c('j', 'job')], 0)?.key, 'j')
+  assert.equal(pickLive([c('n', 'news'), c('e', 'event')], 0)?.key, 'e')
+  assert.equal(pickLive([c('n', 'news'), c('m', 'music')], 0)?.key, 'n')
+})

@@ -110,7 +110,7 @@ types into your other AIs (that stays in your own words).
   light running along its edge while it thinks, a gentle pulse while it speaks, a fine white line circling
   it while an AI works, a slowly breathing amber edge when something needs your OK, a mint flash with a
   sheen of light when an AI answers, a short red edge for an error, and a soft glow when an answer is
-  waiting ("Claude answered · tap to hear"). Hover the pill and a small × hides a note you don't want there. **Drag files onto the pill** (images, PDFs, anything): it opens to catch them, then the text box holds them while you say what to do ("Send these to Claude and ask…"). Drop on the right half (**Shelf**) instead and they wait on the pill ("2 on the shelf"): hover it and press the grid button to see them as tiles, drag any tile straight into Mail, a chat or a folder, or press **Ask Watson** to move them into the text box. The shelf keeps only references, survives a restart, and words you discard leave their files there. Right-click → Move or reshape picks its look: a pill, a circle, or a **notch** that hangs from the top edge of the screen and grows down from it. At rest it's dark and costs nothing. With Reduce Motion on,
+  waiting ("Claude answered · tap to hear"). Hover the pill and a small × hides a note you don't want there. **Drag files onto the pill** (images, PDFs, anything): it opens to catch them, then the text box holds them while you say what to do ("Send these to Claude and ask…"). Drop on the right half (**Shelf**) instead and they wait on the pill ("2 on the shelf"): hover it and press the grid button to see them as tiles, drag any tile straight into Mail, a chat or a folder, or press **Ask Watson** to move them into the text box. The shelf keeps only references, survives a restart, and words you discard leave their files there. Right-click → Move or reshape picks its look: a pill, a circle, or a **notch** that hangs from the top edge of the screen and grows down from it. On a Mac without a camera notch it shows only Watson's face, centred; on a MacBook with one, the orb and the face sit below the camera (and step aside for a song or a timer). Hover it for the dashboard and live talk buttons; when it's showing a note, click Watson's face or orb to open the dashboard. At rest it's dark and costs nothing. With Reduce Motion on,
   the light holds still.
 - **Click** it to talk. **Hold** it for half a second to lift it and drag it anywhere, on any screen;
   when you let go, choose **Circle** or **Pill** (a pill that says "Watson" at rest), or **Reset** it
@@ -266,6 +266,11 @@ or meeting name from your calendar, and the time.
 - Typing into another app by voice, a soft **glow sits at your text cursor** and swells as you speak; while Watson
   speaks, its light and orb pulse with its own voice.
 - Settings → Look also has **Style** (Dark, or frosted Glass) and an **Accent** colour for buttons and highlights.
+- **Quiet news from your AI tools:** when something you didn't ask Watson for happens (Claude Code or Codex finishes
+  a long task you started yourself, a chat Watson used earlier gets a new message, an AI app shows a notification),
+  Watson doesn't interrupt. Only that tool's logo appears on the pill or notch for 15 seconds; click it and Watson
+  tells you in a sentence. Things you asked Watson to hand off are still reported as before.
+- Changing the voice in Settings plays one sample of exactly that voice (a quick run of changes plays only the last).
 
 ## Quick messages
 
@@ -743,6 +748,10 @@ npm run e2e         # end-to-end scenarios (on Linux: npm run e2e:linux)
   button); `POST /free {limited:["chatgpt.com"]}` makes a site show its free-limit wall.
 - `tests/e2e/mock-api.mjs` plays the Claude API (streaming and tool calls) and the weather and
   stock services, and counts the images in each request (only screenshot turns may carry one).
+
+On a laptop, run it in slices (`ONLY="pill|notch" npm run e2e`), one run at a time: the runner refuses to start a
+second one and stops itself if the test app passes 2.5 GB of memory (`E2E_MEMORY_LIMIT_MB`). The frame-by-frame
+motion checks keep every test window drawing nonstop, so they run only with `E2E_MOTION=1`.
 
 It clicks through the everyday scenarios and saves screenshots to `screenshots/e2e/`. Between
 scenarios the app's test seam stops running hand-offs and forgets remembered chats, so one scenario

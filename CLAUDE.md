@@ -920,3 +920,30 @@
 - Setup asks `purpose` (multi, nothing pre-selected) after look: calendar / apps / screen / local; only those permission
   steps are planned (Accessibility also when AIs are picked); each permission step's note says what it's used for
   (`USED_FOR`). `setupPurposes` is saved.
+- Notch marks: without a camera housing (`realNotch` false: `notchWidths(housing).min === 0`) Watson's face is the only mark
+  (`faceOnly`: centred at rest, leading any words, no orb); a real notch keeps orb + face (`.pill-core.pair`) at rest and
+  shows nothing in the centre while a peek (song, timer, hand-off) is up. Without a housing, hover adds `QUICK_ROOM` (76)
+  for 28 px shortcuts 9 px in (larger hit area), the face stays centred; with words, `NOTE_ROOM` (92, +52 with the ×). A
+  real notch hovered has no extra buttons (`pairQuick`): the orb's 28 px slot becomes the dashboard button (`.pair-dash`)
+  and the face the live talk button (`.pair-live`), each concentric with the lower corner (padding 6 = radius 20 − 14).
+  With words, the orb/face (`to-dash`) opens the dashboard. No date line under a notch (circle only).
+  Hover hello (face `hello` once per 20 s) and an occasional look-around at rest (Mascot `wander`, timer only). e2e seam
+  `__watsonHousing(top, width)` fakes a camera housing (98h/98i/98j screenshots).
+- e2e safety (two full runs froze the owner's 8 GB MacBook Air: the test app's GPU process grew to 100 GB in six minutes
+  while every see-through window drew nonstop with throttling off): test windows are opacity 0 with Chromium's own
+  throttling; `WATSON_TEST_MOTION` (from `E2E_MOTION=1`) alone turns on 1% opacity + the no-throttling switches, and
+  `Motion:` scenarios run only then. run.mjs refuses to start while another run is going and has a memory watchdog
+  (`E2E_MEMORY_LIMIT_MB`, default 2500 per process / 2× in all) that kills the run. Tests use `use-mock-keychain` and keep
+  secrets in memory (`getSecret`/`setSecret` under WATSON_FAKE_OS), so macOS never asks about "Electron Safe Storage".
+  On the owner's Mac: run scenarios in slices with `ONLY=`, `nice`, never with `caffeinate`, never two at once.
+- Quiet AI news (`quietNews` in index.ts → `UIState.news`, pill tone `news`, priority 40): things the user didn't ask
+  Watson for (their own coding agents finishing, more posted later in a chat Watson used (`Delegations.deps.quiet`, a
+  local `gist`, no Haiku call), an AI app's notification banner unless Watson's own hand-off to it is live or ended
+  < 1 min ago) show only the AI's logo for 15 s (`NEWS_MS`; the notch peeks "New"); a click (`ui:toggleListen` →
+  `sayNews`) says it with its panel. Hand-offs the user asked for still report as before.
+- Voice samples: `voiceSampleSeq` (index.ts): each sample stops the one playing, waits 300 ms and plays only if it's
+  still the newest (a quick run of changes plays once). Picking a voice by name in Settings sets the Watson character
+  (the others bring their own voice, so the pick wasn't what you heard).
+- Website widgets: `withoutSessionKey` (shared/webclips.ts) retries an address whose first folder is a session code
+  (BYU Learning Suite `/.IqAf/…`) without it when the page asks to sign in; a failed capture keeps the last good reading
+  for up to a day (`triedAt` keeps it from retrying on every request).

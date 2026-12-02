@@ -50,6 +50,11 @@ const contentMotion = {
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
   exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
 }
+/** Room the two hover shortcuts (dashboard, live talk) take at the ends: a 28 px button, 9 px in, a clear gap. */
+const QUICK_ROOM = 76
+/** With words in the pill, each end needs room for its button plus a clear gap (46 a side); the × beside live
+ *  talk adds the same on both sides, so the centred words never run under it. */
+const NOTE_ROOM = 92
 const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 280, drop: 360, shelf: 460 }
 type Mode = keyof typeof WIDTH
 
@@ -699,6 +704,19 @@ export function Overlay() {
     const t = setTimeout(() => setSongShown(null), 2600)
     return () => clearTimeout(t)
   }, [songKey])
+  // A small hello: the pointer arriving on the resting island makes Watson's face light up and hop once
+  // (at most every 20 s, so passing over it again and again stays calm).
+  const [hi, setHi] = useState(false)
+  const lastHi = useRef(0)
+  const hiTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    if (!hover || mode !== 'pill' || s?.phase !== 'idle' || s.faceStill || Date.now() - lastHi.current < 20_000) return
+    lastHi.current = Date.now()
+    setHi(true)
+    clearTimeout(hiTimer.current)
+    hiTimer.current = setTimeout(() => setHi(false), 1300)
+  }, [hover])
+  useEffect(() => () => clearTimeout(hiTimer.current), [])
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
@@ -722,15 +740,37 @@ export function Overlay() {
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
   const nw = notchWidths(notch ? s.layout.housing : 0)
+  // A notch that wraps a real camera housing (nw.min > 0) vs the compact one drawn on Macs without it.
+  const realNotch = notch && nw.min > 0
   // Watson's face (Settings → Look): its mood from what's going on; still in tests and with Reduce Motion.
   const face = s.face !== false
+  // Without a camera housing the face is Watson's one mark in the notch (no orb beside it): centred at rest,
+  // leading any words. A real notch keeps the orb at rest, and only when nothing else shows.
+  const faceOnly = face && notch && !realNotch
   const faceStill = Boolean(s.faceStill || reduceMotion)
   const mood = moodOf({ phase: s.phase, error: Boolean(s.error), needsYou: Boolean(s.confirm || s.held), tone: shown?.tone, musicPlaying: Boolean(s.nowPlaying?.playing), hidden: Boolean(s.veiled), modeColor: s.mode?.color ?? s.turnArea?.color })
+  const faceMood = hi && mood === 'rest' ? 'hello' : mood
+  // A real notch hovered: no extra buttons at the ends. The orb's place becomes the dashboard button and Watson's
+  // face becomes the live talk button, so both corners mirror each other.
+  const pairQuick = quick && face && realNotch && circle && !peek
+  // With words in the pill, Watson's mark (the orb or the face) is also a way to the dashboard; at rest a click
+  // on the circle still talks (the dashboard button shows on hover).
+  const toDash = !circle && mode === 'pill'
+    ? {
+        className: 'to-dash',
+        title: 'Dashboard',
+        onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
+        onClick: (e: { stopPropagation(): void }) => {
+          e.stopPropagation()
+          window.watson.openWindow()
+        },
+      }
+    : null
   // A pill with words gets the face after them.
   // While a song's controls show on hover they take the face's place at the end (it steps aside, then comes back).
   const faceAside = quick && shown?.tone === 'music'
-  const faceW = face && mode === 'pill' && !circle && !faceAside ? 32 : 0
-  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
+  const faceW = face && mode === 'pill' && !circle && !faceAside && !faceOnly ? 32 : 0
+  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -874,7 +914,7 @@ export function Overlay() {
                 title="Click to talk · right-click for more · hold to move"
               >
                 <AnimatePresence initial={false}>
-                  {quick && (
+                  {quick && !pairQuick && (
                     <motion.button
                       key="dash"
                       className="pill-quick"
@@ -933,11 +973,26 @@ export function Overlay() {
                     </motion.span>
                   )}
                 </AnimatePresence>
-                <span className={face && notch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
-                  {face && circle && !notch ? (
-                    <Mascot finish={s.faceFinish ?? 'phosphor'} mood={mood} size={26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                <span className={face && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
+                  {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
+                    <span className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`} {...(toDash ? { ...toDash, className: undefined } : {})}>
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                    </span>
+                  ) : pairQuick ? (
+                    <button
+                      className="pair-btn pair-dash"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.watson.openWindow()
+                      }}
+                      aria-label="Open the dashboard"
+                      title="Dashboard"
+                    >
+                      <Grid size={13} />
+                    </button>
                   ) : (
-                  <span className="pill-orb">
+                  <span className={`pill-orb${toDash ? ' to-dash' : ''}`} {...(toDash ? { ...toDash, className: undefined } : {})}>
                     <Orb
                       phase={shown?.tone === 'job' ? 'thinking' : 'idle'}
                       size={notch && circle ? 20 : circle ? 24 : 22}
@@ -1018,7 +1073,26 @@ export function Overlay() {
                     </AnimatePresence>
                   )}
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
-                  {face && (notch || !circle) && !(notch && peek) && !faceAside && <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={mood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
+                  {face && !faceOnly && (notch || !circle) && !(notch && peek) && !faceAside && (
+                    <span
+                      className={`pill-face-slot${toDash ? ' to-dash' : ''}${pairQuick ? ' pair-btn pair-live' : ''}`}
+                      {...(toDash ? { ...toDash, className: undefined } : {})}
+                      {...(pairQuick
+                        ? {
+                            role: 'button',
+                            'aria-label': 'Talk live',
+                            title: 'Talk live',
+                            onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
+                            onClick: (e: { stopPropagation(): void }) => {
+                              e.stopPropagation()
+                              window.watson.talkLive('')
+                            },
+                          }
+                        : {})}
+                    >
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                    </span>
+                  )}
                 </span>
                 <AnimatePresence initial={false}>
                   {quick && !circle && shown?.tone === 'music' && shown.music && (
@@ -1128,7 +1202,7 @@ export function Overlay() {
                   )}
                 </AnimatePresence>
                 <AnimatePresence initial={false}>
-                  {quick && (
+                  {quick && !pairQuick && (
                     <motion.button
                       key="live"
                       className="pill-quick live"
@@ -1401,9 +1475,10 @@ export function Overlay() {
           </AnimatePresence>
         </div>
       </motion.div>
-      {/* Hovering the resting circle: one quiet line under it (the next event today, else the date). */}
+      {/* Hovering the resting circle: one quiet line under it (the next event today, else the date). Never under a
+          notch: it stays one clean shape at the screen's edge (the date is on the dashboard's Today). */}
       <AnimatePresence>
-        {quick && circle && !veiled && !handedOver && (
+        {quick && circle && !notch && !veiled && !handedOver && (
           <motion.div
             key="hover-line"
             className="hover-line"

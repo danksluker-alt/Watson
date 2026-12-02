@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import { execFile } from 'node:child_process'
-import { safeStorage, shell } from 'electron'
+import { shell } from 'electron'
 import { authorizeUrl, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
 import { getSecret, getSettings, setSecret } from './settings'
 
@@ -12,7 +12,7 @@ let access: { token: string; until: number } | null = null
 
 // The refresh token lives in the Keychain-encrypted secrets; tests (WATSON_FAKE_OS, no encryption on Linux) keep it in memory.
 let testToken: string | null = null
-const fakeStore = () => Boolean(process.env.WATSON_FAKE_OS) && !safeStorage.isEncryptionAvailable()
+const fakeStore = () => Boolean(process.env.WATSON_FAKE_OS)
 const readRefresh = () => (fakeStore() ? testToken : getSecret('spotify'))
 const saveRefresh = (v: string) => (fakeStore() ? void (testToken = v || null) : void setSecret('spotify', v))
 

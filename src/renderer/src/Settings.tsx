@@ -277,7 +277,10 @@ export function SettingsPage() {
   const pickedVoice = natural ? `n:${naturalOptions.some((v) => v.id === s.neuralVoice) ? s.neuralVoice : ''}` : `a:${voiceOptions.some((v) => v.id === s.voiceId) ? s.voiceId : ''}`
   const pickVoice = (value: string) => {
     const [kind, id] = [value.slice(0, 1), value.slice(2)]
-    void saveVoice(kind === 'n' ? { voiceEngine: 'neural', neuralVoice: id } : { voiceEngine: 'apple', voiceId: id })
+    // A voice picked by name is exactly what's heard: the characters other than Watson bring their own voice, so picking
+    // one here goes back to Watson (the character that speaks in your chosen voice).
+    const own = (s.voiceCharacter ?? 'watson') === 'watson' ? {} : { voiceCharacter: 'watson' as const }
+    void saveVoice(kind === 'n' ? { voiceEngine: 'neural', neuralVoice: id, ...own } : { voiceEngine: 'apple', voiceId: id, ...own })
   }
   const voiceHint =
     natural && neural?.state === 'downloading'

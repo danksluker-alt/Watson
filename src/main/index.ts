@@ -188,9 +188,14 @@ function load(win: BrowserWindow, hash = '') {
 
 /** Tests run the real app; WATSON_INVISIBLE keeps its windows off the user's screen (still rendered for screenshots). */
 const INVISIBLE = Boolean(process.env.WATSON_INVISIBLE)
-// Test windows are see-through: Chromium would otherwise treat them as hidden or covered and slow their animation
-// frames, so the motion checks saw a single frame. Test mode only.
-if (INVISIBLE) {
+// Frame-by-frame motion checks (E2E_MOTION=1 only) need test windows that keep drawing at full speed. Never by default:
+// drawing every see-through window nonstop with throttling off made the test's GPU process leak memory until the
+// owner's Mac froze (100 GB in 6 minutes, twice). Normal test runs keep Chromium's own throttling.
+const TEST_MOTION = INVISIBLE && Boolean(process.env.WATSON_TEST_MOTION)
+// Test runs never touch the user's keychain: Chromium's cookie/storage encryption (and safeStorage) use a built-in mock
+// keychain, so macOS never asks to let "Electron" use confidential information from "Electron Safe Storage".
+if (process.env.WATSON_FAKE_OS) app.commandLine.appendSwitch('use-mock-keychain')
+if (TEST_MOTION) {
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   app.commandLine.appendSwitch('disable-background-timer-throttling')
@@ -204,9 +209,8 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
     webPreferences: { preload: PRELOAD(), sandbox: true, contextIsolation: true, backgroundThrottling: !INVISIBLE },
   })
   if (INVISIBLE) {
-    // 1%, not 0: Chromium stops drawing a fully transparent window (2 frames a second), so animations and the
-    // motion checks would stall. 1% is invisible to the eye.
-    win.setOpacity(0.01)
+    // Fully see-through (Chromium then draws it only now and then). The motion checks use 1% so frames keep coming.
+    win.setOpacity(TEST_MOTION ? 0.01 : 0)
     // A test window is still on the user's screen, just see-through: the real mouse must never reach it
     // (a drag across the top of the screen once held the invisible pill into "Move or reshape", and the
     // pointer passing by opened its hover buttons). Playwright's clicks come through the page itself.
@@ -1711,6 +1715,37 @@ function syncAttention() {
 }
 
 /**
+ * News from an AI tool that the user didn't ask Watson for (a coding agent finishing, more from a chat Watson used
+ * earlier, an AI app's notification): never spoken or opened on its own. Its logo sits on the pill/notch for 15 s and a
+ * click has Watson say it, with the panel. A newer one replaces it.
+ */
+const NEWS_MS = 15_000
+let newsItem: { id: string; spoken: string; panel: Panel | null } | null = null
+let newsTimer: ReturnType<typeof setTimeout> | null = null
+function quietNews(from: string, spoken: string, panel: Panel | null) {
+  const id = `n${Date.now().toString(36)}`
+  newsItem = { id, spoken, panel }
+  store.set({ news: { id, from, until: Date.now() + NEWS_MS } })
+  if (newsTimer) clearTimeout(newsTimer)
+  newsTimer = setTimeout(() => {
+    newsTimer = null
+    if (store.state.news?.id === id) store.set({ news: null })
+    if (newsItem?.id === id) newsItem = null
+  }, NEWS_MS)
+  console.log('[watson] quiet news from an AI tool')
+}
+function sayNews(): boolean {
+  const n = newsItem
+  newsItem = null
+  if (newsTimer) clearTimeout(newsTimer)
+  newsTimer = null
+  store.set({ news: null })
+  if (!n) return false
+  attention.push(n.spoken, n.panel, 'turn')
+  return deliverWaiting(true)
+}
+
+/**
  * Says the next waiting thing if it may be said now (`force`: the user asked for it, a click on the
  * pill's count). A quiet follow-up listen gives way to a question that belongs to the turn or a timer.
  * Returns true when something is being said.
@@ -3187,14 +3222,19 @@ async function installedAssistants(): Promise<string[] | null> {
 let shapeNow: ((shape: string) => void) | null = null
 
 /** Setup's ▶: one character's sample, in its own voice (the Mac voice until the natural one is ready). */
+/** Bumped by every voice sample: only the newest one plays (no pile of repeats when choices change quickly). */
+let voiceSampleSeq = 0
+
 async function previewCharacter(character: string) {
   if (!helper.ready) return
+  const my = ++voiceSampleSeq
   const st = getSettings()
   const c = CHARACTERS[characterOf(character)]
   stopSpeech()
   const voice = characterVoice(character, st.voiceGender, st.neuralVoice, st.speechLocale)
   if (st.voiceEngine === 'neural' && neuralSpeaks(st.speechLocale) && neural.ready) {
     await neural.ensureVoice(voice).catch(() => {})
+    if (my !== voiceSampleSeq) return
     if (neural.hasVoice(voice)) return void neuralSpeech.speak(`p${++speakSeq}`, c.name === 'Watson' ? "Good day. I'm Watson, at your service." : c.sample, voice, st.neuralSpeed * c.pace)
   }
   speakSentence(c.name === 'Watson' ? "Good day. I'm Watson, at your service." : c.sample)
@@ -3790,6 +3830,9 @@ let notes: Note[] = []
 let appNames: { at: number; names: string[] } = { at: 0, names: [] }
 const COMMON_APPS = ['Messages', 'Mail', 'Slack', 'Calendar', 'Reminders', 'WhatsApp', 'Discord', 'Microsoft Teams', 'Zoom', 'FaceTime', 'Notes', 'Claude', 'ChatGPT', 'Safari', 'Google Chrome', 'Telegram', 'Signal', 'Linear', 'Notion', 'GitHub Desktop', 'Xcode']
 
+/** Apps whose banners are AI tools reporting back (quiet news, not a spoken interruption). */
+const AI_APP_NAMES = new Set([...ASSISTANTS.map((x) => x.name.toLowerCase()), 'claude code', 'codex', 'cursor', 'copilot', 'chatgpt atlas'])
+
 async function takeNotification(e: { key: string; desc: string; texts: { id: string; text: string }[] }) {
   if (!getSettings().watchNotifications) return
   if (Date.now() - appNames.at > 60_000) {
@@ -3800,6 +3843,13 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
   // Watson's own notifications (muted answers, timers) aren't news to read back.
   if (!n || /^(Watson|Electron)$/i.test(n.app) || (n.app === 'Notification' && /^(Watson|Timer done|Alarm)$/.test(n.title))) return
   notes = addNote(notes, { key: e.key, ...n }, Date.now())
+  // An AI app's banner: its logo for a moment, said only on a click. Not when it's about a hand-off Watson is
+  // already reporting (working now or answered in the last minute).
+  if (AI_APP_NAMES.has(n.app.toLowerCase())) {
+    const mine = store.state.jobs.some((j) => j.agent.toLowerCase().startsWith(n.app.toLowerCase()) && (!['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < 60_000)))
+    if (!mine) quietNews(n.app, `${n.app}: ${[n.title, n.body].filter(Boolean).join('. ')}`.slice(0, 220), null)
+    return
+  }
   // A quiet line on the pill for a moment (only when nothing else is going on); macOS shows its own banner too.
   flashPill('note', noteLine(notes[0]), 4200)
 }
@@ -4015,6 +4065,7 @@ const delegations = new Delegations({
     history.addTurn({ mode: 'voice', you: '', watson: `${agent} answered. ${spoken}`, title: panel?.title, blocks: panel?.blocks })
   },
   announce,
+  quiet: (from, spoken, panel) => quietNews(from, spoken, panel),
   chooseChat,
   keepUnsent: (text) => {
     const t = text.trim()
@@ -4534,6 +4585,8 @@ function registerIpc() {
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
+    // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
+    if (store.state.news && store.state.phase === 'idle' && !store.state.draft && !listening && sayNews()) return
     // Things waiting for the conversation to end (the pill counts them): a click says them now.
     if (attention.size && store.state.phase === 'idle' && !store.state.draft && !listening && deliverWaiting(true)) return
     // Something one of your AIs is waiting on: a click on the pill shows its card (its mic answers by voice).
@@ -4842,9 +4895,16 @@ function registerIpc() {
   ipcMain.on('ui:testVoice', async () => {
     // A preview plays even when Watson is muted (in the natural voice once it's ready).
     if (!helper.ready) return
+    // One sample at a time: the one playing stops, and a quick run of changes plays only the last.
+    const my = ++voiceSampleSeq
+    stopSpeech()
+    await new Promise((r) => setTimeout(r, 300))
+    if (my !== voiceSampleSeq) return
     const st = getSettings()
     // A natural voice chosen just now is fetched first (half a megabyte), so the sample is that voice.
     if (st.voiceEngine === 'neural' && neuralSpeaks(st.speechLocale) && neural.ready) await neural.ensureVoice(characterVoice(st.voiceCharacter, st.voiceGender, st.neuralVoice, st.speechLocale)).catch(() => {})
+    if (my !== voiceSampleSeq) return
+    stopSpeech()
     const c = CHARACTERS[characterOf(st.voiceCharacter)]
     speakSentence(c.name === 'Watson' ? "Hi, I'm Watson. This is how I sound." : c.sample)
   })
@@ -5513,6 +5573,14 @@ if (process.env.WATSON_FAKE_OS) {
     __watsonAsks: { remindNow: () => agentAsks.remindNow(), open: () => agentAsks.open() },
     __watsonClickNote: (i: number) => (globalThis as NoteSeam).__watsonNoteClicks?.[i]?.(),
     __watsonPower: (what: 'suspend' | 'resume') => (what === 'suspend' ? onSuspend() : onResume()),
+    // As if every screen had a camera housing (top inset, width in points); 0, 0 = none again.
+    __watsonHousing: (top: number, width: number) => {
+      for (const d of screen.getAllDisplays()) {
+        notchInsets.set(d.id, top)
+        notchHousings.set(d.id, width)
+      }
+      placeOverlay()
+    },
     __watsonRestartHandoffs: () => {
       // As if Watson quit: everything in memory stops and is gone; only handoffs.json is left.
       delegations.cancelAll(true, { keepPending: true })
@@ -5545,7 +5613,8 @@ app.whenReady().then(() => {
   if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonOpenUrl?: (u: string) => void }).__watsonOpenUrl = openWatsonUrl
   startConnections()
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
-  codingAgents.start({ announce: (said) => announce(said, null, 'answer'), changed: (coding) => store.set({ coding }) })
+  // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
+  codingAgents.start({ announce: (said, from) => quietNews(from ?? 'Claude Code', said, null), changed: (coding) => store.set({ coding }) })
   ipcMain.handle('coding:refreshLimits', async () => {
     await codingAgents.refreshClaudeUsage()
     return codingAgents.view()

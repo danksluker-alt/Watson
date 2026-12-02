@@ -141,7 +141,12 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 
 type SecretFile = Partial<Record<SecretName, string>>
 
+// Tests (WATSON_FAKE_OS) keep keys in memory only: they never ask macOS's keychain for anything.
+const testSecrets = new Map<SecretName, string>()
+const testMode = () => Boolean(process.env.WATSON_FAKE_OS)
+
 export function getSecret(name: SecretName): string | null {
+  if (testMode()) return testSecrets.get(name) ?? (name === 'anthropic' ? (process.env.ANTHROPIC_API_KEY ?? null) : null)
   const enc = readJson<SecretFile>('secrets.json', {})[name]
   // Developers and tests can supply the API key through the environment instead.
   if (!enc) return name === 'anthropic' ? (process.env.ANTHROPIC_API_KEY ?? null) : null
@@ -154,8 +159,13 @@ export function getSecret(name: SecretName): string | null {
 }
 
 export function setSecret(name: SecretName, value: string): SecretStatus {
-  const all = readJson<SecretFile>('secrets.json', {})
   const trimmed = value.trim()
+  if (testMode()) {
+    if (trimmed) testSecrets.set(name, trimmed)
+    else testSecrets.delete(name)
+    return secretStatus()
+  }
+  const all = readJson<SecretFile>('secrets.json', {})
   if (!trimmed) delete all[name]
   else {
     if (!safeStorage.isEncryptionAvailable()) throw new Error('macOS encryption is not available yet.')
@@ -166,7 +176,7 @@ export function setSecret(name: SecretName, value: string): SecretStatus {
 }
 
 export function secretStatus(): SecretStatus {
-  const all = readJson<SecretFile>('secrets.json', {})
+  const all: SecretFile = testMode() ? Object.fromEntries(testSecrets) : readJson<SecretFile>('secrets.json', {})
   const status = Object.fromEntries(SECRET_NAMES.map((n) => [n, Boolean(all[n])])) as SecretStatus
   if (!status.anthropic && process.env.ANTHROPIC_API_KEY) status.anthropic = true
   return status

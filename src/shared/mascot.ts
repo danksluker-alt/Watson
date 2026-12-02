@@ -29,7 +29,7 @@ export function moodOf(i: MoodInput): Mood {
   if (i.phase === 'thinking') return i.modeColor ? 'mode' : 'think'
   if (i.phase === 'speaking') return 'speak'
   if (i.tone === 'greet') return 'hello'
-  if (i.tone === 'done' || i.tone === 'flash') return 'done'
+  if (i.tone === 'done' || i.tone === 'flash' || i.tone === 'news') return 'done'
   if (i.working || i.tone === 'job') return 'wait'
   if (i.musicPlaying || i.tone === 'music') return 'music'
   if (i.modeColor) return 'mode'

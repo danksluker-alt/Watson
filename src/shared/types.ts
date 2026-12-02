@@ -479,6 +479,9 @@ export type UIState = {
   flash?: { kind: 'copy' | 'screenshot' | 'charging' | 'note'; text: string; until: number } | null
   /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
   greeting?: { text: string; until: number } | null
+  /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
+   *  has Watson say it (never spoken or shown on its own). */
+  news?: { id: string; from: string; until: number } | null
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null

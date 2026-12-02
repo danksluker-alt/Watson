@@ -5,7 +5,7 @@
 // The area's text is kept for Watson to read. Read only: nothing on these pages is clicked or sent.
 import { app, BrowserWindow, WebContentsView, screen, session, type WebContents } from 'electron'
 import type { DashWidget, WebClipData } from '@shared/types'
-import { areaFigures, areaScript, hostName, keepCookie, looksSignedOut, pageState, presetOf, rectFromParam, rectToParam, textInRect, type ClipRect, type TextBox } from '@shared/webclips'
+import { areaFigures, areaScript, hostName, keepCookie, looksSignedOut, pageState, presetOf, rectFromParam, rectToParam, textInRect, withoutSessionKey, type ClipRect, type TextBox } from '@shared/webclips'
 
 export const PARTITION = 'persist:webclips'
 /** The page's viewport, the same in the sign-in window and the hidden one (areas are in page pixels). */
@@ -16,7 +16,7 @@ const LOAD_MS = 20_000
 const SETTLE_MS = Number(process.env.WATSON_POLL_MS ?? 0) ? 600 : 1800
 
 /** rect: the area the picture was taken of (a new area means a new picture). */
-type Clip = { at: number; data: WebClipData; text: string; rect: string }
+type Clip = { /** Last time a capture was tried (a kept older reading still waits its refresh time). */ triedAt?: number; at: number; data: WebClipData; text: string; rect: string }
 
 /** Collects the page's text pieces with their place (page pixels), whether it shows a password box, and its start. */
 const PAGE_SCRIPT = `(() => {
@@ -159,8 +159,8 @@ export class WebClips {
     const hit = this.clips.get(w.id)
     const minutes = Math.min(15, Math.max(5, Number(w.params.refresh) || 10))
     const same = hit && hit.data.url === w.params.url && hit.rect === (w.params.rect ?? '')
-    if (!force && same && Date.now() - hit.at < minutes * 60_000) return hit.data
-    return (await this.capture(w)).data
+    if (!force && same && Date.now() - Math.max(hit.at, hit.triedAt ?? 0) < minutes * 60_000) return hit.data
+    return (await this.capture(w, force)).data
   }
 
   /** The text of a widget's area (fresh if older than its refresh time). */
@@ -174,15 +174,15 @@ export class WebClips {
     this.clips.delete(id)
   }
 
-  private capture(w: DashWidget): Promise<Clip> {
+  private capture(w: DashWidget, force = false): Promise<Clip> {
     const running = this.inflight.get(w.id)
     if (running) return running
-    const p = this.takePicture(w).finally(() => this.inflight.delete(w.id))
+    const p = this.takePicture(w, force).finally(() => this.inflight.delete(w.id))
     this.inflight.set(w.id, p)
     return p
   }
 
-  private async takePicture(w: DashWidget): Promise<Clip> {
+  private async takePicture(w: DashWidget, force = false): Promise<Clip> {
     guardSession()
     const url = w.params.url ?? ''
     const name = clipName(w)
@@ -199,11 +199,17 @@ export class WebClips {
     try {
       contain(win.webContents)
       win.webContents.setFrameRate(5)
-      await loaded(win.webContents, url)
-      await sleep(SETTLE_MS)
-      if (rect) await win.webContents.executeJavaScript(`window.scrollTo(0, ${Math.max(0, rect.y - 24)}); 0`)
-      await sleep(150)
-      const info = (await win.webContents.executeJavaScript(PAGE_SCRIPT)) as { url: string; password: boolean; text: string; boxes: TextBox[]; scrollY: number }
+      const read = async (address: string) => {
+        await loaded(win.webContents, address)
+        await sleep(SETTLE_MS)
+        if (rect) await win.webContents.executeJavaScript(`window.scrollTo(0, ${Math.max(0, rect.y - 24)}); 0`)
+        await sleep(150)
+        return (await win.webContents.executeJavaScript(PAGE_SCRIPT)) as { url: string; password: boolean; text: string; boxes: TextBox[]; scrollY: number }
+      }
+      let info = await read(url)
+      // A saved address with an expired session code: once more without it (the site signs in again by itself).
+      const plain = withoutSessionKey(url)
+      if (pageState(info) === 'signin' && plain !== url) info = await read(plain)
       const state = pageState(info)
       if (state !== 'ok') {
         clip = { at: Date.now(), text: '', data: { ...base, state } }
@@ -227,6 +233,16 @@ export class WebClips {
       clip = { at: Date.now(), text: '', data: { ...base, state: 'error' } }
     } finally {
       win.destroy()
+    }
+    // Signed out (or offline) on an automatic refresh: the last good reading stays (up to a day old) instead of a sign-in
+    // card, so the tile and Watson's answers keep working; the next capture tries again. A Refresh the user asked for
+    // shows the truth (Sign in).
+    const before = this.clips.get(w.id)
+    if (!force && clip.data.state !== 'ok' && clip.data.state !== 'blocked' && before?.data.state === 'ok' && Date.now() - before.at < 24 * 3600_000 && before.rect === (w.params.rect ?? '')) {
+      console.log(`[watson] web widget ${w.id}: kept the last good reading`)
+      const kept = { ...before, triedAt: Date.now() }
+      this.clips.set(w.id, kept)
+      return kept
     }
     const done = { ...clip, rect: w.params.rect ?? '' }
     this.clips.set(w.id, done)
