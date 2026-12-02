@@ -4774,8 +4774,10 @@ await scenario('Canvas school typed into a box in the panel: checked, then strai
   await shot('64a-canvas-ask-card')
   // The school's address: Enter continues by itself (no model call) and the sign-in window opens.
   await overlay.fill('.card.ask input', `127.0.0.1:${API_PORT}/site/todo`)
+  // The window this Enter opens (never a leftover sign-in window from an earlier scenario).
+  const fresh = app.waitForEvent('window', { predicate: (w) => w.url().includes('#webclip'), timeout: 10_000 })
   await overlay.press('.card.ask input', 'Enter')
-  const clipWin = await until(async () => app.windows().find((w) => w.url().includes('#webclip')), 10_000)
+  const clipWin = await fresh
   await clipWin.waitForSelector('.clipbar-headline:has-text("Sign in to Canvas")', { timeout: 15_000 })
   await until(async () => (await askState())?.state === 'done', 5000)
   assert((await apiRequests()).length === calls, 'the typed school went through the model')
