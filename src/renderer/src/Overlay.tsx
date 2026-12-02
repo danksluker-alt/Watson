@@ -718,6 +718,12 @@ export function Overlay() {
     hiTimer.current = setTimeout(() => setHi(false), 1300)
   }, [hover])
   useEffect(() => () => clearTimeout(hiTimer.current), [])
+  // The pill note's tone on the last frame drawn (the face's glide skips the step after a song).
+  const lastTone = useRef<string | undefined>(undefined)
+  const toneNow = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    lastTone.current = toneNow.current
+  })
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
@@ -751,6 +757,9 @@ export function Overlay() {
   // leading any words. A real notch keeps the orb at rest, and only when nothing else shows.
   const faceOnly = face && notch && !realNotch
   const faceStill = Boolean(s.faceStill || reduceMotion)
+  // The face glides between the centre and its place before the words, except next to a song (CSS moves it then).
+  const glideFace = faceOnly && !reduceMotion && shown?.tone !== 'music' && lastTone.current !== 'music'
+  toneNow.current = shown?.tone
   const mood = moodOf({ phase: s.phase, error: Boolean(s.error), needsYou: Boolean(s.confirm || s.held), tone: shown?.tone, musicPlaying: Boolean(s.nowPlaying?.playing), hidden: Boolean(s.veiled), modeColor: s.mode?.color ?? s.turnArea?.color })
   const faceMood = hi && mood === 'rest' ? 'hello' : mood
   // A real notch hovered: no extra buttons at the ends. The orb's place becomes the dashboard button and Watson's
@@ -982,9 +991,17 @@ export function Overlay() {
                 {/* Beside a real camera the marks sit in the wings (even the orb alone, with the face turned off). */}
                 <span className={(face || wings) && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
-                    <span {...(toDash ?? {})} className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`}>
+                    <motion.span
+                      {...(toDash ?? {})}
+                      className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`}
+                      // Words coming or going move the face between its place before them and the centre: it glides
+                      // there with the island's own spring instead of jumping (not around a song: CSS moves it then).
+                      layout={glideFace ? 'position' : false}
+                      layoutDependency={circle}
+                      transition={{ layout: { type: 'spring', visualDuration: 0.46, bounce: 0 } }}
+                    >
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
-                    </span>
+                    </motion.span>
                   ) : pairQuick ? (
                     <button
                       className="pair-btn pair-dash"
@@ -1044,8 +1061,8 @@ export function Overlay() {
                       {waitingCount}
                     </span>
                   )}
-                  {!circle && (
-                    <AnimatePresence mode="popLayout" initial={false}>
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {!circle && (
                       <motion.span
                         key={shown?.key ?? pillText}
                         className={`pill-label${shown ? ` live ${shown.tone}` : ''}${shown?.music && !shown.music.playing ? ' paused' : ''}`}
@@ -1080,8 +1097,8 @@ export function Overlay() {
                         <span className="pill-text">{pillText}</span>
                         {shown?.sub && <span className="pill-sub">{shown.sub}</span>}
                       </motion.span>
-                    </AnimatePresence>
-                  )}
+                    )}
+                  </AnimatePresence>
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
                   {face && !faceOnly && (notch || !circle) && !(notch && peek) && !faceAside && (
                     <span
@@ -1206,6 +1223,15 @@ export function Overlay() {
                     >
                       <Grid size={9} />
                     </motion.button>
+                  )}
+                  {/* Hovered words that run under the buttons on the right fade into the island's dark, so the
+                      buttons never sit on letters (a song has its own fade). */}
+                  {quick && !circle && shown?.tone !== 'music' && (
+                    <span
+                      className="pill-fade"
+                      aria-hidden
+                      style={{ '--solid': `${s.recording?.state === 'paused' ? 88 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 66 : 38}px` } as CSSProperties}
+                    />
                   )}
                   {quick && !circle && canDismiss(shown) && (
                     <motion.button

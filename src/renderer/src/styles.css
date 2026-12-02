@@ -17197,3 +17197,29 @@ html[data-appearance='glass'] .card {
 .desk .agent-links-pop::after {
   height: 34px;
 }
+
+/* Hovered words fade into the island's dark under the buttons on the right (×, live talk), never clashing with them. */
+.pill-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: calc(var(--solid, 38px) + 22px);
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(90deg, transparent, var(--island) 22px);
+  animation: pill-fade-in 0.22s ease-out;
+}
+@keyframes pill-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.pill > .pill-quick,
+.pill > .pill-dismiss {
+  z-index: 2;
+}
+html[data-appearance='glass'] .island:not(.notch) .pill-fade {
+  background: linear-gradient(90deg, transparent, rgba(16, 16, 20, 0.92) 22px);
+  border-radius: 0 999px 999px 0;
+}

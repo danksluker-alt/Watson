@@ -974,3 +974,7 @@
   off still gets the corner buttons (`.pair-live-wave`); no peek while veiled/handed over; the agents room is still while a
   computer is open; coding notes tick; Settings number boxes commit on blur (`SecondsInput`); "/" results are tagged with
   their query; the dashboard tab draws the face and the real notch's width like the overlay.
+- Pill motion: without a camera housing the face (`faceOnly`) is a `motion.span` with `layout="position"` (`layoutDependency={circle}`,
+  the island's 0.46 s no-bounce spring), so it glides between the centre and its place before the words; skipped next to a
+  song (`glideFace`: CSS moves it then). The words leave through `AnimatePresence` (popLayout) instead of vanishing. Hovered
+  words fade into the island's dark under the right-hand buttons (`.pill-fade`, `--solid` = the buttons' room).
