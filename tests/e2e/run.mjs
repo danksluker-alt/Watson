@@ -230,6 +230,12 @@ await scenario('First run: setup in chat', async () => {
   await overlay.waitForSelector('.setup-card[data-step="look"] .shape-ic.notch', { timeout: 5000 })
   await shot('00a3-setup-look')
   await tapSetup('look', 'A circle')
+  // What it's for: only those permissions are asked later (each says what it's used for).
+  await overlay.waitForSelector('.setup-card[data-step="purpose"] .setup-chip.rich', { timeout: 5000 })
+  assert(!(await overlay.$('.setup-card[data-step="purpose"] .setup-chip.on')), 'a purpose is pre-selected')
+  for (const p of ['My day', 'Weather and nearby']) await overlay.click(`.setup-card[data-step="purpose"] .setup-chip:has-text("${p}")`)
+  await shot('00a4-setup-purpose')
+  await tapSetup('purpose', 'Continue')
   await tapSetup('talk', 'Answer as soon as you stop')
   await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
@@ -245,6 +251,7 @@ await scenario('First run: setup in chat', async () => {
   await shot('00b-setup-apps')
   await tapSetup('apps', 'Continue')
   // Calendars weren't answered yet: asked right here, Allow or Not now.
+  await overlay.waitForSelector('.setup-card[data-step="perm-calendar"] .setup-note:has-text("Used for your day")', { timeout: 5000 })
   await tapSetup('perm-calendar', 'Allow')
   // Location too: the same plain question, nothing chosen in advance.
   await overlay.waitForSelector('.setup-card[data-step="perm-location"]', { timeout: 5000 })
@@ -276,6 +283,8 @@ await scenario('Setup checks each permission: Open Settings, carries on by itsel
   await overlay.press('.setup-card[data-step="name"] input', 'Enter')
   await tapSetup('voice', 'Watson')
   await tapSetup('look', 'A circle')
+  for (const p of ['My day', 'Questions about my screen', 'Weather and nearby']) await overlay.click(`.setup-card[data-step="purpose"] .setup-chip:has-text("${p}")`)
+  await tapSetup('purpose', 'Continue')
   await tapSetup('talk', 'Answer as soon as you stop')
   await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
@@ -286,7 +295,7 @@ await scenario('Setup checks each permission: Open Settings, carries on by itsel
   if (calendarAsked) await tapSetup('perm-calendar', 'Allow')
   await tapSetup('perm-location', 'Allow')
   // macOS kept nothing: the step stays open with a one-tap way to the exact switch.
-  await overlay.waitForSelector('.setup-card[data-step="perm-location"] .setup-note', { timeout: 5000 })
+  await overlay.waitForSelector('.setup-card[data-step="perm-location"] .setup-wait', { timeout: 5000 })
   assert(!(await overlay.$('.setup-card[data-step="perm-location"] button:has-text("Allow")')), 'still offers Allow after it did not stick')
   assert(await overlay.$('.setup-card[data-step="perm-location"] button:has-text("Not now")'), 'no Not now for an optional permission')
   await shot('00e-setup-open-settings')
@@ -296,7 +305,7 @@ await scenario('Setup checks each permission: Open Settings, carries on by itsel
   await helper('/location', { allowed: true })
   await overlay.waitForSelector('.setup-card[data-step="perm-screen"]', { timeout: 8000 })
   await tapSetup('perm-screen', 'Allow')
-  await overlay.waitForSelector('.setup-card[data-step="perm-screen"] .setup-note', { timeout: 5000 })
+  await overlay.waitForSelector('.setup-card[data-step="perm-screen"] .setup-wait', { timeout: 5000 })
   // Switched on, but macOS applies it only after Watson reopens: the step waits and offers a restart.
   await helper('/screen', { allowed: true, afterRestart: true })
   await sleep(2000)

@@ -16,7 +16,10 @@ const fold = (s: string) =>
 
 /** How well a menu entry matches the words ("make plain text", "Format > Make Plain Text", "bold"). 0 = no match. */
 export function menuScore(e: MenuEntry, query: string): number {
-  const parts = query.split(/\s*(?:>|→|\/)\s*/).map(fold).filter(Boolean)
+  const parts = query
+    .split(/\s*(?:>|→|\/)\s*/)
+    .map(fold)
+    .filter(Boolean)
   if (!parts.length) return 0
   const title = fold(e.path.at(-1) ?? '')
   const full = fold(e.path.join(' '))
@@ -48,14 +51,18 @@ export function menuScore(e: MenuEntry, query: string): number {
 
 /** The entries that match best (several only when they tie), best first. */
 export function matchMenu(entries: MenuEntry[], query: string): MenuEntry[] {
-  const scored = entries.map((e) => ({ e, s: menuScore(e, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
+  const scored = entries
+    .map((e) => ({ e, s: menuScore(e, query) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
   if (!scored.length) return []
   const best = scored[0].s
   return scored.filter((x) => x.s === best).map((x) => x.e)
 }
 
 /** Commands that send, delete, close, quit, pay or can't be undone: the user OKs them first. */
-const RISKY = /\b(delete|remove|erase|trash|empty|send|post|publish|share|quit|close|log ?out|sign ?out|restart|shut ?down|purchase|buy|pay|order|revert|discard|replace all|clear|reset|uninstall|format disk|overwrite|move to|archive|unsubscribe|block|leave|end call|hang up|submit|merge|push|deploy|force)\b/i
+const RISKY =
+  /\b(delete|remove|erase|trash|empty|send|post|publish|share|quit|close|log ?out|sign ?out|restart|shut ?down|purchase|buy|pay|order|revert|discard|replace all|clear|reset|uninstall|format disk|overwrite|move to|archive|unsubscribe|block|leave|end call|hang up|submit|merge|push|deploy|force)\b/i
 
 export const menuNeedsOk = (e: MenuEntry) => RISKY.test(e.path.join(' '))
 

@@ -9,6 +9,7 @@
 // Settings" for its exact pane and checks again every 1.5 s (for 2 minutes) and whenever Watson
 // comes to the front, moving on by itself once it is on. The current step is saved, so a restart
 // (Restart Watson, or macOS's own "Quit & Reopen") picks up where it was.
+import { PURPOSES, USED_FOR, type Purpose } from './setupPlan'
 import { CHARACTERS, characterOf } from '../shared/voiceCharacters.ts'
 import type { AgentTarget, PermissionStatus, SetupStep, Settings } from '@shared/types'
 import { assistantOf, chooseAssistant } from '@shared/aiApps'
@@ -73,6 +74,7 @@ export class Setup {
   private name = ''
   private wantsName = false
   private agentsPicked = false
+  private purposes: Purpose[] | null = null
   private perms: PermissionStatus | null = null
   private appOptions: SetupStep['options'] = []
   private found: { name: string; bundleId: string }[] = []
@@ -128,6 +130,7 @@ export class Setup {
       hasAppChoices: this.appOptions.length > 0,
       wantsName: this.wantsName,
       agentsPicked: this.agentsPicked,
+      purposes: this.purposes,
     })
   }
 
@@ -144,7 +147,7 @@ export class Setup {
     if (isPermStep(id)) {
       const p = PERM_STEPS[id]
       const later = p.essential ? [] : [{ value: 'later', label: 'Not now' }]
-      if (!this.waiting) return { question: QUESTIONS[id], visual: 'permission', options: [{ value: 'allow', label: 'Allow' }, ...later] }
+      if (!this.waiting) return { question: QUESTIONS[id], note: USED_FOR[id], visual: 'permission', options: [{ value: 'allow', label: 'Allow' }, ...later] }
       const off = missingFor(id, this.perms)
       const names = (off.length ? off : p.fields).map((f) => f.name).join(' and ')
       const note = p.restart
@@ -210,6 +213,12 @@ export class Setup {
             { value: 'on', label: 'Yes, listen for it' },
             { value: 'off', label: 'No, I’ll click' },
           ],
+        }
+      case 'purpose':
+        return {
+          question: 'What will you use me for? Pick any; I’ll only ask for what those need.',
+          multiple: true,
+          options: [...PURPOSES.map((p) => ({ value: p.value, label: p.label, sub: p.sub })), { value: 'talk', label: 'Just talking', sub: 'Questions, answers and dictation' }],
         }
       case 'apps':
         return {
@@ -335,6 +344,12 @@ export class Setup {
       case 'wake':
         d.save({ wakeWord: v === 'on' })
         return false
+      case 'purpose': {
+        // "Just talking" alone = none of the extras (only the microphone is asked).
+        this.purposes = PURPOSES.map((p) => p.value).filter((p) => values.includes(p))
+        d.save({ setupPurposes: this.purposes })
+        return false
+      }
       case 'apps': {
         const s = d.settings()
         let next = s.agents.map((a) => (values.includes(`agent:${a.id}`) ? chooseAssistant(a, this.installed) : { ...a, enabled: false }))

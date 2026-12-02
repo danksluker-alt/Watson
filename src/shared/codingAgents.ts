@@ -166,7 +166,13 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
     else if (p.type === 'token_count') {
       const info = (p.info ?? {}) as Record<string, unknown>
       const total = info.total_token_usage as Record<string, number> | undefined
-      if (total) s.tokens = { input: (total.input_tokens ?? 0) - (total.cached_input_tokens ?? 0), output: (total.output_tokens ?? 0) + (total.reasoning_output_tokens ?? 0), cacheRead: total.cached_input_tokens ?? 0, cacheWrite: 0 }
+      if (total)
+        s.tokens = {
+          input: (total.input_tokens ?? 0) - (total.cached_input_tokens ?? 0),
+          output: (total.output_tokens ?? 0) + (total.reasoning_output_tokens ?? 0),
+          cacheRead: total.cached_input_tokens ?? 0,
+          cacheWrite: 0,
+        }
       const rl = p.rate_limits as Record<string, Record<string, unknown> | undefined> | undefined
       if (rl) {
         const limits: PlanLimit[] = []
@@ -248,7 +254,10 @@ export const totalTokens = (t: Tokens) => t.input + t.output + t.cacheRead + t.c
 export function claudeAppLimits(text: string): PlanLimit[] {
   try {
     const j = JSON.parse(text) as { samples?: { t?: number; u?: Record<string, number> }[] }
-    const last = (j.samples ?? []).filter((x) => x && x.u).sort((a, b) => (a.t ?? 0) - (b.t ?? 0)).at(-1)
+    const last = (j.samples ?? [])
+      .filter((x) => x && x.u)
+      .sort((a, b) => (a.t ?? 0) - (b.t ?? 0))
+      .at(-1)
     if (!last?.u) return []
     const out: PlanLimit[] = []
     const pct = (v: number) => (v <= 1 ? v * 100 : v)
@@ -286,7 +295,10 @@ export function limitsNote(limits: Partial<Record<'claude' | 'codex', PlanLimit[
   const lines: string[] = []
   for (const [who, list] of Object.entries(limits) as ['claude' | 'codex', PlanLimit[]][]) {
     const tight = (list ?? []).filter((l) => l.usedPercent >= 85 && (!l.resetsAt || l.resetsAt > now)).sort((a, b) => b.usedPercent - a.usedPercent)[0]
-    if (tight) lines.push(`${who === 'claude' ? 'Claude' : 'Codex/ChatGPT'}'s plan is at ${tight.usedPercent}% of its ${tight.label.toLowerCase()} limit${tight.resetsAt ? ` (resets ${fmt(tight.resetsAt)})` : ''}`)
+    if (tight)
+      lines.push(
+        `${who === 'claude' ? 'Claude' : 'Codex/ChatGPT'}'s plan is at ${tight.usedPercent}% of its ${tight.label.toLowerCase()} limit${tight.resetsAt ? ` (resets ${fmt(tight.resetsAt)})` : ''}`,
+      )
   }
   return lines.length ? `${lines.join('; ')}. For a hand-off, prefer another AI unless the user named that one, and say why in a few words.` : ''
 }

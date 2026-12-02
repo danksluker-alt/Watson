@@ -494,6 +494,15 @@ export function SettingsPage() {
             <Toggle on={s[k]} onChange={(v) => void save({ [k]: v })} />
           </Row>
         ))}
+        <Row label="Pill shortcuts appear" hint="How long the pointer rests on the pill before its shortcuts show. Two fingers on the trackpad: pull down for the dashboard, push up to put an answer away, sideways over a song to skip.">
+          <div className="segmented light">
+            {(['quick', 'normal', 'relaxed'] as const).map((k) => (
+              <button key={k} className={(s.hoverDelay ?? 'normal') === k ? 'on' : ''} onClick={() => void save({ hoverDelay: k })}>
+                {k === 'quick' ? 'Quickly' : k === 'normal' ? 'Normal' : 'Relaxed'}
+              </button>
+            ))}
+          </div>
+        </Row>
         <Row label="Watch my notifications" hint="New banners show on the pill for a moment, and Watson can tell you what you missed or open one. Kept two hours, only in memory. Needs Accessibility.">
           <Toggle on={s.watchNotifications} onChange={(v) => void save({ watchNotifications: v })} />
         </Row>

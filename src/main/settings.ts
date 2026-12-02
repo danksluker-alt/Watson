@@ -70,6 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   feedbackCopy: true,
   clipboardHistory: true,
   watchNotifications: true,
+  hoverDelay: 'normal',
   feedbackScreenshots: true,
   feedbackCharging: true,
   muteWhileDictating: true,

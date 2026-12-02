@@ -158,13 +158,20 @@ export function SetupCard({ data }: { data: SetupStep }) {
         />
       )}
       {data.multiple && (
-        <div className="setup-chips" role="group">
+        <div className={data.options.some((o) => o.sub) ? 'setup-chips list' : 'setup-chips'} role="group">
           {data.options.map((o) => {
             const on = picked.includes(o.value)
             return (
-              <button key={o.value} className={on ? 'setup-chip on' : 'setup-chip'} role="checkbox" aria-checked={on} onClick={() => toggle(o.value)}>
+              <button key={o.value} className={`${on ? 'setup-chip on' : 'setup-chip'}${o.sub ? ' rich' : ''}`} role="checkbox" aria-checked={on} onClick={() => toggle(o.value)}>
                 {on && <Check size={11} />}
-                {o.label}
+                {o.sub ? (
+                  <span className="rich-text">
+                    <b>{o.label}</b>
+                    <span>{o.sub}</span>
+                  </span>
+                ) : (
+                  o.label
+                )}
                 {o.hint === 'app' && (
                   <span className="setup-chip-app" title="Mac app on this Mac" aria-label="Mac app">
                     <Monitor size={10} />

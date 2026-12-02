@@ -9,7 +9,10 @@ test('copies are kept newest first; repeats move up; secrets hidden; a bare key 
   l = addClip(l, 'Meeting notes: ship Friday', T - 60_000, 'Notes')!
   l = addClip(l, 'https://example.com/report', T - 30_000, 'Safari')!
   l = addClip(l, 'Meeting notes: ship Friday', T, 'Notes')!
-  assert.deepEqual(l.map((c) => c.text), ['Meeting notes: ship Friday', 'https://example.com/report'])
+  assert.deepEqual(
+    l.map((c) => c.text),
+    ['Meeting notes: ship Friday', 'https://example.com/report'],
+  )
   l = addClip(l, 'token ghp_abcdefghijklmnopqrstuvwxyz0123456789 for the deploy script please', T)!
   assert.match(l[0].text, /\[hidden:github-token\]/)
   assert.equal(addClip(l, 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCD', T), null)
@@ -19,7 +22,10 @@ test('copies are kept newest first; repeats move up; secrets hidden; a bare key 
 test('old copies expire and the list is capped', () => {
   let l: Clip[] = addClip([], 'old one', T - CLIP_KEEP_MS - 1)!
   l = addClip(l, 'new one', T)!
-  assert.deepEqual(l.map((c) => c.text), ['new one'])
+  assert.deepEqual(
+    l.map((c) => c.text),
+    ['new one'],
+  )
   for (let i = 0; i < CLIP_MAX + 5; i++) l = addClip(l, `item ${i}`, T + i)!
   assert.equal(l.length, CLIP_MAX)
 })

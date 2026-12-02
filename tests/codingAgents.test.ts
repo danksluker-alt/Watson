@@ -9,7 +9,10 @@ test('Claude Code: a request opens a turn, end_turn closes it; tokens counted on
   const s = newSession('claude-code', 'abc', '/Users/dana/.claude/projects/-Users-dana-Developer-Watson/abc.jsonl')
   assert.equal(s.project, 'Watson')
   const e1 = applyLine(s, { type: 'user', cwd: '/Users/dana/Developer/Watson', timestamp: iso(0), message: { role: 'user', content: 'Fix the failing setup test' } }, T0)
-  assert.deepEqual(e1.events.map((e) => e.type), ['began'])
+  assert.deepEqual(
+    e1.events.map((e) => e.type),
+    ['began'],
+  )
   assert.equal(s.task, 'Fix the failing setup test')
   // Tool results and sidechains don't open new turns.
   applyLine(s, { type: 'user', timestamp: iso(1000), message: { content: [{ type: 'tool_result', content: 'ok' }] } }, T0)
@@ -33,7 +36,10 @@ test('Claude Code: an interruption ends the turn without a notice; commands are 
   assert.equal(s.working, false)
   applyLine(s, { type: 'user', timestamp: iso(0), message: { content: 'Refactor it' } }, T0)
   const e = applyLine(s, { type: 'user', timestamp: iso(90_000), message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }, T0)
-  assert.deepEqual(e.events.map((x) => x.type), ['ended'])
+  assert.deepEqual(
+    e.events.map((x) => x.type),
+    ['ended'],
+  )
   assert.equal(finishedLine(s, e.events[0], T0, T0 + 91_000), null)
 })
 
@@ -44,7 +50,19 @@ test('Codex: tasks, tokens and plan limits from token_count', () => {
   applyLine(s, { type: 'event_msg', timestamp: iso(0), payload: { type: 'user_message', message: 'Add dark mode' } }, T0)
   applyLine(s, { type: 'event_msg', timestamp: iso(0), payload: { type: 'task_started' } }, T0)
   assert.ok(s.working && s.task === 'Add dark mode')
-  const r = applyLine(s, { type: 'event_msg', timestamp: iso(5000), payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 50, reasoning_output_tokens: 10 } }, rate_limits: { primary: { used_percent: 91, window_minutes: 300, resets_at: (T0 + 3600_000) / 1000 }, secondary: { used_percent: 40, window_minutes: 10080 } } } }, T0)
+  const r = applyLine(
+    s,
+    {
+      type: 'event_msg',
+      timestamp: iso(5000),
+      payload: {
+        type: 'token_count',
+        info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 50, reasoning_output_tokens: 10 } },
+        rate_limits: { primary: { used_percent: 91, window_minutes: 300, resets_at: (T0 + 3600_000) / 1000 }, secondary: { used_percent: 40, window_minutes: 10080 } },
+      },
+    },
+    T0,
+  )
   assert.deepEqual(s.tokens, { input: 600, output: 60, cacheRead: 400, cacheWrite: 0 })
   assert.deepEqual(r.limits, [
     { label: '5-hour', usedPercent: 91, resetsAt: T0 + 3600_000, windowMinutes: 300 },
@@ -77,10 +95,20 @@ test('a turn silent for 10 minutes no longer counts as working', () => {
 })
 
 test('plan limits from Claude: the app’s history file and Claude Code’s usage answer', () => {
-  assert.deepEqual(claudeAppLimits(JSON.stringify({ samples: [{ t: 1, u: { fh: 0.2, sd: 0.1 } }, { t: 2, u: { fh: 0.93, sd: 0.5 } }] })), [
-    { label: '5-hour', usedPercent: 93, windowMinutes: 300 },
-    { label: 'Weekly', usedPercent: 50, windowMinutes: 10080 },
-  ])
+  assert.deepEqual(
+    claudeAppLimits(
+      JSON.stringify({
+        samples: [
+          { t: 1, u: { fh: 0.2, sd: 0.1 } },
+          { t: 2, u: { fh: 0.93, sd: 0.5 } },
+        ],
+      }),
+    ),
+    [
+      { label: '5-hour', usedPercent: 93, windowMinutes: 300 },
+      { label: 'Weekly', usedPercent: 50, windowMinutes: 10080 },
+    ],
+  )
   assert.deepEqual(claudeAppLimits('nope'), [])
   const u = claudeUsageLimits({ rate_limits: { five_hour: { utilization: 88, resets_at: '2026-12-02T12:00:00Z' }, seven_day: { utilization: 0.3 }, seven_day_opus: null } }, T0)
   assert.deepEqual(u, [
@@ -93,7 +121,10 @@ test('plan limits from Claude: the app’s history file and Claude Code’s usag
 test('the model hears about limits only when one is nearly used up', () => {
   const fmt = () => '3:40 PM'
   assert.equal(limitsNote({ claude: [{ label: '5-hour', usedPercent: 40 }] }, T0, fmt), '')
-  assert.match(limitsNote({ claude: [{ label: '5-hour', usedPercent: 93, resetsAt: T0 + 1000 }] }, T0, fmt), /^Claude's plan is at 93% of its 5-hour limit \(resets 3:40 PM\)\. For a hand-off, prefer another AI/)
+  assert.match(
+    limitsNote({ claude: [{ label: '5-hour', usedPercent: 93, resetsAt: T0 + 1000 }] }, T0, fmt),
+    /^Claude's plan is at 93% of its 5-hour limit \(resets 3:40 PM\)\. For a hand-off, prefer another AI/,
+  )
   // A window that already reset doesn't count.
   assert.equal(limitsNote({ codex: [{ label: '5-hour', usedPercent: 99, resetsAt: T0 - 1 }] }, T0, fmt), '')
 })

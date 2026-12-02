@@ -450,6 +450,7 @@ export type UIState = {
   handTo: { id: string; name: string; kind?: 'app' | 'web'; mode?: boolean }[]
   sounds: boolean
   /** Watson's voice is muted: answers are shown, not spoken. */
+  hoverDelay?: import('./gestures').HoverDelay
   muted: boolean
   automations: AutomationItem[]
   /** Routines ("Daily brief"): run by a key phrase, the dashboard or a schedule. */
@@ -603,6 +604,10 @@ export type Settings = {
   clipboardHistory: boolean
   /** Read new notification banners (Accessibility) so Watson can list, summarize or act on them; shown on the pill. */
   watchNotifications: boolean
+  /** How long the pointer rests on the pill before its shortcuts show. */
+  hoverDelay: import('./gestures').HoverDelay
+  /** What the user said they'd use Watson for in setup (which permissions it asked). */
+  setupPurposes?: ('calendar' | 'apps' | 'screen' | 'local')[]
   feedbackScreenshots: boolean
   feedbackCharging: boolean
   /** Silence the Mac's own sound (music, a video) while the user dictates; it comes back after. */

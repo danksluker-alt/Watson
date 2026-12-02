@@ -20,7 +20,8 @@ function Mark({ kind, name }: { kind: CodingView['sessions'][number]['kind']; na
 
 function Limit({ who, l, now }: { who: string; l: PlanLimit; now: number }) {
   const tone = l.usedPercent >= 90 ? 'high' : l.usedPercent >= 70 ? 'mid' : 'low'
-  const reset = l.resetsAt && l.resetsAt > now ? new Date(l.resetsAt).toLocaleString([], l.resetsAt - now < 20 * 3600_000 ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric' }) : ''
+  const reset =
+    l.resetsAt && l.resetsAt > now ? new Date(l.resetsAt).toLocaleString([], l.resetsAt - now < 20 * 3600_000 ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric' }) : ''
   return (
     <div className="cg-limit" data-tone={tone}>
       <span className="cg-limit-name">

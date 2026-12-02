@@ -6,7 +6,20 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { applyLine, claudeAppLimits, claudeUsageLimits, CODING_NAMES, finishedLine, isWorking, limitsNote, newSession, totalTokens, type CodingKind, type CodingSession, type PlanLimit } from '@shared/codingAgents'
+import {
+  applyLine,
+  claudeAppLimits,
+  claudeUsageLimits,
+  CODING_NAMES,
+  finishedLine,
+  isWorking,
+  limitsNote,
+  newSession,
+  totalTokens,
+  type CodingKind,
+  type CodingSession,
+  type PlanLimit,
+} from '@shared/codingAgents'
 import type { CodingView } from '@shared/types'
 import { claudeBin } from './claudePlan'
 import { homeDir } from './tuneup'
@@ -194,7 +207,26 @@ class CodingAgents {
     if (!bin || process.env.WATSON_FAKE_OS || Date.now() - this.lastUsageAsk < 5 * 60_000) return
     this.lastUsageAsk = Date.now()
     const got = await new Promise<unknown>((resolve) => {
-      const child = spawn(bin, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--settings', '{"disableAllHooks":true}'], { stdio: ['pipe', 'pipe', 'ignore'], cwd: homeDir() })
+      const child = spawn(
+        bin,
+        [
+          '-p',
+          '--input-format',
+          'stream-json',
+          '--output-format',
+          'stream-json',
+          '--verbose',
+          '--no-session-persistence',
+          '--tools',
+          '',
+          '--strict-mcp-config',
+          '--setting-sources',
+          '',
+          '--settings',
+          '{"disableAllHooks":true}',
+        ],
+        { stdio: ['pipe', 'pipe', 'ignore'], cwd: homeDir() },
+      )
       const done = (v: unknown) => {
         clearTimeout(t)
         child.kill()
@@ -236,7 +268,18 @@ class CodingAgents {
       .filter((s) => s.lastAt && (isWorking(s, now) || now - s.lastAt < SHOWN_MS))
       .sort((a, b) => Number(isWorking(b, now)) - Number(isWorking(a, now)) || b.lastAt - a.lastAt)
       .slice(0, 6)
-      .map((s) => ({ kind: s.kind, name: CODING_NAMES[s.kind], id: s.id, project: s.project, ...(s.task ? { task: s.task } : {}), working: isWorking(s, now), ...(s.turnStartedAt ? { startedAt: s.turnStartedAt } : {}), lastAt: s.lastAt, tokens: totalTokens(s.tokens), ...(s.model ? { model: s.model } : {}) }))
+      .map((s) => ({
+        kind: s.kind,
+        name: CODING_NAMES[s.kind],
+        id: s.id,
+        project: s.project,
+        ...(s.task ? { task: s.task } : {}),
+        working: isWorking(s, now),
+        ...(s.turnStartedAt ? { startedAt: s.turnStartedAt } : {}),
+        lastAt: s.lastAt,
+        tokens: totalTokens(s.tokens),
+        ...(s.model ? { model: s.model } : {}),
+      }))
     return { sessions, limits: { ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) } }
   }
 
@@ -250,14 +293,24 @@ class CodingAgents {
 
   /** For a turn's note: only when a plan is nearly used up. */
   note(now = Date.now()): string {
-    return limitsNote({ ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) }, now, (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
+    return limitsNote({ ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) }, now, (t) =>
+      new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+    )
   }
 
   /** What the coding_agents tool returns. */
   status(now = Date.now()): string {
     const v = this.view(now)
-    const lines = v.sessions.map((s) => `${s.name} in ${s.project}: ${s.working ? `working${s.startedAt ? ` for ${Math.max(1, Math.round((now - s.startedAt) / 60_000))} min` : ''}` : 'done'}${s.task ? ` on “${s.task}”` : ''} (≈${s.tokens} tokens)`)
-    const lim = Object.entries(v.limits).flatMap(([who, l]) => (l ?? []).map((x) => `${who === 'claude' ? 'Claude' : 'Codex'} ${x.label}: ${x.usedPercent}% used${x.resetsAt ? `, resets ${new Date(x.resetsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}`))
+    const lines = v.sessions.map(
+      (s) =>
+        `${s.name} in ${s.project}: ${s.working ? `working${s.startedAt ? ` for ${Math.max(1, Math.round((now - s.startedAt) / 60_000))} min` : ''}` : 'done'}${s.task ? ` on “${s.task}”` : ''} (≈${s.tokens} tokens)`,
+    )
+    const lim = Object.entries(v.limits).flatMap(([who, l]) =>
+      (l ?? []).map(
+        (x) =>
+          `${who === 'claude' ? 'Claude' : 'Codex'} ${x.label}: ${x.usedPercent}% used${x.resetsAt ? `, resets ${new Date(x.resetsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}`,
+      ),
+    )
     return [lines.length ? lines.join('\n') : 'No coding agents worked in the last 30 minutes.', lim.length ? `Plan limits: ${lim.join('; ')}` : ''].filter(Boolean).join('\n')
   }
 }

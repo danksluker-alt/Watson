@@ -13,7 +13,15 @@ test('side by side, thirds, grid and main + side on a display', () => {
   assert.deepEqual(b, { x: 764, y: 33, w: 740, h: 904 })
   assert.equal(layoutFrames('thirds', D[0], 2)[1].w, 488)
   const g = layoutFrames('grid', D[0], 4)
-  assert.deepEqual(g.map((r) => [r.x, r.y]), [[8, 33], [764, 33], [8, 493], [764, 493]])
+  assert.deepEqual(
+    g.map((r) => [r.x, r.y]),
+    [
+      [8, 33],
+      [764, 33],
+      [8, 493],
+      [764, 493],
+    ],
+  )
   const m = layoutFrames('main_and_side', D[1], 3)
   assert.equal(m[0].x, 1520)
   assert.ok(m[1].x > m[0].x + m[0].w && m[2].y > m[1].y)
@@ -40,7 +48,10 @@ test('apps named → their windows, in that order', () => {
     { bundleId: 'com.apple.Safari', app: 'Safari', title: 'Other', x: 0, y: 0, w: 900, h: 700 },
   ]
   const r = windowsFor(['claude', 'Safari', 'Figma'], W)
-  assert.deepEqual(r.found.map((w) => w.app), ['Claude', 'Safari'])
+  assert.deepEqual(
+    r.found.map((w) => w.app),
+    ['Claude', 'Safari'],
+  )
   assert.equal(r.found[1].title, 'Docs')
   assert.deepEqual(r.missing, ['Figma'])
 })

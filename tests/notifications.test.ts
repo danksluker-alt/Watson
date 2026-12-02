@@ -5,9 +5,30 @@ import { addNote, NOTE_KEEP_MS, noteLine, noteLines, parseBanner, type Note } fr
 const APPS = ['Messages', 'Slack', 'Mail', 'Calendar']
 
 test('banners: named parts, a description that starts with the app, or the app as the first text', () => {
-  assert.deepEqual(parseBanner('Slack', [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'are you free at 3?' }], APPS), { app: 'Slack', title: 'Dana', body: 'are you free at 3?' })
+  assert.deepEqual(
+    parseBanner(
+      'Slack',
+      [
+        { id: 'title', text: 'Dana' },
+        { id: 'body', text: 'are you free at 3?' },
+      ],
+      APPS,
+    ),
+    { app: 'Slack', title: 'Dana', body: 'are you free at 3?' },
+  )
   assert.deepEqual(parseBanner('Messages, Mom, Call me when you can', [], APPS), { app: 'Messages', title: 'Mom', body: 'Call me when you can' })
-  assert.deepEqual(parseBanner('', [{ id: '', text: 'Mail' }, { id: '', text: 'Ana Lima' }, { id: '', text: 'Lunch moved to 1:30' }], APPS), { app: 'Mail', title: 'Ana Lima', body: 'Lunch moved to 1:30' })
+  assert.deepEqual(
+    parseBanner(
+      '',
+      [
+        { id: '', text: 'Mail' },
+        { id: '', text: 'Ana Lima' },
+        { id: '', text: 'Lunch moved to 1:30' },
+      ],
+      APPS,
+    ),
+    { app: 'Mail', title: 'Ana Lima', body: 'Lunch moved to 1:30' },
+  )
   assert.deepEqual(parseBanner('', [{ id: 'title', text: 'Battery low' }], APPS), { app: 'Notification', title: 'Battery low', body: '' })
   assert.equal(parseBanner('', [], APPS), null)
 })

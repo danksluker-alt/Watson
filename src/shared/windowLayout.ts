@@ -19,7 +19,13 @@ function inset(r: Rect, g = GAP): Rect {
 /** The frames for `count` windows in this layout on this display (first window first). */
 export function layoutFrames(layout: Layout, d: Rect, count: number): Rect[] {
   const half = (side: 'left' | 'right' | 'top' | 'bottom'): Rect =>
-    side === 'left' ? { x: d.x, y: d.y, w: d.w / 2, h: d.h } : side === 'right' ? { x: d.x + d.w / 2, y: d.y, w: d.w / 2, h: d.h } : side === 'top' ? { x: d.x, y: d.y, w: d.w, h: d.h / 2 } : { x: d.x, y: d.y + d.h / 2, w: d.w, h: d.h / 2 }
+    side === 'left'
+      ? { x: d.x, y: d.y, w: d.w / 2, h: d.h }
+      : side === 'right'
+        ? { x: d.x + d.w / 2, y: d.y, w: d.w / 2, h: d.h }
+        : side === 'top'
+          ? { x: d.x, y: d.y, w: d.w, h: d.h / 2 }
+          : { x: d.x, y: d.y + d.h / 2, w: d.w, h: d.h / 2 }
   const n = Math.max(1, count)
   switch (layout) {
     case 'left':
@@ -81,7 +87,10 @@ export function windowsFor(names: string[], windows: WindowInfo[]): { found: Win
   for (const raw of names) {
     const q = raw.trim().toLowerCase()
     if (!q) continue
-    const hit = windows.find((w) => w.app.toLowerCase() === q) ?? windows.find((w) => w.app.toLowerCase().includes(q) || q.includes(w.app.toLowerCase())) ?? windows.find((w) => w.title.toLowerCase().includes(q))
+    const hit =
+      windows.find((w) => w.app.toLowerCase() === q) ??
+      windows.find((w) => w.app.toLowerCase().includes(q) || q.includes(w.app.toLowerCase())) ??
+      windows.find((w) => w.title.toLowerCase().includes(q))
     if (hit && !found.includes(hit)) found.push(hit)
     else if (!hit) missing.push(raw.trim())
   }
@@ -91,4 +100,10 @@ export function windowsFor(names: string[], windows: WindowInfo[]): { found: Win
 /** A saved layout: each app's window frame, by name ("coding", "writing"). */
 export type SavedLayout = { name: string; at: number; windows: (Rect & { bundleId: string; app: string; title: string })[] }
 
-export const layoutKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^(my|the)\s+/, '').replace(/\s+layout$/, '')
+export const layoutKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(my|the)\s+/, '')
+    .replace(/\s+layout$/, '')

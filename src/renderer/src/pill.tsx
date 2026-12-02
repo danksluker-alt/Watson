@@ -1,4 +1,5 @@
 // What the resting pill shows, and holding it to move it around.
+import { pickLive, takesTurns, type Tone } from '@shared/livePriority'
 import { useEffect, useRef, useState } from 'react'
 import type { DelegationData, Glance, TimerItem, UIState } from '@shared/types'
 import { countdown } from './widgets/Timers'
@@ -23,7 +24,7 @@ const recClock = (ms: number) => {
 }
 const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
-export type LiveTone = 'job' | 'timer' | 'event' | 'done' | 'attention' | 'unsent' | 'mode' | 'recording' | 'greet' | 'flash' | 'awake' | 'shelf' | 'music'
+export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
 export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note'; progress?: number; peek?: string; music?: { app: 'spotify' | 'music'; playing: boolean } }
@@ -126,18 +127,14 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
     return () => clearInterval(t)
   }, [tick])
   const items = (s ? liveItems(s, now) : []).filter((i) => !hidden.has(i.key))
-  const attention = items.find((i) => i.tone === 'attention')
-  // Several things take turns every 4 s; one (or one that needs the user) stays put.
-  const rotate = items.length > 1 && !attention && !items.some((i) => i.tone === 'recording')
+  // The most important note stays put (shared/livePriority.ts); only equals take turns, every 5 s.
+  const rotate = takesTurns(items)
   useEffect(() => {
     if (!rotate) return
-    const r = setInterval(() => setTurn((n) => n + 1), 4000)
+    const r = setInterval(() => setTurn((n) => n + 1), 5000)
     return () => clearInterval(r)
   }, [rotate])
-  const recording = items.find((i) => i.tone === 'recording')
-  const greeting = items.find((i) => i.tone === 'greet')
-  const flash = items.find((i) => i.tone === 'flash')
-  const item = items.length ? (attention ?? greeting ?? flash ?? recording ?? items[turn % items.length]) : null
+  const item = pickLive(items, turn)
   const dismiss = () => {
     if (item && canDismiss(item)) setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
   }

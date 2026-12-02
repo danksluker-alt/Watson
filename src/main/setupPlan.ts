@@ -7,7 +7,7 @@ export type PermKey = 'microphone' | 'speech' | 'accessibility' | 'calendar' | '
 export type PermStepId = 'perm-voice' | 'perm-accessibility' | 'perm-calendar' | 'perm-location' | 'perm-screen'
 
 /** Every step there can be, in the order they are asked. */
-export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'key', 'perm-voice', 'talk', 'wake', 'apps', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen'] as const
+export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'purpose', 'key', 'perm-voice', 'talk', 'wake', 'apps', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen'] as const
 export type StepId = (typeof ORDER)[number]
 
 type Field = keyof PermissionStatus
@@ -54,10 +54,32 @@ export type PlanInput = {
   wantsName: boolean
   /** Some AI assistant was picked (hand-offs need Accessibility). */
   agentsPicked: boolean
+  /** What the user said they'll use Watson for (null = not answered yet: every permission may still be asked). */
+  purposes?: Purpose[] | null
+}
+
+/** "What will you use me for?": each purpose names the permissions it needs, so only those are asked. */
+export type Purpose = 'calendar' | 'apps' | 'screen' | 'local'
+export const PURPOSES: { value: Purpose; label: string; sub: string }[] = [
+  { value: 'calendar', label: 'My day', sub: 'Calendar, reminders, timers, the daily brief' },
+  { value: 'apps', label: 'Work in my apps', sub: 'Hand off to my AIs, type, use menus, arrange windows, read notifications' },
+  { value: 'screen', label: 'Questions about my screen', sub: 'Homework, a page, a chart, desktop widgets' },
+  { value: 'local', label: 'Weather and nearby', sub: 'Local weather and answers about where I am' },
+]
+
+/** What each permission is used for, in the user's terms (shown on its step). */
+export const USED_FOR: Record<PermStepId, string> = {
+  'perm-voice': 'Used for talking to me and dictating anywhere.',
+  'perm-accessibility': 'Used for handing off to your AIs, typing and using menus in apps, arranging windows and reading notifications.',
+  'perm-calendar': 'Used for your day: events, reminders, the daily brief.',
+  'perm-location': 'Used for local weather and answers about where you are.',
+  'perm-screen': 'Used when you ask about your screen, and for your desktop widgets.',
 }
 
 export function planSetup(i: PlanInput): StepId[] {
   const need = (id: PermStepId) => Boolean(i.perms) && missingFor(id, i.perms).length > 0
+  // Before the purposes are picked every one may still come; after, only the chosen ones.
+  const wants = (p: Purpose) => !i.purposes || i.purposes.includes(p)
   const show: Record<StepId, boolean> = {
     intro: true,
     address: true,
@@ -69,10 +91,11 @@ export function planSetup(i: PlanInput): StepId[] {
     talk: true,
     wake: true,
     apps: i.hasAppChoices,
-    'perm-accessibility': i.agentsPicked && need('perm-accessibility'),
-    'perm-calendar': need('perm-calendar'),
-    'perm-location': need('perm-location'),
-    'perm-screen': need('perm-screen'),
+    purpose: true,
+    'perm-accessibility': (i.agentsPicked || Boolean(i.purposes?.includes('apps'))) && need('perm-accessibility'),
+    'perm-calendar': wants('calendar') && need('perm-calendar'),
+    'perm-location': wants('local') && need('perm-location'),
+    'perm-screen': wants('screen') && need('perm-screen'),
   }
   return ORDER.filter((id) => show[id])
 }

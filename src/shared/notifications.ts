@@ -16,7 +16,10 @@ export const NOTE_MAX = 30
 export function parseBanner(desc: string, texts: BannerText[], appNames: string[]): Omit<Note, 'key' | 'at'> | null {
   const by = (id: string) => texts.find((t) => t.id.toLowerCase() === id)?.text.trim()
   const lower = appNames.map((a) => a.toLowerCase())
-  const parts = desc.split(/,\s*/).map((x) => x.trim()).filter(Boolean)
+  const parts = desc
+    .split(/,\s*/)
+    .map((x) => x.trim())
+    .filter(Boolean)
   let app = parts.length && lower.includes(parts[0].toLowerCase()) ? parts[0] : ''
   let rest = texts.map((t) => t.text.trim()).filter(Boolean)
   if (!app && rest.length > 1 && lower.includes(rest[0].toLowerCase())) {

@@ -16,15 +16,27 @@ const M: MenuEntry[] = [
 
 test('the command a request means', () => {
   assert.deepEqual(matchMenu(M, 'make plain text').map(menuLabel), ['Format → Make Plain Text (⇧⌘T)'])
-  assert.deepEqual(matchMenu(M, 'export as pdf').map((e) => e.path.join('>')), ['File>Export as PDF…'])
+  assert.deepEqual(
+    matchMenu(M, 'export as pdf').map((e) => e.path.join('>')),
+    ['File>Export as PDF…'],
+  )
   // An exact title beats a longer one; enabled beats greyed out.
-  assert.deepEqual(matchMenu(M, 'bold').map((e) => e.path.join('>')), ['Format>Font>Bold'])
+  assert.deepEqual(
+    matchMenu(M, 'bold').map((e) => e.path.join('>')),
+    ['Format>Font>Bold'],
+  )
   // A menu named on the way narrows it.
-  assert.deepEqual(matchMenu(M, 'Format > Font > Bold').map((e) => e.path.join('>')), ['Format>Font>Bold'])
+  assert.deepEqual(
+    matchMenu(M, 'Format > Font > Bold').map((e) => e.path.join('>')),
+    ['Format>Font>Bold'],
+  )
   assert.equal(menuScore(M[3], 'View > make plain text'), 0)
   // Two equally good: both come back (the caller asks which).
   assert.equal(matchMenu(M, 'show ruler').length, 2)
-  assert.deepEqual(matchMenu(M, 'View > show ruler').map((e) => e.path[0]), ['View'])
+  assert.deepEqual(
+    matchMenu(M, 'View > show ruler').map((e) => e.path[0]),
+    ['View'],
+  )
   assert.deepEqual(matchMenu(M, 'teleport'), [])
 })
 

@@ -16980,3 +16980,44 @@ html[data-appearance='glass'] .card {
   font-size: 11px;
   color: var(--label-3);
 }
+/* The pointer crosses the gap between the logos and their list without the list closing. */
+.agent-links-pop::after,
+.cx-chip-tip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 12px;
+}
+
+/* Setup's "what will you use me for": a list of checkable rows with a second line. */
+.setup-chips.list {
+  flex-direction: column;
+  align-items: stretch;
+}
+.setup-chip.rich {
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  text-align: left;
+}
+.setup-chip.rich .rich-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setup-chip.rich .rich-text b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.setup-chip.rich .rich-text span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--label-3);
+}
+.setup-chip.rich.on .rich-text span {
+  color: rgba(255, 255, 255, 0.78);
+}

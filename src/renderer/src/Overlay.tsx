@@ -1,6 +1,7 @@
 // The island: a black pill at the top of the screen that springs open into
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
+import { HOVER_DELAY, newWheel, wheelGesture } from '@shared/gestures'
 import type { MenuEntry } from '@shared/menus'
 import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
@@ -583,9 +584,26 @@ export function Overlay() {
   useEffect(() => {
     if (!hover) return setHoverLong(false)
     // Heading for the pill: the shortcuts are ready almost at once.
-    const t = setTimeout(() => setHoverLong(true), near ? 60 : 220)
+    const t = setTimeout(() => setHoverLong(true), near ? 60 : HOVER_DELAY[s?.hoverDelay ?? 'normal'])
     return () => clearTimeout(t)
-  }, [hover, near])
+  }, [hover, near, s?.hoverDelay])
+  // Trackpad gestures over the island (shared/gestures.ts): pull down = dashboard, push up = put an answer away,
+  // sideways over a song = next / previous.
+  const wheel = useRef(newWheel())
+  const onWheel = (e: React.WheelEvent) => {
+    if (!s) return
+    const m = modeOf(s)
+    const music = m === 'pill' && Boolean(s.nowPlaying?.title) && !s.panel
+    const open = m === 'panel' && s.phase === 'idle' && !s.confirm && !s.held
+    // A panel's own scrolling comes first: only when it can't scroll further does a push up close it.
+    if (m === 'panel' && scrollRef.current && scrollRef.current.scrollTop + scrollRef.current.clientHeight < scrollRef.current.scrollHeight - 2) return
+    if (m !== 'pill' && !open) return
+    const r = wheelGesture(wheel.current, e.deltaX, e.deltaY, performance.now(), { music, open })
+    wheel.current = r.state
+    if (r.gesture === 'open') window.watson.openWindow()
+    else if (r.gesture === 'close') window.watson.dismiss()
+    else if ((r.gesture === 'next' || r.gesture === 'previous') && s.nowPlaying) window.watson.music(s.nowPlaying.app, r.gesture)
+  }
   const [contentRef, contentH] = useMeasuredHeight(s ? modeOf(s) : 'pill')
   // A card that waits for a pick (choices, an AI's question) is scrolled fully into view when it appears:
   // its options and Send button must never sit under the fade at the bottom.
@@ -765,6 +783,7 @@ export function Overlay() {
         data-attention={waitingCount > 0 && mode === 'pill' ? '' : undefined}
         onMouseEnter={enter}
         onMouseLeave={leave}
+        onWheel={onWheel}
         // Files dropped anywhere on the island go to the text box, attached.
         onDragEnter={(e) => {
           if (!e.dataTransfer.types.includes('Files')) return

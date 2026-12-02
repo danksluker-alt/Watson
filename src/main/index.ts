@@ -1328,6 +1328,7 @@ function syncFromSettings(s: Settings) {
     sounds: s.sounds,
     soundStyle: s.soundStyle,
     muted: s.muted,
+    hoverDelay: s.hoverDelay,
     capture: store.state.phase === 'idle' && !activeDraft() ? s.inputMode : store.state.capture,
   })
 }

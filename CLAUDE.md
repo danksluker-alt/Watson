@@ -891,3 +891,32 @@
   elicitation, form or url) become `elicit` blocks (`widgets/Elicit.tsx`, `elicit:answer`; private fields are declined;
   url pages open only on the user's click). e2e "Connections: …" runs `tests/e2e/fake-mcp-http.mjs` (OAuth + elicitation),
   port `E2E_TRACKER_PORT`; opened pages in `__watsonConnections.opened`.
+- Muted (`muted`): `voiceOn()` = !muted || liveTalk. Outside Live talk, answers are written for reading (`spoken: false`)
+  and anything Watson would say on its own also posts a notification (`mutedNotice`, skipped while a Watson window has
+  focus). Live talk always speaks.
+- Coding agents (`src/main/codingAgents.ts`, pure `src/shared/codingAgents.ts`): reads Claude Code (~/.claude/projects),
+  Codex (~/.codex/sessions), Cursor (agent-transcripts) and Copilot (session-state) logs incrementally (recursive fs.watch
+  + `WATSON_CODING_POLL_MS`), first scan at launch is history. `UIState.coding`; pill `codingItems`; AI agents page
+  `CodingAgents.tsx`; a long turn's end (`finishedLine`, ≥60 s) is announced ('answer'). Limits: Codex `token_count`
+  rate_limits, Claude app's plan-usage-history.json, Claude Code `get_usage` control request (≤ every 5 min, never under
+  WATSON_FAKE_OS). `limitsNote` goes on the turn's note only at ≥85%. Tool `coding_agents` (deferred).
+- Menu commands: helper `ax.menuPaths` (read only, full paths, enabled, shortcut) / `ax.menuRun` (activate + press);
+  `src/shared/menus.ts` (`matchMenu`, `menuNeedsOk` → confirm, `menuDigest`). Tool `menu_command`; the composer's "/"
+  lists the user's app's matching commands (`useSlashCommands`, IPC `menu:search`/`menu:run`, no model call). `appFor()`
+  = a named running app, else `insertTarget`, else the front app (not Watson).
+- Windows: helper `windows.list` (windows + displays' visible frames, top-left coords) / `windows.set` (last one raised);
+  `src/shared/windowLayout.ts`; tool `arrange_windows` (arrange, save, restore, list; layouts.json). Hand-offs already
+  return focus (`returnFocusAfterHandoff`).
+- Clipboard history (`clipboardHistory`, on): helper `{ev:"clipboard"}` carries `private` (nspasteboard concealed /
+  transient / auto-generated, 1Password) and the source `app`; text copies go to clipboard.json (0600) via `addClip`
+  (secrets hidden, a bare key dropped, 24 h, 40). Tool `clipboard_history`; Settings → Look has the switch and Clear.
+- Notifications (`watchNotifications`, on): helper `NotificationWatch` (AXObserver on com.apple.notificationcenterui,
+  banners by subrole, texts by AXIdentifier; banners are never moved or hidden) → `{ev:"notification"}` → `parseBanner`,
+  memory only (2 h, secrets hidden) → pill flash kind `note` (4.2 s) and tool `notifications` (list/open). Fake helper POST
+  `/notification`.
+- Pill priority (`src/shared/livePriority.ts`): one table; the heaviest note stays, only equals take turns (5 s); a timer's
+  last minute outranks AI work. Gestures (`src/shared/gestures.ts`, island `onWheel`): pull down = dashboard, push up =
+  dismiss an idle answer (after the panel's own scrolling), sideways over a song = next/previous. `hoverDelay` setting.
+- Setup asks `purpose` (multi, nothing pre-selected) after look: calendar / apps / screen / local; only those permission
+  steps are planned (Accessibility also when AIs are picked); each permission step's note says what it's used for
+  (`USED_FOR`). `setupPurposes` is saved.
