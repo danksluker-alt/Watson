@@ -12,6 +12,7 @@ export function startMockApi(port) {
   const spotify = { tokens: 0, calls: [], plays: [], playing: null, lastQuery: null }
   /** Free data requests (geocoding, forecasts), to check which place the weather was for. */
   const dataRequests = []
+  const xai = []
   /** The per-turn note on the newest user message: "(Local time: …; user is in …)". */
   const lastNote = (messages) => {
     const m = [...messages].reverse().find((x) => x.role === 'user' && (typeof x.content === 'string' || x.content.some((b) => b.type === 'text')))
@@ -163,6 +164,9 @@ export function startMockApi(port) {
       }
     }
     if (/share today.?s scripture/.test(t)) return { tools: [{ name: 'scripture', input: {} }] }
+    if (/^find me (a )?videos? (about|on) /.test(t)) return { tools: [{ name: 'youtube', input: { action: 'suggest', query: t.replace(/^find me (a )?videos? (about|on) /, '').replace(/[?.!]+$/, '') } }] }
+    if (/^play the (second|third|ted) one/.test(t)) return { tools: [{ name: 'youtube', input: { action: 'play', which: t.replace(/^play /, '') } }] }
+    if (/^open a youtube video (about|on) /.test(t)) return { tools: [{ name: 'youtube', input: { action: 'play', query: t.replace(/^open a youtube video (about|on) /, '').replace(/[?.!]+$/, '') } }] }
     if (/^have claude duet find black friday deals/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude-duet', request: 'Search for Black Friday deals on the Even Realities G2 and Meta Ray-Ban smart glasses', sensitive: false, chat: 'new' } }] }
     if (/^ask (claude and grok|everyone)/.test(t)) return { tools: [{ name: 'ask_several', input: { agents: ['claude', 'grok'], request: text.replace(/^ask (claude and grok|everyone)/i, '').trim().replace(/^./, (c) => c.toUpperCase()), sensitive: false } }] }
     if (t.startsWith('email both')) return { tools: [
@@ -379,6 +383,12 @@ export function startMockApi(port) {
       if (/Every field you can fill is done/.test(r)) return { tools: [{ name: 'fill_form', input: { action: 'submit' } }] }
       if (/Submitted/.test(r)) return { text: 'Submitted the job application.', tools: [] }
       if (/Not submitted/.test(r)) return { text: 'I left it filled for you to check.', tools: [] }
+    }
+    // YouTube: one short sentence, never the list or a link.
+    if (results.length && /^(find me (a )?videos?|play the|open a youtube video)/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('')
+      const opened = r.match(/Opened “([^”]+)”/)
+      return { text: opened ? `Playing ${opened[1]} on YouTube.` : 'Here are a few videos. Tap one to play it.', tools: [] }
     }
     // Today's verse came back: read it out word for word with its reference (the card shows the same words).
     if (results.length && /share today.?s scripture/i.test(text)) {
@@ -670,6 +680,39 @@ export function startMockApi(port) {
     if (url.pathname === '/__spotify') {
       res.setHeader('Content-Type', 'application/json')
       return res.end(JSON.stringify(spotify))
+    }
+    // A YouTube results page (ytInitialData), the same fixture the unit test reads.
+    // xAI's API (Grok in the background): its model list and a chat answer; requests kept at /__xai.
+    if (url.pathname === '/xai/v1/models') {
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ data: [{ id: 'grok-3' }, { id: 'grok-4-0709' }, { id: 'grok-4-fast-reasoning' }, { id: 'grok-2-image-1212' }] }))
+    }
+    if (url.pathname === '/xai/v1/chat/completions' && req.method === 'POST') {
+      const raw = await new Promise((r) => {
+        let b = ''
+        req.on('data', (c) => (b += c))
+        req.on('end', () => r(b))
+      })
+      const body = JSON.parse(raw || '{}')
+      xai.push({ auth: req.headers.authorization, model: body.model, text: body.messages?.at(-1)?.content ?? '' })
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'People on X love the new Pixel camera’s night shots. The main complaints are the price and the battery life.' } }] }))
+    }
+    if (url.pathname === '/__xai') {
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify(xai))
+    }
+    // A video cover: a coloured frame with its id (no network in tests).
+    const thumb = url.pathname.match(/^\/youtube\/thumb\/([\w-]{11})$/)
+    if (thumb) {
+      const hue = [...thumb[1]].reduce((h, c) => h + c.charCodeAt(0), 0) % 360
+      res.setHeader('content-type', 'image/svg+xml')
+      return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,45%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},70%,25%)"/></linearGradient></defs><rect width="480" height="270" fill="url(#g)"/><circle cx="380" cy="80" r="60" fill="rgba(255,255,255,.18)"/><text x="30" y="230" font-family="Helvetica" font-size="34" font-weight="700" fill="#fff">${thumb[1].slice(0, 5)}</text></svg>`)
+    }
+    if (url.pathname === '/youtube/results') {
+      dataRequests.push({ path: url.pathname, q: url.searchParams.get('search_query') })
+      res.setHeader('content-type', 'text/html')
+      return res.end(fs.readFileSync(new URL('../fixtures/youtube-results.html', import.meta.url), 'utf8'))
     }
     // A Book of Mormon chapter page, shaped like the Church's site (verse paragraphs with footnote letters).
     if (url.pathname.startsWith('/scriptures/bofm/')) {

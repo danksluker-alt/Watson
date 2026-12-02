@@ -1064,3 +1064,14 @@
   plain mic (`ensureEngine(idle: true)`), a real listen rebuilds to voice processing when the running mic is plain, and
   when a listen ends `releaseEngine` turns voice processing off and drops the engine (a stopped engine with it still on
   can keep the ducking); with "Hey Watson" on, the mic carries on plain. (YouTube was quieter until Watson quit.)
+- Links: anything shown without Markdown (speaking caption, pill notes, notifications) goes through `readable`
+  (src/shared/linkText.ts): [title](url) → title, a bare address → the site's name. The system prompt says links are always
+  `[short title](url)` in a panel and never spoken.
+- YouTube (brain tool `youtube`, src/main/tools/youtube.ts, pure `src/shared/youtube.ts`): search reads the results page's
+  `ytInitialData` (no API key; live streams/ads/channels left out); `suggest` adds a `videos` block (widgets/Videos.tsx: one
+  row of covers with snap scrolling, drag, arrows; a click → IPC `video:open`, which opens the watch page and marks it
+  playing); `play` opens the best match (or `which` from the shown ones: `pickVideo`) straight away via `openVideo`
+  (`__watsonOpened` `youtube:<id>` in tests). Mock: `/youtube/results` (tests/fixtures/youtube-results.html), covers `/youtube/thumb/<id>`.
+- Grok in the background: with the xAI key (Settings → AI apps → "Grok in the background"), `apiFor('grok')`
+  (backgroundAi.ts) answers plain hand-offs and recording notes through xAI's API (`pickGrokModel` in
+  src/shared/agentApi.ts picks the newest full Grok chat model from /v1/models, cached a day). Tests: `WATSON_XAI_URL` → mock `/xai`.

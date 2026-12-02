@@ -1,4 +1,5 @@
 // What the resting pill shows, and holding it to move it around.
+import { readable } from '@shared/linkText'
 import { pickLive, takesTurns, type Tone } from '@shared/livePriority'
 import { useEffect, useRef, useState } from 'react'
 import type { DelegationData, Glance, TimerItem, UIState } from '@shared/types'
@@ -210,7 +211,8 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const np = s.nowPlaying
   if (!list.length && np && np.title && (np.playing || now - np.at < PAUSED_MS))
     list.push({ key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing }, peek: 'music' })
-  return list
+  // No raw addresses in the pill: a link shows as its title or the site's name.
+  return (list as LiveItem[]).map((i) => (/https?:\/\/|\]\(|\*\*|`/.test(i.text + (i.sub ?? '')) ? { ...i, text: readable(i.text), ...(i.sub ? { sub: readable(i.sub) } : {}) } : i))
 }
 const PAUSED_MS = 120_000
 

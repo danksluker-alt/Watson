@@ -31,6 +31,8 @@ import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
 import { bookOfMormonVerse } from './tools/scripture'
+import { searchYouTube } from './tools/youtube'
+import { pickVideo, type Video } from '@shared/youtube'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
 import { profile } from './profile'
@@ -102,6 +104,8 @@ export type ToolHost = {
   menu?: (p: { app?: string; command?: string; filter?: string }) => Promise<string>
   /** Coding agents' status and plan limits (codingAgents.ts). */
   coding?: (refreshLimits: boolean) => Promise<string>
+  /** Opens a YouTube video in the user's browser (it starts playing there). */
+  openVideo?: (id: string) => Promise<void>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
   /** The words in an image (a dropped one, or the latest screenshot), read on the Mac; optionally put on the clipboard. */
@@ -242,6 +246,9 @@ const MailInput = z.object({ action: z.enum(['unread', 'search']), query: z.stri
 const ShortcutsInput = z.object({ action: z.enum(['list', 'run']), name: z.string().optional() })
 const ClockInput = z.object({ cities: z.array(z.string()).max(5) })
 const ScriptureInput = z.object({ reference: z.string().optional() })
+const YouTubeInput = z.object({ action: z.enum(['suggest', 'play']), query: z.string().optional(), which: z.string().optional() })
+/** The videos shown last (memory only), so "play the second one" picks from what's on screen. */
+let lastVideos: { query: string; items: Video[] } | null = null
 const MacInput = z.object({
   action: z.enum(['volume', 'volume_up', 'volume_down', 'mute', 'unmute', 'dark_mode', 'light_mode', 'toggle_appearance', 'sleep_display']),
   level: z.number().optional(),
@@ -660,6 +667,20 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'youtube',
+      description:
+        'YouTube videos. suggest: a few videos on a topic, shown as covers with titles the user swipes through and clicks (say one short sentence, never read the list or any link). play: opens one in the browser and it starts playing; use it when the user says open/play/watch/put on, with query (picks YouTube\'s best match) or, after suggest, which ("the second one", "the TED one").',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['suggest', 'play'] },
+          query: { type: 'string', description: 'What to search for, in a few words' },
+          which: { type: 'string', description: 'play after suggest: which of the shown videos' },
+        },
+        required: ['action'],
+      },
+    },
+    {
       name: 'scripture',
       description:
         'A verse from the Book of Mormon, word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s verse (a new one each day). Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
@@ -920,6 +941,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
+    'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
     'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
     '"My Mac is slow" uses mac_tuneup; "organize my desktop" uses tidy_desktop; "plan my week" uses plan_week (yourself, never another AI).',
@@ -1713,6 +1735,31 @@ export class Brain {
         if (!host.recordings) return 'Recordings aren\'t available here.'
         const said = await host.recordings(a)
         return a.action === 'notes' ? outcome({ tool: name, status: 'pending', what: 'the notes', why: 'they are being written in the background' }, said) : said
+      }
+      case 'youtube': {
+        const { action, query, which } = YouTubeInput.parse(input)
+        const shown = lastVideos
+        const reuse = action === 'play' && which && shown?.items.length && (!query || query.trim().toLowerCase() === shown.query.toLowerCase())
+        const a = host.activity(action === 'play' ? 'Finding the video on YouTube' : `Looking on YouTube for ${query ?? ''}`.trim())
+        try {
+          const items = reuse ? shown!.items : await searchYouTube(query ?? shown?.query ?? '')
+          const q = reuse ? shown!.query : (query ?? shown?.query ?? '')
+          lastVideos = { query: q, items }
+          if (action === 'suggest') {
+            host.addBlocks([{ type: 'videos', data: { query: q, items: items.slice(0, 6) } }])
+            host.finishActivity(a, true)
+            return JSON.stringify({ shown: items.slice(0, 6).map((v, i) => `${i + 1}. ${v.title} (${v.channel}, ${v.duration})`), note: 'Shown as covers the user can swipe and click. Say one short sentence; do not list them or give links.' })
+          }
+          const v = pickVideo(items, which) ?? items[0]
+          if (!host.openVideo) throw new Error('Opening videos isn’t available here.')
+          await host.openVideo(v.id)
+          host.addBlocks([{ type: 'videos', data: { query: q, items: [v, ...items.filter((x) => x.id !== v.id)].slice(0, 6), playing: v.id } }])
+          host.finishActivity(a, true)
+          return outcome({ tool: name, status: 'done', what: v.title }, `Opened “${v.title}” by ${v.channel} on YouTube; it's playing in the browser. Say so in a few words (the title, no link).`)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
       }
       case 'save_link': {
         const { url, title } = (input ?? {}) as { url?: string; title?: string }

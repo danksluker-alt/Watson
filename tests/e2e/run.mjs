@@ -46,6 +46,7 @@ const app = await _electron.launch({
     ANTHROPIC_API_KEY: 'test-key',
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${API_PORT}`,
     WATSON_MOCK_DATA: `http://127.0.0.1:${API_PORT}`,
+    WATSON_XAI_URL: `http://127.0.0.1:${API_PORT}/xai`,
     WATSON_SPOTIFY_ACCOUNTS: `http://127.0.0.1:${API_PORT}/spotify-accounts`,
     WATSON_SPOTIFY_API: `http://127.0.0.1:${API_PORT}/spotify/v1`,
     WATSON_HELPER_CMD: `node ${path.join(here, 'fake-helper.mjs')}`,
@@ -849,6 +850,60 @@ await scenario('Claude Duet researches: its "I\'ll search…" is not the answer;
   await overlay.waitForSelector('.answer-shot img', { timeout: 5000 })
   await shot('96-duet-final-answer')
   return `waited through "I'll search…" and a quiet spell; said "${said.slice(0, 90)}"; showed the window picture`
+})
+
+await scenario('YouTube: video suggestions as covers to swipe, a click plays one, "play the TED one" and "open a video about…" play straight away', async () => {
+  await reset()
+  const opened = () => app.evaluate(() => (globalThis.__watsonOpened ?? []).filter((o) => o.startsWith('youtube:')))
+  const before = (await opened()).length
+  await overlay.evaluate(() => window.watson.ask('Find me a video about how to pray'))
+  await overlay.waitForSelector('.videos-card .video-tile', { timeout: 10_000 })
+  const tiles = await overlay.$$eval('.videos-card .video-tile', (els) => els.map((e) => e.querySelector('.video-title')?.textContent))
+  assert(tiles.length === 4 && tiles[0] === 'How to Pray: A Simple Guide', `tiles ${tiles.join(' | ')}`)
+  // Covers, titles and channels; no address anywhere on the panel.
+  const panel = await overlay.textContent('.panel')
+  assert(!/https?:\/\/|youtube\.com\/watch/.test(panel), `a raw link on the panel: ${panel.slice(0, 200)}`)
+  assert(await overlay.$eval('.videos-card .video-cover img', (img) => img.complete && img.naturalWidth > 0), 'cover not loaded')
+  await sleep(500)
+  await shot('130-youtube-suggestions')
+  // Swipe: the row scrolls sideways (the arrow steps it), then a click plays that video.
+  await overlay.evaluate(() => {
+    const r = document.querySelector('.videos-row')
+    r.scrollLeft = 200
+  })
+  await overlay.click('.videos-card .video-tile[data-id="aaaaaaaaaaa"]')
+  await until(async () => (await opened()).length === before + 1, 4000)
+  assert((await opened()).at(-1) === 'youtube:aaaaaaaaaaa', `opened ${(await opened()).at(-1)}`)
+  await overlay.waitForSelector('.video-tile.playing[data-id="aaaaaaaaaaa"]', { timeout: 3000 })
+  // By voice, from what's on screen.
+  await overlay.evaluate(() => window.watson.ask('Play the TED one'))
+  await until(async () => (await opened()).at(-1) === 'youtube:ccccccccccc', 10_000)
+  // Straight away, without suggestions first.
+  await overlay.evaluate(() => window.watson.ask('Open a YouTube video about faith'))
+  await until(async () => (await opened()).at(-1) === 'youtube:dQw4w9WgXcQ', 10_000)
+  await until(async () => /Playing How to Pray/.test(await overlay.evaluate(() => document.body.innerText)), 6000)
+  return 'four covers with titles (no links); a click played one; "play the TED one" and "open a YouTube video about faith" opened YouTube directly'
+})
+
+await scenario('Grok in the background: with an xAI key, a hand-off goes to xAI’s API, nothing opens, only the outcome is said', async () => {
+  await reset()
+  const sends = (await helper('/state')).commands.filter((c) => c === 'ax.send').length
+  await overlay.evaluate(() => window.watson.setSecret('xai', 'xai-test-key'))
+  try {
+    await overlay.evaluate(() => window.watson.ask('Ask Grok what people on X say about the new Pixel camera'))
+    const xai = await until(async () => {
+      const r = await (await fetch(`http://127.0.0.1:${API_PORT}/__xai`)).json()
+      return r.length ? r : null
+    }, 15_000)
+    assert(xai[0].auth === 'Bearer xai-test-key' && xai[0].model === 'grok-4-0709' && /Pixel camera/.test(xai[0].text), `xai ${JSON.stringify(xai[0])}`)
+    await until(async () => /Grok says people on X love/.test(await overlay.evaluate(() => document.body.innerText)), 10_000)
+    const job = await until(async () => (await overlay.evaluate(() => window.watson.getState())).jobs.find((j) => j.agent === 'Grok' && j.status === 'done'), 8000)
+    assert(job.via === 'Grok (xAI API)', `via ${job.via}`)
+    assert((await helper('/state')).commands.filter((c) => c === 'ax.send').length === sends, 'something was typed into an app')
+  } finally {
+    await overlay.evaluate(() => window.watson.setSecret('xai', ''))
+  }
+  return 'asked Grok through xAI (newest Grok chat model, the saved key); nothing typed into an app or browser; one short summary said'
 })
 
 await scenario('Automations: New opens on top of everything; an “Ask Watson” automation shares today’s scripture, read aloud and shown once', async () => {

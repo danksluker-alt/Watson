@@ -7,6 +7,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { claudeBin, env as cliEnv } from './claudePlan'
+import { getSecret } from './settings'
+import { pickGrokModel } from '@shared/agentApi'
 
 export type BackgroundResult = { text: string; by: string; how: 'cli' | 'watson' }
 
@@ -154,6 +156,62 @@ function runCli(cli: Cli, prompt: string, input: string, signal?: AbortSignal): 
   })
 }
 
+// ---------------- An AI's own API (no app, no browser, no command-line tool) ----------------
+
+/** Grok through xAI's API with the user's key (Settings → AI apps → Grok in the background). Tests: WATSON_XAI_URL. */
+const XAI = process.env.WATSON_XAI_URL ?? 'https://api.x.ai'
+let grokModel: { id: string; at: number } | null = null
+
+type Api = { name: string; ask: (prompt: string, input: string, signal?: AbortSignal) => Promise<string> }
+
+export function apiFor(agentId: string): Api | null {
+  const id = agentId.replace(/-(web|duet)$/, '')
+  if (id !== 'grok') return null
+  if (process.env.WATSON_FAKE_OS && !process.env.WATSON_XAI_URL) return null
+  const key = getSecret('xai')
+  if (!key) return null
+  return { name: 'Grok (xAI API)', ask: (prompt, input, signal) => askGrok(key, input ? `${prompt}\n\n${input}` : prompt, signal) }
+}
+
+async function askGrok(key: string, text: string, signal?: AbortSignal): Promise<string> {
+  const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout
+  // The newest Grok chat model this key can use (read once a day); a fixed name would go stale.
+  if (!grokModel || Date.now() - grokModel.at > 24 * 3600_000) {
+    const r = await fetch(`${XAI}/v1/models`, { headers, signal: stop }).catch(() => null)
+    const ids = r?.ok ? (((await r.json()) as { data?: { id?: string }[] }).data ?? []).map((m) => m.id ?? '') : []
+    grokModel = { id: pickGrokModel(ids), at: Date.now() }
+  }
+  let res: Response
+  try {
+    res = await fetch(`${XAI}/v1/chat/completions`, {
+      method: 'POST',
+      headers,
+      signal: stop,
+      body: JSON.stringify({
+        model: grokModel.id,
+        messages: [
+          { role: 'system', content: 'You are answering a request passed on by Watson, the user’s assistant. Answer it directly and completely; no preamble.' },
+          { role: 'user', content: text },
+        ],
+      }),
+    })
+  } catch (e) {
+    if (signal?.aborted) throw new Error('Stopped.')
+    throw new Error(timeout.aborted ? 'Grok took too long.' : `Couldn’t reach xAI (${e instanceof Error ? e.message : e}).`)
+  }
+  if (res.status === 401 || res.status === 403) throw new Error('xAI refused the key: check it in Settings → AI apps → Grok.')
+  if (!res.ok) throw new Error(`xAI answered ${res.status}.`)
+  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] }
+  const out = j.choices?.[0]?.message?.content?.trim()
+  if (!out) throw new Error('Grok sent back an empty answer.')
+  return out
+}
+
+/** Whether an AI can be asked in the background here (its command-line tool, or its API with a saved key). */
+export const answersInBackground = (agentId: string) => Boolean(cliFor(agentId) || apiFor(agentId))
+
 /**
  * The prompt and the text, answered in the background by the AI picked (its command-line tool) or, when that isn't
  * installed or fails, by Watson's own model (`fallback`). Says who wrote it.
@@ -177,15 +235,28 @@ export async function answerInBackground(o: {
       console.warn(`[watson] ${cli.name} failed in the background; Watson writes it instead`)
     }
   }
+  const api = cli ? null : apiFor(o.agentId)
+  if (api) {
+    try {
+      const text = await api.ask(o.prompt, o.input, o.signal)
+      console.log(`[watson] background answer by ${api.name}`)
+      return { text, by: o.agentName, how: 'cli' }
+    } catch (e) {
+      if (o.signal?.aborted) throw e
+      console.warn(`[watson] ${api.name} failed in the background; Watson writes it instead`)
+    }
+  }
   const text = await o.fallback(o.prompt, o.input)
   if (!text.trim()) throw new Error('The notes came back empty.')
   return { text: text.trim(), by: 'Watson', how: 'watson' }
 }
 
-/** A hand-off answered by the AI's own command-line tool (no app, no browser), or null when it has none here. */
+/** A hand-off answered by the AI's own command-line tool or API (no app, no browser), or null when it has neither here. */
 export async function askAgentCli(agentId: string, prompt: string, signal?: AbortSignal): Promise<{ text: string; via: string } | null> {
   const cli = cliFor(agentId)
-  if (!cli) return null
-  const text = await runCli(cli, prompt, '', signal)
-  return { text, via: cli.name }
+  if (cli) return { text: await runCli(cli, prompt, '', signal), via: cli.name }
+  // No command-line tool, but its API with the user's key (Grok): still in the background.
+  const api = apiFor(agentId)
+  if (api) return { text: await api.ask(prompt, '', signal), via: api.name }
+  return null
 }

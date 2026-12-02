@@ -106,6 +106,8 @@ import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
 import { keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
 import { emptyHeard, heardText, mergeHeard, type Heard } from '@shared/heardText'
+import { readable } from '@shared/linkText'
+import { VIDEO_ID, watchUrl } from '@shared/youtube'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
@@ -1608,7 +1610,7 @@ const voiceOn = () => !getSettings().muted || liveTalk
 function mutedNotice(text: string) {
   if (voiceOn() || !text.trim() || !Notification.isSupported()) return
   if (BrowserWindow.getFocusedWindow()) return
-  const body = text.replace(/\s+/g, ' ').trim()
+  const body = readable(text).replace(/\s+/g, ' ').trim()
   new Notification({ title: 'Watson', body: body.length > 220 ? `${body.slice(0, 217)}…` : body, silent: false }).show()
 }
 
@@ -3008,6 +3010,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     },
     recordings: async (a) => recordingsTool(a),
     imageText: async (a) => imageText(a),
+    openVideo: async (id) => openVideo(id),
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -4653,6 +4656,16 @@ function registerRecordingIpc() {
 
 const library = new FileLibrary()
 
+/** A YouTube video in the default browser, where it starts playing (tests record it instead). */
+function openVideo(id: string): Promise<void> {
+  if (!VIDEO_ID.test(id)) return Promise.reject(new Error('That isn’t a YouTube video.'))
+  if (process.env.WATSON_FAKE_OS) {
+    ;((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`youtube:${id}`)
+    return Promise.resolve()
+  }
+  return shell.openExternal(watchUrl(id))
+}
+
 /** Notifications (tests record them instead: nothing appears on the owner's screen). */
 type NoteSeam = { __watsonNotes?: { title: string; body: string }[]; __watsonNoteClicks?: (() => void)[] }
 function notify(title: string, body: string, onClick?: () => void) {
@@ -4663,7 +4676,7 @@ function notify(title: string, body: string, onClick?: () => void) {
     return
   }
   if (!Notification.isSupported()) return
-  const n = new Notification({ title, body })
+  const n = new Notification({ title, body: readable(body) })
   // Held until it's clicked or closed (a notification that is garbage-collected loses its click).
   shownNotes.add(n)
   n.on('click', () => {
@@ -5072,6 +5085,13 @@ function registerIpc() {
   ipcMain.on('ui:copyText', (_e, text: string) => clipboard.writeText((ownClip = String(text ?? '').slice(0, 200_000))))
   sheet.registerIpc()
   ipcMain.on('ui:openVoiceSettings', () => void shell.openExternal('x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent'))
+  // A video card clicked: that video plays on YouTube; the panel marks it as the one playing.
+  ipcMain.on('video:open', (_e, id: string) => {
+    if (typeof id !== 'string' || !VIDEO_ID.test(id)) return
+    void openVideo(id).catch(() => {})
+    const p = store.state.panel
+    if (p?.blocks.some((b) => b.type === 'videos')) store.set({ panel: { ...p, blocks: p.blocks.map((b) => (b.type === 'videos' ? { ...b, data: { ...b.data, playing: id } } : b)) } })
+  })
   ipcMain.on('ui:openExternal', (_e, url: string) => {
     if (typeof url !== 'string') return
     // Contact and mail widgets: an empty new email, a phone number, a Mail message. Nothing is sent.

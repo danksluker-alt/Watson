@@ -12,6 +12,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
+import { readable } from '@shared/linkText'
 import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
@@ -1309,7 +1310,7 @@ export function Overlay() {
                       <div className="shimmer">{statusText(s)}</div>
                     </>
                   )}
-                  {s.phase === 'speaking' && <div className="caption"><Words text={s.reply} maxChars={160} /></div>}
+                  {s.phase === 'speaking' && <div className="caption"><Words text={readable(s.reply)} maxChars={160} /></div>}
                 </div>
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}

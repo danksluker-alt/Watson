@@ -257,6 +257,8 @@ export type Block =
   | { type: 'connect'; data: import('./connectors').ConnectCard }
   /** Connect Spotify (Web API) for exact playback: shown once. */
   | { type: 'spotifyConnect' }
+  /** YouTube suggestions: covers and titles to swipe through; a click plays one (`playing` = the one opened). */
+  | { type: 'videos'; data: { query: string; items: import('./youtube').Video[]; playing?: string } }
   /** A picture for the eyes only (an AI's window when its answer has a chart or image): never sent to the model or saved in history. */
   | { type: 'image'; data: { src: string; caption?: string } }
   | { type: 'choices'; data: ChoicesData }
@@ -732,6 +734,8 @@ export type WatsonAPI = {
   talkLive: (draft?: string) => void
   /** The pill's right-click menu. */
   pillMenu: () => void
+  /** Plays a YouTube video (by id) in the browser. */
+  openVideo: (id: string) => void
   /** Answer a question an AI asked: sent to that AI in the same conversation. */
   /** `newChat`: start a new conversation in that AI instead of answering in the current one. */
   replyToAgent: (agentId: string, text: string, newChat?: boolean, chatTitle?: string) => void

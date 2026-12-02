@@ -715,6 +715,16 @@ export function SettingsPage() {
             </button>
           </Row>
         ))}
+        {s.agents.some((a) => a.enabled && /^grok/.test(a.id)) && (
+          <Row label="Grok in the background" hint="With your xAI API key, Watson asks Grok directly: nothing opens on your screen and the answer comes back to Watson. Without it, Watson uses the Grok app or website.">
+            <SecretField name="xai" saved={secrets.xai} placeholder="xAI API key (xai-…)" onSaved={setSecrets} />
+            {!secrets.xai && (
+              <button className="link" onClick={() => window.watson.openExternal('https://console.x.ai')}>
+                Get a key
+              </button>
+            )}
+          </Row>
+        )}
         <FreeAnswersRow s={s} save={(p) => void save(p)} Row={Row} Toggle={Toggle} />
       </Group>
 
@@ -899,9 +909,6 @@ export function SettingsPage() {
                 void save({ agents: [...s.agents.filter((a) => a.id !== id), { id, name, kind: 'web', url, enabled: true }] })
               }}
             />
-          </Row>
-          <Row label="xAI API key">
-            <SecretField name="xai" saved={secrets.xai} placeholder="xai-…" onSaved={setSecrets} />
           </Row>
         </Group>
 
