@@ -15850,3 +15850,26 @@ html[data-appearance='glass'] .card {
   font-size: 12.5px;
   color: var(--green);
 }
+
+/* Watson's face in the island (components/Mascot.tsx): the orb on one side, the face on the other. */
+.pill-core.pair {
+  width: 100%;
+  max-width: none;
+  justify-content: space-between;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+.pill-core .pill-face {
+  margin-left: 1px;
+}
+.compact .compact-face {
+  margin-left: 4px;
+}
+.today-face {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  flex: none;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+}

@@ -441,6 +441,9 @@ export function SettingsPage() {
             ))}
           </div>
         </Row>
+        <Row label="Watson's face" hint="A small face beside the orb in the pill and the notch, and on the dashboard. It shows what Watson is doing.">
+          <Toggle on={s.mascot !== false} onChange={(v) => save({ mascot: v })} />
+        </Row>
         <Row label="Light" hint="How strongly Watson glows while it listens, works or needs you.">
           <div className="segmented light">
             {(['subtle', 'normal', 'vivid'] as const).map((k) => (

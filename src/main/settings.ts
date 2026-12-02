@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   muted: false,
   sounds: true,
   musicApp: 'spotify',
+  mascot: true,
   spotifyClientId: '',
   spotifyOffered: false,
   browserBundleId: '',

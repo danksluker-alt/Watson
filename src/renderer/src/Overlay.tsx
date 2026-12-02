@@ -1,6 +1,8 @@
 // The island: a black pill at the top of the screen that springs open into
 // a live caption while you talk, into an editor when you dictate to review,
 // and into a full panel when there's something to see.
+import { Mascot } from './components/Mascot'
+import { moodOf } from '@shared/mascot'
 import { notchWidths } from '@shared/notchSize'
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -608,7 +610,13 @@ export function Overlay() {
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
   const nw = notchWidths(notch ? s.layout.housing : 0)
-  const width = mode === 'pill' ? Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
+  // Watson's face (Settings → Look): its mood from what's going on; still in tests and with Reduce Motion.
+  const face = s.face !== false
+  const faceStill = Boolean(s.faceStill || reduceMotion)
+  const mood = moodOf({ phase: s.phase, error: Boolean(s.error), needsYou: Boolean(s.confirm || s.held), tone: shown?.tone, musicPlaying: Boolean(s.nowPlaying?.playing), hidden: Boolean(s.veiled), modeColor: s.mode?.color ?? s.turnArea?.color })
+  // A pill with words gets the face after them.
+  const faceW = face && mode === 'pill' && !circle ? 32 : 0
+  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick ? 64 + (s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 26 : 0) : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -810,7 +818,10 @@ export function Overlay() {
                     </motion.span>
                   )}
                 </AnimatePresence>
-                <span className="pill-core">
+                <span className={face && notch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
+                  {face && circle && !notch ? (
+                    <Mascot mood={mood} size={26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                  ) : (
                   <span className="pill-orb">
                     <Orb
                       phase={shown?.tone === 'job' ? 'thinking' : 'idle'}
@@ -820,6 +831,7 @@ export function Overlay() {
                       recording={s.recording?.state === 'recording' ? 'on' : s.recording?.state === 'paused' ? 'paused' : null}
                     />
                   </span>
+                  )}
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
                   {shown?.ask && (
                     <span className="pill-ask" onPointerDown={(e) => e.stopPropagation()}>
@@ -890,6 +902,8 @@ export function Overlay() {
                       </motion.span>
                     </AnimatePresence>
                   )}
+                  {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
+                  {face && (notch || !circle) && <Mascot className="pill-face" mood={mood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
                 </span>
                 <AnimatePresence initial={false}>
                   {quick && !circle && shown?.tone === 'music' && shown.music && (
@@ -1057,6 +1071,7 @@ export function Overlay() {
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
+                {face && <Mascot className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
               </motion.div>
             )}
 

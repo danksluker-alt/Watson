@@ -839,3 +839,10 @@
 - Notch width (`notchWidths` in src/shared/notchSize.ts): helper `screen.notch` also returns the camera housing's width
   (frame width − auxiliaryTopLeftArea − auxiliaryTopRightArea) → `layout.housing`; on such a Mac the resting island is
   housing + 24 pt (hover +12, peek ≥ +128) and never narrower in pill mode, so it wraps the camera. No housing = 124/136/252.
+- Watson's face (setting `mascot`, default on, Settings → Look; `UIState.face`, `faceStill` = WATSON_INVISIBLE): `components/Mascot.tsx`
+  + `mascot.css`, moods from `moodOf` in src/shared/mascot.ts (needs-you > listening > thinking/mode > speaking > hello/done >
+  waiting on an AI > music > mode > rest; hidden = sleep). Mood changes settle 180 ms (no animation, head back to round) before
+  the next motion; eye sets cross-fade. Only listen/think/speak animate endlessly (`MOVING`); rest blinks by a JS timer, wait
+  glances by a timer, hello/done hop once, error shakes twice, a tap squashes. Eyes follow a pointer within ~3× its size
+  (`gaze`). Placement: plain circle = the face instead of the orb; a pill with words = orb · words · face (+32 px); a resting
+  notch = `.pill-core.pair` (orb left, face right); the compact bar ends with it; Today's hero shows it (hello for 2.2 s).

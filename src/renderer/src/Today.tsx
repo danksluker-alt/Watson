@@ -3,6 +3,8 @@
 // reminders you can tick off and add to (one card per list if you like), what Watson did, modes, widgets,
 // your AI team, the week, a suggestion. Customize moves, resizes, removes and adds cards per view
 // (src/shared/today.ts, saved in settings `today`).
+import { Mascot } from './components/Mascot'
+import { moodOf } from '@shared/mascot'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { Block, CalEvent, DashTile, DelegationData, HistoryData, Settings, UIState } from '@shared/types'
 import type { Mode } from '@shared/modes'
@@ -74,6 +76,12 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const [focusHelp, setFocusHelp] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
+  // Opening the dashboard: Watson's face says hello for a moment, then shows what Watson is doing.
+  const [hello, setHello] = useState(true)
+  useEffect(() => {
+    const t = setTimeout(() => setHello(false), 2200)
+    return () => clearTimeout(t)
+  }, [])
 
   useReload(() => {
     void window.watson.getSettings().then((st) => {
@@ -109,7 +117,13 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   return (
     <div className={`today-page${editing ? ' editing' : ''}`} data-view={view}>
       <header className="today-hero">
-        <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
+        {s?.face !== false ? (
+          <span className="today-face" title="Watson">
+            <Mascot mood={hello && s?.phase === 'idle' ? 'hello' : moodOf({ phase: s?.phase ?? 'idle', error: Boolean(s?.error), needsYou: Boolean(s?.confirm || s?.held), musicPlaying: Boolean(s?.nowPlaying?.playing), modeColor: s?.mode?.color ?? s?.turnArea?.color })} size={54} modeColor={s?.mode?.color ?? s?.turnArea?.color} still={Boolean(s?.faceStill)} />
+          </span>
+        ) : (
+          <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
+        )}
         <div className="today-hero-text">
           <h1>{greeting(now, settings)}</h1>
           <p>{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>

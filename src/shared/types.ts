@@ -461,6 +461,10 @@ export type UIState = {
   pillShape: PillShape
   lightIntensity?: 'subtle' | 'normal' | 'vivid'
   appearance?: 'dark' | 'glass'
+  /** Watson's face (components/Mascot.tsx) in the pill, the notch and the dashboard; false = the orb alone. */
+  face?: boolean
+  /** The face doesn't blink or glance (tests: nothing may animate on a resting island while they check). */
+  faceStill?: boolean
   accent?: 'blue' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite'
   glance: Glance
   /** The user is holding/moving the pill. */
@@ -517,6 +521,8 @@ export type Settings = {
   muted: boolean
   sounds: boolean
   musicApp: MusicApp
+  /** Watson's face in the pill, the notch and the dashboard (Settings → Look). */
+  mascot: boolean
   /** Spotify Web API client ID (public; the refresh token is in the Keychain as 'spotify'). '' = not set. */
   spotifyClientId: string
   /** The connect-Spotify card was offered once (it isn't offered again). */
