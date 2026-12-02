@@ -47,7 +47,21 @@ export function cliFor(agentId: string): Cli | null {
       ? {
           name: 'Claude Code',
           bin,
-          args: (prompt) => ['-p', prompt, '--output-format', 'text', '--setting-sources', '', '--tools', '', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'],
+          args: (prompt) => [
+            '-p',
+            prompt,
+            '--output-format',
+            'text',
+            '--setting-sources',
+            '',
+            '--tools',
+            '',
+            '--no-session-persistence',
+            '--disable-slash-commands',
+            '--strict-mcp-config',
+            '--mcp-config',
+            '{"mcpServers":{}}',
+          ],
           promptOnStdin: false,
           readOut: false,
         }
@@ -103,7 +117,14 @@ function runCli(cli: Cli, prompt: string, input: string, signal?: AbortSignal): 
  * The prompt and the text, answered in the background by the AI picked (its command-line tool) or, when that isn't
  * installed or fails, by Watson's own model (`fallback`). Says who wrote it.
  */
-export async function answerInBackground(o: { agentId: string; agentName: string; prompt: string; input: string; fallback: (prompt: string, input: string) => Promise<string>; signal?: AbortSignal }): Promise<BackgroundResult> {
+export async function answerInBackground(o: {
+  agentId: string
+  agentName: string
+  prompt: string
+  input: string
+  fallback: (prompt: string, input: string) => Promise<string>
+  signal?: AbortSignal
+}): Promise<BackgroundResult> {
   const cli = cliFor(o.agentId)
   if (cli) {
     try {
