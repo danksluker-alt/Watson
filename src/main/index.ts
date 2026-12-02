@@ -5527,7 +5527,10 @@ if (process.env.WATSON_FAKE_OS) {
     if (!keep) codingAgents.forget()
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
-    store.set({ tucked: false, shelfOpen: false, nowPlaying: null })
+    store.set({ tucked: false, shelfOpen: false, nowPlaying: null, news: null })
+    newsItem = null
+    if (newsTimer) clearTimeout(newsTimer)
+    newsTimer = null
     delegations.cancelAll(!keep)
     agentAsks.clear()
     ;(globalThis as NoteSeam).__watsonNotes = []

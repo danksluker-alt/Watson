@@ -209,7 +209,11 @@ export class WebClips {
       let info = await read(url)
       // A saved address with an expired session code: once more without it (the site signs in again by itself).
       const plain = withoutSessionKey(url)
-      if (pageState(info) === 'signin' && plain !== url) info = await read(plain)
+      if (pageState(info) === 'signin' && plain !== url) {
+        info = await read(plain)
+        // That worked: keep the address without the code, so the next refresh goes straight there.
+        if (pageState(info) === 'ok') this.saveParams(w.id, { ...w.params, url: plain })
+      }
       const state = pageState(info)
       if (state !== 'ok') {
         clip = { at: Date.now(), text: '', data: { ...base, state } }

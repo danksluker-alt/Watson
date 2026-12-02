@@ -977,7 +977,8 @@ export function Overlay() {
                     </motion.span>
                   )}
                 </AnimatePresence>
-                <span className={face && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
+                {/* Beside a real camera the marks sit in the wings (even the orb alone, with the face turned off). */}
+                <span className={(face || wings) && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
                     <span className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`} {...(toDash ? { ...toDash, className: undefined } : {})}>
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
