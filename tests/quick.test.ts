@@ -68,6 +68,6 @@ test('everyday phrasings stay local: a timer with a purpose, a focus length firs
 test('"copy it" copies Watson’s last words, cleaned for pasting', async () => {
   const q = await import('../src/shared/quick.ts')
   for (const t of ['Copy it', 'copy that', 'Copy the post to my clipboard', 'please copy it', 'copy what you wrote']) assert.equal(q.matchCopy(t), true, t)
-  for (const t of ['copy the file to my desktop', 'copy my notes from yesterday into an email', 'Copy Ana on the email']) assert.equal(q.matchCopy(t), false, t)
+  for (const t of ['copy this', 'copy the file to my desktop', 'copy my notes from yesterday into an email', 'Copy Ana on the email']) assert.equal(q.matchCopy(t), false, t)
   assert.equal(q.copyableText('## Christmas\n\n**Merry Christmas!** 🎄 Grateful for my *wife*.\n\n- love\n- joy\n\n[our photo](https://x.com/p)'), 'Christmas\n\nMerry Christmas! 🎄 Grateful for my wife.\n\n• love\n• joy\n\nour photo')
 })

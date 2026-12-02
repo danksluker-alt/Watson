@@ -548,7 +548,9 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   // Anything else asked moves on: a later "try again" never reaches back past it.
   if (lastFailed && text.trim()) lastFailed = null
   // "Copy it": what Watson just wrote (the panel's text, else its last answer) goes on the clipboard, cleaned for pasting.
-  if (matchCopy(text)) {
+  // Only when Watson wrote something lately (else "copy it" is about something else: the model sorts it out).
+  const recentAnswer = [...history.get().turns].reverse().find((t) => t.watson?.trim())
+  if (matchCopy(text) && (store.state.panel || store.state.reply.trim() || (recentAnswer && Date.now() - recentAnswer.at < 15 * 60_000))) {
     const panelText = (store.state.panel?.blocks ?? []).filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text').map((b) => b.markdown).join('\n\n')
     const turns = history.get().turns
     const last = [...turns].reverse().find((t) => t.watson?.trim())?.watson ?? ''

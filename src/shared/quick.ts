@@ -271,9 +271,12 @@ export function isRetry(text: string): boolean {
   return /^\s*(?:(?:ok(?:ay)?|please|can you|could you)[,\s]+)*(?:try(?: it| that| this)? again|retry(?: it| that)?|do(?: it| that)? again|one more time|give it another (?:try|go))(?:[,\s]+please)?\s*[.!?]*\s*$/i.test(text)
 }
 
-/** "Copy it", "copy that", "copy the post to my clipboard": Watson's last words go on the clipboard (no model call). */
+/**
+ * "Copy it", "copy that", "copy the post to my clipboard": Watson's last words go on the clipboard (no model call).
+ * "Copy this" is left to the app in front (its own Copy, for what's selected there).
+ */
 export function matchCopy(text: string): boolean {
-  return /^copy(?: (?:it|that|this|them|the (?:post|text|draft|caption|message|description|answer|reply|list|email|poem|bio|note|whole thing|last (?:one|answer|reply))|what you (?:wrote|said)))?(?: (?:to|on|into) (?:my |the )?clipboard)?$/.test(plain(text))
+  return /^copy(?: (?:it|that|them|the (?:post|text|draft|caption|message|description|answer|reply|list|email|poem|bio|note|whole thing|last (?:one|answer|reply))|what you (?:wrote|said)))?(?: (?:to|on|into) (?:my |the )?clipboard)?$/.test(plain(text))
 }
 
 /**
