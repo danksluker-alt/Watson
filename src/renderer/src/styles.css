@@ -15975,6 +15975,15 @@ html[data-appearance='glass'] .card {
 .island.notch .pill-dismiss {
   right: 46px;
 }
+/* Beside a real camera notch the island is only as deep as the camera: the slots sit concentric with its lower corners
+   (radius 18 at rest, 20 hovered, so 4 and 6 pt in), the camera between them. */
+.island.notch-wings .pill-core.pair {
+  padding: 0 4px;
+  transition: padding 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.island.notch-wings .pill.quick .pill-core.pair {
+  padding: 0 6px;
+}
 /* The face in the orb's place: no orb glow behind it. */
 .pill-orb.pill-mark::before {
   display: none;

@@ -1771,6 +1771,24 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
       const real = await hoverNotch('98j-notch-housing-hover')
       assert(!real.dash && !real.live && real.pairDash && real.pairLive && !real.marks.some((x) => x.orb), `a real notch's corners: ${JSON.stringify(real)}`)
       assert(Math.abs(real.pairDash.l - real.island.l - (real.island.r - real.pairLive.r)) < 2, `the corners aren't mirrored: ${JSON.stringify(real)}`)
+      // At rest it is exactly as deep as the camera (32 pt here): nothing hangs below the hardware notch.
+      let restH = 0
+      await until(async () => (restH = await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().height))) === 32, 3000, 100).catch(() => {})
+      assert(restH === 32, `a real notch at rest is ${restH} pt deep (the camera is 32)`)
+      // A song: the wings beside the camera carry its logo and bars; nothing sits under the camera.
+      await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Harvest Moon', artist: 'Neil Young' })
+      await overlay.waitForSelector('.notch-peek .peek-left', { timeout: 6000 })
+      await sleep(900)
+      const wing = await overlay.evaluate(() => {
+        const i = document.querySelector('.island').getBoundingClientRect()
+        const r = (sel) => document.querySelector(sel)?.getBoundingClientRect()
+        const l = r('.notch-peek .peek-left')
+        const right = r('.notch-peek .peek-eq, .notch-peek .peek-right')
+        return { c: i.left + i.width / 2, h: Math.round(i.height), lr: l?.right, rl: right?.left }
+      })
+      await shot('98k-notch-housing-peek')
+      assert(wing.h === 32 && wing.lr < wing.c - 185 / 2 && wing.rl > wing.c + 185 / 2, `a song beside the camera: ${JSON.stringify(wing)}`)
+      await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
     } finally {
       await app.evaluate(() => globalThis.__watsonHousing(0, 0))
       await until(async () => !(await overlay.evaluate(() => window.watson.getState())).layout.housing, 4000)

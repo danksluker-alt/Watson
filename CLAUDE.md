@@ -837,8 +837,10 @@
   Submit re-reads the form right before pressing and refuses if it changed. Live talk: an AI's answer is said in the first quiet
   moment (`quietLiveListen`: live, watch listen, nothing heard, 3 s since speech); three `<silent>` answers in a row end it.
 - Notch width (`notchWidths` in src/shared/notchSize.ts): helper `screen.notch` also returns the camera housing's width
-  (frame width − auxiliaryTopLeftArea − auxiliaryTopRightArea) → `layout.housing`; on such a Mac the resting island is
-  housing + 24 pt (hover +12, peek ≥ +128) and never narrower in pill mode, so it wraps the camera. No housing = 124/136/252.
+  (frame width − auxiliaryTopLeftArea − auxiliaryTopRightArea) → `layout.housing`; on such a Mac the resting island is the
+  notch grown sideways: housing + 2 × `NOTCH_WING` (44) wide, exactly `cap` deep (+4 on hover; `wings` in Overlay.tsx, class
+  `.notch-wings`, the pill layer starts at 0), marks in the wings, nothing under the camera; a peek is housing + 2 × 76 and
+  never shows a song title in the centre. Never narrower in pill mode. No housing = 124/136/252.
 - Watson's face (setting `mascot`, default on, Settings → Look; `UIState.face`, `faceStill` = WATSON_INVISIBLE): `components/Mascot.tsx`
   + `mascot.css`, moods from `moodOf` in src/shared/mascot.ts (needs-you > listening > thinking/mode > speaking > hello/done >
   waiting on an AI > music > mode > rest; hidden = sleep). Mood changes settle 180 ms (no animation, head back to round) before
@@ -925,7 +927,8 @@
   shows nothing in the centre while a peek (song, timer, hand-off) is up. Without a housing, hover adds `QUICK_ROOM` (76)
   for 28 px shortcuts 9 px in (larger hit area), the face stays centred; with words, `NOTE_ROOM` (92, +52 with the ×). A
   real notch hovered has no extra buttons (`pairQuick`): the orb's 28 px slot becomes the dashboard button (`.pair-dash`)
-  and the face the live talk button (`.pair-live`), each concentric with the lower corner (padding 6 = radius 20 − 14).
+  and the face the live talk button (`.pair-live`), each concentric with the lower corner (padding = radius − 14: 4 at
+  rest, 6 hovered).
   With words, the orb/face (`to-dash`) opens the dashboard. No date line under a notch (circle only).
   Hover hello (face `hello` once per 20 s) and an occasional look-around at rest (Mascot `wander`, timer only). e2e seam
   `__watsonHousing(top, width)` fakes a camera housing (98h/98i/98j screenshots).

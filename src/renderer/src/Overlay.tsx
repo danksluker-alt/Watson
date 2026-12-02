@@ -733,7 +733,8 @@ export function Overlay() {
   // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
   // the camera, the time right of it. Hovering it opens the full note.
   const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hover && !s.arranging
-  const songTitle = peek && shown?.music && songShown === songKey ? shown.text : null
+  // A new song's title shows in the notch's centre for a moment (not on a real notch: that's the camera).
+  const songTitle = peek && shown?.music && songShown === songKey && !(s.layout.housing ?? 0) ? shown.text : null
   const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && (!shown || peek)
   // A notch answers the pointer like Apple's: a touch wider and deeper, its top never leaving the edge.
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
@@ -774,7 +775,10 @@ export function Overlay() {
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
-  const height = (circle ? (notch ? (notchHover ? 36 : 32) : 38) : contentH || 38) + cap
+  // A real notch at rest (or peeking) is exactly as deep as the camera housing, its marks in the wings beside it; it
+  // grows 4 pt on hover. Without a housing the notch hangs 32 pt below the edge.
+  const wings = realNotch && circle && cap > 0
+  const height = wings ? cap + (notchHover ? 4 : 0) : (circle ? (notch ? (notchHover ? 36 : 32) : 38) : contentH || 38) + cap
   const area = width * height
   // Re-renders at the same size keep the direction the island is already moving in.
   if (area !== prevArea.current) growDir.current = area > prevArea.current
@@ -793,7 +797,7 @@ export function Overlay() {
   // the hover buttons fade away the island narrows around them without anything sliding.
   // A resting notch: the layer stretches with the island as it springs (top and bottom pinned), so the orb
   // glides with the hover instead of jumping to the new middle.
-  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: cap }), ...(notch && circle ? { bottom: 0, height: 'auto' } : {}) }
+  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: wings ? 0 : cap }), ...(notch && circle ? { bottom: 0, height: 'auto' } : {}) }
 
   const enter = () => {
     setHover(true)
@@ -832,7 +836,7 @@ export function Overlay() {
   return (
     <div className="stage">
       <motion.div
-        className={`island${hold.holding ? ' lifted' : ''}${circle && !notch ? ' circle' : ''}${notch ? ' notch' : ''}${notch && circle ? ' notch-rest' : ''}`}
+        className={`island${hold.holding ? ' lifted' : ''}${circle && !notch ? ' circle' : ''}${notch ? ' notch' : ''}${notch && circle ? ' notch-rest' : ''}${wings ? ' notch-wings' : ''}`}
         data-mode={mode}
         data-phase={s.phase}
         data-capture={s.capture}

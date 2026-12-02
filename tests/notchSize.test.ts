@@ -7,7 +7,7 @@ test('no camera housing: the compact notch', () => {
   assert.deepEqual(notchWidths(1000), { rest: 124, hover: 136, peek: 252, min: 0 })
 })
 
-test('a camera housing: the island wraps it with room to spare', () => {
-  // MacBook Pro 14" housing ≈ 185 pt wide
-  assert.deepEqual(notchWidths(185), { rest: 209, hover: 221, peek: 337, min: 209 })
+test('a camera housing: a wing on each side of it, wider for a peek', () => {
+  // MacBook Pro 14" housing ≈ 185 pt wide: 44 pt wings at rest, 76 pt for a peek.
+  assert.deepEqual(notchWidths(185), { rest: 273, hover: 285, peek: 337, min: 273 })
 })
