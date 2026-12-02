@@ -2273,7 +2273,9 @@ await scenario('Pin a widget to the screen, then remove it', async () => {
   await win.screenshot({ path: path.join(shots, '17-pinned-weather.png') })
   assert(app.windows().length === before + 1, 'no widget window')
   await win.hover('.widget-shell')
-  await win.click('.widget-close')
+  await win.click('.widget-close').catch((e) => {
+    if (!/closed/.test(String(e))) throw e
+  })
   await until(async () => app.windows().length === before, 5000)
   return 'floating widget window opened with live data, then closed'
 })
@@ -2288,7 +2290,13 @@ await scenario('Pin button on a calendar card', async () => {
   await win.waitForSelector('.calendar-w', { timeout: 10_000 })
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '18-pinned-calendar.png') })
-  await win.click('.widget-close', { force: true })
+  const count = app.windows().length
+  // The click closes this very window: Playwright may report the page gone before the click call returns.
+  await win.click('.widget-close', { force: true }).catch((e) => {
+    if (!/closed/.test(String(e))) throw e
+  })
+  await until(async () => app.windows().length === count - 1, 5000)
+  return 'pinned as its own window, then closed from its ×'
 })
 
 await scenario('Typed question, visual answer', async () => {
@@ -2960,7 +2968,9 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
   await win.click('.mw-sheet .icon-btn[aria-label="Pin to screen"]')
   const pin = await opened
   await pin.waitForSelector('.pinned-mirror img', { timeout: 10_000 })
-  await pin.click('.widget-close', { force: true })
+  await pin.click('.widget-close', { force: true }).catch((e) => {
+    if (!/closed/.test(String(e))) throw e
+  })
   await win.keyboard.press('Escape')
   await until(async () => (await win.$('.mw-sheet')) === null, 3000)
   // Without Screen Recording: one row with a button to the right System Settings pane.
@@ -3301,6 +3311,20 @@ await scenario('Hide Watson: tucked into the top of the screen, down for the hot
   } finally {
     await overlay.evaluate(() => window.watson.setHidden(false))
   }
+})
+
+await scenario('A long spoken request keeps every sentence when the recognizer starts over after pauses', async () => {
+  await reset()
+  const mid = (await apiRequests()).length
+  if (await overlay.$('.pill')) await overlay.click('.pill')
+  else await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => (await helper('/state')).listening, 4000)
+  await overlay.evaluate(() => window.watson.setCapture('live'))
+  const parts = ['I want you to find scriptures about faith and hope.', 'Pick the five that fit best.', 'Then paste them into a new note in Apple Notes called Faith verses.']
+  await helper('/say', { segments: parts })
+  const sent = await until(async () => (await apiSince(mid)).find((r) => r.text.includes('Faith verses')), 10_000)
+  assert(parts.every((p) => sent.text.includes(p)), `only part of the request reached the model: ${sent.text.slice(-300)}`)
+  return 'three segments (the recognizer started over twice): all three sentences reached the model in order'
 })
 
 await scenario('“Stop calling me sir, call me Dan” changes the personality for good', async () => {

@@ -169,6 +169,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     var listening = false
     var session = 0
     var lastText = ""
+    /// A long request: the recognizer starts its text over after a pause (on device especially), without
+    /// marking the earlier part final. That part is kept here (`heardKept`) and `heardSegment` is the
+    /// recognizer's current text; `lastText` is both joined. (Same rule as src/shared/heardText.ts.)
+    var heardKept = ""
+    var heardSegment = ""
     var lastChange = Date()
     var silenceSeconds = 1.1
     /// listen.stop was asked: the mic runs a short tail, then recognition gets its final result.
@@ -652,6 +657,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         session += 1
         let sid = session
         lastText = ""
+        heardKept = ""
+        heardSegment = ""
         lastChange = Date()
         wakePrefix = ""
         stopping = false
@@ -772,7 +779,17 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         guard sid == session, listening else { return }
         if wakeMode { return onWakeResult(sid, text: raw, isFinal: isFinal, error: error) }
         // A request that started with "Hey Watson": only the words after it.
-        let text = raw.map { wakePrefix.isEmpty ? $0 : Voice.afterWake($0, prefix: wakePrefix) }
+        let segment = raw.map { wakePrefix.isEmpty ? $0 : Voice.afterWake($0, prefix: wakePrefix) }
+        // The whole request so far, not only the part since the recognizer last started over.
+        var text = segment
+        if let seg = segment, !seg.isEmpty {
+            if !heardSegment.isEmpty && Voice.startedOver(heardSegment, seg) {
+                heardKept = Voice.joinHeard(heardKept, heardSegment)
+                log("recognizer started over after a pause; earlier words kept")
+            }
+            heardSegment = seg
+            text = Voice.joinHeard(heardKept, seg)
+        }
         if let text, !text.isEmpty, text != lastText {
             lastText = text
             lastChange = Date()
@@ -843,6 +860,36 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         "if", "when", "where", "what", "which", "who", "how", "why", "i", "i'm", "we", "you", "it", "can", "could",
         "would", "should", "will", "do", "does", "did", "maybe", "just", "some", "any", "more", "than", "as",
     ]
+
+    static func heardWords(_ t: String) -> [String] {
+        let keep = CharacterSet.letters.union(.decimalDigits).union(CharacterSet(charactersIn: "'"))
+        let cleaned = String(t.lowercased().unicodeScalars.map { keep.contains($0) ? Character($0) : " " })
+        return cleaned.split(separator: " ").map(String.init)
+    }
+
+    static func endsSentence(_ t: String) -> Bool {
+        guard let c = t.trimmingCharacters(in: .whitespaces).last else { return false }
+        return c == "." || c == "!" || c == "?"
+    }
+
+    /// True when `next` is the recognizer starting over with new words, not a revision of `prev`.
+    static func startedOver(_ prev: String, _ next: String) -> Bool {
+        let a = heardWords(prev), b = heardWords(next)
+        if a.isEmpty || b.isEmpty || (a.count < 2 && !endsSentence(prev)) { return false }
+        if b[0] == a[0] { return false }
+        let inA = Set(a)
+        let overlap = Double(b.filter { inA.contains($0) }.count) / Double(b.count)
+        if b.count >= a.count { return endsSentence(prev) && overlap == 0 }
+        return b.count * 2 <= a.count || overlap < 0.5
+    }
+
+    static func joinHeard(_ a: String, _ b: String) -> String {
+        let x = a.trimmingCharacters(in: .whitespaces), y = b.trimmingCharacters(in: .whitespaces)
+        if x.isEmpty { return y }
+        if y.isEmpty { return x }
+        if endsSentence(x), let f = y.first, f.isLowercase { return x + " " + f.uppercased() + y.dropFirst() }
+        return x + " " + y
+    }
 
     /// How long a pause ends the user's turn: longer when the words so far sound unfinished.
     static func pauseNeeded(after text: String, base: Double) -> Double {

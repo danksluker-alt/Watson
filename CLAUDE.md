@@ -1054,3 +1054,8 @@
 - The overlay is guarded every 4 s on macOS (`guardOverlay`): always on top, its Spaces behaviour (`stillAcrossSpaces`), and a
   notch put back on the top edge when nothing is moving it; also run after a Space change and 0.9 s after a reshape, which
   re-asks the level and all-Spaces in full.
+- Long spoken requests: macOS's recognizer (on device) starts its text over after a pause without marking the earlier
+  part final, so only the last sentence used to reach Watson. `mergeHeard`/`startedOver` (src/shared/heardText.ts, tested)
+  keep each dropped segment; main merges every partial and the final (`heardSoFar`, reset in `startListening`), and the
+  helper does the same (`heardKept`/`heardSegment`, `Voice.startedOver`/`joinHeard`), so either side alone is enough. A
+  revision (same first word, a short guess growing) is never a new start. Fake helper `/say {segments}` replays it.

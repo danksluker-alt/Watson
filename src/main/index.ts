@@ -105,6 +105,7 @@ import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
 import { keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
+import { emptyHeard, heardText, mergeHeard, type Heard } from '@shared/heardText'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
@@ -1739,6 +1740,8 @@ let listenSeq = 0
  * known yet (nothing counts); 'any': an older helper that doesn't say.
  */
 let listenSession: number | 'any' | null = null
+/** Everything heard in this listen: the recognizer starts its text over after a pause, the earlier part is kept here. */
+let heardSoFar: Heard = emptyHeard()
 const fromThisListen = (session: unknown) => listenSession === 'any' || (typeof session === 'number' && session === listenSession)
 
 /** Seconds of quiet that end an answer to Watson's own question (a request ends after 1.1 s). */
@@ -1747,6 +1750,7 @@ const ANSWER_SILENCE = 2.5
 /** `adopt`: a helper session already listening (the wake word carried on into the request): no listen.start. */
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
   listenKind = kind
+  heardSoFar = emptyHeard()
   listenStartedAt = Date.now()
   echoWindow = ''
   if (kind === 'fresh') {
@@ -2145,7 +2149,10 @@ function onHelperEvent(e: HelperEvent) {
       clearTimer('noSpeech')
       clearTimer('followUp')
       attention.touch()
-      const shown = echoWindow ? stripEcho(e.text, recentSpoken(), echoWords(echoWindow).length) || e.text : e.text
+      // A long request: the recognizer's text may have started over after a pause; what came before stays.
+      heardSoFar = mergeHeard(heardSoFar, e.text)
+      const all = heardText(heardSoFar)
+      const shown = echoWindow ? stripEcho(all, recentSpoken(), echoWords(echoWindow).length) || all : all
       // An answer cut short stays on screen while the user talks.
       if (store.state.phase !== 'listening') store.set({ phase: 'listening', reply: activeDraft() || Date.now() - speechCutAt < 3000 ? store.state.reply : '' })
       store.set({ transcript: shown })
@@ -2155,6 +2162,13 @@ function onHelperEvent(e: HelperEvent) {
       // Words from a listen that was already cancelled (you took over by typing) are dropped, and so
       // are words from an earlier session that arrive after a new listen started.
       if (!listening || !fromThisListen(e.session)) break
+      // The whole request, not only the part after the recognizer's last fresh start (see heardText.ts).
+      {
+        const whole = mergeHeard(heardSoFar, e.text).full
+        if (whole.length > e.text.length) console.log(`[watson] kept the earlier part of a long request (${whole.split(/\s+/).length} words in all)`)
+        e = { ...e, text: whole }
+        heardSoFar = emptyHeard()
+      }
       // Heard while Watson talks: only the user talking over it counts (the same test as for partials).
       if (speakingActive) {
         // (A whole utterance: the first-600-ms rule for partials doesn't apply.)

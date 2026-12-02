@@ -523,6 +523,28 @@ async function say(text, { voice = true } = {}) {
   return true
 }
 
+async function saySegments(segments) {
+  if (!listening) return false
+  const sid = session
+  for (const seg of segments) {
+    const words = seg.split(/\s+/)
+    for (let i = 1; i <= words.length; i++) {
+      if (sid !== session || !listening) return true
+      out({ ev: 'level', value: 0.5, bands: fakeBands() })
+      out({ ev: 'partial', text: words.slice(0, i).join(' '), session: sid })
+      lastPartial = words.slice(0, i).join(' ')
+      await sleep(35)
+    }
+    await sleep(120)
+  }
+  await sleep(150)
+  if (sid !== session || !listening) return true
+  listening = false
+  lastPartial = ''
+  out({ ev: 'final', text: segments[segments.length - 1], session: sid })
+  return true
+}
+
 // ---------------- Command loop ----------------
 
 async function handle(msg) {
@@ -910,6 +932,13 @@ http
       return res.end(JSON.stringify({ ok: true }))
     }
     if (req.url === '/say') {
+      // `segments`: a long request where the recognizer starts its text over after each pause (macOS on device does),
+      // and its final carries only the last segment, as an unmerged recognizer would.
+      if (Array.isArray(body.segments)) {
+        const ok = await saySegments(body.segments)
+        res.statusCode = ok ? 200 : 409
+        return res.end(JSON.stringify({ ok }))
+      }
       const ok = await say(body.text)
       res.statusCode = ok ? 200 : 409
       return res.end(JSON.stringify({ ok }))
