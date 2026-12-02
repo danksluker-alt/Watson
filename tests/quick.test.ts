@@ -44,3 +44,9 @@ test('keeping the Mac awake', () => {
   assert.deepEqual(matchAwake('Let my Mac sleep'), { action: 'stop' })
   assert.equal(matchAwake('I need to stay awake for my exam'), null)
 })
+
+test('try again: plain retries only', async () => {
+  const { isRetry } = await import('../src/shared/quick.ts')
+  for (const t of ['try again', 'Try again.', 'please try that again', 'retry', 'can you try it again?', 'do it again', 'one more time', 'okay, try again please']) assert.ok(isRetry(t), t)
+  for (const t of ['try again to call mom', 'retry the summary of my lecture in Notes with Claude', 'again and again', 'try the new app']) assert.ok(!isRetry(t), t)
+})

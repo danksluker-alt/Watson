@@ -19080,3 +19080,39 @@ button.room-chip:focus-visible {
 .g-widget {
   --card-tint: #30b0c7;
 }
+
+/* Library: a picked row, and the ask box saying what it's about */
+.lib-row.picked {
+  background: rgba(var(--accent-rgb), 0.14);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.7);
+}
+.ask-about {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 45%;
+  margin-left: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--label-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ask-about b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--label);
+  font-weight: 600;
+}
+.ask-about button {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--label);
+  cursor: pointer;
+  line-height: 1;
+}

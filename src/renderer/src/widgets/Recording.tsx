@@ -189,8 +189,7 @@ export function RecordingCard({ data }: { data: RecordingCardData }) {
                   <div className="rec-sending">
                     {agentName && <AgentMark name={agentName} size={22} />}
                     <span>
-                      {data.step === 'sending' ? `With ${agentName}. ` : `Handing it to ${agentName}… `}
-                      Your notes go to {place === 'notes' ? 'Apple Notes' : place === 'file' ? 'a Markdown file' : 'the screen'} when it answers.
+                      Writing in the background with {agentName}, nothing opens on your screen. The notes go to {place === 'notes' ? 'Apple Notes' : place === 'file' ? 'a Markdown file' : 'here'} when they're ready.
                     </span>
                   </div>
                 )}

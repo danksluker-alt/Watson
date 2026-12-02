@@ -20,7 +20,7 @@ import { Blocks } from './widgets/Blocks'
 import { BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
 import { FilesPage } from './Files'
-import { LibraryPage } from './Library'
+import { LibraryPage, type LibraryPick } from './Library'
 import { AgentsPage } from './Agents'
 import { TodayPage } from './Today'
 import { FileChip } from './components/FileChip'
@@ -383,6 +383,8 @@ export function HomePage() {
   }, [tab])
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
+  // A Library row picked before asking: "summarize it" means that one.
+  const [picked, setPicked] = useState<LibraryPick | null>(null)
   const [focus, setFocus] = useState<HomeFocus | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   // Turns that arrive while the window is open slide in; the ones already there don't animate on open.
@@ -457,8 +459,9 @@ export function HomePage() {
   const send = () => {
     const t = text.trim()
     if (!t) return
-    window.watson.ask(t)
+    window.watson.ask(t, picked ?? undefined)
     setText('')
+    setPicked(null)
     setTab('chat')
   }
 
@@ -652,7 +655,7 @@ export function HomePage() {
           </div>
         ) : tab === 'library' ? (
           <div key={tab} className="home-scroll">
-            <LibraryPage query={query} />
+            <LibraryPage query={query} picked={picked} onPick={setPicked} />
           </div>
         ) : tab === 'files' ? (
           <div key={tab} className="home-scroll">
@@ -676,7 +679,15 @@ export function HomePage() {
             send()
           }}
         >
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask Watson" spellCheck={false} />
+          {picked && (
+            <span className="ask-about" title={`Watson will know you mean “${picked.title}”`}>
+              About: <b>{picked.title}</b>
+              <button type="button" aria-label="Clear" onClick={() => setPicked(null)}>
+                ×
+              </button>
+            </span>
+          )}
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={picked ? `Ask about ${picked.title}…` : 'Ask Watson'} spellCheck={false} />
           <button type="submit" className="send" disabled={!text.trim()} aria-label="Send">
             <ArrowUp size={15} />
           </button>

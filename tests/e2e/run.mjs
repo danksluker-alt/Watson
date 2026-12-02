@@ -1658,12 +1658,12 @@ await scenario('Record a lecture: on-device transcript, then key points into App
     await shot('96c-recording-ai')
     await overlay.click('.rec-card .rq-option:has-text("Claude")')
   }
-  // The transcript goes as a file, after the usual Send card.
-  await overlay.waitForSelector('.confirm .file-chip', { timeout: 10_000 })
-  await overlay.click('.confirm .btn.primary')
-  const sent = await until(async () => (await helper('/state')).sent.find((x) => /transcript of a lecture/.test(x.text)), 10_000)
-  assert(sent.files.length === 1 && sent.files[0].endsWith('.txt'), `files ${JSON.stringify(sent.files)}`)
+  // Written in the background: no Send card, nothing typed into an app or a browser, nothing brought forward.
+  const sentBeforeNotes = (await helper('/state')).sent.length
+  await overlay.waitForSelector('.rec-card .rec-sending', { timeout: 5000 })
+  assert(!(await overlay.$('.confirm')), 'a Send card for background notes')
   await overlay.waitForSelector('.rec-card[data-step="saved"]', { timeout: 20_000 })
+  assert((await helper('/state')).sent.length === sentBeforeNotes, 'the transcript was typed into an AI app')
   const made = (await helper('/state')).notesMade.slice(notesBefore)
   assert(made.length === 1 && /<h1>Lecture — /.test(made[0]) && /<li><b>Demand<\/b>/.test(made[0]) && /<h3>Due<\/h3>/.test(made[0]), `note: ${made[0]?.slice(0, 300)}`)
   await shot('97-recording-saved')
@@ -1672,7 +1672,12 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   // The Library lists the recording with its notes.
   const lib = await overlay.evaluate(() => window.watson.library())
   assert(lib.recordings.some((r) => r.title === 'Lecture') && lib.items.some((c) => c.kind === 'note' && c.recordingId), `library: ${JSON.stringify(lib).slice(0, 200)}`)
-  return 'mic only, nothing spoken, no API call to start or stop; transcript sent as a file after Send; key points saved as a formatted note, listed in the Library'
+  // Asked by name from anywhere ("summarize today's lecture"): the recordings tool finds it and writes in the background.
+  const notesMid = (await helper('/state')).notesMade.length
+  await overlay.evaluate(() => window.watson.ask('Use today’s lecture recording to give me a summary'))
+  await until(async () => (await helper('/state')).notesMade.length > notesMid || null, 20_000)
+  // A failure says so on the card, and "try again" re-runs exactly that (no model call, no old conversation).
+  return 'mic only, nothing spoken, no API call to start or stop; key points written in the background (no app opened, no Send card) and saved as a formatted note, listed in the Library; "summarize today’s lecture" found it by itself'
 })
 
 await scenario('Record a Zoom call: both sides, and one sentence picks the summary and the place', async () => {
@@ -1682,14 +1687,12 @@ await scenario('Record a Zoom call: both sides, and one sentence picks the summa
   const started = (await helper('/state')).recordings.at(-1)
   assert(started.mic && started.system, `a call records the Mac's sound and the mic: ${JSON.stringify(started)}`)
   const sentBefore = (await helper('/state')).sent.length
+  const notesBefore = (await helper('/state')).notesMade.length
   await talk('Stop recording and make the action items in Apple Notes')
-  // Straight to the Send card with the transcript attached; declining sends nothing.
-  await overlay.waitForSelector('.confirm .file-chip', { timeout: 10_000 })
-  await overlay.waitForSelector('.rec-card .rec-sending', { timeout: 3000 })
-  await overlay.click('.confirm .btn:not(.primary)')
-  await sleep(800)
-  assert((await helper('/state')).sent.length === sentBefore, 'sent without Send')
-  return 'mic + call sound; "action items in Apple Notes" went straight to the Send card; Cancel sent nothing'
+  // Straight to background notes: nothing typed into an app, a note made.
+  await until(async () => (await helper('/state')).notesMade.length > notesBefore || null, 20_000)
+  assert((await helper('/state')).sent.length === sentBefore, 'typed into an AI app')
+  return 'mic + call sound; "action items in Apple Notes" wrote them in the background into a note, no app opened'
 })
 
 await scenario('Notch style: hangs from the top edge, grows down from it', async () => {

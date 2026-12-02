@@ -229,3 +229,8 @@ export function findAppName(said: string, appNames: string[]): string | null {
   const key = (s: string) => s.toLowerCase().replace(/[\s.]/g, '')
   return appNames.find((a) => key(a) === key(said)) ?? null
 }
+
+/** "Try again", "retry", "please try that again", "do it again": a plain request to repeat what just failed. */
+export function isRetry(text: string): boolean {
+  return /^\s*(?:(?:ok(?:ay)?|please|can you|could you)[,\s]+)*(?:try(?: it| that| this)? again|retry(?: it| that)?|do(?: it| that)? again|one more time|give it another (?:try|go))(?:[,\s]+please)?\s*[.!?]*\s*$/i.test(text)
+}

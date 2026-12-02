@@ -804,7 +804,8 @@ export type WatsonAPI = {
   resumeRecording: () => void
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
-  ask: (text: string) => void
+  /** about: what the user selected (a Library recording…), so "summarize it" knows. */
+  ask: (text: string, about?: { kind: string; id: string; title: string }) => void
   cancel: () => void
   dismiss: () => void
   /** `hash`: the payload hash shown on the card (an OK for an older version is refused); `edited`: the card's text as approved. */

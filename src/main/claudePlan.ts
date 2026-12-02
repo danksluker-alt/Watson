@@ -31,7 +31,7 @@ export function claudeBin(): string | null {
 }
 
 /** Claude Code's environment: a PATH it can work with, and never an API key (it would bill that instead of the plan). */
-function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+export function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = { ...process.env, ...extra }
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ELECTRON_RUN_AS_NODE']) delete e[k]
   if (!process.env.WATSON_CLAUDE_BIN) delete e.ANTHROPIC_BASE_URL

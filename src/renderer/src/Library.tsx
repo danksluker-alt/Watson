@@ -49,7 +49,13 @@ function SiteTile({ url }: { url?: string }) {
   return <span className="lib-tile link">{src ? <img src={src} alt="" draggable={false} /> : <Globe size={15} />}</span>
 }
 
-export function LibraryPage({ query }: { query: string }) {
+export type LibraryPick = { kind: string; id: string; title: string }
+
+/**
+ * A click selects a row (it lights up and the ask box below says "About …", so "summarize it" means that one); a
+ * double click or Enter opens it.
+ */
+export function LibraryPage({ query, picked, onPick }: { query: string; picked?: LibraryPick | null; onPick?: (p: LibraryPick | null) => void }) {
   const [data, setData] = useState<LibraryData>({ recordings: [], items: [], skills: [] })
   const [filter, setFilter] = useState<Filter>('all')
   useEffect(() => {
@@ -125,7 +131,18 @@ export function LibraryPage({ query }: { query: string }) {
           <div className="lib-list">
             {g.rows.map((x) =>
               x.kind === 'recording' ? (
-                <div key={x.r.id} className="lib-row" role="button" tabIndex={0} onClick={() => window.watson.openLibrary('recording', x.r.id, 'card')} onKeyDown={(e) => e.key === 'Enter' && window.watson.openLibrary('recording', x.r.id, 'card')}>
+                <div
+                  key={x.r.id}
+                  className={`lib-row${picked?.id === x.r.id ? ' picked' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={picked?.id === x.r.id}
+                  title="Click to ask Watson about it · double-click to open"
+                  data-rec={x.r.id}
+                  onClick={() => onPick?.(picked?.id === x.r.id ? null : { kind: 'recording', id: x.r.id, title: x.r.title })}
+                  onDoubleClick={() => window.watson.openLibrary('recording', x.r.id, 'card')}
+                  onKeyDown={(e) => e.key === 'Enter' && window.watson.openLibrary('recording', x.r.id, 'card')}
+                >
                   <span className={`lib-tile rec ${x.r.kind}`} aria-hidden>
                     <i />
                     <i />
@@ -151,6 +168,11 @@ export function LibraryPage({ query }: { query: string }) {
                     <button className="lib-act" onClick={() => window.watson.openLibrary('recording', x.r.id, 'transcript')} title="Transcript" aria-label="Transcript">
                       <Note size={13} />
                     </button>
+                    {!x.notes && (
+                      <button className="lib-act wide" onClick={() => window.watson.openLibrary('recording', x.r.id, 'card')} title="Notes from it, written in the background">
+                        Make notes
+                      </button>
+                    )}
                     {x.notes && (
                       <button className="lib-act wide" onClick={() => window.watson.openLibrary(x.notes!.kind === 'note' ? 'note' : 'file', x.notes!.id)}>
                         Notes
@@ -159,7 +181,17 @@ export function LibraryPage({ query }: { query: string }) {
                   </span>
                 </div>
               ) : (
-                <div key={x.c.id} className="lib-row" role="button" tabIndex={0} onClick={() => window.watson.openLibrary(x.c.kind, x.c.id)} onKeyDown={(e) => e.key === 'Enter' && window.watson.openLibrary(x.c.kind, x.c.id)}>
+                <div
+                  key={x.c.id}
+                  className={`lib-row${picked?.id === x.c.id ? ' picked' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={picked?.id === x.c.id}
+                  title="Click to ask Watson about it · double-click to open"
+                  onClick={() => onPick?.(picked?.id === x.c.id ? null : { kind: x.c.kind, id: x.c.id, title: x.c.title })}
+                  onDoubleClick={() => window.watson.openLibrary(x.c.kind, x.c.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && window.watson.openLibrary(x.c.kind, x.c.id)}
+                >
                   {x.c.kind === 'link' ? <SiteTile url={x.c.url} /> : <span className={`lib-tile ${x.c.kind}`} aria-hidden>{x.c.kind === 'file' ? <Note size={15} /> : null}</span>}
                   <span className="lib-text">
                     <span className="lib-title">{x.c.title}</span>

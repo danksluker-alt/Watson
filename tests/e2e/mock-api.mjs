@@ -328,6 +328,12 @@ export function startMockApi(port) {
 
   function respond(body) {
     if (typeof body.system === 'string' && body.system.startsWith('You keep a small private profile')) return { text: DIGEST, tools: [] }
+    // Recording notes written in the background by Watson's own model (no AI app opened).
+    if (typeof body.system === 'string' && body.system.startsWith('You write clear, well organised notes')) {
+      const u = typeof body.messages?.[0]?.content === 'string' ? body.messages[0].content : ''
+      if (!/--- Transcript ---/.test(u)) return { text: '', tools: [] }
+      return { text: ['## Supply and demand', '- **Demand** slopes down: higher price, less bought', '- Supply slopes up', '## Due', '- Problem set 4, Friday'].join('\n'), tools: [] }
+    }
     // Watson writing a prompt for another AI: the user's skill rules must be in what it was given.
     if (typeof body.system === 'string' && body.system.startsWith('You write prompts')) {
       const u = typeof body.messages?.[0]?.content === 'string' ? body.messages[0].content : ''
@@ -347,6 +353,11 @@ export function startMockApi(port) {
       const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
       if (/Sent to Family/.test(r)) return { text: 'Sent to the family group chat.', tools: [] }
       if (/no group chat in Messages called/.test(r)) return { text: "I don't see a work group chat in Messages: your groups are Acme Company Team, Family and Soccer Moms. Is it one of those, or is it in Slack or Teams? I can copy the message and open the app for you.", tools: [] }
+    }
+    // "Summarize today's lecture": the recordings tool (notes in the background), then a short line.
+    if (/^use today.s lecture recording to give me a summary/i.test(text)) {
+      if (!results.length) return { tools: [{ name: 'recordings', input: { action: 'notes', which: 'today', style: 'key', place: 'notes' } }] }
+      return { text: 'Writing the key points from your lecture in the background; they go to Apple Notes.', tools: [] }
     }
     // A spreadsheet: read it, then the one cell (Food's amount), then say what was saved.
     if (results.length && /^put 450 for food in my budget spreadsheet/i.test(text)) {

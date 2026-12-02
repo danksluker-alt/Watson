@@ -104,6 +104,8 @@ export type ToolHost = {
   coding?: (refreshLimits: boolean) => Promise<string>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
+  /** The user's recordings (lectures, meetings, calls): list them, read one, or write its notes in the background. */
+  recordings?: (a: { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }) => Promise<string>
   /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
   skills?: (action: 'list' | 'show' | 'share' | 'save' | 'remove', input: { name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string }) => Promise<string>
   /** Writes a prompt for another AI with the user's matching skills, then hands it off behind the Send card. */
@@ -556,6 +558,16 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       description:
         'Notifications that came in on this Mac in the last two hours (Slack, Messages, Mail, Teams…): "what did I miss", "summarize my notifications", "what did Dana say on Slack", "open that". action list (numbered, newest first; filter = an app or words) or open (presses that banner if it is still on screen). To answer one, use the right tool after (message_person for Messages/WhatsApp, a connection or hand-off for Slack), with the user\'s words.',
       input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'open'] }, index: { type: 'number' }, filter: { type: 'string' } }, required: ['action'] },
+    },
+    {
+      name: 'recordings',
+      description:
+        'The user\'s recordings made with Watson (lectures, meetings, calls), in the Library. list = newest first; read = the transcript of one (to answer questions about it); notes = have an AI write notes from it in the background (nothing opens; saved to Apple Notes by default). which = "latest", "today", words of its title, or its id. style: key | notes | study | actions. place: notes | file | none. ai = an AI app\'s name, or leave out. Use this for "summarize my lecture/class/recording", never a file search.',
+      input_schema: {
+        type: 'object',
+        properties: { action: { type: 'string', enum: ['list', 'read', 'notes'] }, which: { type: 'string' }, style: { type: 'string', enum: ['key', 'notes', 'study', 'actions'] }, place: { type: 'string', enum: ['notes', 'file', 'none'] }, ai: { type: 'string' } },
+        required: ['action'],
+      },
     },
     {
       name: 'save_link',
@@ -1681,6 +1693,12 @@ export class Brain {
         // first (who? which one?): pending. Declined or impossible: failed. Never a "sent" that wasn't.
         const status = /^Sent to /.test(said) ? (via === 'whatsapp' ? 'unverified' : 'done') : /^(Not sent|Messages aren)/.test(said) ? 'failed' : 'pending'
         return outcome({ tool: name, status, what: 'the message', ...(status === 'failed' ? { why: said.replace(/^Not sent:\s*/, '') } : status === 'pending' ? { why: 'nothing was sent yet' } : {}) }, said)
+      }
+      case 'recordings': {
+        const a = (input ?? {}) as { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }
+        if (!host.recordings) return 'Recordings aren\'t available here.'
+        const said = await host.recordings(a)
+        return a.action === 'notes' ? outcome({ tool: name, status: 'pending', what: 'the notes', why: 'they are being written in the background' }, said) : said
       }
       case 'save_link': {
         const { url, title } = (input ?? {}) as { url?: string; title?: string }

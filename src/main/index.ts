@@ -35,6 +35,8 @@ import type { AutomationItem } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus } from './claudePlan'
+import { answerInBackground } from './backgroundAi'
+import { withoutSecrets } from '@shared/secrets'
 import type { IslandLayout, PillPlace, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
@@ -105,13 +107,13 @@ import { Creations } from './creations'
 import { keepStillAcrossSpaces } from './stationary'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
-import { duration, fileTitle, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
+import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { createNoteHtml, showNote } from './tools/notes'
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
-import { calculate, findAppName, formatNumber, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
+import { calculate, findAppName, isRetry, formatNumber, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { contactPhoto, groupChats, pickPhone, sendIMessage, sendToChat, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
@@ -474,6 +476,13 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     history.addTurn({ mode, you: text, watson: said, ...(panel ? { title: panel.title, blocks: panel.blocks } : {}) })
     if (mode === 'voice') speakText(said)
     return true
+  }
+  // "Try again" right after something failed: that same thing again, never a guess from the conversation.
+  if (lastFailed && Date.now() - lastFailed.at < 20 * 60_000 && isRetry(text)) {
+    const f = lastFailed
+    lastFailed = null
+    void f.run()
+    return done(`Trying ${f.what} again, in the background.`, null)
   }
   const calc = calculate(text)
   if (calc) {
@@ -2863,6 +2872,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (refresh) await codingAgents.refreshClaudeUsage()
       return codingAgents.status()
     },
+    recordings: async (a) => recordingsTool(a),
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -2931,7 +2941,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host,
       unprompted,
       noFree,
-      context: [delegations.recentContext(), droppedNote(), connectionsNote(text), codingAgents.note()].filter(Boolean).join('\n'),
+      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note()].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -4225,21 +4235,91 @@ function updateRecordingCard(id: string, over: Partial<RecordingCardData>) {
   if (f) replaceEverywhere((b) => b.type === 'recording' && b.data.id === id, recordingCard(f, over))
 }
 
-/** Hands the transcript (as a file) to the chosen AI; its usual Send card comes first. */
+/**
+ * Notes from a recording, written in the background: the AI picked answers through its own command-line tool when it's
+ * installed (Claude Code, Codex, Gemini CLI), else Watson's own model writes them. Nothing opens or comes to the front,
+ * so it never fights you for the browser or the app. A failure shows on the card with Try again (and "try again" said or
+ * typed right after re-runs exactly this, not the last conversation).
+ */
 async function summarizeRecording(id: string, style: SummaryStyle, place: SavePlace, agentId: string) {
   const f = recordings.get(id)
+  if (!f) return store.set({ error: 'That recording isn’t here anymore.' })
   const agent = enabledAgents().find((a) => a.id === agentId) ?? enabledAgents()[0]
-  if (!f || !agent) return store.set({ error: agent ? 'That recording isn’t here anymore.' : 'Turn on an AI app in Settings → AI apps first.' })
+  const name = agent?.name ?? 'Watson'
   const prompt = summaryPrompt(style, f.kind, f.title, f.startedAt, f.endedAt - f.startedAt)
-  const file: AttachedFile = { name: path.basename(f.file), path: f.file, size: fs.statSync(f.file).size, kind: 'text' }
-  updateRecordingCard(id, { step: 'sending', style, place, agent: agent.name })
+  updateRecordingCard(id, { step: 'sending', style, place, agent: name })
+  lastFailed = null
   try {
-    const { job } = await delegations.start(agent.id, prompt, false, { files: [file], chat: 'new' })
-    recordingJobs.set(job.jobId, { id, style, place })
+    const transcript = withoutSecrets(fs.readFileSync(f.file, 'utf8'))
+    const r = await answerInBackground({
+      agentId: agent?.id ?? '',
+      agentName: name,
+      prompt,
+      input: transcript,
+      fallback: async (p, t) => (await brain.oneShot('You write clear, well organised notes in Markdown from a transcript. Answer with the notes only.', `${p}\n\n--- Transcript ---\n${t}`, 3000)).text,
+    })
+    const shown = await saveRecordingNotes(f, { style, place }, r.by, r.text)
+    announce(shown.spoken, shown.panel)
   } catch (e) {
-    updateRecordingCard(id, { step: 'failed', style, place, agent: agent.name, error: e instanceof Error ? e.message : String(e) })
+    const why = e instanceof Error ? e.message : String(e)
+    console.warn('[watson] recording notes failed:', why.slice(0, 160))
+    updateRecordingCard(id, { step: 'failed', style, place, agent: name, error: `The notes couldn’t be written: ${why.replace(/[.\s]+$/, '')}.` })
+    lastFailed = { what: `the notes from ${f.title}`, at: Date.now(), run: () => summarizeRecording(id, style, place, agentId) }
   }
 }
+
+/** Finds a recording by id, "latest", "today" or words of its title (newest first among matches). */
+function findRecording(which?: string): Finished | null {
+  const all = recordings.list().sort((x, y) => y.startedAt - x.startedAt)
+  const w = (which ?? '').trim().toLowerCase()
+  if (!w || w === 'latest' || w === 'last' || w === 'newest') return all[0] ?? null
+  const byId = all.find((r) => r.id.toLowerCase() === w)
+  if (byId) return byId
+  if (w === 'today' || w.includes("today")) {
+    const t = all.find((r) => new Date(r.startedAt).toDateString() === new Date().toDateString())
+    if (t && w === 'today') return t
+  }
+  const words = w.split(/[^a-z0-9]+/).filter((x) => x.length > 1 && !['today', 'todays', 's', 'the', 'my', 'recording', 'lecture', 'class', 'from', 'of'].includes(x))
+  const today = w.includes('today') ? all.filter((r) => new Date(r.startedAt).toDateString() === new Date().toDateString()) : all
+  const hit = today.find((r) => words.every((x) => r.title.toLowerCase().includes(x))) ?? (words.length ? null : today[0])
+  return hit ?? today[0] ?? null
+}
+
+/** The recordings tool: list, read one's transcript, or write its notes in the background. */
+async function recordingsTool(a: { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }): Promise<string> {
+  const when = (ms: number) => new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  if (a.action === 'list') {
+    const all = recordings.list().sort((x, y) => y.startedAt - x.startedAt).slice(0, 12)
+    if (!all.length) return 'No recordings yet. Say "record this lecture" to start one.'
+    return all.map((r, i) => `${i + 1}. “${r.title}” · ${KIND_LABEL[r.kind] ?? 'Recording'} · ${when(r.startedAt)} · ${Math.round((r.endedAt - r.startedAt) / 60_000)} min · ${r.words} words (id ${r.id})`).join('\n')
+  }
+  const f = findRecording(a.which)
+  if (!f) return 'I can’t find that recording. Say "list my recordings" to see them.'
+  if (a.action === 'read') {
+    const text = withoutSecrets(fs.readFileSync(f.file, 'utf8'))
+    return `Transcript of “${f.title}” (${when(f.startedAt)}), automatic so some words may be misheard:\n${text.length > 24_000 ? `${text.slice(0, 24_000)}\n…(the rest is cut)` : text}`
+  }
+  const style = (['key', 'notes', 'study', 'actions'].includes(a.style ?? '') ? a.style : 'key') as SummaryStyle
+  const place = (['notes', 'file', 'none'].includes(a.place ?? '') ? a.place : 'notes') as SavePlace
+  const agent = a.ai ? enabledAgents().find((x) => x.name.toLowerCase().includes(a.ai!.toLowerCase())) : enabledAgents()[0]
+  showRecordingCard(f)
+  void summarizeRecording(f.id, style, place, agent?.id ?? '')
+  return `Writing ${style === 'study' ? 'a study guide' : style === 'actions' ? 'the action items' : style === 'notes' ? 'detailed notes' : 'the key points'} from “${f.title}” in the background${agent ? ` with ${agent.name}` : ''}; ${place === 'notes' ? 'they go to Apple Notes' : place === 'file' ? 'they go to Documents › Watson Notes' : 'they show here'} when ready. Nothing opens on your screen.`
+}
+
+/** What the user picked in the Library before asking (a recording, a note, a saved page): "it" means that. */
+let aboutForTurn: { kind: string; id: string; title: string } | null = null
+function aboutNote(): string {
+  const a = aboutForTurn
+  aboutForTurn = null
+  if (!a) return ''
+  return a.kind === 'recording'
+    ? `The user selected the recording “${a.title}” (id ${a.id}) in the Library before asking: "it", "this" or "the recording" mean it. Use the recordings tool with which = ${a.id}.`
+    : `The user selected “${a.title}” (${a.kind}) in the Library before asking: "it" or "this" mean it.`
+}
+
+/** The last thing that failed and can simply be run again ("try again" right after re-runs it, with no model call). */
+let lastFailed: { what: string; at: number; run: () => Promise<void> | void } | null = null
 
 /** The AI's notes for a recording: saved where the user chose, shown as written (no summary call). */
 /** Hand-offs made through an AI's connector: if it answers that it isn't connected, Watson shows how to connect it. */
@@ -4268,8 +4348,12 @@ async function takeRecordingAnswer(jobId: string, agent: string, reply: string):
   recordingJobs.delete(jobId)
   const f = recordings.get(r.id)
   if (!f) return null
+  return saveRecordingNotes(f, r, agent, await exactAnswer(agent, reply))
+}
+
+/** Saves an AI's notes for a recording where the user chose (Apple Notes, a Markdown file, or just shown). */
+async function saveRecordingNotes(f: Finished, r: { style: SummaryStyle; place: SavePlace }, agent: string, reply: string): Promise<{ spoken: string; panel: Panel }> {
   const title = fileTitle(f.title, f.startedAt)
-  reply = await exactAnswer(agent, reply)
   const base = { style: r.style, place: r.place, agent }
   let over: Partial<RecordingCardData> = { ...base, step: 'saved' }
   let spoken = `${agent} wrote up ${f.title}. It's on screen.`
@@ -4593,7 +4677,9 @@ async function dashboardTool(action: 'add' | 'remove', kind: DashKind, params: R
 
 // ---------------- IPC ----------------
 
-function askTyped(text: string) {
+function askTyped(text: string, about?: unknown) {
+  const a = about as { kind?: unknown; id?: unknown; title?: unknown } | undefined
+  aboutForTurn = a && typeof a.id === 'string' && typeof a.title === 'string' ? { kind: String(a.kind ?? 'item').slice(0, 20), id: a.id.slice(0, 80), title: a.title.slice(0, 120) } : null
   if (listening) helper.send('listen.cancel')
   listening = false
   void handleUtterance(String(text).slice(0, 4000), 'text')
@@ -4626,7 +4712,7 @@ function registerIpc() {
     const d = store.state.draft
     if (d) store.set({ draft: { ...d, text: String(text ?? '').slice(0, 8000) } })
   })
-  ipcMain.on('ui:ask', (_e, text: string) => askTyped(text))
+  ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
   // The menu bar popover.
   ipcMain.on('tray:ask', (_e, text: string) => {
     const t = String(text ?? '').trim()

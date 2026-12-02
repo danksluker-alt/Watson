@@ -510,9 +510,12 @@
   SpeechTranscriber (macOS 26+, on device) → `{ev:"record.text", src, text, at}`. No audio kept; segments go to
   userData/recordings/<id>.jsonl as they come, the transcript .txt at stop. Start/stop by voice is local
   (`matchRecordCommand`, no API call, nothing spoken); tray Record picks call vs lecture by running call apps
-  (`callOrLecture`). `recording` block → `summarizeRecording` = `delegations.start` with the .txt in `files`
-  (Send card first); `Delegations.deps.takeAnswer` skips the Haiku summary, the Copy button gives the Markdown
-  (`exactAnswer`), `notesHtml` → `createNoteHtml` (or a .md in Documents/Watson Notes). Fake helper: record.*,
+  (`callOrLecture`). `recording` block → `summarizeRecording` runs in the background (`src/main/backgroundAi.ts`
+  `answerInBackground`: the picked AI's own CLI when installed, `claude -p` / `codex exec` / `gemini -p` in an empty temp
+  folder with no tools, else Watson's `brain.oneShot`); nothing opens, no app or browser is typed into (a GUI hand-off
+  once failed on a signed-out Gemini page and took over the user's browser). `saveRecordingNotes` → `notesHtml` →
+  `createNoteHtml` (or a .md in Documents/Watson Notes). A failure sets the card's Try again and `lastFailed`; a plain
+  "try again" (`isRetry` in shared/quick.ts) re-runs exactly that with no model call. Fake helper: record.*,
   `notesMade`, `notesShown`, `recordings`.
 - Notch style (`pillShape: 'notch'`): `overlayPlacement` puts the window's top on the display's top edge
   (top centre, never dragged); `layout.notch`/`cap` (cap = the real camera housing from helper
@@ -1010,3 +1013,6 @@
   summarized by topic, no speaker attribution; a meeting while a call app runs records the call); just ended (45 min) →
   a box adding homework/follow-ups to School/Work. Edit = a one-second wiggle, − badge, size switch, ↑↓, drag, gallery
   sheet. e2e "Today: …" links a mock Google feed (`/calendar/ical/private-abc/basic.ics` in mock-api).
+- Recordings tool (`recordings`: list / read a transcript / notes in the background; `findRecording` by id, "today",
+  "latest" or title words). Library rows: a click picks one (`LibraryPick`, the ask box shows "About: …" and sends it as
+  `ask(text, about)` → `aboutNote()` on that turn's note); double-click opens; "Make notes" opens the recording card.

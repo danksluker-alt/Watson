@@ -108,7 +108,7 @@ const api: WatsonAPI = {
   },
   resumeRecording: () => ipcRenderer.send('recording:resume'),
   openVoiceSettings: () => ipcRenderer.send('ui:openVoiceSettings'),
-  ask: (text) => ipcRenderer.send('ui:ask', text),
+  ask: (text, about) => ipcRenderer.send('ui:ask', text, about),
   cancel: () => ipcRenderer.send('ui:cancel'),
   dismiss: () => ipcRenderer.send('ui:dismiss'),
   answerConfirm: (id, ok, hash, edited?: string) => ipcRenderer.send('ui:confirm', id, ok, hash, edited),
