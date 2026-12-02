@@ -119,7 +119,8 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const [turn, setTurn] = useState(0)
   const busy = Boolean(s && (s.recording || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
-  const tick = busy ? 1000 : s?.glance.nextEvent || s?.awake || (s?.nowPlaying && !s.nowPlaying.playing) ? 15_000 : 0
+  // A coding agent's note shows its minutes: they move too.
+  const tick = busy ? 1000 : s?.glance.nextEvent || s?.awake || (s?.nowPlaying && !s.nowPlaying.playing) || s?.coding?.sessions.some((x) => x.working) ? 15_000 : 0
   useEffect(() => {
     if (!tick) return
     setNow(Date.now()) // after a quiet spell, start from the real time

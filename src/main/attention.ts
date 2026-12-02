@@ -21,6 +21,8 @@ export type Pending = { spoken: string; panel: Panel | null; priority: Priority;
 /** What Watson is doing. `busy`: a turn is running, it's speaking, words are being said or a box is open. */
 export type Now = {
   busy: boolean
+  /** A card is put away in the pill, waiting for the user: only timers go ahead of it. */
+  held?: boolean
   /** A conversation is on: busy, a live conversation (even a quiet follow-up listen), or any listen. */
   conversing: boolean
 }
@@ -91,6 +93,7 @@ export class Attention {
   /** May an item of this priority be said now? */
   allowed(priority: Priority, now: Now): boolean {
     if (now.busy) return false
+    if (now.held) return priority === 'urgent'
     if (priority === 'turn' || priority === 'urgent') return true
     if (now.conversing) return false
     const quiet = this.clock() - this.lastTalk

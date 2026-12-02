@@ -45,11 +45,25 @@ export class Automations extends EventEmitter {
     this.changed()
   }
 
+  /** Missed sends/asks found before anyone listened (Watson was closed at their time). */
+  private missedEarly: AutomationItem[] = []
+  takeMissed(): AutomationItem[] {
+    const out = this.missedEarly
+    this.missedEarly = []
+    return out
+  }
+
   /** Anything whose time passed while Watson was closed or the Mac slept moves on without running. */
   catchUp() {
     for (const a of this.items) {
       // Up to 2 minutes late still runs (the timer takes it); only later ones move on.
       if (a.enabled && Date.now() - a.nextAt > 120_000) {
+        // A message you approved for that time, or a request to ask then, never goes silently: you're told it didn't.
+        if (a.action === 'send' || a.action === 'ask') {
+          // At startup nobody listens yet: kept for `takeMissed`.
+          if (this.listenerCount('missed')) this.emit('missed', { ...a })
+          else this.missedEarly.push({ ...a })
+        }
         const n = a.repeat === 'once' ? null : nextRun(a.time, a.repeat, Date.now())
         if (n) a.nextAt = n
         else a.enabled = false

@@ -9,3 +9,11 @@ test('pushFirst puts what the user clicked ahead of everything waiting', () => {
   assert.equal(a.takeFirst()?.spoken, 'the news you clicked')
   assert.equal(a.takeFirst()?.spoken, 'an answer')
 })
+
+test('a card put away in the pill holds everything back except a timer', () => {
+  const a = new Attention(() => 1_000_000)
+  const held = { busy: false, conversing: true, held: true }
+  assert.equal(a.allowed('answer', held), false)
+  assert.equal(a.allowed('turn', held), false)
+  assert.equal(a.allowed('urgent', held), true)
+})

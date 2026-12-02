@@ -452,7 +452,7 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
 
   if (!room.length) return null
   return (
-    <section className={`agent-room${awake || open ? ' room-awake' : ''}`} aria-label="Your AI team">
+    <section className={`agent-room${awake && !open ? ' room-awake' : ''}`} aria-label="Your AI team">
       <h3 className="agents-title">
         Your AI team
         {working > 0 && (

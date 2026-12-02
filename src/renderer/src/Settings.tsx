@@ -721,7 +721,7 @@ export function SettingsPage() {
           <Toggle on={s.echoCancellation} onChange={(v) => save({ echoCancellation: v })} />
         </Row>
         <Row label="Live talk waits for you" hint="Seconds of quiet before a live conversation ends">
-          <input type="number" className="narrow" min={10} max={300} value={s.liveIdleSeconds} onChange={(e) => save({ liveIdleSeconds: Math.max(10, Math.min(300, Number(e.target.value) || 45)) })} />
+          <SecondsInput value={s.liveIdleSeconds} min={10} max={300} fallback={45} onSave={(v) => save({ liveIdleSeconds: v })} />
         </Row>
         </Group>
 
@@ -809,5 +809,31 @@ export function SettingsPage() {
 
       <AboutGroup ui={{ Group, Row, Toggle }} />
     </div>
+  )
+}
+
+/** A number box that lets you type freely (no clamping per keystroke: "60" used to become 10, then 100) and saves the
+ *  clamped value on blur or Enter. */
+function SecondsInput({ value, min, max, fallback, onSave }: { value: number; min: number; max: number; fallback: number; onSave: (v: number) => void }) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const commit = () => {
+    const v = Math.max(min, Math.min(max, Math.round(Number(text)) || fallback))
+    setText(String(v))
+    if (v !== value) onSave(v)
+  }
+  return (
+    <input
+      type="number"
+      className="narrow"
+      min={min}
+      max={max}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur()
+      }}
+    />
   )
 }

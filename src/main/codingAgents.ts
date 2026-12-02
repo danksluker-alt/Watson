@@ -120,6 +120,8 @@ class CodingAgents {
 
   stop() {
     if (this.timer) clearInterval(this.timer)
+    if (this.pending) clearTimeout(this.pending)
+    this.pending = null
     for (const w of this.watchers) w.close()
     this.watchers = []
   }
@@ -303,8 +305,14 @@ class CodingAgents {
   }
 
   private publish(now: number) {
+    // Sessions quiet for longer than files are read for are let go (the map would grow as long as Watson runs).
+    for (const [f, st] of this.files) if (!st.session.working && now - st.session.lastAt > RECENT_MS) this.files.delete(f)
     const v = this.view(now)
-    const key = JSON.stringify(v)
+    // Every new log line moves the last-activity time and the token counts: only a new minute or another thousand
+    // tokens counts as a change, so the windows aren't refreshed twice a second while an agent works.
+    const key = JSON.stringify(v, (k, val) =>
+      k === 'lastAt' && typeof val === 'number' ? Math.floor(val / 60_000) : ['input', 'output', 'cacheRead', 'cacheWrite'].includes(k) && typeof val === 'number' ? Math.round(val / 1000) : val,
+    )
     if (key === this.lastView) return
     this.lastView = key
     this.deps?.changed(v)

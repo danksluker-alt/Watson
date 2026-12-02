@@ -240,18 +240,19 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
 /** "/words" in the composer: the front app's menu commands that match (main caches them briefly), run with Enter. */
 function useSlashCommands(text: string, clear: () => void) {
   const q = text.startsWith('/') ? text.slice(1).trim() : null
-  const [found, setFound] = useState<{ app: string; items: MenuEntry[] }>({ app: '', items: [] })
+  const [found, setFound] = useState<{ app: string; items: MenuEntry[]; q?: string }>({ app: '', items: [] })
   const [at, setAt] = useState(0)
   useEffect(() => {
     if (q === null) return setFound({ app: '', items: [] })
     let on = true
-    const t = setTimeout(() => void window.watson.menuSearch(q).then((r) => on && (setFound(r), setAt(0))).catch(() => {}), 120)
+    const t = setTimeout(() => void window.watson.menuSearch(q).then((r) => on && (setFound({ ...r, q }), setAt(0))).catch(() => {}), 120)
     return () => {
       on = false
       clearTimeout(t)
     }
   }, [q])
-  const items = q === null ? [] : found.items
+  // Only the list for what's typed now: Enter never runs a command from the previous search.
+  const items = q === null || found.q !== q ? [] : found.items
   return {
     app: found.app,
     items,
@@ -732,7 +733,8 @@ export function Overlay() {
   const cap = notch ? (s.layout.cap ?? 0) : 0
   // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
   // the camera, the time right of it. Hovering it opens the full note.
-  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hover && !s.arranging
+  // Not while hidden or handed over to the dashboard (its song bars would keep ticking unseen).
+  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hover && !s.arranging && !s.veiled && !s.homeAttached
   // A new song's title shows in the notch's centre for a moment (not on a real notch: that's the camera).
   const songTitle = peek && shown?.music && songShown === songKey && !(s.layout.housing ?? 0) ? shown.text : null
   const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && (!shown || peek)
@@ -753,7 +755,7 @@ export function Overlay() {
   const faceMood = hi && mood === 'rest' ? 'hello' : mood
   // A real notch hovered: no extra buttons at the ends. The orb's place becomes the dashboard button and Watson's
   // face becomes the live talk button, so both corners mirror each other.
-  const pairQuick = quick && face && realNotch && circle && !peek
+  const pairQuick = quick && realNotch && circle && !peek
   // With words in the pill, Watson's mark (the orb or the face) is also a way to the dashboard; at rest a click
   // on the circle still talks (the dashboard button shows on hover).
   const toDash = !circle && mode === 'pill'
@@ -980,7 +982,7 @@ export function Overlay() {
                 {/* Beside a real camera the marks sit in the wings (even the orb alone, with the face turned off). */}
                 <span className={(face || wings) && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}>
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
-                    <span className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`} {...(toDash ? { ...toDash, className: undefined } : {})}>
+                    <span {...(toDash ?? {})} className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`}>
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
                     </span>
                   ) : pairQuick ? (
@@ -997,14 +999,17 @@ export function Overlay() {
                       <Grid size={13} />
                     </button>
                   ) : (
-                  <span className={`pill-orb${toDash ? ' to-dash' : ''}`} {...(toDash ? { ...toDash, className: undefined } : {})}>
-                    <Orb
-                      phase={shown?.tone === 'job' ? 'thinking' : 'idle'}
-                      size={notch && circle ? 20 : circle ? 24 : 22}
-                      area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null}
-                      hold={Boolean(s.mode)}
-                      recording={s.recording?.state === 'recording' ? 'on' : s.recording?.state === 'paused' ? 'paused' : null}
-                    />
+                  <span {...(toDash ?? {})} className={`pill-orb${toDash ? ' to-dash' : ''}`}>
+                    {/* Stepped aside for AI logos or a song: not drawn at all (a hidden canvas still ran its frames). */}
+                    {!(!circle && (shown?.agents?.length || shown?.tone === 'music')) && (
+                      <Orb
+                        phase={shown?.tone === 'job' ? 'thinking' : 'idle'}
+                        size={notch && circle ? 20 : circle ? 24 : 22}
+                        area={s.mode ? { shape: s.mode.shape, color: s.mode.color } : null}
+                        hold={Boolean(s.mode)}
+                        recording={s.recording?.state === 'recording' ? 'on' : s.recording?.state === 'paused' ? 'paused' : null}
+                      />
+                    )}
                   </span>
                   )}
                   {s.parked?.quiet && !shown && <span className="pill-unsent-dot" aria-label="Unsent words" />}
@@ -1080,8 +1085,8 @@ export function Overlay() {
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
                   {face && !faceOnly && (notch || !circle) && !(notch && peek) && !faceAside && (
                     <span
+                      {...(toDash ?? {})}
                       className={`pill-face-slot${toDash ? ' to-dash' : ''}${pairQuick ? ' pair-btn pair-live' : ''}`}
-                      {...(toDash ? { ...toDash, className: undefined } : {})}
                       {...(pairQuick
                         ? {
                             role: 'button',
@@ -1097,6 +1102,21 @@ export function Overlay() {
                     >
                       <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
                     </span>
+                  )}
+                  {/* A real notch with the face turned off: the right corner is still live talk on hover. */}
+                  {!face && pairQuick && (
+                    <button
+                      className="pair-btn pair-dash pair-live-wave"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.watson.talkLive('')
+                      }}
+                      aria-label="Talk live"
+                      title="Talk live"
+                    >
+                      <Wave size={13} />
+                    </button>
                   )}
                 </span>
                 <AnimatePresence initial={false}>

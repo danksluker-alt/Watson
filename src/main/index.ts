@@ -840,7 +840,14 @@ function syncVeil() {
 // After the change has reached every listener (setting state inside one would let a stale copy win).
 store.on('change', () => setImmediate(syncVeil))
 // A card put away in the pill that got answered (by voice, or it went away): nothing waits any more.
-store.on('change', () => setImmediate(() => store.state.held && !waitsForUser() && store.set({ held: false })))
+store.on('change', () =>
+  setImmediate(() => {
+    if (!store.state.held || waitsForUser()) return
+    store.set({ held: false })
+    // What waited behind the card gets its turn now.
+    syncAttention()
+  }),
+)
 
 function setHidden(hidden: boolean) {
   setSettings({ hidden })
@@ -1675,6 +1682,8 @@ function goIdle() {
   clearTimer('followUp')
   store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null })
   liveTalk = false
+  // A new live call starts counting side remarks from zero.
+  silentRun = 0
   armCollapse()
   attention.delivering = false
   // Something that waited for the conversation to end (an answer, a routine) is read when its time comes.
@@ -1687,6 +1696,9 @@ function attentionNow(): Now {
   const s = store.state
   const words = s.phase === 'listening' && Boolean(s.transcript.trim())
   const busy = responding || speakingActive || s.phase === 'thinking' || s.phase === 'speaking' || words || (listening && listenKind === 'fresh') || Boolean(activeDraft()) || Boolean(s.dictating) || setup.active
+  // A card put away in the pill: what arrives meanwhile waits behind it (it would replace the card's panel); a timer
+  // still rings.
+  if (s.held) return { busy, conversing: true, held: true }
   // A live call that has gone quiet is a pause, not talk: an AI's answer that came in may be said in it.
   if (quietLiveListen()) return { busy, conversing: busy }
   return { busy, conversing: busy || liveTalk || listening || s.phase === 'listening' }
@@ -1796,7 +1808,8 @@ function syncWake() {
 function armCollapse() {
   clearTimer('collapse')
   timers.collapse = setTimeout(() => {
-    if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft() || setup.active) return armCollapse()
+    // A card put away in the pill (an ask box, a server's question) waits for the user, however long.
+    if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft() || setup.active || store.state.held || waitsForUser()) return armCollapse()
     store.set({ panel: null, reply: '', expanded: false, activity: [] })
   }, 90_000)
 }
@@ -2617,7 +2630,9 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       // Exactly what was approved: the same form, the same values, right before the press (the card may have waited in
       // the pill while the user switched tabs or edited fields).
       const again = await read().catch(() => null)
-      const same = again && again.title === now.title && again.buttons.includes(button) && JSON.stringify(again.fields.map((f) => [f.label, f.value])) === JSON.stringify(now.fields.map((f) => [f.label, f.value]))
+      // Private fields (a card number, a code) are the user's to type, as the card says: their values aren't compared.
+      const seen = (fs: FormField[]) => JSON.stringify(fs.map((f) => [f.label, isPrivateField(f) ? '' : f.value]))
+      const same = again && again.title === now.title && again.buttons.includes(button) && seen(again.fields) === seen(now.fields)
       if (!same) return 'Not submitted: the form on screen changed after the user approved it (another tab, or edited fields). Read it again and show it for a new OK.'
       await helper.request('form.submit', { bundleId: target.bundleId, button }, 15_000)
       show(now, 'submitted')
@@ -4958,9 +4973,11 @@ function registerIpc() {
     const e = menuCache.entries.find((x) => x.path.join('\u0000') === path.map(String).join('\u0000'))
     if (!e) return
     // Run by its exact entry (titles may hold "/" or "…", which a text match would split or tie).
-    void pressMenu({ bundleId: menuCache.bundleId, name: menuCache.name }, e).then((said) => {
-      if (!/^Done:/.test(said)) store.set({ notice: said.replace(/^UNVERIFIED: /, '') })
-    })
+    void pressMenu({ bundleId: menuCache.bundleId, name: menuCache.name }, e)
+      .then((said) => {
+        if (!/^Done:/.test(said)) store.set({ notice: said.replace(/^UNVERIFIED: /, '') })
+      })
+      .catch((err) => store.set({ notice: `That menu command didn't run: ${err instanceof Error ? err.message : String(err)}` }))
   })
   // Modes (the dashboard's Modes tab).
   ipcMain.handle('modes:list', () => ({ modes: modes.list(), active: modes.active()?.id ?? null }))
@@ -5674,6 +5691,16 @@ app.whenReady().then(() => {
   })
   automations.on('change', (list: AutomationItem[]) => store.set({ automations: list }))
   automations.on('run', (a: AutomationItem) => void runAutomation(a))
+  // A scheduled message or request whose time passed while the Mac slept or Watson was closed: never dropped quietly.
+  const missed = (a: AutomationItem) => {
+    const what = a.action === 'send' ? `Your scheduled message “${a.label}” wasn't sent` : `“${a.label}” didn't run`
+    const said = `${what}: the Mac was asleep or Watson was closed at ${a.time}.`
+    console.log(`[watson] scheduled ${a.action} missed (late after sleep)`)
+    notify(a.action === 'send' ? 'Message not sent' : 'Automation missed', said)
+    announce(said, null, 'background')
+  }
+  automations.on('missed', missed)
+  for (const a of automations.takeMissed()) missed(a)
   // Tests run one now (fake OS only).
   if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonRunAutomation?: (id: string) => Promise<void> }).__watsonRunAutomation = async (id) => {
     const a = automations.list().find((x) => x.id === id)
@@ -5746,15 +5773,20 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', () => openSettings())
-app.on('before-quit', () => {
+let quitSaved = false
+app.on('before-quit', (e) => {
   quitting = true
+  if (quitSaved) return
+  quitSaved = true
   // A recording going on is finished and saved now (its transcript and sound), not lost.
   recordings.saveNow()
   stopAwake(true)
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
-  // Website widgets stay signed in after the restart (their session cookies kept, then saved to disk).
-  void keepSignedIn()
+  // Website widgets stay signed in after the restart: their session cookies are kept and written to disk before the
+  // quit goes on (at most 1.5 s).
+  e.preventDefault()
+  void Promise.race([keepSignedIn().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit())
 })
 app.on('will-quit', () => {
   quitting = true

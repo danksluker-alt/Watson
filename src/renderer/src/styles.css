@@ -15990,12 +15990,22 @@ html[data-appearance='glass'] .card {
 .to-dash:active {
   transform: scale(0.94);
 }
-/* The × sits a clear step left of live talk, inside the room the pill keeps for it. */
+/* The × sits a clear step left of live talk, inside the room the pill keeps for it; with a song's controls or a
+   paused recording's Resume/Stop it keeps its own place beside them (never on top of Next or Resume). */
 .island.notch .pill-dismiss {
   right: 46px;
 }
+.island.notch .pill.music-quick .pill-dismiss {
+  right: 94px;
+}
+.island.notch .pill-dismiss.pill-resume {
+  right: 68px;
+}
 /* Beside a real camera notch the island is only as deep as the camera: the slots sit concentric with its lower corners
    (radius 18 at rest, 20 hovered, so 4 and 6 pt in), the camera between them. */
+.island-content > .pill .pill-core.pair {
+  max-width: none;
+}
 .island.notch-wings .pill-core.pair {
   padding: 0 4px;
   transition: padding 0.4s cubic-bezier(0.22, 1, 0.36, 1);

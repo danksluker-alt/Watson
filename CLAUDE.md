@@ -963,3 +963,14 @@
   Menus (`ax.menuPaths`/`ax.menuRun`) use `AX.menuApp` (no AXManualAccessibility/EnhancedUserInterface switched on in the
   user's app; 1 s timeout; the walk stops at 6 s). `ax.caret` asks the front app with a 0.25 s timeout (never set a
   timeout on the system-wide element: it becomes the global one).
+- Audit fixes (main): `automation` accepts `do: 'ask'` by voice; a held card counts for the arbiter (`Now.held`: only
+  `urgent` goes ahead) and `armCollapse` never clears it; when it's dealt with, `syncAttention()` runs; missed
+  `send`/`ask` automations emit `missed` (startup ones via `takeMissed`) → notification + background line; form submit
+  re-check ignores private fields' values; the "/" menu run catches errors; `silentRun` resets in `goIdle`; quit waits
+  ≤1.5 s for `keepSignedIn` (`quitSaved`); an MCP sign-in's cancel cancels only itself; coding agents publish only on a
+  new minute / 1k tokens and drop sessions idle past `RECENT_MS`.
+- Audit fixes (renderer): `toDash` props spread before `className` (else the classes were wiped); the orb isn't rendered
+  while stepped aside; notch × positions with music/resume; `.pill-core.pair` max-width none; a real notch with the face
+  off still gets the corner buttons (`.pair-live-wave`); no peek while veiled/handed over; the agents room is still while a
+  computer is open; coding notes tick; Settings number boxes commit on blur (`SecondsInput`); "/" results are tagged with
+  their query; the dashboard tab draws the face and the real notch's width like the overlay.

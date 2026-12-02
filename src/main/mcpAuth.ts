@@ -85,6 +85,7 @@ let waiting: { cancel: () => void } | null = null
  */
 export function waitForCode(provider: WatsonOAuth, service: string): { ready: Promise<void>; code: Promise<string>; cancel: () => void } {
   waiting?.cancel()
+  let mine: { cancel: () => void } | null = null
   let ready!: () => void
   let failed!: (e: Error) => void
   const readyP = new Promise<void>((res, rej) => ((ready = res), (failed = rej)))
@@ -110,6 +111,7 @@ export function waitForCode(provider: WatsonOAuth, service: string): { ready: Pr
       else resolve(value)
     }
     const me = { cancel: () => finish(new Error('Another sign-in started.'), '') }
+    mine = me
     waiting = me
     server.on('error', () => {
       const e = new Error(`Port ${MCP_AUTH_PORT} is busy on this Mac. Close what uses it and try again.`)
@@ -119,5 +121,6 @@ export function waitForCode(provider: WatsonOAuth, service: string): { ready: Pr
     server.listen(MCP_AUTH_PORT, '127.0.0.1', () => ready())
   })
   code.catch(() => {})
-  return { ready: readyP, code, cancel: () => waiting?.cancel() }
+  // Cancels this sign-in only (never a newer one that replaced it).
+  return { ready: readyP, code, cancel: () => (waiting === mine ? mine?.cancel() : undefined) }
 }

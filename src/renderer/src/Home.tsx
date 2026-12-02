@@ -13,6 +13,8 @@ import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
+import { Mascot } from './components/Mascot'
+import { notchWidths } from '@shared/notchSize'
 import { pillWidth, useLive } from './pill'
 import { Blocks } from './widgets/Blocks'
 import { BrainPage } from './BrainPage'
@@ -345,7 +347,12 @@ export function HomePage() {
   const tabNotch = st?.pillShape === 'notch'
   const tabRound = (st?.pillShape === 'circle' || tabNotch) && !tabLive
   const tabText = tabLive?.text ?? 'Watson'
-  const tabW = tabNotch && tabRound ? 124 : tabRound ? 38 : pillWidth(tabText)
+  // The tab is drawn like the overlay's pill: the same notch width (wings around a real camera), Watson's face where the
+  // overlay shows it, and the face's room at the end of a pill with words.
+  const tabFace = st?.face !== false
+  const tabHousing = tabNotch ? (st?.layout.housing ?? 0) : 0
+  const tabRealNotch = notchWidths(tabHousing).min > 0
+  const tabW = tabNotch && tabRound ? notchWidths(tabHousing).rest : tabRound ? 38 : pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0)
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTab] = useState<Tab>('today')
@@ -507,8 +514,13 @@ export function HomePage() {
       <span className="home-notch-flare right" aria-hidden />
       {/* The pill itself, as this window's tab: click to talk, like the pill. */}
       <button className={tabRound ? 'home-tab round' : 'home-tab'} onClick={() => window.watson.toggleListen()} aria-label="Talk to Watson" tabIndex={shape.attached.on ? 0 : -1}>
-        <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
+        {tabRound && tabRealNotch ? null : tabFace && (tabRound || (tabNotch && !tabRealNotch)) ? (
+          <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={tabNotch ? 24 : 26} still={Boolean(st?.faceStill)} />
+        ) : (
+          <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
+        )}
         {!tabRound && <span className="home-tab-text">{tabText}</span>}
+        {!tabRound && tabFace && !(tabNotch && !tabRealNotch) && <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={24} still={Boolean(st?.faceStill)} />}
       </button>
       <div className={`home${animClass}`}>
       <aside className="home-side">

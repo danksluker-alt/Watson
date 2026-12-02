@@ -247,7 +247,7 @@ const BrainInput = z.object({ action: z.enum(['remember', 'forget', 'correct', '
 const FindInput = z.object({ query: z.string().min(1) })
 const AutomationInput = z.object({
   action: z.enum(['create', 'list', 'delete']),
-  do: z.enum(['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce']).optional(),
+  do: z.enum(['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce', 'ask']).optional(),
   value: z.string().optional(),
   time: z.string().optional(),
   date: z.string().optional(),
