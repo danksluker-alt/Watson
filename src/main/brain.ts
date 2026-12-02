@@ -92,6 +92,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** Coding agents' status and plan limits (codingAgents.ts). */
+  coding?: (refreshLimits: boolean) => Promise<string>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
   /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
@@ -550,6 +552,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'coding_agents',
+      description:
+        'The coding agents the user runs themselves (Claude Code, Codex, Cursor, Copilot): which are working, on what project and request, how long, tokens, and how much of their Claude/Codex plan is left with reset times. For "what is Claude Code doing", "is Codex done", "how much Claude do I have left". Read only.',
+      input_schema: { type: 'object', properties: { refresh_limits: { type: 'boolean', description: 'Ask Claude Code for fresh plan usage (when the user asks about limits)' } } },
+    },
+    {
       name: 'battery',
       description: 'Show the Mac\'s battery level and charging state.',
       input_schema: { type: 'object', properties: {} },
@@ -823,7 +831,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
+  'battery', 'coding_agents', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1610,6 +1618,10 @@ export class Brain {
         if (!host.buildPrompt) return 'Building prompts isn\'t available here: use delegate.'
         const note = await host.buildPrompt(String(goal ?? ''), String(agent ?? ''), answers ? String(answers) : undefined)
         return outcome(handoffOutcome('delegate', agent, note), note)
+      }
+      case 'coding_agents': {
+        if (!host.coding) return 'Not available.'
+        return host.coding(Boolean((input as { refresh_limits?: boolean } | undefined)?.refresh_limits))
       }
       case 'battery': {
         const b = await battery()

@@ -73,6 +73,7 @@ import { dialog } from 'electron'
 import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
+import { codingAgents } from './codingAgents'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
@@ -1435,9 +1436,23 @@ function clearTimer(name: keyof typeof timers) {
   timers[name] = null
 }
 
+/** Watson speaks unless muted; a Live talk conversation always speaks (it's a call). */
+const voiceOn = () => !getSettings().muted || liveTalk
+
+/**
+ * Muted: something Watson would have said on its own (an AI's answer, a timer, a routine) also comes as a
+ * notification, unless Watson's own window is in front (the panel shows it there).
+ */
+function mutedNotice(text: string) {
+  if (voiceOn() || !text.trim() || !Notification.isSupported()) return
+  if (BrowserWindow.getFocusedWindow()) return
+  const body = text.replace(/\s+/g, ' ').trim()
+  new Notification({ title: 'Watson', body: body.length > 220 ? `${body.slice(0, 217)}…` : body, silent: false }).show()
+}
+
 function say(sentence: string) {
-  // Muted: the answer stays on screen instead of being read out.
-  if (getSettings().muted) {
+  // Muted (and not in Live talk): the answer stays on screen instead of being read out.
+  if (!voiceOn()) {
     if (!store.state.expanded) store.set({ expanded: true })
     return
   }
@@ -1522,7 +1537,8 @@ function speakText(text: string) {
 function setMuted(muted: boolean) {
   setSettings({ muted })
   console.log(`[watson] voice ${muted ? 'muted' : 'unmuted'}`)
-  if (muted && speakingActive) {
+  // Muting mid-sentence stops the voice, except in a Live talk call (that keeps talking).
+  if (muted && speakingActive && !liveTalk) {
     stopSpeech()
     speakingActive = false
     store.set({ expanded: true })
@@ -1705,6 +1721,7 @@ function deliverWaiting(force = false): boolean {
   attention.delivering = true
   inputMode = 'voice'
   store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
+  mutedNotice(next.spoken)
   speakText(next.spoken)
   return true
 }
@@ -2757,6 +2774,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const used = relevant.length ? ` It uses your ${relevant.map((k) => k.name).join(', ')} skill${relevant.length > 1 ? 's' : ''}.` : ''
       return `${note} The prompt is on the Send card to read or edit first.${used}`
     },
+    coding: async (refresh) => {
+      if (refresh) await codingAgents.refreshClaudeUsage()
+      return codingAgents.status()
+    },
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -2819,12 +2840,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   }
   try {
     const answer = await brain.respond(text, {
-      spoken: mode === 'voice',
+      // Muted (outside Live talk): the answer is read, not heard, so it's written for the screen.
+      spoken: mode === 'voice' && voiceOn(),
       signal: ac.signal,
       host,
       unprompted,
       noFree,
-      context: [delegations.recentContext(), droppedNote(), connectionsNote(text)].filter(Boolean).join('\n'),
+      context: [delegations.recentContext(), droppedNote(), connectionsNote(text), codingAgents.note()].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -5274,6 +5296,12 @@ app.whenReady().then(() => {
   if (!process.env.WATSON_FAKE_OS && !app.isDefaultProtocolClient('watson')) app.setAsDefaultProtocolClient('watson')
   if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonOpenUrl?: (u: string) => void }).__watsonOpenUrl = openWatsonUrl
   startConnections()
+  // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
+  codingAgents.start({ announce: (said) => announce(said, null, 'answer'), changed: (coding) => store.set({ coding }) })
+  ipcMain.handle('coding:refreshLimits', async () => {
+    await codingAgents.refreshClaudeUsage()
+    return codingAgents.view()
+  })
   createOverlay()
   restoreDraft()
   // A short draft left in the pill for more than 12 hours is let go; 20 words or more are kept.
@@ -5414,6 +5442,7 @@ app.on('will-quit', () => {
   pinned.stop()
   helper.stop()
   stopConnect()
+  codingAgents.stop()
   neural.unload()
 })
 app.on('window-all-closed', () => {

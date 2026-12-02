@@ -411,6 +411,12 @@ export type Glance = { nextEvent?: { title: string; start: number; end: number }
 /** files: dropped on the pill, going along with the words (their paths, never a copy). */
 export type Draft = { id: number; text: string; files?: import('./files').AttachedFile[] }
 
+/** Coding agents the user runs themselves (main/codingAgents.ts). */
+export type CodingView = {
+  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string }[]
+  limits: Partial<Record<'claude' | 'codex', import('./codingAgents').PlanLimit[]>>
+}
+
 export type UIState = {
   phase: Phase
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
@@ -420,6 +426,8 @@ export type UIState = {
   reply: string
   activity: Activity[]
   panel: Panel | null
+  /** Coding agents working (or finished in the last half hour) and plan limits. */
+  coding?: CodingView
   jobs: DelegationData[]
   /** What your AIs are waiting on you for (questions, approvals, file dialogs), newest last. */
   asks: import('./agentAsk').AgentAsk[]
@@ -932,6 +940,7 @@ export type WatsonAPI = {
     pickFolder: () => Promise<string | null>
   }
   answerElicit: (id: string, action: 'accept' | 'decline', values: Record<string, string | boolean>) => void
+  refreshCodingLimits: () => Promise<CodingView>
   /** The window was hidden (false) or shown again (true). */
   onWindowVisible: (cb: (visible: boolean) => void) => () => void
   /** Watson's Brain (the Brain tab): what Watson knows about the user, kept on this Mac. */

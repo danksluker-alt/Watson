@@ -193,6 +193,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...draft,
     ...queued,
     ...jobItems(s.jobs, now),
+    ...codingItems(s, now),
     ...timerItems(s.timers, now),
     ...awake,
     // Files kept on the shelf: last in line, there until they're dragged out or cleared.
@@ -207,6 +208,16 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   return list
 }
 const PAUSED_MS = 120_000
+
+/** Coding agents the user runs themselves: one note while any works ("Claude Code · Watson"), with how long. */
+function codingItems(s: UIState, now: number): LiveItem[] {
+  const working = (s.coding?.sessions ?? []).filter((x) => x.working)
+  if (!working.length) return []
+  const one = working[0]
+  const mins = one.startedAt ? Math.max(1, Math.round((now - one.startedAt) / 60_000)) : 0
+  const text = working.length > 1 ? `${working.length} coding agents working` : `${one.name} · ${short(one.project, 16)}${mins ? ` · ${mins} min` : ''}`
+  return [{ key: `coding-${working.map((x) => x.id).join('-')}`, text, tone: 'job', agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))], ...(one.task ? { sub: short(one.task, 34) } : {}) }]
+}
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
 // Orb (22) + gap (8) + text + even side padding (14 each), so the pair sits centred with equal margins.

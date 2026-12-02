@@ -500,7 +500,7 @@ export function SettingsPage() {
       </Group>
 
       <Group title="Voice" icon={<Speaker size={12} />} tone="pink">
-        <Row label="Mute Watson" hint="Answers are shown instead of spoken. Your Mac’s sound isn’t changed.">
+        <Row label="Mute Watson" hint="Watson answers in text and sends a notification instead of speaking. Live talk still speaks, since that’s a conversation. Your Mac’s sound isn’t changed.">
           <Toggle on={s.muted} onChange={(v) => { window.watson.setMuted(v); setS({ ...s, muted: v }) }} />
         </Row>
         <Row label="Character" hint="Who speaks: Watson the butler, Sparky (bright and quick), Terminal (a calm retro computer) or Whisper (soft, for late at night). Each has its own voice, pace and manner.">

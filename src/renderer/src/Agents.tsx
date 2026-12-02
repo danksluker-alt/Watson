@@ -2,6 +2,7 @@
 // come first, then what's still running, then the answered ones by day. Two rows of filter chips:
 // the Brain's areas (each hand-off matched to an area locally, by `matchArea`: no API call) and the
 // AI it went to.
+import { CodingAgents } from './CodingAgents'
 import { useEffect, useMemo, useState } from 'react'
 import type { BrainArea, BrainProfile } from '@shared/profile'
 import { matchArea } from '@shared/profile'
@@ -239,6 +240,7 @@ export function AgentsPage({ h, s, query }: { h: HistoryData; s: UIState | null;
   return (
     <div className="agents-page">
       {!query && <AgentRoom h={h} s={s} />}
+      {!query && <CodingAgents s={s} />}
       {waiting.length > 0 && (
         <section className="waiting-on-you agents-section">
           <h3 className="agents-title attention">

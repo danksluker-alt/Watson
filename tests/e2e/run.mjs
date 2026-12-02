@@ -43,6 +43,7 @@ const app = await _electron.launch({
     WATSON_FAKE_OS: '1',
     WATSON_USER_DATA: userData,
     WATSON_POLL_MS: '400',
+    WATSON_CODING_POLL_MS: '1000',
     WATSON_INVISIBLE: '1',
     // The natural voice uses a silent stand-in: no model, no download.
     WATSON_TTS: 'fake',
@@ -459,17 +460,25 @@ await scenario('An unsent message is kept when you click away', async () => {
   }
 })
 
-await scenario('Mute Watson: answers show instead of being spoken', async () => {
+await scenario('Mute Watson: dictated answers show instead of being spoken; Live talk still speaks', async () => {
   await overlay.evaluate(() => window.watson.setMuted(true))
   try {
-    await talk('How tall is the Eiffel Tower?')
+    // A dictated request while muted: text only.
+    await talk('How tall is the Eiffel Tower?', { review: true })
+    await overlay.waitForSelector('.draft textarea', { timeout: 8000 })
+    await until(async () => (await overlay.inputValue('.draft textarea')).includes('Eiffel'), 4000)
+    await overlay.press('.draft textarea', 'Enter')
     await overlay.waitForSelector('.reply', { timeout: 10_000 })
     await until(async () => (await overlay.textContent('.reply')).includes('330'), 10_000)
     await sleep(800)
     assert(!(await spokenText()).includes('330'), 'spoke while muted')
     assert(await overlay.$('.icon-btn.muted'), 'no muted button showing')
     await shot('01f-muted')
-    return 'the answer was on screen and nothing was spoken'
+    // Live talk is a conversation: it speaks even while muted.
+    await reset(true)
+    await talk('How tall is the Eiffel Tower?')
+    await until(async () => (await spokenText()).includes('330'), 10_000)
+    return 'a dictated answer was on screen and nothing was spoken; in Live talk the same answer was spoken'
   } finally {
     await overlay.evaluate(() => window.watson.setMuted(false))
   }
@@ -4856,6 +4865,45 @@ await scenario('Connections: copy from Claude, sign in to a web app, an AI’s c
       else delete process.env.WATSON_CLAUDE_CONFIG
     }, oldCfg)
   }
+})
+
+await scenario('Coding agents: Claude Code finishing a long task is said; a Codex plan near its limit steers hand-offs', async () => {
+  await closeHome()
+  await reset(true)
+  const home = path.join(userData, 'fake-home')
+  const proj = path.join(home, '.claude', 'projects', '-Users-dana-Developer-Watson')
+  fs.mkdirSync(proj, { recursive: true })
+  const log = path.join(proj, 'sess-1.jsonl')
+  const at = (ms) => new Date(Date.now() + ms).toISOString()
+  const line = (o) => fs.appendFileSync(log, `${JSON.stringify(o)}\n`)
+  line({ type: 'user', cwd: '/Users/dana/Developer/Watson', sessionId: 'sess-1', timestamp: at(-4 * 60_000), message: { role: 'user', content: 'Fix the flaky notch test' } })
+  line({ type: 'assistant', requestId: 'r1', timestamp: at(-3 * 60_000), message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1200, output_tokens: 300 }, content: [] } })
+  // Working: the pill says so.
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.working && x.project === 'Watson'), 8000)
+  const before = (await spokenText()).length
+  line({ type: 'assistant', requestId: 'r2', timestamp: at(0), message: { id: 'm2', stop_reason: 'end_turn', usage: { output_tokens: 40 }, content: [{ type: 'text', text: 'Fixed.' }] } })
+  await until(async () => (await spokenText()).slice(before).includes('Claude Code finished in Watson after 4 minutes'), 12_000)
+  // Codex near its 5-hour limit: the next turn's note says so (and nothing is added when plans are fine).
+  const cdir = path.join(home, '.codex', 'sessions', '2026', '12', '02')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.writeFileSync(path.join(cdir, 'rollout-x.jsonl'), [
+    { type: 'session_meta', payload: { id: 'x', cwd: '/Users/dana/site' } },
+    { type: 'event_msg', timestamp: at(-1000), payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 5000, output_tokens: 200 } }, rate_limits: { primary: { used_percent: 92, window_minutes: 300, resets_at: Math.round((Date.now() + 3600_000) / 1000) } } } },
+  ].map((o) => JSON.stringify(o)).join('\n') + '\n')
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.limits.codex?.[0]?.usedPercent === 92, 8000)
+  const n = (await apiRequests()).length
+  await overlay.evaluate(() => window.watson.ask('How tall is the Eiffel Tower?'))
+  await lastTurn(/^How tall is the Eiffel/)
+  const req = (await apiRequests()).slice(n).find((r) => r.text.startsWith('How tall'))
+  assert(/Codex\/ChatGPT's plan is at 92% of its 5-hour limit/.test(req.note), `note: ${req.note}`)
+  const win = await openHome()
+  await win.click('.home-side nav button:has-text("AI agents")')
+  await win.waitForSelector('.coding-agents .cg-row[data-kind="claude-code"]:has-text("Fix the flaky notch test")', { timeout: 5000 })
+  await win.waitForSelector('.coding-agents .cg-limit[data-tone="high"]:has-text("92%")', { timeout: 5000 })
+  await win.evaluate(() => document.querySelector('.coding-agents')?.scrollIntoView())
+  await winShot(win, '126-coding-agents')
+  await closeHome()
+  return 'the pill showed Claude Code working on Watson; its end was said ("finished in Watson after 4 minutes"); Codex at 92% went on the turn’s note; the dashboard lists both'
 })
 
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {

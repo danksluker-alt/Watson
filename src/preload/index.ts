@@ -273,6 +273,7 @@ const api: WatsonAPI = {
     pickFolder: () => ipcRenderer.invoke('connections:pickFolder'),
   },
   answerElicit: (id, action, values) => ipcRenderer.send('elicit:answer', id, action, values),
+  refreshCodingLimits: () => ipcRenderer.invoke('coding:refreshLimits'),
   // Connections (src/main/connect.ts).
   connect: {
     status: () => ipcRenderer.invoke('connect:status'),
