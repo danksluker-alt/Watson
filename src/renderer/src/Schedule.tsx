@@ -23,6 +23,7 @@ export function EventsCard({
   onCalendars,
   picker,
   pickerOpen,
+  hours,
 }: {
   events: CalEvent[] | null
   now: Date
@@ -30,6 +31,8 @@ export function EventsCard({
   onCalendars: () => void
   picker?: React.ReactNode
   pickerOpen?: boolean
+  /** Hours shown (the card's height, dragged from its corner); unset = fit to the day. */
+  hours?: number
 }) {
   const [open, setOpen] = useState<string | null>(null)
   // A just-made event (double-click) opens as soon as Calendar shows it.
@@ -57,7 +60,7 @@ export function EventsCard({
   // Today starts just before now, like Calendar's widget (what's over is above it).
   const todayOwn = hourRange(todays.filter((e) => !e.allDay && e.end > now.getTime()), now, days[0])
   // Both sides run the same number of hours, so the widget is one even height.
-  const span = Math.max(todayOwn.to - todayOwn.from, laterRange.to - laterRange.from)
+  const span = hours ?? Math.max(todayOwn.to - todayOwn.from, laterRange.to - laterRange.from)
   const grow = (r: { from: number; to: number }) => {
     const to = Math.min(24, r.from + span)
     return { from: Math.max(0, to - span), to }

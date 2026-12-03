@@ -13,8 +13,9 @@ type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
 const REACTIONS: Reaction[] = ['hop', 'wink', 'wow', 'spin']
 const REACTION_MOOD: Record<Reaction, Mood> = { hop: 'hello', wink: 'ok', wow: 'eager', spin: 'done' }
 import { moodOf } from '@shared/mascot'
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { createPortal } from 'react-dom'
 import type { CalEvent, HistoryData, Settings, UIState } from '@shared/types'
 import {
   activeView,
@@ -41,6 +42,9 @@ import {
   type TodayPrefs,
   type TodayView,
   type ViewIcon,
+  replaceCard,
+  replaceWithWidget,
+  setCardHours,
 } from '@shared/today'
 import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
@@ -211,6 +215,9 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
   const [penShown, setPenShown] = useState(false)
   const [faceEditor, setFaceEditor] = useState(false)
   const [faceMenu, setFaceMenu] = useState(false)
+  // Press and hold (or right-click) a card: its menu. Change… swaps it for another card in its place.
+  const [cardMenu, setCardMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [replacing, setReplacing] = useState<string | null>(null)
   const closeFaceMenu = useCallback(() => setFaceMenu(false), [])
   useEffect(() => {
     if (!reaction) return
@@ -407,6 +414,9 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
             onResize={() => save(resizeCard(p, view, c.id))}
             onRemove={() => save(removeCard(p, view, c.id))}
             onList={(l) => save(setCardList(p, view, c.id, l))}
+            onSize={(size) => size !== c.size && save(resizeCard(p, view, c.id, size))}
+            onHours={(hours) => save(setCardHours(p, view, c.id, hours))}
+            onMenu={(x, y) => setCardMenu({ id: c.id, x, y })}
             count={cards.length}
           >
             <CardBody
@@ -458,11 +468,37 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
         <GallerySheet
           p={p}
           view={view}
-          onClose={() => setSheet(null)}
-          onAdd={(k, list) => (save(addCard(p, view, k, list)), setSheet(null))}
-          onAddWidget={(k, params) => (save(addWidget(p, view, k, params)), setSheet(null))}
+          onClose={() => (setSheet(null), setReplacing(null))}
+          // From a card's hold menu (Change…): the pick takes that card's place.
+          onAdd={(k, list) => (save(replacing ? replaceCard(p, view, replacing, k, list) : addCard(p, view, k, list)), setSheet(null), setReplacing(null))}
+          onAddWidget={(k, params) => (save(replacing ? replaceWithWidget(p, view, replacing, k, params) : addWidget(p, view, k, params)), setSheet(null), setReplacing(null))}
         />
       )}
+      <AnimatePresence>
+        {cardMenu && (() => {
+          const at = cards.findIndex((x) => x.id === cardMenu.id)
+          const c = cards[at]
+          if (!c) return null
+          return (
+            <CardMenu
+              key="menu"
+              x={cardMenu.x}
+              y={cardMenu.y}
+              title={c.kind === 'widget' && c.widget ? c.widget.kind.replace(/^./, (x) => x.toUpperCase()) : CARD_INFO[c.kind].title}
+              onClose={() => setCardMenu(null)}
+              items={[
+                { label: 'Change…', act: () => (setReplacing(c.id), setSheet('gallery')) },
+                { label: c.size === 'half' ? 'Make it wide' : 'Make it half width', act: () => save(resizeCard(p, view, c.id)) },
+                ...(c.kind === 'events' && c.hours ? [{ label: 'Fit to my day', act: () => save(setCardHours(p, view, c.id, null)) }] : []),
+                ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, -1)) }] : []),
+                ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, 1)) }] : []),
+                { label: 'Edit Today', act: () => (setEditing(true), !p.edited && save({ ...p, edited: true })) },
+                { label: 'Remove', act: () => save(removeCard(p, view, c.id)), danger: true },
+              ]}
+            />
+          )
+        })()}
+      </AnimatePresence>
       {sheet === 'focus' && <FocusSheet p={p} s={s} onSave={save} onClose={() => setSheet(null)} />}
       {sheet === 'view' && <ViewSheet p={p} view={view} s={s} cals={cals} onSave={save} onClose={() => setSheet(null)} onAddCalendar={() => addCalendar('view')} />}
       {sheet === 'addCal' && (
@@ -581,22 +617,110 @@ function CardFrame(props: {
   onResize: () => void
   onRemove: () => void
   onList: (l: string) => void
+  onSize: (size: 'half' | 'full') => void
+  onHours: (hours: number | null) => void
+  onMenu: (x: number, y: number) => void
 }) {
   const { c, editing, shown } = props
   const [over, setOver] = useState(false)
+  const self = useRef<HTMLElement>(null)
+  // A drag outlives the render it started in: it always calls the newest handlers (each saves on the newest layout).
+  const latest = useRef(props)
+  latest.current = props
+  // Press and hold: the card sinks a little while held, then its menu opens (like the iPhone's). A held press never
+  // also clicks what's under it; a press on a button, a box or an event works as usual.
+  const [holding, setHolding] = useState(false)
+  const hold = useRef<{ x: number; y: number; t: ReturnType<typeof setTimeout>; fired: boolean } | null>(null)
+  const endHold = () => {
+    if (hold.current) clearTimeout(hold.current.t)
+    hold.current = null
+    setHolding(false)
+  }
+  const startHold = (e: React.PointerEvent) => {
+    if (editing || e.button !== 0) return
+    const t = e.target as HTMLElement
+    if (t.closest('button, input, textarea, select, a, [role="button"], .cal-lane, .card-grip, .ev-wrap')) return
+    const at = { x: e.clientX, y: e.clientY }
+    hold.current = {
+      ...at,
+      fired: false,
+      t: setTimeout(() => {
+        if (!hold.current) return
+        hold.current.fired = true
+        setHolding(false)
+        props.onMenu(at.x, at.y)
+      }, 480),
+    }
+    setTimeout(() => hold.current && !hold.current.fired && setHolding(true), 120)
+  }
+  // Drag the corner: wider or narrower (half / full), and the Schedule taller or shorter (hours shown).
+  const [sizing, setSizing] = useState(false)
+  const startSize = (e: React.PointerEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const el = self.current
+    const grid = el?.parentElement
+    if (!el || !grid) return
+    const g = grid.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const y0 = e.clientY
+    const h0 = c.hours ?? 8
+    let size = c.size
+    let hours = c.hours ?? null
+    setSizing(true)
+    const move = (m: PointerEvent) => {
+      // Past three quarters of the row: wide; back under the middle: half (a little dead zone so it never flickers).
+      const right = m.clientX - g.left
+      const next = right > g.width * 0.72 ? 'full' : right < g.width * 0.56 ? 'half' : size
+      if (next !== size && !(r.left - g.left > g.width * 0.4 && next === 'full')) {
+        size = next
+        latest.current.onSize(size)
+      }
+      if (c.kind === 'events') {
+        const h = Math.max(4, Math.min(12, Math.round(h0 + (m.clientY - y0) / 36)))
+        if (h !== hours) {
+          hours = h
+          latest.current.onHours(h)
+        }
+      }
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setSizing(false)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
   const [lists, setLists] = useState<string[] | null>(null)
   useEffect(() => {
     if (editing && c.kind === 'reminders' && !lists) void window.watson.todayReminders().then((r) => setLists(r.lists))
   }, [editing, c.kind, lists])
   return (
     <motion.section
+      ref={self}
       layout="position"
       transition={{ layout: { type: 'spring', visualDuration: 0.35, bounce: 0.15 } }}
-      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}`}
+      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}${holding ? ' holding' : ''}${sizing ? ' sizing' : ''}`}
       data-card={c.id}
       data-kind={c.kind}
       style={{ ['--wiggle-delay' as string]: `${(props.index % 4) * -0.09}s` }}
+      onPointerDown={startHold}
+      onPointerMove={(e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 6 && endHold()}
+      onPointerUp={endHold}
+      onPointerLeave={endHold}
+      onClickCapture={(e) => {
+        // The release after a held press opened the menu: it isn't a click on the card.
+        if (hold.current?.fired) e.stopPropagation()
+      }}
+      onContextMenu={(e) => {
+        if (editing) return
+        e.preventDefault()
+        endHold()
+        props.onMenu(e.clientX, e.clientY)
+      }}
     >
+      {!editing && <span className="card-grip" onPointerDown={startSize} title="Drag to resize" aria-hidden />}
       {/* Drag and drop on an inner layer (motion's own drag props would take the outer one's). */}
       <div
         className="card-drag"
@@ -701,7 +825,7 @@ function CardBody(props: {
     case 'now':
       return <NowCard s={s} now={now} onOpen={onOpen} />
     case 'events':
-      return <EventsCard events={props.events} now={now} calendars={props.cals} onCalendars={props.onCalendars} picker={props.picker} pickerOpen={props.calOpen} />
+      return <EventsCard events={props.events} now={now} calendars={props.cals} onCalendars={props.onCalendars} picker={props.picker} pickerOpen={props.calOpen} hours={c.hours} />
     case 'reminders':
       return <RemindersCard list={c.list} now={now} editing={editing} onOverdue={props.onOverdue} />
     case 'inbox':
@@ -740,5 +864,47 @@ function Chevron({ dir }: { dir: 'up' | 'down' }) {
     <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden style={dir === 'down' ? { transform: 'rotate(180deg)' } : undefined}>
       <path d="M3.5 10.5 8 6l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/** A card's menu (press and hold, or right-click): what you can do with it, right where you pressed. */
+function CardMenu({ x, y, title, items, onClose }: { x: number; y: number; title: string; items: { label: string; act: () => void; danger?: boolean }[]; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  // Kept on screen: opens left / up when there isn't room.
+  const left = Math.min(x, window.innerWidth - 220)
+  const top = Math.min(y, window.innerHeight - (items.length * 34 + 52))
+  return createPortal(
+    <div className="ctx-back card-menu-back" onPointerDown={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())}>
+      <motion.div
+        className="ctx-menu card-menu"
+        role="menu"
+        aria-label={`${title} card`}
+        style={{ left, top, transformOrigin: `${x - left}px ${y - top}px` }}
+        initial={{ opacity: 0, scale: 0.86, filter: 'blur(4px)' }}
+        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { type: 'spring', visualDuration: 0.26, bounce: 0.25 } }}
+        exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.14 } }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="card-menu-title">{title}</div>
+        {items.map((it) => (
+          <button
+            key={it.label}
+            role="menuitem"
+            className={it.danger ? 'danger' : ''}
+            onClick={() => {
+              onClose()
+              it.act()
+            }}
+          >
+            {it.label}
+          </button>
+        ))}
+      </motion.div>
+    </div>,
+    document.body,
   )
 }

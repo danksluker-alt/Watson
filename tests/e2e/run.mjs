@@ -3222,6 +3222,71 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   return `${hello}; ${events} events, ${done} done today, a reminder ticked off and one added; Work Focus → Work view (no School view on a Mac without school); edited and saved (${order.join(' → ')}); a Fitness view added and removed; a Google calendar linked (class on now → recorded); Sam added to People; Full Disk Access opened`
 })
 
+await scenario('Today cards: press and hold for a menu, swap a card in place, drag the corner to resize', async () => {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 800 }).catch(() => {})
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-card2.k-reminders .card-head', { timeout: 8000 })
+  const today = async () => (await overlay.evaluate(() => window.watson.getSettings())).today
+  const original = await today()
+  const layout = async () => {
+    const t = await today()
+    return t.layouts[(await win.getAttribute('.today-page', 'data-view')) ?? 'all'] ?? []
+  }
+  // Hold: the card sinks, then its menu opens where you pressed; the release doesn't click anything.
+  const head = await win.$eval('.today-card2.k-reminders .card-head h3', (el) => {
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return { x: r.right + 30, y: r.y + r.height / 2 }
+  })
+  let menu = null
+  for (let attempt = 1; attempt <= 3 && !menu; attempt++) {
+    await win.mouse.move(head.x, head.y)
+    await win.mouse.down()
+    await sleep(700)
+    await win.mouse.up()
+    menu = await win.waitForSelector('.card-menu', { timeout: 1500 }).catch(() => null)
+  }
+  assert(menu, 'holding the card opened no menu')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93k-today-hold-menu.png') })
+  const before = (await layout()).find((c) => c.kind === 'reminders')
+  await win.click(`.card-menu button:has-text("${before.size === 'half' ? 'Make it wide' : 'Make it half width'}")`)
+  await until(async () => ((await layout()).find((c) => c.id === before.id)?.size !== before.size ? true : null), 3000)
+  // Change…: another card takes its place (same position).
+  const at = (await layout()).findIndex((c) => c.id === before.id)
+  await win.click('.today-card2.k-reminders .card-head h3', { button: 'right' })
+  await win.click('.card-menu button:has-text("Change")')
+  await win.waitForSelector('.today-sheet .gallery-item[data-kind]', { timeout: 3000 })
+  const swap = await win.$eval('.today-sheet .gallery-item[data-kind]:not([data-kind="reminders"])', (el) => el.getAttribute('data-kind'))
+  await win.click(`.today-sheet .gallery-item[data-kind="${swap}"]`)
+  await until(async () => ((await layout())[at]?.kind === swap ? true : null), 3000).catch(async () => {
+    throw new Error(`after Change… to ${swap}, card ${at} is ${JSON.stringify((await layout()).map((c) => c.kind))}`)
+  })
+  assert(!(await layout()).some((c) => c.id === before.id), 'the old card stayed')
+  // The Schedule's corner: dragged down, it shows more hours.
+  await win.$eval('.today-card2.k-events', (el) => el.scrollIntoView({ block: 'center' }))
+  await win.hover('.today-card2.k-events')
+  await sleep(300)
+  const grip = await win.$eval('.today-card2.k-events', (el) => {
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.right - 13, r.bottom - 13)
+    return { x: r.right - 13, y: r.bottom - 13, hit: `${hit?.tagName}.${hit?.className}` }
+  })
+  assert(grip.hit.includes('card-grip'), `the corner is covered by ${grip.hit}`)
+  await win.mouse.move(grip.x, grip.y)
+  await win.mouse.down()
+  await win.mouse.move(grip.x, grip.y + 40, { steps: 4 })
+  await win.mouse.move(grip.x, grip.y + 80, { steps: 4 })
+  await win.mouse.up()
+  const ev = await until(async () => (await layout()).find((c) => c.kind === 'events' && c.hours) ?? null, 3000).catch(async () => {
+    throw new Error(`no hours after dragging the corner: ${JSON.stringify((await layout()).find((c) => c.kind === 'events'))}`)
+  })
+  assert(ev.hours === 10, `hours after dragging: ${ev.hours}`)
+  // Put things back for later scenarios.
+  await overlay.evaluate((t) => window.watson.setSettings({ today: t }), original)
+  return `held → menu → resized; Change… put ${swap} where Reminders was; the corner made the Schedule ${ev.hours} hours tall`
+})
+
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
   const win = await openHome()
   await win.click('nav button:has-text("Conversation")')

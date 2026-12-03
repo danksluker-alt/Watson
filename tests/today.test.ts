@@ -273,3 +273,25 @@ test("the Mac's Focuses become views once, and Today follows them", () => {
   assert.equal(syncFocusViews(removed, ['Church']), removed)
   assert.deepEqual(cleanToday(a).syncedFocuses, a.syncedFocuses)
 })
+
+test('a card keeps its own settings when another changes; hours and replace', async () => {
+  const { addWidget, cleanToday, replaceCard, replaceWithWidget, setCardHours, setCardList } = await import('../src/shared/today.ts')
+  const cardsOf = (q: ReturnType<typeof cleanToday>, v: 'all') => q.layouts[v] ?? []
+  let p = cleanToday(null)
+  p = addWidget(p, 'all', 'weather', { location: 'Lisbon' })
+  const rem = cardsOf(p, 'all').find((c) => c.kind === 'reminders')
+  if (rem) p = setCardList(p, 'all', rem.id, 'Work')
+  assert.ok(cardsOf(p, 'all').some((c) => c.kind === 'widget' && c.widget?.params.location === 'Lisbon'), 'the weather card lost its widget')
+  const ev = cardsOf(p, 'all').find((c) => c.kind === 'events')!
+  p = setCardHours(p, 'all', ev.id, 20)
+  assert.equal(cardsOf(p, 'all').find((c) => c.id === ev.id)?.hours, 12)
+  assert.equal(cardsOf(cleanToday(p), 'all').find((c) => c.id === ev.id)?.hours, 12, 'hours survive a reload')
+  p = setCardHours(p, 'all', ev.id, null)
+  assert.equal(cardsOf(p, 'all').find((c) => c.id === ev.id)?.hours, undefined)
+  const at = cardsOf(p, 'all').findIndex((c) => c.id === ev.id)
+  const swapped = replaceCard(p, 'all', ev.id, 'insights')
+  assert.equal(cardsOf(swapped, 'all')[at]?.kind, cardsOf(p, 'all').some((c) => c.kind === 'insights') ? cardsOf(swapped, 'all')[at]?.kind : 'insights')
+  const w = replaceWithWidget(p, 'all', ev.id, 'stock', { symbol: 'TSLA' })
+  assert.equal(cardsOf(w, 'all')[at]?.widget?.params.symbol, 'TSLA')
+  assert.ok(!cardsOf(w, 'all').some((c) => c.id === ev.id))
+})

@@ -51,7 +51,8 @@ export const TODAY_WIDGETS: { kind: string; name: string; about: string; param?:
 ]
 
 export type CardSize = 'half' | 'full'
-export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string; widget?: { kind: string; params: Record<string, string> } }
+/** `hours`: how many hours the Schedule card shows (its height, dragged from its corner); 4–12, unset = automatic. */
+export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string; hours?: number; widget?: { kind: string; params: Record<string, string> } }
 
 /** A calendar shown on Today: an Apple one by its name, or a linked feed (Google, Outlook…) by its id. */
 export type CalendarKey = `apple:${string}` | `feed:${string}`
@@ -175,6 +176,7 @@ function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
       size: (c.size === 'full' ? 'full' : 'half') as CardSize,
       ...(typeof c.list === 'string' && c.list.trim() ? { list: c.list.trim().slice(0, 60) } : {}),
       ...(c.kind === 'widget' && cleanWidget(c.widget) ? { widget: cleanWidget(c.widget)! } : {}),
+      ...(c.kind === 'events' && typeof c.hours === 'number' && c.hours >= 4 && c.hours <= 12 ? { hours: Math.round(c.hours) } : {}),
     }))
     .filter((c) => c.kind !== 'widget' || c.widget)
     .filter((c) => {
@@ -273,9 +275,43 @@ export function setCardList(p: TodayPrefs, view: TodayView, id: string, list: st
     p,
     view,
     cardsOf(p, view)
-      .map((c) => (c.id === id ? { ...c, list: list.trim() || undefined } : c))
-      .map((c) => (c.list ? c : { id: c.id, kind: c.kind, size: c.size })),
+      .map((c) => {
+        if (c.id !== id) return c
+        // Only this card's list changes (other cards keep their widget, hours…).
+        const { list: _old, ...rest } = c
+        return list.trim() ? { ...rest, list: list.trim() } : rest
+      }),
   )
+}
+
+/** The Schedule card's height in hours (4–12), from dragging its corner; null = automatic. */
+export function setCardHours(p: TodayPrefs, view: TodayView, id: string, hours: number | null): TodayPrefs {
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => {
+      if (c.id !== id) return c
+      const { hours: _old, ...rest } = c
+      return hours === null ? rest : { ...rest, hours: Math.max(4, Math.min(12, Math.round(hours))) }
+    }),
+  )
+}
+
+/** Swaps a card for another kind in the same place (press and hold → Change). */
+export function replaceCard(p: TodayPrefs, view: TodayView, id: string, kind: CardKind, list?: string): TodayPrefs {
+  const have = cardsOf(p, view)
+  const at = have.findIndex((c) => c.id === id)
+  if (at < 0) return addCard(p, view, kind, list)
+  const without = withLayout(p, view, have.filter((c) => c.id !== id))
+  return addCard(without, view, kind, list, at)
+}
+
+/** Swaps a card for a widget card in the same place. */
+export function replaceWithWidget(p: TodayPrefs, view: TodayView, id: string, kind: string, params: Record<string, string> = {}): TodayPrefs {
+  const have = cardsOf(p, view)
+  const at = have.findIndex((c) => c.id === id)
+  const without = at < 0 ? p : withLayout(p, view, have.filter((c) => c.id !== id))
+  return addWidget(without, view, kind, params, at < 0 ? undefined : at)
 }
 
 /** Adds a card (at the end, or at `at`); a single card already there just stays. */

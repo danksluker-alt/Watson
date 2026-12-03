@@ -22188,3 +22188,96 @@ button.ag-stat:hover {
   align-self: stretch;
   justify-content: center;
 }
+
+/* ---- Today: press and hold a card for its menu; drag its corner to resize ---- */
+.today-card2 {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+}
+.today-card2.holding {
+  transform: scale(0.975);
+  box-shadow:
+    inset 0 0 0 0.5px var(--hairline),
+    0 0 0 1px rgba(var(--accent-rgb), 0.35),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+  transition-duration: 0.36s;
+}
+.today-card2.sizing {
+  box-shadow:
+    inset 0 0 0 0.5px var(--hairline),
+    0 0 0 1.5px rgba(var(--accent-rgb), 0.6);
+  user-select: none;
+}
+/* The corner handle: an iOS-style arc at the lower right, there while the pointer is on the card. */
+.card-grip {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 6;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.card-grip::before {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 11px;
+  height: 11px;
+  border-right: 2.5px solid rgba(255, 255, 255, 0.5);
+  border-bottom: 2.5px solid rgba(255, 255, 255, 0.5);
+  border-bottom-right-radius: 9px;
+}
+.today-card2:hover .card-grip,
+.today-card2.sizing .card-grip {
+  opacity: 1;
+}
+.card-grip:hover::before,
+.today-card2.sizing .card-grip::before {
+  border-color: rgba(255, 255, 255, 0.9);
+}
+.card-menu {
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 14px;
+  animation: none;
+}
+.card-menu-title {
+  padding: 6px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--label-3);
+}
+.card-menu button {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--label);
+  font: 500 13px/32px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.card-menu button:hover {
+  background: rgba(var(--accent-rgb), 0.85);
+  color: #fff;
+}
+.card-menu button.danger {
+  color: #ff6961;
+}
+.card-menu button.danger:hover {
+  background: #ff453a;
+  color: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-card2.holding {
+    transform: none;
+  }
+}

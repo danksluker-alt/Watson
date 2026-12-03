@@ -1210,3 +1210,10 @@
 - Reminders tick off with a small celebration (check draws, sparks `.rem-burst`, row glow, strike-through), rows fold away
   via AnimatePresence. Today's event editor is iPhone-style (Cancel / Done, grouped rows, a switch, Delete Event) and
   opens/closes with a height spring (`.ev-wrap`). The widgets card skips widgets that have a card of their own (`ownCards`).
+- Today cards: press and hold (480 ms, never on a button/box/event) or right-click = `CardMenu` (Change… = the gallery in
+  replace mode via `replaceCard`/`replaceWithWidget`, wide/half, move, Fit to my day, Edit Today, Remove). The corner
+  `.card-grip` drags: past ~72% of the row = wide, under ~56% = half; the Schedule's height in hours (`TodayCard.hours`,
+  4–12, `setCardHours`; EventsCard `hours`). Drags call the newest handlers (`latest` ref). `setCardList` only touches its
+  own card (it used to strip other cards' widget settings).
+- Hovered pill/notch words: `.pill-core` is only limited when the note is too long for the widest pill (`noteCapped`);
+  limiting every note by `calc(100% − …)` cut the words the instant the pointer arrived (the island hadn't grown) = jump.

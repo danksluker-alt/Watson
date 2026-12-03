@@ -786,6 +786,8 @@ export function Overlay() {
   const faceW = face && mode === 'pill' && !circle && !faceAside && !faceOnly ? 32 : 0
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
+  // The words need more room than the widest pill gives (pillWidth stops at 360).
+  const noteCapped = !circle && pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText) >= 360
   const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
@@ -1023,7 +1025,10 @@ export function Overlay() {
                   className={(face || wings) && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}
                   // Hovered words: the hover buttons sit 9 px in from each end (28 px wide), so the words, the face and the
                   // logos keep clear of them however long the text is (a long note used to slide under the dashboard button).
-                  style={quick && !circle ? { maxWidth: `calc(100% - ${2 * QUICK_CLEAR + quickExtra}px)` } : undefined}
+                  // Only a note too long for the island (at its widest) is held back: limiting every note cut its words short the
+                  // instant the pointer arrived (the island hadn't grown yet), so everything jumped to a new centre. A note
+                  // that fits keeps its size and the island simply grows around it.
+                  style={quick && !circle && noteCapped ? { maxWidth: `calc(100% - ${2 * QUICK_CLEAR + quickExtra}px)` } : undefined}
                 >
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
                     <motion.span
