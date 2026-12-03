@@ -6205,8 +6205,18 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   await shot('144-toolbox-shelf')
   await key('6')
   await until(async () => (await onTab()) === 'reminders', 2000)
+  // + adds one: it shows at once, and the count follows.
+  await overlay.click('.tb-add-open')
+  await overlay.fill('.tb-add-input', 'Pick up the dry cleaning')
+  await overlay.press('.tb-add-input', 'Enter')
+  await overlay.waitForSelector('.tb-reminder:has-text("Pick up the dry cleaning")', { timeout: 4000 })
+  const added = (await overlay.evaluate(() => window.watson.todayReminders())).items.find((r) => r.title === 'Pick up the dry cleaning')
+  assert(added, 'the reminder was not added')
+  // Typing in the box never switched tabs (digits and arrows are the tab keys elsewhere).
+  assert((await onTab()) === 'reminders', 'typing switched the tab')
   await sleep(300)
   await shot('145-toolbox-reminders')
+  await overlay.evaluate((r) => window.watson.completeReminder(r.title, r.id), added)
   await key('7')
   await until(async () => (await onTab()) === 'calendar', 2000)
   // Calendar: the month with today marked, today's events; the call on now says Live and has Join (its Meet link, not the agenda).

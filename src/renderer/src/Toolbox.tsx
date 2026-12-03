@@ -567,10 +567,19 @@ function dueWord(due: number | undefined, now: number): string {
 
 function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: string } | null; reload: () => void }) {
   const [done, setDone] = useState<Set<string>>(new Set())
+  const [adding, setAdding] = useState(false)
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [added, setAdded] = useState<string[]>([])
   const now = Date.now()
   if (!data) return <Empty> </Empty>
-  const items = data.items.filter((r) => !done.has(r.id))
-  if (!items.length) return <Empty>{data.note ?? 'No open reminders'}</Empty>
+  // What you just added stays on top (an undated reminder would sort to the bottom of a long list).
+  const rank = (r: Reminder) => {
+    const i = added.lastIndexOf(r.title)
+    return i < 0 ? Infinity : added.length - i
+  }
+  const items = data.items.filter((r) => !done.has(r.id)).sort((a, b) => rank(a) - rank(b))
   const tick = (r: Reminder) => {
     setDone((d) => new Set(d).add(r.id))
     void window.watson.completeReminder(r.title, r.id).then((res) => {
@@ -578,17 +587,78 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
       reload()
     })
   }
+  const add = () => {
+    const t = text.trim()
+    if (!t || busy) return
+    setBusy(true)
+    setError('')
+    void window.watson
+      .addTodayReminder(t)
+      .then((r) => {
+        if (r.ok) {
+          setText('')
+          setAdded((a) => [...a, t])
+          reload()
+        } else setError(r.error ?? 'That reminder wasn’t added.')
+      })
+      .catch(() => setError('That reminder wasn’t added.'))
+      .finally(() => setBusy(false))
+  }
   return (
-    <div className="tb-scroll tb-rows tb-reminders">
-      {items.slice(0, 40).map((r) => (
-        <div key={r.id} className="tb-row tb-reminder">
-          <button className="tb-check" style={{ color: r.color || undefined }} onClick={() => tick(r)} aria-label={`Done: ${r.title}`} title="Mark done" />
-          <span className="tb-row-text">
-            <span className="tb-row-main">{r.title}</span>
-            <span className="tb-line">{[dueWord(r.due, now), r.list].filter(Boolean).join(' · ')}</span>
-          </span>
+    <div className="tb-reminders-tab">
+      <div className="tb-add">
+        {adding ? (
+          <>
+            <span className="tb-check ghost" aria-hidden />
+            <input
+              autoFocus
+              className="tb-add-input"
+              value={text}
+              placeholder="New reminder"
+              aria-label="New reminder"
+              disabled={busy}
+              onFocus={() => window.watson.focus()}
+              onChange={(e) => {
+                setText(e.target.value)
+                setError('')
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') add()
+                if (e.key === 'Escape' && !text) {
+                  e.stopPropagation()
+                  setAdding(false)
+                }
+              }}
+            />
+            {error && <span className="tb-add-error">{error}</span>}
+            <button className="tb-btn wide small" onClick={add} disabled={!text.trim() || busy}>
+              Add
+            </button>
+          </>
+        ) : (
+          <button className="tb-add-open" onClick={() => setAdding(true)}>
+            <span className="tb-btn small" aria-hidden>
+              +
+            </span>
+            New reminder
+          </button>
+        )}
+      </div>
+      {!items.length ? (
+        <Empty>{data.note ?? 'No open reminders'}</Empty>
+      ) : (
+        <div className="tb-scroll tb-rows tb-reminders">
+          {items.slice(0, 40).map((r) => (
+            <div key={r.id} className="tb-row tb-reminder">
+              <button className="tb-check" style={{ color: r.color || undefined }} onClick={() => tick(r)} aria-label={`Done: ${r.title}`} title="Mark done" />
+              <span className="tb-row-text">
+                <span className="tb-row-main">{r.title}</span>
+                <span className="tb-line">{[dueWord(r.due, now), r.list].filter(Boolean).join(' · ')}</span>
+              </span>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   )
 }

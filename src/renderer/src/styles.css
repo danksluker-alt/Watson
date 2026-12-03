@@ -23680,3 +23680,66 @@ button.tb-row:hover,
 .ask-voice:hover {
   color: var(--label-2);
 }
+
+/* Toolbox → Reminders: a "New reminder" line on top (a + that becomes a box), then the open ones. */
+.tb-reminders-tab {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tb-reminders-tab .tb-reminders {
+  flex: 1;
+}
+.tb-add {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 8px;
+}
+.tb-add-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  font-size: 13px;
+  color: var(--label-3);
+  cursor: pointer;
+}
+.tb-add-open .tb-btn {
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+  line-height: 1;
+}
+.tb-add-open:hover {
+  color: var(--label);
+}
+.tb-check.ghost {
+  cursor: default;
+  opacity: 0.35;
+  color: var(--label-3);
+}
+.tb-add-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  font-size: 13px;
+  color: var(--label);
+  background: none;
+  border: 0;
+  outline: none;
+}
+.tb-add-input::placeholder {
+  color: var(--label-3);
+}
+.tb-add-error {
+  flex: none;
+  max-width: 45%;
+  font-size: 11px;
+  color: #ff8a80;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
