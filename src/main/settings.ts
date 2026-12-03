@@ -26,6 +26,8 @@ function unitsFromLocale(): 'C' | 'F' {
 export const DEFAULT_SETTINGS: Settings = {
   hotkey: 'Alt+Space',
   reviewHotkey: 'Alt+Shift+Space',
+  // ⌃⌥T: not taken by macOS, types no character (⌥ letters do), clear of the talk keys and ⌃⌘V.
+  toolboxHotkey: 'Control+Alt+T',
   // Click or ⌥Space opens dictation: nothing is sent until you press Send.
   inputMode: 'review',
   wakeWord: false,

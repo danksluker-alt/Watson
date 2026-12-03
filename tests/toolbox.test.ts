@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  agoShort,
+  aiItems,
+  alertChips,
+  clipCounts,
+  clipKind,
+  clipTitle,
+  clipUrl,
+  elapsed,
+  fileCounts,
+  fileGroup,
+  filterAlerts,
+  filterClips,
+  filterFiles,
+  shelfLine,
+  tabCounts,
+  tabForKey,
+  tempAt,
+  timelineDots,
+  TOOLBOX_TABS,
+} from '../src/shared/toolbox.ts'
+
+const T = Date.parse('2026-12-03T12:00:00Z')
+
+test('tab counts: zero or missing shows no badge; Home and Notes never have one', () => {
+  const c = tabCounts({ ai: 2, alerts: 6, clips: 0, shelf: 3, reminders: 4 })
+  assert.deepEqual(c, { home: null, ai: 2, alerts: 6, clipboard: null, shelf: 3, reminders: 4, notes: null, timer: null })
+})
+
+test('keys: arrows wrap round, 1–8 pick a tab, other keys do nothing', () => {
+  assert.equal(TOOLBOX_TABS.length, 8)
+  assert.equal(tabForKey('ArrowRight', 'home'), 'ai')
+  assert.equal(tabForKey('ArrowLeft', 'home'), 'timer')
+  assert.equal(tabForKey('ArrowRight', 'timer'), 'home')
+  assert.equal(tabForKey('5', 'home'), 'shelf')
+  assert.equal(tabForKey('8', 'home'), 'timer')
+  assert.equal(tabForKey('9', 'home'), null)
+  assert.equal(tabForKey('a', 'home'), null)
+})
+
+test('clips: one address is a link, anything else text; counts and filters follow', () => {
+  assert.equal(clipKind('https://example.com/report?q=1'), 'link')
+  assert.equal(clipKind('  www.byu.edu  '), 'link')
+  assert.equal(clipKind('see https://example.com'), 'text')
+  assert.equal(clipKind('javascript:alert(1)'), 'text')
+  assert.equal(clipUrl('www.byu.edu'), 'https://www.byu.edu/')
+  assert.equal(clipUrl('ftp://x.org/a'), null)
+  assert.equal(clipTitle('https://www.example.com/report'), 'example.com/report')
+  assert.equal(clipTitle('\n\n  Meeting   notes: ship Friday\nmore'), 'Meeting notes: ship Friday')
+  const list = [
+    { id: 'a', text: 'https://a.com', at: T, chars: 13 },
+    { id: 'b', text: 'Hello there', at: T, chars: 11 },
+    { id: 'c', text: 'www.b.com/x', at: T, chars: 11 },
+  ]
+  assert.deepEqual(clipCounts(list), { all: 3, text: 1, link: 2 })
+  assert.deepEqual(filterClips(list, 'link').map((c) => c.id), ['a', 'c'])
+  assert.deepEqual(filterClips(list, 'text').map((c) => c.id), ['b'])
+  assert.equal(filterClips(list, 'all').length, 3)
+})
+
+test('shelf files: images, documents and the rest', () => {
+  assert.equal(fileGroup('image'), 'image')
+  assert.equal(fileGroup('pdf'), 'document')
+  assert.equal(fileGroup('text'), 'document')
+  assert.equal(fileGroup('archive'), 'other')
+  const files = [{ kind: 'image' as const }, { kind: 'image' as const }, { kind: 'pdf' as const }, { kind: 'archive' as const }]
+  assert.deepEqual(fileCounts(files), { all: 4, image: 2, document: 1, other: 1 })
+  assert.equal(filterFiles(files, 'image').length, 2)
+  assert.equal(shelfLine(files), '2 images · 1 document · 1 other file')
+  assert.equal(shelfLine([{ kind: 'doc' as const }]), '1 document')
+  assert.equal(shelfLine([]), '')
+})
+
+test('alerts: chips by place (most first), filter, timeline over 12 hours', () => {
+  const a = (key: string, source: string, label: string, at: number) => ({ key, source, label, from: 'x', text: 'y', at })
+  const list = [a('1', 'app:slack', 'Slack', T - 60_000), a('2', 'app:mail', 'Mail', T - 30_000), a('3', 'app:slack', 'Slack', T - 3 * 3600_000)]
+  assert.deepEqual(alertChips(list), [
+    { id: 'all', label: 'All', count: 3 },
+    { id: 'app:slack', label: 'Slack', count: 2 },
+    { id: 'app:mail', label: 'Mail', count: 1 },
+  ])
+  assert.deepEqual(filterAlerts(list, 'app:mail').map((x) => x.key), ['2'])
+  assert.equal(filterAlerts(list, 'all').length, 3)
+  assert.deepEqual(timelineDots([T, T - 6 * 3600_000, T - 13 * 3600_000, T + 1000], T), [1, 0.5])
+})
+
+test('AI work: live hand-offs first with their status, then working coding sessions with their last 3 steps', () => {
+  const jobs = [
+    { jobId: 'j1', agent: 'Claude', prompt: 'Summarise   the report', status: 'waiting', reply: 'Intro\n\n- Revenue up 12%', startedAt: T - 60_000 },
+    { jobId: 'j2', agent: 'Grok', prompt: 'old', status: 'done' },
+  ]
+  const sessions = [
+    { kind: 'codex', name: 'Codex', id: 's1', project: 'Watson', task: 'Fix tests', working: true, lastAt: T, steps: [1, 2, 3, 4].map((n) => ({ at: T, text: `step ${n}` })) },
+    { kind: 'claude-code', name: 'Claude Code', id: 's2', project: 'Other', working: false, lastAt: T },
+  ]
+  const items = aiItems(jobs, sessions)
+  assert.equal(items.length, 2)
+  assert.deepEqual(items[0], { key: 'job-j1', kind: 'handoff', agent: 'Claude', mark: 'Claude', task: 'Summarise the report', steps: ['Sent by Watson', 'Working on it', 'Revenue up 12%'], startedAt: T - 60_000, jobId: 'j1' })
+  assert.equal(items[1].kind, 'coding')
+  assert.equal(items[1].mark, 'ChatGPT')
+  assert.deepEqual(items[1].steps, ['step 2', 'step 3', 'step 4'])
+  assert.equal(items[1].jobId, undefined)
+})
+
+test('words: short ages, elapsed time, the temperature bar', () => {
+  assert.equal(agoShort(T - 10_000, T), 'now')
+  assert.equal(agoShort(T - 4 * 60_000, T), '4 min')
+  assert.equal(agoShort(T - 2 * 3600_000, T), '2 h')
+  assert.equal(agoShort(T - 50 * 3600_000, T), '2 d')
+  assert.equal(elapsed(42_000), '0:42')
+  assert.equal(elapsed(12 * 60_000 + 5000), '12:05')
+  assert.equal(elapsed(3730_000), '1:02:10')
+  assert.equal(tempAt(10, 20, 15), 0.5)
+  assert.equal(tempAt(10, 20, 30), 1)
+  assert.equal(tempAt(10, 10, 10), 0.5)
+})

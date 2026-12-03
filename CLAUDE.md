@@ -1279,3 +1279,16 @@
   `.light-spill` (Light.tsx) = a dotted frosted glow spilling out under the island: a mint flash on done, red on error,
   blue on notice, steady amber while a card waits. AirPods peeks show `BatteryBars` (components/Readouts.tsx); a timer
   peek in the notch shows its time as LED dots (`DotClock`, 5×7 font in src/shared/dotMatrix.ts, `clockIn`).
+- Toolbox (setting `toolboxHotkey`, default ⌃⌥T = `Control+Alt+T`: free in macOS, types no character, clear of the talk
+  keys and ⌃⌘V; Settings → Advanced → Shortcuts; menu item "Toolbox" in `watsonMenu`): `toggleToolbox` (index.ts) sets
+  `UIState.toolbox` → island mode `toolbox` (`modeOf`, before tucked/held; a card, a ringing timer or a non-idle phase wins),
+  a `layer()` in Overlay.tsx with `Toolbox.tsx` (640 wide, fixed 184 px body so tabs never resize the island). Tabs: Home
+  (now playing + controls, first AI at work, weather via `dashPreview('weather')`, clock + next event), AI work (`aiItems`:
+  live hand-offs, Stop = `toolbox:stopJob` → `Delegations.stopJob` (cancelJob, else stops waiting; never the user's coding
+  agents), then working coding sessions, last 3 steps), Alerts (`alerts:get`, chips per place, 12 h dot timeline, a row →
+  `openAlert`), Clipboard (`toolbox:clips`, chips All/Text/Links, copy back = `toolbox:copyClip` with `ownClip`), Shelf
+  (`s.shelf`, images/documents, drag out = `shelf:drag`), Reminders (`todayReminders`/`completeReminder`), Notes
+  (`notesRecent` → `noteShow`), Timer (`toolbox:timer` 5/10/25, cancel). Pure rules `src/shared/toolbox.ts` (tests/toolbox.test.ts).
+  ←/→ and 1–8 switch (focus follows), Esc closes only the toolbox (global Esc held while open), the shortcut again, the
+  talk hotkey, a dismiss or clicking away close it; last tab in memory. No model call. e2e "Toolbox: …" (`__watsonToolbox`,
+  140–148-toolbox-*.png).

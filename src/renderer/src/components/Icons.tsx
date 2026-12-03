@@ -496,3 +496,50 @@ export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
       )
   }
 }
+
+export const House = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M4 10.5L12 4l8 6.5M6.5 9v10.5h11V9" />
+    <path d="M10 19.5v-5h4v5" />
+  </svg>
+)
+
+export const Clipboard = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <rect x="5.5" y="5" width="13" height="16" rx="2.5" />
+    <path d="M9 5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v1H9zM9 11h6M9 15h4" />
+  </svg>
+)
+
+/** A tray holding files (the shelf). */
+export const ShelfTray = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M3.5 13.5l2.4-7.2A2 2 0 0 1 7.8 5h8.4a2 2 0 0 1 1.9 1.3l2.4 7.2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+    <path d="M3.5 13.5h4.5l1.2 2.2h5.6l1.2-2.2h4.5" />
+  </svg>
+)
+
+export const LinkIcon = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+  </svg>
+)
+
+export const TextLines = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M5 6.5h14M5 10.5h14M5 14.5h14M5 18.5h9" />
+  </svg>
+)
+
+export const ArrowOut = ({ size, ...p }: P) => (
+  <svg {...line(size, p)}>
+    <path d="M9 6h9v9M18 6L7 17" />
+  </svg>
+)
+
+export const StopSquare = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p}>
+    <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
+  </svg>
+)

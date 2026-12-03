@@ -509,6 +509,8 @@ export type UIState = {
   /** Files kept on the pill's shelf, and whether the shelf is open. */
   shelf?: ShelfItem[]
   shelfOpen?: boolean
+  /** The toolbox is open (its own shortcut, the menu): the island shows the tabbed panel of live tools. */
+  toolbox?: boolean
   /** Keeping the Mac awake (caffeinate) until this time; 0 = until told otherwise. */
   awake?: { until: number; since: number } | null
   /** A short moment on the pill: "Copied", "Screenshot saved", "Charging · 76%". */
@@ -591,6 +593,8 @@ export type AgentMode = { view?: string; place: string }
 export type Settings = {
   hotkey: string
   reviewHotkey: string
+  /** Opens and closes the toolbox (the tabbed panel of live tools under the pill). '' = none. */
+  toolboxHotkey: string
   inputMode: InputMode
   /** Listen on this Mac for "Hey Watson" to start a live conversation. Off unless chosen. */
   wakeWord: boolean
@@ -1083,6 +1087,14 @@ export type WatsonAPI = {
   traySize: (height: number) => void
   /** Opens the popover without clicking the icon (tests). */
   openTray: () => void
+  /** The toolbox: open/close (no argument = toggle), what you copied, copy one back, stop a hand-off, a quick timer. */
+  toolbox: {
+    open: (open?: boolean) => void
+    clips: () => Promise<{ on: boolean; clips: import('./toolbox').ToolboxClip[] }>
+    copyClip: (id: string) => Promise<boolean>
+    stopJob: (jobId: string) => void
+    startTimer: (minutes: number) => void
+  }
 }
 
 export type CategoryEdit = { type: 'add'; name: string } | { type: 'rename'; from: string; to: string } | { type: 'remove'; name: string }
