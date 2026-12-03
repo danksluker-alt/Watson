@@ -507,7 +507,7 @@ export type UIState = {
   alert?: { id: string; source: string; label: string; from: string; text: string; work: boolean; until: number } | null
   /** Bumped when a notification arrives or a place is muted (Today's card reloads). */
   alertsAt?: number
-  accessory?: { name: string; kind: AccessoryKind; at: number; battery?: number | null } | null
+  accessory?: { name: string; kind: AccessoryKind; at: number; battery?: number | null; /** Kept longer when the battery came late. */ until?: number } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
   /** The Mac's Focus ("Work", "School"), for the Today page's view. `access`: can Watson read the Focus files. */

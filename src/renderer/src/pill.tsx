@@ -199,7 +199,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     : []
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
-  const acc = s.accessory && now < s.accessory.at + 4500 ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
+  const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
   const list = [
     ...greet,
     ...acc,

@@ -15,6 +15,7 @@ test('the query never selects message text and skips group chats', () => {
   const q = chatRowsSql(Date.UTC(2026, 10, 1))
   assert.doesNotMatch(q, /\btext\b|attributedBody/)
   assert.match(q, /c\.style = 45/)
+  assert.match(chatRowsSql(0, 'recent'), /ORDER BY MAX\(m\.date\) DESC/)
 })
 
 test('rows parse; handles meet across formatting', () => {

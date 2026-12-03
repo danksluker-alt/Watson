@@ -12,7 +12,7 @@ export type TopPerson = { id: string; name: string; handle: string; count: numbe
 export type PeopleSort = 'top' | 'recent'
 
 /** Messages per 1:1 conversation partner since `sinceMs` (no message text is selected). */
-export function chatRowsSql(sinceMs: number): string {
+export function chatRowsSql(sinceMs: number, sort: PeopleSort = 'top'): string {
   const since = Math.max(0, Math.floor(sinceMs - APPLE_EPOCH_MS)) * 1_000_000
   return [
     'SELECT h.id, COUNT(*), MAX(m.date), SUM(m.is_from_me)',
@@ -23,7 +23,8 @@ export function chatRowsSql(sinceMs: number): string {
     'JOIN handle h ON h.ROWID = chj.handle_id',
     // 45 = a conversation with one person (43 = a group).
     `WHERE c.style = 45 AND m.date > ${since}`,
-    'GROUP BY h.id ORDER BY COUNT(*) DESC LIMIT 60;',
+    // Short codes and numbers not in Contacts are dropped later, so plenty of rows are read.
+    `GROUP BY h.id ORDER BY ${sort === 'recent' ? 'MAX(m.date)' : 'COUNT(*)'} DESC LIMIT 300;`,
   ].join(' ')
 }
 

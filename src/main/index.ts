@@ -2084,14 +2084,21 @@ function onHelperEvent(e: HelperEvent) {
       const name = e.name.slice(0, 40)
       store.set({ accessory: { name, kind, at, battery: typeof e.battery === 'number' ? e.battery : null } })
       setTimeout(() => {
-        if (store.state.accessory?.at === at) store.set({ accessory: null })
+        const acc = store.state.accessory
+        if (acc?.at === at && !(acc.until && acc.until > Date.now())) store.set({ accessory: null })
       }, 4200)
       if (typeof e.battery !== 'number' && process.platform === 'darwin' && !process.env.WATSON_FAKE_OS)
-        execFile('/usr/sbin/system_profiler', ['SPBluetoothDataType', '-json'], { timeout: 4000, maxBuffer: 4 << 20 }, (err, out) => {
+        execFile('/usr/sbin/system_profiler', ['SPBluetoothDataType', '-json'], { timeout: 3000, maxBuffer: 4 << 20 }, (err, out) => {
           if (err || store.state.accessory?.at !== at) return
           try {
             const battery = batteryOf(JSON.parse(out), name)
-            if (battery !== null) store.set({ accessory: { ...store.state.accessory, battery } })
+            if (battery === null) return
+            // The battery came late: the note stays 2.5 s more so it can be read.
+            const until = Date.now() + 2500
+            store.set({ accessory: { ...store.state.accessory, battery, until } })
+            setTimeout(() => {
+              if (store.state.accessory?.at === at) store.set({ accessory: null })
+            }, 2500)
           } catch {
             /* no battery shown */
           }
@@ -2103,7 +2110,7 @@ function onHelperEvent(e: HelperEvent) {
       startPeek()
       break
     case 'notification':
-      takeNotification(e)
+      void takeNotification(e).catch(() => console.warn('[watson] notification failed'))
       break
     case 'clipboard':
       if (e.kind === 'text' && !e.private) void rememberClip(e.app).catch(() => {})
@@ -4149,14 +4156,20 @@ function showAlert(n: { app: string; title: string; body: string }, key: string)
   const now = Date.now()
   alertLog = [{ key, source: src, from, text, at: now, shown: d.show }, ...alertLog.filter((x) => now - x.at < NOTE_KEEP_MS && x.key !== key)].slice(0, 40)
   // Apps that have sent something are remembered by name (never their words), so the bell's list can switch them off.
-  if (src.kind !== 'system' && src.kind !== 'site' && !st.alertLabels[src.id]) setSettings({ alertLabels: Object.fromEntries([...Object.entries(st.alertLabels), [src.id, src.label]].slice(-30)) })
+  if (src.kind !== 'system' && src.kind !== 'site' && !st.alertLabels?.[src.id]) updateSettings({ alertLabels: Object.fromEntries([...Object.entries(st.alertLabels ?? {}), [src.id, src.label]].slice(-30)) })
   store.set({ alertsAt: now })
   if (!d.show) return console.log(`[watson] notification held (${d.why})`)
   // A burst from one place: the note on screen counts up instead of popping again.
   const cur = store.state.alert
   if (cur && alertShown && alertShown.source.id === src.id && now - alertShown.at < BURST_MS) {
     alertShown = { ...alertShown, key, count: alertShown.count + 1 }
-    return store.set({ alert: { ...cur, from: src.label, text: burstLine(alertShown.count, from === src.label ? '' : from) } })
+    store.set({ alert: { ...cur, from: src.label, text: burstLine(alertShown.count, from === src.label ? '' : from), until: now + d.ms } })
+    if (alertTimer) clearTimeout(alertTimer)
+    alertTimer = setTimeout(() => {
+      alertTimer = null
+      if (store.state.alert?.id === cur.id) store.set({ alert: null })
+    }, d.ms)
+    return
   }
   const id = `a${now.toString(36)}`
   alertShown = { key, source: src, at: now, count: 1 }
@@ -4198,7 +4211,10 @@ function sourceIcon(id: string): Promise<string | null> {
           }
         }
         return null
-      })(),
+      })().then((v) => {
+        if (!v) sourceIcons.delete(id) // a miss (no banner seen yet, a slow site) is tried again next time
+        return v
+      }),
     )
   return sourceIcons.get(id)!
 }
@@ -5841,7 +5857,7 @@ function registerIpc() {
     if (typeof w.name !== 'string' || !w.name.trim()) return false
     try {
       const found = (await findContacts(w.name.slice(0, 60))).people
-      const p = found.find((x) => x.name.toLowerCase() === String(w.name).toLowerCase()) ?? found[0]
+      const p = found.find((x) => x.name.toLowerCase() === String(w.name).toLowerCase()) ?? (found.length === 1 ? found[0] : undefined)
       const h = p ? (pickPhone(p) ?? p.emails[0]?.value) : null
       return h ? openHandle(h, p!.id) : false
     } catch {

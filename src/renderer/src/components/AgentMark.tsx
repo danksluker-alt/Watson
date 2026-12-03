@@ -13,7 +13,7 @@ const MARKS: Record<string, Mark> = {
   meta: { icon: siMeta, bg: '#FFFFFF', fg: '#0467DF' },
   le: { icon: siMistralai, bg: '#FFFFFF', fg: '#FA520F', scale: 0.62 },
   // Not an AI: Google Chat's logo for work chat messages on the pill.
-  google: { icon: siGooglechat, bg: '#FFFFFF', fg: '#00AC47', scale: 0.64 },
+  googlechat: { icon: siGooglechat, bg: '#FFFFFF', fg: '#00AC47', scale: 0.64 },
 }
 
 /** No public mark to bundle: the site's own icon (its apple-touch-icon) instead. */
@@ -24,6 +24,7 @@ const SITES: Record<string, string> = {
 }
 
 const keyOf = (name: string) => {
+  if (/^google chat\b/i.test(name.trim())) return 'googlechat'
   const k = name.toLowerCase().split(/[\s(]/)[0]
   return k === 'microsoft' ? 'copilot' : k === 'mistral' ? 'le' : k
 }
@@ -38,7 +39,8 @@ function useSiteIcon(url: string | undefined) {
     const p = waiting.get(url) ?? window.watson.siteIcon(url).catch(() => null)
     waiting.set(url, p)
     void p.then((v) => {
-      icons.set(url, v)
+      if (v) icons.set(url, v)
+      waiting.delete(url)
       if (on) setSrc(v)
     })
     return () => {
@@ -61,7 +63,10 @@ export function SourceMark({ id, label, small, size }: { id: string; label: stri
   useEffect(() => {
     if (!sourceIcons.has(id)) sourceIcons.set(id, window.watson.alertIcon(id).catch(() => null))
     let on = true
-    void sourceIcons.get(id)!.then((v) => on && setSrc(v))
+    void sourceIcons.get(id)!.then((v) => {
+      if (!v) sourceIcons.delete(id) // a miss is asked again next time
+      if (on) setSrc(v)
+    })
     return () => {
       on = false
     }

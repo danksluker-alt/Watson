@@ -55,10 +55,10 @@ return out`,
   return cards
 }
 
-async function readChats(): Promise<{ access: AutoPeople['access']; rows: ReturnType<typeof parseChatRows> }> {
+async function readChats(sort: PeopleSort): Promise<{ access: AutoPeople['access']; rows: ReturnType<typeof parseChatRows> }> {
   const db = path.join(homeDir(), 'Library', 'Messages', 'chat.db')
   try {
-    const out = await runOs('/usr/bin/sqlite3', ['-readonly', '-separator', '\t', db, chatRowsSql(Date.now() - LOOKBACK_DAYS * 86_400_000)], 8000)
+    const out = await runOs('/usr/bin/sqlite3', ['-readonly', '-separator', '\t', db, chatRowsSql(Date.now() - LOOKBACK_DAYS * 86_400_000, sort)], 8000)
     return { access: 'ok', rows: parseChatRows(out) }
   } catch (e) {
     const m = (e as Error).message
@@ -72,17 +72,20 @@ async function readChats(): Promise<{ access: AutoPeople['access']; rows: Return
 export async function autoPeople(sort: PeopleSort, fresh = false): Promise<AutoPeople> {
   if (process.platform !== 'darwin' && !process.env.WATSON_FAKE_OS) return { access: 'none', people: [] }
   if (!fresh && cache && cache.sort === sort && Date.now() - cache.at < CACHE_MS) return shape(cache.access, cache.list)
-  const { access, rows } = await readChats()
+  const { access, rows } = await readChats(sort)
   let list: TopPerson[] = []
+  let failed = false
   if (rows.length) {
     try {
       list = topPeople(rows, await handleBook(), sort)
     } catch {
+      failed = true
       console.warn('[watson] people: contacts unreadable')
     }
   }
   for (const p of list) handles.set(p.id, p.handle)
-  cache = { at: Date.now(), sort, access, list }
+  // A Contacts failure (permission not answered yet, a slow address book) is tried again on the next read.
+  cache = failed ? null : { at: Date.now(), sort, access, list }
   console.log(`[watson] people: ${access}, ${list.length} found`)
   return shape(access, list)
 }

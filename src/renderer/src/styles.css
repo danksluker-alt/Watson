@@ -20949,4 +20949,6 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .peek-right {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
 }
