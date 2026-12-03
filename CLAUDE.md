@@ -1258,3 +1258,9 @@
   the screen's edge when the hotkey brought a hidden notch down).
 - e2e order: "Notch style" / "Now playing in the notch" fail after the Hide scenarios, and "Particle orb" needs the Brain
   scenarios first; each passes in its own slice.
+- Math: show_panel `graph` block (functions in x, `x` range, marked `points`) drawn by `components/Graph.tsx` from
+  `shared/graph.ts` (`compile`: a recursive-descent reader, never eval — + − × ÷ ^, implicit ×, sin…ln/log/exp/sqrt/abs,
+  pi/e, "y =", a little LaTeX; `sample` breaks at asymptotes, y range = middle 96%; `ticks`). Labels avoid each other
+  (`placeLabels`). zod refuses an unreadable formula so the model hears why. System prompt: formulas in LaTeX in text
+  blocks, numbered steps, a graph when it helps, plain words aloud. On the Claude plan homework/math/general questions
+  are answered by Watson itself (no `ask_free` tool, no `tryFreeAnswer`): faster and typeset. e2e "Math: …".

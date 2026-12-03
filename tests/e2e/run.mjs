@@ -1772,6 +1772,19 @@ await scenario('Dictate into the app you were using', async () => {
   return `typed "${ins.text}" into TextEdit`
 })
 
+await scenario('Math: the working in proper notation and a graph with its roots marked', async () => {
+  await talk('Graph y equals x squared minus 3x plus 2')
+  await overlay.waitForSelector('.graph-card svg.graph path.graph-line', { timeout: 10_000 })
+  assert(await overlay.$('.katex'), 'the formulas are not typeset')
+  const pts = await overlay.$$eval('.graph-point text', (els) => els.map((e) => e.textContent))
+  assert(pts.some((t) => /root \(1, 0\)/.test(t)) && pts.some((t) => /vertex \(1\.5, -0\.25\)/.test(t)), `points: ${pts.join(' | ')}`)
+  const d = await overlay.$eval('path.graph-line', (el) => el.getAttribute('d') ?? '')
+  assert(d.split('L').length > 100, 'the curve has too few points')
+  await shot('31-math-graph')
+  await overlay.evaluate(() => window.watson.dismiss())
+  return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points`
+})
+
 await scenario('Calendar: today, then add an event', async () => {
   await talk("What's on my calendar today?")
   await overlay.waitForSelector('.calendar-w .cal-event', { timeout: 10_000 })

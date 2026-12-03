@@ -229,6 +229,22 @@ export function startMockApi(port) {
     // Changing an event that's already in Calendar ("move my investor call to 11", "cancel my investor call").
     if (/^move my investor call to 11/.test(t)) return { tools: [{ name: 'change_calendar_event', input: { find: 'investor call', on: 'tomorrow', start: tomorrowAt(11) } }] }
     if (/^cancel my investor call/.test(t)) return { tools: [{ name: 'change_calendar_event', input: { find: 'investor call', on: 'tomorrow', delete: true } }] }
+    // Math: the working in LaTeX and a graph with the roots and vertex marked.
+    if (/^graph y equals x squared/.test(t))
+      return {
+        tools: [
+          {
+            name: 'show_panel',
+            input: {
+              title: 'y = x² − 3x + 2',
+              blocks: [
+                { type: 'text', markdown: 'Factor it:\n\n$$x^2 - 3x + 2 = (x-1)(x-2)$$\n\n1. Roots where each factor is zero: $x = 1$ and $x = 2$.\n2. Vertex at $x = -\\frac{b}{2a} = \\frac{3}{2}$, so $y = -\\frac{1}{4}$.\n\n**Roots: 1 and 2. Vertex: (1.5, −0.25).**' },
+                { type: 'graph', functions: ['x^2 - 3x + 2'], x: [-1, 4], points: [{ x: 1, y: 0, label: 'root' }, { x: 2, y: 0, label: 'root' }, { x: 1.5, y: -0.25, label: 'vertex' }] },
+              ],
+            },
+          },
+        ],
+      }
     if (/^when is my /.test(t)) return { tools: [{ name: 'get_calendar', input: { query: t.replace(/^when is my /, '').split(/\s+/)[0] } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }

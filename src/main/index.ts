@@ -2633,6 +2633,9 @@ const POINTS_AT = /\b(problem|question|exercise|equation|graph|diagram|picture|i
 async function tryFreeAnswer(text: string, mode: 'voice' | 'text'): Promise<boolean> {
   // About something on the screen: Watson looks (text, and a picture when needed) and answers itself.
   if (ON_SCREEN.test(text) && !/^(please )?(summari[sz]e|sum up|tl;?dr)/i.test(text.trim())) return false
+  // On the Claude plan Watson answers these itself: no extra cost, faster than typing into a website, and math keeps its
+  // formatting (and can be graphed).
+  if (getSettings().modelSource === 'plan') return false
   const route = freeRoute(text)
   if (!route || !free.available()) return false
   try {

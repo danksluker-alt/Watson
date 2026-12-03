@@ -22297,3 +22297,65 @@ button.ag-stat:hover {
 .today-card2.sizing {
   transition: none;
 }
+
+/* ---- A graph of functions in the panel (components/Graph.tsx) ---- */
+.graph-card {
+  padding: 12px 12px 10px;
+}
+.graph {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.graph-grid {
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 1;
+}
+.graph-axis {
+  stroke: rgba(255, 255, 255, 0.4);
+  stroke-width: 1.2;
+}
+.graph-tick {
+  fill: var(--label-3);
+  font: 500 10px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.graph-line {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.graph-point circle {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.5);
+  stroke-width: 1.5;
+}
+.graph-point text {
+  fill: var(--label);
+  font: 600 11px/1 var(--font);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.7);
+  stroke-width: 3px;
+}
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+}
+.graph-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--label);
+}
+.graph-key i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+.graph-key p {
+  margin: 0;
+}

@@ -15,6 +15,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
 import { pickPlanTools } from '@shared/planToolPick'
+import { compile as compileFormula } from '@shared/graph'
 import type { Block, CalEvent, DashKind, EventChange, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
@@ -168,6 +169,15 @@ export const isSilent = (t: string) => /^<?silent>?\.?$/i.test(t.trim())
 
 // ---------------- Tool schemas ----------------
 
+/** A formula the panel's graph can draw. */
+const canDraw = (e: string) => {
+  try {
+    compileFormula(e)
+    return true
+  } catch {
+    return false
+  }
+}
 const PanelBlock = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), markdown: z.string() }),
   z.object({
@@ -189,6 +199,17 @@ const PanelBlock = z.discriminatedUnion('type', [
     kind: z.enum(['line', 'bar']),
     yLabel: z.string().optional(),
     series: z.array(z.object({ name: z.string(), points: z.array(z.object({ x: z.string(), y: z.number() })) })),
+  }),
+  z.object({
+    type: z.literal('graph'),
+    functions: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(4)
+      .refine((fs) => fs.every(canDraw), { message: 'A function couldn\'t be read: write it in x with + - * / ^, parentheses, sin cos tan sqrt abs ln log exp, pi and e (e.g. "x^2 - 3x + 2").' }),
+    x: z.tuple([z.number(), z.number()]).optional(),
+    points: z.array(z.object({ x: z.number(), y: z.number(), label: z.string().optional() })).max(12).optional(),
+    yLabel: z.string().optional(),
   }),
 ])
 const ShowPanelInput = z.object({ title: z.string().optional(), subtitle: z.string().optional(), blocks: z.array(PanelBlock).min(1) })
@@ -324,7 +345,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'show_panel',
       description:
-        'Show a visual answer in Watson\'s panel. Use it for anything better seen than heard: comparisons, steps, schedules, data, code. Block types: text (markdown), cards (items: title, subtitle?, body?), list (items: title, detail?, meta?; ordered?), table (columns, rows), stats (items: label, value, delta?, trend up|down|flat), chart (kind line|bar, series: [{name, points: [{x, y}]}], yLabel?).',
+        'Show a visual answer in Watson\'s panel. Use it for anything better seen than heard: comparisons, steps, schedules, data, code, math. Block types: text (markdown; math in LaTeX: $x^2$ inline, $$\\frac{a}{b}$$ on its own line), cards (items: title, subtitle?, body?), list (items: title, detail?, meta?; ordered?), table (columns, rows), stats (items: label, value, delta?, trend up|down|flat), chart (data: kind line|bar, series: [{name, points: [{x, y}]}], yLabel?), graph (functions: up to 4 formulas in x like "x^2 - 3x + 2", x: [min, max], points: [{x, y, label}] to mark roots, a vertex or intersections).',
       input_schema: {
         type: 'object',
         properties: {
@@ -335,7 +356,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
             items: {
               type: 'object',
               properties: {
-                type: { type: 'string', enum: ['text', 'cards', 'list', 'table', 'stats', 'chart'] },
+                type: { type: 'string', enum: ['text', 'cards', 'list', 'table', 'stats', 'chart', 'graph'] },
                 markdown: { type: 'string' },
                 ordered: { type: 'boolean' },
                 items: { type: 'array', items: { type: 'object' } },
@@ -344,6 +365,9 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
                 kind: { type: 'string', enum: ['line', 'bar'] },
                 yLabel: { type: 'string' },
                 series: { type: 'array', items: { type: 'object' } },
+                functions: { type: 'array', items: { type: 'string' } },
+                x: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+                points: { type: 'array', items: { type: 'object' } },
               },
               required: ['type'],
             },
@@ -1010,9 +1034,11 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
     'Another app\'s data ("my Canvas homework", "check my X widget", "what\'s on my widgets"): one desktop_widgets call (it reads a matching website widget as text first). The screen or an open window ("what\'s on my screen", "look at Robinhood", "summarize this page"): one look call. Never both, and not get_reminders or get_calendar for another app\'s items. In finance apps only read and explain: never trade or move money.',
     'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer. Files to send along ("my resume", "this PDF") go in attach_files.',
-    freeSites(settings).length
+    // On the user's Claude plan answering costs nothing extra and is faster than a website: Watson answers these itself.
+    freeSites(settings).length && settings.modelSource !== 'plan'
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge) go to ask_free; then just say in a few words which site you asked. Anything about what is on the screen (a problem, a question, a picture, a page) never goes to ask_free: use look, then answer it yourself, step by step.'
       : '',
+    'Math: show it with show_panel. Formulas in LaTeX inside text blocks ($x^2$ inline, $$...$$ on its own line), the working as short numbered steps, the answer last and bold. When a picture helps (a function, an equation to solve, two lines crossing), add a graph block with the formula(s) in x, a sensible x range and points marking roots, the vertex or intersections; a chart block for data. What you say aloud is plain words ("x equals two"), never LaTeX or symbols.',
     'Less common tools load on demand: search for them (tool_search_tool_bm25) for routines and the daily brief, automations, Mac health, tidying the desktop, planning the week, Mail triage and drafts, the Files library and finding files, contacts, notes, shortcuts, world clock, battery, the clipboard, your personality, pinning widgets, saving a website to the Library, what Watson can do, a box to type a value, and the user\'s own tool servers.',
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
     'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
@@ -1178,7 +1204,7 @@ export class Brain {
     const client = plan ? null : this.getClient()
     const model = pickModel(text, settings)
     // A question the free sites couldn't answer comes back here: answer it, don't send it out again.
-    const all = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree)))
+    const all = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree || settings.modelSource === 'plan')))
     const tools = this.toolSearchBroken ? withoutToolSearch(all) : all
     const place = locator.known()
     if (!plan && settings.webSearch && !this.webSearchBroken.has(model)) {

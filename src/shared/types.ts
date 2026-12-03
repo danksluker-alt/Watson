@@ -269,6 +269,8 @@ export type Block =
       yLabel?: string
       series: { name: string; points: { x: string; y: number }[] }[]
     }
+  /** Functions drawn on axes (show_panel graph): formulas in x, the x range, marked points (roots, a vertex). */
+  | { type: 'graph'; functions: string[]; x?: [number, number]; points?: { x: number; y: number; label?: string }[]; yLabel?: string }
   | { type: 'weather'; data: WeatherData }
   | { type: 'stock'; data: StockData }
   | { type: 'nowPlaying'; data: NowPlayingData }

@@ -8,6 +8,7 @@ import { SetupCard, SetupDone, SetupIntro } from './Setup'
 import { Pin } from '../components/Icons'
 import { BatteryWidget, CalendarWidget, ClockWidget, ContactsWidget, MailWidget, NotesWidget, RemindersWidget, ShortcutsWidget } from './Apple'
 import { BarChart, LineChart } from '../components/Charts'
+import { Graph } from '../components/Graph'
 import { Markdown } from '../components/Markdown'
 import { ChoicesCard } from './Choices'
 import { CompareCard } from './Compare'
@@ -109,6 +110,8 @@ export function BlockView({ block }: { block: Block }) {
         </div>
       )
     }
+    case 'graph':
+      return <Graph functions={block.functions} x={block.x} points={block.points} yLabel={block.yLabel} />
     case 'weather':
       return <WeatherWidget data={block.data} />
     case 'stock':
