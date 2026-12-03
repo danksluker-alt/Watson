@@ -5,7 +5,7 @@
 // confirm cards and outcome checks run as with the API.
 // Pattern (flags, empty folder, limit/sign-in errors) after Coucou's brain/src/digest.ts and CLIRelay (MIT).
 import { app } from 'electron'
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -153,12 +153,13 @@ export type PlanResult = { text: string; rounds: string[]; calls: { name: string
 const LIMIT = /usage limit|rate limit|limit reached|out of (extra )?usage|5-hour limit|weekly limit/i
 const SIGNIN = /not logged in|please run \/login|invalid api key|oauth|authenticat|sign in/i
 
-export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
-  const bin = claudeBin()
-  if (!bin) throw new PlanError('Claude Code isn’t installed, so Watson can’t use your Claude plan. Install it from claude.com/code, or add an API key in Settings.', 'missing')
-  const token = crypto.randomBytes(24).toString('hex')
-  const tools = o.tools ?? []
-  const mcp = tools.length
+type Launch = { model: string; system: string; webSearch?: boolean; maxTurns?: number; tools: boolean }
+
+/** Everything a run is started with except the request itself (so a warm process can be matched to a request). */
+const keyOf = (l: Launch) => JSON.stringify([l.model, l.system, Boolean(l.webSearch), l.maxTurns ?? 8, l.tools])
+
+function argsFor(l: Launch, token: string): string[] {
+  const mcp = l.tools
     ? {
         mcpServers: {
           watson: {
@@ -169,15 +170,14 @@ export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
         },
       }
     : { mcpServers: {} }
-  if (tools.length) runs.set(token, { tools, call: (n, a) => (o.onTool ? o.onTool(n, a) : Promise.resolve([{ type: 'text', text: 'Shown.' }])) })
-  const builtIn = o.webSearch ? 'WebSearch' : ''
-  const args = [
+  const builtIn = l.webSearch ? 'WebSearch' : ''
+  return [
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
-    '--model', o.model,
-    '--system-prompt', o.system,
+    '--model', l.model,
+    '--system-prompt', l.system,
     '--setting-sources', '',
     '--no-session-persistence',
     '--disable-slash-commands',
@@ -185,13 +185,84 @@ export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
     '--mcp-config', JSON.stringify(mcp),
     '--tools', builtIn,
     '--allowedTools', ['mcp__watson', builtIn].filter(Boolean).join(','),
-    '--max-turns', String(o.maxTurns ?? 8),
+    '--max-turns', String(l.maxTurns ?? 8),
   ]
+}
+
+type Started = { child: ChildProcessWithoutNullStreams; token: string; cwd: string }
+
+function launch(bin: string, l: Launch): Started {
+  const token = crypto.randomBytes(24).toString('hex')
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'watson-plan-'))
+  const child = spawn(bin, argsFor(l, token), { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] })
+  child.on('error', () => {})
+  return { child, token, cwd }
+}
+
+/**
+ * One Claude Code process started ahead of time (it loads while you're still talking), so a request only waits for
+ * Claude itself: up to a second saved on every answer. It waits for its request on stdin; unused after 5 minutes, or
+ * when the settings it was started with change, it's stopped. Never more than one.
+ */
+let warm: (Started & { key: string; timer: ReturnType<typeof setTimeout> }) | null = null
+const WARM_MS = 5 * 60_000
+
+function dropWarm() {
+  if (!warm) return
+  clearTimeout(warm.timer)
+  const w = warm
+  warm = null
+  if (w.child.exitCode === null) w.child.kill('SIGTERM')
+  fs.rm(w.cwd, { recursive: true, force: true }, () => {})
+}
+
+export function prewarmPlan(l: Launch): void {
+  const bin = claudeBin()
+  if (!bin) return
+  const key = keyOf(l)
+  if (warm && warm.key === key && warm.child.exitCode === null) {
+    clearTimeout(warm.timer)
+    warm.timer = setTimeout(dropWarm, WARM_MS)
+    return
+  }
+  dropWarm()
+  const s = launch(bin, l)
+  warm = { ...s, key, timer: setTimeout(dropWarm, WARM_MS) }
+  s.child.on('exit', () => {
+    const w = warm
+    if (w && w.child === s.child) {
+      clearTimeout(w.timer)
+      fs.rm(w.cwd, { recursive: true, force: true }, () => {})
+      warm = null
+    }
+  })
+}
+
+/** On quit: no process is left waiting. */
+export const stopPlanWarm = dropWarm
+
+/** The warm process if it fits this request (taken: the next one is started later), else a fresh one. */
+function takeOrLaunch(bin: string, l: Launch): Started & { warm: boolean } {
+  const key = keyOf(l)
+  if (warm && warm.key === key && warm.child.exitCode === null) {
+    clearTimeout(warm.timer)
+    const s = { child: warm.child, token: warm.token, cwd: warm.cwd }
+    warm = null
+    return { ...s, warm: true }
+  }
+  return { ...launch(bin, l), warm: false }
+}
+
+export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
+  const bin = claudeBin()
+  if (!bin) throw new PlanError('Claude Code isn’t installed, so Watson can’t use your Claude plan. Install it from claude.com/code, or add an API key in Settings.', 'missing')
+  const tools = o.tools ?? []
   const started = Date.now()
+  let firstAt = 0
+  const { child, token, cwd, warm: wasWarm } = takeOrLaunch(bin, { model: o.model, system: o.system, webSearch: o.webSearch, maxTurns: o.maxTurns, tools: tools.length > 0 })
+  if (tools.length) runs.set(token, { tools, call: (n, a) => (o.onTool ? o.onTool(n, a) : Promise.resolve([{ type: 'text', text: 'Shown.' }])) })
   try {
     return await new Promise<PlanResult>((resolve, reject) => {
-      const child = spawn(bin, args, { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] })
       const rounds: string[] = []
       const calls: PlanResult['calls'] = []
       let buf = ''
@@ -235,6 +306,7 @@ export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
             } else if (ev.event?.type === 'content_block_delta' && ev.event.delta?.type === 'text_delta' && ev.event.delta.text) {
               if (!rounds.length) rounds.push('')
               rounds[rounds.length - 1] += ev.event.delta.text
+              if (!firstAt) firstAt = Date.now()
               o.onText?.(ev.event.delta.text)
             }
           } else if (ev.type === 'assistant') {
@@ -267,6 +339,6 @@ export async function planRun(o: PlanRunOpts): Promise<PlanResult> {
   } finally {
     runs.delete(token)
     fs.rm(cwd, { recursive: true, force: true }, () => {})
-    console.log(`[watson] plan: ${o.model.includes('sonnet') ? 'Sonnet' : 'Haiku'} run in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+    console.log(`[watson] plan: ${o.model.includes('sonnet') ? 'Sonnet' : 'Haiku'} run in ${((Date.now() - started) / 1000).toFixed(1)} s${wasWarm ? ' (warm)' : ''}${firstAt ? `, first words at ${((firstAt - started) / 1000).toFixed(1)} s` : ''}`)
   }
 }

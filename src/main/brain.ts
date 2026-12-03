@@ -7,13 +7,14 @@
 //   - Widgets (weather, stocks, Spotify) are drawn locally from free data;
 //     the model only sees a one-line summary of them.
 import { freshHistory } from '../shared/conversation'
-import { planRun } from './claudePlan'
+import { planRun, prewarmPlan } from './claudePlan'
 import { agentLinksLine } from './connections'
 import type { PlanContent, PlanToolDef } from './planSocket'
 import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
+import { pickPlanTools } from '@shared/planToolPick'
 import type { Block, CalEvent, DashKind, EventChange, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
@@ -1065,6 +1066,12 @@ function hideInResult(tool: string, result: string | Anthropic.Beta.BetaToolResu
 }
 
 /** Watson's own tools as MCP tool definitions for a run on the Claude plan (server tools and tool search left out). */
+/** What the rare-tool hints look at: the newest request and the two lines before it. */
+function planHints(messages: Msg[]): string[] {
+  const text = (m: Msg) => (typeof m.content === 'string' ? m.content : (m.content ?? []).map((b) => ('text' in b && typeof b.text === 'string' ? b.text : '')).join(' '))
+  return messages.slice(-3).map(text)
+}
+
 function planTools(tools: Anthropic.Beta.BetaToolUnion[]): PlanToolDef[] {
   return tools.flatMap((t) =>
     'input_schema' in t && t.name !== TOOL_SEARCH.name ? [{ name: t.name, description: ('description' in t && t.description) || t.name, inputSchema: t.input_schema as unknown as Record<string, unknown> }] : [],
@@ -1152,6 +1159,16 @@ export class Brain {
    * `unprompted`: heard without the hotkey (the seconds after an answer, or talking over Watson).
    * The model may then answer SILENT when it wasn't meant for Watson; nothing is spoken or kept.
    */
+  /**
+   * On your Claude plan: start the next Claude Code run now (while you're still talking), with the same settings a turn
+   * will use, so the answer only waits for Claude. A request that picks Sonnet starts its own.
+   */
+  prewarm(spoken: boolean): void {
+    const settings = getSettings()
+    if (!this.onPlan(settings)) return
+    prewarmPlan({ model: HAIKU, system: systemPrompt(settings, spoken), webSearch: settings.webSearch, tools: true })
+  }
+
   async respond(text: string, opts: { spoken: boolean; signal: AbortSignal; host: ToolHost; onText: (delta: string) => void; unprompted?: boolean; context?: string; noFree?: boolean }): Promise<string> {
     const started = Date.now()
     const settings = getSettings()
@@ -1251,7 +1268,8 @@ export class Brain {
         model,
         system: systemPrompt(settings, opts.spoken),
         prompt: transcriptOf(messages),
-        tools: planTools(tools),
+        // Only the tools this request could use (plan mode has no deferred loading): a smaller request starts faster.
+        tools: planTools(pickPlanTools(tools.filter((t): t is Anthropic.Beta.BetaTool => 'name' in t), DEFERRED_TOOLS, planHints(messages))),
         webSearch: settings.webSearch,
         signal: opts.signal,
         onRound: () => {

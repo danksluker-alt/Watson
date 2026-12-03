@@ -35,7 +35,7 @@ import { appScript, osascript, runOs, asString } from './tools/os'
 import type { AutomationItem, CalEvent } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
-import { PlanError, planSignIn, planStatus } from './claudePlan'
+import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
 import { answerInBackground } from './backgroundAi'
 import { hideSecrets, withoutSecrets } from '@shared/secrets'
 import type { IslandLayout, PillPlace, TimerItem } from '@shared/types'
@@ -1830,6 +1830,8 @@ const ANSWER_SILENCE = 2.5
 
 /** `adopt`: a helper session already listening (the wake word carried on into the request): no listen.start. */
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
+  // On the Claude plan, the next run loads while you talk (about a second off the answer).
+  brain.prewarm(voiceOn())
   listenKind = kind
   heardSoFar = emptyHeard()
   listenStartedAt = Date.now()
@@ -1848,7 +1850,9 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
-  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 1.1))
+  // Live talk answers after 0.9 s of quiet (a conversation, not a dictation); pauses after "and", a comma or "um" still
+  // wait longer (the helper's pauseNeeded), and a question asked back gets ANSWER_SILENCE.
+  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 0.9))
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
   if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
@@ -2666,6 +2670,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   let reply = ''
   // An unprompted turn may come back as SILENT: hold its text until that's ruled out.
   let held = unprompted
+  let fillerSaid = false
   const speaker = new Speaker((s) => {
     if (mode === 'voice' && !ac.signal.aborted) say(s)
   })
@@ -2692,7 +2697,18 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       }
       store.set({ panel: turnPanel, expanded: true })
     },
-    activity: (t) => store.activity(t),
+    activity: (t) => {
+      // A spoken turn that has to do something first (read the calendar, search, open an app) says a short "Let me
+      // check." if nothing has been said 0.7 s into that work, so a voice conversation never sits in silence.
+      if (mode === 'voice' && voiceOn() && !unprompted && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
+        fillerSaid = true
+        const words = /^(Adding|Sending|Creating|Changing|Deleting|Opening|Moving|Playing|Setting|Saving|Starting|Turning|Making|Writing|Filling|Arranging)/.test(t) ? 'On it.' : 'Let me check.'
+        setTimeout(() => {
+          if (!ac.signal.aborted && !reply.trim() && turnAbort === ac) say(words)
+        }, 700)
+      }
+      return store.activity(t)
+    },
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
     delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames) => {
       const attach = attachPrevious ? previousAnswer() : undefined
@@ -6750,6 +6766,7 @@ app.on('before-quit', (e) => {
   // A recording going on is finished and saved now (its transcript and sound), not lost.
   recordings.saveNow()
   stopAwake(true)
+  stopPlanWarm()
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
   // Website widgets stay signed in after the restart: their session cookies are kept and written to disk before the

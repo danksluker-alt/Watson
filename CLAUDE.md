@@ -1217,3 +1217,14 @@
   own card (it used to strip other cards' widget settings).
 - Hovered pill/notch words: `.pill-core` is only limited when the note is too long for the widest pill (`noteCapped`);
   limiting every note by `calc(100% − …)` cut the words the instant the pointer arrived (the island hadn't grown) = jump.
+- Voice speed (plan mode measured on the owner's M1: Claude Code ready 0.3–0.9 s, first words ~1.5 s on a tiny prompt):
+  `prewarmPlan` (claudePlan.ts) keeps ONE Claude Code process started with the next turn's settings (`keyOf`: model,
+  system, web search, max turns, tools), waiting on stdin; `Brain.prewarm(spoken)` runs at every `startListening`; a
+  turn takes it if the key matches (log "(warm)", plus "first words at"), else starts its own; idle 5 min = stopped,
+  `stopPlanWarm` on quit. Claude Code starts MCP servers only after the prompt, so they aren't warmed. Plan mode sends
+  only the tools a request may use (`pickPlanTools`, shared/planToolPick.ts: rare = DEFERRED_TOOLS, each with hint words
+  over the last 3 messages). Speaker: the first piece may end at a comma once ≥28 chars. A spoken turn whose first
+  tool starts says "Let me check." / "On it." if nothing was said 0.7 s in (`fillerSaid`). Live talk ends a turn after
+  0.9 s of quiet (dictation 1.8 s).
+- e2e: "Follow-up: a real question…" and "A follow-up goes into the same Claude chat" fail when run after the voice
+  group (Mute/Switch/Hover/Live voice/barge-in/echo/Timer/plan) at HEAD too: order-dependent, not a regression.

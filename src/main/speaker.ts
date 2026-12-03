@@ -16,17 +16,25 @@ export function forSpeech(s: string): string {
 
 export class Speaker {
   private buf = ''
+  private said = 0
+  private say: (sentence: string) => void
 
-  constructor(private say: (sentence: string) => void) {}
+  constructor(say: (sentence: string) => void) {
+    this.say = say
+  }
 
   push(delta: string) {
     this.buf += delta
     for (;;) {
-      const re = /[.!?…:;](?=\s)|\n/g
+      // The very first piece may end at a comma or dash once it's about five words long: the voice starts sooner, while
+      // the rest is still arriving. After that, whole sentences (they sound better than fragments).
+      const first = this.said === 0
+      const re = first ? /[.!?…:;,—–](?=\s)|\n/g : /[.!?…:;](?=\s)|\n/g
       let cut = -1
       let m: RegExpExecArray | null
       while ((m = re.exec(this.buf))) {
-        if (m[0] === '\n' || m.index + 1 >= 24) {
+        const soft = /[,—–]/.test(m[0])
+        if (m[0] === '\n' || m.index + 1 >= (soft ? 28 : 24)) {
           cut = m.index + 1
           break
         }
@@ -46,6 +54,8 @@ export class Speaker {
 
   private out(s: string) {
     const clean = forSpeech(s)
-    if (/[\p{L}\p{N}]/u.test(clean)) this.say(clean)
+    if (!/[\p{L}\p{N}]/u.test(clean)) return
+    this.said++
+    this.say(clean)
   }
 }
