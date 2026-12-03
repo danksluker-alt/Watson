@@ -79,8 +79,9 @@ import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
 import { codingAgents } from './codingAgents'
 import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
-import { addNote, noteLine, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
-import { atWork, chatNoteMs, workChatOf, type ChatMessage } from '@shared/workChat'
+import { addNote, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
+import { atWork, workChatOf } from '@shared/workChat'
+import { BURST_MS, burstLine, decide, sourceOf, type Source } from '@shared/notifyPolicy'
 import { addClip, clipLines, freshClips, pickClip, type Clip } from '@shared/clipHistory'
 import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
@@ -4108,38 +4109,82 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
     if (!mine) quietNews(n.app, `${n.app}: ${[n.title, n.body].filter(Boolean).join('. ')}`.slice(0, 220), null)
     return
   }
-  // Google Chat (the app, or chat.google.com in a browser): its logo, who wrote and the first words.
-  const chat = workChatOf(n)
-  if (chat) return showWorkChat(chat, e.key)
-  // A quiet line on the pill for a moment (only when nothing else is going on); macOS shows its own banner too.
-  flashPill('note', noteLine(notes[0]), 4200)
+  // Everything else: the simple rules in shared/notifyPolicy.ts decide if it pops up on the pill (and for how long).
+  showAlert(n, e.key)
 }
 
-/** A work chat message on the pill/notch: a little longer while you're at work. A click opens the message. */
-let chatTimer: ReturnType<typeof setTimeout> | null = null
-let chatKey: string | null = null
-function showWorkChat(m: ChatMessage, key: string) {
+/** Recent banners for Today's Notifications card (memory only, 2 h, never written or logged). */
+type AlertEntry = { key: string; source: Source; from: string; text: string; at: number; shown: boolean }
+let alertLog: AlertEntry[] = []
+let alertTimer: ReturnType<typeof setTimeout> | null = null
+let alertShown: { key: string; source: Source; at: number; count: number } | null = null
+const isAtWork = () => {
   const focus = store.state.focus?.name ?? null
   const today = getSettings().today ? cleanToday(getSettings().today) : null
-  const work = atWork({ focus, view: today ? activeView(today, focus).view : null })
-  const id = `c${Date.now().toString(36)}`
-  const ms = chatNoteMs(work)
-  chatKey = key
-  store.set({ chat: { id, from: m.from, text: hideSecrets(m.text).text.slice(0, 200), ...(m.space ? { space: m.space } : {}), work, until: Date.now() + ms } })
-  if (chatTimer) clearTimeout(chatTimer)
-  chatTimer = setTimeout(() => {
-    chatTimer = null
-    if (store.state.chat?.id === id) store.set({ chat: null })
-  }, ms)
-  console.log(`[watson] work chat message (${work ? 'at work' : 'off work'})`)
+  return atWork({ focus, view: today ? activeView(today, focus).view : null })
 }
-/** A click on the chat note: the banner's own action if it's still there, else Google Chat in the browser. */
-async function openWorkChat() {
-  const key = chatKey
-  store.set({ chat: null })
+function showAlert(n: { app: string; title: string; body: string }, key: string) {
+  const src = sourceOf(n)
+  const chat = workChatOf(n)
+  const from = chat?.from ?? (n.title || src.label)
+  const text = hideSecrets(chat?.text ?? n.body).text.replace(/^(?:[\w.-]+\.[a-z]{2,})\s*·\s*/i, '').slice(0, 200)
+  const st = getSettings()
+  const work = isAtWork()
+  const busy = store.state.phase !== 'idle' || listening || Boolean(store.state.confirm || store.state.held || store.state.draft)
+  const d = decide(n, src, { mode: st.alertMode, muted: st.alertMuted, focus: store.state.focus?.name ?? null, work, busy })
+  const now = Date.now()
+  alertLog = [{ key, source: src, from, text, at: now, shown: d.show }, ...alertLog.filter((x) => now - x.at < NOTE_KEEP_MS && x.key !== key)].slice(0, 40)
+  store.set({ alertsAt: now })
+  if (!d.show) return console.log(`[watson] notification held (${d.why})`)
+  // A burst from one place: the note on screen counts up instead of popping again.
+  const cur = store.state.alert
+  if (cur && alertShown && alertShown.source.id === src.id && now - alertShown.at < BURST_MS) {
+    alertShown = { ...alertShown, key, count: alertShown.count + 1 }
+    return store.set({ alert: { ...cur, from: src.label, text: burstLine(alertShown.count, from === src.label ? '' : from) } })
+  }
+  const id = `a${now.toString(36)}`
+  alertShown = { key, source: src, at: now, count: 1 }
+  store.set({ alert: { id, source: src.id, label: src.label, from, text, work: src.work && work, until: now + d.ms } })
+  if (alertTimer) clearTimeout(alertTimer)
+  alertTimer = setTimeout(() => {
+    alertTimer = null
+    if (store.state.alert?.id === id) store.set({ alert: null })
+  }, d.ms)
+}
+/** Opens a notification: the banner's own action while it's on screen, else its website or app. */
+async function openAlert(key: string | null, source: Source | null) {
+  store.set({ alert: null })
   const r = key && helper.ready ? await helper.request<{ opened: boolean }>('notifications.open', { key }, 4000).catch(() => ({ opened: false })) : { opened: false }
-  if (!r.opened && !process.env.WATSON_FAKE_OS) void shell.openExternal('https://chat.google.com/')
-  if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push('google-chat')
+  if (r.opened) return
+  if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`alert:${source?.id ?? ''}`)
+  if (source?.site) void shell.openExternal(`https://${source.site}/`)
+  else if (source && source.id.startsWith('app:')) execFile('/usr/bin/open', ['-a', source.label], () => {})
+}
+/** A source's logo: the website's own icon, or the Mac app's icon. Cached. */
+const sourceIcons = new Map<string, Promise<string | null>>()
+function sourceIcon(id: string): Promise<string | null> {
+  if (!sourceIcons.has(id))
+    sourceIcons.set(
+      id,
+      (async () => {
+        if (id.startsWith('site:')) return siteIcon(`https://${id.slice(5)}/`).catch(() => null)
+        if (process.env.WATSON_FAKE_OS || process.platform !== 'darwin') return null
+        const label = alertLog.find((x) => x.source.id === id)?.source.label ?? id.slice(4)
+        for (const dir of ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(os.homedir(), 'Applications')]) {
+          for (const name of [label, label.replace(/\b\w/g, (c) => c.toUpperCase())]) {
+            const p = path.join(dir, `${name}.app`)
+            if (!fs.existsSync(p)) continue
+            try {
+              return (await app.getFileIcon(p, { size: 'normal' })).resize({ width: 64, height: 64 }).toDataURL()
+            } catch {
+              return null
+            }
+          }
+        }
+        return null
+      })(),
+    )
+  return sourceIcons.get(id)!
 }
 
 async function notificationsTool(p: { action: 'list' | 'open'; index?: number; filter?: string }): Promise<string> {
@@ -5118,8 +5163,8 @@ function registerIpc() {
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
-    // A work chat message on the pill: a click opens it.
-    if (store.state.chat && store.state.phase === 'idle' && !store.state.draft && !listening) return void openWorkChat()
+    // A notification on the pill: a click opens it.
+    if (store.state.alert && store.state.phase === 'idle' && !store.state.draft && !listening) return void openAlert(alertShown?.key ?? null, alertShown?.source ?? null)
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
     if (store.state.news && store.state.phase === 'idle' && !store.state.draft && !listening && sayNews()) return
     // Things waiting for the conversation to end (the pill counts them): a click says them now.
@@ -5830,6 +5875,35 @@ function registerIpc() {
     else execFile('/usr/bin/open', ['-b', target], () => undefined)
   })
   ipcMain.handle('site:icon', (_e, url: unknown) => (typeof url === 'string' ? siteIcon(url) : null))
+  // Today's Notifications card: recent banners by place, the switch, mutes; open one; a place's logo.
+  ipcMain.handle('alerts:get', () => {
+    const now = Date.now()
+    const recent = alertLog.filter((x) => now - x.at < NOTE_KEEP_MS)
+    const muted = getSettings().alertMuted
+    const by = new Map<string, { id: string; label: string; kind: string; count: number; last: number; muted: boolean }>()
+    for (const x of recent) {
+      const s0 = by.get(x.source.id)
+      by.set(x.source.id, { id: x.source.id, label: x.source.label, kind: x.source.kind, count: (s0?.count ?? 0) + 1, last: Math.max(s0?.last ?? 0, x.at), muted: muted.includes(x.source.id) })
+    }
+    for (const id of muted) if (!by.has(id)) by.set(id, { id, label: getSettings().alertLabels[id] ?? id.replace(/^(app|site):/, ''), kind: 'app', count: 0, last: 0, muted: true })
+    return {
+      sources: [...by.values()].sort((a, b) => b.last - a.last),
+      recent: recent.slice(0, 6).map((x) => ({ key: x.key, source: x.source.id, label: x.source.label, from: x.from, text: x.text, at: x.at, shown: x.shown })),
+    }
+  })
+  ipcMain.handle('alerts:icon', (_e, id: unknown) => (typeof id === 'string' && /^(app|site):/.test(id) ? sourceIcon(id) : null))
+  ipcMain.on('alerts:open', (_e, key: unknown) => {
+    const x = alertLog.find((a) => a.key === key)
+    if (x) void openAlert(x.key, x.source)
+  })
+  ipcMain.on('alerts:mute', (_e, id: unknown, muted: unknown) => {
+    if (typeof id !== 'string' || !/^(app|site):/.test(id)) return
+    const label = alertLog.find((a) => a.source.id === id)?.source.label
+    const list = getSettings().alertMuted.filter((x) => x !== id)
+    setSettings({ alertMuted: muted ? [...list, id].slice(-40) : list, ...(label ? { alertLabels: { ...getSettings().alertLabels, [id]: label } } : {}) })
+    if (muted && store.state.alert?.source === id) store.set({ alert: null })
+    store.set({ alertsAt: Date.now() })
+  })
   ipcMain.handle('dash:preview', (_e, kind: unknown, params: Record<string, string>) => (isDashKind(kind) ? dashboard.block(kind, Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))) : null))
   ipcMain.handle('dash:refresh', async (_e, id: string) => {
     const w = dashboard.layout().find((x) => x.id === id)

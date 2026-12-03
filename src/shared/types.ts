@@ -502,8 +502,11 @@ export type UIState = {
   /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
    *  has Watson say it (never spoken or shown on its own). */
   news?: { id: string; from: string; until: number } | null
-  /** A work chat message (Google Chat) on the pill for a few seconds: who, the first words; `work` = you're at work. */
-  chat?: { id: string; from: string; text: string; space?: string; work: boolean; until: number } | null
+  /** A notification on the pill for a few seconds (shared/notifyPolicy.ts decides): its place, who, the first words;
+   *  `work` = a work chat while you're at work. */
+  alert?: { id: string; source: string; label: string; from: string; text: string; work: boolean; until: number } | null
+  /** Bumped when a notification arrives or a place is muted (Today's card reloads). */
+  alertsAt?: number
   accessory?: { name: string; kind: AccessoryKind; at: number } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
@@ -640,6 +643,11 @@ export type Settings = {
   clipboardHistory: boolean
   /** Read new notification banners (Accessibility) so Watson can list, summarize or act on them; shown on the pill. */
   watchNotifications: boolean
+  /** Notifications popping up on the pill (Today's Notifications card): on = the simple rules in shared/notifyPolicy.ts. */
+  alertMode: 'on' | 'off'
+  /** Places muted by hand (`app:slack`, `site:chat.google.com`), and their names for the list. */
+  alertMuted: string[]
+  alertLabels: Record<string, string>
   /** How long the pointer rests on the pill before its shortcuts show. */
   hoverDelay: import('./gestures').HoverDelay
   /** What the user said they'd use Watson for in setup (which permissions it asked). */
@@ -781,6 +789,11 @@ export type WatsonAPI = {
   /** The Mac's calendars (named as their events name them) and the linked ones (Google, Outlook… by iCal address). */
   /** A Mac app's own icon (Calendar, Outlook…) as a data URL, or undefined (not installed, tests). */
   appIcon: (name: AppMarkName) => Promise<string | undefined>
+  /** Today's Notifications card: places seen (2 h) and the newest banners (memory only). */
+  alerts: () => Promise<{ sources: { id: string; label: string; kind: string; count: number; last: number; muted: boolean }[]; recent: { key: string; source: string; label: string; from: string; text: string; at: number; shown: boolean }[] }>
+  alertIcon: (id: string) => Promise<string | null>
+  openAlert: (key: string) => void
+  muteAlerts: (id: string, muted: boolean) => void
   todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
   /** Today's events from every calendar (the page filters them per view). */
   todayEvents: () => Promise<{ events: CalEvent[]; note?: string }>

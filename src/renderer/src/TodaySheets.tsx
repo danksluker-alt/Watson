@@ -22,7 +22,7 @@ import {
   type ViewIcon,
 } from '@shared/today'
 import { CalLogo } from './components/CalLogo'
-import { Calendar, Check, Close, Envelope, Lock, Moon, Plus, Sparkle, Trash } from './components/Icons'
+import { Bell, Calendar, Check, Close, Envelope, Lock, Moon, Plus, Sparkle, Trash } from './components/Icons'
 
 export type Calendars = { apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }
 
@@ -605,6 +605,7 @@ const KIND_ICON: Record<CardKind, ReactNode> = {
   reminders: <Check size={14} />,
   inbox: <Envelope size={14} />,
   people: <span className="people-glyph" aria-hidden />,
+  alerts: <Bell size={14} />,
   done: <Check size={14} />,
   modes: <Sparkle size={14} />,
   widgets: <span className="grid-glyph" aria-hidden />,

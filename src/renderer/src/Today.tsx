@@ -43,9 +43,12 @@ import {
   type ViewIcon,
 } from '@shared/today'
 import { Orb } from './components/Orb'
-import { Check, Minus, Moon, Plus, Sparkle } from './components/Icons'
+import { Bell, Check, Minus, Moon, Plus, Sparkle } from './components/Icons'
+import type { AlertMode } from '@shared/notifyPolicy'
 import {
   AgentsCard,
+  AlertsCard,
+  BellOff,
   DoneCard,
   EventsCard,
   InboxCard,
@@ -121,6 +124,13 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
     const t = setInterval(() => setNow(new Date()), counting ? 1000 : 30_000)
     return () => clearInterval(t)
   }, [counting])
+
+  // Notifications on the pill: one switch, here and on the card.
+  const alertMode: AlertMode = settings?.alertMode === 'off' ? 'off' : 'on'
+  const setAlertMode = (m: AlertMode) => {
+    setSettings((st) => st && { ...st, alertMode: m })
+    void window.watson.setSettings({ alertMode: m })
+  }
 
   const save = useCallback((next: TodayPrefs) => {
     setPrefs(next)
@@ -315,6 +325,16 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           <Moon size={11} />
           <span>{focus ?? (focusSeen ? 'No Focus on' : 'Sync Focus')}</span>
         </button>
+        <button
+          className={`focus-chip alerts-chip${alertMode === 'on' ? ' on' : ''}`}
+          role="switch"
+          aria-checked={alertMode === 'on'}
+          aria-label="Notifications on the pill"
+          onClick={() => setAlertMode(alertMode === 'on' ? 'off' : 'on')}
+          title={alertMode === 'on' ? 'Notifications pop up on the pill. Click to silence them.' : 'Notifications are silenced. Click to let them pop up.'}
+        >
+          {alertMode === 'on' ? <Bell size={11} /> : <BellOff size={11} />}
+        </button>
       </nav>
 
       {!p.setupDone && !editing && (
@@ -396,6 +416,8 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
               onAddPerson={(n) => save(addPerson(p, n))}
               findPerson={findPerson}
               onRemovePerson={(n) => save(removePerson(p, n))}
+              alertMode={alertMode}
+              onAlertMode={setAlertMode}
             />
           </CardFrame>
         ))}
@@ -656,6 +678,8 @@ function CardBody(props: {
   picker: ReactNode
   onOverdue: (n: number) => void
   onUnread: (n: number) => void
+  alertMode: AlertMode
+  onAlertMode: (m: AlertMode) => void
 }) {
   const { c, s, h, now, editing, onOpen } = props
   switch (c.kind) {
@@ -669,6 +693,8 @@ function CardBody(props: {
       return <InboxCard now={now} onUnread={props.onUnread} />
     case 'people':
       return <PeopleCard people={props.people} editing={editing} onAdd={props.onAddPerson} onRemove={props.onRemovePerson} find={props.findPerson} />
+    case 'alerts':
+      return <AlertsCard mode={props.alertMode} onMode={props.onAlertMode} changed={s?.alertsAt} now={now} />
     case 'done':
       return <DoneCard h={h} now={now} onOpen={onOpen} />
     case 'modes':

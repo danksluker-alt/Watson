@@ -21,14 +21,15 @@ const BUILT_IN_DEFS: Record<string, ViewDef> = {
 }
 
 /** What a card shows. `reminders` can be pinned to one Reminders list ("School"). */
-export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'modes' | 'widgets' | 'agents' | 'insights' | 'suggestion' | 'inbox' | 'people' | 'widget'
-export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'done', 'modes', 'widgets', 'agents', 'insights', 'suggestion', 'widget']
+export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'modes' | 'widgets' | 'agents' | 'insights' | 'suggestion' | 'inbox' | 'people' | 'alerts' | 'widget'
+export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'alerts', 'done', 'modes', 'widgets', 'agents', 'insights', 'suggestion', 'widget']
 export const CARD_INFO: Record<CardKind, { title: string; about: string; multiple?: boolean; size: CardSize }> = {
   now: { title: 'Right now', about: 'AIs working, questions waiting on you, timers', size: 'full' },
   events: { title: 'Schedule', about: 'Today on a time line, from the calendars you pick for this view', size: 'full' },
   reminders: { title: 'Reminders', about: 'Tick off and add. Pin one list, or show them all', multiple: true, size: 'half' },
   inbox: { title: 'Inbox', about: 'Your newest mail, unread first', size: 'half' },
   people: { title: 'People', about: 'Your favorite people, one tap to message', size: 'half' },
+  alerts: { title: 'Notifications', about: 'What pops up on the pill: on or off, and which apps', size: 'half' },
   done: { title: 'Done for you', about: 'What Watson did today', size: 'half' },
   modes: { title: 'Modes', about: 'Start Study Buddy, Quiz Night or your own', size: 'full' },
   widgets: { title: 'Widgets', about: 'Your first dashboard widgets', size: 'half' },
@@ -77,6 +78,8 @@ export type TodayPrefs = {
   edited: boolean
   /** The Mac's Focuses already given a view (lower case), so a view you removed isn't made again. */
   syncedFocuses: string[]
+  /** The Notifications card was added once to layouts saved before it existed (removing it afterwards sticks). */
+  alertsAdded: boolean
 }
 
 let seq = 0
@@ -93,6 +96,7 @@ export function defaultLayout(view: TodayView): TodayCard[] {
         card('reminders', 'half'),
         card('inbox', 'half'),
         card('people', 'half'),
+        card('alerts', 'half'),
         card('done', 'half'),
         card('modes', 'full'),
         card('agents', 'half'),
@@ -102,7 +106,7 @@ export function defaultLayout(view: TodayView): TodayCard[] {
     case 'school':
       return [card('now', 'full'), card('events', 'full'), card('reminders', 'half', 'School'), card('modes', 'half'), card('agents', 'half'), card('done', 'half')]
     case 'work':
-      return [card('now', 'full'), card('events', 'full'), card('inbox', 'half'), card('reminders', 'half', 'Work'), card('people', 'half'), card('agents', 'half')]
+      return [card('now', 'full'), card('events', 'full'), card('inbox', 'half'), card('reminders', 'half', 'Work'), card('people', 'half'), card('alerts', 'half'), card('agents', 'half')]
     case 'personal':
       return [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('people', 'half'), card('inbox', 'half'), card('modes', 'half'), card('insights', 'full')]
     default:
@@ -146,6 +150,7 @@ export function defaultToday(hints?: { school: boolean; work: boolean }): TodayP
     setupDone: false,
     edited: false,
     syncedFocuses: [],
+    alertsAdded: true,
   }
 }
 
@@ -203,6 +208,15 @@ export function cleanToday(raw: unknown, hints?: { school: boolean; work: boolea
   views.unshift({ ...BUILT_IN_DEFS.all, ...(cleanName(allDef?.name) ? { name: cleanName(allDef?.name) } : {}) })
   const layouts: Record<TodayView, TodayCard[]> = {}
   for (const v of views) layouts[v.id] = cleanCards(r.layouts?.[v.id], defaultLayout(v.id))
+  // Layouts saved before the Notifications card: it joins Everything (after People) and Work once.
+  if (r.alertsAdded !== true)
+    for (const id of ['all', 'work'])
+      if (layouts[id] && !layouts[id].some((c) => c.kind === 'alerts')) {
+        const at = layouts[id].findIndex((c) => c.kind === 'people')
+        const list = [...layouts[id]]
+        list.splice(at < 0 ? list.length : at + 1, 0, { id: newId('alerts'), kind: 'alerts', size: 'half' })
+        layouts[id] = list
+      }
   const has = (id: unknown): id is TodayView => typeof id === 'string' && views.some((v) => v.id === id)
   const focusViews: Record<string, TodayView> = {}
   for (const [k, v] of Object.entries(r.focusViews ?? {})) if (has(v) && k.trim()) focusViews[k.trim().toLowerCase().slice(0, 60)] = v
@@ -224,6 +238,7 @@ export function cleanToday(raw: unknown, hints?: { school: boolean; work: boolea
     dismissed,
     setupDone: r.setupDone === true,
     edited: r.edited === true,
+    alertsAdded: true,
     syncedFocuses: [...new Set((Array.isArray(r.syncedFocuses) ? r.syncedFocuses : []).filter((x): x is string => typeof x === 'string').map((x) => x.trim().toLowerCase().slice(0, 60)))].slice(0, 30),
   }
 }

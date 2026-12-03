@@ -17748,6 +17748,9 @@ button.room-chip:focus-visible {
 .k-events .card-icon {
   --card-tint: #ff453a;
 }
+.k-alerts .card-icon {
+  --card-tint: #ff375f;
+}
 .k-inbox .card-icon {
   --card-tint: #0a84ff;
 }
@@ -20705,4 +20708,84 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   margin: 0;
   color: #ff6961;
   font-size: 11.5px;
+}
+
+/* Notifications: the hero's bell switch and Today's card (AlertsCard). */
+.focus-chip.alerts-chip {
+  padding: 4px 9px;
+}
+.focus-chip.alerts-chip:not(.on) {
+  color: var(--label-3);
+}
+.card-head .alerts-switch {
+  margin-left: auto;
+  transform: scale(0.82);
+  transform-origin: right center;
+}
+.alerts-line {
+  margin: -2px 0 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--label-3);
+}
+.alert-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.alert-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px 3px 4px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--glass-dark);
+  box-shadow: inset 0 0 0 0.5px var(--glass-rim);
+  color: var(--label);
+  font: 500 11.5px/1.3 var(--font);
+  cursor: pointer;
+  transition: opacity 0.18s, background 0.18s;
+}
+.alert-source:hover {
+  background: var(--glass-dark-hover);
+}
+.alert-source > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alert-source b {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--label-2);
+}
+.alert-source.muted {
+  color: var(--label-3);
+  opacity: 0.7;
+}
+.alert-source.muted .agent-mark {
+  filter: grayscale(1);
+}
+.alert-source:focus-visible,
+.alert-list button:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+  outline-offset: 2px;
+}
+.alert-list .held .inbox-text b {
+  color: var(--label-3);
+}
+.agent-mark.source-icon {
+  object-fit: contain;
+  background: none;
+}
+.agent-mark.letter {
+  background: linear-gradient(135deg, #636366, #3a3a3c);
 }

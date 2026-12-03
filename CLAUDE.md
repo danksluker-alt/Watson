@@ -1139,9 +1139,16 @@
   `saveMode`, then it starts). Calendar sources show real logos (`components/CalLogo.tsx`: Apple Calendar/Outlook = the Mac's
   app icons via IPC `app:icon` → `appIcon`, Google Calendar/iCloud = simple-icons; our own drawing otherwise). The dashboard
   shortcut (`.pill-quick:not(.live)`, `.pair-dash`) has the live talk button's hover glow.
-- Work chat (src/shared/workChat.ts, pure): a Google Chat banner (the Google Chat app, or a browser banner whose subtitle is
-  chat.google.com) → `workChatOf` (who, words, space) → `showWorkChat` in index.ts → `UIState.chat` → pill tone `chat`
-  (priority 72) with the Google Chat logo (`AgentMark` key `google`), name + first words, notch peek = first name. At work
-  (`atWork`: a Focus named like work, or Today on the Work view) it stays 9 s, else 5.5 s. A click (`ui:toggleListen`)
-  opens the banner (`notifications.open`), else chat.google.com. Needs Chrome's notifications for Google Chat on and
-  "Watch my notifications". Fake helper POST `/notification`.
+- Notifications on the pill (simple on purpose: one switch + a mute per app; rules in `src/shared/notifyPolicy.ts`, pure,
+  tested): `takeNotification` → AI apps go to quiet news, everything else to `showAlert` → `sourceOf` (an app, or a website
+  through a browser by the domain in the banner: `SITES` = chat.google.com, Slack, Teams, Gmail, Outlook web, WhatsApp web…)
+  → `decide` (settings `alertMode` on/off, `alertMuted` ids `app:<name>`/`site:<domain>`): pops up only people writing
+  (chat apps/sites), mail from a person, calendar/reminders; held = system banners, promos, newsletters, unknown websites,
+  DND/Sleep/Driving, work chats during another Focus, and while Watson is busy. Held ones still go to "what did I miss" and
+  Today. A second note from the same place within 90 s updates the first (`burstLine`: "2 new · Ravi"). `UIState.alert`
+  (replaced `chat`) → pill tone `chat` with the source's logo (`AgentMark` `src:<id>|<label>` → `SourceMark`: `alerts:icon` =
+  siteIcon / the Mac app's icon, else a letter); a click opens the banner (`notifications.open`), else the site or app.
+  Work chats (Google Chat: `workChatOf`/`atWork` in src/shared/workChat.ts) stay 9 s at work (work Focus or the Work view).
+  Today: `alerts` card (`AlertsCard`: switch, `MODE_LINE`, places with mute chips, the newest 4; IPC `alerts:get|open|mute`,
+  memory only, 2 h; added once to saved Everything/Work layouts via `alertsAdded`) and a bell switch beside the Focus chip.
+  Needs "Watch my notifications"; Chrome's own notifications must be on for a site.

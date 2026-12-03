@@ -49,6 +49,34 @@ function useSiteIcon(url: string | undefined) {
 }
 
 export function AgentMark({ name, small, size }: { name: string; small?: boolean; size?: number }) {
+  // A notification's place ("src:<id>|<label>"): the app's or website's own icon.
+  if (name.startsWith('src:')) return <SourceMark id={name.slice(4).split('|')[0]} label={name.split('|')[1] ?? ''} small={small} size={size} />
+  return <AiMark name={name} small={small} size={size} />
+}
+
+const sourceIcons = new Map<string, Promise<string | null>>()
+/** An app's or a website's icon (from the main process, cached), else its first letter on a quiet tile. */
+export function SourceMark({ id, label, small, size }: { id: string; label: string; small?: boolean; size?: number }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (!sourceIcons.has(id)) sourceIcons.set(id, window.watson.alertIcon(id).catch(() => null))
+    let on = true
+    void sourceIcons.get(id)!.then((v) => on && setSrc(v))
+    return () => {
+      on = false
+    }
+  }, [id])
+  const cls = small ? 'agent-mark small' : 'agent-mark'
+  const style = size ? { width: size, height: size, borderRadius: size * 0.3, fontSize: Math.round(size * 0.48) } : undefined
+  if (src) return <img className={`${cls} source-icon`} src={src} alt="" style={style} aria-label={label} draggable={false} />
+  return (
+    <span className={`${cls} letter`} style={style} aria-label={label} role="img">
+      {(label.trim()[0] ?? '•').toUpperCase()}
+    </span>
+  )
+}
+
+function AiMark({ name, small, size }: { name: string; small?: boolean; size?: number }) {
   const key = keyOf(name)
   const mark = MARKS[key]
   const site = useSiteIcon(mark ? undefined : SITES[key])

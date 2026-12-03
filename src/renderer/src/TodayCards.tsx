@@ -10,7 +10,8 @@ import { AgentMark, STATUS } from './widgets/Delegation'
 import { TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
 import { Worker } from './components/Worker'
-import { Calendar, Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
+import { Bell, Calendar, Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
+import { MODE_LINE, type AlertMode } from '@shared/notifyPolicy'
 
 export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -469,6 +470,96 @@ export function InboxCard({ now, onUnread }: { now: Date; onUnread?: (n: number)
             </li>
           ))}
         </ul>
+      )}
+    </>
+  )
+}
+
+type AlertsData = Awaited<ReturnType<typeof window.watson.alerts>>
+
+/** A bell with a slash: a muted place. */
+export function BellOff({ size = 12 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l1.5 2h-15" />
+      <path d="M10 20.5a2 2 0 0 0 4 0M4 4l16 16" />
+    </svg>
+  )
+}
+
+/**
+ * Notifications: one switch (pop up on the pill, or stay quiet), the places they came from with a mute each, and the
+ * newest ones (a click opens it). The rules for what pops up are in shared/notifyPolicy.ts; macOS still shows its own.
+ */
+export function AlertsCard({ mode, onMode, changed, now }: { mode: AlertMode; onMode: (m: AlertMode) => void; changed?: number; now: Date }) {
+  const [d, setD] = useState<AlertsData | null>(null)
+  const load = useCallback(() => void window.watson.alerts().then(setD).catch(() => setD({ sources: [], recent: [] })), [])
+  useReload(load, [changed])
+  // A tap shows at once; the main process saves it and the next load agrees.
+  const toggle = (id: string, m: boolean) => {
+    window.watson.muteAlerts(id, m)
+    setD((v) => v && { ...v, sources: v.sources.map((x) => (x.id === id ? { ...x, muted: m } : x)) })
+  }
+  const on = mode === 'on'
+  return (
+    <>
+      <header className="card-head">
+        <span className="card-icon">{on ? <Bell size={12} /> : <BellOff size={12} />}</span>
+        <h3>Notifications</h3>
+        <button
+          role="switch"
+          aria-checked={on}
+          aria-label={on ? 'Notifications on the pill: on' : 'Notifications on the pill: off'}
+          title={on ? 'Turn off: nothing pops up' : 'Turn on: messages from people pop up'}
+          className={`toggle alerts-switch${on ? ' on' : ''}`}
+          onClick={() => onMode(on ? 'off' : 'on')}
+        />
+      </header>
+      <p className="alerts-line">{MODE_LINE[mode]}</p>
+      {d === null ? (
+        <div className="card-skeleton" aria-hidden />
+      ) : (
+        <>
+          {d.sources.length > 0 && (
+            <div className="alert-sources" aria-label="Where they come from">
+              {d.sources.map((x) => {
+                const m = x.muted
+                return (
+                  <button
+                    key={x.id}
+                    className={`alert-source${m ? ' muted' : ''}`}
+                    data-source={x.id}
+                    aria-pressed={!m}
+                    title={m ? `${x.label} is muted: tap to let it pop up` : `Mute ${x.label}`}
+                    onClick={() => toggle(x.id, !m)}
+                  >
+                    <AgentMark name={`src:${x.id}|${x.label}`} size={16} />
+                    <span>{x.label}</span>
+                    {m ? <BellOff size={11} /> : x.count > 0 && <b>{x.count}</b>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {d.recent.length ? (
+            <ul className="inbox-list alert-list">
+              {d.recent.slice(0, 4).map((x) => (
+                <li key={x.key}>
+                  <button className={x.shown ? '' : 'held'} onClick={() => window.watson.openAlert(x.key)} title={`Open in ${x.label}`}>
+                    <AgentMark name={`src:${x.source}|${x.label}`} size={26} />
+                    <span className="inbox-text">
+                      <b>{x.from || x.label}</b>
+                      <span>{x.text || x.label}</span>
+                    </span>
+                    <time>{ago(x.at, now.getTime())}</time>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="card-empty">Nothing in the last two hours.</p>
+          )}
+        </>
       )}
     </>
   )

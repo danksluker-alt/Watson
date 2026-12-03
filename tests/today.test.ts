@@ -74,8 +74,11 @@ test('saved prefs are repaired', () => {
     [
       ['events', 'half', null],
       ['reminders', 'half', 'Work'],
+      // Saved before the Notifications card existed: it joins once (no People card here, so at the end).
+      ['alerts', 'half', null],
     ],
   )
+  assert.equal(cleanToday({ ...p, layouts: { ...p.layouts, work: p.layouts.work.filter((c) => c.kind !== 'alerts') } }).layouts.work.some((c) => c.kind === 'alerts'), false)
   assert.equal(p.layouts.all.length, defaultToday().layouts.all.length)
   assert.deepEqual(p.focusViews, { mtc: 'work' })
   assert.deepEqual(cleanToday(null), defaultToday())

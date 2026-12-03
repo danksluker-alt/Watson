@@ -191,9 +191,11 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
   // An AI tool reported something you didn't ask Watson for: just its logo for 15 s; a click has Watson say it.
   const news = s.news && now < s.news.until + 300 ? [{ key: `news-${s.news.id}`, text: `${s.news.from} · tap to hear`, tone: 'news' as const, agents: [s.news.from === 'Codex' ? 'ChatGPT' : s.news.from], peek: 'New' }] : []
-  // A Google Chat message: the Chat logo, who wrote and the first words; a click opens it.
-  const c = s.chat && now < s.chat.until + 300 ? s.chat : null
-  const chat = c ? [{ key: `chat-${c.id}`, ...chatLine(c), tone: 'chat' as const, agents: ['Google Chat'], peek: c.from.split(' ')[0].slice(0, 9) }] : []
+  // A notification (shared/notifyPolicy.ts decided it's worth it): the app's logo, who wrote and the first words.
+  const c = s.alert && now < s.alert.until + 300 ? s.alert : null
+  const chat = c
+    ? [{ key: `alert-${c.id}`, ...chatLine(c), tone: 'chat' as const, agents: [c.label === 'Google Chat' ? 'Google Chat' : `src:${c.source}|${c.label}`], peek: c.from.split(' ')[0].slice(0, 9) }]
+    : []
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   const list = [
     ...greet,
