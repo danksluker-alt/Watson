@@ -897,6 +897,9 @@ await scenario('Watson’s face on Today: a tap makes him react and shows the pe
   const win = await openHome()
   await goTab(win, 'Today')
   await win.waitForSelector('.today-face-tap', { timeout: 8000 })
+  // The hero drags the window; on a real Mac a drag region eats clicks, so the face must opt out (tests can't feel it).
+  const regions = await win.evaluate(() => ['.today-face', '.today-face-tap', '.today-face-pen'].map((q) => getComputedStyle(document.querySelector(q)).getPropertyValue('-webkit-app-region') || 'none'))
+  assert(regions.every((r) => r === 'no-drag'), `face app regions ${regions.join(',')}`)
   // His menu: a tap on a mode puts him in it (the ring on his face shows it), a second tap turns it off.
   await win.click('.today-face-tap')
   // The modes load a moment after the menu opens ("Create your own mode" is there at once).

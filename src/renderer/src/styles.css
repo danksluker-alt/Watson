@@ -20894,3 +20894,13 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .agent-mark.letter {
   background: linear-gradient(135deg, #636366, #3a3a3c);
 }
+
+/* The hero drags the window, and a drag region swallows clicks and hovers on a real Mac: the face (its tap, pen and
+   menu) and any button in it stay clickable. */
+.today-hero .today-face,
+.today-hero .face-menu,
+.today-hero button,
+.today-hero a,
+.today-hero input {
+  -webkit-app-region: no-drag;
+}
