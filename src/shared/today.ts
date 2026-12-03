@@ -52,7 +52,8 @@ export const TODAY_WIDGETS: { kind: string; name: string; about: string; param?:
 
 export type CardSize = 'half' | 'full'
 /** `hours`: how many hours the Schedule card shows (its height, dragged from its corner); 4–12, unset = automatic. */
-export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string; hours?: number; widget?: { kind: string; params: Record<string, string> } }
+/** `height`: a card's height in points, dragged from its corner (140–1200; unset = fits its content). */
+export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string; hours?: number; height?: number; widget?: { kind: string; params: Record<string, string> } }
 
 /** A calendar shown on Today: an Apple one by its name, or a linked feed (Google, Outlook…) by its id. */
 export type CalendarKey = `apple:${string}` | `feed:${string}`
@@ -177,6 +178,7 @@ function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
       ...(typeof c.list === 'string' && c.list.trim() ? { list: c.list.trim().slice(0, 60) } : {}),
       ...(c.kind === 'widget' && cleanWidget(c.widget) ? { widget: cleanWidget(c.widget)! } : {}),
       ...(c.kind === 'events' && typeof c.hours === 'number' && c.hours >= 4 && c.hours <= 12 ? { hours: Math.round(c.hours) } : {}),
+      ...(c.kind !== 'events' && typeof c.height === 'number' && c.height >= 140 && c.height <= 1200 ? { height: Math.round(c.height) } : {}),
     }))
     .filter((c) => c.kind !== 'widget' || c.widget)
     .filter((c) => {
@@ -293,6 +295,19 @@ export function setCardHours(p: TodayPrefs, view: TodayView, id: string, hours: 
       if (c.id !== id) return c
       const { hours: _old, ...rest } = c
       return hours === null ? rest : { ...rest, hours: Math.max(4, Math.min(12, Math.round(hours))) }
+    }),
+  )
+}
+
+/** A card's height in points (140–1200), from dragging its corner; null = fit its content again. */
+export function setCardHeight(p: TodayPrefs, view: TodayView, id: string, height: number | null): TodayPrefs {
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => {
+      if (c.id !== id) return c
+      const { height: _old, ...rest } = c
+      return height === null ? rest : { ...rest, height: Math.max(140, Math.min(1200, Math.round(height))) }
     }),
   )
 }

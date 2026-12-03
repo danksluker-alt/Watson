@@ -45,6 +45,7 @@ import {
   replaceCard,
   replaceWithWidget,
   setCardHours,
+  setCardHeight,
 } from '@shared/today'
 import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
@@ -416,6 +417,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
             onList={(l) => save(setCardList(p, view, c.id, l))}
             onSize={(size) => size !== c.size && save(resizeCard(p, view, c.id, size))}
             onHours={(hours) => save(setCardHours(p, view, c.id, hours))}
+            onHeight={(height) => save(setCardHeight(p, view, c.id, height))}
             onMenu={(x, y) => setCardMenu({ id: c.id, x, y })}
             count={cards.length}
           >
@@ -490,6 +492,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
                 { label: 'Change…', act: () => (setReplacing(c.id), setSheet('gallery')) },
                 { label: c.size === 'half' ? 'Make it wide' : 'Make it half width', act: () => save(resizeCard(p, view, c.id)) },
                 ...(c.kind === 'events' && c.hours ? [{ label: 'Fit to my day', act: () => save(setCardHours(p, view, c.id, null)) }] : []),
+                ...(c.height ? [{ label: 'Fit to content', act: () => save(setCardHeight(p, view, c.id, null)) }] : []),
                 ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, -1)) }] : []),
                 ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, 1)) }] : []),
                 { label: 'Edit Today', act: () => (setEditing(true), !p.edited && save({ ...p, edited: true })) },
@@ -619,6 +622,7 @@ function CardFrame(props: {
   onList: (l: string) => void
   onSize: (size: 'half' | 'full') => void
   onHours: (hours: number | null) => void
+  onHeight: (height: number | null) => void
   onMenu: (x: number, y: number) => void
 }) {
   const { c, editing, shown } = props
@@ -653,8 +657,9 @@ function CardFrame(props: {
     }
     setTimeout(() => hold.current && !hold.current.fired && setHolding(true), 120)
   }
-  // Drag the corner: wider or narrower (half / full), and the Schedule taller or shorter (hours shown).
-  const [sizing, setSizing] = useState(false)
+  // Drag the corner: the card follows the pointer, wider and taller, as you drag (the Schedule shows more hours as it
+  // grows). Let go and it settles: half or full width, and the height it was given.
+  const [sizing, setSizing] = useState<{ w: number; h?: number } | null>(null)
   const startSize = (e: React.PointerEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -663,31 +668,34 @@ function CardFrame(props: {
     if (!el || !grid) return
     const g = grid.getBoundingClientRect()
     const r = el.getBoundingClientRect()
+    const x0 = e.clientX
     const y0 = e.clientY
+    const events = c.kind === 'events'
     const h0 = c.hours ?? 8
-    let size = c.size
     let hours = c.hours ?? null
-    setSizing(true)
+    const maxW = g.right - r.left
+    let w = r.width
+    let h = r.height
+    setSizing({ w, h: events ? undefined : h })
     const move = (m: PointerEvent) => {
-      // Past three quarters of the row: wide; back under the middle: half (a little dead zone so it never flickers).
-      const right = m.clientX - g.left
-      const next = right > g.width * 0.72 ? 'full' : right < g.width * 0.56 ? 'half' : size
-      if (next !== size && !(r.left - g.left > g.width * 0.4 && next === 'full')) {
-        size = next
-        latest.current.onSize(size)
-      }
-      if (c.kind === 'events') {
-        const h = Math.max(4, Math.min(12, Math.round(h0 + (m.clientY - y0) / 36)))
-        if (h !== hours) {
-          hours = h
-          latest.current.onHours(h)
+      w = Math.max(Math.min(r.width, g.width * 0.32), Math.min(maxW, r.width + (m.clientX - x0)))
+      if (events) {
+        const n = Math.max(4, Math.min(12, Math.round(h0 + (m.clientY - y0) / 36)))
+        if (n !== hours) {
+          hours = n
+          latest.current.onHours(n)
         }
-      }
+      } else h = Math.max(140, Math.min(1200, r.height + (m.clientY - y0)))
+      setSizing({ w, h: events ? undefined : h })
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
-      setSizing(false)
+      setSizing(null)
+      // Wider than about two thirds of the row (and room to be): full width; else half.
+      const size = w > g.width * 0.66 && maxW > g.width * 0.66 ? 'full' : 'half'
+      if (size !== c.size) latest.current.onSize(size)
+      if (!events && Math.abs(h - r.height) > 6) latest.current.onHeight(h)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -701,10 +709,13 @@ function CardFrame(props: {
       ref={self}
       layout="position"
       transition={{ layout: { type: 'spring', visualDuration: 0.35, bounce: 0.15 } }}
-      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}${holding ? ' holding' : ''}${sizing ? ' sizing' : ''}`}
+      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}${holding ? ' holding' : ''}${sizing ? ' sizing' : ''}${sizing?.h || (c.height && !sizing) ? ' fixed-h' : ''}`}
       data-card={c.id}
       data-kind={c.kind}
-      style={{ ['--wiggle-delay' as string]: `${(props.index % 4) * -0.09}s` }}
+      style={{
+        ['--wiggle-delay' as string]: `${(props.index % 4) * -0.09}s`,
+        ...(sizing ? { width: sizing.w, ...(sizing.h ? { height: sizing.h } : {}), zIndex: 8 } : c.height ? { height: c.height } : {}),
+      }}
       onPointerDown={startHold}
       onPointerMove={(e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 6 && endHold()}
       onPointerUp={endHold}

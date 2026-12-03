@@ -22281,3 +22281,20 @@ button.ag-stat:hover {
     transform: none;
   }
 }
+/* A card given a height (or being dragged taller) scrolls inside it. */
+.today-card2.fixed-h {
+  display: flex;
+  flex-direction: column;
+}
+.today-card2.fixed-h > .card-drag {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.today-card2.fixed-h > .card-drag::-webkit-scrollbar {
+  display: none;
+}
+.today-card2.sizing {
+  transition: none;
+}

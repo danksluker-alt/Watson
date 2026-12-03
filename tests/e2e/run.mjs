@@ -3282,6 +3282,26 @@ await scenario('Today cards: press and hold for a menu, swap a card in place, dr
     throw new Error(`no hours after dragging the corner: ${JSON.stringify((await layout()).find((c) => c.kind === 'events'))}`)
   })
   assert(ev.hours === 10, `hours after dragging: ${ev.hours}`)
+  // Any card grows taller as you drag its corner down, and keeps that height.
+  const card = '.today-card2.k-done'
+  if (await win.$(card)) {
+    await win.$eval(card, (el) => el.scrollIntoView({ block: 'center' }))
+    await win.hover(card)
+    await sleep(250)
+    const c0 = await win.$eval(card, (el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.right - 13, y: r.bottom - 13, h: r.height }
+    })
+    await win.mouse.move(c0.x, c0.y)
+    await win.mouse.down()
+    await win.mouse.move(c0.x, c0.y + 60, { steps: 4 })
+    const mid = await win.$eval(card, (el) => el.getBoundingClientRect().height)
+    await win.mouse.move(c0.x, c0.y + 120, { steps: 4 })
+    await win.mouse.up()
+    assert(mid > c0.h + 30, `the card didn't follow the drag (${c0.h} → ${mid})`)
+    const done = await until(async () => (await layout()).find((x) => x.kind === 'done' && x.height) ?? null, 3000)
+    assert(Math.abs(done.height - (c0.h + 120)) < 12, `saved height ${done.height}, dragged to ${c0.h + 120}`)
+  }
   // Put things back for later scenarios.
   await overlay.evaluate((t) => window.watson.setSettings({ today: t }), original)
   return `held → menu → resized; Change… put ${swap} where Reminders was; the corner made the Schedule ${ev.hours} hours tall`

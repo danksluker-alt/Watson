@@ -295,3 +295,13 @@ test('a card keeps its own settings when another changes; hours and replace', as
   assert.equal(cardsOf(w, 'all')[at]?.widget?.params.symbol, 'TSLA')
   assert.ok(!cardsOf(w, 'all').some((c) => c.id === ev.id))
 })
+
+test('a card keeps the height it was dragged to; null fits it again', async () => {
+  const { cleanToday, setCardHeight } = await import('../src/shared/today.ts')
+  let p = cleanToday(null)
+  const rem = (p.layouts.all ?? []).find((c) => c.kind === 'reminders')!
+  p = setCardHeight(p, 'all', rem.id, 2000)
+  assert.equal(cleanToday(p).layouts.all?.find((c) => c.id === rem.id)?.height, 1200)
+  p = setCardHeight(p, 'all', rem.id, null)
+  assert.equal(p.layouts.all?.find((c) => c.id === rem.id)?.height, undefined)
+})

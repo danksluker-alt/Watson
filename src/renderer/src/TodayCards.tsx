@@ -709,7 +709,18 @@ export function WidgetsCard({ onOpen, skip = [] }: { onOpen: (t: OpenTab) => voi
     () =>
       void window.watson
         .getSettings()
-        .then((st) => (st.dashboardWidgets?.length ? void window.watson.dashboard().then((t) => setTiles(t.filter((x) => !skip.includes(x.widget.kind)).slice(0, 4))) : setTiles([]))),
+        .then((st) => {
+          if (!st.dashboardWidgets?.length) return setTiles([])
+          void window.watson.dashboard().then(async (t) => {
+            const mine = t.filter((x) => !skip.includes(x.widget.kind))
+            // A widget whose data was slow (weather finding where you are) is asked again rather than left blank; one that
+            // still has nothing gives its place to the next widget.
+            const filled = await Promise.all(
+              mine.slice(0, 6).map(async (x) => (x.block ? x : { ...x, block: await window.watson.refreshWidget(x.widget.id).catch(() => null) })),
+            )
+            setTiles(filled.filter((x) => x.block).slice(0, 4))
+          })
+        }),
     [skipKey],
   )
   if (tiles && !tiles.length)
