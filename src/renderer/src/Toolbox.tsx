@@ -1,7 +1,8 @@
 // The toolbox: one shortcut opens the island into a tabbed panel of Watson's live tools (now playing, your AIs, alerts,
 // clipboard, shelf, reminders, calendar, timers). Everything here is read locally; nothing calls the model. Pure rules
 // (counts, filters, groupings) are in shared/toolbox.ts. The last tab is remembered in memory only.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import type { CalEvent, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
@@ -11,6 +12,9 @@ import {
   agoShort,
   aiItems,
   busyDays,
+  cardOrder,
+  moveCard,
+  nearestSlot,
   alertChips,
   clipCounts,
   clipKind,
@@ -34,6 +38,7 @@ import {
   type ClipFilter,
   type FileFilter,
   type ToolboxAlert,
+  type ToolboxCard,
   type ToolboxClip,
   type ToolboxTab,
 } from '@shared/toolbox'
@@ -263,10 +268,26 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   const now = useNow(true, ai.length ? 1000 : 15_000)
   const first = ai[0]
   const d = new Date(now)
-  return (
-    <div className="tb-home">
-      <MusicCard s={s} />
-
+  const homeRef = useRef<HTMLDivElement>(null)
+  const [order, setOrder] = useState<ToolboxCard[]>(savedCards)
+  useEffect(() => {
+    let on = true
+    void window.watson.getSettings().then((st) => {
+      savedCards = cardOrder(st.toolboxCards)
+      if (on) setOrder(savedCards)
+    })
+    return () => {
+      on = false
+    }
+  }, [])
+  useCardDrag(homeRef, (next) => {
+    savedCards = next
+    flushSync(() => setOrder(next))
+    void window.watson.setSettings({ toolboxCards: next })
+  })
+  const cards: Record<ToolboxCard, ReactNode> = {
+    music: <MusicCard s={s} />,
+    ai: (
       <div className="tb-card tb-ai-card" data-card="ai">
         <div className="tb-cap">AI work{ai.length > 1 ? <span className="tb-cap-n">{ai.length}</span> : null}</div>
         {first ? (
@@ -287,8 +308,9 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
           <div className="tb-card-main tb-quiet">No AI is working</div>
         )}
       </div>
-
-      {weather && weather !== 'none' ? (
+    ),
+    weather:
+      weather && weather !== 'none' ? (
         // Like the Mac's own weather widget: the sky's colour, the place, a big temperature, the sky and today's range.
         <div className="tb-card tb-weather" data-card="weather" data-sky={skyOf(weather.now.code)} data-day={weather.now.isDay ? 'day' : 'night'}>
           <div className="tb-wx-place">{weather.place}</div>
@@ -306,8 +328,8 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
           <div className="tb-cap">Weather</div>
           <div className="tb-card-main tb-quiet">{weather === 'none' ? 'Weather isn’t available' : ' '}</div>
         </div>
-      )}
-
+      ),
+    clock: (
       <div className="tb-card tb-clock" data-card="clock">
         <div className="tb-cap">{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
         <div className="tb-card-main">
@@ -318,8 +340,132 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
           <span className="tb-step">{s.glance.nextEvent && s.glance.nextEvent.start > now ? `${s.glance.nextEvent.title} · ${new Date(s.glance.nextEvent.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Nothing else today'}</span>
         </div>
       </div>
+    ),
+  }
+  return (
+    <div className="tb-home" ref={homeRef} title="Press and hold a card to move it">
+      {order.map((k) => (
+        <Fragment key={k}>{cards[k]}</Fragment>
+      ))}
     </div>
   )
+}
+
+
+/** The Home cards' order (kept here between openings; settings are the saved copy). */
+let savedCards: ToolboxCard[] = cardOrder(undefined)
+
+/**
+ * Press and hold a Home card (not on its buttons) for a moment, then drag it sideways: the others make room, and on
+ * release it settles into its new place (saved). Esc while dragging puts everything back. DOM transforms only while
+ * dragging, so nothing re-renders per move and nothing runs at rest.
+ */
+function useCardDrag(ref: RefObject<HTMLDivElement | null>, onDrop: (order: ToolboxCard[]) => void) {
+  const drop = useRef(onDrop)
+  drop.current = onDrop
+  useEffect(() => {
+    const home = ref.current
+    if (!home) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let drag: { card: HTMLElement; key: ToolboxCard; x0: number; y0: number; id: number; lifted: boolean; cards: HTMLElement[]; lefts: number[]; centres: number[]; from: number; live: ToolboxCard[]; to: number; dx: number } | null = null
+    const keyOf = (el: HTMLElement) => el.dataset.card as ToolboxCard
+    const clear = () => {
+      for (const c of drag?.cards ?? []) {
+        c.style.transform = ''
+        c.classList.remove('lifted')
+      }
+      home.classList.remove('arranging')
+    }
+    const end = (commit: boolean) => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', key, true)
+      const d = drag
+      drag = null
+      if (!d?.lifted) return
+      const changed = commit && d.live.join() !== d.cards.map(keyOf).join()
+      // No sliding back for the others: they already stand where the new order puts them.
+      home.classList.add('settling')
+      for (const c of d.cards) c.style.transform = ''
+      if (changed) drop.current(d.live)
+      // The dragged card glides from where it was let go into its slot.
+      const off = commit ? d.dx - (d.lefts[d.to] - d.lefts[d.from]) : d.dx
+      d.card.style.transform = `translateX(${off}px)`
+      void d.card.offsetWidth
+      home.classList.remove('settling', 'arranging')
+      d.card.classList.remove('lifted')
+      d.card.style.transform = ''
+    }
+    const lift = () => {
+      if (!drag) return
+      const cards = [...home.querySelectorAll<HTMLElement>(':scope > .tb-card[data-card]')]
+      const rects = cards.map((c) => c.getBoundingClientRect())
+      drag.cards = cards
+      drag.lefts = rects.map((r) => r.left)
+      drag.centres = rects.map((r) => r.left + r.width / 2)
+      drag.from = cards.indexOf(drag.card)
+      drag.to = drag.from
+      drag.live = cards.map(keyOf)
+      drag.lifted = true
+      home.classList.add('arranging')
+      drag.card.classList.add('lifted')
+      try {
+        drag.card.setPointerCapture(drag.id)
+      } catch {
+        /* a synthetic pointer (tests) can't be captured */
+      }
+    }
+    const move = (e: PointerEvent) => {
+      const d = drag
+      if (!d || e.pointerId !== d.id) return
+      const dx = e.clientX - d.x0
+      const dy = e.clientY - d.y0
+      if (!d.lifted) {
+        if (Math.hypot(dx, dy) > 6) end(false)
+        return
+      }
+      e.preventDefault()
+      // The card stays within the row (past either end it would be clipped by the island).
+      const dxIn = Math.max(d.lefts[0] - d.lefts[d.from], Math.min(d.lefts[d.lefts.length - 1] - d.lefts[d.from], dx))
+      d.dx = dxIn
+      d.to = nearestSlot(d.centres, d.centres[d.from] + dxIn)
+      d.live = moveCard(d.cards.map(keyOf), d.key, d.to)
+      d.card.style.transform = `translate(${dxIn}px, ${Math.max(-6, Math.min(6, dy * 0.15))}px)`
+      d.cards.forEach((c, i) => {
+        if (c === d.card) return
+        c.style.transform = `translateX(${d.lefts[d.live.indexOf(keyOf(c))] - d.lefts[i]}px)`
+      })
+    }
+    const up = (e: PointerEvent) => drag && e.pointerId === drag.id && end(true)
+    const cancel = () => end(false)
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !drag?.lifted) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      end(false)
+    }
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || drag) return
+      const t = e.target as HTMLElement
+      if (t.closest('button, a, input, textarea, select, [role="button"]')) return
+      const card = t.closest<HTMLElement>('.tb-card[data-card]')
+      if (!card || card.parentElement !== home) return
+      drag = { card, key: keyOf(card), x0: e.clientX, y0: e.clientY, id: e.pointerId, lifted: false, cards: [], lefts: [], centres: [], from: 0, live: [], to: 0, dx: 0 }
+      timer = setTimeout(lift, 380)
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+      window.addEventListener('pointercancel', cancel)
+      window.addEventListener('keydown', key, true)
+    }
+    home.addEventListener('pointerdown', down)
+    return () => {
+      home.removeEventListener('pointerdown', down)
+      clear()
+      end(false)
+    }
+  }, [ref])
 }
 
 // ---------- AI work ----------

@@ -136,3 +136,13 @@ test('an event in another month marks no day', async () => {
   const across = { start: new Date(2026, 10, 30, 22).getTime(), end: new Date(2026, 11, 2, 1).getTime() }
   assert.deepEqual([...busyDays([across], 2026, 11)], [1, 2])
 })
+
+test('home cards keep a whole order and move by drag', async () => {
+  const { cardOrder, moveCard, nearestSlot } = await import('../src/shared/toolbox.ts')
+  assert.deepEqual(cardOrder(undefined), ['music', 'ai', 'weather', 'clock'])
+  assert.deepEqual(cardOrder(['clock', 'bogus', 'clock', 'music']), ['clock', 'music', 'ai', 'weather'])
+  assert.deepEqual(moveCard(['music', 'ai', 'weather', 'clock'], 'clock', 0), ['clock', 'music', 'ai', 'weather'])
+  assert.deepEqual(moveCard(['music', 'ai', 'weather', 'clock'], 'music', 2), ['ai', 'weather', 'music', 'clock'])
+  assert.equal(nearestSlot([80, 240, 400, 560], 300), 1)
+  assert.equal(nearestSlot([80, 240, 400, 560], 9999), 3)
+})

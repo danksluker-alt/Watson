@@ -673,7 +673,8 @@ export function Overlay() {
       window.watson.setArranging(false)
       window.watson.dismiss()
     }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && escape()
+    // Esc while a toolbox card is being dragged only puts the card back (the toolbox's own handler).
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.tb-home.arranging') && escape()
     window.addEventListener('keydown', onKey)
     // Esc while another app is in front (Watson holds a global Esc only while it's busy).
     const off = window.watson.onEscape(escape)

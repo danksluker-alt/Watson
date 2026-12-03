@@ -1334,3 +1334,8 @@
   "-3°C" into "45 degrees" / "minus 3 degrees" before any voice; the unit letter is never read out.
 - Toolbox weather card: like the Mac's widget (sky gradient from `skyOf` + day/night as `data-sky`/`data-day`, place, a
   big light temperature, icon, `skyLabel`, "H:73° L:59°").
+- Toolbox Home cards move: press and hold one (380 ms, never on a button) then drag sideways (`useCardDrag` in
+  Toolbox.tsx: DOM transforms only while dragging, the others slide to make room, kept inside the row; release settles
+  it, Esc puts it back and never closes the toolbox (Overlay's Esc skips while `.tb-home.arranging`)). Order = setting
+  `toolboxCards` (`cardOrder`/`moveCard`/`nearestSlot` in shared/toolbox.ts). Under a camera notch the tabs start below
+  `cap` (e2e checks with `__watsonHousing`).

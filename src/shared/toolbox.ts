@@ -250,3 +250,31 @@ export function busyDays(events: { start: number; end: number }[], year: number,
   }
   return out
 }
+
+// ---------- Home cards: their order (long-press and drag to move) ----------
+
+export const TOOLBOX_CARDS = ['music', 'ai', 'weather', 'clock'] as const
+export type ToolboxCard = (typeof TOOLBOX_CARDS)[number]
+
+/** A saved order made whole: unknown or repeated names dropped, missing cards added at the end. */
+export function cardOrder(saved: unknown): ToolboxCard[] {
+  const known = new Set<string>(TOOLBOX_CARDS)
+  const out: ToolboxCard[] = []
+  for (const k of Array.isArray(saved) ? saved : []) if (typeof k === 'string' && known.has(k) && !out.includes(k as ToolboxCard)) out.push(k as ToolboxCard)
+  for (const k of TOOLBOX_CARDS) if (!out.includes(k)) out.push(k)
+  return out
+}
+
+/** `key` taken out and put at slot `to`. */
+export function moveCard<T>(order: T[], key: T, to: number): T[] {
+  const rest = order.filter((k) => k !== key)
+  rest.splice(Math.max(0, Math.min(to, rest.length)), 0, key)
+  return rest
+}
+
+/** The slot whose centre is nearest to `x` (slot centres in screen order). */
+export function nearestSlot(centres: number[], x: number): number {
+  let best = 0
+  centres.forEach((c, i) => Math.abs(c - x) < Math.abs(centres[best] - x) && (best = i))
+  return best
+}

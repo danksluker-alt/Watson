@@ -601,6 +601,8 @@ export type Settings = {
   reviewHotkey: string
   /** Opens and closes the toolbox (the tabbed panel of live tools under the pill). '' = none. */
   toolboxHotkey: string
+  /** The toolbox's Home cards in the order you put them (long-press and drag). */
+  toolboxCards?: string[]
   /** The teleprompter's reading speed (1.0× ≈ 140 words a minute; 0.5–3). */
   prompterSpeed: number
   inputMode: InputMode
