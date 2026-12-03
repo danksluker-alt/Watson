@@ -33,3 +33,9 @@ test('which device, and what Spotify errors mean', () => {
   assert.equal(playError(403, '{"error":{"reason":"PREMIUM_REQUIRED"}}'), 'premium')
   assert.equal(playError(404, ''), 'no device')
 })
+
+test('a trailer is skipped unless asked for', () => {
+  const json = { episodes: { items: [{ uri: 'spotify:episode:t', name: 'Stand Forever (Trailer)', type: 'episode' }, { uri: 'spotify:episode:1', name: 'Stand Forever, Part 1', type: 'episode' }] } }
+  assert.equal(pickResult(json, 'episode', 'Elder Corbridge series')?.uri, 'spotify:episode:1')
+  assert.equal(pickResult(json, 'episode', 'the stand forever trailer')?.uri, 'spotify:episode:t')
+})

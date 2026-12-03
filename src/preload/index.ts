@@ -255,7 +255,12 @@ const api: WatsonAPI = {
   brainDigest: () => ipcRenderer.invoke('brain:digest'),
   brainForgetAll: () => ipcRenderer.invoke('brain:forgetAll'),
   openWindow: (tab) => ipcRenderer.send('ui:openWindow', tab),
-  companionOpen: () => ipcRenderer.send('companion:open'),
+  companionOpen: (from) => ipcRenderer.send('companion:open', from),
+  onCompanionMotion: (cb) => {
+    const h = (_e: unknown, phase: 'lift' | 'grow' | 'leave') => cb(phase)
+    ipcRenderer.on('companion:motion', h)
+    return () => ipcRenderer.removeListener('companion:motion', h)
+  },
   companionBack: () => ipcRenderer.send('companion:back'),
   answerSetup: (stepId, values, text) => ipcRenderer.send('setup:answer', stepId, values, text),
   startSetup: () => ipcRenderer.send('setup:start'),

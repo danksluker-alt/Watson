@@ -32,11 +32,15 @@ export function authorizeUrl(clientId: string, challenge: string, state: string)
 type Item = { uri: string; name: string; type: string; artists?: { name: string }[]; owner?: { display_name?: string }; show?: { name: string }; publisher?: string }
 
 /** The search result to play: the first of the asked kind (tracks for a plain song); a short line for what it is. */
-export function pickResult(json: unknown, kind: SpotifyKind): { uri: string; context: boolean; label: string } | null {
+export function pickResult(json: unknown, kind: SpotifyKind, query = ''): { uri: string; context: boolean; label: string } | null {
   const j = json as Record<string, { items?: (Item | null)[] } | undefined>
   const order: SpotifyKind[] = kind === 'track' ? ['track', 'episode'] : kind === 'episode' ? ['episode', 'track'] : [kind]
   for (const k of order) {
-    const item = (j[`${k}s`]?.items ?? []).find((x): x is Item => Boolean(x?.uri))
+    const items = (j[`${k}s`]?.items ?? []).filter((x): x is Item => Boolean(x?.uri))
+    // A trailer or teaser is never what someone asked to hear unless they said so ("the Elder Corbridge series" once
+    // started its trailer).
+    const extra = (x: Item) => /\b(trailer|teaser|preview)\b/i.test(x.name) && !/\b(trailer|teaser|preview)\b/i.test(query)
+    const item = items.find((x) => !extra(x)) ?? items[0]
     if (!item) continue
     const by = item.artists?.map((a) => a.name).join(', ') || item.show?.name || item.owner?.display_name || item.publisher
     return { uri: item.uri, context: k === 'album' || k === 'playlist' || k === 'artist' || k === 'show', label: by ? `${item.name} by ${by}` : item.name }

@@ -126,29 +126,45 @@ export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<str
   const types = kind === 'track' ? 'track,episode' : kind === 'episode' ? 'episode,track' : kind
   const s = await api(`/search?${new URLSearchParams({ q: query, type: types, limit: '5' })}`)
   if (!s.ok) throw new Error(playError(s.status, await s.text()))
-  const hit = pickResult(await s.json(), kind)
+  const hit = pickResult(await s.json(), kind, query)
   if (!hit) return `Spotify has nothing called “${query}”.`
   let list = await devices()
   if (!pickDevice(list)) {
-    // Spotify isn't open anywhere: start it on this Mac, quietly, and wait for it to show up.
+    // Spotify isn't open anywhere: start it on this Mac, quietly, and wait for it to show up (a cold start can take ~10 s).
     if (!process.env.WATSON_FAKE_OS) execFile('/usr/bin/open', ['-g', '-a', 'Spotify'], () => undefined)
-    for (let i = 0; i < 16 && !pickDevice(list); i++) {
+    for (let i = 0; i < 30 && !pickDevice(list); i++) {
       await sleep(500)
       list = await devices()
     }
   }
   const device = pickDevice(list)
   if (!device) throw new Error('no device')
+  // A device that isn't the active one often takes the play command and then sits paused until it's touched: make it
+  // the active one first.
+  if (!device.is_active) {
+    await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [device.id], play: false }) }).catch(() => null)
+    await sleep(700)
+  }
   const body = hit.context ? { context_uri: hit.uri } : { uris: [hit.uri] }
-  const p = await api(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, { method: 'PUT', body: JSON.stringify(body) })
+  const play = () => api(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, { method: 'PUT', body: JSON.stringify(body) })
+  const p = await play()
   if (!p.ok && p.status !== 202) throw new Error(playError(p.status, await p.text()))
-  // Read back: only something that is really playing is announced.
-  for (let i = 0; i < 6; i++) {
-    await sleep(400)
-    const c = await api('/me/player/currently-playing')
-    if (c.status === 200) {
-      const j = (await c.json()) as { is_playing?: boolean; item?: { uri?: string }; context?: { uri?: string } }
-      if (j.is_playing && (j.item?.uri === hit.uri || j.context?.uri === hit.uri)) return `Playing ${hit.label}.`
+  // Read back: only something that is really playing is announced. Loaded but paused = press play (the Mac app
+  // directly, which never brings it forward; then the API once more).
+  let nudged = 0
+  for (let i = 0; i < 12; i++) {
+    await sleep(i < 3 ? 400 : 600)
+    const c = await api('/me/player/currently-playing').catch(() => null)
+    if (c?.status !== 200) continue
+    const j = (await c.json()) as { is_playing?: boolean; item?: { uri?: string }; context?: { uri?: string } }
+    const ours = j.item?.uri === hit.uri || j.context?.uri === hit.uri
+    if (ours && j.is_playing) return `Playing ${hit.label}.`
+    if (i >= 2 && nudged < 2) {
+      nudged++
+      if (nudged === 1 && device.type === 'Computer' && !process.env.WATSON_FAKE_OS) {
+        execFile('/usr/bin/osascript', ['-e', ours ? 'tell application "Spotify" to play' : `tell application "Spotify" to play track "${hit.uri}"`], () => undefined)
+      } else if (ours) await api(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, { method: 'PUT' }).catch(() => null)
+      else await play().catch(() => null)
     }
   }
   return `Asked Spotify to play ${hit.label}; it hasn't started yet.`

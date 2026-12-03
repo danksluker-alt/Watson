@@ -1353,3 +1353,18 @@
   it, Esc puts it back and never closes the toolbox (Overlay's Esc skips while `.tb-home.arranging`)). Order = setting
   `toolboxCards` (`cardOrder`/`moveCard`/`nearestSlot` in shared/toolbox.ts). Under a camera notch the tabs start below
   `cap` (e2e checks with `__watsonHousing`).
+- "Hey Watson" carried into a request: the recognizer often rewrites the wake words in a later guess ("He wasn't …"),
+  which no longer matches the phrase. Helper `afterWake` then drops as many words as the phrase had (never returns the
+  whole text), and main runs `withoutWake` (shared/heardText.ts, tested) on every partial and the final of an adopted
+  wake listen (`adoptedWake`); nothing left = nothing heard.
+- Spotify Web API play: waits up to 15 s for a device after `open -g`, transfers playback to an inactive device first,
+  then reads back; loaded but paused = presses play (AppleScript on the Mac app, then the API). `pickResult` skips
+  trailers/teasers unless asked. "Playing" from the apps' broadcast is checked (`verifyNowPlaying`: player state and a
+  moving position, 2.5 s after, then every 30 s while playing), so the notch's bars never dance over silence. Now playing
+  reads with no duration (podcasts loading) are 0, and the card hides its times (no NaN).
+- Conversation → side: the header's `.chat-pop` sends `companionOpen(rect of .home-main on screen)`; the side window
+  starts over the chat (motion `lift`, lit edge), the dashboard folds into the notch, and the window glides to its spot
+  (`Companion.glide`: our own eased frame steps, 8 ms; `easeLift`/`easeGrow`/`easeBack`, no bounce; Reduce Motion =
+  instant). Back: `leave` blurs the words into black, then it shrinks into the notch. The page's parts are in
+  `.cp[data-motion]` CSS (one-shot only). Today's "Added" badge is its own `.rem-fresh` (the title's ::after is the
+  strike-through line).

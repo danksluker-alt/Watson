@@ -32,6 +32,21 @@ export function CompanionView() {
   const [text, setText] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
+  // The window's own motion (main/companion.ts): the page fades its words in after a grow, keeps them while lifted off
+  // the dashboard, and blurs them away into the notch's black before it shrinks.
+  const [motionPhase, setMotionPhase] = useState<'lift' | 'grow' | 'leave' | 'still'>('still')
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null
+    const off = window.watson.onCompanionMotion((phase) => {
+      if (t) clearTimeout(t)
+      setMotionPhase(phase)
+      if (phase !== 'leave') t = setTimeout(() => setMotionPhase('still'), 700)
+    })
+    return () => {
+      off()
+      if (t) clearTimeout(t)
+    }
+  }, [])
 
   useEffect(() => {
     void window.watson.getState().then(setS)
@@ -65,7 +80,7 @@ export function CompanionView() {
     setText('')
   }
   return (
-    <div className="cp">
+    <div className="cp" data-motion={motionPhase}>
       <header className="cp-head">
         <span className="cp-orb">
           <Orb phase={s.phase} size={22} />

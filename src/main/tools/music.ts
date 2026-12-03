@@ -73,7 +73,9 @@ export async function nowPlaying(app: MusicApp): Promise<NowPlayingData | null> 
     end tell`)
   if (out === 'none' || !out.includes('|')) return null
   const [title, artist, album, artworkUrl, duration, position, state] = out.split('|')
-  const dur = Number(duration.replace(',', '.'))
+  // "missing value" (a podcast episode still loading) is not a number: 0 = unknown, never NaN on the card.
+  const num = (v: string | undefined) => { const n = Number((v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : 0 }
+  const dur = num(duration)
   return {
     app,
     title,
@@ -82,8 +84,8 @@ export async function nowPlaying(app: MusicApp): Promise<NowPlayingData | null> 
     artworkUrl: artworkUrl || undefined,
     // Spotify reports milliseconds, Music reports seconds.
     durationSec: app === 'spotify' ? dur / 1000 : dur,
-    positionSec: Number(position.replace(',', '.')),
-    state: state.includes('playing') ? 'playing' : 'paused',
+    positionSec: num(position),
+    state: (state ?? '').includes('playing') ? 'playing' : 'paused',
   }
 }
 

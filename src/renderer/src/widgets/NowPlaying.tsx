@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { NowPlayingData } from '@shared/types'
 import { Next, Pause, Play, Prev } from '../components/Icons'
 
-const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const time = (s: number) => (Number.isFinite(s) && s >= 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––')
 
 export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
   // Advance the progress bar locally between the 5-second refreshes.
-  const [pos, setPos] = useState(data.positionSec)
+  const [pos, setPos] = useState(data.positionSec || 0)
   useEffect(() => {
-    setPos(data.positionSec)
+    setPos(data.positionSec || 0)
     if (data.state !== 'playing') return
     const t = setInterval(() => setPos((p) => Math.min(data.durationSec, p + 1)), 1000)
     return () => clearInterval(t)
@@ -38,13 +38,13 @@ export function NowPlayingWidget({ data }: { data: NowPlayingData }) {
             <div className="np-title">{data.title}</div>
             <div className="np-artist">{data.artist}</div>
           </div>
-          <div className="np-progress">
+          {data.durationSec > 0 && <div className="np-progress">
             <span>{time(pos)}</span>
             <div className="np-track">
               <div className="np-fill" style={{ width: `${pct}%` }} />
             </div>
             <span>-{time(Math.max(0, data.durationSec - pos))}</span>
-          </div>
+          </div>}
         </div>
         <div className="np-controls">
           <button className="np-side" onClick={() => skip('prev')} aria-label="Previous">

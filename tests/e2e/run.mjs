@@ -1802,7 +1802,21 @@ await scenario('Math: the working in proper notation and a graph with its roots 
   await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
   await overlay.waitForSelector('.island[data-mode="panel"]', { timeout: 4000 })
   await overlay.evaluate(() => window.watson.dismiss())
-  return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points; popped out to the side (asked there too) and back to the notch`
+  // The dashboard's Conversation pulls to the side too: the chat lifts off where it is, the dashboard goes back into the
+  // notch, the side window has the conversation.
+  const home = await openHome()
+  await goTab(home, 'Conversation')
+  await home.waitForSelector('.chat-pop', { timeout: 5000 })
+  if (process.env.E2E_SHOTS !== 'off') await home.screenshot({ path: path.join(shots, '31c-conversation-pull-to-side.png') })
+  await home.click('.chat-pop')
+  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
+  await until(async () => (home.isClosed() ? true : null), 4000)
+  await side.waitForSelector('.cp .cp-turn', { timeout: 5000 })
+  await until(async () => ((await side.getAttribute('.cp', 'data-motion')) === 'still' ? true : null), 3000)
+  await side.click('.cp-back')
+  await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points; popped out to the side (asked there too) and back to the notch; the dashboard's Conversation pulled to the side and back`
 })
 
 await scenario('Calendar: today, then add an event', async () => {
@@ -3126,6 +3140,12 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.press('.today-card2.k-reminders .rem-add input', 'Enter')
   await until(async () => (await helper('/state')).reminderAdds.some((r) => r.title === 'Buy stamps'), 5000)
   await win.waitForSelector('.today-card2.k-reminders .rem-text b:has-text("Buy stamps")', { timeout: 5000 })
+  // Its "Added" badge reads on one line beside the title (it once stood one letter per line over the box).
+  const badge = await win.waitForSelector('.today-card2.k-reminders li.fresh .rem-fresh', { timeout: 5000 })
+  const bb = await badge.boundingBox()
+  assert(bb && bb.height < 22 && bb.width > 24, `the Added badge is ${bb?.width}×${bb?.height}`)
+  await badge.scrollIntoViewIfNeeded()
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93l-today-reminder-added.png') })
   const text = await win.textContent('.today-page')
   assert(!/\bTry\b|\bTip\b|\byou can\b/i.test(text), 'hint text on Today')
   await sleep(700)

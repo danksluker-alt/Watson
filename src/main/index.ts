@@ -113,7 +113,7 @@ import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
 import { keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
-import { emptyHeard, heardText, mergeHeard, type Heard } from '@shared/heardText'
+import { emptyHeard, heardText, mergeHeard, withoutWake, type Heard } from '@shared/heardText'
 import { readable } from '@shared/linkText'
 import { VIDEO_ID, watchUrl } from '@shared/youtube'
 import { CaretGlow } from './caretGlow'
@@ -721,9 +721,40 @@ async function seedNowPlaying(): Promise<void> {
     const d = await music.nowPlaying(app).catch(() => null)
     if (d && d.state === 'playing') {
       store.set({ nowPlaying: { app, title: d.title, artist: d.artist, playing: true, at: Date.now() } })
+      verifyNowPlaying()
       return noteSong()
     }
   }
+}
+
+/**
+ * The apps' "playing" broadcast isn't always true (Spotify started in the background with a song loaded says playing
+ * while nothing sounds): what the player itself says, and whether its position moves, decides what the notch shows.
+ * Checked shortly after each "playing", then every 30 s while the pill shows music (one AppleScript read, never
+ * launching the app).
+ */
+let verifyTimer: ReturnType<typeof setTimeout> | null = null
+function verifyNowPlaying(delay = 2500) {
+  if (process.env.WATSON_FAKE_OS) return
+  if (verifyTimer) clearTimeout(verifyTimer)
+  verifyTimer = setTimeout(async () => {
+    verifyTimer = null
+    const np = store.state.nowPlaying
+    if (!np?.playing) return
+    const a = await music.nowPlaying(np.app).catch(() => undefined)
+    if (a === undefined) return verifyNowPlaying(30_000)
+    let playing = a?.state === 'playing'
+    if (playing && a) {
+      await new Promise((r) => setTimeout(r, 1500))
+      const b = await music.nowPlaying(np.app).catch(() => null)
+      playing = b?.state === 'playing' && (b.title !== a.title || b.positionSec !== a.positionSec)
+    }
+    const now = store.state.nowPlaying
+    if (!now || now.app !== np.app || now.at !== np.at) return // a newer event came meanwhile
+    if (!a) store.set({ nowPlaying: null })
+    else if (!playing) store.set({ nowPlaying: { ...now, playing: false, at: Date.now() } })
+    else verifyNowPlaying(30_000)
+  }, delay)
 }
 
 /** A new song: its cover is fetched once (shortly after, so a quick skip through tracks reads only where it stops). */
@@ -1980,6 +2011,8 @@ const fromThisListen = (session: unknown) => listenSession === 'any' || (typeof 
 const ANSWER_SILENCE = 2.5
 
 /** `adopt`: a helper session already listening (the wake word carried on into the request): no listen.start. */
+/** This listen began with "Hey Watson": a rewritten wake phrase is taken off every partial and the final. */
+let adoptedWake = false
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
   // On the Claude plan, the next run loads while you talk (about a second off the answer).
   brain.prewarm(voiceOn())
@@ -2006,6 +2039,7 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 0.9))
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
+  adoptedWake = opts.adopt !== undefined
   if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
     if (typeof (r as { echo?: unknown } | undefined)?.echo === 'boolean') echoCancel = (r as { echo: boolean }).echo
     if (seq !== listenSeq) return
@@ -2271,6 +2305,7 @@ function onHelperEvent(e: HelperEvent) {
       if (e.state !== 'playing' && was && was.app !== app && was.playing) break
       store.set({ nowPlaying: { app, title: e.title ?? was?.title ?? '', artist: e.artist ?? was?.artist ?? '', playing: e.state === 'playing', at: Date.now() } })
       noteSong()
+      if (e.state === 'playing') verifyNowPlaying()
       break
     }
     case 'ready':
@@ -2421,6 +2456,7 @@ function onHelperEvent(e: HelperEvent) {
       clearTimer('followUp')
       attention.touch()
       // A long request: the recognizer's text may have started over after a pause; what came before stays.
+      if (adoptedWake) { const t = withoutWake(e.text); if (!t) break; e = { ...e, text: t } }
       heardSoFar = mergeHeard(heardSoFar, e.text)
       const all = heardText(heardSoFar)
       const shown = echoWindow ? stripEcho(all, recentSpoken(), echoWords(echoWindow).length) || all : all
@@ -2435,7 +2471,7 @@ function onHelperEvent(e: HelperEvent) {
       if (!listening || !fromThisListen(e.session)) break
       // The whole request, not only the part after the recognizer's last fresh start (see heardText.ts).
       {
-        const whole = mergeHeard(heardSoFar, e.text).full
+        const whole = mergeHeard(heardSoFar, adoptedWake ? withoutWake(e.text) : e.text).full
         if (whole.length > e.text.length) console.log(`[watson] kept the earlier part of a long request (${whole.split(/\s+/).length} words in all)`)
         e = { ...e, text: whole }
         heardSoFar = emptyHeard()
@@ -5520,7 +5556,13 @@ function registerIpc() {
     dismiss()
   })
   ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))
-  ipcMain.on('companion:open', () => companion.open())
+  ipcMain.on('companion:open', (e, from?: { x: number; y: number; width: number; height: number }) => {
+    const ok = from && [from.x, from.y, from.width, from.height].every((n) => Number.isFinite(n)) && from.width > 100 && from.height > 100
+    const rect = ok ? { x: Math.round(from.x), y: Math.round(from.y), width: Math.round(from.width), height: Math.round(from.height) } : undefined
+    companion.open(rect)
+    // Lifted off the dashboard: the dashboard folds back into the notch while the chat glides to the side.
+    if (rect && homeWin && !homeWin.isDestroyed() && BrowserWindow.fromWebContents(e.sender) === homeWin) homeWin.close()
+  })
   ipcMain.on('companion:back', () => companion.back())
   ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
   ipcMain.on('setup:start', () => void setup.start())

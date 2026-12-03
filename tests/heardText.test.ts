@@ -51,3 +51,13 @@ test('text the helper already joined is taken whole (no doubling)', () => {
   assert.equal(final.full, 'Find verses on hope. Also charity and love.')
   assert.equal(heardText(final), 'Find verses on hope. Also charity and love.')
 })
+
+test('a rewritten "Hey Watson" is never the request', async () => {
+  const { withoutWake } = await import('../src/shared/heardText.ts')
+  assert.equal(withoutWake("He wasn't"), '')
+  assert.equal(withoutWake("He wasn't what time is it"), 'What time is it')
+  assert.equal(withoutWake('Hey Watson, set a timer'), 'Set a timer')
+  assert.equal(withoutWake('hello watson.'), '')
+  assert.equal(withoutWake("What's on my calendar"), "What's on my calendar")
+  assert.equal(withoutWake('Have you seen it'), 'Have you seen it')
+})

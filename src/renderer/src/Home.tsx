@@ -639,6 +639,25 @@ export function HomePage() {
               ))}
             </nav>
           )}
+          {tab === 'chat' && (
+            <button
+              className="glass-btn round chat-pop"
+              title="Pull the conversation to the side"
+              aria-label="Pull the conversation to the side"
+              onClick={(e) => {
+                // The chat lifts off right where it is on screen, then glides to the side (main/companion.ts).
+                const main = (e.currentTarget.closest('.home-main') as HTMLElement | null) ?? document.body
+                const r = main.getBoundingClientRect()
+                window.watson.companionOpen({ x: window.screenX + r.left, y: window.screenY + r.top, width: r.width, height: r.height })
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+                <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M9.6 2.9v10.2" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M5 6.4l1.7 1.6L5 9.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
         </header>
 
         {tab === 'today' ? (

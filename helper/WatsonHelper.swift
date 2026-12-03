@@ -791,7 +791,16 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     /// The request after the wake phrase ("Hey Watson, what's the weather" → "What's the weather").
     static func afterWake(_ text: String, prefix: String) -> String {
-        var rest = text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : (lastWakeMatch(text).map { String(text[$0.upperBound...]) } ?? text)
+        var rest: String
+        if text.hasPrefix(prefix) { rest = String(text.dropFirst(prefix.count)) }
+        else if let m = lastWakeMatch(text) { rest = String(text[m.upperBound...]) }
+        else {
+            // The recognizer rewrote the wake words ("Hey Watson" → "He wasn't"): drop as many words as the phrase had,
+            // never take the rewrite as the request.
+            let n = prefix.split(whereSeparator: { $0 == " " || $0 == "," }).count
+            let words = text.split(separator: " ", omittingEmptySubsequences: true)
+            rest = words.count > n ? words.dropFirst(n).joined(separator: " ") : ""
+        }
         rest = rest.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",.!?")))
         return rest.prefix(1).uppercased() + rest.dropFirst()
     }

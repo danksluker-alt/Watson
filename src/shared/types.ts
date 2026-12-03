@@ -1011,8 +1011,11 @@ export type WatsonAPI = {
   /** Opens the dashboard (on a tab, if given). */
   openWindow: (tab?: HomeFocus['tab']) => void
   /** Watson's panel on the side (a window of its own), and back into the notch. */
-  companionOpen: () => void
+  /** `from`: where on screen the chat starts (the dashboard's Conversation lifts off into the side window). */
+  companionOpen: (from?: { x: number; y: number; width: number; height: number }) => void
   companionBack: () => void
+  /** How the side window is moving: lifted off the dashboard, grown out of the notch, or leaving into it. */
+  onCompanionMotion: (cb: (phase: 'lift' | 'grow' | 'leave') => void) => () => void
   /** Forget the short conversation memory ("New conversation"). */
   /** Answer the setup card's step: the chosen option values and any typed text. */
   answerSetup: (stepId: string, values: string[], text?: string) => void

@@ -55,3 +55,15 @@ function join(a: string, b: string): string {
   // A sentence that ended keeps its stop; one that didn't gets nothing added (the recognizer often punctuates late).
   return `${x} ${/^[a-z]/.test(y) && /[.!?]$/.test(x) ? y[0].toUpperCase() + y.slice(1) : y}`
 }
+
+// A request that began with "Hey Watson": the recognizer often revises the wake words in a later guess ("Hey Watson" →
+// "He wasn't", "Hey what's on"), and the revision no longer matches the phrase, so it used to be taken as the request.
+const WAKE_LIKE =
+  /^\s*(?:(?:um|uh|so|oh|and)[ ,]+)?(?:hey|hi|okay|ok|hello|he|hay|a)[ ,.]+(?:watson|watsons|wats[ou]n|what'?son|wasn'?t|was not|watts? on|what son|walton)\b[\s,.!?]*/i
+
+/** The words after a (possibly misheard) "Hey Watson" at the start; '' when that was all. */
+export function withoutWake(text: string): string {
+  const rest = text.replace(WAKE_LIKE, '')
+  if (rest === text) return text
+  return rest.charAt(0).toUpperCase() + rest.slice(1)
+}

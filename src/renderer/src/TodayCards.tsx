@@ -354,7 +354,10 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
                   )}
                 </button>
                 <span className="rem-text">
-                  <b>{r.title}</b>
+                  <b>
+                    {r.title}
+                    {isNew(r) && <i className="rem-fresh">Added</i>}
+                  </b>
                   {(d || !list) && (
                     <span className={d?.overdue ? 'overdue' : d?.soon ? 'soon' : ''}>
                       {d?.text}
