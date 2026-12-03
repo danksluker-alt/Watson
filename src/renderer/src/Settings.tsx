@@ -817,7 +817,7 @@ export function SettingsPage() {
         <Row label={s.inputMode === 'review' ? 'Talk live shortcut' : 'Dictate shortcut'} hint="The other way of talking, on its own shortcut">
           <input className="text" defaultValue={s.reviewHotkey} onBlur={(e) => e.target.value.trim() && save({ reviewHotkey: e.target.value.trim() })} />
         </Row>
-        <Row label="Toolbox shortcut" hint="Opens the toolbox under the pill: now playing, your AIs, alerts, clipboard, shelf, reminders, notes and timers. Empty = no shortcut.">
+        <Row label="Toolbox shortcut" hint="Opens the toolbox under the pill: now playing, your AIs, alerts, clipboard, shelf, reminders, calendar and timers. Option+T by default. Empty = no shortcut.">
           <input className="text" defaultValue={s.toolboxHotkey ?? ''} onBlur={(e) => save({ toolboxHotkey: e.target.value.trim() })} />
         </Row>
         <Row label="Sounds" hint="Soft chimes when Watson listens and answers">

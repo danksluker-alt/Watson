@@ -26,8 +26,9 @@ function unitsFromLocale(): 'C' | 'F' {
 export const DEFAULT_SETTINGS: Settings = {
   hotkey: 'Alt+Space',
   reviewHotkey: 'Alt+Shift+Space',
-  // ⌃⌥T: not taken by macOS, types no character (⌥ letters do), clear of the talk keys and ⌃⌘V.
-  toolboxHotkey: 'Control+Alt+T',
+  // ⌥T ("T for toolbox"): two keys, not taken by macOS, clear of the talk keys and ⌃⌘V. Held by Watson, so it no longer
+  // types "†" in other apps.
+  toolboxHotkey: 'Alt+T',
   prompterSpeed: 1,
   // Click or ⌥Space opens dictation: nothing is sent until you press Send.
   inputMode: 'review',
@@ -131,6 +132,8 @@ export function getSettings(): Settings {
     cached.wordbook = cleanWordbook(saved.wordbook)
     // The old default filled in the time-zone guess ("Denver" for Utah): that means automatic.
     cached.homeCity = migrateHomeCity(saved.homeCity)
+    // The first default (⌃⌥T, three keys) becomes the new two-key one.
+    if (saved.toolboxHotkey === 'Control+Alt+T') cached.toolboxHotkey = 'Alt+T'
     // Older settings files have agents without a kind. "Claude" and "Claude (web)" fold into one
     // agent per assistant (enabled flags and the default kept); every assistant gets a row.
     const agents = (saved.agents ?? AGENT_PRESETS).map((a) => ({ ...a, kind: a.kind ?? 'app' }) as AgentTarget)

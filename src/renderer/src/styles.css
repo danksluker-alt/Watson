@@ -23909,3 +23909,63 @@ button.tb-row:hover,
   font-size: 11.5px;
   color: var(--label-2);
 }
+
+/* Toolbox weather, like the Mac's own widget: the sky's colour behind, the place, a big light temperature, then the
+   sky's icon and name and today's high and low. */
+.tb-card.tb-weather[data-sky] {
+  --wx-a: #3d8fe0;
+  --wx-b: #6fb5ef;
+  justify-content: space-between;
+  background: linear-gradient(180deg, var(--wx-a), var(--wx-b));
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.tb-weather[data-sky='partly'] { --wx-a: #4b86c4; --wx-b: #7ea8d2; }
+.tb-weather[data-sky='cloudy'],
+.tb-weather[data-sky='fog'] { --wx-a: #63778f; --wx-b: #8597ab; }
+.tb-weather[data-sky='drizzle'],
+.tb-weather[data-sky='rain'] { --wx-a: #3f5368; --wx-b: #5d7186; }
+.tb-weather[data-sky='snow'] { --wx-a: #7088a6; --wx-b: #9fb1c6; }
+.tb-weather[data-sky='storm'] { --wx-a: #2c3047; --wx-b: #474c66; }
+.tb-weather[data-day='night'] { --wx-a: #0e1a36; --wx-b: #26375c; }
+.tb-weather[data-day='night'][data-sky='cloudy'],
+.tb-weather[data-day='night'][data-sky='fog'],
+.tb-weather[data-day='night'][data-sky='rain'],
+.tb-weather[data-day='night'][data-sky='drizzle'] { --wx-a: #1c2433; --wx-b: #343e52; }
+.tb-wx-place {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-weather[data-sky] .tb-temp {
+  margin-top: 2px;
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+.tb-wx-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
+  min-width: 0;
+}
+.tb-wx-foot svg {
+  margin-bottom: 3px;
+}
+.tb-wx-sky,
+.tb-wx-range {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-wx-range {
+  font-variant-numeric: tabular-nums;
+}

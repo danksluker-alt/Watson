@@ -1284,7 +1284,7 @@
   wrapper is `.sched-day` (`.cal-day` is the calendar widget's big date). A Notes widget edits only notes that fit
   (`NOTE_MAX`); note backups prune oldest by time. `codingHistory` counts in the background (last value at once).
   Watson on the side still opens the notch's panel for errors, notices and cards left waiting after a turn.
-- Toolbox (setting `toolboxHotkey`, default ⌃⌥T = `Control+Alt+T`: free in macOS, types no character, clear of the talk
+- Toolbox (setting `toolboxHotkey`, default ⌥T = `Alt+T` (two keys; a saved `Control+Alt+T` migrates): free in macOS, clear of the talk
   keys and ⌃⌘V; Settings → Advanced → Shortcuts; menu item "Toolbox" in `watsonMenu`): `toggleToolbox` (index.ts) sets
   `UIState.toolbox` → island mode `toolbox` (`modeOf`, before tucked/held; a card, a ringing timer or a non-idle phase wins),
   a `layer()` in Overlay.tsx with `Toolbox.tsx` (640 wide, fixed 184 px body so tabs never resize the island). Tabs: Home
@@ -1330,3 +1330,7 @@
   match, whole plaintext). Last script in userData/prompter.json (0600, `src/main/prompter.ts`); logs never the words.
   While open: `attentionNow` treats it like a held card (only `urgent` goes ahead, `syncAttention` on close), no pill
   hover buttons, Hide closes it. e2e "Teleprompter: …" (`__watsonPrompter(text | false)`, 150–152-prompter*.png).
+- Spoken temperatures: `spokenUnits` (src/shared/spokenUnits.ts) in `speakSentence` turns "45°F", "45 °F", "45 degrees F",
+  "-3°C" into "45 degrees" / "minus 3 degrees" before any voice; the unit letter is never read out.
+- Toolbox weather card: like the Mac's widget (sky gradient from `skyOf` + day/night as `data-sky`/`data-day`, place, a
+  big light temperature, icon, `skyLabel`, "H:73° L:59°").

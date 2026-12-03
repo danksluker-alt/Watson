@@ -1,3 +1,4 @@
+import { spokenUnits } from '@shared/spokenUnits'
 import { app, BrowserWindow, clipboard, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
 import type { AskData, Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
@@ -1861,7 +1862,9 @@ function neuralVoiceNow(): string | null {
   return null
 }
 
-function speakSentence(sentence: string) {
+function speakSentence(said: string) {
+  // "45°F" is said "45 degrees" (shared/spokenUnits.ts); the echo log keeps the words as spoken.
+  const sentence = spokenUnits(said)
   spokenLog.push({ text: sentence, at: Date.now() })
   recentSpoken()
   const voice = neuralVoiceNow()

@@ -1474,7 +1474,8 @@ await scenario('Send my resume to Claude: from the Files library, a question ans
   await overlay.click('.agent-ask .ask-btn:has-text("Deny")')
   const press = await until(async () => (await helper('/state')).presses[0], 5000)
   assert(press.label === 'Deny' && press.bundleId === 'com.anthropic.claudefordesktop', `pressed ${JSON.stringify(press)}`)
-  await overlay.waitForSelector('.ask-note:has-text("Pressed “Deny” in Claude.")', { timeout: 5000 })
+  // Its card says so (the answer that follows may already have replaced the panel, so read the ask itself).
+  await until(async () => (await askState()).asks.some((a) => a.id === ap.id && a.state === 'done' && a.note === 'Pressed “Deny” in Claude.'), 5000)
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   assert((await helper('/state')).presses.length === 1, 'pressed more than once')
   return `resume from the Files library (chip on the confirm, pasted as a file); "Which one…" card + notification + one reminder; "the second one" → same chat; Allow/Deny prompt as a sheet → Deny pressed on its click, after a fresh check`
@@ -6144,7 +6145,7 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   })
   assert(alerts >= 3, `only ${alerts} notifications kept`)
   assert((await badge('ai')) === '1', `ai badge ${await badge('ai')}`)
-  assert(rems === 0 || (await badge('reminders')) === String(rems), `reminders badge ${await badge('reminders')} vs ${rems}`)
+  assert(rems === 0 || (await badge('reminders')) === (rems > 99 ? '99+' : String(rems)), `reminders badge ${await badge('reminders')} vs ${rems}`)
   assert((await badge('home')) === '', 'Home has a badge')
   assert(Number(await badge('calendar')) >= 1, `calendar badge ${await badge('calendar')}`)
   // Home: four cards, the song with its controls, the coding agent, weather, the clock.

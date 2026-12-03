@@ -6,6 +6,7 @@ import type { CalEvent, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
 import { readable } from '@shared/linkText'
+import { skyLabel, skyOf } from '@shared/weather'
 import {
   agoShort,
   aiItems,
@@ -27,7 +28,6 @@ import {
   TAB_LABEL,
   tabCounts,
   tabForKey,
-  tempAt,
   timelineDots,
   TOOLBOX_TABS,
   type AiItem,
@@ -288,26 +288,25 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
         )}
       </div>
 
-      <div className="tb-card tb-weather" data-card="weather">
-        <div className="tb-cap">{weather && weather !== 'none' ? weather.place : 'Weather'}</div>
-        {weather && weather !== 'none' ? (
-          <>
-            <div className="tb-card-main tb-temp-row">
-              <WeatherIcon code={weather.now.code} isDay={weather.now.isDay} size={26} />
-              <span className="tb-temp">{Math.round(weather.now.temp)}°</span>
-            </div>
-            <div className="tb-range" aria-label={`Low ${Math.round(weather.today.low)}°, high ${Math.round(weather.today.high)}°`}>
-              <span>{Math.round(weather.today.low)}°</span>
-              <span className="tb-bar">
-                <i style={{ left: `${tempAt(weather.today.low, weather.today.high, weather.now.temp) * 100}%` }} />
-              </span>
-              <span>{Math.round(weather.today.high)}°</span>
-            </div>
-          </>
-        ) : (
+      {weather && weather !== 'none' ? (
+        // Like the Mac's own weather widget: the sky's colour, the place, a big temperature, the sky and today's range.
+        <div className="tb-card tb-weather" data-card="weather" data-sky={skyOf(weather.now.code)} data-day={weather.now.isDay ? 'day' : 'night'}>
+          <div className="tb-wx-place">{weather.place}</div>
+          <div className="tb-temp">{Math.round(weather.now.temp)}°</div>
+          <div className="tb-wx-foot">
+            <WeatherIcon code={weather.now.code} isDay={weather.now.isDay} size={16} />
+            <span className="tb-wx-sky">{skyLabel(weather.now.code, weather.now.isDay)}</span>
+            <span className="tb-wx-range" aria-label={`High ${Math.round(weather.today.high)}°, low ${Math.round(weather.today.low)}°`}>
+              H:{Math.round(weather.today.high)}° L:{Math.round(weather.today.low)}°
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="tb-card tb-weather" data-card="weather">
+          <div className="tb-cap">Weather</div>
           <div className="tb-card-main tb-quiet">{weather === 'none' ? 'Weather isn’t available' : ' '}</div>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="tb-card tb-clock" data-card="clock">
         <div className="tb-cap">{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
