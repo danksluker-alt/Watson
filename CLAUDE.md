@@ -1228,3 +1228,18 @@
   0.9 s of quiet (dictation 1.8 s).
 - e2e: "Follow-up: a real question…" and "A follow-up goes into the same Claude chat" fail when run after the voice
   group (Mute/Switch/Hover/Live voice/barge-in/echo/Timer/plan) at HEAD too: order-dependent, not a regression.
+- Review fixes (voice): words left empty after echo-stripping ("yeah", "um") re-arm the live idle timer and clear the
+  transcript; while a turn is still working between sentences only "stop/wait/cancel/never mind/hold on/no" counts;
+  `nospeech` in live talk keeps the call (the idle timer ends it); a late `speak.idle{stopped}` only cancels queued speech
+  if Watson didn't stop it itself in the last 1.5 s; live-talk follow-ups use the local quick paths (`local`); muted
+  deliveries `touch()` the arbiter; helper `stopGracefully` with nothing heard emits `nospeech`; natural-voice wait 5 s.
+- Review fixes (actions): `reminders.list {limit: 0}` = all (addReminders), a list name that matches nothing gives
+  nothing (`listKey` loose match); pause/next with no music app open = "Nothing is playing"; "cancel the timer" counts
+  timers only; music "I couldn't…" is a failed outcome; "next friday" on a Friday = a week out; complete_reminder `list`
+  (ids picked by list; duplicate titles show [list]); add_calendar_event `calendar` (`namedCalendar`, never created) and
+  an identical event (title, start ±1 min) is "already on", not added again.
+- Review fixes (hand-offs): once the request was seen, a read without it is ignored (another tab); website AIs in a
+  group run one after another; the prompt's end is searched to the bottom and prompt lines are dropped if it's folded;
+  only finished jobs are trimmed; `handoffLooksRisky` catches "email X …", share/archive/sell/approve/sign, and
+  when/do/did only count as a question with "?". Today: corner drag saves size + height together (`onResized`),
+  captures the pointer, Schedule hours start from what's shown; Cancel/Esc on a double-click event deletes it.

@@ -260,9 +260,12 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
 
   const tick = async (r: Rem) => {
     setTicking((t) => new Set(t).add(r.id))
-    // A soft "done" in Watson's own sound style (off when Sounds is off).
-    void window.watson.getSettings().then((st) => st.sounds && play('check', st.soundStyle ?? 'chirps')).catch(() => {})
     const res = await window.watson.completeReminder(r.title, r.id)
+    // A soft "done" in Watson's own sound style once it really is done (off when Sounds is off).
+    if (res.ok) {
+      setErr('')
+      void window.watson.getSettings().then((st) => st.sounds && play('check', st.soundStyle ?? 'chirps')).catch(() => {})
+    }
     if (!res.ok) {
       setErr(res.error ?? 'Couldn’t check it off.')
       setTicking((t) => {

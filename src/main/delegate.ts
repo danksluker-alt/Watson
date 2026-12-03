@@ -297,8 +297,14 @@ export class Delegations {
         ...extra,
       }),
     )
+    // Only finished jobs are trimmed: one still working (Claude Duet browsing for 15 minutes) is never dropped from the
+    // list, or its updates, approvals and Stop would have nowhere to go.
     const keep = Math.max(5, jobs.length + 2)
-    this.deps.store.set({ jobs: [...this.deps.store.state.jobs, ...jobs].slice(-keep) })
+    const all = [...this.deps.store.state.jobs, ...jobs]
+    const over = all.length - keep
+    let dropped = 0
+    const kept = over > 0 ? all.filter((j) => !(dropped < over && (j.status === 'done' || j.status === 'failed') && ++dropped)) : all
+    this.deps.store.set({ jobs: kept })
     return jobs
   }
 
@@ -811,17 +817,27 @@ export class Delegations {
         return
       }
       prompt = approved.text
+      // An edit on the shared card is what each job sent (their own pages show it).
+      for (const j of jobs) this.update(j.jobId, { prompt })
     }
+    const run = (j: DelegationData, i: number) =>
+      this.handOff(j.jobId, agents[i], prompt, { newChat: true }, {}, gen).then(
+        (reply) => ({ agent: agents[i].name, jobId: j.jobId, reply }),
+        (e: unknown) => {
+          this.update(j.jobId, { status: 'failed', error: e instanceof Error ? e.message : String(e) })
+          return null
+        },
+      )
+    // Apps answer side by side. Websites share one browser whose front tab is the only one Watson can read, so they go
+    // one after another (two at once both read the last tab opened: one AI's answer twice, the other's never).
+    let webChain: Promise<unknown> = Promise.resolve()
     const results = await Promise.all(
-      jobs.map((j, i) =>
-        this.handOff(j.jobId, agents[i], prompt, { newChat: true }, {}, gen).then(
-          (reply) => ({ agent: agents[i].name, jobId: j.jobId, reply }),
-          (e: unknown) => {
-            this.update(j.jobId, { status: 'failed', error: e instanceof Error ? e.message : String(e) })
-            return null
-          },
-        ),
-      ),
+      jobs.map((j, i) => {
+        if (agents[i].kind !== 'web') return run(j, i)
+        const p = webChain.then(() => run(j, i))
+        webChain = p
+        return p
+      }),
     )
     if (this.stale(gen)) return
     const answered = results.filter((r): r is NonNullable<typeof r> => Boolean(r?.reply.trim()))
@@ -1007,8 +1023,9 @@ export class Delegations {
       if (!seen && !reply && !busy && !held && !opts.requireFound && clock.now() - started >= NOT_SEEN_MS) {
         throw new Error(`I typed it into ${agentName}, but the request doesn't show there and nothing has started, so it probably wasn't sent. Check ${agentName}, or ask me to try again.`)
       }
-      // After a restart only a reply under our own request counts (the window has other chats too).
-      if (opts.requireFound && !found) continue
+      // After a restart only a reply under our own request counts (the window has other chats too). Once the request
+      // has been seen, a read without it is another tab or app (the user switched away): never taken as the answer.
+      if ((opts.requireFound || seen) && !found) continue
       // A free site's "limit reached" or "sign in" wall: no need to wait for it to settle.
       if (reply && !busy && opts.stopWhen?.(reply)) return reply
       if (reply !== last) {

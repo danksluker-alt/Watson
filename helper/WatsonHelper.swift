@@ -885,7 +885,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             self.request.set(nil) // the audio thread stops feeding it
             DispatchQueue.main.asyncAfter(deadline: .now() + Voice.finalWait) { [weak self] in
                 guard let self, sid == self.session, self.listening else { return }
-                if self.lastText.isEmpty { self.endRecognition(cancel: true) } else { self.finish(sid) }
+                // Nothing heard: say so (the app waited for a final that never came and stayed in "Listening…").
+                if self.lastText.isEmpty {
+                    self.endRecognition(cancel: true)
+                    emit(["ev": "nospeech", "session": sid])
+                } else { self.finish(sid) }
             }
         }
     }
@@ -1070,7 +1074,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         guard let head = queue.first else { checkIdle(); return }
         if head.neural && !audioFallback.contains(head.id) {
             guard let buf = audioReady.removeValue(forKey: head.id) else {
-                // Still being made. Never wait forever: after 15 s say it with the Apple voice.
+                // Still being made. Never wait long: after 5 s say it with the Apple voice (a sentence takes 1–2 s to make;
+                // 15 s of silence felt like Watson had frozen).
                 if audioWaitId == head.id, let w = audioWait, !w.isCancelled { return }
                 audioWait?.cancel()
                 audioWaitId = head.id
@@ -1082,7 +1087,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                     if self.writingUtterance == nil { self.writeNext() }
                 }
                 audioWait = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
                 return
             }
             audioWait?.cancel()
@@ -2720,11 +2725,21 @@ enum Apple {
         return n
     }
 
-    static func reminders(list: String?, _ done: @escaping ([[String: Any]]) -> Void) {
+    /// "grocery" and "Groceries", "work" and "Work stuff": the same list. Lower-cased, a plural ending dropped.
+    static func listKey(_ s: String) -> String {
+        var k = s.lowercased().trimmingCharacters(in: .whitespaces)
+        if k.hasSuffix("ies") { k = String(k.dropLast(3)) + "y" } else if k.hasSuffix("s") && !k.hasSuffix("ss") { k = String(k.dropLast()) }
+        return k
+    }
+
+    /// Open reminders, soonest first. `list`: only that list (matched loosely); a name that matches no list gives
+    /// nothing (never every list under that name). `limit`: how many (0 = all, for checks that must see every one).
+    static func reminders(list: String?, limit: Int = 40, _ done: @escaping ([[String: Any]]) -> Void) {
         var calendars: [EKCalendar]?
         if let list, !list.isEmpty {
-            calendars = eventStore.calendars(for: .reminder).filter { $0.title.localizedCaseInsensitiveContains(list) }
-            if calendars?.isEmpty == true { calendars = nil }
+            let want = listKey(list)
+            calendars = eventStore.calendars(for: .reminder).filter { $0.title.localizedCaseInsensitiveContains(list) || listKey($0.title).contains(want) }
+            if calendars?.isEmpty == true { return done([]) }
         }
         let pred = eventStore.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: calendars)
         eventStore.fetchReminders(matching: pred) { found in
@@ -2734,7 +2749,7 @@ enum Apple {
                     let db = b.dueDateComponents.flatMap { Calendar.current.date(from: $0) } ?? .distantFuture
                     return da < db
                 }
-                .prefix(40)
+                .prefix(limit > 0 ? limit : Int.max)
                 .map { r -> [String: Any] in
                     var o: [String: Any] = [
                         "id": r.calendarItemIdentifier,
@@ -4544,7 +4559,7 @@ func handle(_ msg: [String: Any]) {
     case "reminders.list":
         Apple.access(.reminder) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders. Allow it in System Settings → Privacy & Security → Reminders."); return }
-            Apple.reminders(list: msg["list"] as? String) { reply(id, data: $0) }
+            Apple.reminders(list: msg["list"] as? String, limit: msg["limit"] as? Int ?? 40) { reply(id, data: $0) }
         }
     case "reminders.add":
         Apple.access(.reminder) { granted in

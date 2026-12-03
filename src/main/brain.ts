@@ -228,7 +228,7 @@ const ATTACH_FILES = {
   description: 'Files to attach, as the user named them ("my resume", "the budget spreadsheet") or a path. Watson finds each one (their Files library, then Spotlight) and opens a picker when unsure; the user sees the files before anything is sent. Never describe the files in request.',
 }
 const CalendarInput = z.object({ range: z.string().optional(), query: z.string().optional() })
-const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
+const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional(), calendar: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
 const ChangeEventInput = z.object({
   find: z.string().min(1),
@@ -269,7 +269,7 @@ const MacInput = z.object({
   action: z.enum(['volume', 'volume_up', 'volume_down', 'mute', 'unmute', 'dark_mode', 'light_mode', 'toggle_appearance', 'sleep_display']),
   level: z.number().optional(),
 })
-const CompleteReminderInput = z.object({ title: z.string().min(1) })
+const CompleteReminderInput = z.object({ title: z.string().min(1), list: z.string().optional() })
 const BrainInput = z.object({ action: z.enum(['remember', 'forget', 'correct', 'show']), text: z.string().optional(), target: z.string().optional(), area: z.string().optional() })
 const FindInput = z.object({ query: z.string().min(1) })
 const AutomationInput = z.object({
@@ -388,7 +388,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'add_calendar_event',
-      description: 'Add events to the user\'s default calendar. Times are local, format YYYY-MM-DDTHH:mm. Several events in one request ("a meeting tomorrow at 2:30 and lunch with Sam on Friday") go together in events, in one call.',
+      description: 'Add events to the user\'s calendar (the default one, or `calendar` when they name one: "my Work calendar"). Times are local, format YYYY-MM-DDTHH:mm. Several events in one request ("a meeting tomorrow at 2:30 and lunch with Sam on Friday") go together in events, in one call.',
       input_schema: {
         type: 'object',
         properties: {
@@ -397,6 +397,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           end: { type: 'string' },
           all_day: { type: 'boolean' },
           location: { type: 'string' },
+          calendar: { type: 'string', description: 'A calendar the user named' },
           events: { type: 'array', description: 'Two or more events at once', items: { type: 'object', properties: { title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, all_day: { type: 'boolean' }, location: { type: 'string' } }, required: ['title', 'start'] } },
         },
       },
@@ -430,7 +431,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'add_reminder',
       description:
-        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Groceries"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
+        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Work"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
       input_schema: {
         type: 'object',
         properties: {
@@ -448,8 +449,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'complete_reminder',
-      description: 'Check off (complete) one of the user\'s open reminders by its title or words in it. Shows the updated list.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+      description: 'Check off (complete) one of the user\'s open reminders by its title or words in it. Two with the same title: pass `list` (the one the user means). Shows the updated list.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, list: { type: 'string', description: 'Its list, when several reminders have that title' } }, required: ['title'] },
     },
     {
       name: 'save_to',
@@ -1478,6 +1479,11 @@ export class Brain {
           } else if (action !== 'now_playing') {
             await music.control(which, action)
           }
+          // "I couldn't find / start …" is a failure, not a success with whatever was playing before tacked on.
+          if (/^I couldn['’]t/i.test(result)) {
+            host.finishActivity(a, false)
+            return outcome({ tool: name, status: 'failed', what: query ?? action, why: result }, result)
+          }
           await new Promise((r) => setTimeout(r, 700))
           const np = await music.nowPlaying(which).catch(() => null)
           if (np) host.addBlocks([{ type: 'nowPlaying', data: np }])
@@ -1504,14 +1510,14 @@ export class Brain {
       }
       case 'add_calendar_event': {
         const p = AddEventInput.parse(input)
-        const list = dedupeEvents([...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location }] : [])])
+        const list = dedupeEvents([...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location, calendar: p.calendar }] : [])])
         if (!list.length) throw new Error('An event needs a title and a start time.')
         const a = host.activity(list.length === 1 ? `Adding “${list[0].title}” to your calendar` : `Adding ${list.length} events to your calendar`)
         try {
           const done: Awaited<ReturnType<typeof addEvent>>[] = []
           for (const e of list) {
             try {
-              done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location }))
+              done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location, calendar: e.calendar ?? p.calendar }))
             } catch (err) {
               const why = err instanceof Error ? err.message : String(err)
               if (!done.length) throw err
@@ -1931,14 +1937,17 @@ export class Brain {
         return b.percent === null ? 'This Mac has no battery (it is on power).' : `${b.percent}%, ${b.state}${b.timeRemaining ? `, ${b.timeRemaining} left` : ''}.`
       }
       case 'complete_reminder': {
-        const { title } = CompleteReminderInput.parse(input)
+        const { title, list } = CompleteReminderInput.parse(input)
         const a = host.activity(`Checking off “${title}”`)
         try {
-          const msg = await completeReminder(host.helper, title)
+          // Same title in two lists: the list the user named picks the one (by its id), never "which one?" forever.
+          const inList = list ? (await getReminders(host.helper, list)).items.filter((i) => i.title.toLowerCase().includes(title.toLowerCase())) : []
+          const pick = inList.length === 1 ? inList[0] : undefined
+          const msg = await completeReminder(host.helper, pick?.title ?? title, pick?.id)
           const left = await getReminders(host.helper)
           host.addBlocks([{ type: 'reminders', data: left }])
           const done = /^Checked off "(.*)" in /.exec(msg)?.[1] ?? title
-          const gone = !left.items.some((i) => i.title === done)
+          const gone = pick ? !left.items.some((i) => i.id === pick.id) : !left.items.some((i) => i.title === done)
           host.finishActivity(a, gone)
           return outcome({ tool: name, status: gone ? 'done' : 'unverified', what: done, ...(gone ? {} : { why: 'it was still open when read back' }) }, msg)
         } catch (e) {

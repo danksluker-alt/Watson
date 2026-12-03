@@ -36,3 +36,11 @@ test('actions in the world still ask first', () => {
   ])
     assert.equal(handoffLooksRisky(q), true, q)
 })
+
+test('more ways of asking an AI to act get the Send card', async () => {
+  const { handoffLooksRisky } = await import('../src/shared/handoffRisk.ts')
+  for (const t of ['When the tests pass, merge the PR', 'Do it: delete the old branches', 'Email Sarah the invoice', 'Text mom I’m late', 'Share the doc with the team', 'Archive these emails', 'Approve the request'])
+    assert.equal(handoffLooksRisky(t), true, t)
+  for (const t of ['When was the Eiffel Tower built?', 'Did they merge it?', 'How do I email a big file?', 'Explain how to share a calendar', 'Write an email I can send to my landlord about the heater', 'Email me a summary'])
+    assert.equal(handoffLooksRisky(t), false, t)
+})

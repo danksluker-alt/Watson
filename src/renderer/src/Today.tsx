@@ -418,6 +418,10 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
             onSize={(size) => size !== c.size && save(resizeCard(p, view, c.id, size))}
             onHours={(hours) => save(setCardHours(p, view, c.id, hours))}
             onHeight={(height) => save(setCardHeight(p, view, c.id, height))}
+            onResized={(size, height) => {
+              const sized = size !== c.size ? resizeCard(p, view, c.id, size) : p
+              save(height !== undefined ? setCardHeight(sized, view, c.id, height) : sized)
+            }}
             onMenu={(x, y) => setCardMenu({ id: c.id, x, y })}
             count={cards.length}
           >
@@ -493,8 +497,9 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
                 { label: c.size === 'half' ? 'Make it wide' : 'Make it half width', act: () => save(resizeCard(p, view, c.id)) },
                 ...(c.kind === 'events' && c.hours ? [{ label: 'Fit to my day', act: () => save(setCardHours(p, view, c.id, null)) }] : []),
                 ...(c.height ? [{ label: 'Fit to content', act: () => save(setCardHeight(p, view, c.id, null)) }] : []),
-                ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, -1)) }] : []),
-                ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, 1)) }] : []),
+                // Past the visible neighbour (a hidden "Right now" card in between would swallow a one-step move).
+                ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, cards[at - 1].id)) }] : []),
+                ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, cards[at + 1].id)) }] : []),
                 { label: 'Edit Today', act: () => (setEditing(true), !p.edited && save({ ...p, edited: true })) },
                 { label: 'Remove', act: () => save(removeCard(p, view, c.id)), danger: true },
               ]}
@@ -623,6 +628,7 @@ function CardFrame(props: {
   onSize: (size: 'half' | 'full') => void
   onHours: (hours: number | null) => void
   onHeight: (height: number | null) => void
+  onResized: (size: 'half' | 'full', height?: number) => void
   onMenu: (x: number, y: number) => void
 }) {
   const { c, editing, shown } = props
@@ -666,12 +672,17 @@ function CardFrame(props: {
     const el = self.current
     const grid = el?.parentElement
     if (!el || !grid) return
+    // The pointer stays with the handle even outside the window, so letting go anywhere ends the drag.
+    const grip = e.currentTarget as HTMLElement
+    grip.setPointerCapture(e.pointerId)
     const g = grid.getBoundingClientRect()
     const r = el.getBoundingClientRect()
     const x0 = e.clientX
     const y0 = e.clientY
     const events = c.kind === 'events'
-    const h0 = c.hours ?? 8
+    // The Schedule starts from the hours it shows now (fit to the day it may show 6–10), so grabbing it never jumps.
+    const shownHours = Math.round((el.querySelector('.cal-today .cal-grid')?.getBoundingClientRect().height ?? 288) / 36)
+    const h0 = c.hours ?? shownHours
     let hours = c.hours ?? null
     const maxW = g.right - r.left
     let w = r.width
@@ -679,26 +690,33 @@ function CardFrame(props: {
     setSizing({ w, h: events ? undefined : h })
     const move = (m: PointerEvent) => {
       w = Math.max(Math.min(r.width, g.width * 0.32), Math.min(maxW, r.width + (m.clientX - x0)))
+      const dy = m.clientY - y0
       if (events) {
-        const n = Math.max(4, Math.min(12, Math.round(h0 + (m.clientY - y0) / 36)))
-        if (n !== hours) {
-          hours = n
-          latest.current.onHours(n)
+        // Only an up/down drag changes the hours (a sideways one leaves them as they were).
+        if (Math.abs(dy) >= 18) {
+          const n = Math.max(4, Math.min(12, Math.round(h0 + dy / 36)))
+          if (n !== hours) {
+            hours = n
+            latest.current.onHours(n)
+          }
         }
-      } else h = Math.max(140, Math.min(1200, r.height + (m.clientY - y0)))
+      } else h = Math.max(140, Math.min(1200, r.height + dy))
       setSizing({ w, h: events ? undefined : h })
     }
     const up = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
+      grip.removeEventListener('pointermove', move)
+      grip.removeEventListener('pointerup', up)
+      grip.removeEventListener('pointercancel', up)
       setSizing(null)
-      // Wider than about two thirds of the row (and room to be): full width; else half.
+      // Wider than about two thirds of the row (and room to be): full width; else half. Size and height are saved
+      // together (two saves in one moment would each start from the same layout, and the second would undo the first).
       const size = w > g.width * 0.66 && maxW > g.width * 0.66 ? 'full' : 'half'
-      if (size !== c.size) latest.current.onSize(size)
-      if (!events && Math.abs(h - r.height) > 6) latest.current.onHeight(h)
+      const height = !events && Math.abs(h - r.height) > 6 ? h : undefined
+      if (size !== c.size || height !== undefined) latest.current.onResized(size, height)
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', up)
+    grip.addEventListener('pointercancel', up)
   }
   const [lists, setLists] = useState<string[] | null>(null)
   useEffect(() => {

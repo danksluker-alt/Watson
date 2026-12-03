@@ -947,10 +947,10 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await win.mouse.dblclick(lane.x, lane.y)
   const made = await until(async () => (await helper('/state')).calendarAdds.find((a) => a.title === 'New Event') ?? null, 5000)
   await win.waitForSelector('.ev-edit .ev-title', { timeout: 3000 })
-  await win.keyboard.type('Dentist')
+  await win.keyboard.type('Haircut')
   await win.keyboard.press('Enter')
-  await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === made.id && u.title === 'Dentist') ?? null, 5000)
-  await win.waitForSelector(ev('Dentist'), { timeout: 5000 })
+  await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === made.id && u.title === 'Haircut') ?? null, 5000)
+  await win.waitForSelector(ev('Haircut'), { timeout: 5000 })
   // Delete: the first click only asks.
   await win.click(ev('Dinner with Sam and Ana'))
   await win.click('.ev-edit .ev-delete')
@@ -970,7 +970,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await overlay.click('.confirm-dock .btn.primary, .confirm .btn.primary')
   await until(async () => (await helper('/state')).calendarDeletes.includes('fx6') || null, 8000)
   await overlay.evaluate(() => window.watson.dismiss())
-  return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Dentist", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
+  return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Haircut", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
 })
 
 await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {
@@ -3265,6 +3265,7 @@ await scenario('Today cards: press and hold for a menu, swap a card in place, dr
   assert(!(await layout()).some((c) => c.id === before.id), 'the old card stayed')
   // The Schedule's corner: dragged down, it shows more hours.
   await win.$eval('.today-card2.k-events', (el) => el.scrollIntoView({ block: 'center' }))
+  const shownHours = await win.$eval('.today-card2.k-events .cal-today .cal-grid', (el) => Math.round(el.getBoundingClientRect().height / 36))
   await win.hover('.today-card2.k-events')
   await sleep(300)
   const grip = await win.$eval('.today-card2.k-events', (el) => {
@@ -3281,7 +3282,8 @@ await scenario('Today cards: press and hold for a menu, swap a card in place, dr
   const ev = await until(async () => (await layout()).find((c) => c.kind === 'events' && c.hours) ?? null, 3000).catch(async () => {
     throw new Error(`no hours after dragging the corner: ${JSON.stringify((await layout()).find((c) => c.kind === 'events'))}`)
   })
-  assert(ev.hours === 10, `hours after dragging: ${ev.hours}`)
+  // It grows from the hours it already showed (fit to the day), two hours for the 80-point drag: never a jump back to 8.
+  assert(ev.hours === Math.min(12, shownHours + 2), `hours after dragging: ${ev.hours} (it showed ${shownHours})`)
   // Any card grows taller as you drag its corner down, and keeps that height.
   const card = '.today-card2.k-done'
   if (await win.$(card)) {
@@ -5298,7 +5300,8 @@ await scenario('A confirmation is bound to its exact text: an edit needs a new O
 })
 
 await scenario('An unverified calendar add is worded honestly', async () => {
-  await helper('/calendar', { lose: true })
+  // A Dentist left by an earlier scenario would (rightly) be "already on" the calendar.
+  await helper('/calendar', { lose: true, forget: 'Dentist' })
   try {
     const t = await nextTurn(/dentist/i, () => overlay.evaluate(() => window.watson.ask('Add the dentist to my calendar tomorrow at 3pm')))
     assert(/couldn't confirm it went through/.test(t.watson) && !/\badded\b/i.test(t.watson), `said: ${t.watson}`)

@@ -114,15 +114,18 @@ export function findReply(before: string[], after: string[], prompt: string): { 
     }
   }
   if (start >= 0) {
-    // Long prompts span several lines: skip forward to the line holding its end.
-    let end = start
-    for (let j = start; j < Math.min(lines.length, start + 40); j++) {
+    // Long prompts span several lines: skip forward to the line holding its end (anywhere below: an attached answer
+    // can run to hundreds of lines). If its end isn't shown (the app folded a long message), lines that are part of
+    // the request are left out, so the reply never starts with the user's own words.
+    let end = -1
+    for (let j = start; j < lines.length; j++) {
       if (norm(lines[j]).includes(tail)) {
         end = j
         break
       }
     }
-    return { found: true, reply: joinInline(lines.slice(end + 1)).join('\n').trim() }
+    const after = end >= 0 ? lines.slice(end + 1) : lines.slice(start + 1).filter((l) => !(norm(l).length > 3 && p.includes(norm(l))))
+    return { found: true, reply: joinInline(after).join('\n').trim() }
   }
 
   // Fallback: anything that wasn't on screen before.

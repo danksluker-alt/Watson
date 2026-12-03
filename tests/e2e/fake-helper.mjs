@@ -1048,6 +1048,8 @@ http
     }
     if (req.url === '/calendar') {
       calendarLoses = Boolean(body.lose)
+      // `forget`: events with this title leave the calendar (a scenario starts without an earlier one's copy).
+      if (typeof body.forget === 'string') for (let i = events.length - 1; i >= 0; i--) if (events[i].title === body.forget) events.splice(i, 1)
       return res.end('{}')
     }
     if (req.url === '/sleep') {

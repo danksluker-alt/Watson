@@ -335,6 +335,11 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
     if (!r.ok) return setErr(r.error ?? 'Calendar didn’t take the change.')
     onDone()
   }
+  // Cancel on an event just made by a double-click takes it out of Calendar again (it was only a draft to you).
+  const cancel = () => {
+    if (fresh) void window.watson.deleteEvent(e)
+    onDone()
+  }
   const remove = async () => {
     if (!sure) return setSure(true)
     setBusy(true)
@@ -371,13 +376,13 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
       onKeyDown={(x) => {
         if (x.key === 'Escape') {
           x.stopPropagation()
-          onDone()
+          cancel()
         }
       }}
     >
       {/* Like the iPhone's event screen: Cancel and Done on top, grouped rows, Delete Event at the foot. */}
       <div className="ev-actions ev-top">
-        <button type="button" className="btn ev-cancel" onClick={onDone} disabled={busy}>
+        <button type="button" className="btn ev-cancel" onClick={cancel} disabled={busy}>
           Cancel
         </button>
         <span className="ev-top-title">{fresh ? 'New Event' : 'Edit Event'}</span>

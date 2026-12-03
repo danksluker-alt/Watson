@@ -645,8 +645,10 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     return done(`${item.label ? `${item.label[0].toUpperCase()}${item.label.slice(1)} timer` : 'Timer'} for ${spokenDuration(item.durationSec)}. It ends at ${at}.`, { title: 'Timers', blocks: [{ type: 'timers', data: { items: timerStore.list(), highlight: item.id } }] })
   }
   // "Cancel the timer" with exactly one running; several go to the model, which asks which.
-  if (timer?.action === 'cancel' && timerStore.list().length === 1) {
-    const gone = timerStore.cancel()
+  // Only timers count: "stop the timer" never cancels an alarm (or a Focus session) that happens to be the only one.
+  const plainTimers = timerStore.list().filter((t) => t.kind === 'timer')
+  if (timer?.action === 'cancel' && plainTimers.length === 1) {
+    const gone = timerStore.cancel(plainTimers[0].id)
     return done(`Cancelled ${gone.map(timerName).join(', ')}.`, null)
   }
   const tune = matchMusic(text)
@@ -692,6 +694,11 @@ async function seedNowPlaying(): Promise<void> {
 
 async function musicNow(action: MusicCommand): Promise<{ said: string; panel: Panel | null }> {
   console.log(`[watson] music ${action} on this Mac`)
+  // Pause / next / previous with no music app open: nothing to do (it used to launch Spotify and say "Paused.").
+  if (action !== 'resume') {
+    const [a, b] = await Promise.all([music.nowPlaying('spotify').catch(() => null), music.nowPlaying('music').catch(() => null)])
+    if (!a && !b) return { said: 'Nothing is playing right now.', panel: null }
+  }
   const which = await music.activeMusicApp(getSettings().musicApp)
   try {
     await music.control(which, action)
@@ -2008,6 +2015,9 @@ function deliverWaiting(force = false): boolean {
   inputMode = 'voice'
   store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
   mutedNotice(next.spoken)
+  // Muted, nothing is spoken: the next waiting answer still waits its usual gap, so each one stays on screen long
+  // enough to read (they used to replace each other within milliseconds).
+  if (!voiceOn()) attention.touch()
   speakText(next.spoken)
   return true
 }
@@ -2294,9 +2304,21 @@ function onHelperEvent(e: HelperEvent) {
         console.log("[watson] ignored Watson's own voice heard by the mic")
         listening = false
         echoWindow = ''
-        // The conversation carries on: listen again (the follow-up timer still ends it).
-        if (store.state.phase === 'listening' && liveTalk) startListening('watch')
-        else if (store.state.phase === 'listening') goIdle()
+        // The conversation carries on: listen again with a fresh idle timer (only "yeah" / "um" was left, the timer had
+        // been cleared by those words and the call sat in "Listening…" forever), and nothing stays on screen.
+        if (store.state.phase === 'listening' && liveTalk) {
+          store.set({ transcript: '' })
+          if (!responding) afterSpeech()
+          else startListening('watch')
+        } else if (store.state.phase === 'listening') goIdle()
+        break
+      }
+      // A turn still working (a tool running between its sentences): only "stop" / "wait" / "cancel" counts. Anything else
+      // heard then (the TV, a side remark) would replace the request being worked on, so it's let go.
+      if (responding && !speakingActive && !/^\s*(stop|wait|cancel|never ?mind|hold on|no)\b/i.test(heard)) {
+        console.log('[watson] ignored words heard while the answer was still being worked on')
+        listening = false
+        store.set({ transcript: '' })
         break
       }
       if (heard !== e.text) e = { ...e, text: heard }
@@ -2325,7 +2347,10 @@ function onHelperEvent(e: HelperEvent) {
       console.log('[watson] no speech')
       listening = false
       if (dictateApp) endAppDictation()
-      if (store.state.phase === 'listening') goIdle()
+      // In live talk a recognizer hiccup (no speech for a while, a session limit) doesn't end the call: the idle timer
+      // (liveIdleSeconds) does.
+      if (store.state.phase === 'listening' && liveTalk && timers.followUp) startListening('watch')
+      else if (store.state.phase === 'listening') goIdle()
       break
     case 'bargein':
       // An older helper stopped the voice itself. Answers still waiting stay queued.
@@ -2352,7 +2377,9 @@ function onHelperEvent(e: HelperEvent) {
       console.log(`[watson] finished speaking${e.stopped ? ' (stopped)' : ''}`)
       speakingActive = false
       speechEndedAt = Date.now()
-      if (e.stopped) neuralSpeech.cancel()
+      // A stop Watson asked for has already dropped what was queued (stopSpeech); its late "stopped" must not also drop
+      // the reply that was queued right after ("Okay, I won't send it." went silent for 15 s).
+      if (e.stopped && Date.now() - speechCutAt > 1500) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
       break
@@ -2447,7 +2474,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     // Heard without the key and not a pick (side talk): the card stays up.
     if (i === null && unprompted && !NO.test(text)) {
       console.log('[watson] ignored unprompted words while waiting for a chat pick')
-      return goIdle()
+      // In live talk the call goes on (the card stays up).
+      return liveTalk ? afterSpeech() : goIdle()
     }
     const said = i === null ? (NO.test(text) ? "Okay, I won't send it." : null) : i === 0 ? 'Okay, in a new chat.' : `Okay, ${lastPick.options[i].title.replace(/^Current chat: /, '')}.`
     lastPick.resolve(i)
@@ -2460,15 +2488,18 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     store.set({ reply: '' })
     return goIdle()
   }
+  // Live talk is a conversation: what's said there may use the quick, no-model paths too (a timer, "pause the music",
+  // a sum, a routine, a mode), the same as a request made with the key. Only free answers stay for prompted requests.
+  const local = !unprompted || liveTalk
   // "Start Study Buddy", "stop the mode": switched here, no API call.
   if (!store.state.confirm) {
     const mc = matchModeCommand(text, modes.list())
-    if (mc && (!unprompted || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
+    if (mc && (local || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
   }
   // Arithmetic, a focus session, keeping the Mac awake: right here, no API call.
-  if (!unprompted && !store.state.confirm && (quickAction(text, mode))) return
+  if (local && !store.state.confirm && (quickAction(text, mode))) return
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
-  if (!unprompted && !store.state.confirm) {
+  if (local && !store.state.confirm) {
     const rc = matchRecordCommand(text)
     if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
@@ -2487,7 +2518,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     }
   }
   // A routine's key phrase on its own ("Good morning, Watson", "Brief me") runs it here: no API call to decide.
-  if (!unprompted && !store.state.confirm) {
+  if (local && !store.state.confirm) {
     const r = matchRoutine(text, routines.list())
     if (r) return runRoutineNow(r, mode, text)
   }
