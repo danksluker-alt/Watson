@@ -12,6 +12,7 @@ import { Orb } from './components/Orb'
 import { Worker } from './components/Worker'
 import { Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
 import { AnimatePresence, motion } from 'motion/react'
+import { play } from './sounds'
 
 export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -259,6 +260,8 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
 
   const tick = async (r: Rem) => {
     setTicking((t) => new Set(t).add(r.id))
+    // A soft "done" in Watson's own sound style (off when Sounds is off).
+    void window.watson.getSettings().then((st) => st.sounds && play('check', st.soundStyle ?? 'chirps')).catch(() => {})
     const res = await window.watson.completeReminder(r.title, r.id)
     if (!res.ok) {
       setErr(res.error ?? 'Couldn’t check it off.')

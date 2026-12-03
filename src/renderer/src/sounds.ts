@@ -35,7 +35,7 @@ function tone(freq: number, start: number, dur: number, gain = 0.07, type: Oscil
   osc2.stop(t + dur + 0.05)
 }
 
-export type Sound = 'listen' | 'done-listening' | 'sent' | 'arrived' | 'error' | 'ring' | 'ask' | 'hello' | 'sleep'
+export type Sound = 'listen' | 'done-listening' | 'sent' | 'arrived' | 'error' | 'ring' | 'ask' | 'hello' | 'sleep' | 'check'
 export type SoundStyle = 'chimes' | 'chirps'
 
 /** A little robot chirp: a slide from f0 to f1, with an optional warble (Watson's own voice, no recordings). */
@@ -95,6 +95,10 @@ function chirps(sound: Sound) {
     case 'sleep': // a slow sigh down
       chirp(500, 160, 0, 0.7, 0.045, 'sine')
       break
+    case 'check': // a reminder ticked off: a soft little "pip-pop" up, quieter than "it worked"
+      chirp(620, 880, 0, 0.07, 0.04, 'sine')
+      chirp(1050, 1180, 0.075, 0.16, 0.035, 'sine')
+      break
     case 'ring':
       for (const [i, f] of [1046.5, 1318.5, 1568].entries()) tone(f, i * 0.16, 0.55, 0.09)
       tone(2093, 0.48, 0.7, 0.05)
@@ -134,6 +138,11 @@ export function play(sound: Sound, style: SoundStyle = 'chimes') {
       case 'error':
         tone(330, 0, 0.18, 0.06, 'triangle')
         tone(262, 0.12, 0.26, 0.06, 'triangle')
+        break
+      case 'check':
+        // Two soft notes up, like a fifth: done.
+        tone(1046.5, 0, 0.12, 0.035)
+        tone(1568, 0.07, 0.3, 0.03)
         break
       // hello and sleep are quiet with chimes
     }
