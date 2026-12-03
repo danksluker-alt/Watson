@@ -138,6 +138,7 @@ export class CalendarFeeds {
             color: s.color,
             feed: s.id,
             ...(e.location ? { location: e.location } : {}),
+            ...(e.join ? { join: e.join } : {}),
           }))
         } catch {
           return []

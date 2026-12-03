@@ -2652,6 +2652,16 @@ enum Apple {
             "editable": e.calendar?.allowsContentModifications ?? false, "recurring": e.hasRecurrenceRules,
         ]
         if let l = e.location, !l.isEmpty { o["location"] = l }
+        // Meeting links (Zoom, Meet, Teams…): the event's own URL and https links in its notes. Only addresses are
+        // sent, never the notes' words; the app keeps only a video call's link.
+        if let u = e.url, u.scheme == "https" { o["url"] = u.absoluteString }
+        if let n = e.notes, !n.isEmpty, n.contains("https://"),
+           let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            let links = det.matches(in: n, options: [], range: NSRange(n.startIndex..., in: n))
+                .compactMap { $0.url?.absoluteString }
+                .filter { $0.hasPrefix("https://") }
+            if !links.isEmpty { o["links"] = Array(links.prefix(6)) }
+        }
         return o
     }
 

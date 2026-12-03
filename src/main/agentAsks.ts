@@ -100,6 +100,9 @@ export class AgentAsks implements AskHooks {
       ...(read.options ? { options: read.options } : {}),
       ...(read.multiple ? { multiple: true } : {}),
       ...(read.buttons ? { buttons: read.buttons } : {}),
+      ...(read.command ? { command: read.command } : {}),
+      // What it's working on: the chat's title (a follow-up's own words are often just "2"), else the request's first line.
+      ...((job.chat || job.prompt).trim() ? { task: (job.chat || job.prompt).trim().split('\n')[0].replace(/\s+/g, ' ').slice(0, 90) } : {}),
       hash: payloadHash({ jobId: job.jobId, kind: read.kind, question: read.question, options: read.options ?? null, buttons: read.buttons ?? null }),
       at: Date.now(),
       ...(job.chat ? { chat: job.chat } : {}),

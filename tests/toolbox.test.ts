@@ -26,7 +26,7 @@ const T = Date.parse('2026-12-03T12:00:00Z')
 
 test('tab counts: zero or missing shows no badge; Home and Notes never have one', () => {
   const c = tabCounts({ ai: 2, alerts: 6, clips: 0, shelf: 3, reminders: 4 })
-  assert.deepEqual(c, { home: null, ai: 2, alerts: 6, clipboard: null, shelf: 3, reminders: 4, notes: null, timer: null })
+  assert.deepEqual(c, { home: null, ai: 2, alerts: 6, clipboard: null, shelf: 3, reminders: 4, calendar: null, timer: null })
 })
 
 test('keys: arrows wrap round, 1–8 pick a tab, other keys do nothing', () => {
@@ -115,4 +115,24 @@ test('words: short ages, elapsed time, the temperature bar', () => {
   assert.equal(tempAt(10, 20, 15), 0.5)
   assert.equal(tempAt(10, 20, 30), 1)
   assert.equal(tempAt(10, 10, 10), 0.5)
+})
+
+test('a month as Sunday-first weeks, and the days with events', async () => {
+  const { monthCells, busyDays } = await import('../src/shared/toolbox.ts')
+  const dec = monthCells(2026, 11) // December 2026 starts on a Tuesday
+  assert.deepEqual(dec.slice(0, 3), [null, null, 1])
+  assert.equal(dec.length % 7, 0)
+  assert.equal(dec.filter((x) => x !== null).length, 31)
+  const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime()
+  const busy = busyDays([{ start: at(3, 9), end: at(3, 10) }, { start: at(7, 9), end: at(9, 12) }, { start: at(31, 22), end: new Date(2027, 0, 1, 2).getTime() }], 2026, 11)
+  assert.deepEqual([...busy].sort((a, b) => a - b), [3, 7, 8, 9, 31])
+})
+
+test('an event in another month marks no day', async () => {
+  const { busyDays } = await import('../src/shared/toolbox.ts')
+  const before = { start: new Date(2026, 10, 3, 9).getTime(), end: new Date(2026, 10, 3, 10).getTime() }
+  const after = { start: new Date(2027, 0, 5, 9).getTime(), end: new Date(2027, 0, 5, 10).getTime() }
+  assert.equal(busyDays([before, after], 2026, 11).size, 0)
+  const across = { start: new Date(2026, 10, 30, 22).getTime(), end: new Date(2026, 11, 2, 1).getTime() }
+  assert.deepEqual([...busyDays([across], 2026, 11)], [1, 2])
 })

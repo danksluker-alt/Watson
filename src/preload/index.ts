@@ -119,6 +119,7 @@ const api: WatsonAPI = {
   toolbox: {
     open: (open?: boolean) => ipcRenderer.send('toolbox:open', typeof open === 'boolean' ? open : null),
     clips: () => ipcRenderer.invoke('toolbox:clips'),
+    month: (year: number, month: number) => ipcRenderer.invoke('toolbox:month', year, month),
     copyClip: (id: string) => ipcRenderer.invoke('toolbox:copyClip', String(id)),
     stopJob: (jobId: string) => ipcRenderer.send('toolbox:stopJob', String(jobId)),
     startTimer: (minutes: number) => ipcRenderer.send('toolbox:timer', Number(minutes)),

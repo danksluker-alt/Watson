@@ -2,7 +2,7 @@
 // groupings each tab shows. Pure, so it can be unit-tested (tests/toolbox.test.ts). Never calls the model.
 import type { FileKind } from './files.ts'
 
-export const TOOLBOX_TABS = ['home', 'ai', 'alerts', 'clipboard', 'shelf', 'reminders', 'notes', 'timer'] as const
+export const TOOLBOX_TABS = ['home', 'ai', 'alerts', 'clipboard', 'shelf', 'reminders', 'calendar', 'timer'] as const
 export type ToolboxTab = (typeof TOOLBOX_TABS)[number]
 
 export const TAB_LABEL: Record<ToolboxTab, string> = {
@@ -12,7 +12,7 @@ export const TAB_LABEL: Record<ToolboxTab, string> = {
   clipboard: 'Clipboard',
   shelf: 'Shelf',
   reminders: 'Reminders',
-  notes: 'Notes',
+  calendar: 'Calendar',
   timer: 'Timer',
 }
 
@@ -23,13 +23,15 @@ export type CountInput = {
   clips?: number
   shelf?: number
   reminders?: number
+  /** Today's events not over yet. */
+  events?: number
   timers?: number
 }
 
-/** The small number on each tab; null = no badge (Home and Notes have none, and a zero shows nothing). */
+/** The small number on each tab; null = no badge (Home has none, and a zero shows nothing). */
 export function tabCounts(i: CountInput): Record<ToolboxTab, number | null> {
   const n = (v?: number) => (v && v > 0 ? v : null)
-  return { home: null, ai: n(i.ai), alerts: n(i.alerts), clipboard: n(i.clips), shelf: n(i.shelf), reminders: n(i.reminders), notes: null, timer: n(i.timers) }
+  return { home: null, ai: n(i.ai), alerts: n(i.alerts), clipboard: n(i.clips), shelf: n(i.shelf), reminders: n(i.reminders), calendar: n(i.events), timer: n(i.timers) }
 }
 
 /** ←/→ walk the tabs (wrapping round); 1–8 pick one. Null: not a tab key. */
@@ -218,3 +220,33 @@ export function tempAt(low: number, high: number, now: number): number {
 
 /** The quick timers the Timer tab offers (minutes). */
 export const QUICK_TIMERS = [5, 10, 25] as const
+
+/**
+ * A month as calendar cells, weeks starting on Sunday: `null` for the blanks before the 1st, then each day's number.
+ * Rows are filled to whole weeks.
+ */
+export function monthCells(year: number, month: number): (number | null)[] {
+  const first = new Date(year, month, 1).getDay()
+  const days = new Date(year, month + 1, 0).getDate()
+  const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)]
+  while (cells.length % 7) cells.push(null)
+  return cells
+}
+
+/** Day numbers of `month` that have an event (an event over several days marks each of them). */
+export function busyDays(events: { start: number; end: number }[], year: number, month: number): Set<number> {
+  const out = new Set<number>()
+  const m0 = new Date(year, month, 1).getTime()
+  const m1 = new Date(year, month + 1, 1).getTime()
+  for (const e of events) {
+    if (e.end <= m0 || e.start >= m1) continue
+    const from = Math.max(e.start, m0)
+    const to = Math.min(e.end, m1)
+    for (let d = new Date(from); d.getTime() < to || d.getTime() === from; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+      if (d.getTime() >= m1) break
+      out.add(d.getDate())
+      if (to <= from) break
+    }
+  }
+  return out
+}

@@ -155,3 +155,16 @@ test('only a real answer answers an AI: other requests go to Watson', () => {
   assert.deepEqual(parseAskAnswer('Deny', approval), { type: 'button', label: 'Deny' })
   assert.deepEqual(parseAskAnswer('Allow it', approval), { type: 'button', label: 'Allow once' })
 })
+
+test('an approval names the command it is about', async () => {
+  const { askCommand, buttonTone } = await import('../src/shared/agentAsk.ts')
+  assert.equal(askCommand(['Claude wants to run a command', '$ npm run build']), 'npm run build')
+  assert.equal(askCommand(['Allow Claude to run `git push origin main`?']), 'git push origin main')
+  assert.equal(askCommand(['Allow Claude to use Chrome?']), undefined)
+  assert.equal(askCommand(['Make sure the build passes.']), undefined)
+  const a = classifyAsk({ lines: ['Run the tests?', 'npm test -- --watch=false'], buttons: ['Allow once', 'Deny'] })
+  assert.equal(a?.command, 'npm test -- --watch=false')
+  assert.equal(buttonTone('Deny'), 'deny')
+  assert.equal(buttonTone("Don't allow"), 'deny')
+  assert.equal(buttonTone('Always allow'), 'allow')
+})

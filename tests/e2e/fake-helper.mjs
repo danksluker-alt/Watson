@@ -1096,6 +1096,18 @@ http
       out({ ev: 'nowPlaying', app: body.app ?? 'spotify', state: body.state ?? 'playing', ...(body.title ? { title: body.title } : {}), ...(body.artist ? { artist: body.artist } : {}) })
       return res.end('{}')
     }
+    if (req.url === '/event') {
+      if (body.remove) {
+        const i = events.findIndex((x) => x.id === body.remove)
+        if (i >= 0) events.splice(i, 1)
+        return res.end('{}')
+      }
+      // Times in seconds, like EventKit's. An event put straight into the fake Calendar (like one synced from another device), with its URL and notes' links.
+      const e = { id: `ev${++eventSeq}`, title: body.title ?? 'Event', start: body.start, end: body.end, allDay: false, calendar: body.calendar ?? 'Work', color: '#0A84FF', location: body.location, url: body.url, links: body.links, editable: true, recurring: false }
+      e.occ = e.start
+      events.push(e)
+      return res.end(JSON.stringify({ id: e.id }))
+    }
     if (req.url === '/messagesAccess') {
       messagesReadable = body.readable !== false
       return res.end('{}')

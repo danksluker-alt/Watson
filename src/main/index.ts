@@ -5607,8 +5607,10 @@ function registerIpc() {
   })
   ipcMain.on('ui:openExternal', (_e, url: string) => {
     if (typeof url !== 'string') return
-    // Contact and mail widgets: an empty new email, a phone number, a Mail message. Nothing is sent.
-    if (/^https?:\/\//.test(url) || isAppLink(url)) void shell.openExternal(url)
+    // Contact and mail widgets: an empty new email, a phone number, a Mail message; a meeting's Join. Nothing is sent.
+    if (!/^https?:\/\//.test(url) && !isAppLink(url)) return
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`url:${url}`)
+    void shell.openExternal(url)
   })
   ipcMain.on('ui:setCapture', (_e, mode: InputMode) => {
     // Going live with an open box: its words wait in the pill instead of hiding the answer.
@@ -5991,6 +5993,24 @@ function registerIpc() {
       }
     }
     return { apple, feeds: calendarFeeds.list() }
+  })
+  // The toolbox's month: every event of one month (Calendar's own and linked ones), each once.
+  ipcMain.handle('toolbox:month', async (_e, year: unknown, month: unknown) => {
+    try {
+      const y = typeof year === 'number' && Number.isInteger(year) ? year : new Date().getFullYear()
+      const m = typeof month === 'number' && Number.isInteger(month) && month >= 0 && month <= 11 ? month : new Date().getMonth()
+      const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const c = await getCalendar(helper, `${ymd(new Date(y, m, 1))}..${ymd(new Date(y, m + 1, 0))}`)
+      const seen = new Set<string>()
+      return {
+        events: c.days.flatMap((d) => d.events).filter((e) => {
+          const k = `${e.feed ?? ''}|${e.id ?? e.title}|${e.occ ?? e.start}`
+          return seen.has(k) ? false : (seen.add(k), true)
+        }),
+      }
+    } catch (e) {
+      return { events: [], note: e instanceof Error ? e.message : String(e) }
+    }
   })
   ipcMain.handle('today:events', async (_e, days: unknown) => {
     try {

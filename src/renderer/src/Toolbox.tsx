@@ -1,13 +1,15 @@
 // The toolbox: one shortcut opens the island into a tabbed panel of Watson's live tools (now playing, your AIs, alerts,
-// clipboard, shelf, reminders, notes, timers). Everything here is read locally; nothing calls the model. Pure rules
+// clipboard, shelf, reminders, calendar, timers). Everything here is read locally; nothing calls the model. Pure rules
 // (counts, filters, groupings) are in shared/toolbox.ts. The last tab is remembered in memory only.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { UIState, WeatherData } from '@shared/types'
+import type { CalEvent, UIState, WeatherData } from '@shared/types'
+import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
 import { readable } from '@shared/linkText'
 import {
   agoShort,
   aiItems,
+  busyDays,
   alertChips,
   clipCounts,
   clipKind,
@@ -19,6 +21,7 @@ import {
   filterClips,
   filterFiles,
   KIND_WORD,
+  monthCells,
   QUICK_TIMERS,
   shelfLine,
   TAB_LABEL,
@@ -34,7 +37,7 @@ import {
   type ToolboxClip,
   type ToolboxTab,
 } from '@shared/toolbox'
-import { ArrowOut, Bell, Check, Checklist, Clipboard, Close, Hourglass, House, LinkIcon, Next, Note, Pause, Play, Prev, ShelfTray, Sparkle, StopSquare, TextLines, WeatherIcon } from './components/Icons'
+import { ArrowOut, Bell, Calendar, Check, Checklist, Chevron, Clipboard, Close, Hourglass, House, LinkIcon, Next, Pause, Play, Prev, ShelfTray, Sparkle, StopSquare, TextLines, WeatherIcon } from './components/Icons'
 import { AgentMark } from './components/AgentMark'
 import { MusicMark } from './components/MusicMark'
 import { KindBadge } from './components/FileChip'
@@ -46,7 +49,7 @@ const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
   clipboard: Clipboard,
   shelf: ShelfTray,
   reminders: Checklist,
-  notes: Note,
+  calendar: Calendar,
   timer: Hourglass,
 }
 
@@ -117,7 +120,6 @@ function MusicCard({ s }: { s: UIState }) {
 let lastTab: ToolboxTab = 'home'
 
 type Reminder = { id: string; title: string; due?: number; list: string; color: string }
-type NoteRow = { id: string; title: string; folder: string; modified: number }
 
 /** Re-renders every `ms` while `on` (a JS timer, never a CSS animation: nothing runs when nothing counts). */
 function useNow(on: boolean, ms: number) {
@@ -149,9 +151,20 @@ export function Toolbox({ s }: { s: UIState }) {
   useEffect(() => loadClips(), [loadClips, s.flash?.kind === 'copy' ? s.flash.until : 0])
   useEffect(() => loadAlerts(), [loadAlerts, s.alertsAt])
   useEffect(() => loadReminders(), [loadReminders])
+  const [events, setEvents] = useState<number | undefined>(undefined)
+  useEffect(() => {
+    let on = true
+    void window.watson
+      .todayEvents(1)
+      .then((r) => on && setEvents(r.events.filter((e) => !e.allDay && e.end > Date.now()).length))
+      .catch(() => undefined)
+    return () => {
+      on = false
+    }
+  }, [])
 
   const ai = aiItems(s.jobs, s.coding?.sessions ?? [])
-  const counts = tabCounts({ ai: ai.length, alerts: alerts?.length, clips: clips?.clips.length, shelf: s.shelf?.length, reminders: reminders?.items.length, timers: s.timers.length })
+  const counts = tabCounts({ ai: ai.length, alerts: alerts?.length, clips: clips?.clips.length, shelf: s.shelf?.length, reminders: reminders?.items.length, events, timers: s.timers.length })
 
   // ←/→ and 1–8 switch tabs (focus follows, so the ring shows where you are); Esc is the overlay's own (it closes).
   useEffect(() => {
@@ -209,7 +222,7 @@ export function Toolbox({ s }: { s: UIState }) {
         {tab === 'clipboard' && <ClipsTab data={clips} />}
         {tab === 'shelf' && <ShelfTab s={s} />}
         {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
-        {tab === 'notes' && <NotesTab />}
+        {tab === 'calendar' && <CalendarTab />}
         {tab === 'timer' && <TimerTab s={s} />}
       </div>
     </div>
@@ -580,36 +593,136 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
   )
 }
 
-// ---------- Notes ----------
+// ---------- Calendar: the month on the left, the picked day on the right ----------
 
-function NotesTab() {
-  const [notes, setNotes] = useState<NoteRow[] | null>(null)
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+
+function CalendarTab() {
+  const today = new Date()
+  const [month, setMonth] = useState({ y: today.getFullYear(), m: today.getMonth() })
+  const [day, setDay] = useState(today.getDate())
+  const [events, setEvents] = useState<CalEvent[] | null>(null)
+  const [note, setNote] = useState<string | undefined>()
+  const now = useNow(true, 30_000)
   useEffect(() => {
     let on = true
-    void window.watson
-      .notesRecent()
-      .then((n) => on && setNotes(n))
-      .catch(() => on && setNotes([]))
+    setEvents(null)
+    void window.watson.toolbox
+      .month(month.y, month.m)
+      .then((r) => {
+        if (!on) return
+        setEvents(r.events)
+        setNote(r.note)
+      })
+      .catch(() => on && setEvents([]))
     return () => {
       on = false
     }
-  }, [])
-  const now = Date.now()
-  if (!notes) return <Empty>Reading your notes…</Empty>
-  if (!notes.length) return <Empty>No notes yet</Empty>
+  }, [month.y, month.m])
+  const cells = monthCells(month.y, month.m)
+  const busy = busyDays(events ?? [], month.y, month.m)
+  const isThisMonth = month.y === today.getFullYear() && month.m === today.getMonth()
+  const go = (delta: number) => {
+    const d = new Date(month.y, month.m + delta, 1)
+    setMonth({ y: d.getFullYear(), m: d.getMonth() })
+    setDay(d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() ? today.getDate() : 1)
+  }
+  const goToday = () => {
+    setMonth({ y: today.getFullYear(), m: today.getMonth() })
+    setDay(today.getDate())
+  }
+  const d0 = new Date(month.y, month.m, day).getTime()
+  const d1 = new Date(month.y, month.m, day + 1).getTime()
+  const dayEvents = (events ?? []).filter((e) => e.start < d1 && e.end > d0).sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start)
+  const picked = new Date(month.y, month.m, day)
+  const pickedIsToday = dayKey(picked) === dayKey(today)
+  const time = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  // The day's list opens on what's on now or next, not on the morning that's over.
+  const listRef = useRef<HTMLDivElement>(null)
+  const ready = events != null
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const next = list.querySelector<HTMLElement>('.tb-event:not(.over)')
+    list.scrollTop = next ? Math.max(0, next.offsetTop - list.offsetTop - 2) : 0
+  }, [ready, day, month.y, month.m])
   return (
-    <div className="tb-scroll tb-grid two">
-      {notes.slice(0, 20).map((n) => (
-        <button key={n.id} className="tb-tile tb-note" onClick={() => window.watson.noteShow(n.id)} title="Open in Notes">
-          <span className="tb-tile-icon note">
-            <Note size={13} />
-          </span>
-          <span className="tb-row-text">
-            <span className="tb-row-main">{n.title || 'New note'}</span>
-            <span className="tb-line">{[n.folder, n.modified ? agoShort(n.modified, now) : ''].filter(Boolean).join(' · ')}</span>
-          </span>
-        </button>
-      ))}
+    <div className="tb-cal">
+      <div className="tb-month">
+        <div className="tb-month-head">
+          <span className="tb-month-name">{new Date(month.y, month.m, 1).toLocaleDateString(undefined, { month: 'long', year: isThisMonth || month.y === today.getFullYear() ? undefined : 'numeric' })}</span>
+          <button className="tb-btn small" onClick={() => go(-1)} aria-label="Previous month" title="Previous month">
+            <span className="tb-flip">
+              <Chevron size={11} />
+            </span>
+          </button>
+          <button className="tb-btn small" onClick={() => go(1)} aria-label="Next month" title="Next month">
+            <Chevron size={11} />
+          </button>
+        </div>
+        <div className="tb-days" role="grid" aria-label="Month">
+          {WEEK.map((w, i) => (
+            <span key={`w${i}`} className="tb-wd">
+              {w}
+            </span>
+          ))}
+          {cells.map((n, i) =>
+            n == null ? (
+              <span key={i} />
+            ) : (
+              <button
+                key={i}
+                className={['tb-day', n === day ? 'on' : '', isThisMonth && n === today.getDate() ? 'today' : '', busy.has(n) ? 'busy' : ''].filter(Boolean).join(' ')}
+                onClick={() => setDay(n)}
+                aria-pressed={n === day}
+                aria-label={new Date(month.y, month.m, n).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + (busy.has(n) ? ', has events' : '')}
+              >
+                {n}
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+      <div className="tb-agenda">
+        <div className="tb-agenda-head">
+          <span className="tb-agenda-day">{pickedIsToday ? 'Today' : picked.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
+          {!pickedIsToday && (
+            <button className="tb-btn wide small" onClick={goToday}>
+              Today
+            </button>
+          )}
+        </div>
+        {events == null ? (
+          <Empty> </Empty>
+        ) : !dayEvents.length ? (
+          <Empty>{note ?? 'Nothing planned'}</Empty>
+        ) : (
+          <div className="tb-scroll tb-rows" ref={listRef}>
+            {dayEvents.map((e, i) => {
+              const live = e.allDay ? null : joinWindow(e, now)
+              const over = !e.allDay && e.end <= now
+              return (
+                <div key={`${e.id ?? e.title}-${e.start}-${i}`} className={['tb-row', 'tb-event', over ? 'over' : '', live === 'live' ? 'live' : ''].filter(Boolean).join(' ')}>
+                  <span className="tb-ev-bar" style={{ background: e.color || undefined }} />
+                  <span className="tb-row-text">
+                    <span className="tb-row-main">{e.title || 'Event'}</span>
+                    <span className="tb-line">
+                      {live === 'live' ? <span className="tb-live">Live</span> : e.allDay ? 'All day' : `${time(e.start)} – ${time(e.end)}`}
+                      {e.join ? ` · ${e.join.name}` : e.location ? ` · ${readable(e.location)}` : e.calendar ? ` · ${e.calendar}` : ''}
+                    </span>
+                  </span>
+                  {e.join && live && (
+                    <button className="tb-btn wide join" onClick={() => window.watson.openExternal(e.join!.url)} title={`Join on ${e.join.name}`}>
+                      Join
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

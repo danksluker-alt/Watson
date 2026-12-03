@@ -17,6 +17,10 @@ export type AgentAsk = {
   multiple?: boolean
   /** Approval: the agent's own buttons, exactly as labelled, in screen order. */
   buttons?: string[]
+  /** Approval: the command or tool it wants to run, when the prompt names one (`npm run build`). */
+  command?: string
+  /** What you asked that AI for (the hand-off's words, clipped). */
+  task?: string
   /** Hash of what is on screen (approval.ts): an answer counts only for this version. */
   hash: string
   at: number
@@ -30,7 +34,7 @@ export type AgentAsk = {
   reminded?: boolean
 }
 
-export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[] }
+export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string }
 
 const ALLOW = /^(allow|always allow|approve|allow once|allow always|allow for this (chat|session|conversation))\b/i
 const DENY = /^(deny|don'?t allow|do not allow|decline|reject)\b/i
@@ -43,6 +47,24 @@ export function approvalButtons(buttons: string[]): string[] | null {
   const deny = labels.filter((b) => DENY.test(b))
   if (!allow.length || !deny.length) return null
   return labels.filter((b) => ALLOW.test(b) || DENY.test(b)).slice(0, 4)
+}
+
+/** Allow-ish or deny-ish (how a button is drawn; the label itself is what gets pressed). */
+export const buttonTone = (label: string): 'allow' | 'deny' => (DENY.test(label.trim()) ? 'deny' : 'allow')
+
+const CLI = /^(?:\$\s*)?((?:sudo\s+)?(?:npm|npx|pnpm|yarn|bun|node|deno|git|gh|python3?|pip3?|uv|make|cargo|go|rustc|swift|xcodebuild|docker|kubectl|brew|curl|wget|rm|mv|cp|mkdir|chmod|ls|cat|sed|grep|find|bash|sh|zsh|open|osascript|terraform|psql|sqlite3)\b[^\n]*)$/
+/** The command an approval is about: `code` in the prompt, a "$ …" line, or a line that is a shell command. */
+export function askCommand(lines: string[]): string | undefined {
+  for (const l of [...lines].reverse()) {
+    const code = /`([^`\n]{2,200})`/.exec(l)?.[1]?.trim()
+    if (code && (CLI.test(code) || /\s/.test(code))) return clip(code.replace(/^\$\s*/, ''), 90)
+    const t = l.trim()
+    if (t.length <= 200) {
+      const m = CLI.exec(t)
+      if (m && (t.startsWith('$') || /\s/.test(m[1]))) return clip(m[1].trim(), 90)
+    }
+  }
+  return undefined
 }
 
 const NUMBERED = /^\s*(?:\*\*)?(\d{1,2}|[A-H])[.)]\s+(.+?)\s*$/
@@ -73,7 +95,8 @@ export function classifyAsk(input: { lines: string[]; buttons?: string[]; dialog
     const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|use the|run)\b/i.test(l) && l.length <= 300
     // The prompt's own question ("Allow Claude to use Chrome?") over a line describing it.
     const asking = [...lines].reverse().find((l) => asks(l) && /\?\s*$/.test(l)) ?? [...lines].reverse().find(asks)
-    return { kind: 'approval', question: clip(asking ?? 'It is asking for your permission.', 200), buttons }
+    const command = askCommand(lines.slice(-8))
+    return { kind: 'approval', question: clip(asking ?? 'It is asking for your permission.', 200), buttons, ...(command ? { command } : {}) }
   }
   if (!lines.length) return null
   // A numbered list near the end (at most two lines after it, like "Pick one or several.").

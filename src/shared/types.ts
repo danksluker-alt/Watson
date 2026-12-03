@@ -59,6 +59,8 @@ export type CalEvent = {
   /** Can be changed from Watson (false: a subscribed or read-only calendar, or a linked feed). */
   editable?: boolean
   recurring?: boolean
+  /** Its video call (Zoom, Meet, Teams…), found in its URL, place or notes (shared/meeting.ts). */
+  join?: { url: string; name: string }
 }
 
 /** A change to one event (only the fields given). Times are ms. */
@@ -1095,6 +1097,8 @@ export type WatsonAPI = {
   toolbox: {
     open: (open?: boolean) => void
     clips: () => Promise<{ on: boolean; clips: import('./toolbox').ToolboxClip[] }>
+    /** Every event of one month (month 0–11). */
+    month: (year: number, month: number) => Promise<{ events: CalEvent[]; note?: string }>
     copyClip: (id: string) => Promise<boolean>
     stopJob: (jobId: string) => void
     startTimer: (minutes: number) => void

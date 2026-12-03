@@ -1463,18 +1463,21 @@ await scenario('Send my resume to Claude: from the Files library, a question ans
   await shot('83b-approval-in-pill')
   if (!(await overlay.$('.agent-ask.approval'))) await overlay.evaluate((id) => window.watson.showAsk(id), ap.id)
   await overlay.waitForSelector('.agent-ask.approval .ask-btn', { timeout: 5000 })
-  assert(!(await overlay.$('.agent-ask .ask-btn.on')) && !(await overlay.$('.ask-press-btn')), 'a button was picked in advance')
-  await overlay.click('.agent-ask .ask-btn:has-text("Deny")')
-  assert((await overlay.textContent('.ask-press')).includes('Watson presses “Deny” in Claude.'), 'which button is pressed')
+  // The permission sheet: who, for what, "Needs you", the AI's own buttons (Deny quiet, Allow once filled), a voice hint.
+  assert(await overlay.$('.agent-ask.approval .ask-needs'), 'no Needs you')
+  assert(/Use my attached resume/.test((await overlay.textContent('.agent-ask.approval .ask-task')) ?? ''), `task: ${await overlay.textContent('.agent-ask.approval .ask-task')}`)
+  const order = await overlay.$$eval('.agent-ask.approval .ask-btn', (els) => els.map((e) => `${e.textContent}${e.classList.contains('main') ? '*' : ''}`).join(','))
+  assert(order === 'Deny,Allow once*,Always allow', `buttons ${order}`)
+  assert(await overlay.$('.agent-ask.approval .ask-voice'), 'no voice hint')
   await shot('83-approval')
-  assert(!(await helper('/state')).presses.length, 'pressed before the confirm')
-  await overlay.click('.ask-press-btn')
+  assert(!(await helper('/state')).presses.length, 'pressed before a click')
+  await overlay.click('.agent-ask .ask-btn:has-text("Deny")')
   const press = await until(async () => (await helper('/state')).presses[0], 5000)
   assert(press.label === 'Deny' && press.bundleId === 'com.anthropic.claudefordesktop', `pressed ${JSON.stringify(press)}`)
   await overlay.waitForSelector('.ask-note:has-text("Pressed “Deny” in Claude.")', { timeout: 5000 })
   await until(async () => (await spokenText()).includes('Claude answered'), 20_000)
   assert((await helper('/state')).presses.length === 1, 'pressed more than once')
-  return `resume from the Files library (chip on the confirm, pasted as a file); "Which one…" card + notification + one reminder; "the second one" → same chat; Allow/Deny prompt → Deny pressed only after its confirm`
+  return `resume from the Files library (chip on the confirm, pasted as a file); "Which one…" card + notification + one reminder; "the second one" → same chat; Allow/Deny prompt as a sheet → Deny pressed on its click, after a fresh check`
 })
 
 await scenario('An unclear file: the picker opens; nothing picked, nothing sent', async () => {
@@ -6093,6 +6096,7 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   await closeHome()
   await reset()
   const state = () => overlay.evaluate(() => window.watson.getState())
+  await overlay.evaluate(() => window.watson.clearClips())
   const before = (await apiRequests()).length
   const shape0 = (await overlay.evaluate(() => window.watson.getSettings())).pillShape
   // Live data from the fakes: a song, two Slack messages and a Mail, three copies (one a link), two shelf files, a coding session.
@@ -6125,6 +6129,8 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   line({ type: 'assistant', requestId: 'q2', timestamp: at(-60_000), message: { id: 'q2', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/Users/dana/Developer/Toolbox/src/Toolbox.tsx' } }] } })
   line({ type: 'assistant', requestId: 'q3', timestamp: at(-10_000), message: { id: 'q3', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } })
   await until(async () => (await state()).coding?.sessions.some((x) => x.working && x.project === 'Toolbox'), 8000)
+  // A call on now, its Meet link only in the notes (the Calendar tab shows Join).
+  const call = await helper('/event', { title: 'Design sync', start: (t0 - 10 * 60_000) / 1000, end: (t0 + 20 * 60_000) / 1000, links: ['https://docs.google.com/document/d/agenda', 'https://meet.google.com/abc-defg-hij'] })
 
   // The shortcut's function: it opens, grows out of the pill, and takes the island's toolbox mode.
   await app.evaluate(() => globalThis.__watsonToolbox())
@@ -6139,17 +6145,18 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   assert(alerts >= 3, `only ${alerts} notifications kept`)
   assert((await badge('ai')) === '1', `ai badge ${await badge('ai')}`)
   assert(rems === 0 || (await badge('reminders')) === String(rems), `reminders badge ${await badge('reminders')} vs ${rems}`)
-  assert((await badge('home')) === '' && (await badge('notes')) === '', 'Home or Notes has a badge')
+  assert((await badge('home')) === '', 'Home has a badge')
+  assert(Number(await badge('calendar')) >= 1, `calendar badge ${await badge('calendar')}`)
   // Home: four cards, the song with its controls, the coding agent, weather, the clock.
-  await overlay.waitForSelector('.tb-music .tb-big-title:has-text("Harvest Moon")', { timeout: 3000 })
+  await overlay.waitForSelector('.tb-music .tb-song:has-text("Harvest Moon")', { timeout: 3000 })
   await overlay.waitForSelector('.tb-ai-card .tb-task:has-text("Tidy the toolbox spacing")', { timeout: 3000 })
   await overlay.waitForSelector('.tb-weather .tb-temp', { timeout: 6000 })
   assert((await overlay.$$('.tb-home > .tb-card')).length === 4, 'Home has not four cards')
   const heights = await overlay.$$eval('.tb-home > .tb-card', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
   assert(new Set(heights).size === 1, `card heights differ: ${heights}`)
   // Nothing clipped: no card's words run past its edge.
-  const over = await overlay.evaluate(() => [...document.querySelectorAll('.toolbox .tb-card')].filter((c) => c.scrollWidth > c.clientWidth + 1).length)
-  assert(over === 0, `${over} cards overflow sideways`)
+  const over = await overlay.evaluate(() => [...document.querySelectorAll('.toolbox .tb-card')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => `${c.className} ${c.scrollWidth}>${c.clientWidth}`))
+  assert(over.length === 0, `cards overflow sideways: ${over.join('; ')}`)
   // At rest nothing animates (no endless CSS animation anywhere in it).
   await sleep(700)
   const running = await overlay.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.toolbox') && a.playState === 'running' && a.effect.getTiming().iterations === Infinity).length)
@@ -6201,9 +6208,17 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   await sleep(300)
   await shot('145-toolbox-reminders')
   await key('7')
-  await until(async () => (await onTab()) === 'notes', 2000)
-  await overlay.waitForSelector('.tb-note, .tb-empty:not(:has-text("Reading"))', { timeout: 5000 })
-  await shot('146-toolbox-notes')
+  await until(async () => (await onTab()) === 'calendar', 2000)
+  // Calendar: the month with today marked, today's events; the call on now says Live and has Join (its Meet link, not the agenda).
+  await overlay.waitForSelector('.tb-day.today.on', { timeout: 3000 })
+  await overlay.waitForSelector('.tb-event.live:has-text("Design sync") .tb-live', { timeout: 5000 })
+  await overlay.click('.tb-event.live button.join')
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).some((u) => String(u) === 'url:https://meet.google.com/abc-defg-hij'), 3000)
+  await shot('146-toolbox-calendar')
+  await overlay.click('.tb-month-head button[aria-label="Next month"]')
+  await overlay.waitForSelector('.tb-agenda-head button:has-text("Today")', { timeout: 2000 })
+  await overlay.click('.tb-agenda-head button:has-text("Today")')
+  await overlay.waitForSelector('.tb-day.today.on', { timeout: 2000 })
   // ← from Home wraps round to Timer; a quick 5 minutes starts one.
   await key('8')
   await until(async () => (await onTab()) === 'timer', 2000)
@@ -6233,9 +6248,10 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   await overlay.evaluate((ids) => ids.forEach((id) => window.watson.cancelTimer(id)), (await state()).timers.map((t) => t.id))
   await overlay.evaluate(() => window.watson.shelfClear())
   await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
+  await helper('/event', { remove: call?.id })
   fs.rmSync(proj, { recursive: true, force: true })
   assert((await apiRequests()).length === before, 'the toolbox called the model')
-  return `badges: alerts ${alerts}, clipboard 3, shelf 3, AI 1, reminders ${rems || 'none'}; keys switched all 8 tabs; filters worked; Copy put a clip back; Esc and the shortcut closed it; the last tab came back; notch too; no model call`
+  return `badges: alerts ${alerts}, clipboard 3, shelf 3, AI 1, reminders ${rems || 'none'}; keys switched all 8 tabs; the call on now had Join; filters worked; Copy put a clip back; Esc and the shortcut closed it; the last tab came back; notch too; no model call`
 })
 
 const reqs = await apiRequests()

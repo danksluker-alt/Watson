@@ -1,9 +1,10 @@
 // What one of your AIs is waiting on you for, answered without opening it: its options to tap, Confirm
 // or Reject, a reply box, its own approval buttons, or a file for its Open dialog. Nothing is picked in
-// advance. An approval shows exactly which of the app's buttons Watson will press, and presses it only
-// after you confirm that one. Voice works too (the mic, then "the second one", "deny", "tell it …").
+// advance. An approval reads like a permission sheet: who, for what task, the command it wants to run, and the
+// AI's own buttons (a click presses exactly that one, after Watson checks the same prompt is still on screen).
+// Voice works too (the mic, then "the second one", "allow", "deny", "tell it …").
 import { useState } from 'react'
-import type { AgentAsk } from '@shared/agentAsk'
+import { buttonTone, type AgentAsk } from '@shared/agentAsk'
 import { ArrowUp, Check, Mic, Warning } from '../components/Icons'
 import { AgentMark } from './Delegation'
 
@@ -19,7 +20,6 @@ const KIND: Record<AgentAsk['kind'], string> = {
 
 export function AgentAskCard({ data: a }: { data: AgentAsk }) {
   const [picked, setPicked] = useState<number[]>([])
-  const [button, setButton] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const open = a.state === 'open'
   const toggle = (i: number) => open && setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : a.multiple ? [...p, i].sort((x, y) => x - y) : [i]))
@@ -33,6 +33,8 @@ export function AgentAskCard({ data: a }: { data: AgentAsk }) {
   }
   const canReply = open && (picked.length > 0 || note.trim().length > 0)
 
+  if (a.kind === 'approval') return <ApprovalCard a={a} />
+
   return (
     <div className={`card agent-ask ${a.kind}`} data-state={a.state} data-ask={a.id}>
       <div className="ask-head">
@@ -42,26 +44,6 @@ export function AgentAskCard({ data: a }: { data: AgentAsk }) {
         {a.chat && <span className="ask-chat">in “{a.chat}”</span>}
       </div>
       <div className="ask-q">{a.question}</div>
-
-      {a.kind === 'approval' && (
-        <>
-          <div className="ask-buttons" role="radiogroup" aria-label={`${a.agent}'s buttons`}>
-            {(a.buttons ?? []).map((b) => (
-              <button key={b} className={button === b ? 'ask-btn on' : 'ask-btn'} role="radio" aria-checked={button === b} disabled={!open} onClick={() => open && setButton(button === b ? null : b)}>
-                {b}
-              </button>
-            ))}
-          </div>
-          {open && button && (
-            <div className="ask-press">
-              <span className="ask-hint">Watson presses “{button}” in {a.agent}.</span>
-              <button className="btn primary ask-press-btn" onClick={() => send(a, { type: 'button', label: button })}>
-                Press “{button}”
-              </button>
-            </div>
-          )}
-        </>
-      )}
 
       {a.kind === 'options' && (
         <div className="choices-list" role={a.multiple ? 'group' : 'radiogroup'}>
@@ -99,7 +81,7 @@ export function AgentAskCard({ data: a }: { data: AgentAsk }) {
         </div>
       )}
 
-      {open && a.kind !== 'approval' && a.kind !== 'file' && (
+      {open && a.kind !== 'file' && (
         <div className="choices-send">
           <input
             value={note}
@@ -118,17 +100,60 @@ export function AgentAskCard({ data: a }: { data: AgentAsk }) {
         </div>
       )}
 
-      {open && a.kind === 'approval' && !button && (
-        <div className="ask-foot">
-          <button className="icon-btn" onClick={() => window.watson.toggleListen()} aria-label="Say it instead" title="Say it instead">
-            <Mic size={15} />
-          </button>
-          <button className="link ask-later" onClick={() => send(a, { type: 'dismiss' })}>
-            Answer in {a.agent}
-          </button>
+      {!open && a.note && (
+        <div className={`ask-note ${a.state}`}>
+          {a.state === 'failed' ? <Warning size={12} /> : a.state === 'sending' ? <span className="spinner" /> : <Check size={12} />}
+          {a.note}
         </div>
       )}
+    </div>
+  )
+}
 
+/** The AI wants permission: its logo and task, "Needs you", the command, its own buttons (deny-ish quiet, allow-ish
+ *  filled), "Open in <AI>" and a voice hint. One click presses that exact button. */
+function ApprovalCard({ a }: { a: AgentAsk }) {
+  const open = a.state === 'open'
+  const buttons = a.buttons ?? []
+  // Deny first, then the allows (the main one last, under the thumb): never reorders what they say.
+  const ordered = [...buttons.filter((b) => buttonTone(b) === 'deny'), ...buttons.filter((b) => buttonTone(b) === 'allow')]
+  const main = ordered.filter((b) => buttonTone(b) === 'allow').find((b) => !/always/i.test(b)) ?? ordered[ordered.length - 1]
+  return (
+    <div className="card agent-ask approval" data-state={a.state} data-ask={a.id}>
+      <div className="ask-head">
+        <AgentMark name={a.agent} />
+        <span className="ask-who">
+          <span className="ask-agent">{a.agent}</span>
+          {a.task && <span className="ask-task">{a.task}</span>}
+        </span>
+        {open && <span className="ask-needs">Needs you</span>}
+      </div>
+      <div className="ask-q">{a.question}</div>
+      {a.command && (
+        <code className="ask-cmd" title={a.command}>
+          <span className="ask-cmd-sign">$</span>
+          {a.command}
+        </code>
+      )}
+      {open && (
+        <div className="ask-actions">
+          <button className="link ask-open" onClick={() => window.watson.openAgent(a.agentId)}>
+            Open in {a.agent}
+          </button>
+          <span className="ask-gap" />
+          {ordered.map((b) => (
+            <button key={b} className={`btn ask-btn ${buttonTone(b)}${b === main ? ' main' : ''}`} onClick={() => send(a, { type: 'button', label: b })}>
+              {b}
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <button className="ask-voice" onClick={() => window.watson.toggleListen()} title="Answer by voice">
+          <Mic size={12} />
+          <span>Or say “OK” or “deny”</span>
+        </button>
+      )}
       {!open && a.note && (
         <div className={`ask-note ${a.state}`}>
           {a.state === 'failed' ? <Warning size={12} /> : a.state === 'sending' ? <span className="spinner" /> : <Check size={12} />}

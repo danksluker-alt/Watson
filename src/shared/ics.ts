@@ -4,7 +4,9 @@
 // RRULE (DAILY/WEEKLY/MONTHLY/YEARLY with INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY), EXDATE, RECURRENCE-ID
 // overrides, cancelled events, all-day dates, TZID and UTC times.
 
-export type IcsEvent = { uid: string; title: string; start: number; end: number; allDay: boolean; location?: string }
+import { meetingLink } from './meeting.ts'
+
+export type IcsEvent = { uid: string; title: string; start: number; end: number; allDay: boolean; location?: string; join?: { url: string; name: string } }
 
 /** A time as written: its fields and what they're relative to (a TZID, UTC, or floating = the Mac's own zone). */
 type Stamp = { y: number; mo: number; d: number; h: number; mi: number; s: number; tz: string | 'UTC' | null; dateOnly: boolean }
@@ -13,6 +15,11 @@ type Raw = {
   uid: string
   title: string
   location?: string
+  /** A video call found in its URL, place or description (shared/meeting.ts). */
+  join?: { url: string; name: string }
+  /** Its URL and description, kept only until the event ends (to look for a call). */
+  url?: string
+  description?: string
   start: Stamp
   end?: Stamp
   durationMs?: number
@@ -141,6 +148,10 @@ export function parseIcs(text: string): Raw[] {
           ...(cur.durationMs !== undefined ? { durationMs: cur.durationMs } : {}),
           ...(cur.rrule ? { rrule: cur.rrule } : {}),
           ...(cur.location ? { location: cur.location } : {}),
+          ...((): { join?: { url: string; name: string } } => {
+            const join = meetingLink([cur!.url, cur!.location, cur!.description])
+            return join ? { join } : {}
+          })(),
           ...(cur.recurrenceId !== undefined ? { recurrenceId: cur.recurrenceId } : {}),
         })
       cur = null
@@ -155,6 +166,12 @@ export function parseIcs(text: string): Raw[] {
         break
       case 'SUMMARY':
         cur.title = unescape(p.value).slice(0, 200)
+        break
+      case 'URL':
+        cur.url = p.value.trim()
+        break
+      case 'DESCRIPTION':
+        cur.description = unescape(p.value).slice(0, 4000)
         break
       case 'LOCATION':
         cur.location = unescape(p.value).slice(0, 200) || undefined
@@ -276,7 +293,7 @@ export function eventsBetween(text: string, from: number, to: number): IcsEvent[
     // An all-day event ends at midnight of its last day, by the calendar (not 24 h, across daylight saving).
     const e = r.start.dateOnly && r.end ? toMs(addDays(start, Math.max(1, Math.round(len / 86_400_000)))) : s + Math.max(0, len)
     if (r.cancelled || e <= from || s >= to) return
-    out.push({ uid: r.uid, title: r.title, start: s, end: Math.max(e, s), allDay: r.start.dateOnly, ...(r.location ? { location: r.location } : {}) })
+    out.push({ uid: r.uid, title: r.title, start: s, end: Math.max(e, s), allDay: r.start.dateOnly, ...(r.location ? { location: r.location } : {}), ...(r.join ? { join: r.join } : {}) })
   }
   for (const r of raws) {
     if (r.recurrenceId !== undefined) {

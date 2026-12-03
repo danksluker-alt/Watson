@@ -1297,3 +1297,24 @@
   ←/→ and 1–8 switch (focus follows), Esc closes only the toolbox (global Esc held while open), the shortcut again, the
   talk hotkey, a dismiss or clicking away close it; last tab in memory. No model call. e2e "Toolbox: …" (`__watsonToolbox`,
   140–148-toolbox-*.png).
+- Album art (`src/main/albumArt.ts`): on each new song (`noteSong`, 600 ms debounce) `refreshCover` keeps one 300 px JPEG
+  (userData/album-art.jpg: Spotify's `artwork url` fetched only from scdn/spotifycdn over https; Music's artwork bytes via
+  AppleScript `-- watson:albumart`) plus last-song.json → `UIState.lastSong` ({app,title,artist,art}); the picture itself only
+  through IPC `music:art` (a data URL), never in the state. The toolbox's music card shows now playing, else the last song,
+  always with its cover (`useCover(art)`). Fake OS: a drawn gradient.
+- Toolbox look: quiet on purpose. Tabs have no track; hover = the pill's quick-button glow; the open tab is a faint
+  rgba(.1) fill with its label; counts are plain numbers. Buttons are `.tb-btn` (28 px round, same glow on hover; `.main`,
+  `.wide`, `.small`); cards one rgba(.045) surface. Nothing inside may overflow sideways (e2e lists offenders).
+- Toolbox Calendar (tab 7, replaced Notes): month grid (`monthCells`/`busyDays` in shared/toolbox.ts, ‹ › and Today) and
+  the picked day's events (IPC `toolbox:month` = `getCalendar` for that month, deduped), opened on what's on now/next.
+  Video calls: `meetingLink` (src/shared/meeting.ts: https Zoom/Meet/Teams/Webex/Whereby/FaceTime/Around/Slack huddle/
+  Discord rooms only, never an agenda doc) from the event's URL, place or notes (helper `eventDict` adds `url` and up to 6
+  `links` found in notes; ics.ts reads URL/DESCRIPTION) → `CalEvent.join`; `joinWindow` = live / within 15 min → Join
+  (`ui:openExternal`, recorded as `url:` in `__watsonOpened` under WATSON_FAKE_OS). Fake helper POST `/event` (seconds;
+  `{remove: id}`).
+- AI approvals read like a permission sheet (`ApprovalCard` in widgets/AgentAsk.tsx): logo, AI, its task (`AgentAsk.task` =
+  the chat's title, else the request's first line), a "Needs you" badge, the command it wants to run (`askCommand`:
+  `code`, a "$ …" line or a shell-command line → `AgentAsk.command`), "Open in <AI>" (`openAgent`), and the AI's own
+  buttons (`buttonTone`: deny quiet first, the narrowest allow filled). One click presses that exact label (hash-bound,
+  `approvalStillShown` re-checked first); "Or say “OK” or “deny”" starts a listen (`parseAskAnswer`).
+

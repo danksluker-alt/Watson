@@ -2,6 +2,7 @@
 import type { CalEvent, CalendarData, EventChange, RemindersData } from '@shared/types'
 import type { Helper } from '../helper'
 import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
+import { meetingLink } from '@shared/meeting'
 import { batchLabel, dueTime, existingList, planReminders, type ReminderItem } from '@shared/reminderList'
 
 const DAY = 86_400_000
@@ -23,10 +24,13 @@ export function setLinkedCalendars(fn: typeof linked): void {
   linked = fn
 }
 
-type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string; id?: string; occ?: number; editable?: boolean; recurring?: boolean }
+type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string; id?: string; occ?: number; editable?: boolean; recurring?: boolean; url?: string; links?: string[] }
 
-/** The helper's event (seconds) as the app keeps it (ms). */
-const fromRaw = (e: RawEvent): CalEvent => ({ ...e, start: e.start * 1000, end: e.end * 1000, ...(e.occ ? { occ: e.occ * 1000 } : {}) })
+/** The helper's event (seconds) as the app keeps it (ms); its URL and note links only become a video call's `join`. */
+const fromRaw = ({ url, links, ...e }: RawEvent): CalEvent => {
+  const join = meetingLink([url, e.location, ...(Array.isArray(links) ? links : [])])
+  return { ...e, start: e.start * 1000, end: e.end * 1000, ...(e.occ ? { occ: e.occ * 1000 } : {}), ...(join ? { join } : {}) }
+}
 
 /**
  * The events of the days asked for ("today", "friday", "next week", a date or a span; see calendarRange).
