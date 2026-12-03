@@ -235,6 +235,21 @@ export class Delegations {
   }
 
   /**
+   * The toolbox's Stop: calls off a hand-off not yet typed (cancelJob), or stops waiting for one that was (its answer is
+   * no longer read or announced; nothing is typed into the AI's window). Never touches the user's own coding agents.
+   */
+  stopJob(jobId: string): boolean {
+    if (this.cancelJob(jobId)) return true
+    const j = this.job(jobId)
+    if (!j || !['sending', 'waiting', 'reading'].includes(j.status) || this.typing.has(jobId)) return false
+    this.called.add(jobId)
+    this.asking.delete(jobId)
+    this.update(jobId, { status: 'failed', error: 'Stopped' })
+    this.stopWatching(j.agentId)
+    return true
+  }
+
+  /**
    * Stops every hand-off still running: queued ones are never typed, waiting ones stop reading and
    * nothing more is announced. `forget` also drops the remembered chats (finished jobs stay listed).
    * (Used between end-to-end scenarios.)
@@ -713,6 +728,8 @@ export class Delegations {
         await this.finish(r.jobId, agent, r.typed, reply, gen)
       } catch (e) {
         if (this.stale(gen)) return
+        // Stopped from the toolbox: nothing to say.
+        if (this.called.delete(r.jobId)) return
         const message = e instanceof Error ? e.message : String(e)
         this.update(r.jobId, { status: 'failed', error: message })
         this.deps.announce(`I couldn't read ${r.agent}'s answer after the restart. Open ${r.agent} to see it.`, null)
@@ -987,7 +1004,7 @@ export class Delegations {
     const limit = opts.timeoutMs ?? 20 * 60_000
     while (clock.now() - started < limit) {
       await sleep(poll)
-      if (this.stale(gen)) throw new Error('Cancelled')
+      if (this.stale(gen) || this.called.has(jobId)) throw new Error('Cancelled')
       // Asleep: nothing to read. Just after waking, windows can be slow to answer: don't count that.
       if (clock.asleep) continue
       // Another job is typing (the helper reads and types one at a time): wait instead of queueing

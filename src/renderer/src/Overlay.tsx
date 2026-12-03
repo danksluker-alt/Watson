@@ -29,6 +29,7 @@ import { FileChip, KindBadge } from './components/FileChip'
 import { Words } from './components/Words'
 import { canDismiss, hoverLine, pillWidth, useHoldToMove, useLive } from './pill'
 import { Light } from './light/Light'
+import { Toolbox } from './Toolbox'
 import { lightMode } from '@shared/light'
 
 const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9 }
@@ -657,8 +658,12 @@ export function Overlay() {
   }, [])
   useSounds(s)
   const { item: live, dismiss: dismissLive } = useLive(s)
+  // Esc with the toolbox open closes only the toolbox (an answer under it stays).
+  const toolboxShown = useRef(false)
+  toolboxShown.current = Boolean(s && modeOf(s) === 'toolbox')
   useEffect(() => {
     const escape = () => {
+      if (toolboxShown.current) return window.watson.toolbox.open(false)
       flushOpenDraft?.()
       window.watson.setArranging(false)
       window.watson.dismiss()
@@ -847,7 +852,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1449,6 +1454,12 @@ export function Overlay() {
                     </div>
                   ))}
                 </div>
+              </motion.div>
+            )}
+
+            {mode === 'toolbox' && (
+              <motion.div key="toolbox" data-layer="toolbox" ref={contentRef} style={layer(WIDTH.toolbox)} {...contentMotion}>
+                <Toolbox s={s} />
               </motion.div>
             )}
 

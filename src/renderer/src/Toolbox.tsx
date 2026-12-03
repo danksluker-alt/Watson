@@ -1,0 +1,613 @@
+// The toolbox: one shortcut opens the island into a tabbed panel of Watson's live tools (now playing, your AIs, alerts,
+// clipboard, shelf, reminders, notes, timers). Everything here is read locally; nothing calls the model. Pure rules
+// (counts, filters, groupings) are in shared/toolbox.ts. The last tab is remembered in memory only.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { UIState, WeatherData } from '@shared/types'
+import { sizeLabel } from '@shared/files'
+import { readable } from '@shared/linkText'
+import {
+  agoShort,
+  aiItems,
+  alertChips,
+  clipCounts,
+  clipKind,
+  clipTitle,
+  clipUrl,
+  elapsed,
+  fileCounts,
+  filterAlerts,
+  filterClips,
+  filterFiles,
+  KIND_WORD,
+  QUICK_TIMERS,
+  shelfLine,
+  TAB_LABEL,
+  tabCounts,
+  tabForKey,
+  tempAt,
+  timelineDots,
+  TOOLBOX_TABS,
+  type AiItem,
+  type ClipFilter,
+  type FileFilter,
+  type ToolboxAlert,
+  type ToolboxClip,
+  type ToolboxTab,
+} from '@shared/toolbox'
+import { ArrowOut, Bell, Check, Checklist, Clipboard, Close, Hourglass, House, LinkIcon, Next, Note, Pause, Play, Prev, ShelfTray, Sparkle, StopSquare, TextLines, WeatherIcon } from './components/Icons'
+import { AgentMark } from './components/AgentMark'
+import { MusicMark } from './components/MusicMark'
+import { KindBadge } from './components/FileChip'
+
+const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
+  home: House,
+  ai: Sparkle,
+  alerts: Bell,
+  clipboard: Clipboard,
+  shelf: ShelfTray,
+  reminders: Checklist,
+  notes: Note,
+  timer: Hourglass,
+}
+
+/** The tab you were on last time (this run only). */
+let lastTab: ToolboxTab = 'home'
+
+type Reminder = { id: string; title: string; due?: number; list: string; color: string }
+type NoteRow = { id: string; title: string; folder: string; modified: number }
+
+/** Re-renders every `ms` while `on` (a JS timer, never a CSS animation: nothing runs when nothing counts). */
+function useNow(on: boolean, ms: number) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!on) return
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), ms)
+    return () => clearInterval(t)
+  }, [on, ms])
+  return now
+}
+
+export function Toolbox({ s }: { s: UIState }) {
+  const [tab, setTabState] = useState<ToolboxTab>(lastTab)
+  const setTab = useCallback((t: ToolboxTab) => {
+    lastTab = t
+    setTabState(t)
+  }, [])
+  const tabRefs = useRef(new Map<ToolboxTab, HTMLButtonElement>())
+
+  // What the tabs count (read once on open, then whenever the source says it changed).
+  const [clips, setClips] = useState<{ on: boolean; clips: ToolboxClip[] } | null>(null)
+  const [alerts, setAlerts] = useState<ToolboxAlert[] | null>(null)
+  const [reminders, setReminders] = useState<{ items: Reminder[]; note?: string } | null>(null)
+  const loadClips = useCallback(() => void window.watson.toolbox.clips().then(setClips).catch(() => setClips({ on: true, clips: [] })), [])
+  const loadAlerts = useCallback(() => void window.watson.alerts().then((a) => setAlerts(a.recent)).catch(() => setAlerts([])), [])
+  const loadReminders = useCallback(() => void window.watson.todayReminders().then((r) => setReminders({ items: r.items, note: r.note })).catch(() => setReminders({ items: [] })), [])
+  useEffect(() => loadClips(), [loadClips, s.flash?.kind === 'copy' ? s.flash.until : 0])
+  useEffect(() => loadAlerts(), [loadAlerts, s.alertsAt])
+  useEffect(() => loadReminders(), [loadReminders])
+
+  const ai = aiItems(s.jobs, s.coding?.sessions ?? [])
+  const counts = tabCounts({ ai: ai.length, alerts: alerts?.length, clips: clips?.clips.length, shelf: s.shelf?.length, reminders: reminders?.items.length, timers: s.timers.length })
+
+  // ←/→ and 1–8 switch tabs (focus follows, so the ring shows where you are); Esc is the overlay's own (it closes).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const next = tabForKey(e.key, lastTab)
+      if (!next) return
+      e.preventDefault()
+      setTab(next)
+      tabRefs.current.get(next)?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setTab])
+
+  return (
+    <div className="toolbox" data-tab={tab}>
+      <div className="tb-head">
+        <div className="tb-tabs" role="tablist" aria-label="Toolbox">
+          {TOOLBOX_TABS.map((t, i) => {
+            const Icon = ICON[t]
+            const n = counts[t]
+            const on = t === tab
+            return (
+              <button
+                key={t}
+                ref={(el) => void (el ? tabRefs.current.set(t, el) : tabRefs.current.delete(t))}
+                role="tab"
+                aria-selected={on}
+                aria-controls="tb-body"
+                tabIndex={on ? 0 : -1}
+                className={on ? 'tb-tab on' : 'tb-tab'}
+                data-tab={t}
+                title={`${TAB_LABEL[t]}${n ? ` · ${n}` : ''}  (${i + 1})`}
+                aria-label={`${TAB_LABEL[t]}${n ? `, ${n}` : ''}`}
+                onClick={() => setTab(t)}
+              >
+                <Icon size={15} />
+                <span className="tb-tab-label">{TAB_LABEL[t]}</span>
+                {n != null && <span className="tb-count">{n > 99 ? '99+' : n}</span>}
+              </button>
+            )
+          })}
+        </div>
+        <button className="tb-close" onClick={() => window.watson.toolbox.open(false)} aria-label="Close the toolbox" title="Close (Esc)">
+          <Close size={9} />
+        </button>
+      </div>
+      <div className="tb-body" id="tb-body" role="tabpanel" aria-label={TAB_LABEL[tab]}>
+        {tab === 'home' && <HomeTab s={s} ai={ai} />}
+        {tab === 'ai' && <AiTab items={ai} />}
+        {tab === 'alerts' && <AlertsTab list={alerts} />}
+        {tab === 'clipboard' && <ClipsTab data={clips} />}
+        {tab === 'shelf' && <ShelfTab s={s} />}
+        {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
+        {tab === 'notes' && <NotesTab />}
+        {tab === 'timer' && <TimerTab s={s} />}
+      </div>
+    </div>
+  )
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <div className="tb-empty">{children}</div>
+}
+
+function Chips<T extends string>({ items, value, onPick }: { items: { id: T; label: string; count: number }[]; value: T; onPick: (id: T) => void }) {
+  return (
+    <div className="tb-chips">
+      {items.map((c) => (
+        <button key={c.id} className={c.id === value ? 'tb-chip on' : 'tb-chip'} onClick={() => onPick(c.id)} aria-pressed={c.id === value}>
+          <span className="tb-chip-label">{c.label}</span>
+          <span className="tb-chip-n">{c.count}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ---------- Home: four cards ----------
+
+function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
+  const [weather, setWeather] = useState<WeatherData | null | 'none'>(null)
+  useEffect(() => {
+    let on = true
+    void window.watson
+      .dashPreview('weather', {})
+      .then((b) => on && setWeather(b?.type === 'weather' ? b.data : 'none'))
+      .catch(() => on && setWeather('none'))
+    return () => {
+      on = false
+    }
+  }, [])
+  const now = useNow(true, ai.length ? 1000 : 15_000)
+  const np = s.nowPlaying
+  const first = ai[0]
+  const d = new Date(now)
+  return (
+    <div className="tb-home">
+      <div className="tb-card tb-music" data-card="music">
+        <div className="tb-cap">{np ? <MusicMark app={np.app} size={12} /> : null}Now playing</div>
+        {np?.title ? (
+          <div className="tb-card-main">
+            <div className="tb-big-title">{np.title}</div>
+            <div className="tb-sub">{np.artist}</div>
+          </div>
+        ) : (
+          <div className="tb-card-main tb-quiet">Nothing playing</div>
+        )}
+        <div className="tb-controls">
+          <button className="glass-btn round quiet" disabled={!np} onClick={() => np && window.watson.music(np.app, 'previous')} aria-label="Previous" title="Previous">
+            <Prev size={12} />
+          </button>
+          <button className="glass-btn round" disabled={!np} onClick={() => np && window.watson.music(np.app, 'playpause')} aria-label={np?.playing ? 'Pause' : 'Play'} title={np?.playing ? 'Pause' : 'Play'}>
+            {np?.playing ? <Pause size={12} /> : <Play size={12} />}
+          </button>
+          <button className="glass-btn round quiet" disabled={!np} onClick={() => np && window.watson.music(np.app, 'next')} aria-label="Next" title="Next">
+            <Next size={12} />
+          </button>
+        </div>
+      </div>
+
+      <div className="tb-card tb-ai-card" data-card="ai">
+        <div className="tb-cap">AI work{ai.length > 1 ? <span className="tb-cap-n">{ai.length}</span> : null}</div>
+        {first ? (
+          <>
+            <div className="tb-card-main">
+              <div className="tb-who">
+                <AgentMark name={first.mark} size={18} />
+                <span>{first.agent}</span>
+              </div>
+              <div className="tb-task">{first.task}</div>
+            </div>
+            <div className="tb-foot">
+              <span className="tb-step">{first.steps[first.steps.length - 1] ?? 'Working'}</span>
+              {first.startedAt ? <span className="tb-time">{elapsed(now - first.startedAt)}</span> : null}
+            </div>
+          </>
+        ) : (
+          <div className="tb-card-main tb-quiet">No AI is working</div>
+        )}
+      </div>
+
+      <div className="tb-card tb-weather" data-card="weather">
+        <div className="tb-cap">{weather && weather !== 'none' ? weather.place : 'Weather'}</div>
+        {weather && weather !== 'none' ? (
+          <>
+            <div className="tb-card-main tb-temp-row">
+              <WeatherIcon code={weather.now.code} isDay={weather.now.isDay} size={26} />
+              <span className="tb-temp">{Math.round(weather.now.temp)}°</span>
+            </div>
+            <div className="tb-range" aria-label={`Low ${Math.round(weather.today.low)}°, high ${Math.round(weather.today.high)}°`}>
+              <span>{Math.round(weather.today.low)}°</span>
+              <span className="tb-bar">
+                <i style={{ left: `${tempAt(weather.today.low, weather.today.high, weather.now.temp) * 100}%` }} />
+              </span>
+              <span>{Math.round(weather.today.high)}°</span>
+            </div>
+          </>
+        ) : (
+          <div className="tb-card-main tb-quiet">{weather === 'none' ? 'Weather isn’t available' : ' '}</div>
+        )}
+      </div>
+
+      <div className="tb-card tb-clock" data-card="clock">
+        <div className="tb-cap">{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
+        <div className="tb-card-main">
+          <div className="tb-clock-time">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}</div>
+          <div className="tb-sub">{d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}</div>
+        </div>
+        <div className="tb-foot">
+          <span className="tb-step">{s.glance.nextEvent && s.glance.nextEvent.start > now ? `${s.glance.nextEvent.title} · ${new Date(s.glance.nextEvent.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Nothing else today'}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- AI work ----------
+
+function AiTab({ items }: { items: AiItem[] }) {
+  const now = useNow(items.length > 0, 1000)
+  if (!items.length) return <Empty>No AI is working right now</Empty>
+  return (
+    <div className="tb-scroll tb-ai-list">
+      {items.map((it) => (
+        <div key={it.key} className="tb-card tb-ai-row" data-kind={it.kind}>
+          <AgentMark name={it.mark} size={26} />
+          <div className="tb-ai-text">
+            <div className="tb-line">
+              {it.agent}
+              {it.project ? ` · ${it.project}` : ''}
+            </div>
+            <div className="tb-task one">{it.task}</div>
+            <ol className="tb-steps">
+              {it.steps.map((st, i) => (
+                <li key={i} className={i === it.steps.length - 1 ? 'new' : undefined}>
+                  {st}
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="tb-ai-side">
+            {it.startedAt ? <span className="tb-time">{elapsed(now - it.startedAt)}</span> : null}
+            {it.kind === 'handoff' && it.jobId ? (
+              <button className="glass-btn round quiet tb-stop" onClick={() => window.watson.toolbox.stopJob(it.jobId!)} aria-label={`Stop ${it.agent}`} title={`Stop waiting for ${it.agent}`}>
+                <StopSquare size={12} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ---------- Alerts ----------
+
+function AlertsTab({ list }: { list: ToolboxAlert[] | null }) {
+  const [source, setSource] = useState('all')
+  const now = Date.now()
+  if (!list) return <Empty> </Empty>
+  const chips = alertChips(list)
+  const shown = filterAlerts(list, chips.some((c) => c.id === source) ? source : 'all')
+  const dots = timelineDots(list.map((a) => a.at), now)
+  return (
+    <div className="tb-split">
+      <div className="tb-card tb-summary">
+        <div className="tb-big-n">{list.length}</div>
+        <div className="tb-sub">Recent notifications</div>
+        <div className="tb-timeline" aria-hidden>
+          <span className="tb-tl-line">
+            {dots.map((x, i) => (
+              <i key={i} style={{ left: `${x * 100}%` }} />
+            ))}
+          </span>
+          <span className="tb-tl-ends">
+            <span>12 h ago</span>
+            <span>now</span>
+          </span>
+        </div>
+      </div>
+      <div className="tb-side">
+        {list.length ? (
+          <>
+            <Chips items={chips} value={source} onPick={setSource} />
+            <div className="tb-scroll tb-rows">
+              {shown.map((a) => (
+                <button key={a.key} className="tb-row tb-alert" onClick={() => window.watson.openAlert(a.key)} title="Open">
+                  <AgentMark name={`src:${a.source}|${a.label}`} size={22} />
+                  <span className="tb-row-text">
+                    <span className="tb-line">
+                      {a.label}
+                      {a.from ? ` · ${a.from}` : ''} · {agoShort(a.at, now)}
+                    </span>
+                    <span className="tb-row-main">{readable(a.text) || ' '}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <Empty>No notifications in the last 2 hours</Empty>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------- Clipboard ----------
+
+function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null }) {
+  const [filter, setFilter] = useState<ClipFilter>('all')
+  const [picked, setPicked] = useState<string | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
+  const now = Date.now()
+  if (!data) return <Empty> </Empty>
+  if (!data.on) return <Empty>Clipboard history is off (Settings → Look)</Empty>
+  if (!data.clips.length) return <Empty>Nothing copied yet</Empty>
+  const counts = clipCounts(data.clips)
+  const shown = filterClips(data.clips, filter)
+  const sel = data.clips.find((c) => c.id === picked) ?? shown[0] ?? data.clips[0]
+  const selUrl = clipUrl(sel.text)
+  const copy = (c: ToolboxClip) =>
+    void window.watson.toolbox.copyClip(c.id).then((ok) => {
+      if (!ok) return
+      setCopied(c.id)
+      setTimeout(() => setCopied((x) => (x === c.id ? null : x)), 1600)
+    })
+  return (
+    <div className="tb-split">
+      <div className="tb-card tb-summary tb-clip-sel">
+        <div className="tb-cap">{selUrl ? <LinkIcon size={11} /> : <TextLines size={11} />}{selUrl ? 'Link' : 'Text'}</div>
+        <div className={selUrl ? 'tb-clip-preview link' : 'tb-clip-preview'}>{sel.text}</div>
+        <div className="tb-foot">
+          <span className="tb-step">
+            {sel.app ? `${sel.app} · ` : ''}
+            {agoShort(sel.at, now)}
+          </span>
+          <span className="tb-actions">
+            {selUrl && (
+              <button className="glass-btn round quiet" onClick={() => window.watson.openExternal(selUrl)} aria-label="Open the link" title="Open the link">
+                <ArrowOut size={12} />
+              </button>
+            )}
+            <button className={copied === sel.id ? 'glass-btn round on' : 'glass-btn round'} onClick={() => copy(sel)} aria-label="Copy again" title="Copy again">
+              {copied === sel.id ? <Check size={12} /> : <Clipboard size={12} />}
+            </button>
+          </span>
+        </div>
+      </div>
+      <div className="tb-side">
+        <Chips
+          items={[
+            { id: 'all' as ClipFilter, label: 'All', count: counts.all },
+            { id: 'text' as ClipFilter, label: 'Text', count: counts.text },
+            { id: 'link' as ClipFilter, label: 'Links', count: counts.link },
+          ]}
+          value={filter}
+          onPick={setFilter}
+        />
+        <div className="tb-scroll tb-grid two">
+          {shown.length ? (
+            shown.map((c) => {
+              const link = clipKind(c.text) === 'link'
+              return (
+                <button key={c.id} className={c.id === sel.id ? 'tb-tile tb-clip on' : 'tb-tile tb-clip'} onClick={() => setPicked(c.id)} onDoubleClick={() => copy(c)} title="Double-click to copy">
+                  <span className="tb-tile-icon">{link ? <LinkIcon size={13} /> : <TextLines size={13} />}</span>
+                  <span className="tb-row-text">
+                    <span className="tb-row-main">{clipTitle(c.text) || ' '}</span>
+                    <span className="tb-line">
+                      {link ? 'Link' : 'Text'}
+                      {c.app ? ` · ${c.app}` : ''}
+                    </span>
+                  </span>
+                </button>
+              )
+            })
+          ) : (
+            <Empty>{filter === 'link' ? 'No links copied' : 'No text copied'}</Empty>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- Shelf ----------
+
+function ShelfTab({ s }: { s: UIState }) {
+  const [filter, setFilter] = useState<FileFilter>('all')
+  const files = s.shelf ?? []
+  if (!files.length) return <Empty>Nothing on the shelf. Drop files on the pill to keep them here.</Empty>
+  const c = fileCounts(files)
+  const shown = filterFiles(files, filter)
+  return (
+    <div className="tb-split">
+      <div className="tb-card tb-summary">
+        <div className="tb-big-n">{files.length}</div>
+        <div className="tb-sub">{files.length === 1 ? 'file within reach' : 'files within reach'}</div>
+        <div className="tb-line tb-shelf-line">{shelfLine(files)}</div>
+        <div className="tb-foot">
+          <button className="glass-btn tb-small" onClick={() => window.watson.shelfAsk()}>
+            <Sparkle size={11} /> Ask Watson
+          </button>
+        </div>
+      </div>
+      <div className="tb-side">
+        <Chips
+          items={[
+            { id: 'all' as FileFilter, label: 'All', count: c.all },
+            { id: 'image' as FileFilter, label: 'Images', count: c.image },
+            { id: 'document' as FileFilter, label: 'Documents', count: c.document },
+          ]}
+          value={filter}
+          onPick={setFilter}
+        />
+        <div className="tb-scroll tb-grid files">
+          {shown.length ? (
+            shown.map((f) => (
+              <div
+                key={f.path}
+                className="tb-file"
+                draggable
+                title={`${f.name} (drag it out)`}
+                onDragStart={(e) => {
+                  e.preventDefault()
+                  window.watson.shelfDrag(f.path)
+                }}
+              >
+                <span className="tb-file-thumb">{f.thumb ? <img src={f.thumb} alt="" draggable={false} /> : <KindBadge kind={f.kind} large />}</span>
+                <span className="tb-file-name">{f.name}</span>
+                <span className="tb-line">
+                  {KIND_WORD[f.kind]}
+                  {f.size > 0 ? ` · ${sizeLabel(f.size)}` : ''}
+                </span>
+              </div>
+            ))
+          ) : (
+            <Empty>{filter === 'image' ? 'No images on the shelf' : 'No documents on the shelf'}</Empty>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- Reminders ----------
+
+function dueWord(due: number | undefined, now: number): string {
+  if (!due) return ''
+  const d = new Date(due)
+  const today = new Date(now)
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  if (d.toDateString() === today.toDateString()) return due < now ? `Overdue · ${time}` : `Today · ${time}`
+  const tomorrow = new Date(now + 86_400_000)
+  if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow · ${time}`
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
+function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: string } | null; reload: () => void }) {
+  const [done, setDone] = useState<Set<string>>(new Set())
+  const now = Date.now()
+  if (!data) return <Empty> </Empty>
+  const items = data.items.filter((r) => !done.has(r.id))
+  if (!items.length) return <Empty>{data.note ?? 'No open reminders'}</Empty>
+  const tick = (r: Reminder) => {
+    setDone((d) => new Set(d).add(r.id))
+    void window.watson.completeReminder(r.title, r.id).then((res) => {
+      if (!res.ok) setDone((d) => new Set([...d].filter((x) => x !== r.id)))
+      reload()
+    })
+  }
+  return (
+    <div className="tb-scroll tb-rows tb-reminders">
+      {items.slice(0, 40).map((r) => (
+        <div key={r.id} className="tb-row tb-reminder">
+          <button className="tb-check" style={{ color: r.color || undefined }} onClick={() => tick(r)} aria-label={`Done: ${r.title}`} title="Mark done" />
+          <span className="tb-row-text">
+            <span className="tb-row-main">{r.title}</span>
+            <span className="tb-line">{[dueWord(r.due, now), r.list].filter(Boolean).join(' · ')}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ---------- Notes ----------
+
+function NotesTab() {
+  const [notes, setNotes] = useState<NoteRow[] | null>(null)
+  useEffect(() => {
+    let on = true
+    void window.watson
+      .notesRecent()
+      .then((n) => on && setNotes(n))
+      .catch(() => on && setNotes([]))
+    return () => {
+      on = false
+    }
+  }, [])
+  const now = Date.now()
+  if (!notes) return <Empty>Reading your notes…</Empty>
+  if (!notes.length) return <Empty>No notes yet</Empty>
+  return (
+    <div className="tb-scroll tb-grid two">
+      {notes.slice(0, 20).map((n) => (
+        <button key={n.id} className="tb-tile tb-note" onClick={() => window.watson.noteShow(n.id)} title="Open in Notes">
+          <span className="tb-tile-icon note">
+            <Note size={13} />
+          </span>
+          <span className="tb-row-text">
+            <span className="tb-row-main">{n.title || 'New note'}</span>
+            <span className="tb-line">{[n.folder, n.modified ? agoShort(n.modified, now) : ''].filter(Boolean).join(' · ')}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ---------- Timer ----------
+
+function TimerTab({ s }: { s: UIState }) {
+  const now = useNow(s.timers.length > 0, 1000)
+  const left = (end: number) => {
+    const sec = Math.max(0, Math.ceil((end - now) / 1000))
+    const h = Math.floor(sec / 3600)
+    const m = Math.floor((sec % 3600) / 60)
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}` : `${m}:${String(sec % 60).padStart(2, '0')}`
+  }
+  return (
+    <div className="tb-timer">
+      <div className="tb-quick">
+        <span className="tb-sub">Start a timer</span>
+        {QUICK_TIMERS.map((m) => (
+          <button key={m} className="glass-btn tb-small" onClick={() => window.watson.toolbox.startTimer(m)}>
+            {m} min
+          </button>
+        ))}
+      </div>
+      {s.timers.length ? (
+        <div className="tb-scroll tb-grid timers">
+          {s.timers.map((t) => (
+            <div key={t.id} className="tb-card tb-timer-card" data-kind={t.kind}>
+              <div className="tb-cap">{t.label || (t.kind === 'alarm' ? 'Alarm' : 'Timer')}</div>
+              <div className="tb-clock-time">{t.kind === 'alarm' ? new Date(t.endsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : left(t.endsAt)}</div>
+              <button className="glass-btn round quiet tb-timer-x" onClick={() => window.watson.cancelTimer(t.id)} aria-label={`Cancel ${t.label || 'the timer'}`} title="Cancel">
+                <Close size={9} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Empty>No timers running</Empty>
+      )}
+    </div>
+  )
+}

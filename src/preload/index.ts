@@ -115,6 +115,13 @@ const api: WatsonAPI = {
   shelfRemove: (p) => ipcRenderer.send('shelf:remove', p),
   shelfClear: () => ipcRenderer.send('shelf:clear'),
   shelfAsk: () => ipcRenderer.send('shelf:ask'),
+  toolbox: {
+    open: (open?: boolean) => ipcRenderer.send('toolbox:open', typeof open === 'boolean' ? open : null),
+    clips: () => ipcRenderer.invoke('toolbox:clips'),
+    copyClip: (id: string) => ipcRenderer.invoke('toolbox:copyClip', String(id)),
+    stopJob: (jobId: string) => ipcRenderer.send('toolbox:stopJob', String(jobId)),
+    startTimer: (minutes: number) => ipcRenderer.send('toolbox:timer', Number(minutes)),
+  },
   library: () => ipcRenderer.invoke('library:get'),
   shareSkill: (id, to) => ipcRenderer.send('skills:share', id, to),
   removeSkill: (id) => ipcRenderer.send('skills:remove', id),

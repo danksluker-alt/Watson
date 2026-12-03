@@ -1151,6 +1151,7 @@ function createOverlay() {
       if (overlay && !overlay.isDestroyed() && !overlay.isFocused() && !hovered) {
         parkDraft()
         if (store.state.shelfOpen) store.set({ shelfOpen: false })
+        if (store.state.toolbox) store.set({ toolbox: false })
       }
     }, 800),
   )
@@ -1406,6 +1407,7 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
       : { label: 'Record…', click: () => void askRecordKind() },
     { type: 'separator' },
     { label: 'Dashboard', click: () => openWindow() },
+    { label: 'Toolbox', ...(s.toolboxHotkey ? { accelerator: s.toolboxHotkey, registerAccelerator: false } : {}), click: () => toggleToolbox(true) },
     { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
     { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
   ]
@@ -1461,7 +1463,7 @@ store.on('change', pushState)
  */
 let escHeld = false
 function syncEscape(s: UIState) {
-  const want = s.phase !== 'idle' && app.isReady()
+  const want = (s.phase !== 'idle' || Boolean(s.toolbox)) && app.isReady()
   if (want === escHeld) return
   escHeld = want
   if (!want) return globalShortcut.unregister('Escape')
@@ -1600,7 +1602,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   // Whether the dashboard hangs from the pill, measured with the old shape (after saving, it reads against the new one).
   const homeWasAttached = 'pillShape' in patch && patch.pillShape !== prev.pillShape ? homeAttachedNow() : false
   const next = updateSettings(patch)
-  if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey) registerHotkeys()
+  if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey || next.toolboxHotkey !== prev.toolboxHotkey) registerHotkeys()
   configureHelper(next)
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
@@ -1653,9 +1655,41 @@ function registerHotkeys() {
       bad.push(accel)
     }
   }
-  console.log(`[watson] hotkeys: ${[s.hotkey, s.reviewHotkey].filter(Boolean).map((a) => `${a} ${globalShortcut.isRegistered(a) ? 'ok' : 'FAILED'}`).join(', ')}`)
+  // The toolbox's own shortcut: pressed again, it closes.
+  if (s.toolboxHotkey && ![s.hotkey, s.reviewHotkey].includes(s.toolboxHotkey)) {
+    try {
+      if (!globalShortcut.register(s.toolboxHotkey, () => toggleToolbox())) bad.push(s.toolboxHotkey)
+    } catch {
+      bad.push(s.toolboxHotkey)
+    }
+  }
+  console.log(`[watson] hotkeys: ${[s.hotkey, s.reviewHotkey, s.toolboxHotkey].filter(Boolean).map((a) => `${a} ${globalShortcut.isRegistered(a) ? 'ok' : 'FAILED'}`).join(', ')}`)
   if (bad.length) store.set({ error: `${bad.join(' and ')} ${bad.length > 1 ? 'are' : 'is'} taken by another app. Pick another shortcut in Settings.` })
 }
+
+// ---------------- Toolbox ----------------
+
+/**
+ * The toolbox (its shortcut, the menus): the island opens into a tabbed panel of live tools (src/renderer/src/Toolbox.tsx,
+ * rules in shared/toolbox.ts). Local reads only, never a model call. No argument = toggle. It takes keyboard focus so
+ * ←/→, 1–8 and Esc work at once; clicking away, Esc, the talk shortcut or a dismiss close it.
+ */
+function toggleToolbox(open = !store.state.toolbox) {
+  if (!open) {
+    if (store.state.toolbox) store.set({ toolbox: false })
+    return
+  }
+  if (store.state.ringing) stopRinging()
+  if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
+  // Unsent words go to the pill (as when clicking away): the toolbox never covers a draft being written.
+  if (store.state.draft) parkDraft()
+  store.set({ toolbox: true, tucked: false, shelfOpen: false })
+  if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
+  liveOverlay()?.focus()
+  console.log('[watson] toolbox opened')
+}
+// The e2e run opens it the way the shortcut does.
+if (INVISIBLE) Object.assign(globalThis, { __watsonToolbox: (open?: boolean) => toggleToolbox(open) })
 
 // ---------------- Voice flow ----------------
 
@@ -3763,7 +3797,7 @@ function onHotkey(mode: InputMode) {
   if (store.state.ringing) return stopRinging()
   const sinceLast = Date.now() - lastHotkeyAt
   lastHotkeyAt = Date.now()
-  store.set({ tucked: false, held: false }) // you called Watson: show it, even over the dashboard (and a card put away)
+  store.set({ tucked: false, held: false, toolbox: false }) // you called Watson: show it, even over the dashboard (and a card put away)
   console.log(`[watson] hotkey (${mode}) while ${store.state.phase}`)
   if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
   switch (store.state.phase) {
@@ -5360,6 +5394,7 @@ function registerIpc() {
   ipcMain.on('ui:dismiss', () => {
     stopRinging()
     if (store.state.shelfOpen) store.set({ shelfOpen: false })
+    if (store.state.toolbox) store.set({ toolbox: false })
     dismiss()
   })
   // The panel's ×: a panel that waits for the user (an OK, a pick, a box to fill) is put away in the pill instead of
@@ -5367,6 +5402,7 @@ function registerIpc() {
   ipcMain.on('ui:close', () => {
     stopRinging()
     if (store.state.shelfOpen) store.set({ shelfOpen: false })
+    if (store.state.toolbox) store.set({ toolbox: false })
     if (waitsForUser()) return holdPanel()
     dismiss()
   })
@@ -5602,6 +5638,28 @@ function registerIpc() {
   })
   ipcMain.on('shelf:open', (_e, open: boolean) => store.set({ shelfOpen: Boolean(open) && shelf.list().length > 0, ...(open ? { tucked: false } : {}) }))
   ipcMain.on('shelf:remove', (_e, p: string) => shelf.remove(String(p)))
+  ipcMain.on('toolbox:open', (_e, open: unknown) => toggleToolbox(typeof open === 'boolean' ? open : undefined))
+  // What you copied (secrets already hidden when kept; private copies are never kept), newest first.
+  ipcMain.handle('toolbox:clips', () => {
+    const on = Boolean(getSettings().clipboardHistory)
+    return { on, clips: on ? freshClips(clips(), Date.now()).map((c) => ({ id: c.id, text: withoutSecrets(c.text.slice(0, 2000)), at: c.at, chars: c.chars, ...(c.app ? { app: c.app } : {}) })) : [] }
+  })
+  // One copy back on the clipboard: marked as Watson's own, so it isn't kept again as a new copy.
+  ipcMain.handle('toolbox:copyClip', (_e, id: unknown) => {
+    const c = clips().find((x) => x.id === String(id))
+    if (!c) return false
+    clipboard.writeText((ownClip = c.text))
+    return true
+  })
+  // Stop: only hand-offs Watson started (never the user's own coding agents).
+  ipcMain.on('toolbox:stopJob', (_e, jobId: unknown) => {
+    if (delegations.stopJob(String(jobId))) console.log('[watson] a hand-off was stopped from the toolbox')
+  })
+  ipcMain.on('toolbox:timer', (_e, minutes: unknown) => {
+    const m = Math.round(Number(minutes))
+    if (!Number.isFinite(m) || m < 1 || m > 180) return
+    timerStore.start(m * 60, '')
+  })
   ipcMain.on('shelf:clear', () => shelf.clear())
   ipcMain.on('shelf:ask', () => {
     const paths = shelf.list().map((i) => i.path)
@@ -6611,7 +6669,7 @@ if (process.env.WATSON_FAKE_OS) {
     if (!keep) codingAgents.forget()
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
-    store.set({ tucked: false, shelfOpen: false, nowPlaying: null, news: null, alert: null, accessory: null })
+    store.set({ tucked: false, shelfOpen: false, toolbox: false, nowPlaying: null, news: null, alert: null, accessory: null })
     newsItem = null
     if (newsTimer) clearTimeout(newsTimer)
     newsTimer = null

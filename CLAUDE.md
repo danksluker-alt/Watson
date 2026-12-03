@@ -1284,3 +1284,16 @@
   wrapper is `.sched-day` (`.cal-day` is the calendar widget's big date). A Notes widget edits only notes that fit
   (`NOTE_MAX`); note backups prune oldest by time. `codingHistory` counts in the background (last value at once).
   Watson on the side still opens the notch's panel for errors, notices and cards left waiting after a turn.
+- Toolbox (setting `toolboxHotkey`, default ⌃⌥T = `Control+Alt+T`: free in macOS, types no character, clear of the talk
+  keys and ⌃⌘V; Settings → Advanced → Shortcuts; menu item "Toolbox" in `watsonMenu`): `toggleToolbox` (index.ts) sets
+  `UIState.toolbox` → island mode `toolbox` (`modeOf`, before tucked/held; a card, a ringing timer or a non-idle phase wins),
+  a `layer()` in Overlay.tsx with `Toolbox.tsx` (640 wide, fixed 184 px body so tabs never resize the island). Tabs: Home
+  (now playing + controls, first AI at work, weather via `dashPreview('weather')`, clock + next event), AI work (`aiItems`:
+  live hand-offs, Stop = `toolbox:stopJob` → `Delegations.stopJob` (cancelJob, else stops waiting; never the user's coding
+  agents), then working coding sessions, last 3 steps), Alerts (`alerts:get`, chips per place, 12 h dot timeline, a row →
+  `openAlert`), Clipboard (`toolbox:clips`, chips All/Text/Links, copy back = `toolbox:copyClip` with `ownClip`), Shelf
+  (`s.shelf`, images/documents, drag out = `shelf:drag`), Reminders (`todayReminders`/`completeReminder`), Notes
+  (`notesRecent` → `noteShow`), Timer (`toolbox:timer` 5/10/25, cancel). Pure rules `src/shared/toolbox.ts` (tests/toolbox.test.ts).
+  ←/→ and 1–8 switch (focus follows), Esc closes only the toolbox (global Esc held while open), the shortcut again, the
+  talk hotkey, a dismiss or clicking away close it; last tab in memory. No model call. e2e "Toolbox: …" (`__watsonToolbox`,
+  140–148-toolbox-*.png).
