@@ -84,6 +84,9 @@ export type NotesData = {
   query?: string
   notes: { id: string; title: string; snippet: string; modified: number; folder: string }[]
   open?: { title: string; body: string; modified: number }
+  /** A widget showing one chosen note: its id, and whether its text can be edited there (a plain note). */
+  noteId?: string
+  editable?: boolean
 }
 
 export type ContactPerson = {
@@ -809,6 +812,10 @@ export type WatsonAPI = {
   updateEvent: (e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string }>
   calendarList: () => Promise<{ name: string; color: string; editable: boolean; account: string }[]>
+  notesRecent: () => Promise<{ id: string; title: string; folder: string; modified: number }[]>
+  noteAppend: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
+  noteSave: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
+  noteShow: (id: string) => void
   agentRoles: () => Promise<Record<string, import('./agentRole').AgentRole>>
   addEventAt: (title: string, start: number, end: number) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   todayHints: () => Promise<{ school: boolean; work: boolean }>

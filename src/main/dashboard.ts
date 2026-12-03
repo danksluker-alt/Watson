@@ -39,6 +39,11 @@ export class Dashboard {
     return l
   }
 
+  /** Drops what's cached for a kind (a note just changed: its tiles read it again). */
+  forget(kind: DashKind): void {
+    for (const k of [...this.cache.keys()]) if (k.startsWith(`${kind}:`)) this.cache.delete(k)
+  }
+
   /** Live data for one kind + parameters, from the cache while it's fresh. Null if there is none. */
   async block(kind: DashKind, params: Record<string, string>): Promise<Block | null> {
     if (kind === 'web') return null // a website widget's picture belongs to the widget (tileBlock)

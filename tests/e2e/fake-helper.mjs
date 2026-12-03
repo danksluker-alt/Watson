@@ -454,6 +454,21 @@ function execFake(cmd, args) {
     const note = byId ? notes.find((n) => n[0] === byId || byId.endsWith(`/${n[0]}`)) : undefined
     if (script.includes('-- watson:exists')) return note ? 'true' : 'false'
     if (script.includes('-- watson:readid')) return note ? [note[1], note[2], note[4]].join(FS) : ''
+    // A note for its widget (the HTML too: n2 is plain, n1 has a checklist); your edit written back.
+    const htmlOf = (n) => (n[0] === 'n1' ? `<div><h1>${n[1]}</h1></div><ul class="checklist"><li>QA</li></ul>` : `<div><h1>${n[1]}</h1></div>${n[4].split('\n').slice(1).map((l) => `<div>${l || '<br>'}</div>`).join('')}`)
+    if (script.includes('-- watson:widgetnote')) return note ? [note[1], note[2], note[4], htmlOf(note)].join(FS) : ''
+    if (script.includes('-- watson:notehtml')) return note ? htmlOf(note) : ''
+    if (script.includes('-- watson:setbody')) {
+      const html = /to "((?:[^"\\]|\\.)*)"\s*\n\s*end tell/.exec(script)?.[1] ?? ''
+      const lines = [...html.matchAll(/<div>(?:<h1>)?(.*?)(?:<\/h1>)?<\/div>/g)].map((m) => m[1].replace('<br>', ''))
+      if (note && lines.length) {
+        note[1] = lines[0]
+        note[4] = lines.join('\n')
+        note[2] = new Date().toISOString().replace(/\.\d+Z$/, 'Z')
+      }
+      log.notesSaved = [...(log.notesSaved ?? []), { id: byId, lines }]
+      return ''
+    }
     if (script.includes('-- watson:append')) {
       const added = [...script.matchAll(/<div>(.*?)<\/div>/g)].map((m) => m[1].replace('<br>', ''))
       if (note) {

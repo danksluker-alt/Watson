@@ -157,6 +157,7 @@ function KindPane({ kind, edit, onAdd, onSave, onDrag }: { kind: Exclude<DashKin
     <>
       <Head kind={kind} title={info.name} about={ABOUT[kind]} />
       {info.param && <ParamField kind={kind} params={params} onChange={setParams} missing={missing} />}
+      {kind === 'notes' && <NotePicker params={params} onChange={setParams} />}
       <div className="wg-previews">
         {info.sizes.map((size) => {
           const s = SPAN[size]
@@ -311,5 +312,28 @@ function WebPane({ preset, initial, onAdd }: { preset: WebPreset; initial?: stri
         <Lock size={11} /> Stays on this Mac
       </div>
     </>
+  )
+}
+
+/** Which note a Notes widget shows (like iOS's "Edit Widget → Note"): your latest notes, or one of them. */
+function NotePicker({ params, onChange }: { params: Record<string, string>; onChange: (p: Record<string, string>) => void }) {
+  const [notes, setNotes] = useState<{ id: string; title: string; folder: string; modified: number }[] | null>(null)
+  useEffect(() => {
+    void window.watson.notesRecent().then(setNotes).catch(() => setNotes([]))
+  }, [])
+  const chosen = params.note ?? ''
+  return (
+    <div className="wg-param wg-notes-pick" role="radiogroup" aria-label="Which note">
+      <button role="radio" aria-checked={!chosen} className={`wg-note-chip${!chosen ? ' on' : ''}`} onClick={() => onChange({})}>
+        Latest notes
+      </button>
+      {notes === null && <span className="wg-note-wait">Reading your notes…</span>}
+      {(notes ?? []).map((n) => (
+        <button key={n.id} role="radio" aria-checked={chosen === n.id} className={`wg-note-chip${chosen === n.id ? ' on' : ''}`} title={n.folder ? `${n.title} · ${n.folder}` : n.title} onClick={() => onChange({ note: n.id, title: n.title })}>
+          {n.title || 'Untitled'}
+        </button>
+      ))}
+      {notes?.length === 0 && <span className="wg-note-wait">No notes found (Watson may need to be allowed to use Notes).</span>}
+    </div>
   )
 }

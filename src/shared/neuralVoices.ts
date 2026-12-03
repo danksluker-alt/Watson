@@ -21,7 +21,7 @@ export const NEURAL_VOICES: NeuralVoice[] = [
 
 /** Best first: the default voice for each gender and accent. */
 const DEFAULTS: Record<'US' | 'UK', Record<'male' | 'female', string>> = {
-  US: { female: 'af_heart', male: 'am_michael' },
+  US: { female: 'af_heart', male: 'am_puck' },
   UK: { female: 'bf_emma', male: 'bm_george' },
 }
 
@@ -33,7 +33,7 @@ export function neuralSpeaks(locale: string): boolean {
 /**
  * The Kokoro voice to use: the chosen one if it exists and fits the gender setting,
  * otherwise the best voice of that gender (British for en-GB, else American). Watson's own voice is
- * male, so "any" gets the male voice too (Michael: the most natural of Kokoro's male voices).
+ * male, so "any" gets the male voice too (Puck: the owner's pick for Watson).
  */
 export function pickNeuralVoice(gender: 'male' | 'female' | 'any', chosen: string, locale = 'en-US'): string {
   const voice = NEURAL_VOICES.find((v) => v.id === chosen)

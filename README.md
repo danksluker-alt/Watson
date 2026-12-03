@@ -373,6 +373,9 @@ holds until you switch.
 Apple doesn't let other apps embed macOS widgets. Watson reads the same data (EventKit,
 Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the same style.
 
+- **A note as a widget**: in the widget gallery pick Notes, then which note (or "Latest notes"). On the dashboard,
+  type in "Add a line" to add to it, or click Edit to change a plain note right there (Watson keeps a copy first).
+  Notes with checklists or pictures can only be added to; Open shows them in Notes.
 - **Your AI team** (dashboard → AI agents): each AI's desk shows what it is to you, worked out from what you ask it
   ("💻 Coder", "🎓 Tutor", "📣 Marketing Manager"…); hover it for a pie of what you use it for. Click a desk for its
   computer: today and this week, its recent chats (click one to continue it), your coding sessions, and a box to ask it

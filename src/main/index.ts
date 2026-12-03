@@ -118,7 +118,7 @@ import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFr
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
 import type { AppMarkName } from '@shared/types'
-import { appendById, createNote, createNoteHtml, noteExists, notesTitled, recentNotes, showNote } from './tools/notes'
+import { appendById, createNote, createNoteHtml, noteExists, noteForWidget, notesTitled, recentNotes, setNoteText, showNote } from './tools/notes'
 import { Places } from './places'
 import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, type PlaceOption } from '@shared/places'
 import { homeDir as recordHome } from './tuneup'
@@ -5894,6 +5894,30 @@ function registerIpc() {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   })
+  // A Notes widget: pick a note, add a line to it, edit a plain one, open it in Notes. Tiles read it again after.
+  ipcMain.handle('notes:recent', async () => (await recentNotes(20).catch(() => ({ notes: [] }))).notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder, modified: n.modified })))
+  ipcMain.handle('notes:append', async (_e, id: unknown, text: unknown) => {
+    try {
+      await appendById(String(id ?? ''), String(text ?? '').slice(0, 4000))
+      dashboard.forget('notes')
+      dashboardChanged()
+      return { ok: true, data: await noteForWidget(String(id)) }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('notes:save', async (_e, id: unknown, text: unknown) => {
+    try {
+      const data = await setNoteText(String(id ?? ''), String(text ?? '').slice(0, 20_000))
+      console.log('[watson] a note was edited from its widget')
+      dashboard.forget('notes')
+      dashboardChanged()
+      return { ok: true, data }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.on('notes:show', (_e, id: unknown) => void showNote(String(id ?? '')).catch(() => {}))
   ipcMain.handle('today:calendarList', async () => (helper.ready ? calendarList(helper).catch(() => []) : []))
   ipcMain.handle('today:addFeed', async (_e, url: unknown, name: unknown) => {
     try {

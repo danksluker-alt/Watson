@@ -54,15 +54,15 @@ test('float samples become 16-bit PCM, clipped', () => {
 })
 
 test('the natural voice follows the gender setting, male by default', () => {
-  assert.equal(pickNeuralVoice('male', ''), 'am_michael')
-  assert.equal(pickNeuralVoice('any', ''), 'am_michael')
+  assert.equal(pickNeuralVoice('male', ''), 'am_puck')
+  assert.equal(pickNeuralVoice('any', ''), 'am_puck')
   assert.equal(pickNeuralVoice('female', ''), 'af_heart')
   assert.equal(pickNeuralVoice('male', '', 'en-GB'), 'bm_george')
   // A chosen voice is kept when it fits, replaced when the gender changed.
   assert.equal(pickNeuralVoice('male', 'am_fenrir'), 'am_fenrir')
   assert.equal(pickNeuralVoice('female', 'am_fenrir'), 'af_heart')
   assert.equal(pickNeuralVoice('any', 'af_bella'), 'af_bella')
-  assert.equal(pickNeuralVoice('male', 'nope'), 'am_michael')
+  assert.equal(pickNeuralVoice('male', 'nope'), 'am_puck')
   for (const v of NEURAL_VOICES) assert.match(v.id, /^[ab][fm]_[a-z]+$/)
   assert.ok(neuralSpeaks('en-US') && neuralSpeaks('en-GB') && !neuralSpeaks('es-MX'))
 })

@@ -284,7 +284,7 @@
   then `speak.audio.data` (16-bit PCM base64, or `fallback`) to the helper, which plays it on `outEngine`
   with the same events as `speak`. Every stop goes through `stopSpeech()` (drops sentences still being
   made). Apple voice until ready, for non-English, and after 3 failures in a row. `ensureNeuralVoice()`
-  starts/retries the download; `UIState.naturalVoice` has its state. Male by default (`am_michael`; "any" =
+  starts/retries the download; `UIState.naturalVoice` has its state. Male by default (`am_puck`, the owner's pick; "any" =
   male too). `WATSON_TTS=apple|fake|kokoro` (e2e uses `fake`; `WATSON_FAKE_OS` alone means off). Check a
   build with `scripts/tts-smoke.mjs`. electron-builder unpacks `onnxruntime-node/bin` and drops its
   Windows/Linux binaries.
@@ -1193,3 +1193,13 @@
 - Dashboard sheets (`.ag-computer`, `.wg-back`, `.r-scrim`, `.brain-backdrop`, `.mw-sheet-back`, menus) are
   `-webkit-app-region: no-drag` with everything inside: the window's drag strips under a sheet otherwise eat clicks on
   a real Mac (tests can't feel it; e2e checks the computed value).
+- Voice characters always sound different: `characterVoice` gives Watson the user's own pick and each other character the
+  first voice from its list (`voices.male/female`) not already Watson's or an earlier character's (unit test checks
+  every voice × gender). Default male voice: `am_puck`.
+- Notes widget (iOS-style): params `note` (+ `title`) = one chosen note (`noteForWidget`: full text, `editable` =
+  `plainNote` in shared/noteEdit.ts); the gallery's `NotePicker` lists your latest notes. On the dashboard (`TileActions`
+  context = live tile) `NoteTile` adds a line (`notes:append` → appendById) or, for a plain note only, edits the whole
+  text (`notes:save` → `setNoteText`: refuses non-plain notes, keeps a copy in userData/backups/notes first, last 30).
+  Checklists/pictures/links/styles = add-only + Open. Fake helper: n2 plain, n1 has a checklist.
+- Close buttons (`.icon-btn`, `.moment-x`, `.sheet-icon.close`, `.wg-close`, `.file-send-close`, `.brain-sheet-close`)
+  take clicks 6 px around them (`::after`).

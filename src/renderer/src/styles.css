@@ -21728,3 +21728,186 @@ button.ag-stat:hover {
 .desk:has(.role-badge:focus-visible) {
   z-index: 10;
 }
+
+/* Close buttons take a click a few points around their circle too (they're small, and often in a corner). */
+.icon-btn:not(.wg-close),
+.moment-x,
+.sheet-icon.close {
+  position: relative;
+}
+.icon-btn::after,
+.wg-close::after,
+.file-send-close::after,
+.brain-sheet-close::after,
+.moment-x::after,
+.sheet-icon.close::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+
+/* ---- One chosen note (Notes widget, like iOS's): its text, add a line, edit a plain note in place ---- */
+.wt-note-one {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.wt-note-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -1.1em 0.55em;
+  padding: 0.55em 0.7em 0.5em 1.1em;
+  background: #ffd60a;
+}
+.wt-note-top .wt-notes-head {
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.wt-note-tools {
+  display: flex;
+  gap: 0.35em;
+}
+.wt-note-btn {
+  height: 1.75em;
+  padding: 0 0.75em;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.1);
+  color: #1d1d1f;
+  font: 600 0.78em/1.75em var(--font);
+  cursor: pointer;
+}
+.wt-note-btn:hover {
+  background: rgba(0, 0, 0, 0.18);
+}
+.wt-note-btn.primary {
+  background: #1d1d1f;
+  color: #ffd60a;
+}
+.wt-note-btn:disabled {
+  opacity: 0.5;
+}
+.wt-note-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  margin-top: 0.2em;
+  font-size: 0.86em;
+  line-height: 1.4;
+  color: rgba(29, 29, 31, 0.82);
+  white-space: pre-wrap;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 1.4em), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 1.4em), transparent);
+}
+.wt-note-add {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-top: 0.5em;
+}
+.wt-note-add input {
+  flex: 1;
+  min-width: 0;
+  height: 2.1em;
+  padding: 0 0.8em;
+  border: 0;
+  border-radius: 0.7em;
+  background: rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  color: #1d1d1f;
+  font: 500 0.82em/1 var(--font);
+  outline: none;
+}
+.wt-note-add input:focus {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e0b800;
+}
+.wt-note-edit {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+  min-height: 0;
+}
+.wt-note-edit textarea {
+  flex: 1;
+  min-height: 4em;
+  resize: none;
+  padding: 0.6em 0.7em;
+  border: 0;
+  border-radius: 0.7em;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e0b800;
+  color: #1d1d1f;
+  font: 500 0.86em/1.4 var(--font);
+  outline: none;
+}
+.wt-note-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4em;
+}
+.wt-note-err {
+  flex: 1;
+  font-size: 0.74em;
+  color: #c4241a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wt-note-add .wt-note-err {
+  flex: none;
+  font-weight: 700;
+}
+
+/* The gallery's note picker: your notes as chips. */
+.wg-notes-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.wg-note-chip {
+  height: 28px;
+  max-width: 220px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label-2);
+  font: 500 12px/28px var(--font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.wg-note-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.wg-note-chip.on {
+  background: #ffd60a;
+  color: #1d1d1f;
+  box-shadow: none;
+  font-weight: 600;
+}
+.wg-note-wait {
+  font-size: 12px;
+  color: var(--label-3);
+  line-height: 28px;
+}
+.wt-note-one {
+  text-align: left;
+  align-items: stretch;
+}
+/* Room for the tile's pin button at the top right. */
+.wt-note-tools {
+  margin-right: 1.7em;
+}

@@ -1,8 +1,13 @@
 // Apple Notes through AppleScript. Watson can list, search, read and create notes, and add lines to the
-// end of one; it never rewrites or deletes what's there.
+// end of one; it never rewrites or deletes what's there. The one exception is your own edit of a plain note from its
+// widget (setNoteText): only a note with nothing that would be lost, and a copy of it is kept first.
 import type { NotesData } from '@shared/types'
 import { noteLinesHtml, pickNote, type NoteCandidate } from '@shared/notePick'
 import { notesError, noteStem } from './appleParse'
+import { noteHtml, plainNote, titleIsHeading } from '@shared/noteEdit'
+import { app } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
 import { asString, FS, osascript as run, RS } from './os'
 
 /** Notes hangs (rather than failing) while macOS waits for you to allow Watson to control it. */
@@ -253,4 +258,44 @@ export async function showNote(id: string): Promise<void> {
 export function notesForModel(n: NotesData) {
   if (n.open) return { title: n.open.title, text: n.open.body.slice(0, 2500), widget: 'shown to the user already' }
   return { count: n.notes.length, notes: n.notes.map((x) => `${x.title} — ${x.snippet.slice(0, 80)}`), widget: 'shown to the user already' }
+}
+
+/** One note as its widget shows it: the whole text, and whether it can be edited there (a plain note). */
+export async function noteForWidget(id: string): Promise<NotesData> {
+  const out = await osascript(`-- watson:widgetnote
+    set fs to character id 31
+    tell application "Notes"
+      set x to note id ${asString(id)}
+      return (name of x) & fs & ((modification date of x) as «class isot» as string) & fs & (plaintext of x) & fs & (body of x)
+    end tell`, 20_000)
+  const [title, modified, body = '', html = ''] = out.split(FS)
+  const text = body.startsWith(title) ? body.slice(title.length).replace(/^\n/, '') : body
+  return { notes: [], noteId: id, editable: plainNote(html), open: { title, body: text.slice(0, 20_000), modified: Date.parse(modified) || 0 } }
+}
+
+const BACKUPS = 30
+
+/**
+ * Writes a plain note's text back (your edit from its widget): the first line is the title. Refused when the note
+ * isn't plain any more (something would be lost). The note as it was is saved in userData/backups/notes first.
+ */
+export async function setNoteText(id: string, text: string): Promise<NotesData> {
+  if (!text.trim()) throw new Error('A note can’t be left empty here. Delete it in Notes instead.')
+  const before = await osascript(`-- watson:notehtml
+    tell application "Notes" to return body of note id ${asString(id)}`, 20_000)
+  if (!plainNote(before)) throw new Error('This note has checklists, pictures or styling that would be lost. Edit it in Notes.')
+  try {
+    const dir = path.join(app.getPath('userData'), 'backups', 'notes')
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(dir, `${id.replace(/[^a-z0-9]+/gi, '_').slice(-60)}-${Date.now()}.html`), before, { mode: 0o600 })
+    const old = fs.readdirSync(dir).sort()
+    for (const f of old.slice(0, Math.max(0, old.length - BACKUPS))) fs.rmSync(path.join(dir, f), { force: true })
+  } catch {
+    throw new Error('Couldn’t keep a copy of the note first, so it wasn’t changed.')
+  }
+  await osascript(`-- watson:setbody
+    tell application "Notes"
+      set body of note id ${asString(id)} to ${asString(noteHtml(text, titleIsHeading(before)))}
+    end tell`, 20_000)
+  return noteForWidget(id)
 }

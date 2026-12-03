@@ -3395,6 +3395,48 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   return `gallery with ${kinds.length} kinds; added Lisbon weather (medium) and TSLA (small); reordered by drag, made large, removed one; kept after reload`
 })
 
+await scenario('Notes widget: pick one note in the gallery, add a line from the widget, edit a plain note in place', async () => {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector('.wt-add', { timeout: 10_000 })
+  await win.click('.wt-add')
+  await win.click('.wg-kind[data-kind="notes"]')
+  // Which note: your latest notes as chips (like iOS's Edit Widget).
+  await win.waitForSelector('.wg-notes-pick .wg-note-chip:has-text("Grocery list")', { timeout: 8000 })
+  await win.click('.wg-notes-pick .wg-note-chip:has-text("Grocery list")')
+  await win.waitForSelector('.wg-preview[data-size="medium"] .wt-note-one .wt-note-title:has-text("Grocery list")', { timeout: 8000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '95n-notes-pick.png') })
+  await win.click('.wg-preview[data-size="medium"]')
+  await win.keyboard.press('Escape')
+  await until(async () => !(await win.$('.wg-back')), 3000)
+  const found = '.wt-tile[data-type="notes"]:has(.wt-note-title:has-text("Grocery list"))'
+  await win.waitForSelector(found, { timeout: 8000 })
+  const tile = `.wt-tile[data-id="${await win.getAttribute(found, 'data-id')}"]`
+  // Add a line right on the widget: it goes into the note, and the widget shows it.
+  await win.fill(`${tile} .wt-note-add input`, 'Bread')
+  await win.press(`${tile} .wt-note-add input`, 'Enter')
+  await until(async () => ((await helper('/state')).notesAppended ?? []).some((a) => a.added.includes('Bread')) || null, 8000)
+  await win.waitForSelector(`${tile} .wt-note-body:has-text("Bread")`, { timeout: 8000 })
+  // A plain note can be edited in place: Save writes it back.
+  await win.click(`${tile} .wt-note-btn:has-text("Edit")`)
+  await win.waitForSelector(`${tile} .wt-note-edit textarea`, { timeout: 3000 })
+  await win.fill(`${tile} .wt-note-edit textarea`, 'Grocery list\nOat milk, eggs, coffee beans\nBread\nApples')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '95o-notes-edit.png') })
+  await win.click(`${tile} .wt-note-btn.primary`)
+  const saved = await until(async () => ((await helper('/state')).notesSaved ?? []).at(-1) ?? null, 8000)
+  assert(saved.lines.join('|') === 'Grocery list|Oat milk, eggs, coffee beans|Bread|Apples', `saved: ${saved.lines.join('|')}`)
+  await win.waitForSelector(`${tile} .wt-note-body:has-text("Apples")`, { timeout: 8000 })
+  // A note with a checklist would lose it: no Edit there (adding a line still works).
+  const checklist = await overlay.evaluate(() => window.watson.dashPreview('notes', { note: 'n1' }))
+  assert(checklist?.data?.editable === false, `the checklist note is editable: ${JSON.stringify(checklist?.data)}`)
+  // Clean up: the tile goes again.
+  await win.click(tile, { button: 'right' })
+  const rm = await win.$('.ctx-menu button:has-text("Remove")')
+  if (rm) await rm.click()
+  return 'picked “Grocery list” in the gallery; added “Bread” from the widget; edited it in place and Save wrote it into Notes; a checklist note stays add-only'
+})
+
 await scenario('Watson opens its own dashboard tab and the widget gallery by voice', async () => {
   await overlay.evaluate(() => window.watson.ask('Show me the Watson dashboard brain page'))
   const win = await until(async () => app.windows().find((w) => w.url().includes('#home')), 8000)
