@@ -719,6 +719,11 @@ export function Overlay() {
   useEffect(() => {
     lastTone.current = toneNow.current
   })
+  // The hover's leave grace (see `leave`).
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current)
+  }, [])
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
@@ -755,6 +760,8 @@ export function Overlay() {
   // The face glides between the centre and its place before the words, except next to a song (CSS moves it then).
   const glideFace = faceOnly && !reduceMotion && shown?.tone !== 'music' && lastTone.current !== 'music'
   toneNow.current = shown?.tone
+  // What moves the face and words sideways: rest vs words, a different note, different words.
+  const glideKey = `${circle}|${shown?.key ?? ''}|${pillText}|${shown?.sub ?? ''}`
   const mood = moodOf({ phase: s.phase, error: Boolean(s.error), needsYou: Boolean(s.confirm || s.held), tone: shown?.tone, musicPlaying: Boolean(s.nowPlaying?.playing), hidden: Boolean(s.veiled), modeColor: s.mode?.color ?? s.turnArea?.color })
   const faceMood = hi && mood === 'rest' ? 'hello' : mood
   // A real notch hovered: no extra buttons at the ends. The orb's place becomes the dashboard button and Watson's
@@ -805,15 +812,25 @@ export function Overlay() {
   // the hover buttons fade away the island narrows around them without anything sliding.
   // A resting notch: the layer stretches with the island as it springs (top and bottom pinned), so the orb
   // glides with the hover instead of jumping to the new middle.
-  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: wings ? 0 : cap }), ...(notch && circle ? { bottom: 0, height: 'auto' } : {}) }
+  // A notch without a camera: the layer rides the island's lower edge at a fixed depth, so when the menu bar comes down
+  // (a deeper cap) or the pointer arrives the face moves with the island's one spring instead of two edges at once.
+  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: wings ? 0 : cap }), ...(notch && circle ? (wings ? { bottom: 0, height: 'auto' } : { top: 'auto', bottom: 0, height: notchHover ? 36 : 32 }) : {}) }
 
+  // Leaving lets go after a short grace: a pointer resting on the island's edge (which moves as it reshapes) never
+  // flickers it between its hovered and resting shapes.
   const enter = () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current)
+    leaveTimer.current = null
     setHover(true)
     window.watson.setInteractive(true)
   }
   const leave = () => {
-    setHover(false)
     window.watson.setInteractive(false)
+    if (leaveTimer.current) clearTimeout(leaveTimer.current)
+    leaveTimer.current = setTimeout(() => {
+      leaveTimer.current = null
+      setHover(false)
+    }, 220)
   }
 
   // Typing goes into the same editor as dictation: one place for unsent words.
@@ -928,7 +945,7 @@ export function Overlay() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') window.watson.toggleListen()
                 }}
-                className={`pill${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
+                className={`pill${notch && circle && !wings ? ' rest-layer' : ''}${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
                 {...hold.handlers}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -1015,7 +1032,7 @@ export function Overlay() {
                       // Words coming or going move the face between its place before them and the centre: it glides
                       // there with the island's own spring instead of jumping (not around a song: CSS moves it then).
                       layout={glideFace ? 'position' : false}
-                      layoutDependency={circle}
+                      layoutDependency={glideKey}
                       transition={{ layout: { type: 'spring', visualDuration: 0.46, bounce: 0 } }}
                     >
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
@@ -1083,12 +1100,16 @@ export function Overlay() {
                     {!circle && (
                       <motion.span
                         key={shown?.key ?? pillText}
+                        // When other words take the room (a new note, a ticking time), the words glide to their new
+                        // place with the island's spring instead of snapping there.
+                        layout={glideFace ? 'position' : false}
+                        layoutDependency={glideKey}
                         className={`pill-label${shown ? ` live ${shown.tone}` : ''}${shown?.music && !shown.music.playing ? ' paused' : ''}`}
                         // A hello comes in from a soft blur and leaves the same way; other notes slide.
                         initial={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 0, filter: 'blur(8px)', x: -4 } : { opacity: 0, y: up ? -8 : 8 }}
                         animate={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 1, filter: 'blur(0px)', x: 0, transition: { duration: shown.tone === 'flash' ? 0.4 : 0.6, delay: shown.tone === 'flash' ? 0.1 : 0.18, ease: EASE_OUT } } : { opacity: 1, y: 0 }}
                         exit={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 0, filter: 'blur(6px)', transition: { duration: 0.3 } } : { opacity: 0, y: up ? 8 : -8 }}
-                        transition={{ duration: 0.28 }}
+                        transition={{ duration: 0.28, layout: { type: 'spring', visualDuration: 0.46, bounce: 0 } }}
                       >
                         {Boolean(shown?.agents?.length) && (
                           <span className="pill-agents" aria-hidden>

@@ -1,5 +1,5 @@
 // Calendar and Reminders through EventKit in the native helper.
-import type { CalEvent, CalendarData, RemindersData } from '@shared/types'
+import type { CalEvent, CalendarData, EventChange, RemindersData } from '@shared/types'
 import type { Helper } from '../helper'
 import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
 import { batchLabel, dueTime, existingList, planReminders, type ReminderItem } from '@shared/reminderList'
@@ -23,7 +23,10 @@ export function setLinkedCalendars(fn: typeof linked): void {
   linked = fn
 }
 
-type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string }
+type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string; id?: string; occ?: number; editable?: boolean; recurring?: boolean }
+
+/** The helper's event (seconds) as the app keeps it (ms). */
+const fromRaw = (e: RawEvent): CalEvent => ({ ...e, start: e.start * 1000, end: e.end * 1000, ...(e.occ ? { occ: e.occ * 1000 } : {}) })
 
 /**
  * The events of the days asked for ("today", "friday", "next week", a date or a span; see calendarRange).
@@ -37,7 +40,7 @@ export async function getCalendar(helper: Helper, range: string, highlight?: str
   const to = day(span.days)
   const raw = await helper.request<RawEvent[]>('calendar.events', { from: span.from.getTime() / 1000, to: to.getTime() / 1000 }, 60_000)
   const more = linked ? await linked(span.from.getTime(), to.getTime()).catch(() => []) : []
-  const events: CalEvent[] = [...raw.map((e) => ({ ...e, start: e.start * 1000, end: e.end * 1000 })), ...more].sort((a, b) => a.start - b.start).filter((e) => !q || eventMatches(q, e))
+  const events: CalEvent[] = [...raw.map(fromRaw), ...more.map((e) => ({ ...e, editable: false }))].sort((a, b) => a.start - b.start).filter((e) => !q || eventMatches(q, e))
   const out: CalendarData['days'] = []
   for (let i = 0; i < span.days; i++) {
     const d = day(i)
@@ -177,4 +180,46 @@ export function remindersForModel(r: RemindersData) {
     items: r.items.slice(0, 12).map((i) => `${i.title}${i.due ? ` (due ${new Date(i.due).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` : ''}`),
     widget: 'shown to the user already',
   }
+}
+
+/** The Mac's calendars: name, colour, whether its events can be changed, and the account. */
+export async function calendarList(helper: Helper): Promise<{ name: string; color: string; editable: boolean; account: string }[]> {
+  return helper.request('calendar.list', {}, 30_000)
+}
+
+const sec = (ms?: number) => (typeof ms === 'number' ? ms / 1000 : undefined)
+
+/** Changes one event in the Mac's Calendar (where it lives: iCloud, Google, Exchange…) and returns it as saved. */
+export async function updateEvent(helper: Helper, e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange): Promise<CalEvent> {
+  if (!e.id) throw new Error('That event is on a linked calendar Watson can only read.')
+  if (change.start !== undefined && change.end !== undefined && change.end <= change.start) throw new Error('The event would end before it starts.')
+  const saved = await helper.request<RawEvent>(
+    'calendar.update',
+    { eventId: e.id, occ: sec(e.occ), title: change.title, start: sec(change.start), end: sec(change.end), allDay: change.allDay, location: change.location, calendar: change.calendar, span: change.span === 'future' ? 'future' : 'this' },
+    30_000,
+  )
+  return fromRaw(saved)
+}
+
+export async function deleteEvent(helper: Helper, e: Pick<CalEvent, 'id' | 'occ'>, span: 'this' | 'future' = 'this'): Promise<boolean> {
+  if (!e.id) throw new Error('That event is on a linked calendar Watson can only read.')
+  const r = await helper.request<{ removed: boolean; gone?: boolean }>('calendar.delete', { eventId: e.id, occ: sec(e.occ), span }, 30_000)
+  return r.removed || Boolean(r.gone)
+}
+
+/**
+ * The events a request means ("the dentist", on a day or in the next 60 days): words from the title or place.
+ * Only the Mac's own events (with an id); linked feeds are read-only.
+ */
+export async function findEvents(helper: Helper, find: string, on?: string): Promise<CalEvent[]> {
+  const c = await getCalendar(helper, on?.trim() || '', undefined, find)
+  const seen = new Set<string>()
+  return c.days
+    .flatMap((d) => d.events)
+    .filter((e) => {
+      const k = `${e.id ?? e.title}|${e.start}`
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
 }

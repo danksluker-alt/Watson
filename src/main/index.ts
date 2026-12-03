@@ -19,7 +19,7 @@ import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
 import { history } from './history'
 import { getStock } from './tools/stocks'
-import { addReminders, completeReminder, getCalendar, getReminders, setLinkedCalendars } from './tools/calendar'
+import { addReminders, calendarList, completeReminder, deleteEvent, getCalendar, getReminders, setLinkedCalendars, updateEvent } from './tools/calendar'
 import { CalendarFeeds } from './calendarFeeds'
 import { activeView, cleanToday, viewHints } from '@shared/today'
 import { existingList } from '@shared/reminderList'
@@ -31,7 +31,7 @@ import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
 import { appScript, osascript, runOs, asString } from './tools/os'
-import type { AutomationItem } from '@shared/types'
+import type { AutomationItem, CalEvent } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus } from './claudePlan'
@@ -501,7 +501,7 @@ function pointerOnNotch(): boolean {
   const dx = Math.abs(p.x - (b.x + store.state.layout.centerX))
   const dy = p.y - b.y
   if (dy < -2) return false
-  return atRest(store.state) ? dx < 200 && dy <= (store.state.layout.cap ?? 0) + 40 : dx < 400 && dy <= 600
+  return atRest(store.state) ? dx < 260 && dy <= (store.state.layout.cap ?? 0) + 48 : dx < 400 && dy <= 600
 }
 
 /** Holding the notch down after the menu bar left, until the pointer has been off it for 0.3 s. */
@@ -2085,6 +2085,10 @@ function appendDraft(text: string) {
 
 function onHelperEvent(e: HelperEvent) {
   switch (e.ev) {
+    case 'calendarChanged':
+      // Calendar changed (here, in the Calendar app, or synced from a phone): Today reads it again.
+      dashboardChanged()
+      break
     case 'nowPlaying': {
       const app: MusicApp = e.app === 'spotify' ? 'spotify' : 'music'
       const was = store.state.nowPlaying
@@ -5813,6 +5817,43 @@ function registerIpc() {
       return { events: [], note: e instanceof Error ? e.message : String(e) }
     }
   })
+  // Editing an event from Today: straight into the Mac's Calendar (where it lives), read back, Today refreshed.
+  const eventRef = (v: unknown): Pick<CalEvent, 'id' | 'occ'> => {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    return { id: typeof o.id === 'string' ? o.id.slice(0, 500) : undefined, occ: typeof o.occ === 'number' ? o.occ : undefined }
+  }
+  ipcMain.handle('today:updateEvent', async (_e, ev: unknown, change: unknown) => {
+    try {
+      const c = (change && typeof change === 'object' ? change : {}) as Record<string, unknown>
+      const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined)
+      const str = (x: unknown, n: number) => (typeof x === 'string' ? x.slice(0, n) : undefined)
+      const saved = await updateEvent(helper, eventRef(ev), {
+        title: str(c.title, 300),
+        start: num(c.start),
+        end: num(c.end),
+        allDay: typeof c.allDay === 'boolean' ? c.allDay : undefined,
+        location: str(c.location, 300),
+        calendar: str(c.calendar, 200),
+        span: c.span === 'future' ? 'future' : 'this',
+      })
+      console.log('[watson] today: event changed')
+      dashboardChanged()
+      return { ok: true, event: saved }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:deleteEvent', async (_e, ev: unknown, span: unknown) => {
+    try {
+      await deleteEvent(helper, eventRef(ev), span === 'future' ? 'future' : 'this')
+      console.log('[watson] today: event deleted')
+      dashboardChanged()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:calendarList', async () => (helper.ready ? calendarList(helper).catch(() => []) : []))
   ipcMain.handle('today:addFeed', async (_e, url: unknown, name: unknown) => {
     try {
       const f = await calendarFeeds.add(String(url ?? '').slice(0, 2000), typeof name === 'string' ? name : undefined)

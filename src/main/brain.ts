@@ -14,7 +14,7 @@ import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
-import type { Block, DashKind, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
+import type { Block, CalEvent, DashKind, EventChange, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
@@ -29,7 +29,7 @@ import { getStock, stockForModel } from './tools/stocks'
 import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
-import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
+import { addEvent, addReminders, calendarForModel, completeReminder, deleteEvent, eventSaved, findEvents, getCalendar, getReminders, parseLocal, remindersForModel, updateEvent } from './tools/calendar'
 import { bookOfMormonVerse } from './tools/scripture'
 import { searchYouTube } from './tools/youtube'
 import { pickVideo, type Video } from '@shared/youtube'
@@ -157,7 +157,7 @@ function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Tools that do something: their result is an outcome (done, unverified, failed). */
-const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library'])
+const ACTING = new Set(['add_calendar_event', 'change_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library'])
 
 export class BudgetError extends Error {}
 
@@ -229,6 +229,18 @@ const ATTACH_FILES = {
 const CalendarInput = z.object({ range: z.string().optional(), query: z.string().optional() })
 const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
+const ChangeEventInput = z.object({
+  find: z.string().min(1),
+  on: z.string().optional(),
+  title: z.string().optional(),
+  start: z.string().optional(),
+  end: z.string().optional(),
+  all_day: z.boolean().optional(),
+  location: z.string().optional(),
+  calendar: z.string().optional(),
+  delete: z.boolean().optional(),
+  all_future: z.boolean().optional(),
+})
 const RemindersInput = z.object({ list: z.string().optional() })
 const ReminderItemInput = z.object({ title: z.string(), due: z.string().optional(), notes: z.string().optional() })
 const AddReminderInput = z
@@ -386,6 +398,27 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           location: { type: 'string' },
           events: { type: 'array', description: 'Two or more events at once', items: { type: 'object', properties: { title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, all_day: { type: 'boolean' }, location: { type: 'string' } }, required: ['title', 'start'] } },
         },
+      },
+    },
+    {
+      name: 'change_calendar_event',
+      description:
+        'Move, rename, re-time or delete ONE existing event in the user\'s Apple Calendar (any account on the Mac: iCloud, Google, Exchange). `find` = words from its title; `on` = its day (same forms as get_calendar\'s range) when known. Give only what changes; times are local YYYY-MM-DDTHH:mm (a new start alone keeps its length). Several matches = you get the list: ask which. `delete` asks the user first.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          find: { type: 'string' },
+          on: { type: 'string' },
+          title: { type: 'string' },
+          start: { type: 'string' },
+          end: { type: 'string' },
+          all_day: { type: 'boolean' },
+          location: { type: 'string' },
+          calendar: { type: 'string', description: 'Move it to this calendar' },
+          delete: { type: 'boolean' },
+          all_future: { type: 'boolean', description: 'A repeating event: this and every later one' },
+        },
+        required: ['find'],
       },
     },
     {
@@ -1481,6 +1514,63 @@ export class Brain {
           // "Added "Meeting" on … and "Lunch" on …": one line for all of them.
           const said = done.length === 1 ? done[0].summary : `Added ${done.map((d) => d.summary.replace(/^Added /, '').replace(/\.$/, '')).join(' and ')}.`
           return outcome({ tool: name, status: missing.length ? 'unverified' : 'done', what: done.map((d) => d.title).join(', '), ...(missing.length ? { why: `${missing.join(', ')} wasn't found when the calendar was read back` } : {}) }, said)
+        } catch (err) {
+          host.finishActivity(a, false)
+          throw err
+        }
+      }
+      case 'change_calendar_event': {
+        const p = ChangeEventInput.parse(input)
+        const found = await findEvents(host.helper, p.find, p.on)
+        const when = (e: CalEvent) => new Date(e.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(e.allDay ? {} : { hour: 'numeric', minute: '2-digit' }) })
+        if (!found.length) throw new Error(`No event matching “${p.find}”${p.on ? ` (${p.on})` : ' in the next 60 days'}. Ask the user which event they mean.`)
+        // The days of one repeating event count as one when no day was given: the next one.
+        const target = found.length === 1 || (!p.on && new Set(found.map((e) => e.id ?? e.title)).size === 1) ? found[0] : null
+        if (!target) throw new Error(`Several events match: ${found.slice(0, 8).map((e) => `“${e.title}” ${when(e)} (${e.calendar})`).join('; ')}. Ask the user which one.`)
+        if (!target.editable || !target.id)
+          throw new Error(
+            `“${target.title}” is on ${target.feed ? 'a linked calendar' : `“${target.calendar}”`}, which Watson can only read. To change it here, its account has to be on the Mac (System Settings → Internet Accounts) with that calendar writable.`,
+          )
+        const span = p.all_future ? 'future' : 'this'
+        if (p.delete) {
+          const ok = await host.confirm(`Delete “${target.title}”?`, `${when(target)} · ${target.calendar}${target.recurring ? (span === 'future' ? ' · and every later one' : ' · only this one') : ''}. It's removed from Calendar.`, 'Delete')
+          if (!ok) return outcome({ tool: name, status: 'failed', what: target.title, why: 'the user said no' }, `Kept “${target.title}”.`)
+          const a = host.activity(`Deleting “${target.title}”`)
+          try {
+            await deleteEvent(host.helper, target, span)
+            const still = await host.helper.request<{ id?: string } | null>('calendar.get', { eventId: target.id }, 15_000).catch(() => undefined)
+            const gone = span === 'future' || target.recurring ? true : still === null
+            host.finishActivity(a, gone)
+            return outcome({ tool: name, status: gone ? 'done' : 'unverified', what: target.title }, `Deleted “${target.title}” (${when(target)}).`)
+          } catch (err) {
+            host.finishActivity(a, false)
+            throw err
+          }
+        }
+        const change: EventChange = { span }
+        if (p.title?.trim()) change.title = p.title.trim()
+        if (p.all_day !== undefined) change.allDay = p.all_day
+        if (p.start) change.start = parseLocal(p.start).getTime()
+        if (p.end) change.end = parseLocal(p.end).getTime()
+        // An all-day end date counts (Dec 4 to Dec 6 = three days).
+        if (p.all_day && p.end) {
+          const last = parseLocal(p.end.slice(0, 10))
+          change.end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime()
+        }
+        if (p.location !== undefined) change.location = p.location
+        if (p.calendar?.trim()) change.calendar = p.calendar.trim()
+        if (Object.keys(change).length <= 1) throw new Error('Say what to change: a new title, time, place or calendar, or delete it.')
+        const a = host.activity(`Changing “${target.title}”`)
+        try {
+          const saved = await updateEvent(host.helper, target, change)
+          // Read back from Calendar before saying it's done.
+          const back = await host.helper.request<{ title?: string; start?: number } | null>('calendar.get', { eventId: saved.id ?? target.id }, 15_000).catch(() => undefined)
+          const ok = Boolean(back) && (!change.title || back?.title === change.title) && (change.start === undefined || target.recurring || Math.abs((back?.start ?? 0) * 1000 - change.start) < 60_000)
+          const day = new Date(saved.start)
+          const c = await getCalendar(host.helper, `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, saved.title).catch(() => null)
+          if (c) host.addBlocks([{ type: 'calendar', data: c }])
+          host.finishActivity(a, ok)
+          return outcome({ tool: name, status: ok ? 'done' : 'unverified', what: saved.title, ...(ok ? {} : { why: 'the change was not found when Calendar was read back' }) }, `Changed “${target.title}”: now ${saved.title !== target.title ? `“${saved.title}”, ` : ''}${when(saved)}${saved.calendar !== target.calendar ? ` on ${saved.calendar}` : ''}.`)
         } catch (err) {
           host.finishActivity(a, false)
           throw err

@@ -12483,7 +12483,8 @@ html[data-view='home'] body {
 
 /* The notch's views slide with its depth (a menu bar coming down) instead of jumping. */
 .island.notch .island-content > * {
-  transition: top 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    top 0.46s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Little moments on the pill: an icon in a soft tinted circle. */
@@ -20996,4 +20997,330 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   .ask-ideas {
     animation: none;
   }
+}
+
+/* ---- Today's Schedule (Schedule.tsx): a slim day bar over an agenda you can edit in place ---- */
+.day-bar {
+  margin: 2px 0 10px;
+}
+.day-track {
+  position: relative;
+  height: calc(var(--lanes, 1) * 10px + 8px);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.day-tick {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.day-block {
+  position: absolute;
+  margin-top: 4px;
+  height: 7px;
+  min-width: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--c);
+  opacity: 0.9;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+.day-block.past {
+  opacity: 0.35;
+}
+.day-block:hover,
+.day-block.on {
+  opacity: 1;
+  transform: scaleY(1.45);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.day-now {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #ff453a;
+  box-shadow: 0 0 6px rgba(255, 69, 58, 0.55);
+}
+.day-hours {
+  position: relative;
+  height: 14px;
+  margin-top: 4px;
+}
+.day-hours span {
+  position: absolute;
+  translate: -50% 0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-3);
+}
+.day-hours span:first-child {
+  translate: 0 0;
+}
+.day-hours span:last-child {
+  translate: -100% 0;
+}
+
+.sched-earlier {
+  display: block;
+  margin: 0 0 2px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--label-3);
+  font: 500 11.5px/1 var(--font);
+  cursor: pointer;
+}
+.sched-earlier:hover {
+  color: var(--label-2);
+}
+.sched-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sched-row {
+  border-radius: 12px;
+  transition: background 0.2s ease;
+}
+.sched-row.open {
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.sched-main {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 138px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.sched-main:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+.sched-row.open .sched-main:hover {
+  background: none;
+}
+.sched-main::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--c);
+}
+.sched-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.sched-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sched-what b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sched-what small {
+  font-size: 11px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sched-main em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label-3);
+  white-space: nowrap;
+}
+.sched-main em.now {
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  color: #fff;
+  background: color-mix(in srgb, var(--c) 32%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.sched-row.past .sched-time,
+.sched-row.past .sched-what b {
+  color: var(--label-3);
+}
+.sched-row.past .sched-main::before {
+  opacity: 0.4;
+}
+
+/* The event opened in place. */
+.ev-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 12px 16px;
+  animation: ev-open 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes ev-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.ev-edit input:not([type='checkbox']),
+.ev-edit select {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label);
+  font: 500 12.5px/1 var(--font);
+  color-scheme: dark;
+  outline: none;
+  min-width: 0;
+}
+.ev-edit input:focus,
+.ev-edit select:focus {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.7);
+}
+.ev-edit .ev-title {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ev-when,
+.ev-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ev-where > input {
+  flex: 1;
+}
+.ev-to {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.ev-allday {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--label-2);
+  cursor: pointer;
+}
+.ev-allday input {
+  accent-color: rgb(var(--accent-rgb));
+}
+.ev-cal {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.ev-cal::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  pointer-events: none;
+}
+.ev-cal select {
+  padding-left: 24px;
+  max-width: 220px;
+}
+.ev-span {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+}
+.ev-span button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--label-2);
+  font: 500 11.5px/1 var(--font);
+  cursor: pointer;
+}
+.ev-span button.on {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.ev-err {
+  margin: 0;
+  font-size: 12px;
+  color: #ff6961;
+}
+.ev-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.ev-gap {
+  flex: 1;
+}
+.ev-delete {
+  color: #ff6961;
+}
+.ev-delete.sure {
+  color: #fff;
+  background: rgba(255, 69, 58, 0.8);
+}
+.ev-edit.readonly p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--label-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev-edit {
+    animation: none;
+  }
+  .day-block {
+    transition: none;
+  }
+}
+/* The resting notch's layer (orb/face only) eases its depth with the island; a note's layer never does (its measured
+   height drives the island, so easing it there kept the island chasing itself). */
+.island.notch .island-content > .pill.rest-layer {
+  transition:
+    top 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.46s cubic-bezier(0.22, 1, 0.36, 1);
 }

@@ -53,7 +53,16 @@ export type CalEvent = {
   location?: string
   /** A linked calendar's id (Google and other iCal feeds); none = the Mac's own Calendar. */
   feed?: string
+  /** The Mac's Calendar: its event id, and (ms) the start of this day of it when it repeats. */
+  id?: string
+  occ?: number
+  /** Can be changed from Watson (false: a subscribed or read-only calendar, or a linked feed). */
+  editable?: boolean
+  recurring?: boolean
 }
+
+/** A change to one event (only the fields given). Times are ms. */
+export type EventChange = { title?: string; start?: number; end?: number; allDay?: boolean; location?: string; calendar?: string; span?: 'this' | 'future' }
 
 export type CalendarFeedInfo = { id: string; name: string; color: string; source: 'google' | 'outlook' | 'icloud' | 'other' }
 
@@ -797,6 +806,9 @@ export type WatsonAPI = {
   todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
   /** Today's events from every calendar (the page filters them per view). */
   todayEvents: () => Promise<{ events: CalEvent[]; note?: string }>
+  updateEvent: (e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
+  deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string }>
+  calendarList: () => Promise<{ name: string; color: string; editable: boolean; account: string }[]>
   todayHints: () => Promise<{ school: boolean; work: boolean }>
   addCalendarFeed: (url: string, name?: string) => Promise<{ ok: boolean; feed?: CalendarFeedInfo; error?: string }>
   removeCalendarFeed: (id: string) => Promise<{ ok: boolean }>

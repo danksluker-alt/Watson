@@ -20,7 +20,7 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], calendarUpdates: [], calendarDeletes: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 // Messages' database for the People card: off = no Full Disk Access.
 let messagesReadable = true
@@ -335,9 +335,16 @@ const rawEvents = [
 // An event happening now or soon would turn the resting pill into an "up next" pill and make the pill
 // tests depend on the time of day; such an event moves to an hour from now (keeping its length).
 const nowSec = Date.now() / 1000
-const events = rawEvents.map((e) =>
-  !e.allDay && e.start < nowSec + 40 * 60 && e.end > nowSec - 60 ? { ...e, start: nowSec + 3600, end: nowSec + 3600 + (e.end - e.start) } : e
-)
+// Each has an id and its day (like EventKit's eventIdentifier + occurrence); Family is a read-only (subscribed) calendar.
+const events = rawEvents
+  .map((e) => (!e.allDay && e.start < nowSec + 40 * 60 && e.end > nowSec - 60 ? { ...e, start: nowSec + 3600, end: nowSec + 3600 + (e.end - e.start) } : e))
+  .map((e, i) => ({ ...e, id: `fx${i + 1}`, occ: e.start, editable: e.calendar !== 'Family', recurring: false }))
+const calendarList = [
+  { name: 'Work', color: '#0A84FF', editable: true, account: 'iCloud' },
+  { name: 'Personal', color: '#30D158', editable: true, account: 'iCloud' },
+  { name: 'Home', color: '#BF5AF2', editable: true, account: 'iCloud' },
+  { name: 'Family', color: '#FF375F', editable: false, account: 'Subscribed' },
+]
 let reminderSeq = 100
 const reminders = [
   { id: 'r1', title: 'Renew passport', list: 'Personal', color: '#FF9F0A', priority: 1, due: at(-1, 17) },
@@ -867,8 +874,42 @@ async function handle(msg) {
       return reply(id)
     case 'calendar.events':
       return reply(id, events.filter((e) => e.start < msg.to && e.end > msg.from))
+    case 'calendar.list':
+      return reply(id, calendarList)
+    case 'calendar.update': {
+      const e = events.find((x) => x.id === msg.eventId)
+      if (!e) return reply(id, undefined, false, 'That event isn’t in Calendar anymore.')
+      if (!e.editable) return reply(id, undefined, false, `“${e.calendar}” is read-only, so this event can't be changed from here.`)
+      const length = e.end - e.start
+      if (typeof msg.title === 'string' && msg.title.trim()) e.title = msg.title
+      if (typeof msg.allDay === 'boolean') e.allDay = msg.allDay
+      if (typeof msg.start === 'number') {
+        e.start = msg.start
+        if (typeof msg.end !== 'number') e.end = msg.start + Math.max(length, 60)
+      }
+      if (typeof msg.end === 'number') e.end = msg.end
+      if (typeof msg.location === 'string') e.location = msg.location || undefined
+      if (typeof msg.calendar === 'string' && msg.calendar) {
+        const c = calendarList.find((x) => x.name === msg.calendar && x.editable)
+        if (!c) return reply(id, undefined, false, `There's no calendar called “${msg.calendar}” that can be changed.`)
+        e.calendar = c.name
+        e.color = c.color
+      }
+      e.occ = e.start
+      log.calendarUpdates.push({ ...msg })
+      return reply(id, e)
+    }
+    case 'calendar.delete': {
+      const i = events.findIndex((x) => x.id === msg.eventId)
+      if (i < 0) return reply(id, { removed: false, gone: true })
+      if (!events[i].editable) return reply(id, undefined, false, `“${events[i].calendar}” is read-only, so this event can't be changed from here.`)
+      events.splice(i, 1)
+      log.calendarDeletes.push(msg.eventId)
+      return reply(id, { removed: true })
+    }
     case 'calendar.add': {
-      const e = { id: `ev${++eventSeq}`, title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: msg.calendar || 'Home', color: '#BF5AF2', location: msg.location }
+      const e = { id: `ev${++eventSeq}`, title: msg.title, start: msg.start, end: msg.end, allDay: msg.allDay, calendar: msg.calendar || 'Home', color: '#BF5AF2', location: msg.location, editable: true, recurring: false }
+      e.occ = e.start
       if (!calendarLoses) events.push(e)
       log.calendarAdds.push(e)
       return reply(id, e)

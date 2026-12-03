@@ -112,8 +112,10 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
       setPrefs((p) => p ?? first)
       void window.watson.setSettings({ today: first })
     })
-    void window.watson.todayEvents().then((r) => setEvents(r.events))
   }, [])
+  // Events stay live: read again whenever Calendar changes (here, in the Calendar app, from a phone) and on focus.
+  const loadEvents = useCallback(() => void window.watson.todayEvents().then((r) => setEvents(r.events)), [])
+  useReload(loadEvents, [loadEvents])
   const loadCals = useCallback(() => void window.watson.todayCalendars().then(setCals), [])
   useEffect(loadCals, [loadCals])
   useEffect(() => window.watson.refreshFocus(), [])

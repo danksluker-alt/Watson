@@ -2,7 +2,7 @@
 // your people, what Watson did, modes, widgets, the AI team, the week and a suggestion; plus the moment card when a
 // class or meeting is on ("Record it into notes").
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Block, CalEvent, DashKind, DashTile, DelegationData, HistoryData, MailMessage, UIState } from '@shared/types'
+import type { Block, DashKind, DashTile, DelegationData, HistoryData, MailMessage, UIState } from '@shared/types'
 import type { Mode } from '@shared/modes'
 import { dueLabel, widgetTitle, type Moment } from '@shared/today'
 import { desks, lookOf } from '@shared/agentRoom'
@@ -10,7 +10,7 @@ import { AgentMark, STATUS } from './widgets/Delegation'
 import { TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
 import { Worker } from './components/Worker'
-import { Calendar, Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
+import { Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
 
 export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -233,74 +233,8 @@ function AfterCard({ m, onDismiss }: { m: Moment; onDismiss: () => void }) {
   )
 }
 
-/** Today's events from the view's calendars on a time line, then what's next. */
-export function EventsCard({
-  events,
-  now,
-  calendars,
-  onCalendars,
-  picker,
-  pickerOpen,
-}: {
-  events: CalEvent[] | null
-  now: Date
-  calendars: { name: string; color: string }[]
-  onCalendars: () => void
-  picker?: React.ReactNode
-  pickerOpen?: boolean
-}) {
-  const timed = (events ?? []).filter((e) => !e.allDay)
-  const allDay = (events ?? []).filter((e) => e.allDay)
-  const next = timed.filter((e) => e.end > now.getTime()).slice(0, 4)
-  return (
-    <>
-      <header className="card-head">
-        <span className="card-icon">
-          <Calendar size={12} />
-        </span>
-        <h3>Schedule</h3>
-        {next.length > 0 && <span className="today-count">{next.length} ahead</span>}
-        <button className={`cal-dots${pickerOpen ? ' on' : ''}`} onClick={onCalendars} title="Which calendars this view shows" aria-label="Choose calendars" aria-expanded={Boolean(pickerOpen)}>
-          {calendars.slice(0, 5).map((c) => (
-            <i key={c.name} style={{ background: c.color }} />
-          ))}
-          <span>Calendars</span>
-        </button>
-      </header>
-      {pickerOpen && picker}
-      {events === null ? (
-        <div className="card-skeleton" aria-hidden />
-      ) : !events.length ? (
-        <p className="card-empty">Nothing on these calendars today.</p>
-      ) : (
-        <>
-          {allDay.length > 0 && (
-            <div className="allday">
-              {allDay.map((e, i) => (
-                <span key={i} className="allday-chip" style={{ '--c': e.color || 'rgb(var(--accent-rgb))' } as React.CSSProperties}>
-                  {e.title}
-                </span>
-              ))}
-            </div>
-          )}
-          {timed.length > 0 && <TimeStrip events={timed} now={now} />}
-          {next.length > 0 && (
-            <ul className="event-list">
-              {next.map((e, i) => (
-                <li key={`${e.start}-${i}`} style={{ '--c': e.color || 'rgb(var(--accent-rgb))' } as React.CSSProperties} title={e.calendar}>
-                  <time>{hm(e.start)}</time>
-                  <b>{e.title}</b>
-                  {e.start <= now.getTime() && <em>now</em>}
-                  {e.location && <span>{e.location}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </>
-  )
-}
+// The Schedule card (day bar + agenda you can edit in place) lives in Schedule.tsx.
+export { EventsCard } from './Schedule'
 
 type Rem = { id: string; title: string; due?: number; list: string; color: string }
 
@@ -816,53 +750,6 @@ export function SuggestionCard() {
       <Sparkle size={13} />
       <span>{suggestion}</span>
     </button>
-  )
-}
-
-/** Today's events on a line from the first to the last hour, with "now" marked. */
-function TimeStrip({ events, now }: { events: CalEvent[]; now: Date }) {
-  const day0 = new Date(now)
-  day0.setHours(0, 0, 0, 0)
-  const startH = Math.max(0, Math.min(now.getHours(), ...events.map((e) => new Date(e.start).getHours())) - 1)
-  const endH = Math.min(24, Math.max(now.getHours() + 2, ...events.map((e) => Math.ceil((e.end - day0.getTime()) / 3_600_000))) + 1)
-  const span = (endH - startH) * 3_600_000
-  const x = (ms: number) => Math.min(100, Math.max(0, ((ms - day0.getTime() - startH * 3_600_000) / span) * 100))
-  const hours = Array.from({ length: endH - startH + 1 }, (_, i) => startH + i).filter((_, i, a) => a.length <= 10 || i % 2 === 0)
-  // Each event is at least wide enough for its title; ones that would overlap go on a second line.
-  const lanes: number[] = []
-  const placed = [...events]
-    .sort((a, b) => a.start - b.start)
-    .map((e) => {
-      const l = x(e.start)
-      const width = Math.min(Math.max(x(e.end) - l, 11), 100 - l)
-      let lane = lanes.findIndex((end) => end <= l)
-      if (lane < 0 || lane > 1) lane = lanes.length < 2 ? lanes.length : lanes.indexOf(Math.min(...lanes))
-      lanes[lane] = l + width + 0.6
-      return { e, left: l, width, lane }
-    })
-  const rows = Math.max(1, lanes.length)
-  return (
-    <section className="today-strip" aria-label="Today's events">
-      <div className="strip-track" style={{ height: rows * 42 + 24, '--strip-h': `${rows * 42 + 6}px` } as React.CSSProperties}>
-        {hours.map((hh) => (
-          <span key={hh} className="strip-hour" style={{ left: `${x(day0.getTime() + hh * 3_600_000)}%` }}>
-            {hh === 0 || hh === 24 ? '12a' : hh === 12 ? '12p' : hh > 12 ? `${hh - 12}p` : `${hh}a`}
-          </span>
-        ))}
-        {placed.map(({ e, left: l, width: w, lane }, i) => (
-          <div
-            key={`${e.start}-${i}`}
-            className={`strip-event${e.end < now.getTime() ? ' past' : ''}`}
-            style={{ left: `${l}%`, width: `${w}%`, top: lane * 42 + 2, animationDelay: `${i * 0.04}s`, '--c': e.color || 'rgb(var(--accent-rgb))' } as React.CSSProperties}
-            title={`${e.title} · ${hm(e.start)}${e.calendar ? ` · ${e.calendar}` : ''}`}
-          >
-            <b>{e.title}</b>
-            <span>{hm(e.start)}</span>
-          </div>
-        ))}
-        <i className="strip-now" style={{ left: `${x(now.getTime())}%` }} aria-hidden />
-      </div>
-    </section>
   )
 }
 

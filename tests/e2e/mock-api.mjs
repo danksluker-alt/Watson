@@ -226,6 +226,9 @@ export function startMockApi(port) {
     if (t.includes('stock')) return { tools: [{ name: 'get_stock', input: { symbol: t.includes('tesla') ? 'TSLA' : 'AAPL', range: '1D' } }] }
     if (t.startsWith('play ')) return { tools: [{ name: 'music', input: { action: 'play', query: text.slice(5).replace(/[.?!]$/, ''), kind: 'track' } }] }
     // "When is my dentist appointment?": a calendar search by a word from the title.
+    // Changing an event that's already in Calendar ("move my investor call to 11", "cancel my investor call").
+    if (/^move my investor call to 11/.test(t)) return { tools: [{ name: 'change_calendar_event', input: { find: 'investor call', on: 'tomorrow', start: tomorrowAt(11) } }] }
+    if (/^cancel my investor call/.test(t)) return { tools: [{ name: 'change_calendar_event', input: { find: 'investor call', on: 'tomorrow', delete: true } }] }
     if (/^when is my /.test(t)) return { tools: [{ name: 'get_calendar', input: { query: t.replace(/^when is my /, '').split(/\s+/)[0] } }] }
     if (t.includes('add') && (t.includes('dentist') || t.includes('calendar'))) return { tools: [{ name: 'add_calendar_event', input: { title: 'Dentist', start: tomorrowAt(15), end: tomorrowAt(16) } }] }
     if (t.includes('calendar') || t.includes('my day')) return { tools: [{ name: 'get_calendar', input: { range: 'today' } }] }
