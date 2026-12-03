@@ -543,3 +543,11 @@ export const StopSquare = ({ size, ...p }: P) => (
     <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
   </svg>
 )
+
+/** Back to the beginning (the teleprompter's restart): a bar and a triangle pointing at it. */
+export const ToStart = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} fill="currentColor">
+    <rect x="5" y="5" width="2.6" height="14" rx="1.1" />
+    <path d="M18.2 5.6v12.8a1 1 0 0 1-1.5.9L8.6 13a1.2 1.2 0 0 1 0-2l8.1-6.3a1 1 0 0 1 1.5.9z" />
+  </svg>
+)

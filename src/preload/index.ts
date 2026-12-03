@@ -124,6 +124,12 @@ const api: WatsonAPI = {
     stopJob: (jobId: string) => ipcRenderer.send('toolbox:stopJob', String(jobId)),
     startTimer: (minutes: number) => ipcRenderer.send('toolbox:timer', Number(minutes)),
   },
+  prompter: {
+    get: () => ipcRenderer.invoke('prompter:get'),
+    setSpeed: (speed: number) => ipcRenderer.send('prompter:speed', Number(speed)),
+    open: () => ipcRenderer.send('prompter:open', true),
+    close: () => ipcRenderer.send('prompter:open', false),
+  },
   library: () => ipcRenderer.invoke('library:get'),
   shareSkill: (id, to) => ipcRenderer.send('skills:share', id, to),
   removeSkill: (id) => ipcRenderer.send('skills:remove', id),

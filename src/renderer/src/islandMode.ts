@@ -3,7 +3,7 @@
 import type { UIState } from '@shared/types'
 import { blockWaits } from '@shared/waiting'
 
-export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, toolbox: 640 }
+export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, toolbox: 640, prompter: 680 }
 export type Mode = keyof typeof WIDTH
 
 export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
@@ -14,6 +14,9 @@ export function modeOf(s: UIState): Mode {
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
   // The toolbox (its shortcut): its tabs, unless a card asks for an OK, a timer rings or Watson is busy talking.
   if (s.toolbox && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'toolbox'
+  // The teleprompter stays open while the script is read: only an OK card or a ringing timer (or Watson busy, which the
+  // user started) shows instead; answers and notices wait for it to close (main's arbiter).
+  if (s.prompter && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'prompter'
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   if (s.held && s.phase === 'idle' && !s.ringing) return 'pill'

@@ -180,6 +180,16 @@ export async function readNote(query: string): Promise<NotesData> {
   return { query, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
 }
 
+/** A note's whole plain text (the teleprompter): picked like readNote (exact title, else the newest match). */
+export async function readNoteText(query: string): Promise<{ title: string; text: string }> {
+  const pick = pickNote(query, await candidates(query))
+  let id = 'note' in pick ? pick.note.id : ''
+  if (!id) id = (await searchNotes(query)).notes[0]?.id ?? ''
+  if (!id) throw new Error(`I couldn't find a note called "${query}".`)
+  const n = await readById(id)
+  return { title: n.title, text: n.body }
+}
+
 /**
  * Adds lines to the end of an existing note ("add eggs to my grocery note"): the exact title or the only
  * match. Several close ones, or none, are an error the model asks about (never a guess, never a new note).

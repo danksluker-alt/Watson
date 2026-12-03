@@ -1318,3 +1318,15 @@
   buttons (`buttonTone`: deny quiet first, the narrowest allow filled). One click presses that exact label (hash-bound,
   `approvalStillShown` re-checked first); "Or say “OK” or “deny”" starts a listen (`parseAskAnswer`).
 
+- Teleprompter (`UIState.prompter` {v, title}; island mode `prompter`, 680 wide, after the toolbox in `modeOf`; `Prompter.tsx`,
+  pure rules `src/shared/prompter.ts`: `parseScript` = Markdown headings → sections (else blank-line paragraphs "Part n"),
+  lines wrapped by measured width never inside a word, `timeline`/`timeAt`/`posAt` at `BASE_WPM` 140 × speed, `restPos` = a
+  line centred on the reading line, `jumpSection`, `stepSpeed` 0.5–3 in tenths; tests/prompter.test.ts). A rAF loop only
+  while playing sets one transform + `--pos` (the lines' fades are CSS calc), Reduce Motion steps by line. Space, ↑/↓,
+  ←/→, R; the wheel scrolls by hand and pauses; never starts by itself; Esc (overlay) closes only it, no global Esc (a call
+  app keeps its Esc) and clicking away doesn't close it. Speed = setting `prompterSpeed` (`prompter:speed`, updateSettings).
+  Sources, no model call: brain tool `teleprompter {text?, note?}` (deferred; plan hint words), quick path `matchPrompter`
+  (open / "…with my X note" / close; nothing spoken), `watsonMenu` item. Note = `readNoteText` (exact title, else newest
+  match, whole plaintext). Last script in userData/prompter.json (0600, `src/main/prompter.ts`); logs never the words.
+  While open: `attentionNow` treats it like a held card (only `urgent` goes ahead, `syncAttention` on close), no pill
+  hover buttons, Hide closes it. e2e "Teleprompter: …" (`__watsonPrompter(text | false)`, 150–152-prompter*.png).

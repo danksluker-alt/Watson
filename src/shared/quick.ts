@@ -298,3 +298,23 @@ export function copyableText(markdown: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
+
+// ---------------- Teleprompter ----------------
+
+/**
+ * "Open the teleprompter" (the last script), "teleprompter with my keynote note", "put my speech note on the
+ * teleprompter", "close the teleprompter". Words to write first ("write me an intro and put it on the teleprompter")
+ * aren't matched: those go to the model, which uses the teleprompter tool.
+ */
+export function matchPrompter(text: string): { action: 'open'; note?: string } | { action: 'close' } | null {
+  const t = plain(text).replace(/\btele ?prompter\b|\bprompter\b/g, 'teleprompter')
+  if (!/\bteleprompter\b/.test(t)) return null
+  if (/^(?:close|hide|stop|exit|quit|end|dismiss|put away|turn off|shut) (?:the |my )?teleprompter$|^teleprompter off$/.test(t)) return { action: 'close' }
+  if (/^(?:(?:open|show|start|bring up|turn on|launch|pull up)(?: up)? )?(?:the |my )?teleprompter(?: again| back)?$/.test(t)) return { action: 'open' }
+  const name = (s: string) => s.replace(/^(?:the|my|a)\s+/, '').trim()
+  const withNote = /^(?:(?:open|show|start|bring up|pull up|launch)(?: up)? )?(?:the |a )?teleprompter (?:with|for|from|using) (?:my |the )?(.+?) notes?$/.exec(t)
+  if (withNote && name(withNote[1])) return { action: 'open', note: name(withNote[1]) }
+  const putNote = /^(?:put|load|show|open|read|use) (?:my |the )?(.+?) notes? (?:on|in|into|onto|up on|with) (?:the |my )?teleprompter$/.exec(t)
+  if (putNote && name(putNote[1]) && !/\b(?:it|this|that|them|these|those|me)\b/.test(putNote[1])) return { action: 'open', note: name(putNote[1]) }
+  return null
+}
