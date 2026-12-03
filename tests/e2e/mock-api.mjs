@@ -642,8 +642,9 @@ export function startMockApi(port) {
     if (url.pathname === '/calendar/ical/private-abc/basic.ics') {
       const z = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
       const now = Date.now()
-      const day0 = new Date()
-      day0.setHours(23, 0, 0, 0)
+      // The standup is half an hour out: in the schedule's hours, never "about to start" next to the class (a fixed
+      // 23:00 one won the moment card after 22:50).
+      const day0 = new Date(Math.ceil((now + 30 * 60_000) / 300_000) * 300_000)
       const ics = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',

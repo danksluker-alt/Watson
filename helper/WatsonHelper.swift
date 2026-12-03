@@ -357,6 +357,17 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         try outEngine.start()
         outRunning = true
         player.play()
+        // A cold output device can swallow the first ~50 ms: 120 ms of silence goes ahead of the first sentence, so
+        // its first syllable is heard whole.
+        let frames = AVAudioFrameCount(playFormat.sampleRate * 0.12)
+        if let pad = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: frames) {
+            pad.frameLength = frames
+            for c in 0..<Int(playFormat.channelCount) {
+                if let f = pad.floatChannelData { memset(f[c], 0, Int(frames) * MemoryLayout<Float>.size) }
+                else if let i = pad.int16ChannelData { memset(i[c], 0, Int(frames) * MemoryLayout<Int16>.size) }
+            }
+            player.scheduleBuffer(pad)
+        }
     }
 
     func scheduleOutputStop() {
@@ -677,7 +688,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         let names = Array(Set(["Watson", "Claude", "ChatGPT", "Grok", "Gemini", "Spotify", "Cowork"] + vocabulary))
         // Whole phrases help more than single words ("and Grok" was once heard as nothing).
         let phrases = names.filter { $0 != "Watson" && $0 != "Spotify" }.flatMap { ["ask \($0)", "and \($0)"] }
-        req.contextualStrings = Array((names + phrases).prefix(90))
+        // Names first: they matter most and the phrases can be cut. Dictation's language model suits requests.
+        req.contextualStrings = Array((names + phrases).prefix(100))
+        if !wake { req.taskHint = .dictation }
         if wake {
             // Never stream the room to a server: the wake phrase is listened for on this Mac only.
             guard recognizer.supportsOnDeviceRecognition else {
@@ -1111,7 +1124,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             }
             pending += 1
             let gen = generation
-            player.scheduleBuffer(buf) {
+            // .dataPlayedBack: "done" only once the last sample has been heard. The default fires when the buffer is
+            // consumed, ~0.1–0.3 s early, and the mic opening / the engine stopping then clipped the sentence's end.
+            player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { _ in
                 DispatchQueue.main.async {
                     guard gen == self.generation else { return }
                     self.pending -= 1
@@ -1166,7 +1181,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                     emit(["ev": "speak.start", "id": id])
                 }
                 self.pending += 1
-                self.player.scheduleBuffer(out) {
+                self.player.scheduleBuffer(out, completionCallbackType: .dataPlayedBack) { _ in
                     DispatchQueue.main.async {
                         guard gen == self.generation else { return }
                         self.pending -= 1
@@ -2836,6 +2851,25 @@ enum Apple {
         c.source = source
         try eventStore.saveCalendar(c, commit: true)
         return (c, true)
+    }
+
+    /// A new due date (or none) for one open reminder, by id; its alarm follows the date (Today's date picker).
+    static func setReminderDue(id: String, due: Date?) throws -> [String: Any] {
+        guard let r = eventStore.calendarItem(withIdentifier: id) as? EKReminder, !r.isCompleted else {
+            throw NSError(domain: "watson", code: 4, userInfo: [NSLocalizedDescriptionKey: "That reminder isn't open any more."])
+        }
+        guard r.calendar.allowsContentModifications else {
+            throw NSError(domain: "watson", code: 4, userInfo: [NSLocalizedDescriptionKey: "\(r.calendar.title) can't be changed from this Mac."])
+        }
+        for a in r.alarms ?? [] where a.absoluteDate != nil { r.removeAlarm(a) }
+        if let due {
+            r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
+            r.addAlarm(EKAlarm(absoluteDate: due))
+        } else {
+            r.dueDateComponents = nil
+        }
+        try eventStore.save(r, commit: true)
+        return ["title": r.title ?? "", "due": due.map { $0.timeIntervalSince1970 } as Any]
     }
 
     /// Marks one incomplete reminder done: an exact title match wins, otherwise a single
@@ -4591,10 +4625,16 @@ func handle(_ msg: [String: Any]) {
         t.run(vp: msg["vp"] as? Bool ?? true) { reply(id, data: $0); echoTest = nil }
     case "audio.probe":
         reply(id, data: audioProbe(only: msg["only"] as? Int))
+    case "reminders.setDue":
+        Apple.access(.reminder) { granted in
+            guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders."); return }
+            do { reply(id, data: try Apple.setReminderDue(id: msg["reminderId"] as? String ?? "", due: date(msg["due"]))) }
+            catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
     case "reminders.complete":
         Apple.access(.reminder) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders."); return }
-            Apple.completeReminder(msg["title"] as? String ?? "", id: msg["id"] as? String) { result in
+            Apple.completeReminder(msg["title"] as? String ?? "", id: msg["reminderId"] as? String) { result in
                 switch result {
                 case .success(let data): reply(id, data: data)
                 case .failure(let error): reply(id, ok: false, error: error.localizedDescription)

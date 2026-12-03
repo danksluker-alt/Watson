@@ -958,8 +958,15 @@ async function handle(msg) {
       if (/fail me/i.test(String(msg.title))) { reminders.shift(); log.reminderAdds.pop(); return reply(id, undefined, false, 'Reminders refused that one.') }
       return reply(id, { title: msg.title, list: r.list, listId: `list-${r.list.toLowerCase()}`, created: !known })
     }
+    case 'reminders.setDue': {
+      const r = reminders.find((x) => x.id === msg.reminderId)
+      if (!r) return reply(id, undefined, false, "That reminder isn't open any more.")
+      r.due = msg.due ?? undefined
+      log.reminderDues = [...(log.reminderDues ?? []), { id: r.id, due: msg.due ?? null }]
+      return reply(id, { title: r.title, due: msg.due ?? null })
+    }
     case 'reminders.complete': {
-      const byId = msg.id ? reminders.findIndex((r) => r.id === msg.id) : -1
+      const byId = msg.reminderId ? reminders.findIndex((r) => r.id === msg.reminderId) : -1
       const i = byId >= 0 ? byId : reminders.findIndex((r) => r.title.toLowerCase().includes(String(msg.title).toLowerCase()))
       if (i < 0) return reply(id, undefined, false, `There's no open reminder called "${msg.title}".`)
       const [r] = reminders.splice(i, 1)

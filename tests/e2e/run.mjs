@@ -713,6 +713,34 @@ await scenario('Interrupting Watson while it talks (barge-in)', async () => {
   return 'speech stopped, the new question was answered'
 })
 
+await scenario('Live caption: the sentence being said, its words at the voice’s pace, never cut at the end', async () => {
+  await helper('/slow-speech', { scale: 12 })
+  try {
+    await talk('Help me write a toast')
+    // While a sentence plays, the caption is that sentence, revealed word by word (never the whole reply ahead of it).
+    const first = await overlay.waitForSelector('.caption.live .spoken-line', { timeout: 8000 })
+    const n0 = (await first.textContent()).trim().split(/\s+/).length
+    await until(async () => {
+      const st = await helper('/state')
+      return st.speakingText && /Who is it for/.test(st.speakingText) ? true : null
+    }, 8000, 30)
+    const line = await overlay.waitForSelector('.caption.live .spoken-line:has-text("Who")', { timeout: 4000 })
+    await until(async () => /Who is it for\?/.test((await line.textContent()) ?? '') || null, 5000)
+    // The newest words sit inside the caption's box (pinned to its bottom), not clipped below it.
+    const box = await overlay.$eval('.caption.live', (el) => {
+      const b = el.getBoundingClientRect()
+      const w = [...el.querySelectorAll('.word')].at(-1).getBoundingClientRect()
+      // A word fading in sits up to 5 px low for a moment; a clipped line is a whole line (~20 px) out.
+      return { inside: w.bottom <= b.bottom + 7 && w.top >= b.top - 7 }
+    })
+    assert(box.inside, 'the last word is outside the caption')
+    if (n0 > 2) assert(!/Who/.test(await first.textContent().catch(() => '')), 'the first sentence showed the whole reply ahead of the voice')
+    return 'one sentence at a time, words revealed as said; the newest word always in view'
+  } finally {
+    await helper('/slow-speech', { scale: 1 })
+  }
+})
+
 await scenario("Watson hearing its own voice doesn't interrupt it or answer itself", async () => {
   await helper('/slow-speech', { scale: 4 })
   const before = (await apiRequests()).length
@@ -1840,10 +1868,17 @@ await scenario('Calendar: today, then add an event', async () => {
 })
 
 await scenario('Reminders: add one', async () => {
+  const before = (await apiRequests()).length
   await talk('Remind me to call mom at 6pm')
   await overlay.waitForSelector('.reminders-w .rem-row.highlight', { timeout: 10_000 })
+  // A plain "remind me … at 6pm" needs no model: added with its time, read back, said in a line.
+  const added = (await helper('/state')).reminderAdds.at(-1)
+  const at6 = new Date(added.due * 1000)
+  assert(added.title === 'Call mom' && at6.getHours() === 18 && at6.getMinutes() === 0, `added ${JSON.stringify(added)}`)
+  assert((await apiRequests()).length === before, 'a model call for a plain reminder')
+  await until(async () => /remind you (today|tomorrow) at 6 PM/.test(await spokenText()) || null, 5000)
   await shot('12-reminders')
-  return 'added and highlighted in the list'
+  return 'added at 6 PM with no model call, highlighted in the list'
 })
 
 await scenario('Reminders: a shopping list goes into a new Groceries list in one go', async () => {
@@ -2550,7 +2585,7 @@ await scenario('On the Claude plan: no API call, Watson’s tools still run, Set
     const before = (await apiRequests()).length
     const adds = ((await helper('/state')).reminderAdds ?? []).length
     // A reminder no earlier scenario made ("Call Mom" already exists by now, and Watson never adds it twice).
-    await talk('Remind me to call Grandma tonight')
+    await talk('Remind me to call Grandma') // no day or time: the model's (a dated one is a local quick path)
     await until(async () => ((await helper('/state')).reminderAdds ?? []).length > adds, 15_000)
     await until(async () => (await spokenText()).includes('Call Grandma to your reminders'), 10_000)
     assert((await apiRequests()).length === before, `${(await apiRequests()).length - before} API calls on the plan`)
@@ -3140,6 +3175,27 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.press('.today-card2.k-reminders .rem-add input', 'Enter')
   await until(async () => (await helper('/state')).reminderAdds.some((r) => r.title === 'Buy stamps'), 5000)
   await win.waitForSelector('.today-card2.k-reminders .rem-text b:has-text("Buy stamps")', { timeout: 5000 })
+  // A date in the words becomes the reminder's time ("…tomorrow at 5pm" → "Call the bank", tomorrow 17:00), and the
+  // picker sets one by hand: Tomorrow (9 AM) from the quick picks.
+  await win.fill('.today-card2.k-reminders .rem-add input', 'Call the bank tomorrow at 5pm')
+  await win.waitForSelector('.today-card2.k-reminders .rem-due-chip.read:has-text("Tomorrow 5 PM")', { timeout: 3000 })
+  await win.press('.today-card2.k-reminders .rem-add input', 'Enter')
+  await until(async () => (await helper('/state')).reminderAdds.some((r) => r.title === 'Call the bank'), 5000)
+  const bank = (await helper('/state')).reminderAdds.find((r) => r.title === 'Call the bank')
+  assert(new Date(bank.due * 1000).getHours() === 17, `due ${new Date(bank.due * 1000)}`)
+  await win.fill('.today-card2.k-reminders .rem-add input', 'Renew library card')
+  await win.click('.today-card2.k-reminders .rem-due-btn')
+  await win.waitForSelector('.today-card2.k-reminders .due-pick .due-quick button', { timeout: 3000 })
+  await sleep(1000) // opened, then scrolled clear of the Ask box
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93m-today-reminder-picker.png') })
+  await win.click('.today-card2.k-reminders .due-quick button:has-text("Next week")')
+  await win.waitForSelector('.today-card2.k-reminders .rem-due-chip:not(.read)', { timeout: 3000 })
+  await win.press('.today-card2.k-reminders .rem-add input', 'Enter')
+  await until(async () => (await helper('/state')).reminderAdds.some((r) => r.title === 'Renew library card' && r.due), 5000)
+  // A reminder's date is a button: change it to tonight.
+  await win.click('.today-card2.k-reminders li:has-text("Call the bank") .rem-when')
+  await win.click('.today-card2.k-reminders li.picking .due-quick button:has-text("Tomorrow")')
+  await until(async () => ((await helper('/state')).reminderDues ?? []).some((d) => d.due), 5000)
   // Its "Added" badge reads on one line beside the title (it once stood one letter per line over the box).
   const badge = await win.waitForSelector('.today-card2.k-reminders li.fresh .rem-fresh', { timeout: 5000 })
   const bb = await badge.boundingBox()

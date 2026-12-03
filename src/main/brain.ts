@@ -458,7 +458,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'add_reminder',
       description:
-        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Work"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
+        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Work"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm: with the time whenever the user or the page gives one ("tomorrow at 5" = the next day T17:00; "in 20 minutes" = now + 20 min, from the time on the user’s message); a date alone when only a day is given. Afterwards say one short line (how many, which list); the list is on screen.',
       input_schema: {
         type: 'object',
         properties: {
@@ -1242,11 +1242,14 @@ export class Brain {
     const note = opts.unprompted
       ? `\n(Heard without the user pressing the talk key, right after your last reply. If it isn't clearly meant for you (talking to someone else, thinking aloud, a fragment, a comment about you), reply with exactly ${SILENT} and nothing else.)`
       : ''
+    // Spoken words come through speech recognition: names and short words are often misheard ("Grok" as "grok it",
+    // "remind" as "rewind"). Read them by sound; on this message only (the system prompt stays cached).
+    const heard = opts.spoken ? '\n(Heard by speech recognition: a word that makes no sense is likely misheard; go by how it sounds and what fits.)' : ''
     // Recent hand-offs (if any) help choose between the same chat and a new one; also on this message only.
     const context = opts.context ? ` ${opts.context}` : ''
     // After a quiet spell the request starts fresh (no stale turns resent uncached).
     this.history = freshHistory(this.history, this.historyAt, Date.now())
-    const messages: Msg[] = [...this.history, { role: 'user', content: `${withoutSecrets(text)}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${note}` }]
+    const messages: Msg[] = [...this.history, { role: 'user', content: `${withoutSecrets(text)}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${heard}${note}` }]
     const toolsUsed: string[] = []
     let finalText = ''
     let shown = ''

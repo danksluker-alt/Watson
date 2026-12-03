@@ -197,7 +197,7 @@ export async function addReminders(helper: Helper, r: { items: ReminderItem[]; l
 
 /** `id`: the exact reminder (from a list Watson showed), so two with the same title in different lists aren't a puzzle. */
 export async function completeReminder(helper: Helper, title: string, id?: string): Promise<string> {
-  const res = await helper.request<{ title: string; list: string }>('reminders.complete', { title, ...(id ? { id } : {}) }, 60_000)
+  const res = await helper.request<{ title: string; list: string }>('reminders.complete', { title, ...(id ? { reminderId: id } : {}) }, 60_000)
   return `Checked off "${res.title}" in ${res.list}.`
 }
 

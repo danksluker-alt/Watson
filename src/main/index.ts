@@ -24,7 +24,8 @@ import { getStock } from './tools/stocks'
 import { addEventAt, addReminders, calendarList, completeReminder, deleteEvent, getCalendar, getReminders, setLinkedCalendars, updateEvent } from './tools/calendar'
 import { CalendarFeeds } from './calendarFeeds'
 import { activeView, cleanToday, viewHints } from '@shared/today'
-import { existingList } from '@shared/reminderList'
+import { dueTime, existingList } from '@shared/reminderList'
+import { dueString, matchRemind, spokenWhen } from '@shared/reminderDue'
 import { focusFromUrl } from '@shared/focus'
 import { FocusWatch } from './focus'
 import { spentToday, usageDays } from './usage'
@@ -681,6 +682,21 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   if (timer?.action === 'cancel' && plainTimers.length === 1) {
     const gone = timerStore.cancel(plainTimers[0].id)
     return done(`Cancelled ${gone.map(timerName).join(', ')}.`, null)
+  }
+  // "Remind me to call mom tomorrow at 5": straight into Apple Reminders, read back, no model call.
+  const remind = matchRemind(text)
+  if (remind) {
+    return later(
+      (async () => {
+        const r = await addReminders(helper, { items: [{ title: remind.title, due: dueString(remind.due) }] })
+        const list = await getReminders(helper, r.list, remind.title).catch(() => null)
+        const panel: Panel | null = list ? { title: 'Reminders', blocks: [{ type: 'reminders', data: list }] } : null
+        if (!r.added.length) return { said: `“${remind.title}” is already in ${r.list}.`, panel }
+        console.log('[watson] reminder added on this Mac')
+        return { said: `Okay, I'll remind you ${spokenWhen(remind.due)}.`, panel }
+      })(),
+      done,
+    )
   }
   const tune = matchMusic(text)
   if (tune) return later(musicNow(tune), done)
@@ -1894,14 +1910,29 @@ function neuralVoiceNow(): string | null {
   return null
 }
 
+/** What each queued sentence shows on screen (as written, links as titles), by its speak id, for the live caption. */
+const sentenceShown = new Map<string, { text: string; pace: number }>()
+
 function speakSentence(said: string) {
   // "45°F" is said "45 degrees" (shared/spokenUnits.ts); the echo log keeps the words as spoken.
   const sentence = spokenUnits(said)
   spokenLog.push({ text: sentence, at: Date.now() })
   recentSpoken()
   const voice = neuralVoiceNow()
-  if (voice) neuralSpeech.speak(`s${++speakSeq}`, sentence, voice, getSettings().neuralSpeed * characterPace(getSettings().voiceCharacter) * (modes.active()?.pace ?? 1))
-  else helper.send('speak', { speakId: `s${++speakSeq}`, text: sentence })
+  const pace = (voice ? getSettings().neuralSpeed : 1) * characterPace(getSettings().voiceCharacter) * (modes.active()?.pace ?? 1)
+  const id = `s${++speakSeq}`
+  sentenceShown.set(id, { text: readable(said), pace })
+  if (sentenceShown.size > 40) sentenceShown.delete(sentenceShown.keys().next().value!)
+  if (voice) neuralSpeech.speak(id, sentence, voice, getSettings().neuralSpeed * characterPace(getSettings().voiceCharacter) * (modes.active()?.pace ?? 1))
+  else helper.send('speak', { speakId: id, text: sentence })
+}
+
+/** How long a sentence takes to say (~2.7 words a second at pace 1; numbers and long words a little longer). */
+const sayMs = (text: string, pace: number) => {
+  const words = text.split(/\s+/).filter(Boolean)
+  const syll = words.reduce((n, w) => n + Math.max(1, Math.round(w.replace(/[^a-z0-9]/gi, '').length / 3.2)), 0)
+  // A little ahead of the voice (about 3 words a second): a caption that lags looks broken, one that leads by a word reads fine.
+  return Math.max(500, Math.round(((words.length * 0.6 + syll * 0.4) / 3.1) * 1000 / Math.max(0.5, pace)))
 }
 
 /** When Watson's voice was last cut short (its answer then stays on screen). */
@@ -1910,6 +1941,8 @@ let speechCutAt = 0
 /** Stops Watson's voice at once, including sentences the natural voice is still making. */
 function stopSpeech() {
   if (speakingActive) speechCutAt = Date.now()
+  sentenceShown.clear()
+  if (store.state.saying) store.set({ saying: null })
   neuralSpeech.cancel()
   helper.send('speak.stop')
 }
@@ -2089,7 +2122,7 @@ function stopListening(cancel: boolean) {
 function goIdle() {
   clearTimer('noSpeech')
   clearTimer('followUp')
-  store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null })
+  store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null, saying: null })
   liveTalk = false
   // A new live call starts counting side remarks from zero.
   silentRun = 0
@@ -2553,18 +2586,24 @@ function onHelperEvent(e: HelperEvent) {
       if (echoCancel !== e.echo) console.log(`[watson] echo cancellation ${e.echo ? 'on' : 'off'}${e.echo ? '' : ': only the hotkey or a click interrupts Watson'}`)
       echoCancel = e.echo
       break
-    case 'speak.start':
+    case 'speak.start': {
       speakingActive = true
       sentenceAt = Date.now()
+      // The live caption follows the voice: the sentence that just started, its words revealed as it's said.
+      const shown = sentenceShown.get(e.id)
+      sentenceShown.delete(e.id)
+      if (shown) store.set({ saying: { text: shown.text, at: Date.now(), ms: sayMs(shown.text, shown.pace) } })
       if (!attention.delivering) attention.touch()
       if (store.state.phase !== 'speaking') store.set({ phase: 'speaking' })
       // In a live conversation you can talk over Watson; after a dictated request the mic stays off.
       // Without echo cancellation the mic would hear Watson as well as you: it opens when Watson is done.
       if (!listening && liveTalk && talkOverOK()) startListening('watch')
       break
+    }
     case 'speak.idle':
       console.log(`[watson] finished speaking${e.stopped ? ' (stopped)' : ''}`)
       speakingActive = false
+      if (store.state.saying) store.set({ saying: null })
       speechEndedAt = Date.now()
       // A stop Watson asked for has already dropped what was queued (stopSpeech); its late "stopped" must not also drop
       // the reply that was queued right after ("Okay, I won't send it." went silent for 15 s).
@@ -5398,6 +5437,8 @@ function configureHelper(s: Settings) {
   // The names people say for their AIs, modes included ("Claude Duet", heard as "Claude Do It").
   const vocabulary = [...new Set(withModes(s.agents).flatMap((a) => [a.name, a.name.split(/[\s(]/)[0], ...(a.aliases ?? []).filter((x) => x.includes(' ')).slice(0, 2)]))]
   vocabulary.push(...wordbookVocabulary(s.wordbook))
+  // Your people (Today) are names the recognizer otherwise spells wrong ("Text Siobhan…").
+  vocabulary.push(...(s.today?.people ?? []).filter((n) => typeof n === 'string' && n.length < 40).slice(0, 20))
   helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * characterPace(s.voiceCharacter) * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
   helper.send('notifications.watch', { on: s.watchNotifications })
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
@@ -6096,6 +6137,17 @@ function registerIpc() {
       return { items: [], lists: [], note: e instanceof Error ? e.message : String(e) }
     }
   })
+  ipcMain.handle('today:setReminderDue', async (_e, id: unknown, due: unknown) => {
+    if (typeof id !== 'string' || !id) return { ok: false, error: 'Which reminder?' }
+    const when = typeof due === 'string' && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(due) ? new Date(dueTime(due)) : null
+    if (due != null && !when) return { ok: false, error: 'That date isn’t right.' }
+    try {
+      await helper.request('reminders.setDue', { reminderId: id.slice(0, 200), due: when ? when.getTime() / 1000 : undefined })
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
   ipcMain.handle('today:complete', async (_e, title: unknown, id: unknown) => {
     try {
       await completeReminder(helper, String(title ?? '').slice(0, 300), typeof id === 'string' ? id.slice(0, 200) : undefined)
@@ -6104,11 +6156,12 @@ function registerIpc() {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   })
-  ipcMain.handle('today:addReminder', async (_e, title: unknown, list: unknown) => {
+  ipcMain.handle('today:addReminder', async (_e, title: unknown, list: unknown, due: unknown) => {
     const t = String(title ?? '').trim().slice(0, 300)
     if (!t) return { ok: false, error: 'Type what to be reminded of.' }
+    const when = typeof due === 'string' && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(due) ? due : undefined
     try {
-      const r = await addReminders(helper, { items: [{ title: t }], list: typeof list === 'string' && list.trim() ? list.trim() : undefined })
+      const r = await addReminders(helper, { items: [{ title: t, ...(when ? { due: when } : {}) }], list: typeof list === 'string' && list.trim() ? list.trim() : undefined })
       return r.added.length ? { ok: true } : { ok: false, error: `“${t}” is already in ${r.list}.` }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }

@@ -461,6 +461,8 @@ export type UIState = {
   expanded: boolean
   transcript: string
   reply: string
+  /** The sentence Watson's voice is saying now (from its start): the live caption reveals its words at the voice's pace. */
+  saying?: { text: string; at: number; ms: number } | null
   activity: Activity[]
   panel: Panel | null
   /** Coding agents working (or finished in the last half hour) and plan limits. */
@@ -850,7 +852,10 @@ export type WatsonAPI = {
   /** Ticks a reminder off (by its title, as the helper finds it). */
   completeReminder: (title: string, id?: string) => Promise<{ ok: boolean; error?: string }>
   /** Adds one reminder from a Today card. */
-  addTodayReminder: (title: string, list?: string) => Promise<{ ok: boolean; error?: string }>
+  /** `due`: local YYYY-MM-DD or YYYY-MM-DDTHH:mm. */
+  addTodayReminder: (title: string, list?: string, due?: string) => Promise<{ ok: boolean; error?: string }>
+  /** A new date for one open reminder (null = no date). */
+  setReminderDue: (id: string, due: string | null) => Promise<{ ok: boolean; error?: string }>
   /** Reads the Mac's Focus again now. */
   refreshFocus: () => void
   /** Answer what an AI is waiting for (its card): `hash` is the version on screen (an older one is refused). */

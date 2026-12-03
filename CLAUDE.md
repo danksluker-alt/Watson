@@ -1368,3 +1368,23 @@
   instant). Back: `leave` blurs the words into black, then it shrinks into the notch. The page's parts are in
   `.cp[data-motion]` CSS (one-shot only). Today's "Added" badge is its own `.rem-fresh` (the title's ::after is the
   strike-through line).
+- Reminder dates (`src/shared/reminderDue.ts`, pure, tested): `parseDueText` reads a time from typed words ("call the bank
+  tomorrow at 5pm" → title + due; a passed time with no date = tomorrow), `quickDues` (Later today / Tonight / Tomorrow / This
+  weekend / Next week), `dueLabel`, `matchRemind` (voice fast path in `quickAction`: "remind me to X at 6" → `addReminders`,
+  no model call, said "Okay, I'll remind you …" via `spokenWhen`; lists, places and repeats go to the model). Today's
+  reminders card: the add box shows the read date as a chip, a calendar button opens `DuePicker` (DuePicker.tsx: quick
+  picks, date + time with an "At a time" switch, No date, Cancel; it scrolls the page clear of the Ask box once opened);
+  a row's date is a button (`.rem-when`, "Add date" on hover takes no room otherwise) → IPC `today:setReminderDue` →
+  helper `reminders.setDue {reminderId, due}`.
+- Helper requests: never pass a record's id as `id`: `Helper.request` writes the request id over it. Reminders use
+  `reminderId` (`reminders.setDue`, `reminders.complete`, which until then had silently fallen back to the title), events
+  `eventId`.
+- Speech is never clipped: the helper's player callbacks use `.dataPlayedBack` (the old consumed-callback ended a sentence
+  before its last syllable played) and a cold output engine gets 120 ms of silence first. Live caption: `speak.start {id}`
+  sets `UIState.saying {text, at, ms}` (the sentence being said; `sayMs` ≈ 3.1 words/s, a touch ahead of the voice), the
+  overlay shows it with `SpokenLine` (components/Words.tsx: words revealed over `ms`) in a bottom-pinned `.caption.live`
+  (newest line always visible, older lines fade at the top); cleared on idle/stop. After an answer in live talk the
+  listening placeholder says "Your turn…".
+- Hearing: spoken turns carry a note that the words came through speech recognition (read misheard words by sound; on
+  the message, not the cached prompt). Recognizer: `contextualStrings` (names first, up to 100) include Today's people;
+  `taskHint = .dictation` for real listens.

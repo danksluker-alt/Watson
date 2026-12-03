@@ -26,7 +26,7 @@ import { Blocks } from './widgets/Blocks'
 import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
 import { FileChip, KindBadge } from './components/FileChip'
-import { Words } from './components/Words'
+import { SpokenLine, Words } from './components/Words'
 import { canDismiss, hoverLine, pillWidth, useHoldToMove, useLive } from './pill'
 import { Light } from './light/Light'
 import { Toolbox } from './Toolbox'
@@ -1379,7 +1379,7 @@ export function Overlay() {
                 >
                   {s.phase === 'listening' && (
                     <div className={s.transcript ? 'transcript' : 'transcript placeholder'}>
-                      {s.transcript ? <Words text={s.transcript} /> : 'Listening…'}
+                      {s.transcript ? <Words text={s.transcript} /> : s.capture === 'live' && s.reply ? 'Your turn…' : 'Listening…'}
                     </div>
                   )}
                   {s.phase === 'thinking' && (
@@ -1388,7 +1388,14 @@ export function Overlay() {
                       <div className="shimmer">{statusText(s)}</div>
                     </>
                   )}
-                  {s.phase === 'speaking' && <div className="caption"><Words text={readable(s.reply)} maxChars={160} /></div>}
+                  {s.phase === 'speaking' &&
+                    (s.saying ? (
+                      <div className={s.saying.text.length > 110 ? 'caption live long' : 'caption live'}>
+                        <SpokenLine text={s.saying.text} at={s.saying.at} ms={s.saying.ms} />
+                      </div>
+                    ) : (
+                      <div className="caption"><Words text={readable(s.reply)} maxChars={160} /></div>
+                    ))}
                 </div>
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}

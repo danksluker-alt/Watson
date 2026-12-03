@@ -13,6 +13,8 @@ import { Worker } from './components/Worker'
 import { Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
 import { AnimatePresence, motion } from 'motion/react'
 import { play } from './sounds'
+import { DuePicker } from './DuePicker'
+import { dueLabel as whenLabel, dueOf, dueString, parseDueText, type Due } from '@shared/reminderDue'
 
 export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -240,6 +242,15 @@ export { EventsCard } from './Schedule'
 
 type Rem = { id: string; title: string; due?: number; list: string; color: string }
 
+/** A calendar page with a small clock: "pick a date and time". */
+const CalendarClock = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" aria-hidden>
+    <path d="M7 13.2H3.6a1.6 1.6 0 0 1-1.6-1.6V4.6A1.6 1.6 0 0 1 3.6 3h7.8A1.6 1.6 0 0 1 13 4.6v1.6M2 6.4h11M5.2 1.8v2.4M9.8 1.8v2.4" />
+    <circle cx="11.6" cy="11.6" r="3" />
+    <path d="M11.6 10.2v1.5l.9.7" />
+  </svg>
+)
+
 /** Open reminders (one list or all), soonest first: tick one off, or add one at the bottom. */
 export function RemindersCard({ list, now, editing, onOverdue }: { list?: string; now: Date; editing: boolean; onOverdue?: (n: number) => void }) {
   const [items, setItems] = useState<Rem[] | null>(null)
@@ -248,6 +259,13 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
   const [ticking, setTicking] = useState<Set<string>>(new Set())
   const [text, setText] = useState('')
   const [err, setErr] = useState('')
+  // When the next one is due: picked in the date picker, else read from the words ("…tomorrow at 5pm").
+  const [due, setDue] = useState<Due | null>(null)
+  // Which date picker is open: 'add' (the new one) or a reminder's id.
+  const [picking, setPicking] = useState<string | null>(null)
+  const typed = useMemo(() => parseDueText(text), [text])
+  const box = useRef<HTMLInputElement>(null)
+  const nextDue = due ?? typed.due
   // What you just added stays at the top (a long list sorted by date would hide one with no date at the end).
   const [added, setAdded] = useState<string[]>([])
   // Rows still celebrating stay in place through a reload (checking one off makes Calendar report a change at once).
@@ -293,12 +311,23 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
     }, 1150)
   }
   const add = async () => {
-    const t = text.trim()
-    if (!t) return
+    if (!text.trim()) return
+    // A date picked by hand keeps the words as typed; a date read from the words leaves them out of the title.
+    const t = due ? text.trim() : typed.title
+    const when = due ?? typed.due
     setText('')
-    const res = await window.watson.addTodayReminder(t, list)
+    setDue(null)
+    setPicking(null)
+    const res = await window.watson.addTodayReminder(t, list, when ? dueString(when) : undefined)
     if (!res.ok) setErr(res.error ?? 'Couldn’t add it.')
     else setAdded((a) => [t.toLowerCase(), ...a].slice(0, 5))
+    load()
+  }
+  const reschedule = async (r: Rem, d: Due | null) => {
+    setPicking(null)
+    setItems((xs) => xs?.map((x) => (x.id === r.id ? { ...x, due: d ? new Date(`${d.date}T${d.time ?? '09:00'}`).getTime() : undefined } : x)) ?? xs)
+    const res = await window.watson.setReminderDue(r.id, d ? dueString(d) : null)
+    if (!res.ok) setErr(res.error ?? 'Couldn’t change the date.')
     load()
   }
 
@@ -327,7 +356,7 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
               <motion.li
                 key={r.id}
                 layout="position"
-                className={`${done ? 'done' : ''}${isNew(r) ? ' fresh' : ''}`}
+                className={`${done ? 'done' : ''}${isNew(r) ? ' fresh' : ''}${picking === r.id ? ' picking' : ''}`}
                 style={{ '--c': r.color } as React.CSSProperties}
                 // Folds away once it's done: fades, slides a touch and closes its height.
                 exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, x: 12, transition: { duration: 0.34, ease: [0.4, 0, 0.2, 1] } }}
@@ -358,13 +387,22 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
                     {r.title}
                     {isNew(r) && <i className="rem-fresh">Added</i>}
                   </b>
-                  {(d || !list) && (
+                  {(d || !list || !editing) && (
                     <span className={d?.overdue ? 'overdue' : d?.soon ? 'soon' : ''}>
-                      {d?.text}
+                      {!editing && !done ? (
+                        <button type="button" className={`rem-when${d ? '' : ' empty'}`} onClick={() => setPicking(picking === r.id ? null : r.id)} aria-label={d ? `Change when: ${d.text}` : `Add a date to ${r.title}`} aria-expanded={picking === r.id}>
+                          {d ? d.text : 'Add date'}
+                        </button>
+                      ) : (
+                        d?.text
+                      )}
                       {!list && r.list ? `${d ? ' · ' : ''}${r.list}` : ''}
                     </span>
                   )}
                 </span>
+                <AnimatePresence>
+                  {picking === r.id && <DuePicker key="pick" value={dueOf(r.due)} onPick={(x) => void reschedule(r, x)} onClose={() => setPicking(null)} />}
+                </AnimatePresence>
               </motion.li>
             )
           })}
@@ -385,9 +423,49 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
           }}
         >
           <Plus size={11} />
-          <input value={text} onChange={(e) => (setText(e.target.value), setErr(''))} placeholder={`Add to ${list ?? 'Reminders'}…`} aria-label={`Add to ${list ?? 'Reminders'}`} />
+          <input ref={box} value={text} onChange={(e) => (setText(e.target.value), setErr(''))} placeholder={`Add to ${list ?? 'Reminders'}…`} aria-label={`Add to ${list ?? 'Reminders'}`} />
+          <AnimatePresence initial={false}>
+            {nextDue && (
+              <motion.span
+                key="chip"
+                className={`rem-due-chip${due ? '' : ' read'}`}
+                initial={{ opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.85 }}
+                transition={{ type: 'spring', visualDuration: 0.22, bounce: 0.2 }}
+              >
+                <button type="button" onClick={() => setPicking(picking === 'add' ? null : 'add')} title={due ? 'Change when' : 'Read from what you typed: click to change'}>
+                  {whenLabel(nextDue)}
+                </button>
+                {due && (
+                  <button type="button" className="x" aria-label="No date" onClick={() => setDue(null)}>
+                    <Close size={8} />
+                  </button>
+                )}
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <button type="button" className={`rem-due-btn${picking === 'add' ? ' on' : ''}`} aria-label="Pick a date and time" title="Pick a date and time" aria-expanded={picking === 'add'} onClick={() => setPicking(picking === 'add' ? null : 'add')}>
+            <CalendarClock />
+          </button>
         </form>
       )}
+      <AnimatePresence>
+        {!editing && picking === 'add' && (
+          <DuePicker
+            key="pick-add"
+            value={nextDue}
+            onPick={(x) => {
+              // A date read from the words and then changed here: the words leave the title, the pick wins.
+              if (!due && typed.due) setText(typed.title)
+              setDue(x)
+              setPicking(null)
+              box.current?.focus()
+            }}
+            onClose={() => setPicking(null)}
+          />
+        )}
+      </AnimatePresence>
       {err && <div className="card-err">{err}</div>}
     </>
   )

@@ -24463,3 +24463,279 @@ button.tb-row:hover,
 .chat-pop:hover {
   color: var(--label);
 }
+
+/* ---- Today reminders: when it's due (DuePicker.tsx) ---- */
+.rem-add {
+  padding-right: 5px;
+}
+.rem-due-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--label-3);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.rem-due-btn:hover,
+.rem-due-btn.on {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+}
+.rem-due-btn.on {
+  color: rgb(var(--accent-rgb));
+}
+.rem-due-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: rgb(var(--accent-rgb));
+  white-space: nowrap;
+}
+/* Read from the words (not picked): a quieter outline, so it's clear Watson guessed it. */
+.rem-due-chip.read {
+  background: none;
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.45);
+}
+.rem-due-chip button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 11px var(--font);
+  padding: 0 9px;
+  height: 100%;
+  cursor: pointer;
+}
+.rem-due-chip button.x {
+  padding: 0 7px 0 0;
+  margin-left: -4px;
+  opacity: 0.7;
+}
+.rem-due-chip button.x:hover {
+  opacity: 1;
+}
+/* The date under a reminder is a button: click to change it. */
+.rem-when {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.rem-when:hover {
+  color: var(--label);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* "Add date" takes no room until the row is hovered (a hidden one left a gap before the list's name). */
+.rem-when.empty {
+  display: inline-block;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+  opacity: 0;
+  transition: opacity 0.15s, max-width 0.2s ease, margin 0.2s ease;
+}
+.rem-list li:hover .rem-when.empty,
+.rem-list li.picking .rem-when.empty,
+.rem-when.empty:focus-visible {
+  max-width: 80px;
+  margin-right: 6px;
+  opacity: 1;
+}
+.rem-list li.picking {
+  flex-wrap: wrap;
+}
+.due-pick {
+  flex-basis: 100%;
+  overflow: hidden;
+  /* Scrolled into view clear of the dashboard's floating Ask box. */
+  scroll-margin-bottom: 104px;
+}
+.due-inner {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 10px;
+}
+.due-quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+.due-quick button {
+  display: grid;
+  gap: 1px;
+  text-align: left;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.due-quick button b {
+  font: 600 12px var(--font);
+}
+.due-quick button span {
+  font: 11px var(--font);
+  color: var(--label-3);
+}
+.due-quick button:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.due-quick button.on {
+  background: rgba(var(--accent-rgb), 0.2);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5);
+}
+.due-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.due-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label-3);
+  transition: opacity 0.15s;
+}
+.due-field:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5);
+}
+.due-field.off {
+  opacity: 0.45;
+}
+.due-field input {
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--label);
+  font: 12.5px var(--font);
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+}
+.due-field input::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+  cursor: pointer;
+}
+.due-time-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px 0 2px;
+  border: 0;
+  background: none;
+  color: var(--label-2, rgba(255, 255, 255, 0.6));
+  font: 12px var(--font);
+  cursor: pointer;
+}
+.due-time-toggle.on {
+  color: var(--label);
+}
+.due-switch {
+  display: inline-block;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  flex: none;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.due-switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.due-switch.on {
+  background: rgb(var(--accent-rgb));
+}
+.due-switch.on i {
+  transform: translateX(12px);
+}
+.due-set {
+  margin-left: auto;
+  height: 30px;
+  padding: 0 14px;
+  font: 600 12px var(--font);
+}
+.due-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 11.5px var(--font);
+  color: var(--label-3);
+}
+.due-foot span {
+  flex: 1;
+}
+.due-foot button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--label-2);
+  font: inherit;
+  cursor: pointer;
+}
+.due-foot button:hover {
+  color: var(--label);
+}
+.due-foot .due-clear {
+  color: var(--red);
+}
+
+/* The live caption (SpokenLine): the sentence being said, pinned to the bottom so the newest words are always in view;
+   earlier lines move up and fade under the top edge. Never clipped at the end like a line clamp. */
+.caption.live {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(1.38em * 3);
+  overflow: hidden;
+  -webkit-line-clamp: unset;
+}
+.caption.live.long {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 0.9em);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 0.9em);
+}
+.caption.live .spoken-line {
+  display: block;
+  animation: spoken-in 0.26s ease-out both;
+}
+@keyframes spoken-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+    filter: blur(3px);
+  }
+}
