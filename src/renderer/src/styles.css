@@ -4694,11 +4694,11 @@ html[data-view='home'] body {
   color: #fff;
 }
 
-/* Live talk: frosted glass with a soft, cool glow (not a solid gradient). */
-.pill-quick.live {
+/* Live talk and the dashboard button: one look, frosted glass with a soft, cool glow (not a solid gradient). */
+.pill-quick {
   transition: background 0.25s, color 0.25s, box-shadow 0.3s;
 }
-.pill-quick.live:hover {
+.pill-quick:hover {
   color: #fff;
   background:
     radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.06) 60%),
@@ -20651,23 +20651,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   }
 }
 
-/* The dashboard button wears the live talk button's look: frosted glass with the same soft cool glow when hovered
-   (pill and notch shortcuts), and the same ring + glow as Watson's head on a real notch. */
-.pill-quick:not(.live) {
-  transition: background 0.25s, color 0.25s, box-shadow 0.3s;
-}
-.pill-quick:not(.live):hover {
-  color: #fff;
-  background:
-    radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.06) 60%),
-    linear-gradient(160deg, rgba(178, 160, 255, 0.35), rgba(120, 190, 255, 0.25));
-  box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.55),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
-    0 0 10px rgba(170, 160, 255, 0.45),
-    0 0 22px rgba(120, 190, 255, 0.22);
-  clip-path: inset(1.5px -80px -80px -80px);
-}
+/* On a real notch the dashboard corner wears the same ring + glow as Watson's head. */
 .pair-dash {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
