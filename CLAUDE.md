@@ -99,9 +99,9 @@
   tool `note`). "user is in Provo, Utah" goes on the per-turn note, never the cached system prompt; web
   search gets `user_location`. Log states only. Info.plist keys: helper/Info.plist, electron-builder.yml,
   patch-electron-plist.sh. Fake helper: `tests/fixtures/location-provo.json`, POST `/location` turns it on/off.
-- Dashboard Widgets tab "Watson" tiles: `pickTiles` (`src/shared/tiles.ts`: widget kinds only, newest per
-  city/symbol, max 8, minus `hiddenTiles`) → `tiles:get` rebuilds them live with `paramsOf`/`buildWidget`
-  (cached per `REFRESH`). `WatsonTiles.tsx` draws 1×1 squares on the Mac widgets' grid.
+- Auto "Watson" tiles: `pickTiles` (`src/shared/tiles.ts`: widget kinds only, newest per city/symbol, max 8, minus
+  `hiddenTiles`) → `tiles:get` rebuilds them live with `paramsOf`/`buildWidget` (cached per `REFRESH`); shown by Today's
+  "Widget grid" card (`WidgetsCard`).
 - Free data services (weather, stocks) go through `fetchRetry` (`src/main/tools/net.ts`): 6 s limit, three
   tries with growing pauses (Wi-Fi after wake), and a plain "can't reach the internet" message. A second hotkey press within 1.5 s of the one
   that sent a request is ignored (double press), not treated as cancel.
@@ -181,7 +181,7 @@
   = confirmed when created (`host.confirm`), then a one-minute `confirm` that auto-proceeds, skipped if
   another confirmation is showing). Missed runs (Watson closed, Mac asleep: `powerMonitor` resume, >2 min
   late) never run late; one-offs store their date. Delete needs an id or 3+ letters; several or "all" ask
-  first. Dashboard: Widgets → Automations.
+  first. Dashboard: Automations.
 - Unsent words: the open draft (`draft`, synced as you type via `ui:draftText`, flushed on Esc/close) and
   put-away words (`parked`, its own slot). Esc, clicking away (overlay blur) or going live moves the draft into
   `parked` (joined to what's there); the pill shows it (tone `unsent`) and a click reopens it (`openDraft`).
@@ -194,7 +194,7 @@
   `src/shared/routines.ts` runs a phrase said on its own before any model call (`runRoutineNow` in index.ts);
   `brief.ts` gathers steps (news: `news.ts`, RSS parsed by `src/shared/rss.ts`, BBC/NPR/NYT/Guardian/ESPN;
   AP and Reuters have no public feed) and speaks a local template; only headlines get one Haiku call
-  (`brain.summarizeHeadlines`). Editor: `Routines.tsx` in Widgets → Automations.
+  (`brain.summarizeHeadlines`). Editor: `Routines.tsx` in Automations.
 - Chores (`src/main/chores.ts`, tools listed in brain via `CHORE_TOOLS`, run through `host.chore`):
   `mac_tuneup` (`tuneup.ts`, parsers in `src/shared/tuneupParse.ts`; caches = ~/Library/Caches folders of
   non-running, non-Apple apps; force quit needs a second confirm), `tidy_desktop` (`desktopTidy.ts`, moves
@@ -246,7 +246,7 @@
   `MacWidgets.tsx` (refresh 90 s + on focus while visible, memory only). A tile click → `macWidgets:ask` sets
   `widgetFocus`; that turn's `desktop_widgets` reads only that id (`readOneWidget`). Pinned mirrors are
   `WidgetKind` `macWidget` (params id/name/w/h; a missing id is re-found by name + size). `pin_widget`
-  `desktop_widget` → `pinMacWidget` (`findMacWidget`; screen `dashboard` opens the Widgets tab via `homeFocus`).
+  `desktop_widget` → `pinMacWidget` (`findMacWidget`; screen `dashboard` adds Today's Desktop widgets card and shows it via `homeFocus`).
   No public way to open the widget gallery, so the + tile shows the three steps.
 - First-run setup: `src/main/onboarding.ts` (`Setup`), scripted cards (`setup` block, `widgets/Setup.tsx`),
   `onboarded` flag; closing the panel (dismiss) ends it, another turn only pauses it. Asks only what can't be a
@@ -333,10 +333,23 @@
 - Dashboard Watson widgets: a user layout in settings `dashboardWidgets` ({id, kind, params, size}); pure
   reducers, `seedLayout` (first read: old auto tiles minus `hiddenTiles`, minus the time-zone-guess city when a
   "here" weather exists; else `defaultLayout`) and `DASH_KINDS` in `src/shared/tiles.ts`. Main: `Dashboard`
-  (`src/main/dashboard.ts`, live data cached per kind at `REFRESH`). Renderer: `WatsonTiles.tsx` (grid with
-  spans, Edit = wiggle + drag reorder + ⊖, right-click menu), `WidgetGallery.tsx`, size variants in
-  `widgets/DashTile.tsx`. Brain: `pin_widget` with screen "dashboard" adds/removes (no extra tool); unpin
-  with nothing floating falls back to the dashboard.
+  (`src/main/dashboard.ts`, live data cached per kind at `REFRESH`). Now only the store behind web clips (a Today web
+  card's `params.clip` = its id) and the Widget grid card; the old Widgets page (`WatsonTiles.tsx`) is gone. Size variants
+  in `widgets/DashTile.tsx`. Brain: `pin_widget` with screen "dashboard" adds/removes on Today (no extra tool); unpin
+  with nothing floating falls back to Today.
+- Today is where widgets live (the Widgets page became Automations): any `DASH_KINDS` widget is a `widget` card with a
+  look (`WIDGET_LOOKS` in shared/today.ts: Small = quarter width + small tile, Medium = half + medium, Large = half +
+  large (2 rows), Wide = full + medium; `looksFor(kind)` = the sizes that kind draws, `fitTile`) on a 4-column grid
+  (2 under 760 px; `shownSizes` packs rows of 4 units, a lone half fills its row). `section` cards are your own titles:
+  the cards after one belong to it (`groupsOf`/`unfolded`/`sectionEnd`, `addSection`/`renameSection`/`toggleSection`
+  (fold, count shown)/`moveSection` (with its cards)/`moveToSection`/`removeSection` (title only, or with cards));
+  `SectionRow` in Today.tsx (+ adds into that section, double-click renames). One gallery for everything
+  (`WidgetGallery` with `looks`, `extras` = Today's addable cards (`CardPane`) and Section (`SectionPane`) in
+  TodaySheets.tsx; previews drag onto the page or a section title; a pick goes after the last one). Widget cards
+  (`WidgetCard` in TodayCards.tsx: a div with role=button, since a note's tile holds its own box) open their app; menu =
+  Refresh, looks, Edit widget…, Change area… (web). Watson's adds (`src/main/todayWidgets.ts`: `addTodayWidget`,
+  `removeTodayWidgets`, `addTodayClip` (voice web clips via `onClip`), `ensureMacCard`) go to the active view and bump
+  `settings.todayRev`, which makes an open Today reload. The `widgets` tab key still works: Today + the gallery.
 - Widget icons: presets draw real logos (`BRAND` in `widgets/DashTile.tsx`, simple-icons CC0, only the imported
   ones are bundled); other sites show their own icon (`siteIcon` in `src/main/siteIcon.ts`: apple-touch-icon / largest
   `<link rel=icon>` / favicon.ico via `iconCandidates`, cached in userData/site-icons; off under WATSON_FAKE_OS).
@@ -729,8 +742,9 @@
   ModeConfigurations.json every 30 s (needs Full Disk Access; EPERM = `access: 'denied'`, never prompts), or a Shortcuts
   automation opening `watson://focus?name=Work` / `?off` (`open-url`, `protocols` in electron-builder.yml); the later
   change wins → `UIState.focus`. Names only, logged as on/off. e2e: `globalThis.__watsonOpenUrl`.
-- Dashboard places: five in the sidebar (`NAV` in Home.tsx: Today, Conversation, AI agents, Widgets, Library). Widgets
-  holds Widgets/Automations and Library holds Saved/Files/Brain (`SECTIONS`, picked in the header's `.sub-tabs`).
+- Dashboard places: five in the sidebar (`NAV` in Home.tsx: Today, Conversation, AI agents, Automations, Library). AI
+  agents and Library have sections (`SECTIONS`, picked in the header's `.sub-tabs`); desktop widget mirrors are Today's
+  "Desktop widgets" card (`mac`).
   Tab keys are unchanged (`homeFocus`, the `watson` tool and Today's links still name a section; `placeOf` finds its
   place). A sidebar click opens the place's first section. e2e: `goTab(win, name)`.
 - Now playing: helper `NowPlayingWatch` (DistributedNotificationCenter `com.spotify.client.PlaybackStateChanged` and
@@ -1166,7 +1180,7 @@
   or anywhere over an open panel), `holdMenubar` keeps `menubarDown` until the pointer has been off it 0.3 s.
 - Today header: Focus, notifications and Edit are icon-only circles in `.today-tools` (`.tool-dot`; words in tooltips; the
   Focus name in `data-focus`). For you has no row on the page: `TodayPage` hands its asks to Home (`onSuggestions`), shown as
-  `.ask-ideas` above the Ask box only while it's focused and empty. The hero is a window-drag area: anything clickable in it
+  `.ask-ideas` above the Ask box only while it's focused and empty (the Brain's daily idea joins them; never a card). The hero is a window-drag area: anything clickable in it
   needs `-webkit-app-region: no-drag` (tests can't feel drag areas).
 - Calendar editing: helper `calendar.update {eventId, occ, title?, start?, end?, allDay?, location?, calendar?, span}` /
   `calendar.delete` / `calendar.list` (EventKit; `occ` finds one day of a repeating event; a read-only calendar is an

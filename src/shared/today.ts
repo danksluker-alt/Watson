@@ -3,6 +3,8 @@
 // no Electron): layouts, edits, which view a Focus means, and the "moment" a class or meeting is happening.
 // Saved in settings `today`; `cleanToday` repairs anything old or hand-edited (the first version had four fixed
 // views and `view: 'auto'`).
+import type { TileSize } from './types'
+import { DASH_KINDS } from './tiles.ts'
 
 /** A view's id: 'all' always exists; the built-ins are 'school', 'work', 'personal'; your own are `v-…`. */
 export type TodayView = string
@@ -20,11 +22,13 @@ const BUILT_IN_DEFS: Record<string, ViewDef> = {
   personal: { id: 'personal', name: 'Personal', icon: 'personal' },
 }
 
-/** What a card shows. `reminders` can be pinned to one Reminders list ("School"). */
-/** Modes live in Watson's face menu and notifications behind the bell in the header, so neither is a card (saved
- *  layouts that still have one simply drop it). */
-export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'widgets' | 'agents' | 'insights' | 'suggestion' | 'inbox' | 'people' | 'widget'
-export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'done', 'widgets', 'agents', 'insights', 'suggestion', 'widget']
+/** What a card shows. `reminders` can be pinned to one Reminders list ("School"). A `section` is a title of your own
+ *  ("School stuff") that groups the cards after it, up to the next section; it can be folded away. `mac` mirrors the
+ *  Mac's own desktop widgets. `widget` is any of Watson's widgets (weather, a stock, a website…) at any size. */
+/** Modes live in Watson's face menu and notifications behind the bell in the header, and suggestions in the Ask box, so
+ *  none of them is a card (saved layouts that still have one simply drop it). */
+export type CardKind = 'now' | 'events' | 'reminders' | 'done' | 'widgets' | 'agents' | 'insights' | 'inbox' | 'people' | 'widget' | 'section' | 'mac'
+export const CARD_KINDS: CardKind[] = ['now', 'events', 'reminders', 'inbox', 'people', 'done', 'widgets', 'agents', 'insights', 'mac', 'widget', 'section']
 export const CARD_INFO: Record<CardKind, { title: string; about: string; multiple?: boolean; size: CardSize }> = {
   now: { title: 'Right now', about: 'AIs working, questions waiting on you, timers', size: 'full' },
   events: { title: 'Schedule', about: 'Today on a time line, from the calendars you pick for this view', size: 'full' },
@@ -32,28 +36,54 @@ export const CARD_INFO: Record<CardKind, { title: string; about: string; multipl
   inbox: { title: 'Inbox', about: 'Your newest mail, unread first', size: 'half' },
   people: { title: 'People', about: 'Who you text most, one tap opens the chat', size: 'half' },
   done: { title: 'Done for you', about: 'What Watson did today', size: 'half' },
-  widgets: { title: 'Widgets', about: 'Your first dashboard widgets', size: 'half' },
+  widgets: { title: 'Widget grid', about: 'Widgets Watson added for you, in a grid', size: 'half' },
   agents: { title: 'AI team', about: 'Who is working, and a click to their desks', size: 'half' },
   insights: { title: 'This week', about: 'Requests, hand-offs, streak and cost', size: 'full' },
-  suggestion: { title: 'Suggestion', about: 'One idea from your Brain', size: 'full' },
-  widget: { title: 'Widget', about: 'Weather, stocks, a clock and more, right on Today', multiple: true, size: 'half' },
+  mac: { title: 'Desktop widgets', about: 'Your Mac’s own widgets, mirrored live', size: 'full' },
+  widget: { title: 'Widget', about: 'Weather, stocks, a clock, a website and more', multiple: true, size: 'half' },
+  section: { title: 'Section', about: 'A title of your own over the cards below it', multiple: true, size: 'full' },
 }
 
-/** Widgets that can sit on Today as cards of their own (drawn like the dashboard's), and the one thing each asks. */
-export const TODAY_WIDGETS: { kind: string; name: string; about: string; param?: { key: string; label: string; placeholder: string } }[] = [
-  { kind: 'weather', name: 'Weather', about: 'Here, or any city', param: { key: 'location', label: 'City', placeholder: 'Where you are (leave empty)' } },
-  { kind: 'clock', name: 'World Clock', about: 'Times in other cities', param: { key: 'cities', label: 'Cities', placeholder: 'London, Tokyo' } },
-  { kind: 'stock', name: 'Stocks', about: 'A price and its day', param: { key: 'symbol', label: 'Symbol', placeholder: 'AAPL' } },
-  { kind: 'nowPlaying', name: 'Now Playing', about: 'Your music, with play and skip' },
-  { kind: 'notes', name: 'Notes', about: 'Your latest notes' },
-  { kind: 'battery', name: 'Battery', about: 'Charge and time left' },
-  { kind: 'timers', name: 'Timers', about: 'What’s counting down' },
-]
+/** The kinds a widget card can be (every widget of the old Widgets page): Watson's own, and websites. */
+export const WIDGET_KINDS = DASH_KINDS.map((k) => k.kind)
 
-export type CardSize = 'half' | 'full'
+/** How a widget sits on Today: Small (a quarter of the row, square), Medium (half, short), Large (half, tall) or Wide
+ *  (the whole row). Only the looks a kind has are offered (a clock has no Large). */
+export type WidgetLook = 'small' | 'medium' | 'large' | 'wide'
+export const WIDGET_LOOKS: { id: WidgetLook; name: string; size: CardSize; tile: TileSize }[] = [
+  { id: 'small', name: 'Small', size: 'quarter', tile: 'small' },
+  { id: 'medium', name: 'Medium', size: 'half', tile: 'medium' },
+  { id: 'large', name: 'Large', size: 'half', tile: 'large' },
+  { id: 'wide', name: 'Wide', size: 'full', tile: 'medium' },
+]
+export function looksFor(kind: string): WidgetLook[] {
+  const sizes = DASH_KINDS.find((k) => k.kind === kind)?.sizes ?? []
+  return WIDGET_LOOKS.filter((l) => sizes.includes(l.tile)).map((l) => l.id)
+}
+/** A widget card's look, from its width and tile size. */
+export function lookOf(c: Pick<TodayCard, 'size' | 'tile'>): WidgetLook {
+  if (c.size === 'quarter') return 'small'
+  if (c.size === 'full') return 'wide'
+  return c.tile === 'large' ? 'large' : 'medium'
+}
+
+/** A quarter of the row (small widgets only), half, or the whole row. */
+export type CardSize = 'quarter' | 'half' | 'full'
 /** `hours`: how many hours the Schedule card shows (its height, dragged from its corner); 4–12, unset = automatic. */
 /** `height`: a card's height in points, dragged from its corner (140–1200; unset = fits its content). */
-export type TodayCard = { id: string; kind: CardKind; size: CardSize; list?: string; hours?: number; height?: number; widget?: { kind: string; params: Record<string, string> } }
+/** `title`/`collapsed`: a section's own title, and whether its cards are folded away. `tile`: a widget's drawing size. */
+export type TodayCard = {
+  id: string
+  kind: CardKind
+  size: CardSize
+  list?: string
+  hours?: number
+  height?: number
+  widget?: { kind: string; params: Record<string, string> }
+  tile?: TileSize
+  title?: string
+  collapsed?: boolean
+}
 
 /** A calendar shown on Today: an Apple one by its name, or a linked feed (Google, Outlook…) by its id. */
 export type CalendarKey = `apple:${string}` | `feed:${string}`
@@ -87,6 +117,8 @@ export type TodayPrefs = {
 let seq = 0
 const newId = (kind: string) => `${kind}-${Date.now().toString(36)}${(++seq).toString(36)}`
 const card = (kind: CardKind, size: CardSize, list?: string): TodayCard => ({ id: `${kind}${list ? `-${list.toLowerCase()}` : ''}`, kind, size, ...(list ? { list } : {}) })
+const section = (title: string): TodayCard => ({ id: `s-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, kind: 'section', size: 'full', title })
+const small = (kind: string, params: Record<string, string> = {}): TodayCard => ({ id: `w-${kind}`, kind: 'widget', size: 'quarter', tile: 'small', widget: { kind, params } })
 
 /** Starting layouts: every view leads with what's live and the day's schedule, then its own things. */
 export function defaultLayout(view: TodayView): TodayCard[] {
@@ -97,10 +129,15 @@ export function defaultLayout(view: TodayView): TodayCard[] {
         card('events', 'full'),
         card('reminders', 'half'),
         card('inbox', 'half'),
+        section('At a glance'),
+        small('weather'),
+        small('clock', { cities: 'London,Tokyo' }),
+        small('battery'),
+        small('nowPlaying'),
+        section('People and AIs'),
         card('people', 'half'),
-        card('done', 'half'),
         card('agents', 'half'),
-        card('widgets', 'half'),
+        card('done', 'half'),
         card('insights', 'full'),
       ]
     case 'school':
@@ -108,7 +145,7 @@ export function defaultLayout(view: TodayView): TodayCard[] {
     case 'work':
       return [card('now', 'full'), card('events', 'full'), card('inbox', 'half'), card('reminders', 'half', 'Work'), card('people', 'half'), card('agents', 'half')]
     case 'personal':
-      return [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('people', 'half'), card('inbox', 'half'), card('insights', 'full')]
+      return [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('people', 'half'), small('weather'), small('nowPlaying'), card('inbox', 'half'), card('insights', 'full')]
     default:
       return [card('now', 'full'), card('events', 'full'), card('reminders', 'half'), card('done', 'half')]
   }
@@ -160,10 +197,20 @@ const cleanName = (v: unknown, n = 40) => (typeof v === 'string' ? v.replace(/\s
 
 function cleanWidget(w: unknown): TodayCard['widget'] | null {
   const o = w as TodayCard['widget']
-  if (!o || !TODAY_WIDGETS.some((x) => x.kind === o.kind)) return null
+  if (!o || !(WIDGET_KINDS as string[]).includes(o.kind)) return null
   const params: Record<string, string> = {}
-  for (const [k, v] of Object.entries(o.params ?? {})) if (typeof v === 'string' && v.trim() && /^[a-z]{1,12}$/i.test(k)) params[k] = v.trim().slice(0, 120)
+  // A website widget keeps its address (often long after sign-in) and the id of its saved area (`clip`).
+  for (const [k, v] of Object.entries(o.params ?? {})) if (typeof v === 'string' && v.trim() && /^[a-z]{1,12}$/i.test(k)) params[k] = v.trim().slice(0, k === 'url' ? 2048 : 120)
+  if (o.kind === 'web' && !params.clip) return null
   return { kind: o.kind, params }
+}
+
+/** A tile size the widget's kind has (else the nearest smaller one). */
+function fitTile(kind: string, tile: unknown, size: CardSize): TileSize {
+  const sizes = DASH_KINDS.find((k) => k.kind === kind)?.sizes ?? ['small', 'medium']
+  const want: TileSize = tile === 'small' || tile === 'medium' || tile === 'large' ? tile : size === 'quarter' ? 'small' : 'medium'
+  if (sizes.includes(want)) return want
+  return want === 'large' && sizes.includes('medium') ? 'medium' : 'small'
 }
 
 function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
@@ -174,7 +221,10 @@ function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
     .map((c) => ({
       id: typeof c.id === 'string' && c.id ? c.id.slice(0, 60) : newId(c.kind),
       kind: c.kind,
-      size: (c.size === 'full' ? 'full' : 'half') as CardSize,
+      // Only a widget can be a quarter; a section always spans the row.
+      size: (c.kind === 'section' || c.size === 'full' ? 'full' : c.size === 'quarter' && c.kind === 'widget' ? 'quarter' : 'half') as CardSize,
+      ...(c.kind === 'section' ? { title: cleanName(c.title) || 'Section', ...(c.collapsed === true ? { collapsed: true } : {}) } : {}),
+      ...(c.kind === 'widget' && cleanWidget(c.widget) ? { tile: fitTile(c.widget!.kind, c.tile, c.size === 'full' ? 'full' : c.size === 'quarter' ? 'quarter' : 'half') } : {}),
       ...(typeof c.list === 'string' && c.list.trim() ? { list: c.list.trim().slice(0, 60) } : {}),
       ...(c.kind === 'widget' && cleanWidget(c.widget) ? { widget: cleanWidget(c.widget)! } : {}),
       ...(c.kind === 'events' && typeof c.hours === 'number' && c.hours >= 4 && c.hours <= 12 ? { hours: Math.round(c.hours) } : {}),
@@ -188,7 +238,7 @@ function cleanCards(list: unknown, fallback: TodayCard[]): TodayCard[] {
       seen.add(c.id)
       return true
     })
-    .slice(0, 24)
+    .slice(0, 40)
 }
 
 /** Saved prefs made safe: unknown cards dropped, repeats of single cards removed, missing views refilled. */
@@ -322,11 +372,12 @@ export function replaceCard(p: TodayPrefs, view: TodayView, id: string, kind: Ca
 }
 
 /** Swaps a card for a widget card in the same place. */
-export function replaceWithWidget(p: TodayPrefs, view: TodayView, id: string, kind: string, params: Record<string, string> = {}): TodayPrefs {
+export function replaceWithWidget(p: TodayPrefs, view: TodayView, id: string, kind: string, params: Record<string, string> = {}, look?: WidgetLook): TodayPrefs {
   const have = cardsOf(p, view)
   const at = have.findIndex((c) => c.id === id)
+  const old = have[at]
   const without = at < 0 ? p : withLayout(p, view, have.filter((c) => c.id !== id))
-  return addWidget(without, view, kind, params, at < 0 ? undefined : at)
+  return addWidget(without, view, kind, params, at < 0 ? undefined : at, look ?? (old ? (old.kind === 'widget' ? lookOf(old) : old.size === 'full' ? 'wide' : 'medium') : 'medium'))
 }
 
 /** Adds a card (at the end, or at `at`); a single card already there just stays. */
@@ -339,25 +390,154 @@ export function addCard(p: TodayPrefs, view: TodayView, kind: CardKind, list?: s
   return withLayout(p, view, next)
 }
 
-/** A widget as a card of its own ("Weather in Lisbon"), half width. */
-export function addWidget(p: TodayPrefs, view: TodayView, kind: string, params: Record<string, string> = {}, at?: number): TodayPrefs {
+/** A widget as a card of its own ("Weather in Lisbon") in the look asked for (Medium when unsaid). */
+export function addWidget(p: TodayPrefs, view: TodayView, kind: string, params: Record<string, string> = {}, at?: number, look: WidgetLook = 'medium'): TodayPrefs {
   const w = cleanWidget({ kind, params })
   if (!w) return p
+  const fits = looksFor(kind)
+  const l = WIDGET_LOOKS.find((x) => x.id === (fits.includes(look) ? look : fits.includes('medium') ? 'medium' : fits[0]))!
   const next = [...cardsOf(p, view)]
-  next.splice(at === undefined ? next.length : Math.max(0, Math.min(next.length, at)), 0, { id: newId(`w-${kind}`), kind: 'widget', size: 'half', widget: w })
+  next.splice(at === undefined ? next.length : Math.max(0, Math.min(next.length, at)), 0, { id: newId(`w-${kind}`), kind: 'widget', size: l.size, tile: fitTile(kind, l.tile, l.size), widget: w })
   return withLayout(p, view, next)
 }
 
-/** A widget card's title: its kind's name, and the city or symbol it shows. */
+/** Changes a widget card's look (Small, Medium, Large, Wide); a look its kind lacks is ignored. */
+export function setWidgetLook(p: TodayPrefs, view: TodayView, id: string, look: WidgetLook): TodayPrefs {
+  const l = WIDGET_LOOKS.find((x) => x.id === look)
+  if (!l) return p
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => (c.id === id && c.kind === 'widget' && c.widget && looksFor(c.widget.kind).includes(look) ? { ...c, size: l.size, tile: l.tile } : c)),
+  )
+}
+
+/** Changes what a widget card shows (another city, symbol, note…), keeping its place and look. */
+export function setWidgetParams(p: TodayPrefs, view: TodayView, id: string, params: Record<string, string>): TodayPrefs {
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => {
+      if (c.id !== id || c.kind !== 'widget' || !c.widget) return c
+      const w = cleanWidget({ kind: c.widget.kind, params: c.widget.kind === 'web' ? { ...c.widget.params, ...params } : params })
+      return w ? { ...c, widget: w } : c
+    }),
+  )
+}
+
+/** A widget card's title: its kind's name, and the city, symbol, note or site it shows. */
 export function widgetTitle(w: { kind: string; params: Record<string, string> }): string {
-  const name = TODAY_WIDGETS.find((x) => x.kind === w.kind)?.name ?? 'Widget'
-  const what = w.params.location || w.params.symbol?.toUpperCase() || ''
+  const name = DASH_KINDS.find((x) => x.kind === w.kind)?.name ?? 'Widget'
+  if (w.kind === 'web') return w.params.name || (w.params.url ? w.params.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] : name)
+  const what = w.params.location || w.params.symbol?.toUpperCase() || w.params.title || ''
   return what ? `${name} · ${what}` : name
 }
 
-/** Cards that can still be added to a view. */
+/** Cards that can still be added to a view (widgets and sections have their own places in the gallery). */
 export function addable(p: TodayPrefs, view: TodayView): CardKind[] {
-  return CARD_KINDS.filter((k) => k !== 'widget').filter((k) => CARD_INFO[k].multiple || !cardsOf(p, view).some((c) => c.kind === k))
+  return CARD_KINDS.filter((k) => k !== 'widget' && k !== 'section').filter((k) => CARD_INFO[k].multiple || !cardsOf(p, view).some((c) => c.kind === k))
+}
+
+// ---- Sections: your own titles over groups of cards ----
+
+/** The view's cards in groups: the cards before the first section (no title), then each section with its cards. */
+export function groupsOf(cards: TodayCard[]): { section: TodayCard | null; cards: TodayCard[] }[] {
+  const out: { section: TodayCard | null; cards: TodayCard[] }[] = [{ section: null, cards: [] }]
+  for (const c of cards) {
+    if (c.kind === 'section') out.push({ section: c, cards: [] })
+    else out[out.length - 1].cards.push(c)
+  }
+  return out[0].cards.length || out.length === 1 ? out : out.slice(1)
+}
+
+/** The cards that show: a folded section keeps its title, its cards step away. */
+export function unfolded(cards: TodayCard[]): TodayCard[] {
+  let folded = false
+  return cards.filter((c) => {
+    if (c.kind === 'section') {
+      folded = Boolean(c.collapsed)
+      return true
+    }
+    return !folded
+  })
+}
+
+/** Where a card added "to this section" goes: right after its last card (or after the title when it has none). */
+export function sectionEnd(cards: TodayCard[], sectionId: string): number {
+  const at = cards.findIndex((c) => c.id === sectionId)
+  if (at < 0) return cards.length
+  let i = at + 1
+  while (i < cards.length && cards[i].kind !== 'section') i++
+  return i
+}
+
+/** A new section with your title, at the end (or at `at`). */
+export function addSection(p: TodayPrefs, view: TodayView, title: string, at?: number): TodayPrefs {
+  const t = cleanName(title) || 'New section'
+  const next = [...cardsOf(p, view)]
+  next.splice(at === undefined ? next.length : Math.max(0, Math.min(next.length, at)), 0, { id: newId('s'), kind: 'section', size: 'full', title: t })
+  return withLayout(p, view, next)
+}
+
+export function renameSection(p: TodayPrefs, view: TodayView, id: string, title: string): TodayPrefs {
+  const t = cleanName(title)
+  if (!t) return p
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => (c.id === id && c.kind === 'section' ? { ...c, title: t } : c)),
+  )
+}
+
+/** Folds a section's cards away, or opens them again. */
+export function toggleSection(p: TodayPrefs, view: TodayView, id: string): TodayPrefs {
+  return withLayout(
+    p,
+    view,
+    cardsOf(p, view).map((c) => {
+      if (c.id !== id || c.kind !== 'section') return c
+      const { collapsed: _old, ...rest } = c
+      return c.collapsed ? rest : { ...rest, collapsed: true }
+    }),
+  )
+}
+
+/** Moves a whole section (its title and its cards) one place up or down, past the neighbouring section. */
+export function moveSection(p: TodayPrefs, view: TodayView, id: string, delta: -1 | 1): TodayPrefs {
+  const cards = cardsOf(p, view)
+  const groups = groupsOf(cards)
+  const at = groups.findIndex((g) => g.section?.id === id)
+  const to = at + delta
+  // The untitled cards at the top stay at the top.
+  if (at < 0 || to < 0 || to >= groups.length || !groups[to].section) return p
+  const g = [...groups]
+  ;[g[at], g[to]] = [g[to], g[at]]
+  return withLayout(
+    p,
+    view,
+    g.flatMap((x) => (x.section ? [x.section, ...x.cards] : x.cards)),
+  )
+}
+
+/** Puts a card at the top of a section (dropped on its title); `sectionId` null = the very top of the page. */
+export function moveToSection(p: TodayPrefs, view: TodayView, id: string, sectionId: string | null): TodayPrefs {
+  const list = [...cardsOf(p, view)]
+  const from = list.findIndex((c) => c.id === id)
+  if (from < 0 || id === sectionId || list[from].kind === 'section') return p
+  const [c] = list.splice(from, 1)
+  const at = sectionId === null ? 0 : list.findIndex((x) => x.id === sectionId) + 1
+  if (sectionId !== null && at === 0) return p
+  list.splice(at, 0, c)
+  return withLayout(p, view, list)
+}
+
+/** Removes a section's title. Its cards stay, joining the section above (`withCards` removes them too). */
+export function removeSection(p: TodayPrefs, view: TodayView, id: string, withCards = false): TodayPrefs {
+  const cards = cardsOf(p, view)
+  const at = cards.findIndex((c) => c.id === id)
+  if (at < 0) return p
+  const end = sectionEnd(cards, id)
+  return withLayout(p, view, withCards ? [...cards.slice(0, at), ...cards.slice(end)] : cards.filter((c) => c.id !== id))
 }
 
 export function resetView(p: TodayPrefs, view: TodayView): TodayPrefs {
@@ -569,22 +749,34 @@ export function dueLabel(due: number, now: number): { text: string; overdue: boo
 }
 
 /**
- * The sizes cards are drawn at: a half card with no partner on its row (a full card or the end comes next) fills the
- * row, so the page never shows a half card beside an empty gap. The saved sizes don't change.
+ * The sizes cards are drawn at, on a row of four quarters: a half card with no partner on its row (a full card, a
+ * section or the end comes next) fills the row, so the page never shows a half card beside an empty gap. Small widgets
+ * (quarters) sit side by side like the Mac's. The saved sizes don't change.
  */
-export function shownSizes(cards: { size: CardSize }[]): CardSize[] {
+export function shownSizes(cards: { size: CardSize; kind?: CardKind }[]): CardSize[] {
+  const units = (s: CardSize) => (s === 'full' ? 4 : s === 'half' ? 2 : 1)
   const out: CardSize[] = []
-  let col = 0
+  let row: number[] = []
+  let used = 0
+  const close = () => {
+    // A row holding one half card and nothing else: it takes the whole row.
+    if (row.length === 1 && out[row[0]] === 'half') out[row[0]] = 'full'
+    row = []
+    used = 0
+  }
   cards.forEach((c, i) => {
-    if (c.size === 'full') {
-      col = 0
-      return void out.push('full')
+    const u = c.kind === 'section' ? 4 : units(c.size)
+    if (used + u > 4) close()
+    out.push(c.kind === 'section' ? 'full' : c.size)
+    if (u === 4) {
+      close()
+      return
     }
-    const next = cards[i + 1]
-    if (col === 0 && (!next || next.size === 'full')) return void out.push('full')
-    out.push('half')
-    col = col === 0 ? 1 : 0
+    row.push(i)
+    used += u
+    if (used === 4) close()
   })
+  close()
   return out
 }
 

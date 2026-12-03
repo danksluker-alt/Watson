@@ -80,9 +80,9 @@ export type ToolHost = {
   pin: (kind: WidgetKind, params: Record<string, string>, screen: ScreenChoice) => Promise<string>
   /** Returns how many floating widgets were removed. */
   unpin: (kind: WidgetKind | 'all') => number
-  /** Add a widget to, or remove one from, the dashboard's Watson widgets (opens its Widgets tab). */
+  /** Add a widget to, or remove one from, the dashboard's Today page (opens it). */
   dashboard: (action: 'add' | 'remove', kind: DashKind, params: Record<string, string>, size?: TileSize) => Promise<string>
-  /** Float a desktop widget's live mirror, or open the dashboard's Widgets tab (where they all are). */
+  /** Float a desktop widget's live mirror, or open Today's Desktop widgets card (where they all are). */
   pinMacWidget: (app: string | undefined, screen: ScreenChoice | 'dashboard') => Promise<string>
   /** Ask the user to OK something (a card with Cancel and the action). */
   confirm: (title: string, body: string, actionLabel: string, extra?: { tool?: import('@shared/connections').ToolCallView; payload?: unknown }) => Promise<boolean>
@@ -842,7 +842,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'pin_widget',
       description:
-        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. Screen "dashboard": pin adds the widget to the dashboard\'s Watson widgets, unpin removes it there. website = a website widget on the dashboard (always screen "dashboard"; Watson opens its sign-in window and picks the area itself). desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; with screen "dashboard" it opens the Widgets tab, where every desktop widget is mirrored.',
+        'Pin a live widget to the screen as a small floating window that stays and refreshes itself, or remove pinned widgets. Screens: "this" (where the user is), "main", "other" (another display), or a display number. Screen "dashboard": pin adds the widget to the dashboard\'s Today page (the view on screen), unpin removes it there. website = a website widget on Today (always screen "dashboard"; Watson opens its sign-in window and picks the area itself). desktop_widget = one of the user\'s desktop widgets (any app, iPhone widgets too) as a live mirror; with screen "dashboard" it opens Today\'s Desktop widgets card, where every desktop widget is mirrored.',
       input_schema: {
         type: 'object',
         properties: {
@@ -912,7 +912,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'watson',
       description:
-        'Control Watson itself: dashboard (opens Watson\'s window on a tab: today (the start page: today\'s events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, widgets, automations, brain, modes), widget_gallery (the gallery to add a dashboard widget), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
+        'Control Watson itself: dashboard (opens Watson\'s window on a tab: today (the start page: today\'s events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, automations, brain, modes; widgets live on today), widget_gallery (Today\'s gallery: any widget at any size, cards and titled sections), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
       input_schema: {
         type: 'object',
         properties: {
@@ -2161,7 +2161,7 @@ export class Brain {
         if (p.cities?.length) params.cities = p.cities.join(',')
         const name = p.widget.replace('_', ' ')
         if (p.widget === 'website') {
-          if (p.action === 'unpin') return 'Website widgets are removed in the dashboard: right-click the widget and choose Remove.'
+          if (p.action === 'unpin') return 'Website widgets are removed on Today: right-click the widget and choose Remove.'
           if (!p.site?.trim() && !p.address?.trim()) throw new Error('Which website? Ask the user.')
           return host.websiteWidget(p.site?.trim() || p.address!.trim(), p.address?.trim() || undefined, p.size, p.change_area ?? false)
         }

@@ -708,6 +708,8 @@ export type Settings = {
   dashboardWidgets?: DashWidget[]
   /** The Today page: its views (Everything, School, Work, Personal), each with its own cards (src/shared/today.ts). */
   today?: import('./today').TodayPrefs
+  /** Bumped when Watson itself changes `today` ("add the Tokyo weather"), so an open Today page takes it. */
+  todayRev?: number
   /** Simple questions (homework, definitions, explanations) go to a free AI website that is turned on in AI apps. */
   freeAnswers: boolean
   /** Which free sites to try first (agent ids; see FREE_PROVIDERS). */

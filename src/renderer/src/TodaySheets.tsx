@@ -1,17 +1,16 @@
 // Today's sheets (opened from Today.tsx): a view's settings (name, icon, which Focus opens it, its calendars), adding a
-// calendar (Google, Outlook, iCloud, or an account on the Mac), Focus sync, and the gallery of cards to add.
+// calendar (Google, Outlook, iCloud, or an account on the Mac), Focus sync, and the panes Today adds to the widget gallery
+// (its own cards, a section).
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { CalendarFeedInfo, UIState } from '@shared/types'
 import {
-  addable,
   CARD_INFO,
   calendarShown,
   focusForView,
   renameView,
   removeView,
   setViewFocus,
-  TODAY_WIDGETS,
   toggleCalendar,
   VIEW_ICONS,
   viewDef,
@@ -599,104 +598,143 @@ export function FocusSheet({ p, s, onSave, onClose }: { p: TodayPrefs; s: UIStat
   )
 }
 
-const KIND_ICON: Record<CardKind, ReactNode> = {
-  now: <Sparkle size={14} />,
-  events: <Calendar size={14} />,
-  reminders: <Check size={14} />,
-  inbox: <Envelope size={14} />,
+/** Each card's picture in the gallery (a small glyph on its tinted tile). */
+export const KIND_ICON: Record<CardKind, ReactNode> = {
+  now: <Sparkle size={15} />,
+  events: <Calendar size={15} />,
+  reminders: <Check size={15} />,
+  inbox: <Envelope size={15} />,
   people: <span className="people-glyph" aria-hidden />,
-  done: <Check size={14} />,
+  done: <Check size={15} />,
   widgets: <span className="grid-glyph" aria-hidden />,
   agents: <span className="team-glyph" aria-hidden />,
   insights: <span className="bars-glyph" aria-hidden />,
-  suggestion: <Sparkle size={14} />,
+  mac: <span className="mac-glyph" aria-hidden />,
   widget: <span className="grid-glyph" aria-hidden />,
+  section: <SectionGlyph />,
 }
 
-/** The gallery of cards to add to this view, like the iPhone's widget gallery; a reminders card asks for its list. */
-export function GallerySheet({
-  p,
-  view,
-  onAdd,
-  onAddWidget,
-  onClose,
-}: {
-  p: TodayPrefs
-  view: TodayView
-  onAdd: (k: CardKind, list?: string) => void
-  onAddWidget: (kind: string, params: Record<string, string>) => void
-  onClose: () => void
-}) {
-  const kinds = addable(p, view)
+/** A title over lines: the picture for a section. */
+export function SectionGlyph({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden>
+      <path d="M2.5 3.5h7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <rect x="2.5" y="7" width="5" height="6" rx="1.4" fill="currentColor" opacity="0.55" />
+      <rect x="9" y="7" width="4.5" height="6" rx="1.4" fill="currentColor" opacity="0.55" />
+    </svg>
+  )
+}
+
+/** A card's pane in the gallery: what it shows, a sketch of it at its width, and Add (a Reminders card picks its list). */
+export function CardPane({ kind, view, onAdd }: { kind: CardKind; view: string; onAdd: (list?: string) => void }) {
+  const info = CARD_INFO[kind]
   const [lists, setLists] = useState<string[] | null>(null)
-  const [pickList, setPickList] = useState(false)
-  const [widget, setWidget] = useState<(typeof TODAY_WIDGETS)[number] | null>(null)
-  const [param, setParam] = useState('')
-  useEffect(() => void window.watson.todayReminders().then((r) => setLists(r.lists)), [])
-  const def = viewDef(p, view)
-  if (widget?.param)
-    return (
-      <Sheet title={widget.name} onClose={onClose} back={() => (setWidget(null), setParam(''))}>
-        <form
-          className="new-view-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            onAddWidget(widget.kind, param.trim() ? { [widget.param!.key]: param.trim() } : {})
-          }}
-        >
-          <label className="sheet-field">
-            <span>{widget.param.label}</span>
-            <input autoFocus value={param} onChange={(e) => setParam(e.target.value)} placeholder={widget.param.placeholder} aria-label={widget.param.label} maxLength={120} />
-          </label>
-          <button className="btn primary" disabled={widget.kind !== 'weather' && !param.trim()}>
-            Add {widget.name}
-          </button>
-        </form>
-      </Sheet>
-    )
-  if (pickList)
-    return (
-      <Sheet title="Which Reminders list?" onClose={onClose} back={() => setPickList(false)}>
-        <div className="gallery-lists">
-          <button className="gallery-list" onClick={() => onAdd('reminders')}>
-            <b>All lists</b>
-            <span>Everything due, soonest first</span>
-          </button>
-          {(lists ?? []).map((l) => (
-            <button key={l} className="gallery-list" onClick={() => onAdd('reminders', l)}>
-              <b>{l}</b>
-              <span>Only this list</span>
+  const [list, setList] = useState('')
+  const [added, setAdded] = useState(false)
+  useEffect(() => {
+    if (kind === 'reminders') void window.watson.todayReminders().then((r) => setLists(r.lists))
+  }, [kind])
+  return (
+    <div className={`card-pane g-${kind}`} data-kind={kind}>
+      <header className="wg-head">
+        <span className={`gallery-icon big g-${kind}`}>{KIND_ICON[kind]}</span>
+        <div>
+          <h2>{info.title}</h2>
+          <p>{info.about}</p>
+        </div>
+      </header>
+      {kind === 'reminders' && (
+        <div className="wg-param wg-notes-pick" role="radiogroup" aria-label="Which list">
+          {['', ...(lists ?? [])].map((l) => (
+            <button key={l || 'all'} role="radio" aria-checked={list === l} className={`wg-note-chip${list === l ? ' on' : ''}`} onClick={() => setList(l)}>
+              {l || 'All lists'}
             </button>
           ))}
         </div>
-      </Sheet>
-    )
+      )}
+      <div className={`card-sketch ${info.size}`} aria-hidden>
+        <span className="sk-title" />
+        <span className="sk-line" />
+        <span className="sk-line short" />
+        <span className="sk-line" />
+      </div>
+      <div className="pane-foot">
+        <span className="pane-size">{info.size === 'full' ? 'Wide' : 'Half width'} · change it later from its menu</span>
+        <button
+          className={`btn primary${added ? ' done' : ''}`}
+          data-add={kind}
+          onClick={() => {
+            onAdd(list || undefined)
+            setAdded(true)
+          }}
+          disabled={added && !info.multiple}
+        >
+          {added ? (
+            <>
+              <Check size={11} /> Added
+            </>
+          ) : (
+            `Add to ${view}`
+          )}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const SECTION_IDEAS = ['Morning', 'School', 'Work', 'Health', 'Money', 'Family', 'Projects', 'Fun']
+
+/** A new section: your own title (or one of a few ideas). What you add next goes under it. */
+export function SectionPane({ onAdd }: { onAdd: (title: string) => void }) {
+  const [title, setTitle] = useState('')
+  const [added, setAdded] = useState<string | null>(null)
+  const add = (t: string) => {
+    if (!t.trim()) return
+    onAdd(t)
+    setAdded(t.trim())
+    setTitle('')
+  }
   return (
-    <Sheet title={`Add to ${def.name}`} onClose={onClose} wide label="Add a card">
-      <h4 className="gallery-h">Cards</h4>
-      {!kinds.length && <p className="card-empty">Every card is already in this view.</p>}
-      <div className="gallery">
-        {kinds.map((k) => (
-          <button key={k} className={`gallery-item g-${k}`} data-kind={k} onClick={() => (k === 'reminders' ? setPickList(true) : onAdd(k))}>
-            <span className="gallery-icon">{KIND_ICON[k]}</span>
-            <b>{CARD_INFO[k].title}</b>
-            <span>{CARD_INFO[k].about}</span>
-            <em>{CARD_INFO[k].size === 'full' ? 'Wide' : 'Half'}</em>
+    <div className="card-pane section-pane">
+      <header className="wg-head">
+        <span className="gallery-icon big g-section">
+          <SectionGlyph size={20} />
+        </span>
+        <div>
+          <h2>Section</h2>
+          <p>A title of your own over a group of cards. Fold it away with its arrow; drag cards in and out.</p>
+        </div>
+      </header>
+      <form
+        className="section-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          add(title)
+        }}
+      >
+        <input className="wg-input wide" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title, like “This week”" aria-label="Section title" maxLength={40} />
+        <button className="btn primary" disabled={!title.trim()}>
+          Add section
+        </button>
+      </form>
+      <div className="section-ideas">
+        {SECTION_IDEAS.map((t) => (
+          <button key={t} className="wg-note-chip" onClick={() => add(t)}>
+            {t}
           </button>
         ))}
       </div>
-      <h4 className="gallery-h">Widgets</h4>
-      <div className="gallery">
-        {TODAY_WIDGETS.map((w) => (
-          <button key={w.kind} className={`gallery-item g-widget w-${w.kind}`} data-widget={w.kind} onClick={() => (w.param ? setWidget(w) : onAddWidget(w.kind, {}))}>
-            <span className="gallery-icon">
-              <span className="grid-glyph" aria-hidden />
-            </span>
-            <b>{w.name}</b>
-            <span>{w.about}</span>
-          </button>
-        ))}
+      <div className="section-sketch" aria-hidden>
+        <b>{added ?? (title.trim() || 'This week')}</b>
+        <span />
+        <span />
+        <span className="wide" />
       </div>
-    </Sheet>
+      {added && (
+        <p className="pane-note">
+          <Check size={11} /> “{added}” added. Widgets and cards you add now go under it.
+        </p>
+      )}
+    </div>
   )
 }

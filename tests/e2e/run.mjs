@@ -227,8 +227,8 @@ const tapSetup = async (step, label) => {
   await overlay.click(`.setup-card[data-step="${step}"] :is(.setup-choices, .setup-actions) button:has-text("${label}")`)
 }
 
-// The dashboard has five places; Files and Brain live under Library, Automations and Modes under Widgets.
-const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets', Connections: 'AI agents' }
+// The dashboard has five places; Files and Brain live under Library, Connections under AI agents. Widgets live on Today.
+const PLACE_OF = { Files: 'Library', Brain: 'Library', Connections: 'AI agents' }
 async function goTab(win, name) {
   // Modes live in Watson's face menu on Today: its "All modes" opens the full list.
   if (name === 'Modes') {
@@ -3036,38 +3036,39 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   assert(you >= 5, `only ${you} requests in the history`)
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27-window-chat.png') })
-  // The layout is made the first time it's read; an earlier scenario may have opened the dashboard before most
-  // widgets were asked about, so start over from what's been asked so far.
-  await overlay.evaluate(() => window.watson.setSettings({ dashboardWidgets: null }))
-  await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector('.wt-tile', { timeout: 10_000 })
-  // Watson's widgets: the first layout comes from what was asked about (newest of each, widget kinds only).
-  const tileInfo = async () => win.$$eval('.wt-tile', (els) => els.map((e) => ({ key: e.getAttribute('data-key'), type: e.getAttribute('data-type'), id: e.getAttribute('data-id') })))
-  let tiles = await tileInfo()
-  const allowedTypes = ['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail']
-  assert(tiles.length >= 4 && tiles.length <= 8, `${tiles.length} tiles`)
-  assert(tiles.every((t) => allowedTypes.includes(t.type)), `tile kinds: ${tiles.map((t) => t.type).join(',')}`)
-  assert(new Set(tiles.map((t) => t.key)).size === tiles.length, 'a tile shows twice')
-  assert(!(await win.$('.wt-section .stamp, .wt-section .widget-tile-title, .wt-section .list, .wt-section .table, .wt-section .choices')), 'history-like content in the Watson widgets')
-  assert((await win.textContent('.wt-section h3')) === 'Watson', 'section title')
-  const sizes = await win.$$eval('.wt-tile', (els) => [...new Set(els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`))])
-  assert(sizes.length === 1, `tile sizes ${sizes.join(', ')}`)
-  await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
-  await sleep(500)
-  await win.screenshot({ path: path.join(shots, '27b-window-widgets.png') })
-  // Remove one in edit mode: gone now and after the dashboard reloads.
-  const gone = tiles[0]
-  await win.click('.wt-section .head-btn:has-text("Edit")')
-  await win.click(`.wt-tile[data-id="${gone.id}"] .wt-remove`, { force: true })
-  await win.click('.wt-section .head-btn:has-text("Done")')
-  await until(async () => !(await tileInfo()).some((t) => t.id === gone.id), 3000)
-  assert(!(await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets.some((w) => w.id === gone.id), 'removed tile not saved')
+  // Widgets live on Today now: a fresh Today starts with an "At a glance" section of four small widgets in one row.
+  await overlay.evaluate(() => window.watson.setSettings({ today: null }))
   await win.reload()
   await win.waitForSelector('.home', { timeout: 10_000 })
-  await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector('.wt-tile', { timeout: 10_000 })
+  await win.click('nav button:has-text("Today")')
+  await win.waitForSelector('.today-section:has-text("At a glance")', { timeout: 10_000 })
+  const tileInfo = async () => win.$$eval('.today-card2.k-widget', (els) => els.map((e) => ({ id: e.getAttribute('data-card'), type: e.querySelector('.today-widget')?.getAttribute('data-type'), size: [...e.classList].find((c) => ['quarter', 'half', 'full'].includes(c)), box: e.getBoundingClientRect().toJSON() })))
+  await until(async () => (await tileInfo()).every((t) => t.box.height > 40), 5000)
+  let tiles = await tileInfo()
+  assert.deepEqual(
+    tiles.map((t) => t.type),
+    ['weather', 'clock', 'battery', 'nowPlaying'],
+  )
+  assert(tiles.every((t) => t.size === 'quarter'), `sizes ${tiles.map((t) => t.size)}`)
+  // One row of squares.
+  assert(new Set(tiles.map((t) => Math.round(t.box.top))).size === 1, 'small widgets not on one row')
+  assert(tiles.every((t) => Math.abs(t.box.width - t.box.height) < 3), `not square: ${tiles.map((t) => `${Math.round(t.box.width)}x${Math.round(t.box.height)}`)}`)
+  assert(!(await win.$('.today-card2.k-suggestion, .today-suggest')), 'the suggestion card is still on Today')
+  await win.$eval('.today-section', (el) => el.scrollIntoView({ block: 'start' }))
+  await sleep(500)
+  await win.screenshot({ path: path.join(shots, '27b-window-widgets.png') })
+  // Remove one in Edit: gone now and after the dashboard reloads.
+  const gone = tiles[2]
+  await win.click('.today-edit')
+  await win.click(`.today-card2[data-card="${gone.id}"] .card-remove`, { force: true })
+  await win.click('.today-edit')
+  await until(async () => !(await tileInfo()).some((t) => t.id === gone.id), 3000)
+  assert(!(await overlay.evaluate(() => window.watson.getSettings())).today.layouts.all.some((c) => c.id === gone.id), 'removed widget not saved')
+  await win.reload()
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.waitForSelector('.today-card2.k-widget', { timeout: 10_000 })
   tiles = await tileInfo()
-  assert(!tiles.some((t) => t.id === gone.id), `${gone.key} came back`)
+  assert(!tiles.some((t) => t.id === gone.id), `${gone.type} came back`)
   await win.click('nav button:has-text("AI agents")')
   await win.waitForSelector('.job-card', { timeout: 5000 })
   const agents = await win.$$eval('.job-agent', (els) => els.map((e) => e.textContent))
@@ -3166,10 +3167,12 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.click(`.today-card2.k-done .size-switch button[aria-label="${doneSize.includes(' full') ? 'Half width' : 'Full width'}"]`)
   await win.click('.today-card2.k-agents .card-remove')
   await win.click('.today-add')
-  await win.waitForSelector('.today-sheet .gallery-item[data-kind="agents"]', { timeout: 3000 })
+  await win.waitForSelector('.wg .wg-kind[data-extra="card:agents"]', { timeout: 3000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93d-today-gallery.png') })
-  await win.click('.gallery-item[data-kind="agents"]')
-  await win.waitForSelector('.today-sheet', { state: 'detached', timeout: 3000 })
+  await win.click('.wg-kind[data-extra="card:agents"]')
+  await win.click('.card-pane button[data-add="agents"]')
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.wg-back', { state: 'detached', timeout: 3000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93c-today-customize.png') })
   await win.click('.today-edit')
   const saved = (await overlay.evaluate(() => window.watson.getSettings())).today
@@ -3179,13 +3182,20 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.click('.today-edit')
   await sleep(1300)
   await win.click('.today-add')
-  await win.click('.gallery-item[data-widget="weather"]')
-  await win.fill('.today-sheet input[aria-label="City"]', 'Lisbon')
-  await win.click('.today-sheet .btn.primary')
+  await win.click('.wg-kind[data-kind="weather"]')
+  await win.click('.wg-seg button:has-text("City")')
+  await win.fill('.wg input[aria-label="City"]', 'Lisbon')
+  await win.press('.wg input[aria-label="City"]', 'Enter')
+  await win.waitForSelector('.wg-preview[data-look="small"]:not(.off):not([disabled])', { timeout: 5000 })
+  await win.click('.wg-preview[data-look="small"]')
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.wg-back', { state: 'detached', timeout: 3000 })
   await win.click('.today-edit')
-  await win.waitForSelector('.today-card2.k-widget .today-widget[data-type="weather"]', { timeout: 5000 })
-  const wsaved = (await overlay.evaluate(() => window.watson.getSettings())).today.layouts.all.find((c) => c.kind === 'widget')
-  assert(wsaved?.widget?.params.location === 'Lisbon', `widget: ${JSON.stringify(wsaved)}`)
+  const wsaved = await until(async () => (await overlay.evaluate(() => window.watson.getSettings())).today.layouts.all.find((c) => c.kind === 'widget' && c.widget?.params.location === 'Lisbon') ?? null, 5000).catch(async () => {
+    throw new Error(`no Lisbon widget: ${JSON.stringify((await overlay.evaluate(() => window.watson.getSettings())).today.layouts.all.filter((c) => c.kind === 'widget'))}`)
+  })
+  assert(wsaved.size === 'quarter' && wsaved.tile === 'small', `Lisbon widget: ${JSON.stringify(wsaved)}`)
+  await win.waitForSelector(`.today-card2[data-card="${wsaved.id}"] .today-widget[data-type="weather"]`, { timeout: 5000 })
   // A new person gets a "Make Today yours" checklist; "Make it yours" ticked itself off with Edit. Put it away.
   await win.waitForSelector('.setup-strip .setup-step.done[data-step="edit"]', { timeout: 3000 })
   await win.click('.setup-strip .moment-x')
@@ -3293,9 +3303,11 @@ await scenario('Today cards: press and hold for a menu, swap a card in place, dr
   const at = (await layout()).findIndex((c) => c.id === before.id)
   await win.click('.today-card2.k-reminders .card-head h3', { button: 'right' })
   await win.click('.card-menu button:has-text("Change")')
-  await win.waitForSelector('.today-sheet .gallery-item[data-kind]', { timeout: 3000 })
-  const swap = await win.$eval('.today-sheet .gallery-item[data-kind]:not([data-kind="reminders"])', (el) => el.getAttribute('data-kind'))
-  await win.click(`.today-sheet .gallery-item[data-kind="${swap}"]`)
+  await win.waitForSelector('.wg .wg-kind[data-extra^="card:"]', { timeout: 3000 })
+  const swap = await win.$eval('.wg .wg-kind[data-extra^="card:"]:not([data-extra="card:reminders"])', (el) => el.getAttribute('data-extra').slice(5))
+  await win.click(`.wg-kind[data-extra="card:${swap}"]`)
+  await win.click(`.card-pane button[data-add="${swap}"]`)
+  await win.keyboard.press('Escape')
   await until(async () => ((await layout())[at]?.kind === swap ? true : null), 3000).catch(async () => {
     throw new Error(`after Change… to ${swap}, card ${at} is ${JSON.stringify((await layout()).map((c) => c.kind))}`)
   })
@@ -3380,9 +3392,35 @@ async function openHome() {
   return win
 }
 
+/** Edit mode on Today, from whatever an earlier scenario left (an open gallery, edit mode already on). */
+async function editToday(win) {
+  if (await win.$('.wg-back')) {
+    await win.keyboard.press('Escape')
+    await win.waitForSelector('.wg-back', { state: 'detached', timeout: 3000 })
+  }
+  if (!(await win.$('.today-page.editing'))) await win.click('.today-edit')
+}
+
+/** Adds a card from Today's gallery (cards are listed as "card:<kind>"), unless one is there already. */
+async function addTodayCard(win, kind) {
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-page', { timeout: 8000 })
+  if (await win.$(`.today-card2.k-${kind}`)) return
+  await editToday(win)
+  await win.click('.today-add')
+  await win.click(`.wg-kind[data-extra="card:${kind}"]`)
+  await win.click(`.card-pane button[data-add="${kind}"]`)
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.wg-back', { state: 'detached', timeout: 3000 })
+  await win.click('.today-edit')
+  await win.waitForSelector(`.today-card2.k-${kind}`, { timeout: 5000 })
+  await win.$eval(`.today-card2.k-${kind}`, (el) => el.scrollIntoView({ block: 'start' }))
+}
+
 await scenario('Dashboard mirrors the desktop widgets; a click reads only that one', async () => {
   const win = await openHome()
-  await win.click('nav button:has-text("Widgets")')
+  await win.setViewportSize({ width: 1100, height: 800 }).catch(() => {})
+  await addTodayCard(win, 'mac')
   await win.waitForSelector('.mw-tile[data-id="49"] img', { timeout: 10_000 })
   const tiles = await win.$$eval('.mw-tile img', (els) => els.length)
   assert(tiles === 5, `${tiles} mirrored widgets, expected 5`)
@@ -3429,102 +3467,119 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
   return `${tiles} live mirrors; a click sent one picture (widget 49) and drew the answer; pinned; no-permission row`
 })
 
-await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the layout stays', async () => {
+await scenario('Today widgets: any widget in any size, your own sections with titles; it all stays', async () => {
   const win = await openHome()
-  await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
-  await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector('.wt-add', { timeout: 10_000 })
-  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
-  const before = (await layout()).length
-  // The gallery: Watson's kinds and websites on the left, live previews in each size on the right.
-  await win.click('.wt-add')
-  await win.waitForSelector('.wg .wg-preview[data-size="large"] .wt-weather', { timeout: 10_000 })
-  // Every row and button in the gallery takes a click anywhere (the window's drag strips under it once ate them).
-  const galleryRegions = await win.$$eval('.wg-back, .wg-kind, .wg-preview', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
+  await win.setViewportSize({ width: 1100, height: 800 }).catch(() => {})
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-page', { timeout: 8000 })
+  const original = (await overlay.evaluate(() => window.watson.getSettings())).today
+  const cards = async () => {
+    const t = (await overlay.evaluate(() => window.watson.getSettings())).today
+    return t.layouts[(await win.getAttribute('.today-page', 'data-view')) ?? 'all'] ?? []
+  }
+  const names = (l) => l.map((c) => c.title ?? c.widget?.kind ?? c.kind).join(', ')
+  // A section of your own: Edit → Add a section, your title; what's added next goes under it.
+  await editToday(win)
+  await win.click('.today-add-section')
+  await win.waitForSelector('.wg .section-form input', { timeout: 3000 })
+  await win.fill('.section-form input', 'Money')
+  await win.click('.section-form button:has-text("Add section")')
+  // The gallery: Today's cards, then every widget, then websites; each widget in Small, Medium, Large and Wide.
+  const galleryRegions = await win.$$eval('.wg-back, .wg-kind', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
   assert(galleryRegions.length > 5 && galleryRegions.every((r) => r === 'no-drag'), `gallery app regions: ${[...new Set(galleryRegions)].join(',')}`)
   const kinds = await win.$$eval('.wg-kind[data-kind]', (els) => els.map((e) => e.getAttribute('data-kind')))
   assert(['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail', 'timers'].every((k) => kinds.includes(k)), `gallery kinds: ${kinds.join(',')}`)
+  const extras = await win.$$eval('.wg-kind[data-extra]', (els) => els.map((e) => e.getAttribute('data-extra')))
+  // Cards already on Today (one of a kind) aren't offered again.
+  assert(extras.includes('section') && extras.some((e) => e.startsWith('card:')), `gallery cards: ${extras.join(',')}`)
   assert((await win.$$('.wg-kind[data-preset]')).length >= 6, 'website presets')
-  // Real logos for known sites; Hills is offered; an address typed in the search is offered as a website.
   assert(await win.$('.wg-kind[data-preset="gmail"] .kind-icon.brand svg path'), 'Gmail has no logo')
   assert(await win.$('.wg-kind[data-preset="hills"]'), 'Hills not in the gallery')
   await win.fill('.wg-search input', 'example.org')
   await win.waitForSelector('.wg-addsite:has-text("example.org")', { timeout: 3000 })
   await win.fill('.wg-search input', '')
-  await sleep(400)
-  await win.screenshot({ path: path.join(shots, '27g-widget-gallery.png') })
+  // Stocks, small.
+  await win.click('.wg-kind[data-kind="stock"]')
+  const looks = await win.$$eval('.wg-preview[data-look]', (els) => els.map((e) => e.getAttribute('data-look')))
+  assert(looks.join() === 'small,medium,large,wide', `stock looks: ${looks}`)
+  await win.fill('.wg-input', 'tsla')
+  await win.press('.wg-input', 'Enter')
+  await win.waitForSelector('.wg-preview[data-look="small"] .wt-sym:has-text("TSLA")', { timeout: 10_000 })
+  await win.click('.wg-preview[data-look="small"]')
   // Weather for a city, medium.
+  await win.click('.wg-kind[data-kind="weather"]')
   await win.click('.wg-seg button:has-text("City")')
   await win.fill('.wg-input', 'Lisbon')
   await win.press('.wg-input', 'Enter')
-  await win.waitForSelector('.wg-preview[data-size="medium"] .wt-place:has-text("Lisbon")', { timeout: 10_000 })
+  await win.waitForSelector('.wg-preview[data-look="medium"] .wt-place:has-text("Lisbon")', { timeout: 10_000 })
   await sleep(300)
-  await win.screenshot({ path: path.join(shots, '27h-gallery-weather-city.png') })
-  await win.click('.wg-preview[data-size="medium"]')
-  await until(async () => (await layout()).some((w) => w.kind === 'weather' && w.params.location === 'Lisbon' && w.size === 'medium'), 5000)
-  // Stocks, small.
-  await win.click('.wg-kind[data-kind="stock"]')
-  await win.fill('.wg-input', 'tsla')
-  await win.press('.wg-input', 'Enter')
-  await win.waitForSelector('.wg-preview[data-size="small"] .wt-sym:has-text("TSLA")', { timeout: 10_000 })
-  await win.click('.wg-preview[data-size="small"]')
-  await until(async () => (await layout()).some((w) => w.kind === 'stock' && w.params.symbol === 'TSLA'), 5000)
+  await win.screenshot({ path: path.join(shots, '27g-widget-gallery.png') })
+  await win.click('.wg-preview[data-look="medium"]')
   await win.keyboard.press('Escape')
   await until(async () => (await win.$('.wg')) === null, 3000)
-  let l = await layout()
-  assert(l.length === before + 2, `${l.length} widgets after adding two to ${before}`)
-  // The one just added (an earlier scenario may have left a small Lisbon tile too).
-  const city = l.find((w) => w.params.location === 'Lisbon' && w.size === 'medium')
-  const tsla = l.find((w) => w.params.symbol === 'TSLA')
-  await win.waitForSelector(`.wt-tile[data-id="${city.id}"] .wt-hours`, { timeout: 10_000 }).catch(async (e) => {
-    const tile = await win.$eval(`.wt-tile[data-id="${city.id}"]`, (el) => `${el.className} | ${el.textContent?.slice(0, 160)}`).catch(() => 'no tile')
-    throw new Error(`no hourly forecast on the Lisbon tile: ${tile}`)
-  })
-  await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"] .wt-price`, { timeout: 10_000 })
-  const box = await win.$eval(`.wt-tile[data-id="${city.id}"]`, (e) => e.getBoundingClientRect().toJSON())
-  assert(box.width > box.height * 1.8, `medium tile ${box.width}x${box.height}`)
-  // Reorder in edit mode: drag the stock onto the first tile.
-  await win.click('.wt-section .head-btn:has-text("Edit")')
-  await win.waitForSelector('.wt-grid.editing', { timeout: 2000 })
-  await win.dragAndDrop(`.wt-tile[data-id="${tsla.id}"]`, `.wt-tile[data-id="${l[0].id}"]`, { force: true })
-  await until(async () => (await layout())[0].id === tsla.id, 5000)
-  await sleep(300)
-  await win.screenshot({ path: path.join(shots, '27i-widgets-edit-mode.png') })
-  await win.click('.wt-section .head-btn:has-text("Done")')
-  // Resize from the right-click menu: the stock goes large (2×2).
-  await win.click(`.wt-tile[data-id="${tsla.id}"]`, { button: 'right' })
-  await win.waitForSelector('.ctx-menu', { timeout: 2000 })
-  await sleep(200)
-  await win.screenshot({ path: path.join(shots, '27j-widget-menu.png') })
-  await win.click('.ctx-menu .ctx-item:has-text("Large")')
-  await until(async () => (await layout()).find((w) => w.id === tsla.id)?.size === 'large', 3000)
-  await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"] .wt-stats`, { timeout: 5000 })
-  // Remove from the menu.
-  await win.click(`.wt-tile[data-id="${city.id}"]`, { button: 'right' })
-  await win.click('.ctx-menu .ctx-item:has-text("Remove Widget")')
-  await until(async () => !(await layout()).some((w) => w.id === city.id), 3000)
-  // A reload keeps it all.
-  await win.reload()
-  await win.waitForSelector('.home', { timeout: 10_000 })
-  await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector(`.wt-tile[data-id="${tsla.id}"][data-size="large"]`, { timeout: 10_000 })
-  const order = await win.$$eval('.wt-tile', (els) => els.map((e) => e.getAttribute('data-id')))
-  assert(order[0] === tsla.id && !order.includes(city.id), `order after reload: ${order.join(',')}`)
-  // A click on a Watson tile opens its app (recorded in tests).
-  await win.click(`.wt-tile[data-id="${tsla.id}"]`, { position: { x: 30, y: 30 } })
-  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('com.apple.stocks'), 3000)
-  await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
+  let l = await cards()
+  const sec = l.find((c) => c.kind === 'section' && c.title === 'Money')
+  const tsla = l.find((c) => c.kind === 'widget' && c.widget?.params.symbol === 'TSLA')
+  const lisbon = l.find((c) => c.kind === 'widget' && c.widget?.params.location === 'Lisbon' && c.size === 'half')
+  assert(sec && tsla && lisbon, `cards: ${names(l)}`)
+  assert(l.at(-3).id === sec.id && l.at(-2).id === tsla.id && l.at(-1).id === lisbon.id, `order: ${names(l)}`)
+  assert(tsla.size === 'quarter' && tsla.tile === 'small' && lisbon.tile === 'medium', `sizes: ${tsla.size}/${tsla.tile}, ${lisbon.size}/${lisbon.tile}`)
+  await win.waitForSelector(`.today-widget[data-id="${lisbon.id}"] .wt-hours`, { timeout: 10_000 })
+  await win.waitForSelector(`.today-widget[data-id="${tsla.id}"] .wt-price`, { timeout: 10_000 })
+  const small = await win.$eval(`.today-widget[data-id="${tsla.id}"]`, (e) => e.getBoundingClientRect().toJSON())
+  const medium = await win.$eval(`.today-widget[data-id="${lisbon.id}"]`, (e) => e.getBoundingClientRect().toJSON())
+  assert(Math.abs(small.width - small.height) < 4 && medium.width > medium.height * 1.8 && Math.abs(medium.height - small.height) < 4, `small ${small.width}x${small.height}, medium ${medium.width}x${medium.height}`)
+  // The stock goes Large from its edit bar (S M L W).
+  await win.click(`.today-card2[data-card="${tsla.id}"] .look-switch button[aria-label="Large"]`)
+  await until(async () => (await cards()).find((c) => c.id === tsla.id)?.tile === 'large' || null, 3000)
+  await win.waitForSelector(`.today-widget[data-id="${tsla.id}"] .wt-stats`, { timeout: 5000 })
+  // Rename the section, move it up past the one before it, fold it away and back.
+  const head = `.today-section[data-section="${sec.id}"]`
+  await win.click(`${head} .section-rename`)
+  await win.fill(`${head} .section-title-input`, 'Money & markets')
+  await win.press(`${head} .section-title-input`, 'Enter')
+  await until(async () => (await cards()).find((c) => c.id === sec.id)?.title === 'Money & markets' || null, 3000)
+  const at0 = (await cards()).findIndex((c) => c.id === sec.id)
+  await win.click(`${head} button[aria-label="Move section up"]`)
+  l = await until(async () => {
+    const x = await cards()
+    return x.findIndex((c) => c.id === sec.id) < at0 ? x : null
+  }, 3000)
+  const si = l.findIndex((c) => c.id === sec.id)
+  assert(l[si + 1].id === tsla.id && l[si + 2].id === lisbon.id, `the section's cards didn't move with it: ${names(l)}`)
   await sleep(600)
-  await win.screenshot({ path: path.join(shots, '27k-widgets-arranged.png') })
-  return `gallery with ${kinds.length} kinds; added Lisbon weather (medium) and TSLA (small); reordered by drag, made large, removed one; kept after reload`
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '27i-today-sections-edit.png') })
+  await win.click('.today-edit')
+  await win.click(`${head} .section-fold`)
+  await win.waitForSelector(`.today-widget[data-id="${tsla.id}"]`, { state: 'detached', timeout: 3000 })
+  assert((await win.textContent(`${head} .section-count`)).trim() === '2', 'the folded count')
+  await win.click(`${head} .section-fold`)
+  await win.waitForSelector(`.today-widget[data-id="${tsla.id}"]`, { timeout: 3000 })
+  // A reload keeps it all; a click on a widget opens its app.
+  await win.reload()
+  await win.waitForSelector(`${head} .section-title:has-text("Money & markets")`, { timeout: 10_000 })
+  await win.waitForSelector(`.today-widget[data-id="${tsla.id}"][data-look="large"]`, { timeout: 10_000 })
+  await win.click(`.today-widget[data-id="${tsla.id}"]`, { position: { x: 30, y: 30 } })
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('com.apple.stocks'), 3000)
+  await win.$eval(head, (el) => el.scrollIntoView({ block: 'start' }))
+  await sleep(600)
+  await win.screenshot({ path: path.join(shots, '27k-today-sections.png') })
+  // Removing only the title keeps its cards (they join the section above).
+  await win.click(`${head} .section-title`, { button: 'right' })
+  await win.click('.card-menu button:has-text("Remove title")')
+  await until(async () => !(await cards()).some((c) => c.id === sec.id) || null, 3000)
+  assert((await cards()).some((c) => c.id === tsla.id), 'the cards went with the title')
+  await overlay.evaluate((t) => window.watson.setSettings({ today: t }), original)
+  return `gallery with ${kinds.length} widgets and ${extras.length} cards; a “Money” section with TSLA (small → large) and Lisbon weather (medium); renamed, moved up with its cards, folded; kept after reload`
 })
 
 await scenario('Notes widget: pick one note in the gallery, add a line from the widget, edit a plain note in place', async () => {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
-  await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector('.wt-add', { timeout: 10_000 })
-  await win.click('.wt-add')
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-page', { timeout: 8000 })
+  await editToday(win)
+  await win.click('.today-add')
   await win.click('.wg-kind[data-kind="notes"]')
   // Which note: your latest notes as chips (like iOS's Edit Widget).
   await win.waitForSelector('.wg-notes-pick .wg-note-chip:has-text("Grocery list")', { timeout: 8000 })
@@ -3534,9 +3589,11 @@ await scenario('Notes widget: pick one note in the gallery, add a line from the 
   await win.click('.wg-preview[data-size="medium"]')
   await win.keyboard.press('Escape')
   await until(async () => !(await win.$('.wg-back')), 3000)
-  const found = '.wt-tile[data-type="notes"]:has(.wt-note-title:has-text("Grocery list"))'
+  await win.click('.today-edit')
+  const found = '.today-widget[data-type="notes"]:has(.wt-note-title:has-text("Grocery list"))'
   await win.waitForSelector(found, { timeout: 8000 })
-  const tile = `.wt-tile[data-id="${await win.getAttribute(found, 'data-id')}"]`
+  const tile = `.today-widget[data-id="${await win.getAttribute(found, 'data-id')}"]`
+  await win.$eval(tile, (el) => el.scrollIntoView({ block: 'center' }))
   // Add a line right on the widget: it goes into the note, and the widget shows it.
   await win.fill(`${tile} .wt-note-add input`, 'Bread')
   await win.press(`${tile} .wt-note-add input`, 'Enter')
@@ -3555,8 +3612,9 @@ await scenario('Notes widget: pick one note in the gallery, add a line from the 
   const checklist = await overlay.evaluate(() => window.watson.dashPreview('notes', { note: 'n1' }))
   assert(checklist?.data?.editable === false, `the checklist note is editable: ${JSON.stringify(checklist?.data)}`)
   // Clean up: the tile goes again.
-  await win.click(tile, { button: 'right' })
-  const rm = await win.$('.ctx-menu button:has-text("Remove")')
+  assert(!(await app.evaluate(() => globalThis.__watsonOpened ?? [])).some((o) => /note/i.test(o)), 'typing in the widget opened the note')
+  await win.click(tile, { button: 'right', position: { x: 12, y: 12 } })
+  const rm = await win.$('.card-menu button:text-is("Remove")')
   if (rm) await rm.click()
   return 'picked “Grocery list” in the gallery; added “Bread” from the widget; edited it in place and Save wrote it into Notes; a checklist note stays add-only'
 })
@@ -3566,43 +3624,50 @@ await scenario('Watson opens its own dashboard tab and the widget gallery by voi
   const win = await until(async () => app.windows().find((w) => w.url().includes('#home')), 8000)
   await win.waitForSelector('nav button.on:has-text("Brain")', { timeout: 8000 })
   await overlay.evaluate(() => window.watson.ask('Open the widget gallery'))
-  await win.waitForSelector('.wg[aria-label="Widget gallery"]', { timeout: 8000 })
+  await win.waitForSelector('.wg.with-looks', { timeout: 8000 })
+  assert(await win.$('nav button[aria-current="page"]:has-text("Today")'), 'the gallery did not open on Today')
   await win.keyboard.press('Escape')
   await until(async () => (await win.$('.wg')) === null, 3000)
   return 'dashboard opened on Brain; widget gallery opened'
 })
 
 await scenario('“Add a weather widget for Tokyo to my dashboard” and “remove the clock widget”', async () => {
-  const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
+  // Widgets live on Today now: Watson adds them to the view that's showing.
+  const widgets = async () => {
+    const t = (await overlay.evaluate(() => window.watson.getSettings())).today
+    return Object.values(t?.layouts ?? {}).flat().filter((c) => c.kind === 'widget').map((c) => c.widget)
+  }
   await overlay.evaluate(() => window.watson.ask('Add a weather widget for Tokyo to my dashboard'))
-  await until(async () => (await layout()).some((w) => w.kind === 'weather' && w.params.location === 'Tokyo'), 10_000)
+  await until(async () => (await widgets()).some((w) => w.kind === 'weather' && w.params.location === 'Tokyo'), 10_000)
   const win = await until(async () => app.windows().find((w) => w.url().includes('#home')), 5000)
-  await win.waitForSelector('.wt-tile[data-key="weather:tokyo"] .wt-place:has-text("Tokyo")', { timeout: 10_000 })
+  await win.waitForSelector('.today-widget[data-key="weather:tokyo"] .wt-place:has-text("Tokyo")', { timeout: 10_000 })
   await overlay.evaluate(() => window.watson.ask('Add Tesla stock to my widgets'))
-  await until(async () => (await layout()).filter((w) => w.kind === 'stock' && w.params.symbol === 'TSLA').length === 1, 10_000)
-  if (!(await layout()).some((w) => w.kind === 'clock')) await overlay.evaluate(() => window.watson.ask('Add a clock widget to my dashboard'))
-  await until(async () => (await layout()).some((w) => w.kind === 'clock'), 10_000)
+  await until(async () => (await widgets()).filter((w) => w.kind === 'stock' && w.params.symbol === 'TSLA').length === 1, 10_000)
+  if (!(await widgets()).some((w) => w.kind === 'clock')) await overlay.evaluate(() => window.watson.ask('Add a clock widget to my dashboard'))
+  await until(async () => (await widgets()).some((w) => w.kind === 'clock'), 10_000)
   await overlay.evaluate(() => window.watson.ask('Remove the clock widget'))
-  await until(async () => !(await layout()).some((w) => w.kind === 'clock'), 10_000)
-  await win.waitForSelector('.wt-tile[data-type="clock"]', { state: 'detached', timeout: 5000 })
+  await until(async () => !(await widgets()).some((w) => w.kind === 'clock'), 10_000)
+  await win.waitForSelector('.today-widget[data-type="clock"]', { state: 'detached', timeout: 5000 })
   const calls = (await apiRequests()).filter((r) => /dashboard|widgets|clock widget/i.test(r.text))
   assert(calls.every((r) => r.images === 0), 'sent a picture')
-  return 'Tokyo weather added and shown; Tesla not added twice; clock removed'
+  return 'Tokyo weather added to Today and shown; Tesla not added twice; clock removed'
 })
 
 await scenario('Website widget: sign in on the site, pick an area, a live picture; Watson reads its text', async () => {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
-  await win.click('nav button:has-text("Widgets")')
-  await win.waitForSelector('.wt-add', { timeout: 10_000 })
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-page', { timeout: 8000 })
+  // The website's area is kept with Watson's widgets; its Today card points at it.
   const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
   // Any website: the address, then a size. Watson's own browser window opens on the site.
-  await win.click('.wt-add')
+  await editToday(win)
+  await win.click('.today-add')
   await win.click('.wg-kind[data-preset="any"]')
   await win.fill('.wg-input', `127.0.0.1:${API_PORT}/site/todo`)
   await sleep(300)
   await win.screenshot({ path: path.join(shots, '27l-gallery-website.png') })
-  await win.click('.wg-preview[data-size="medium"]')
+  await win.click('.wg-preview[data-look="medium"]')
   const clipWin = await until(async () => app.windows().find((w) => w.url().includes('#webclip')), 10_000)
   await clipWin.waitForSelector('.clipbar', { timeout: 10_000 })
   const site = (part) =>
@@ -3639,10 +3704,11 @@ await scenario('Website widget: sign in on the site, pick an area, a live pictur
   })
   await until(async () => !app.windows().includes(clipWin), 5000)
   const id = (await tile()).id
+  if (await win.$('.today-page.editing')) await win.click('.today-edit')
   await win.waitForSelector(`.wt-tile[data-id="${id}"] .wt-web img`, { timeout: 30_000 })
   const img = await win.$eval(`.wt-tile[data-id="${id}"] img`, (e) => ({ w: e.naturalWidth, h: e.naturalHeight }))
   assert(img.w > 200 && img.h > 100, `picture ${img.w}x${img.h}`)
-  await win.$eval('.wt-section', (el) => el.scrollIntoView({ block: 'start' }))
+  await win.$eval(`.wt-tile[data-id="${id}"]`, (el) => el.scrollIntoView({ block: 'center' }))
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '27n-website-widget.png') })
   // Watson reads the area's text (no picture goes to the model).
@@ -3659,7 +3725,7 @@ await scenario('Website widget: sign in on the site, pick an area, a live pictur
   // Signed out (cookies gone): the tile shows Sign In.
   await app.evaluate(async ({ session }) => session.fromPartition('persist:webclips').clearStorageData({ storages: ['cookies'] }))
   await win.click(`.wt-tile[data-id="${id}"]`, { button: 'right' })
-  await win.click('.ctx-menu .ctx-item:has-text("Refresh")')
+  await win.click('.card-menu button:text-is("Refresh")')
   await win.waitForSelector(`.wt-tile[data-id="${id}"] .wt-signin`, { timeout: 30_000 })
   await sleep(300)
   await win.screenshot({ path: path.join(shots, '27o-website-signed-out.png') })
@@ -4755,7 +4821,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     await sleep(400)
     await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
     // Every tab exactly fills the window: no blank page below it to scroll into.
-    for (const tab of ['Today', 'Conversation', 'AI agents', 'Files', 'Widgets', 'Automations', 'Brain', 'Modes']) {
+    for (const tab of ['Today', 'Conversation', 'AI agents', 'Files', 'Automations', 'Brain', 'Modes']) {
       await goTab(win, tab)
       await sleep(500)
       const page = await win.evaluate(() => {
@@ -5189,7 +5255,7 @@ await scenario('Website widget by voice: Watson asks for the school, opens sign-
   assert(w.params.url.endsWith('/site/todo'), `page ${w.params.url}`)
   await until(async () => (await spokenText()).includes('Your Canvas widget is on the dashboard'), 10_000)
   const home = await openHome()
-  await home.click('nav button:has-text("Widgets")')
+  await goTab(home, 'Today')
   await home.waitForSelector(`.wt-tile[data-id="${w.id}"] .wt-web img`, { timeout: 30_000 })
   await home.$eval(`.wt-tile[data-id="${w.id}"]`, (el) => el.scrollIntoView({ block: 'center' }))
   await sleep(500)

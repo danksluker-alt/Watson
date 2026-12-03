@@ -254,7 +254,7 @@ test('For you: asks that fit the view and the hour, three at most', async () => 
   assert.equal(w.kind, 'widget')
   assert.equal(widgetTitle(w.widget!), 'Weather · Lisbon')
   p = cleanToday({ ...p, layouts: { all: [...p.layouts.all, { id: 'x', kind: 'widget', size: 'half', widget: { kind: 'rm -rf', params: {} } }] } })
-  assert.equal(p.layouts.all.filter((c) => c.kind === 'widget').length, 1)
+  assert.equal(p.layouts.all.filter((c) => c.kind === 'widget').length, defaultToday().layouts.all.filter((c) => c.kind === 'widget').length + 1)
   assert.equal(p.setupDone, false)
 })
 
@@ -304,4 +304,104 @@ test('a card keeps the height it was dragged to; null fits it again', async () =
   assert.equal(cleanToday(p).layouts.all?.find((c) => c.id === rem.id)?.height, 1200)
   p = setCardHeight(p, 'all', rem.id, null)
   assert.equal(p.layouts.all?.find((c) => c.id === rem.id)?.height, undefined)
+})
+
+test('Today sections: group, fold, move as a block, remove the title only', async () => {
+  const { defaultToday, addSection, renameSection, toggleSection, moveSection, removeSection, groupsOf, unfolded, sectionEnd, addWidget, cleanToday } = await import('../src/shared/today.ts')
+  let p = defaultToday()
+  p = { ...p, layouts: { ...p.layouts, all: p.layouts.all.filter((c) => c.kind !== 'section' && c.kind !== 'widget') } }
+  const base = p.layouts.all.length
+  p = addSection(p, 'all', '  School   stuff ')
+  const s1 = p.layouts.all.at(-1)!
+  assert.equal(s1.kind, 'section')
+  assert.equal(s1.title, 'School stuff')
+  p = addWidget(p, 'all', 'stock', { symbol: 'AAPL' }, sectionEnd(p.layouts.all, s1.id), 'small')
+  p = addSection(p, 'all', 'Fun')
+  const s2 = p.layouts.all.at(-1)!
+  p = addWidget(p, 'all', 'weather', {}, undefined, 'wide')
+  let g = groupsOf(p.layouts.all)
+  assert.deepEqual(
+    g.map((x) => [x.section?.title ?? null, x.cards.length]),
+    [
+      [null, base],
+      ['School stuff', 1],
+      ['Fun', 1],
+    ],
+  )
+  // Moving "Fun" up carries its weather card along; the untitled top stays on top.
+  p = moveSection(p, 'all', s2.id, -1)
+  g = groupsOf(p.layouts.all)
+  assert.deepEqual(
+    g.map((x) => x.section?.title ?? null),
+    [null, 'Fun', 'School stuff'],
+  )
+  assert.equal(g[1].cards[0].widget?.kind, 'weather')
+  assert.equal(moveSection(p, 'all', s2.id, -1), p)
+  // Folding hides the cards, never the title.
+  p = toggleSection(p, 'all', s2.id)
+  assert.equal(
+    unfolded(p.layouts.all).some((c) => c.widget?.kind === 'weather'),
+    false,
+  )
+  assert.ok(unfolded(p.layouts.all).some((c) => c.id === s2.id))
+  p = renameSection(p, 'all', s2.id, 'Weekend')
+  assert.equal(p.layouts.all.find((c) => c.id === s2.id)?.title, 'Weekend')
+  assert.equal(renameSection(p, 'all', s2.id, '   '), p)
+  // Kept across a save and load (title, fold, a small widget's quarter width).
+  const back = cleanToday(JSON.parse(JSON.stringify(p)))
+  assert.deepEqual(back.layouts.all, p.layouts.all)
+  assert.equal(back.layouts.all.find((c) => c.widget?.kind === 'stock')?.size, 'quarter')
+  // Removing a title keeps its cards; with them, they go too.
+  const kept = removeSection(p, 'all', s1.id)
+  assert.equal(kept.layouts.all.length, p.layouts.all.length - 1)
+  const gone = removeSection(p, 'all', s1.id, true)
+  assert.equal(gone.layouts.all.length, p.layouts.all.length - 2)
+})
+
+test('Today widgets: every widget kind, looks that fit the kind, websites need their area', async () => {
+  const { defaultToday, addWidget, setWidgetLook, looksFor, lookOf, cleanToday, WIDGET_KINDS, widgetTitle } = await import('../src/shared/today.ts')
+  for (const k of ['weather', 'calendar', 'reminders', 'stock', 'clock', 'battery', 'nowPlaying', 'notes', 'mail', 'timers', 'web']) assert.ok(WIDGET_KINDS.includes(k as never), k)
+  assert.deepEqual(looksFor('clock'), ['small', 'medium', 'wide'])
+  assert.deepEqual(looksFor('weather'), ['small', 'medium', 'large', 'wide'])
+  let p = addWidget(defaultToday(), 'all', 'clock', { cities: 'Paris' }, 0, 'large')
+  // A clock has no Large: it falls back to Medium.
+  assert.equal(lookOf(p.layouts.all[0]), 'medium')
+  p = setWidgetLook(p, 'all', p.layouts.all[0].id, 'small')
+  assert.equal(p.layouts.all[0].size, 'quarter')
+  assert.equal(p.layouts.all[0].tile, 'small')
+  assert.equal(setWidgetLook(p, 'all', p.layouts.all[0].id, 'large').layouts.all[0].size, 'quarter')
+  // A website widget keeps its long address and needs the id of its saved area.
+  const url = `https://example.com/${'x'.repeat(400)}`
+  const web = addWidget(defaultToday(), 'all', 'web', { url, clip: 'd1', name: 'Canvas' })
+  assert.equal(web.layouts.all.at(-1)?.widget?.params.url, url)
+  assert.equal(widgetTitle(web.layouts.all.at(-1)!.widget!), 'Canvas')
+  assert.equal(addWidget(defaultToday(), 'all', 'web', { url }).layouts.all.length, defaultToday().layouts.all.length)
+  // Only widgets are quarters; an old saved suggestion card is dropped.
+  const c = cleanToday({ layouts: { all: [{ id: 'r', kind: 'reminders', size: 'quarter' }, { id: 's', kind: 'suggestion', size: 'full' }] } })
+  assert.deepEqual(
+    c.layouts.all.map((x) => [x.kind, x.size]),
+    [['reminders', 'half']],
+  )
+})
+
+test('shownSizes: small widgets share a row; a lone half still fills its row', async () => {
+  const { shownSizes } = await import('../src/shared/today.ts')
+  const q = { size: 'quarter' as const, kind: 'widget' as const }
+  const h = { size: 'half' as const }
+  const f = { size: 'full' as const }
+  const sec = { size: 'full' as const, kind: 'section' as const }
+  assert.deepEqual(shownSizes([q, q, q, q, h, sec, h, q]), ['quarter', 'quarter', 'quarter', 'quarter', 'full', 'full', 'half', 'quarter'])
+  assert.deepEqual(shownSizes([h, f, h, h]), ['full', 'full', 'half', 'half'])
+  assert.deepEqual(shownSizes([q, h, h]), ['quarter', 'half', 'full'])
+})
+
+test('moveToSection: a card dropped on a title goes to the top of that section', async () => {
+  const { defaultToday, moveToSection, groupsOf } = await import('../src/shared/today.ts')
+  const p = defaultToday()
+  const s = p.layouts.all.find((c) => c.kind === 'section' && c.title === 'People and AIs')!
+  const moved = moveToSection(p, 'all', 'reminders', s.id)
+  const g = groupsOf(moved.layouts.all).find((x) => x.section?.id === s.id)!
+  assert.equal(g.cards[0].id, 'reminders')
+  assert.equal(moveToSection(p, 'all', s.id, null), p)
+  assert.equal(moveToSection(p, 'all', 'reminders', null).layouts.all[0].id, 'reminders')
 })

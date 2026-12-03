@@ -24002,3 +24002,383 @@ button.tb-row:hover,
     transition: none;
   }
 }
+
+/* ---- Today: any widget at any size, and sections of your own ---- */
+/* A row of four quarters: small widgets take one, a half card two, a wide card (and a section) the whole row. */
+.today-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.today-card2.half {
+  grid-column: span 2;
+}
+.today-card2.quarter {
+  grid-column: span 1;
+}
+.today-card2.full {
+  grid-column: 1 / -1;
+}
+@media (max-width: 760px) {
+  .today-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .today-card2.half {
+    grid-column: 1 / -1;
+  }
+}
+/* A widget is its own tile: no card around it. */
+.today-card2.k-widget {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.today-card2.k-widget .card-drag,
+.today-page.editing .today-card2.k-widget .card-drag {
+  padding: 0;
+}
+.today-widget.wt-tile {
+  min-height: 0;
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.today-widget.wt-tile:active {
+  transform: scale(0.985);
+}
+.today-page.editing .today-widget.wt-tile:hover {
+  transform: none;
+}
+/* Edit: the widget's size switch sits on the tile's lower edge; its name only where there's room. */
+.today-page.editing .today-card2.k-widget .card-edit-bar {
+  top: auto;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  justify-content: center;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: rgba(10, 10, 14, 0.62);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+}
+.today-page.editing .today-card2.k-widget .card-edit-name {
+  padding-left: 8px;
+}
+.today-page.editing .today-card2.k-widget.quarter .card-edit-name,
+.today-page.editing .today-card2.k-widget.quarter .card-move {
+  display: none;
+}
+.today-page.editing .today-card2.k-widget.quarter .card-actions {
+  margin: 0;
+}
+.look-switch {
+  display: inline-flex;
+  gap: 2px;
+}
+.look-switch .glass-btn.round {
+  width: 24px;
+  height: 24px;
+  font: 700 10.5px/1 var(--font);
+  color: var(--label-2);
+  background: none;
+  box-shadow: none;
+}
+.look-switch .glass-btn.round.on {
+  color: #fff;
+  background: var(--glass-dark);
+  box-shadow: var(--glass-rim);
+}
+.today-card2.k-mac .w-section {
+  margin: 0;
+}
+
+/* A section: your title, a hairline running out to the right, and its tools (+, rename) when the pointer is on it. */
+.today-section {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 12px 0 -2px;
+  padding: 0 2px 0 0;
+  border-radius: var(--r-sm);
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.today-section:first-child {
+  margin-top: 0;
+}
+.today-section.over {
+  background: rgba(var(--accent-rgb), 0.1);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.55);
+}
+.section-fold {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--label-3);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.section-fold svg {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.section-fold:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+}
+.section-title {
+  margin: 0;
+  min-width: 0;
+  font: 700 17px/1.2 var(--display, var(--font));
+  letter-spacing: -0.01em;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  user-select: none;
+}
+.today-section.folded .section-title {
+  color: var(--label-2);
+}
+.section-title-input {
+  min-width: 0;
+  width: min(320px, 50%);
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.6);
+  color: var(--label);
+  font: 700 17px/1 var(--display, var(--font));
+  outline: none;
+}
+.section-count {
+  flex: none;
+}
+.section-rule {
+  flex: 1;
+  height: 0.5px;
+  min-width: 24px;
+  background: linear-gradient(90deg, var(--hairline), transparent);
+}
+.section-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.today-section:hover .section-tools,
+.today-section:focus-within .section-tools,
+.today-section.editing .section-tools {
+  opacity: 1;
+}
+.section-tools .glass-btn.round {
+  width: 26px;
+  height: 26px;
+  color: #fff;
+}
+.section-tools .glass-btn.round:disabled {
+  opacity: 0.28;
+}
+.section-remove.glass-btn:hover {
+  background: radial-gradient(120% 95% at 50% 0%, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0) 70%), linear-gradient(180deg, #ff5e54, #c9271e);
+}
+.today-add-wrap .today-add-section {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--label-3);
+}
+
+/* The gallery on Today: Today's cards and a section first, then every widget, each in Small, Medium, Large and Wide. */
+.wg.with-looks {
+  width: min(900px, 100%);
+  height: min(600px, 100%);
+}
+.wg-previews.looks {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 18px 20px;
+}
+.wg-extra-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.gallery-icon.tiny {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.gallery-icon.tiny svg {
+  width: 12px;
+  height: 12px;
+}
+.gallery-icon.tiny .people-glyph,
+.gallery-icon.tiny .team-glyph,
+.gallery-icon.tiny .grid-glyph,
+.gallery-icon.tiny .bars-glyph,
+.gallery-icon.tiny .mac-glyph {
+  width: 12px;
+  height: 12px;
+}
+.gallery-icon.big {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.gallery-icon.big svg {
+  width: 20px;
+  height: 20px;
+}
+.gallery-icon.big .people-glyph,
+.gallery-icon.big .team-glyph,
+.gallery-icon.big .grid-glyph,
+.gallery-icon.big .bars-glyph,
+.gallery-icon.big .mac-glyph {
+  width: 20px;
+  height: 20px;
+}
+.mac-glyph {
+  display: block;
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: var(--m) center / contain no-repeat;
+  mask: var(--m) center / contain no-repeat;
+  --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='9.5' rx='1.6'/%3E%3Crect x='5.5' y='12.5' width='5' height='1.6' rx='.8'/%3E%3C/svg%3E");
+}
+.g-mac {
+  --card-tint: #8e8e93;
+}
+.g-widgets {
+  --card-tint: #30b0c7;
+}
+.g-section {
+  --card-tint: #5e5ce6;
+}
+.wg-extra-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.card-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.card-pane .wg-param {
+  margin: 0;
+}
+/* A sketch of the card at its width, so the size reads at a glance. */
+.card-sketch {
+  align-self: center;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 250px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 0.5px var(--hairline),
+    0 12px 30px rgba(0, 0, 0, 0.3);
+}
+.card-sketch.full {
+  width: 100%;
+  max-width: 500px;
+}
+.card-sketch span {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.card-sketch .sk-title {
+  width: 38%;
+  height: 10px;
+  background: var(--card-tint, rgba(255, 255, 255, 0.3));
+  opacity: 0.7;
+}
+.card-sketch .short {
+  width: 62%;
+}
+.card-pane[data-kind] .card-sketch {
+  --card-tint: inherit;
+}
+.pane-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pane-size {
+  font-size: 12px;
+  color: var(--label-3);
+}
+.pane-foot .btn.done {
+  opacity: 0.75;
+}
+.section-form {
+  display: flex;
+  gap: 10px;
+}
+.section-form .wg-input {
+  flex: 1;
+}
+.section-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.section-sketch {
+  margin: auto 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  padding: 4px 2px;
+}
+.section-sketch b {
+  grid-column: 1 / -1;
+  font: 700 17px/1.2 var(--display, var(--font));
+  color: var(--label);
+}
+.section-sketch span {
+  height: 64px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.section-sketch span.wide {
+  grid-column: span 2;
+}
+.pane-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  color: #30d158;
+}
+@media (prefers-reduced-motion: reduce) {
+  .section-fold svg {
+    transition: none;
+  }
+}

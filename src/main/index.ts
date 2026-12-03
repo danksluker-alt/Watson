@@ -44,6 +44,7 @@ import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
 import { Dashboard } from './dashboard'
+import { addTodayClip, addTodayWidget, ensureMacCard, removeTodayWidgets } from './todayWidgets'
 import { clipName, keepSignedIn, WebClips } from './webclips'
 import { resolveSite } from '@shared/webclips'
 import { DATE_RULES, nowLine } from '@shared/widgetDates'
@@ -3408,7 +3409,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
           return `Opened the dashboard${tab ? ` on ${tab}` : ''}.`
         case 'widget_gallery':
           later(() => openWindow({ focus: { tab: 'widgets', gallery: true } }))
-          return 'Opened the widget gallery.'
+          return 'Opened the widget gallery on Today (every widget, any size, and sections of your own).'
         case 'settings':
           later(openSettings)
           return 'Opened Settings.'
@@ -3625,7 +3626,7 @@ async function readDesktopWidgets(app?: string, only?: number): Promise<{ text: 
 
 // ---------------- Ask cards: one value typed into the panel ----------------
 
-const webDeps = () => ({ dashboard, webclips, changed: dashboardChanged, openWindow })
+const webDeps = () => ({ dashboard, webclips, changed: dashboardChanged, openWindow, onClip: (w: { id: string; params: Record<string, string> }) => addTodayClip(w, store.state.focus?.name ?? null) })
 
 type AskRun = (value: string) => Promise<{ note?: string; error?: string }>
 const asks = new Map<string, { data: AskData; run: AskRun }>()
@@ -3835,14 +3836,16 @@ async function pinMacWidget(app: string | undefined, where: ScreenWhere | 'dashb
   const list = await helper.request<DesktopWidget[]>('widgets.list', {}, 5000)
   const hit = app ? findMacWidget(list, app) : list.length === 1 ? list[0] : null
   if (!list.length) {
-    openWindow({ focus: { tab: 'widgets' } })
-    return 'There are no widgets on the desktop yet. Tell the user to right-click the desktop, choose Edit Widgets and drag the widget out; it then shows in the dashboard (opened on its Widgets tab).'
+    ensureMacCard(store.state.focus?.name ?? null)
+    openWindow({ focus: { tab: 'widgets', widget: 0 } })
+    return 'There are no widgets on the desktop yet. Tell the user to right-click the desktop, choose Edit Widgets and drag the widget out; it then shows on Today\'s Desktop widgets card (opened now).'
   }
   if (where === 'dashboard' || !hit) {
-    openWindow({ focus: { tab: 'widgets', widget: hit?.id } })
+    ensureMacCard(store.state.focus?.name ?? null)
+    openWindow({ focus: { tab: 'widgets', widget: hit?.id ?? 0 } })
     return hit || where === 'dashboard'
-      ? `Opened the dashboard's Widgets tab: every desktop widget${hit ? `, ${widgetLabel(hit.name)} included,` : ''} is mirrored there live. A click on one reads it; its pin floats it on the screen.`
-      : `Several desktop widgets could be ${app}, so the dashboard's Widgets tab is open: the pin on its tile floats it on the screen.`
+      ? `Opened Today on its Desktop widgets card: every desktop widget${hit ? `, ${widgetLabel(hit.name)} included,` : ''} is mirrored there live. A click on one reads it; its pin floats it on the screen.`
+      : `Several desktop widgets could be ${app}, so Today's Desktop widgets card is open: the pin on its tile floats it on the screen.`
   }
   await pinned.add('macWidget', macWidgetParams(hit), where)
   buildTrayMenu()
@@ -5424,18 +5427,20 @@ function dashboardChanged() {
 /** "Add a weather widget for Tokyo to my dashboard", "remove the clock widget". */
 async function dashboardTool(action: 'add' | 'remove', kind: DashKind, params: Record<string, string>, size?: TileSize): Promise<string> {
   const name = kindInfo(kind).name
+  const focusName = store.state.focus?.name ?? null
   if (action === 'remove') {
-    const n = dashboard.remove(kind, params)
-    if (!n) return `There is no ${name} widget on the dashboard${params.location ? ` for ${params.location}` : params.symbol ? ` for ${params.symbol}` : ''}.`
+    // Widgets live on Today now; older ones in the widget grid go too.
+    const n = removeTodayWidgets(kind, params) + dashboard.remove(kind, params)
+    if (!n) return `There is no ${name} widget on Today${params.location ? ` for ${params.location}` : params.symbol ? ` for ${params.symbol}` : ''}.`
     dashboardChanged()
-    openWindow({ focus: { tab: 'widgets' } })
-    return `Removed ${n > 1 ? `${n} ${name} widgets` : `the ${name} widget`} from the dashboard (its Widgets tab is open).`
+    openWindow({ focus: { tab: 'today' } })
+    return `Removed ${n > 1 ? `${n} ${name} widgets` : `the ${name} widget`} from Today (the dashboard is open on it).`
   }
-  const { widget, added } = await dashboard.add(kind, params, size)
+  const { added, view } = addTodayWidget(kind, params, size, focusName)
   dashboardChanged()
-  openWindow({ focus: { tab: 'widgets' } })
-  const what = `${widget.size !== 'small' ? `${widget.size} ` : ''}${name} widget${widget.params.location ? ` for ${widget.params.location}` : widget.params.symbol ? ` for ${widget.params.symbol}` : ''}`
-  return added ? `Added a ${what} to the dashboard and opened its Widgets tab.` : `The ${what} is already on the dashboard; its Widgets tab is open.`
+  openWindow({ focus: { tab: 'today' } })
+  const what = `${size && size !== 'small' ? `${size} ` : ''}${name} widget${params.location ? ` for ${params.location}` : params.symbol ? ` for ${params.symbol.toUpperCase()}` : ''}`
+  return added ? `Added a ${what} to Today (${view}), at the end; the dashboard is open on it. It can be moved, resized or put in a section there.` : `The ${what} is already on Today (${view}); the dashboard is open on it.`
 }
 
 // ---------------- IPC ----------------

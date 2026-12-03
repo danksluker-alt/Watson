@@ -5,9 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
-import { MacWidgetsSection } from './MacWidgets'
 import { ConnectionsPage } from './Connections'
-import { WatsonTilesSection } from './WatsonTiles'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
@@ -272,9 +270,10 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
 
 const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', connections: 'Connections', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
-/** Five places in the sidebar. Library and Widgets each hold a few sections, picked in the page's header. */
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'widgets', 'library']
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'connections'], widgets: ['widgets', 'automations'], library: ['library', 'files', 'brain'] }
+/** Five places in the sidebar. AI agents and Library each hold a few sections, picked in the page's header. Widgets live
+ *  on Today now (any widget, any size, in sections of your own), so the old Widgets place is Automations. */
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'automations', 'library']
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'connections'], library: ['library', 'files', 'brain'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
 const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Agents' }
@@ -360,7 +359,14 @@ export function HomePage() {
   const tabTalking = Boolean(st?.homeAttached) && st != null && modeOf(st) !== 'pill'
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
-  const [tab, setTab] = useState<Tab>('today')
+  const [tab, setTabRaw] = useState<Tab>('today')
+  // Widgets moved to Today: "widgets" (a link, Watson's own words, an old card) opens Today with the gallery.
+  const [todayFocus, setTodayFocus] = useState<{ gallery?: boolean; widget?: number; n: number } | null>(null)
+  const setTab = (t: Tab) => {
+    if (t !== 'widgets') return setTabRaw(t)
+    setTabRaw('today')
+    setTodayFocus((f) => ({ gallery: true, n: (f?.n ?? 0) + 1 }))
+  }
   // The talk shortcut as the user set it (it was always drawn as ⌥ Space).
   const [hotkey, setHotkey] = useState('Alt+Space')
   useEffect(() => {
@@ -396,7 +402,6 @@ export function HomePage() {
   const [text, setText] = useState('')
   // A Library row picked before asking: "summarize it" means that one.
   const [picked, setPicked] = useState<LibraryPick | null>(null)
-  const [focus, setFocus] = useState<HomeFocus | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   // Turns that arrive while the window is open slide in; the ones already there don't animate on open.
   const openedAt = useRef(Date.now())
@@ -416,9 +421,10 @@ export function HomePage() {
     // Opened for something ("add my Canvas widget to the dashboard"): show that tab.
     const show = (f: HomeFocus | null) => {
       if (!f) return
-      setTab(f.tab)
-      setFocus(f)
-      setTimeout(() => setFocus((x) => (x === f ? null : x)), 4000)
+      if (f.tab === 'widgets') {
+        setTabRaw('today')
+        setTodayFocus((x) => ({ gallery: f.gallery || f.widget === undefined, widget: f.widget, n: (x?.n ?? 0) + 1 }))
+      } else setTabRaw(f.tab)
     }
     void window.watson.homeFocus().then(show)
     const a = window.watson.onHistory(setH)
@@ -577,7 +583,7 @@ export function HomePage() {
               <span className="nav-label">{TITLES[n]}</span>
               {n === 'handoffs' && waiting.length > 0 && <span className="count attention">{waiting.length}</span>}
               {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
-              {n === 'widgets' && scheduled > 0 && <span className="count">{scheduled}</span>}
+              {n === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
             </button>
           ))}
         </nav>
@@ -637,7 +643,7 @@ export function HomePage() {
 
         {tab === 'today' ? (
           <div key={tab} className="home-scroll">
-            <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} />
+            <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} focus={todayFocus} />
           </div>
         ) : tab === 'modes' ? (
           <div key={tab} className="home-scroll">
@@ -693,11 +699,6 @@ export function HomePage() {
         ) : tab === 'files' ? (
           <div key={tab} className="home-scroll">
             <FilesPage query={query} agents={s?.agents ?? []} />
-          </div>
-        ) : tab === 'widgets' ? (
-          <div key={tab} className="home-scroll">
-            <WatsonTilesSection query={query} version={h.turns.length} openGallery={Boolean(focus?.gallery)} />
-            <MacWidgetsSection query={query} focusId={focus?.tab === 'widgets' ? focus.widget : undefined} h={h} s={s} />
           </div>
         ) : (
           <div key={tab} className="home-scroll">

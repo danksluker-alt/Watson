@@ -13,6 +13,8 @@ type Deps = {
   webclips: WebClips
   changed: () => void
   openWindow: (opts: { quiet?: boolean; focus?: HomeFocus }) => void
+  /** A new website widget also gets its card on Today. */
+  onClip?: (w: DashWidget) => void
 }
 
 const same = (w: DashWidget, preset: string, url: string) => w.kind === 'web' && (preset !== 'any' ? w.params.preset === preset : hostName(w.params.url ?? '') === hostName(url))
@@ -33,19 +35,20 @@ export async function websiteWidget(d: Deps, site: string, address: string | und
     return `${r.name} needs ${r.preset.ask?.placeholder.toLowerCase() ?? 'an address'}. Ask the user for it in one short question.`
   }
   if (have?.params.rect && have.params.url) {
-    d.openWindow({ quiet: true, focus: { tab: 'widgets' } })
-    return `The ${r.name} widget is already on the dashboard. Say so in a few words.`
+    d.openWindow({ quiet: true, focus: { tab: 'today' } })
+    return `The ${r.name} widget is already on Today. Say so in a few words.`
   }
   let id = have?.id
   if (!id) {
     const next = d.dashboard.save(addWidget(layout, { kind: 'web', params: { url: r.url, preset: r.preset.id, name: r.preset.id === 'any' ? r.name : '' }, size: size ?? 'medium' }))
     id = next[next.length - 1].id
+    d.onClip?.(next[next.length - 1])
     d.changed()
   }
-  // The dashboard comes up behind; the sign-in window opens in front of it.
-  d.openWindow({ quiet: true, focus: { tab: 'widgets' } })
+  // The dashboard comes up behind (on Today); the sign-in window opens in front of it.
+  d.openWindow({ quiet: true, focus: { tab: 'today' } })
   d.webclips.open(id, false, { auto: true })
   console.log(`[watson] web widget by voice: ${r.preset.id} added, window open`)
   const finder = r.url === CANVAS_FINDER ? ' It opened on Canvas\'s school finder: they search for their school there, then sign in.' : ''
-  return `Added ${r.name} to the dashboard and opened Watson's sign-in window on ${hostName(r.url)}.${finder} Say one short sentence: they sign in there (Watson never sees the password) and you'll take it from there. If they're already signed in, it finishes by itself.`
+  return `Added ${r.name} to Today and opened Watson's sign-in window on ${hostName(r.url)}.${finder} Say one short sentence: they sign in there (Watson never sees the password) and you'll take it from there. If they're already signed in, it finishes by itself.`
 }

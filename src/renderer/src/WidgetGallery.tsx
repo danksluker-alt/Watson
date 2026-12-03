@@ -1,14 +1,19 @@
 // The widget gallery, like the Mac's: kinds on the left (Watson's own, then websites), live previews
 // in each size on the right. A click on a preview adds it; so does dragging it onto the dashboard.
 // A kind that needs one thing (a city, a symbol, cities, an address) asks for it in one field.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Block, DashKind, DashWidget, TileSize } from '@shared/types'
 import { DASH_KINDS, kindInfo, SPAN } from '@shared/tiles'
 import { hostName, normalizeUrl, presetOf, presetUrl, WEB_PRESETS, type WebPreset } from '@shared/webclips'
 import { Check, Chevron, Close, Location, Lock, Search } from './components/Icons'
 import { KindIcon, TileBody } from './widgets/DashTile'
+import { looksFor, WIDGET_LOOKS, type WidgetLook } from '@shared/today'
 
-export type GalleryPick = { kind: DashKind; params: Record<string, string>; size: TileSize }
+/** `look`: where it sits on Today (Small, Medium, Large, Wide); only when the gallery shows looks. */
+export type GalleryPick = { kind: DashKind; params: Record<string, string>; size: TileSize; look?: WidgetLook }
+
+/** Things other than widgets the gallery can offer first (Today's own cards, a section): a list entry and its pane. */
+export type GalleryExtra = { id: string; name: string; icon: ReactNode; group: string; render: () => ReactNode }
 
 export const DRAG_TYPE = 'application/x-watson-widget'
 const CELL = 100
@@ -30,12 +35,40 @@ const ABOUT: Record<DashKind, string> = {
 }
 
 /** What the gallery shows on the right: a Watson kind or a website preset. */
-type Sel = { kind: Exclude<DashKind, 'web'> } | { kind: 'web'; preset: WebPreset; text?: string }
+type Sel = { kind: Exclude<DashKind, 'web'> } | { kind: 'web'; preset: WebPreset; text?: string } | { kind: 'extra'; id: string }
 
 const DEFAULTS: Partial<Record<DashKind, Record<string, string>>> = { stock: { symbol: 'AAPL' }, clock: { cities: 'London,Tokyo' } }
 
-export function WidgetGallery({ edit, onAdd, onSave, onClose }: { edit?: DashWidget; onAdd: (p: GalleryPick) => void; onSave: (id: string, params: Record<string, string>, size: TileSize) => void; onClose: () => void }) {
-  const [sel, setSel] = useState<Sel>(edit && edit.kind !== 'web' ? { kind: edit.kind } : { kind: 'weather' })
+export function WidgetGallery({
+  edit,
+  onAdd,
+  onSave,
+  onClose,
+  looks,
+  extras = [],
+  start,
+  label,
+}: {
+  edit?: DashWidget
+  onAdd: (p: GalleryPick) => void
+  onSave: (id: string, params: Record<string, string>, size: TileSize, look?: WidgetLook) => void
+  onClose: () => void
+  /** Today's gallery: each widget is offered as Small, Medium, Large and Wide (where it sits on the page). */
+  looks?: boolean
+  extras?: GalleryExtra[]
+  /** What opens first: an extra's id, or a widget kind. */
+  start?: string
+  label?: string
+}) {
+  const [sel, setSel] = useState<Sel>(() =>
+    edit && edit.kind !== 'web'
+      ? { kind: edit.kind }
+      : start && extras.some((x) => x.id === start)
+        ? { kind: 'extra', id: start }
+        : start && DASH_KINDS.some((k) => k.kind === start && k.kind !== 'web')
+          ? { kind: start as Exclude<DashKind, 'web'> }
+          : { kind: 'weather' },
+  )
   const [search, setSearch] = useState('')
   const [more, setMore] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -52,11 +85,14 @@ export function WidgetGallery({ edit, onAdd, onSave, onClose }: { edit?: DashWid
   const hiddenMore = !q && !more ? WEB_PRESETS.filter((p) => p.more).length : 0
   // An address typed in the search ("hills.app", "https://…"): offered as a website right away.
   const typed = /\./.test(q) ? normalizeUrl(search.trim()) : null
-  const isSel = (s: Sel) => s.kind === sel.kind && (s.kind !== 'web' || (sel.kind === 'web' && sel.preset.id === s.preset.id))
+  const isSel = (s: Sel) => s.kind === sel.kind && (s.kind !== 'web' || (sel.kind === 'web' && sel.preset.id === s.preset.id)) && (s.kind !== 'extra' || (sel.kind === 'extra' && sel.id === s.id))
+  const shownExtras = extras.filter((x) => !q || x.name.toLowerCase().includes(q))
+  const extraGroups = [...new Set(shownExtras.map((x) => x.group))]
+  const extra = sel.kind === 'extra' ? extras.find((x) => x.id === sel.id) : undefined
 
   return (
     <div className={dragging ? 'wg-back dragging' : 'wg-back'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={edit ? 'wg editing' : 'wg'} role="dialog" aria-label={edit ? 'Edit widget' : 'Widget gallery'}>
+      <div className={`${edit ? 'wg editing' : 'wg'}${looks ? ' with-looks' : ''}`} role="dialog" aria-label={edit ? 'Edit widget' : (label ?? 'Widget gallery')}>
         {!edit && (
           <aside className="wg-side">
             <label className="wg-search">
@@ -70,7 +106,20 @@ export function WidgetGallery({ edit, onAdd, onSave, onClose }: { edit?: DashWid
                   <span>Add {hostName(typed)}</span>
                 </button>
               )}
-              {kinds.length > 0 && <div className="wg-group">Watson</div>}
+              {extraGroups.map((g) => (
+                <div key={g} className="wg-extra-group">
+                  <div className="wg-group">{g}</div>
+                  {shownExtras
+                    .filter((x) => x.group === g)
+                    .map((x) => (
+                      <button key={x.id} className={isSel({ kind: 'extra', id: x.id }) ? 'wg-kind on' : 'wg-kind'} data-extra={x.id} onClick={() => setSel({ kind: 'extra', id: x.id })}>
+                        <span className="wg-extra-icon">{x.icon}</span>
+                        <span>{x.name}</span>
+                      </button>
+                    ))}
+                </div>
+              ))}
+              {kinds.length > 0 && <div className="wg-group">{looks ? 'Widgets' : 'Watson'}</div>}
               {kinds.map((k) => (
                 <button key={k.kind} className={isSel({ kind: k.kind as Exclude<DashKind, 'web'> }) ? 'wg-kind on' : 'wg-kind'} data-kind={k.kind} onClick={() => setSel({ kind: k.kind as Exclude<DashKind, 'web'> })}>
                   <KindIcon kind={k.kind} size={22} />
@@ -86,7 +135,7 @@ export function WidgetGallery({ edit, onAdd, onSave, onClose }: { edit?: DashWid
                     <span>{p.name}</span>
                   </button>
                 ))}
-              {!kinds.length && !presets.length && (
+              {!kinds.length && !presets.length && !shownExtras.length && (
                 <>{!typed && <div className="wg-none">No widgets</div>}</>
               )}
               {hiddenMore > 0 && (
@@ -101,10 +150,14 @@ export function WidgetGallery({ edit, onAdd, onSave, onClose }: { edit?: DashWid
           <button className="icon-btn wg-close" aria-label="Close" title="Close" onClick={onClose}>
             <Close size={12} />
           </button>
-          {sel.kind === 'web' ? (
-            <WebPane key={sel.preset.id + (sel.text ?? '')} preset={sel.preset} initial={sel.text} onAdd={(p) => (onAdd(p), onClose())} />
+          {sel.kind === 'extra' ? (
+            <div className="wg-extra-pane" key={sel.id}>
+              {extra?.render()}
+            </div>
+          ) : sel.kind === 'web' ? (
+            <WebPane key={sel.preset.id + (sel.text ?? '')} preset={sel.preset} initial={sel.text} looks={looks} onAdd={(p) => (onAdd(p), onClose())} />
           ) : (
-            <KindPane key={sel.kind + (edit?.id ?? '')} kind={sel.kind} edit={edit} onAdd={onAdd} onSave={(params, size) => (onSave(edit!.id, params, size), onClose())} onDrag={setDragging} />
+            <KindPane key={sel.kind + (edit?.id ?? '')} kind={sel.kind} edit={edit} looks={looks} onAdd={onAdd} onSave={(params, size, look) => (onSave(edit!.id, params, size, look), onClose())} onDrag={setDragging} />
           )}
         </div>
       </div>
@@ -124,20 +177,44 @@ function Head({ kind, preset, url, title, about }: { kind: DashKind; preset?: st
   )
 }
 
-function KindPane({ kind, edit, onAdd, onSave, onDrag }: { kind: Exclude<DashKind, 'web'>; edit?: DashWidget; onAdd: (p: GalleryPick) => void; onSave: (params: Record<string, string>, size: TileSize) => void; onDrag: (on: boolean) => void }) {
+/** The boxes a kind is offered in: its sizes on the dashboard, or Today's looks (Small, Medium, Large, Wide). */
+type Offer = { key: string; name: string; size: TileSize; look?: WidgetLook; cols: number; rows: number }
+function offersFor(kind: DashKind, looks?: boolean): Offer[] {
+  if (!looks) return kindInfo(kind).sizes.map((size) => ({ key: size, name: SIZE_NAME[size], size, cols: SPAN[size].cols, rows: SPAN[size].rows }))
+  return looksFor(kind).map((id) => {
+    const l = WIDGET_LOOKS.find((x) => x.id === id)!
+    return { key: id, name: l.name, size: l.tile, look: id, cols: id === 'wide' ? 4 : SPAN[l.tile].cols, rows: SPAN[l.tile].rows }
+  })
+}
+
+function KindPane({
+  kind,
+  edit,
+  looks,
+  onAdd,
+  onSave,
+  onDrag,
+}: {
+  kind: Exclude<DashKind, 'web'>
+  edit?: DashWidget
+  looks?: boolean
+  onAdd: (p: GalleryPick) => void
+  onSave: (params: Record<string, string>, size: TileSize, look?: WidgetLook) => void
+  onDrag: (on: boolean) => void
+}) {
   const info = kindInfo(kind)
   const [params, setParams] = useState<Record<string, string>>(edit?.params ?? DEFAULTS[kind] ?? {})
   const [block, setBlock] = useState<Block | null | undefined>(undefined)
-  const [added, setAdded] = useState<TileSize | null>(null)
+  const [added, setAdded] = useState<string | null>(null)
   const key = JSON.stringify(params)
   // A click that wobbled a few pixels starts a drag in Chromium and the click never fires: a drag that
   // ends where it started (dropped nowhere, moved < 12 px) counts as the click.
   const downAt = useRef<{ x: number; y: number } | null>(null)
-  const choose = (size: TileSize) => {
-    if (edit) return onSave(pick(size).params, size)
-    onAdd(pick(size))
-    setAdded(size)
-    setTimeout(() => setAdded((a) => (a === size ? null : a)), 1400)
+  const choose = (o: Offer) => {
+    if (edit) return onSave(pick(o).params, o.size, o.look)
+    onAdd(pick(o))
+    setAdded(o.key)
+    setTimeout(() => setAdded((a) => (a === o.key ? null : a)), 1400)
   }
 
   useEffect(() => {
@@ -151,47 +228,54 @@ function KindPane({ kind, edit, onAdd, onSave, onDrag }: { kind: Exclude<DashKin
   }, [kind, key])
 
   const missing = block === null && (kind === 'weather' ? Boolean(params.location) : kind === 'stock')
-  const pick = (size: TileSize): GalleryPick => ({ kind, params: block?.type === 'weather' && params.location ? { location: block.data.place } : block?.type === 'stock' ? { symbol: block.data.symbol } : params, size })
+  const pick = (o: Offer): GalleryPick => ({
+    kind,
+    params: block?.type === 'weather' && params.location ? { location: block.data.place } : block?.type === 'stock' ? { symbol: block.data.symbol } : params,
+    size: o.size,
+    ...(o.look ? { look: o.look } : {}),
+  })
+  const cell = looks ? 84 : CELL
 
   return (
     <>
       <Head kind={kind} title={info.name} about={ABOUT[kind]} />
       {info.param && <ParamField kind={kind} params={params} onChange={setParams} missing={missing} />}
       {kind === 'notes' && <NotePicker params={params} onChange={setParams} />}
-      <div className="wg-previews">
-        {info.sizes.map((size) => {
-          const s = SPAN[size]
-          const w = s.cols * CELL + (s.cols - 1) * GAP
-          const h = s.rows * CELL + (s.rows - 1) * GAP
-          const k = CELL / 150
+      <div className={looks ? 'wg-previews looks' : 'wg-previews'}>
+        {offersFor(kind, looks).map((o) => {
+          const { size } = o
+          const w = o.cols * cell + (o.cols - 1) * GAP
+          const h = o.rows * cell + (o.rows - 1) * GAP
+          const k = cell / 150
           return (
-            <div key={size} className="wg-preview-wrap">
+            <div key={o.key} className="wg-preview-wrap">
               <button
-                className={`wg-preview${added === size ? ' added' : ''}${missing ? ' off' : ''}`}
+                className={`wg-preview${added === o.key ? ' added' : ''}${missing ? ' off' : ''}`}
                 data-size={size}
-                aria-label={`${edit ? 'Use' : 'Add'} ${SIZE_NAME[size]} ${info.name}`}
+                data-look={o.look}
+                aria-label={`${edit ? 'Use' : 'Add'} ${o.name} ${info.name}`}
                 disabled={missing}
                 draggable={!edit && !missing}
                 onMouseDown={(e) => (downAt.current = { x: e.clientX, y: e.clientY })}
                 style={{ width: w, height: h, fontSize: 13 * k, borderRadius: 22 * k }}
                 onDragStart={(e) => {
-                  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(pick(size)))
+                  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(pick(o)))
                   e.dataTransfer.effectAllowed = 'copy'
                   setTimeout(() => onDrag(true), 0)
                 }}
                 onDragEnd={(e) => {
                   onDrag(false)
                   const d = downAt.current
-                  if (e.dataTransfer.dropEffect === 'none' && d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) choose(size)
+                  if (e.dataTransfer.dropEffect === 'none' && d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) choose(o)
                 }}
-                onClick={() => choose(size)}
+                onClick={() => choose(o)}
               >
                 {block === undefined ? <div className="wt wt-loading" /> : <TileBody kind={kind} b={block} size={size} k={k} />}
                 <span className="wg-added" aria-hidden>
                   <Check size={14} />
                 </span>
               </button>
-              <span className="wg-size">{SIZE_NAME[size]}</span>
+              <span className="wg-size">{o.name}</span>
             </div>
           )
         })}
@@ -251,7 +335,7 @@ function ParamField({ kind, params, onChange, missing }: { kind: DashKind; param
 }
 
 /** A website: the address (if the preset needs one), then a size; the site opens to sign in and pick the area. */
-function WebPane({ preset, initial, onAdd }: { preset: WebPreset; initial?: string; onAdd: (p: GalleryPick) => void }) {
+function WebPane({ preset, initial, onAdd, looks }: { preset: WebPreset; initial?: string; onAdd: (p: GalleryPick) => void; looks?: boolean }) {
   const [text, setText] = useState(initial ?? '')
   const url = useMemo(() => presetUrl(preset, text), [preset, text])
   // The address as typed, for its icon (only once it looks like a whole address, so typing doesn't fetch every letter).
@@ -278,20 +362,22 @@ function WebPane({ preset, initial, onAdd }: { preset: WebPreset; initial?: stri
           />
         </div>
       )}
-      <div className="wg-previews">
-        {(['small', 'medium', 'large'] as TileSize[]).map((size) => {
-          const s = SPAN[size]
-          const w = s.cols * CELL + (s.cols - 1) * GAP
-          const h = s.rows * CELL + (s.rows - 1) * GAP
+      <div className={looks ? 'wg-previews looks' : 'wg-previews'}>
+        {offersFor('web', looks).map((o) => {
+          const { size } = o
+          const cell = looks ? 84 : CELL
+          const w = o.cols * cell + (o.cols - 1) * GAP
+          const h = o.rows * cell + (o.rows - 1) * GAP
           return (
-            <div key={size} className="wg-preview-wrap">
+            <div key={o.key} className="wg-preview-wrap">
               <button
                 className={url ? 'wg-preview web' : 'wg-preview web off'}
                 data-size={size}
+                data-look={o.look}
                 disabled={!url}
-                aria-label={`Add ${SIZE_NAME[size]} ${preset.name}`}
-                style={{ width: w, height: h, borderRadius: 22 * (CELL / 150) }}
-                onClick={() => url && onAdd({ kind: 'web', params: { url, preset: preset.id, name: preset.id === 'any' || preset.id === 'package' ? '' : preset.name }, size })}
+                aria-label={`Add ${o.name} ${preset.name}`}
+                style={{ width: w, height: h, borderRadius: 22 * (cell / 150) }}
+                onClick={() => url && onAdd({ kind: 'web', params: { url, preset: preset.id, name: preset.id === 'any' || preset.id === 'package' ? '' : preset.name }, size, ...(o.look ? { look: o.look } : {}) })}
               >
                 <span className="wg-web-art">
                   <i />
@@ -303,7 +389,7 @@ function WebPane({ preset, initial, onAdd }: { preset: WebPreset; initial?: stri
                   <span>{preset.ask?.kind === 'url' && url ? hostName(url) : preset.name}</span>
                 </span>
               </button>
-              <span className="wg-size">{SIZE_NAME[size]}</span>
+              <span className="wg-size">{o.name}</span>
             </div>
           )
         })}

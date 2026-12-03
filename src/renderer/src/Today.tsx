@@ -46,7 +46,28 @@ import {
   replaceWithWidget,
   setCardHours,
   setCardHeight,
+  addable,
+  addSection,
+  groupsOf,
+  lookOf,
+  looksFor,
+  moveSection,
+  moveToSection,
+  removeSection,
+  renameSection,
+  sectionEnd,
+  setWidgetLook,
+  setWidgetParams,
+  toggleSection,
+  unfolded,
+  widgetTitle,
+  WIDGET_LOOKS,
+  type CardKind,
+  type CardSize,
+  type WidgetLook,
 } from '@shared/today'
+import { DRAG_TYPE, WidgetGallery, type GalleryExtra, type GalleryPick } from './WidgetGallery'
+import { MacWidgetsSection } from './MacWidgets'
 import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
@@ -62,13 +83,12 @@ import {
   NowCard,
   PeopleCard,
   RemindersCard,
-  SuggestionCard,
   useReload,
   WidgetCard,
   WidgetsCard,
   type OpenTab,
 } from './TodayCards'
-import { AddCalendarSheet, FocusSheet, GallerySheet, QuickCalendars, Sheet, ViewGlyph, ViewSheet, type Calendars } from './TodaySheets'
+import { AddCalendarSheet, CardPane, FocusSheet, KIND_ICON, QuickCalendars, SectionGlyph, SectionPane, Sheet, ViewGlyph, ViewSheet, type Calendars } from './TodaySheets'
 
 function greeting(now: Date, s: Settings | null): string {
   const h = now.getHours()
@@ -79,9 +99,28 @@ function greeting(now: Date, s: Settings | null): string {
 
 const calKey = (e: CalEvent): CalendarKey => (e.feed ? `feed:${e.feed}` : `apple:${e.calendar}`)
 
-type SheetName = null | 'gallery' | 'focus' | 'view' | 'addCal' | 'newView'
+type SheetName = null | 'focus' | 'view' | 'addCal' | 'newView'
 
-export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; h: HistoryData; onOpen: (tab: OpenTab) => void; onSuggestions?: (asks: { id: string; label: string; ask: string }[]) => void }) {
+/** The gallery: where a pick goes (`at`, or in place of `replacing`), the widget card being edited, what opens first. */
+type GalleryState = { at?: number; replacing?: string; edit?: string; start?: string }
+
+/** A card's name: a widget's own ("Weather · Lisbon"), a section's title, else its kind's. */
+const nameOf = (c: TodayCard) => (c.kind === 'widget' && c.widget ? widgetTitle(c.widget) : c.kind === 'section' ? (c.title ?? 'Section') : CARD_INFO[c.kind].title)
+
+export function TodayPage({
+  s,
+  h,
+  onOpen,
+  onSuggestions,
+  focus: asked,
+}: {
+  s: UIState | null
+  h: HistoryData
+  onOpen: (tab: OpenTab) => void
+  onSuggestions?: (asks: { id: string; label: string; ask: string }[]) => void
+  /** Opened for something: the widget gallery, or a desktop widget (by its window id). */
+  focus?: { gallery?: boolean; widget?: number; n: number } | null
+}) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [prefs, setPrefs] = useState<TodayPrefs | null>(null)
   const [editing, setEditing] = useState(false)
@@ -97,6 +136,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
   const onOverdue = useCallback((n: number) => setCounts((c) => (c.overdue === n ? c : { ...c, overdue: n })), [])
   const onUnread = useCallback((n: number) => setCounts((c) => (c.unread === n ? c : { ...c, unread: n })), [])
   const [dragId, setDragId] = useState<string | null>(null)
+  const [gallery, setGallery] = useState<GalleryState | null>(null)
   const [events, setEvents] = useState<CalEvent[] | null>(null)
   const [cals, setCals] = useState<Calendars | null>(null)
   const [now, setNow] = useState(() => new Date())
@@ -107,10 +147,14 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     return () => clearTimeout(t)
   }, [])
 
+  // Watson's own changes (a widget added by voice) bump `todayRev`: the page takes the saved layout then.
+  const rev = useRef<number | undefined>(undefined)
   useReload(() => {
     void window.watson.getSettings().then(async (st) => {
       setSettings(st)
-      if (st.today) return setPrefs((p) => p ?? cleanToday(st.today))
+      const fresh = rev.current !== undefined && st.todayRev !== rev.current
+      rev.current = st.todayRev ?? 0
+      if (st.today) return setPrefs((p) => (p && !fresh ? p : cleanToday(st.today)))
       // The first time: views that fit this person (no School view for someone with nothing school-like on the Mac).
       const hints = await window.watson.todayHints().catch(() => undefined)
       const first = cleanToday(null, hints)
@@ -140,7 +184,11 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     void window.watson.setSettings({ alertMode: m })
   }
 
+  // The newest prefs, for work that finishes later (a website widget is added once its area is saved).
+  const latestPrefs = useRef<TodayPrefs | null>(null)
+  latestPrefs.current = prefs
   const save = useCallback((next: TodayPrefs) => {
+    latestPrefs.current = next
     setPrefs(next)
     void window.watson.setSettings({ today: next })
   }, [])
@@ -164,9 +212,17 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     (s?.asks ?? []).some((a) => a.state === 'open' || a.state === 'sending') ||
     (s?.timers?.length ?? 0) > 0 ||
     (s?.coding?.sessions ?? []).some((c) => c.working)
-  const cards = editing || busy ? allCards : allCards.filter((c) => c.kind !== 'now')
+  // Folded sections keep their titles; their cards step away.
+  const shownCards = unfolded(allCards)
+  const cards = editing || busy ? shownCards : shownCards.filter((c) => c.kind !== 'now')
   // Widgets with a card of their own on this view: the widgets card leaves them out.
-  const ownCards = [...new Set(allCards.flatMap((c) => (c.kind === 'reminders' ? ['reminders'] : c.kind === 'events' ? ['calendar'] : c.kind === 'inbox' ? ['mail'] : c.kind === 'widget' && c.widget ? [c.widget.kind] : [])))]
+  const ownCards = [
+    ...new Set(
+      allCards.flatMap((c) =>
+        c.kind === 'reminders' ? ['reminders'] : c.kind === 'events' ? ['calendar'] : c.kind === 'inbox' ? ['mail'] : c.kind === 'widget' && c.widget ? [c.widget.kind === 'web' ? `id:${c.widget.params.clip}` : c.widget.kind] : [],
+      ),
+    ),
+  ]
   const sizes = shownSizes(cards)
   // The view's calendars over the next four days (the Schedule card), and today's alone (everything else on Today).
   const weekEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
@@ -191,7 +247,13 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
   ).filter((c) => calendarShown(p, view, c.key))
 
   const nextEvent = (viewEvents ?? []).filter((e) => !e.allDay && e.start > now.getTime()).sort((a, b) => a.start - b.start)[0] ?? null
-  const suggestions = forYou(view, { hour: now.getHours(), overdue: counts.overdue, unread: counts.unread, next: nextEvent, now: now.getTime() })
+  // One idea from Watson's Brain joins them (it used to be a card of its own).
+  const [idea, setIdea] = useState<string | null>(null)
+  useReload(() => void window.watson.brain().then((v) => setIdea(v?.profile.suggestions.find((x) => !x.offered)?.text ?? v?.profile.suggestions[0]?.text ?? null)), [])
+  const suggestions = [
+    ...forYou(view, { hour: now.getHours(), overdue: counts.overdue, unread: counts.unread, next: nextEvent, now: now.getTime() }),
+    ...(idea ? [{ id: 'brain', label: idea.length > 70 ? `${idea.slice(0, 68)}…` : idea, ask: idea.replace(/[?.]$/, '').replace(/^.*?:\s*/, '') }] : []),
+  ]
   // For you lives in the Ask box now: it shows these when the box is clicked.
   const suggestionKey = suggestions.map((x) => `${x.id}:${x.label}:${x.ask}`).join('|')
   useEffect(() => {
@@ -205,11 +267,112 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     if (byFocus && v !== view) return save({ ...p, view: v, followFocus: false })
     save({ ...p, view: v })
   }
+  /** A widget dragged out of the gallery: read from the drop (null when it's a card being moved). */
+  const galleryDrop = (e: DragEvent): GalleryPick | null => {
+    const raw = e.dataTransfer.getData(DRAG_TYPE)
+    if (!raw) return null
+    try {
+      return JSON.parse(raw) as GalleryPick
+    } catch {
+      return null
+    }
+  }
   const onDrop = (e: DragEvent, target: string) => {
     e.preventDefault()
-    if (dragId && dragId !== target) save(moveCard(p, view, dragId, target))
+    const pick = galleryDrop(e)
+    if (pick) {
+      const at = allCards.findIndex((c) => c.id === target)
+      void addPick(pick, at < 0 ? undefined : at)
+    } else if (dragId && dragId !== target) save(moveCard(p, view, dragId, target))
     setDragId(null)
   }
+  /** A card dropped on a section's title goes to the top of that section; a widget from the gallery too. */
+  const onDropSection = (e: DragEvent, sectionId: string) => {
+    e.preventDefault()
+    const pick = galleryDrop(e)
+    if (pick) void addPick(pick, allCards.findIndex((c) => c.id === sectionId) + 1)
+    else if (dragId) save(moveToSection(p, view, dragId, sectionId))
+    setDragId(null)
+  }
+
+  /**
+   * Adds what was picked in the gallery where it was asked for (a section's +, a drop, or the end), in place of a card
+   * when changing one. The next pick goes right after it, so a few widgets in a row stay together. A website first
+   * saves its area (its sign-in window opens), then its card points at it.
+   */
+  const addPick = async (pick: GalleryPick, at?: number) => {
+    const g = gallery
+    let where = at ?? g?.at
+    let params = pick.params
+    if (pick.kind === 'web') {
+      const tiles = await window.watson.addWebClip(pick.params, pick.size)
+      const clip = tiles.at(-1)?.widget
+      if (!clip || clip.kind !== 'web') return
+      params = { clip: clip.id, url: clip.params.url ?? '', name: clip.params.name ?? '', preset: clip.params.preset ?? '' }
+    }
+    const base = latestPrefs.current ?? p
+    const look = pick.look ?? 'medium'
+    const replaceAt = g?.replacing && at === undefined ? (base.layouts[view] ?? []).findIndex((c) => c.id === g.replacing) : -1
+    save(replaceAt >= 0 ? replaceWithWidget(base, view, g!.replacing!, pick.kind, params, look) : addWidget(base, view, pick.kind, params, where, look))
+    // The gallery stays open for more (a website closes it: its sign-in window opens).
+    if (g && at === undefined && pick.kind !== 'web') {
+      where = replaceAt >= 0 ? replaceAt : where
+      setGallery({ ...g, replacing: undefined, at: where === undefined ? undefined : where + 1 })
+    }
+  }
+  const addCardPick = (k: CardKind, list?: string) => {
+    const g = gallery
+    const replaceAt = g?.replacing ? allCards.findIndex((c) => c.id === g.replacing) : -1
+    save(replaceAt >= 0 ? replaceCard(p, view, g!.replacing!, k, list) : addCard(p, view, k, list, g?.at))
+    const placed = replaceAt >= 0 ? replaceAt : g?.at
+    if (g) setGallery({ ...g, replacing: undefined, at: placed === undefined ? undefined : placed + 1 })
+  }
+  const addSectionPick = (title: string) => {
+    const g = gallery
+    const at = g?.at ?? allCards.length
+    save(addSection(p, view, title, at))
+    // What's added next goes under the new title.
+    if (g) setGallery({ ...g, replacing: undefined, at: at + 1 })
+  }
+  const openGallery = (g: GalleryState = {}) => {
+    setSheet(null)
+    setGallery(g)
+  }
+  // Opened for the gallery ("open the widget gallery"), or a desktop widget: the Desktop widgets card comes into view.
+  const askedN = asked?.n
+  useEffect(() => {
+    if (!asked || !prefs) return
+    if (asked.gallery) openGallery({})
+    if (asked.widget !== undefined) {
+      if (!allCards.some((c) => c.kind === 'mac')) save(addCard(prefs, view, 'mac'))
+      setTimeout(() => document.querySelector('.today-card2.k-mac')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedN, Boolean(prefs)])
+
+  const editingCard = gallery?.edit ? allCards.find((c) => c.id === gallery.edit && c.kind === 'widget' && c.widget) : undefined
+  const extras: GalleryExtra[] = editingCard
+    ? []
+    : [
+        ...addable(p, view).map((k) => ({
+          id: `card:${k}`,
+          name: CARD_INFO[k].title,
+          icon: <span className={`gallery-icon tiny g-${k}`}>{KIND_ICON[k]}</span>,
+          group: 'Today',
+          render: () => <CardPane kind={k} view={def.name} onAdd={(list) => addCardPick(k, list)} />,
+        })),
+        {
+          id: 'section',
+          name: 'Section',
+          icon: (
+            <span className="gallery-icon tiny g-section">
+              <SectionGlyph size={12} />
+            </span>
+          ),
+          group: 'Layout',
+          render: () => <SectionPane onAdd={addSectionPick} />,
+        },
+      ]
 
   // The face: a tap makes him react (hop, wink, look around, wide eyes) and shows the pen that opens his editor.
   const [reaction, setReaction] = useState<{ kind: Reaction; n: number } | null>(null)
@@ -218,7 +381,6 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
   const [faceMenu, setFaceMenu] = useState(false)
   // Press and hold (or right-click) a card: its menu. Change… swaps it for another card in its place.
   const [cardMenu, setCardMenu] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [replacing, setReplacing] = useState<string | null>(null)
   const closeFaceMenu = useCallback(() => setFaceMenu(false), [])
   useEffect(() => {
     if (!reaction) return
@@ -399,8 +561,30 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
         )}
       </AnimatePresence>
 
-      <div className="today-cards">
-        {cards.map((c, i) => (
+      <div className="today-cards" onDragOver={(e) => editing && e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => {
+        // A widget from the gallery dropped below the last card: at the end.
+        const pick = galleryDrop(e)
+        if (pick && e.target === e.currentTarget) (e.preventDefault(), void addPick(pick, allCards.length))
+      }}>
+        {cards.map((c, i) =>
+          c.kind === 'section' ? (
+            <SectionRow
+              key={c.id}
+              c={c}
+              editing={editing}
+              count={(groupsOf(allCards).find((g) => g.section?.id === c.id)?.cards ?? []).filter((x) => x.kind !== 'now' || busy).length}
+              first={groupsOf(allCards).findIndex((g) => g.section?.id === c.id) === (groupsOf(allCards)[0].section ? 0 : 1)}
+              last={groupsOf(allCards).at(-1)?.section?.id === c.id}
+              dragOver={Boolean(dragId) || editing}
+              onToggle={() => save(toggleSection(p, view, c.id))}
+              onRename={(t) => save(renameSection(p, view, c.id, t))}
+              onMove={(d) => save(moveSection(p, view, c.id, d))}
+              onRemove={() => save(removeSection(p, view, c.id))}
+              onAdd={() => openGallery({ at: sectionEnd(allCards, c.id) })}
+              onDrop={(e) => onDropSection(e, c.id)}
+              onMenu={(x, y) => setCardMenu({ id: c.id, x, y })}
+            />
+          ) : (
           <CardFrame
             key={c.id}
             c={c}
@@ -415,6 +599,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
             onResize={() => save(resizeCard(p, view, c.id))}
             onRemove={() => save(removeCard(p, view, c.id))}
             onList={(l) => save(setCardList(p, view, c.id, l))}
+            onLook={(l) => save(setWidgetLook(p, view, c.id, l))}
             onSize={(size) => size !== c.size && save(resizeCard(p, view, c.id, size))}
             onHours={(hours) => save(setCardHours(p, view, c.id, hours))}
             onHeight={(height) => save(setCardHeight(p, view, c.id, height))}
@@ -447,13 +632,18 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
               onRemovePerson={(n) => save(removePerson(p, n))}
               peopleSort={p.peopleSort}
               onPeopleSort={(sort) => save({ ...p, peopleSort: sort })}
+              macFocus={asked?.widget}
             />
           </CardFrame>
-        ))}
+          ),
+        )}
         {editing && (
           <div className="today-add-wrap">
-            <button className="today-add glass-btn" onClick={() => setSheet('gallery')}>
-              <Plus size={14} /> Add a card
+            <button className="today-add glass-btn" onClick={() => openGallery({})}>
+              <Plus size={14} /> Add a widget or card
+            </button>
+            <button className="glass-btn today-add-section" onClick={() => openGallery({ start: 'section' })}>
+              <SectionGlyph size={13} /> Add a section
             </button>
             <button className="glass-btn today-reset" onClick={() => save(resetView(p, view))}>
               Reset {def.name}
@@ -463,21 +653,26 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
         {!cards.length && !editing && (
           <div className="today-empty">
             <p>{def.name} has no cards yet.</p>
-            <button className="btn small primary" onClick={() => setSheet('gallery')}>
-              Add cards
+            <button className="btn small primary" onClick={() => openGallery({})}>
+              Add widgets
             </button>
           </div>
         )}
       </div>
 
-      {sheet === 'gallery' && (
-        <GallerySheet
-          p={p}
-          view={view}
-          onClose={() => (setSheet(null), setReplacing(null))}
-          // From a card's hold menu (Change…): the pick takes that card's place.
-          onAdd={(k, list) => (save(replacing ? replaceCard(p, view, replacing, k, list) : addCard(p, view, k, list)), setSheet(null), setReplacing(null))}
-          onAddWidget={(k, params) => (save(replacing ? replaceWithWidget(p, view, replacing, k, params) : addWidget(p, view, k, params)), setSheet(null), setReplacing(null))}
+      {gallery && (
+        <WidgetGallery
+          looks
+          label={`Add to ${def.name}`}
+          start={gallery.start}
+          extras={extras}
+          edit={editingCard ? { id: editingCard.id, kind: editingCard.widget!.kind as GalleryPick['kind'], params: editingCard.widget!.params, size: editingCard.tile ?? 'medium' } : undefined}
+          onAdd={(pick) => void addPick(pick)}
+          onSave={(id, params, _size, look) => {
+            const withParams = setWidgetParams(p, view, id, params)
+            save(look ? setWidgetLook(withParams, view, id, look) : withParams)
+          }}
+          onClose={() => setGallery(null)}
         />
       )}
       <AnimatePresence>
@@ -485,26 +680,38 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
           const at = cards.findIndex((x) => x.id === cardMenu.id)
           const c = cards[at]
           if (!c) return null
-          return (
-            <CardMenu
-              key="menu"
-              x={cardMenu.x}
-              y={cardMenu.y}
-              title={c.kind === 'widget' && c.widget ? c.widget.kind.replace(/^./, (x) => x.toUpperCase()) : CARD_INFO[c.kind].title}
-              onClose={() => setCardMenu(null)}
-              items={[
-                { label: 'Change…', act: () => (setReplacing(c.id), setSheet('gallery')) },
-                { label: c.size === 'half' ? 'Make it wide' : 'Make it half width', act: () => save(resizeCard(p, view, c.id)) },
-                ...(c.kind === 'events' && c.hours ? [{ label: 'Fit to my day', act: () => save(setCardHours(p, view, c.id, null)) }] : []),
-                ...(c.height ? [{ label: 'Fit to content', act: () => save(setCardHeight(p, view, c.id, null)) }] : []),
-                // Past the visible neighbour (a hidden "Right now" card in between would swallow a one-step move).
-                ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, cards[at - 1].id)) }] : []),
-                ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, cards[at + 1].id)) }] : []),
-                { label: 'Edit Today', act: () => (setEditing(true), !p.edited && save({ ...p, edited: true })) },
-                { label: 'Remove', act: () => save(removeCard(p, view, c.id)), danger: true },
-              ]}
-            />
-          )
+          const sections = groupsOf(allCards).filter((g) => g.section && !g.cards.some((x) => x.id === c.id)).map((g) => g.section!)
+          const items =
+            c.kind === 'section'
+              ? [
+                  { label: c.collapsed ? 'Show its cards' : 'Fold it away', act: () => save(toggleSection(p, view, c.id)) },
+                  { label: 'Add to this section…', act: () => openGallery({ at: sectionEnd(allCards, c.id) }) },
+                  { label: 'Rename', act: () => window.dispatchEvent(new CustomEvent('today:rename', { detail: c.id })) },
+                  { label: 'Move section up', act: () => save(moveSection(p, view, c.id, -1)) },
+                  { label: 'Move section down', act: () => save(moveSection(p, view, c.id, 1)) },
+                  { label: 'Remove title (keep cards)', act: () => save(removeSection(p, view, c.id)) },
+                  { label: 'Remove section and its cards', act: () => save(removeSection(p, view, c.id, true)), danger: true },
+                ]
+              : [
+                  ...(c.kind === 'widget' && c.widget
+                    ? [
+                        { label: 'Refresh', act: () => window.dispatchEvent(new CustomEvent('today:refresh', { detail: c.id })) },
+                        ...looksFor(c.widget.kind).map((l) => ({ label: `${lookOf(c) === l ? '✓ ' : ''}${WIDGET_LOOKS.find((x) => x.id === l)!.name}`, act: () => save(setWidgetLook(p, view, c.id, l)) })),
+                        ...(c.widget.kind !== 'web' && c.widget.kind !== 'battery' && c.widget.kind !== 'timers' ? [{ label: 'Edit widget…', act: () => openGallery({ edit: c.id }) }] : []),
+                        ...(c.widget.kind === 'web' && c.widget.params.clip ? [{ label: 'Change area…', act: () => window.watson.openWebClip(c.widget!.params.clip, true) }] : []),
+                      ]
+                    : [{ label: c.size === 'half' ? 'Make it wide' : 'Make it half width', act: () => save(resizeCard(p, view, c.id)) }]),
+                  { label: 'Change…', act: () => openGallery({ replacing: c.id }) },
+                  ...(c.kind === 'events' && c.hours ? [{ label: 'Fit to my day', act: () => save(setCardHours(p, view, c.id, null)) }] : []),
+                  ...(c.height ? [{ label: 'Fit to content', act: () => save(setCardHeight(p, view, c.id, null)) }] : []),
+                  // Past the visible neighbour (a hidden "Right now" card in between would swallow a one-step move).
+                  ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, cards[at - 1].id)) }] : []),
+                  ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, cards[at + 1].id)) }] : []),
+                  ...sections.slice(0, 5).map((x) => ({ label: `Move to “${x.title}”`, act: () => save(moveToSection(p, view, c.id, x.id)) })),
+                  { label: 'Edit Today', act: () => (setEditing(true), !p.edited && save({ ...p, edited: true })) },
+                  { label: 'Remove', act: () => save(removeCard(p, view, c.id)), danger: true },
+                ]
+          return <CardMenu key="menu" x={cardMenu.x} y={cardMenu.y} title={nameOf(c)} onClose={() => setCardMenu(null)} items={items} />
         })()}
       </AnimatePresence>
       {sheet === 'focus' && <FocusSheet p={p} s={s} onSave={save} onClose={() => setSheet(null)} />}
@@ -612,7 +819,7 @@ function NewViewSheet({ p, onAdd, onClose }: { p: TodayPrefs; onAdd: (name: stri
 function CardFrame(props: {
   c: TodayCard
   /** The size it's drawn at (a half card alone on its row fills it; Edit shows the saved size). */
-  shown: 'half' | 'full'
+  shown: CardSize
   editing: boolean
   index: number
   count: number
@@ -625,6 +832,7 @@ function CardFrame(props: {
   onResize: () => void
   onRemove: () => void
   onList: (l: string) => void
+  onLook: (l: WidgetLook) => void
   onSize: (size: 'half' | 'full') => void
   onHours: (hours: number | null) => void
   onHeight: (height: number | null) => void
@@ -649,7 +857,8 @@ function CardFrame(props: {
   const startHold = (e: React.PointerEvent) => {
     if (editing || e.button !== 0) return
     const t = e.target as HTMLElement
-    if (t.closest('button, input, textarea, select, a, [role="button"], .cal-lane, .card-grip, .ev-wrap')) return
+    // A widget is one big button: holding it still opens its menu (its click is skipped once the menu opened).
+    if (t.closest('button, input, textarea, select, a, [role="button"]:not(.today-widget), .cal-lane, .card-grip, .ev-wrap')) return
     const at = { x: e.clientX, y: e.clientY }
     hold.current = {
       ...at,
@@ -755,7 +964,7 @@ function CardFrame(props: {
         className="card-drag"
         draggable={editing}
         tabIndex={editing ? 0 : undefined}
-        aria-label={editing ? `${CARD_INFO[c.kind].title}: arrow keys move it, Delete removes it` : undefined}
+        aria-label={editing ? `${nameOf(c)}: arrow keys move it, Delete removes it` : undefined}
         onKeyDown={(e) => {
           if (!editing || e.target !== e.currentTarget) return
           if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') (e.preventDefault(), props.onMove(-1))
@@ -780,11 +989,11 @@ function CardFrame(props: {
       >
         {editing && (
           <>
-            <button className="card-remove glass-btn round" onClick={props.onRemove} aria-label={`Remove ${CARD_INFO[c.kind].title}`} title="Remove">
+            <button className="card-remove glass-btn round" onClick={props.onRemove} aria-label={`Remove ${nameOf(c)}`} title="Remove">
               <Minus size={10} />
             </button>
             <div className="card-edit-bar">
-              {c.kind !== 'reminders' && <span className="card-edit-name">{CARD_INFO[c.kind].title}</span>}
+              {c.kind !== 'reminders' && <span className="card-edit-name">{nameOf(c)}</span>}
               {c.kind === 'reminders' && (
                 <select className="card-list" value={c.list ?? ''} onChange={(e) => props.onList(e.target.value)} aria-label="Which list">
                   <option value="">All lists</option>
@@ -796,7 +1005,24 @@ function CardFrame(props: {
                 </select>
               )}
               <span className="card-actions">
-                {/* One button flips the size; its picture is the size it turns the card into. */}
+                {/* A widget: its looks (S M L W). Other cards: one button flips the size; its picture is the size it makes. */}
+                {c.kind === 'widget' && c.widget ? (
+                  <span className="look-switch" role="radiogroup" aria-label="Size">
+                    {looksFor(c.widget.kind).map((l) => (
+                      <button
+                        key={l}
+                        role="radio"
+                        aria-checked={lookOf(c) === l}
+                        className={`glass-btn round${lookOf(c) === l ? ' on' : ''}`}
+                        onClick={() => props.onLook(l)}
+                        title={WIDGET_LOOKS.find((x) => x.id === l)!.name}
+                        aria-label={WIDGET_LOOKS.find((x) => x.id === l)!.name}
+                      >
+                        {l[0].toUpperCase()}
+                      </button>
+                    ))}
+                  </span>
+                ) : (
                 <span className="size-switch">
                   <button
                     className="glass-btn round"
@@ -807,6 +1033,7 @@ function CardFrame(props: {
                     <i className={c.size === 'half' ? 'sz-full' : 'sz-half'} aria-hidden />
                   </button>
                 </span>
+                )}
                 <span className="card-move">
                   <button className="glass-btn round" onClick={() => props.onMove(-1)} disabled={props.index === 0} aria-label="Move up" title="Move up">
                     <Chevron dir="up" />
@@ -822,6 +1049,115 @@ function CardFrame(props: {
         <div className="card-body">{props.children}</div>
       </div>
     </motion.section>
+  )
+}
+
+/**
+ * A section's title row: a fold arrow, your title (double-click, or Rename in its menu, to change it), how many cards are
+ * folded away, and + to add a widget or card right into it. Edit adds ↑ ↓ (the whole section moves) and × (the title
+ * goes, its cards stay). Cards and gallery widgets dropped on it go to its top.
+ */
+function SectionRow(props: {
+  c: TodayCard
+  editing: boolean
+  count: number
+  first: boolean
+  last: boolean
+  dragOver: boolean
+  onToggle: () => void
+  onRename: (t: string) => void
+  onMove: (d: -1 | 1) => void
+  onRemove: () => void
+  onAdd: () => void
+  onDrop: (e: DragEvent) => void
+  onMenu: (x: number, y: number) => void
+}) {
+  const { c, editing } = props
+  const [renaming, setRenaming] = useState(false)
+  const [text, setText] = useState(c.title ?? '')
+  const [over, setOver] = useState(false)
+  useEffect(() => {
+    const on = (e: Event) => (e as CustomEvent).detail === c.id && (setText(c.title ?? ''), setRenaming(true))
+    window.addEventListener('today:rename', on)
+    return () => window.removeEventListener('today:rename', on)
+  }, [c.id, c.title])
+  const commit = () => {
+    setRenaming(false)
+    if (text.trim() && text.trim() !== c.title) props.onRename(text)
+    else setText(c.title ?? '')
+  }
+  return (
+    <motion.div
+      layout="position"
+      transition={{ layout: { type: 'spring', visualDuration: 0.35, bounce: 0.15 } }}
+      className={`today-section${c.collapsed ? ' folded' : ''}${over ? ' over' : ''}${editing ? ' editing' : ''}`}
+      data-section={c.id}
+      onDragOver={(e) => {
+        if (!props.dragOver && !e.dataTransfer.types.includes(DRAG_TYPE)) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        props.onDrop(e)
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        props.onMenu(e.clientX, e.clientY)
+      }}
+    >
+      <button className="section-fold" onClick={props.onToggle} aria-expanded={!c.collapsed} aria-label={c.collapsed ? `Show ${c.title}` : `Fold ${c.title} away`} title={c.collapsed ? 'Show its cards' : 'Fold it away'}>
+        <Chevron dir={c.collapsed ? 'right' : 'down'} />
+      </button>
+      {renaming ? (
+        <input
+          className="section-title-input"
+          autoFocus
+          value={text}
+          maxLength={40}
+          aria-label="Section title"
+          onChange={(e) => setText(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+            if (e.key === 'Escape') (e.stopPropagation(), setText(c.title ?? ''), setRenaming(false))
+          }}
+        />
+      ) : (
+        <h3 className="section-title" onDoubleClick={() => (setText(c.title ?? ''), setRenaming(true))} title="Double-click to rename">
+          {c.title}
+        </h3>
+      )}
+      {c.collapsed && props.count > 0 && <span className="today-count section-count" title={`${props.count} card${props.count === 1 ? '' : 's'} folded away`}>{props.count}</span>}
+      <span className="section-rule" aria-hidden />
+      <span className="section-tools">
+        {!renaming && (
+          <button className="glass-btn round quiet section-rename" onClick={() => (setText(c.title ?? ''), setRenaming(true))} aria-label="Rename section" title="Rename">
+            <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden>
+              <path d="M11.2 2.2a1.6 1.6 0 0 1 2.3 2.3L5.4 12.6l-3 .8.8-3z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+        <button className="glass-btn round quiet section-add" onClick={props.onAdd} aria-label={`Add to ${c.title}`} title={`Add a widget or card to ${c.title}`}>
+          <Plus size={10} />
+        </button>
+        {editing && (
+          <>
+            <button className="glass-btn round" onClick={() => props.onMove(-1)} disabled={props.first} aria-label="Move section up" title="Move section up">
+              <Chevron dir="up" />
+            </button>
+            <button className="glass-btn round" onClick={() => props.onMove(1)} disabled={props.last} aria-label="Move section down" title="Move section down">
+              <Chevron dir="down" />
+            </button>
+            <button className="glass-btn round section-remove" onClick={props.onRemove} aria-label="Remove section title" title="Remove the title (its cards stay)">
+              <Minus size={10} />
+            </button>
+          </>
+        )}
+      </span>
+    </motion.div>
   )
 }
 
@@ -848,6 +1184,7 @@ function CardBody(props: {
   picker: ReactNode
   onOverdue: (n: number) => void
   onUnread: (n: number) => void
+  macFocus?: number
 }) {
   const { c, s, h, now, editing, onOpen } = props
   switch (c.kind) {
@@ -869,10 +1206,12 @@ function CardBody(props: {
       return <AgentsCard s={s} h={h} onOpen={onOpen} />
     case 'insights':
       return <Insights h={h} now={now} plan={props.plan} />
-    case 'suggestion':
-      return <SuggestionCard />
     case 'widget':
-      return c.widget ? <WidgetCard w={c.widget} /> : null
+      return c.widget ? <WidgetCard c={c} editing={editing} /> : null
+    case 'mac':
+      return <MacWidgetsSection query="" focusId={props.macFocus} h={h} s={s} />
+    case 'section':
+      return null
   }
 }
 
@@ -888,9 +1227,10 @@ function Grid4() {
   )
 }
 
-function Chevron({ dir }: { dir: 'up' | 'down' }) {
+function Chevron({ dir }: { dir: 'up' | 'down' | 'right' }) {
+  const turn = dir === 'down' ? 180 : dir === 'right' ? 90 : 0
   return (
-    <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden style={dir === 'down' ? { transform: 'rotate(180deg)' } : undefined}>
+    <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden style={turn ? { transform: `rotate(${turn}deg)` } : undefined}>
       <path d="M3.5 10.5 8 6l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
@@ -898,7 +1238,7 @@ function Chevron({ dir }: { dir: 'up' | 'down' }) {
 
 /**
  * Cards whose corner can be dragged: lists that show more when taller, and the Schedule (more hours). Cards with a
- * fixed layout (This week's four figures, a suggestion, the widgets grid, Right now) only change width, from their menu.
+ * fixed layout (This week's four figures, widgets, Right now) only change width or look, from their menu.
  */
 const RESIZABLE = new Set(['events', 'reminders', 'inbox', 'people', 'done', 'agents'])
 

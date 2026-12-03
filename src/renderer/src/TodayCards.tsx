@@ -1,13 +1,13 @@
 // Today's cards (Today.tsx lays them out): what's live, the schedule from the view's calendars, reminders, the inbox,
-// your people, what Watson did, modes, widgets, the AI team, the week and a suggestion; plus the moment card when a
+// your people, what Watson did, widgets, the AI team and the week; plus the moment card when a
 // class or meeting is on ("Record it into notes").
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Block, DashKind, DashTile, DelegationData, HistoryData, MailMessage, UIState } from '@shared/types'
+import type { Block, DashKind, DashTile, DelegationData, HistoryData, MailMessage, TileSize, UIState } from '@shared/types'
 import type { Mode } from '@shared/modes'
-import { dueLabel, widgetTitle, type Moment } from '@shared/today'
+import { dueLabel, widgetTitle, type Moment, type TodayCard } from '@shared/today'
 import { desks, lookOf } from '@shared/agentRoom'
 import { AgentMark, STATUS } from './widgets/Delegation'
-import { TileBody } from './widgets/DashTile'
+import { TileActions, TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
 import { Worker } from './components/Worker'
 import { Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
@@ -688,29 +688,76 @@ export function ModesCard({ s, onOpen }: { s: UIState | null; onOpen: (t: OpenTa
   )
 }
 
-/** One widget as its own card (weather, a clock, a stock…), drawn like the dashboard's; a click opens its app. */
-export function WidgetCard({ w }: { w: { kind: string; params: Record<string, string> } }) {
+/** One widget as its own card, drawn like the dashboard's at the look you chose: Small (a square quarter of the row),
+ *  Medium (half, one cell high), Large (half, two cells high) or Wide (the whole row). It scales with the page. A click
+ *  opens its app (a website widget opens its page; a note opens that note). */
+export function WidgetCard({ c, editing }: { c: TodayCard; editing?: boolean }) {
+  const w = c.widget!
   const [b, setB] = useState<Block | null>(null)
   const kind = w.kind as DashKind
+  const tile: TileSize = c.tile ?? (c.size === 'quarter' ? 'small' : 'medium')
   const key = JSON.stringify(w)
+  const clip = w.params.clip
   const load = useCallback(
     () =>
-      void window.watson
-        .dashPreview(kind, w.params)
-        .then(setB)
-        .catch(() => setB(null)),
+      void (kind === 'web' ? (clip ? window.watson.refreshWidget(clip) : Promise.resolve(null)) : window.watson.dashPreview(kind, w.params))
+        .then((x) => x && setB(x))
+        .catch(() => undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [key],
   )
   useReload(load, [load])
-  // Live ones refresh every minute; weather and stocks every ten.
+  // Refresh from the card's menu.
+  useEffect(() => {
+    const on = (e: Event) => (e as CustomEvent<string>).detail === c.id && load()
+    window.addEventListener('today:refresh', on)
+    return () => window.removeEventListener('today:refresh', on)
+  }, [load, c.id])
+  // Live ones refresh every minute; weather, stocks and websites every ten.
   useEffect(() => {
     const t = setInterval(load, ['timers', 'nowPlaying', 'battery', 'clock'].includes(kind) ? 60_000 : 600_000)
     return () => clearInterval(t)
   }, [load, kind])
+  // The cell it's drawn on, from the card's own width: a quarter is one cell; a half two; a wide card four.
+  const [width, setWidth] = useState(0)
+  const ro = useRef<ResizeObserver | null>(null)
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect()
+    if (!el) return
+    ro.current = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.current.observe(el)
+  }, [])
+  const GAP = 14
+  const cols = c.size === 'quarter' ? 1 : c.size === 'half' ? 2 : 4
+  const cell = width ? (width - GAP * (cols - 1)) / cols : 150
+  const height = tile === 'large' ? cell * 2 + GAP : cell
+  const k = Math.max(0.62, Math.min(1.25, cell / 150))
+  const open = () => {
+    if (editing) return
+    if (kind === 'web' && clip) return window.watson.openWebClip(clip)
+    if (kind === 'notes' && w.params.note) return window.watson.noteShow(w.params.note)
+    window.watson.openKind(kind)
+  }
   return (
-    <button className="today-widget" data-type={kind} onClick={() => window.watson.openKind(kind)} title={widgetTitle(w)}>
-      <TileBody kind={kind} b={b} size="medium" k={1} />
-    </button>
+    <TileActions.Provider value={editing ? null : { refresh: load }}>
+      {/* Not a <button>: some widgets hold their own boxes and buttons (a note's add line). */}
+      <div
+        ref={ref}
+        role="button"
+        tabIndex={0}
+        className={`today-widget wt-tile t-${tile}`}
+        data-type={kind}
+        data-key={kind === 'weather' ? `weather:${w.params.location?.toLowerCase() || 'here'}` : kind === 'stock' ? `stock:${w.params.symbol}` : kind}
+        data-id={kind === 'web' ? (w.params.clip ?? c.id) : c.id}
+        data-look={c.size === 'full' ? 'wide' : tile}
+        onClick={(e) => (e.target as HTMLElement).closest('input, textarea, button, a') === null && open()}
+        onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open())}
+        title={widgetTitle(w)}
+        style={{ height: width ? height : undefined, fontSize: 13 * k, borderRadius: 22 * k }}
+      >
+        <TileBody kind={kind} b={b} size={tile} k={k} look={w.params.look} onSignIn={() => clip && window.watson.openWebClip(clip)} />
+      </div>
+    </TileActions.Provider>
   )
 }
 
@@ -726,7 +773,7 @@ export function WidgetsCard({ onOpen, skip = [] }: { onOpen: (t: OpenTab) => voi
         .then((st) => {
           if (!st.dashboardWidgets?.length) return setTiles([])
           void window.watson.dashboard().then(async (t) => {
-            const mine = t.filter((x) => !skip.includes(x.widget.kind))
+            const mine = t.filter((x) => !skip.includes(x.widget.kind) && !skip.includes(`id:${x.widget.id}`))
             // A widget whose data was slow (weather finding where you are) is asked again rather than left blank; one that
             // still has nothing gives its place to the next widget.
             const filled = await Promise.all(
@@ -740,7 +787,7 @@ export function WidgetsCard({ onOpen, skip = [] }: { onOpen: (t: OpenTab) => voi
   if (tiles && !tiles.length)
     return (
       <div className="card-cta">
-        <span>Weather, stocks, a clock, any website: your widgets show here.</span>
+        <span>Widgets Watson adds for you show here.</span>
         <button className="btn small" onClick={() => onOpen('widgets')}>
           Add widgets
         </button>
@@ -794,18 +841,6 @@ export function AgentsCard({ s, h, onOpen }: { s: UIState | null; h: HistoryData
         </ul>
       )}
     </>
-  )
-}
-
-export function SuggestionCard() {
-  const [suggestion, setSuggestion] = useState<string | null | undefined>(undefined)
-  useReload(() => void window.watson.brain().then((v) => setSuggestion(v?.profile.suggestions.find((x) => !x.offered)?.text ?? v?.profile.suggestions[0]?.text ?? null)), [])
-  if (!suggestion) return <p className="card-empty">{suggestion === null ? 'No suggestion right now: Watson learns more as you use it.' : ''}</p>
-  return (
-    <button className="today-suggest" onClick={() => window.watson.ask(suggestion.replace(/[?.]$/, '').replace(/^.*?:\s*/, ''))}>
-      <Sparkle size={13} />
-      <span>{suggestion}</span>
-    </button>
   )
 }
 
