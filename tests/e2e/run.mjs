@@ -4060,8 +4060,11 @@ await scenario('Daily brief: "Good morning, Watson" runs on this Mac', async () 
   const kinds = await overlay.$$eval('.brief-sec', (els) => els.map((e) => e.dataset.kind))
   for (const k of ['weather', 'calendar', 'reminders', 'news']) assert(kinds.includes(k), `sections: ${kinds.join(',')}`)
   const text = await overlay.textContent('.brief-card')
-  // (The overdue one, "Renew passport", may already be checked off by an earlier scenario.)
-  assert(text.includes('Send invoice to Acme') && (text.includes('Overdue') || !text.includes('Renew passport')), `reminders: ${text.slice(0, 300)}`)
+  // The five soonest. Earlier scenarios may have checked some off or added homework due tonight, so the fixture's
+  // "Send invoice to Acme" (today 4 PM) is listed unless five sooner ones fill the section; overdue ones say so.
+  const rem = await overlay.$$eval('.brief-sec[data-kind="reminders"] .brief-title', (els) => els.map((e) => e.textContent))
+  assert(rem.length >= 1 && (rem.includes('Send invoice to Acme') || rem.length === 5), `reminders: ${rem.join(' | ')}`)
+  assert(text.includes('Overdue') || !text.includes('Renew passport'), `reminders: ${text.slice(0, 300)}`)
   // BBC and NPR both ran the rates story: it is listed once.
   const news = await overlay.$$eval('.brief-sec[data-kind="news"] .brief-title', (els) => els.map((e) => e.textContent))
   assert(news.length >= 3 && news.filter((n) => /central bank/i.test(n)).length === 1, `headlines: ${news.join(' | ')}`)
