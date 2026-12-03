@@ -331,6 +331,8 @@ const rawEvents = [
   { title: 'Gym', start: at(0, 18, 30), end: at(0, 19, 30), allDay: false, calendar: 'Personal', color: '#FF9F0A' },
   { title: 'Mom’s birthday', start: at(1, 0), end: at(2, 0), allDay: true, calendar: 'Family', color: '#FF375F' },
   { title: 'Investor call', start: at(1, 10, 0), end: at(1, 11, 0), allDay: false, calendar: 'Work', color: '#0A84FF' },
+  // Two days out, so Today's Schedule card always has something to open whatever the time of day.
+  { title: 'Dinner with Sam', start: at(2, 18, 30), end: at(2, 20, 0), allDay: false, calendar: 'Personal', color: '#30D158' },
 ]
 // An event happening now or soon would turn the resting pill into an "up next" pill and make the pill
 // tests depend on the time of day; such an event moves to an hour from now (keeping its length).

@@ -805,7 +805,7 @@ export type WatsonAPI = {
   muteAlerts: (id: string, muted: boolean) => void
   todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
   /** Today's events from every calendar (the page filters them per view). */
-  todayEvents: () => Promise<{ events: CalEvent[]; note?: string }>
+  todayEvents: (days?: number) => Promise<{ events: CalEvent[]; note?: string }>
   updateEvent: (e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string }>
   calendarList: () => Promise<{ name: string; color: string; editable: boolean; account: string }[]>

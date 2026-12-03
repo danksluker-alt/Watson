@@ -1173,8 +1173,11 @@
   error), events carry `id`/`occ`/`editable`/`recurring`, and `EKEventStoreChanged` → `{ev:"calendarChanged"}` →
   `dashboardChanged()`. Linked feeds are read-only. Brain tool `change_calendar_event` (find words + `on`; several matches
   = asks; delete = `host.confirm`; changes read back). Today's Schedule (`Schedule.tsx`, pure parts `shared/eventEdit.ts`:
-  `draftOf`/`changeOf` send only what changed, `dayColumns`, `snapMinutes`) is a Calendar-style day grid (44 px an hour):
-  click = editor under it, drag = move (15 min steps), lower edge = length, double-click = "New Event" (`addEventAt`).
+  `draftOf`/`changeOf` send only what changed, `dayColumns`, `snapMinutes`) is laid out like Calendar's large widget:
+  today (red weekday, big date, from just before now, red now line) + the next three days on one hour range (both sides
+  the same number of hours, 6–10, 36 px an hour), all-day pills under each day name; a half-width card shows today only
+  (container query). `today:events` takes a day count (4 here); Today's other parts use today's events only.
+  Click = editor under it, drag = move (15 min steps), lower edge = length, double-click = "New Event" (`addEventAt`).
   IPC `today:updateEvent|deleteEvent|addEvent|calendarList`. Today reloads events via `useReload`. e2e "Calendar on Today".
 - Notch motion: a resting notch without a camera has its pill layer pinned to the island's bottom at a fixed depth
   (`.rest-layer` eases top/height; a note's layer never eases height: its measured height drives the island). Hover lets

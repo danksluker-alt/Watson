@@ -897,47 +897,50 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   const win = await openHome()
   await goTab(win, 'Today')
   const ev = (t) => `.cal-event:has-text("${t}")`
-  await win.waitForSelector(ev('Lunch with Ana'), { timeout: 8000 })
+  await win.waitForSelector(ev('Dinner with Sam'), { timeout: 8000 })
   assert(await win.$('.cal-now'), 'no red line for now')
+  if (process.env.E2E_SHOTS !== 'off') await (await win.$('.today-card2.k-events')).screenshot({ path: path.join(shots, '93j-today-schedule.png') })
   // Open it: title and times, Save goes straight into Calendar (the helper's calendar.update).
-  await win.click(ev('Lunch with Ana'))
+  await win.click(ev('Dinner with Sam'))
   await win.waitForSelector('.cal-day .ev-edit .ev-title', { timeout: 3000 })
-  await win.fill('.ev-edit .ev-title', 'Lunch with Ana and Sam')
-  await win.fill('.ev-edit input[aria-label="Starts"]', '13:30')
-  await win.fill('.ev-edit input[aria-label="Ends"]', '14:45')
+  await win.fill('.ev-edit .ev-title', 'Dinner with Sam and Ana')
+  await win.fill('.ev-edit input[aria-label="Starts"]', '18:00')
+  await win.fill('.ev-edit input[aria-label="Ends"]', '19:15')
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93i-today-event-edit.png') })
   await win.click('.ev-edit .ev-actions .btn.primary')
   const upd = await until(async () => (await helper('/state')).calendarUpdates.at(-1), 5000)
-  assert(upd.title === 'Lunch with Ana and Sam', `title sent: ${upd.title}`)
+  assert(upd.title === 'Dinner with Sam and Ana', `title sent: ${upd.title}`)
   const start = new Date(upd.start * 1000)
   const end = new Date(upd.end * 1000)
-  assert(start.getHours() === 13 && start.getMinutes() === 30 && end.getHours() === 14 && end.getMinutes() === 45, `times sent: ${start} – ${end}`)
+  assert(start.getHours() === 18 && start.getMinutes() === 0 && end.getHours() === 19 && end.getMinutes() === 15, `times sent: ${start} – ${end}`)
   assert(upd.location === undefined && upd.calendar === undefined, `sent more than what changed: ${JSON.stringify(upd)}`)
   // Today reads Calendar again by itself.
-  await win.waitForSelector(ev('Lunch with Ana and Sam'), { timeout: 5000 })
-  assert((await win.getAttribute(ev('Lunch with Ana and Sam'), 'title')).includes('1:30'), 'the block kept the old time')
-  // Drag it down an hour (44 points an hour): moved in Calendar, same length.
+  await win.waitForSelector(ev('Dinner with Sam and Ana'), { timeout: 5000 })
+  assert((await win.getAttribute(ev('Dinner with Sam and Ana'), 'title')).includes('6 – 7:15'), 'the block kept the old time')
+  // Drag it down an hour (36 points an hour): moved in Calendar, same length.
   await sleep(400)
-  const box = await win.$eval(ev('Lunch with Ana and Sam'), (el) => {
+  const box = await win.$eval(ev('Dinner with Sam and Ana'), (el) => {
     el.scrollIntoView({ block: 'center' })
     const r = el.getBoundingClientRect()
     return { x: r.x + r.width / 2, y: r.y + 8 }
   })
   await win.mouse.move(box.x, box.y)
   await win.mouse.down()
-  await win.mouse.move(box.x, box.y + 22, { steps: 4 })
-  await win.mouse.move(box.x, box.y + 44, { steps: 4 })
+  await win.mouse.move(box.x, box.y + 18, { steps: 4 })
+  await win.mouse.move(box.x, box.y + 36, { steps: 4 })
   await win.mouse.up()
   const dragged = await until(async () => (await helper('/state')).calendarUpdates.find((u) => u !== upd && u.eventId === upd.eventId && u.start !== upd.start) ?? null, 5000)
-  assert(new Date(dragged.start * 1000).getHours() === 14 && new Date(dragged.start * 1000).getMinutes() === 30, `dragged to ${new Date(dragged.start * 1000)}`)
+  assert(new Date(dragged.start * 1000).getHours() === 19 && new Date(dragged.start * 1000).getMinutes() === 0, `dragged to ${new Date(dragged.start * 1000)}`)
   assert(dragged.end - dragged.start === 75 * 60, 'the drag changed its length')
   // Double-click an empty time: a "New Event" there, opened with its name selected.
-  // A visible spot where nothing is scheduled (the grid scrolls to now).
-  const lane = await win.$eval('.cal-scroll', (sc) => {
-    sc.scrollIntoView({ block: 'center' })
-    const r = sc.getBoundingClientRect()
-    const x = r.x + r.width - 24
-    for (let y = r.y + 14; y < r.bottom - 14; y += 6) if (document.elementFromPoint(x, y)?.classList.contains('cal-lane')) return { x, y }
+  // A spot where nothing is scheduled, in one of the next days' columns.
+  const lane = await win.$eval('.cal-next .cal-grid', (g) => {
+    g.scrollIntoView({ block: 'center' })
+    for (const l of g.querySelectorAll('.cal-lane')) {
+      const r = l.getBoundingClientRect()
+      const x = r.x + r.width / 2
+      for (let y = r.y + 6; y < r.bottom - 6; y += 6) if (document.elementFromPoint(x, y) === l) return { x, y }
+    }
     return null
   })
   assert(lane, 'no empty time to double-click')
@@ -949,13 +952,13 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === made.id && u.title === 'Dentist') ?? null, 5000)
   await win.waitForSelector(ev('Dentist'), { timeout: 5000 })
   // Delete: the first click only asks.
-  await win.click(ev('Lunch with Ana and Sam'))
+  await win.click(ev('Dinner with Sam and Ana'))
   await win.click('.ev-edit .ev-delete')
   await win.waitForSelector('.ev-edit .ev-delete.sure', { timeout: 2000 })
   assert(!(await helper('/state')).calendarDeletes.length, 'deleted on the first click')
   await win.click('.ev-edit .ev-delete.sure')
   await until(async () => (await helper('/state')).calendarDeletes.length === 1 || null, 5000)
-  await win.waitForSelector(ev('Lunch with Ana and Sam'), { state: 'detached', timeout: 5000 })
+  await win.waitForSelector(ev('Dinner with Sam and Ana'), { state: 'detached', timeout: 5000 })
   // By voice: a change goes in without a card; a delete asks first.
   await talk('Move my investor call to 11')
   const v = await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === 'fx6') ?? null, 10_000)
@@ -967,7 +970,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await overlay.click('.confirm-dock .btn.primary, .confirm .btn.primary')
   await until(async () => (await helper('/state')).calendarDeletes.includes('fx6') || null, 8000)
   await overlay.evaluate(() => window.watson.dismiss())
-  return 'Lunch renamed and moved to 1:30–2:45 in Calendar, dragged to 2:30 keeping its length, a double-click made "Dentist", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
+  return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Dentist", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
 })
 
 await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {

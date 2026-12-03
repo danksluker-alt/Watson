@@ -5809,10 +5809,21 @@ function registerIpc() {
     }
     return { apple, feeds: calendarFeeds.list() }
   })
-  ipcMain.handle('today:events', async () => {
+  ipcMain.handle('today:events', async (_e, days: unknown) => {
     try {
-      const c = await getCalendar(helper, 'today')
-      return { events: c.days.flatMap((d) => d.events) }
+      // Today, or today and the next days (the Schedule card shows four, like Calendar's large widget).
+      const n = typeof days === 'number' && days > 1 ? Math.min(7, Math.floor(days)) : 1
+      const d0 = new Date()
+      const d1 = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n - 1)
+      const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const c = await getCalendar(helper, n === 1 ? 'today' : `${ymd(d0)}..${ymd(d1)}`)
+      // An event over several days is listed on each of them: once is enough.
+      const seen = new Set<string>()
+      const events = c.days.flatMap((d) => d.events).filter((e) => {
+        const k = `${e.feed ?? ''}|${e.id ?? e.title}|${e.occ ?? e.start}`
+        return seen.has(k) ? false : (seen.add(k), true)
+      })
+      return { events }
     } catch (e) {
       return { events: [], note: e instanceof Error ? e.message : String(e) }
     }

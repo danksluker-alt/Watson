@@ -114,7 +114,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     })
   }, [])
   // Events stay live: read again whenever Calendar changes (here, in the Calendar app, from a phone) and on focus.
-  const loadEvents = useCallback(() => void window.watson.todayEvents().then((r) => setEvents(r.events)), [])
+  const loadEvents = useCallback(() => void window.watson.todayEvents(4).then((r) => setEvents(r.events)), [])
   useReload(loadEvents, [loadEvents])
   const loadCals = useCallback(() => void window.watson.todayCalendars().then(setCals), [])
   useEffect(loadCals, [loadCals])
@@ -161,7 +161,14 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     (s?.coding?.sessions ?? []).some((c) => c.working)
   const cards = editing || busy ? allCards : allCards.filter((c) => c.kind !== 'now')
   const sizes = shownSizes(cards)
-  const viewEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
+  // The view's calendars over the next four days (the Schedule card), and today's alone (everything else on Today).
+  const weekEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
+  const dayKey = now.toDateString()
+  const viewEvents = useMemo(() => {
+    if (!weekEvents) return null
+    const d0 = new Date(dayKey).getTime()
+    return weekEvents.filter((e) => e.start < d0 + 86_400_000 && e.end > d0)
+  }, [weekEvents, dayKey])
   const moment = viewEvents ? momentNow(viewEvents, now.getTime(), view, p.dismissed) : null
   // A recording started from Today keeps its card until it ends, even past the event.
   const shownMoment =
@@ -408,7 +415,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
               editing={editing}
               onOpen={onOpen}
               plan={settings?.modelSource === 'plan'}
-              events={viewEvents}
+              events={weekEvents}
               cals={viewCals}
               onCalendars={() => setCalOpen(!calOpen)}
               calOpen={calOpen}

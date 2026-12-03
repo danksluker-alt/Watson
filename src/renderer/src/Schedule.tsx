@@ -1,10 +1,11 @@
-// Today's Schedule card: a slim day bar (every event at a glance, "now" marked) over an agenda you can edit in place.
-// A click on an event opens it right there; Save writes it into the Mac's Calendar (iCloud, Google, Exchange… wherever
-// it lives) and Today reads it back. Read-only calendars (subscribed ones, linked feeds) open to read only.
+// Today's Schedule card, laid out like Calendar's large widget: today on the left (weekday in red, the date, its hours
+// with the red line for now), the next three days beside it, all-day events as pills under each day's name. A click on
+// an event opens it under the widget; Save writes it into the Mac's Calendar (iCloud, Google, Exchange… wherever it
+// lives) and Today reads it back. Drag to move, drag the lower edge to lengthen, double-click an empty time for a new
+// event. Read-only calendars (subscribed ones, linked feeds) open to read only.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CalEvent } from '@shared/types'
 import { changeOf, changed, dayColumns, draftOf, snapMinutes, timeRange, type EventDraft } from '@shared/eventEdit'
-import { Calendar } from './components/Icons'
 
 type Cal = { name: string; color: string; editable: boolean; account: string }
 const keyOf = (e: CalEvent) => `${e.id ?? e.title}|${e.occ ?? e.start}`
@@ -32,63 +33,72 @@ export function EventsCard({
   const [open, setOpen] = useState<string | null>(null)
   // A just-made event (double-click) opens as soon as Calendar shows it.
   const [fresh, setFresh] = useState<CalEvent | null>(null)
-  const t = now.getTime()
   const list = events ?? []
-  const allDay = list.filter((e) => e.allDay)
-  const timed = list.filter((e) => !e.allDay)
-  const ahead = timed.filter((e) => e.end > t)
+  const dayKey = now.toDateString()
+  const days = useMemo(() => {
+    const d0 = new Date(dayKey)
+    return Array.from({ length: 4 }, (_, i) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i).getTime())
+  }, [dayKey])
+  const onDay = (d: number) => list.filter((e) => e.start < d + 86_400_000 && e.end > d)
   const opened = list.find((e) => keyOf(e) === open) ?? (fresh && keyOf(fresh) === open ? fresh : null)
   useEffect(() => {
     if (fresh && list.some((e) => keyOf(e) === keyOf(fresh))) setFresh(null)
   }, [list, fresh])
   const toggle = (e: CalEvent) => setOpen((o) => (o === keyOf(e) ? null : keyOf(e)))
+  const made = (e: CalEvent) => {
+    setFresh(e)
+    setOpen(keyOf(e))
+  }
+  // The next three days share one hour range: from their first event to their last (at least six hours).
+  const later = days.slice(1).flatMap(onDay).filter((e) => !e.allDay)
+  const laterRange = hourRange(later, null, days[1])
+  const todays = onDay(days[0])
+  // Today starts just before now, like Calendar's widget (what's over is above it).
+  const todayOwn = hourRange(todays.filter((e) => !e.allDay && e.end > now.getTime()), now, days[0])
+  // Both sides run the same number of hours, so the widget is one even height.
+  const span = Math.max(todayOwn.to - todayOwn.from, laterRange.to - laterRange.from)
+  const grow = (r: { from: number; to: number }) => {
+    const to = Math.min(24, r.from + span)
+    return { from: Math.max(0, to - span), to }
+  }
+  const todayRange = grow(todayOwn)
+  const nextRange = grow(laterRange)
+  const name = (d: number) => new Date(d).toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase()
   return (
     <>
-      <header className="card-head">
-        <span className="card-icon">
-          <Calendar size={12} />
-        </span>
-        <h3>Schedule</h3>
-        {ahead.length > 0 && (
-          <span className="today-count" title={`${ahead.length} still ahead today`}>
-            {ahead.length}
-          </span>
-        )}
+      <div className="cal-widget-tools">
         <button className={`cal-dots${pickerOpen ? ' on' : ''}`} onClick={onCalendars} title="Which calendars this view shows" aria-label="Choose calendars" aria-expanded={Boolean(pickerOpen)}>
           {shownCals.slice(0, 5).map((c) => (
             <i key={c.name} style={{ background: c.color }} />
           ))}
-          <span>Calendars</span>
         </button>
-      </header>
+      </div>
       {pickerOpen && picker}
       {events === null ? (
         <div className="card-skeleton" aria-hidden />
       ) : (
         <div className="cal-day">
-          {allDay.length > 0 && (
-            <div className="cal-allday">
-              <span className="cal-gutter-label">all-day</span>
-              <div className="cal-allday-list">
-                {allDay.map((e) => (
-                  <button key={keyOf(e)} className={`cal-chip${open === keyOf(e) ? ' on' : ''}`} style={{ '--c': color(e) } as React.CSSProperties} onClick={() => toggle(e)} title={e.calendar}>
-                    {e.title}
-                  </button>
+          <div className="cal-widget">
+            <section className="cal-today" aria-label="Today">
+              <header className="cal-dayhead today">
+                <span className="cal-dayname">{name(days[0])}</span>
+                <span className="cal-datenum">{new Date(days[0]).getDate()}</span>
+              </header>
+              <AllDay events={todays.filter((e) => e.allDay)} open={open} onOpen={toggle} />
+              <DayGrid columns={[{ day: days[0], events: todays.filter((e) => !e.allDay) }]} range={todayRange} now={now} open={open} onOpen={toggle} onMade={made} />
+            </section>
+            <section className="cal-next" aria-label="The next three days">
+              <div className="cal-nexthead">
+                {days.slice(1).map((d) => (
+                  <header key={d} className="cal-dayhead">
+                    <span className="cal-dayname">{name(d)}</span>
+                    <AllDay events={onDay(d).filter((e) => e.allDay)} open={open} onOpen={toggle} />
+                  </header>
                 ))}
               </div>
-            </div>
-          )}
-          <DayGrid
-            events={timed}
-            now={now}
-            open={open}
-            onOpen={toggle}
-            onMade={(e) => {
-              setFresh(e)
-              setOpen(keyOf(e))
-            }}
-          />
-          {!list.length && <p className="cal-empty">Nothing today. Double-click a time to add something.</p>}
+              <DayGrid columns={days.slice(1).map((d) => ({ day: d, events: onDay(d).filter((e) => !e.allDay) }))} range={nextRange} now={null} open={open} onOpen={toggle} onMade={made} />
+            </section>
+          </div>
           {opened && <EventEditor key={keyOf(opened)} e={opened} fresh={fresh !== null && keyOf(fresh) === keyOf(opened)} onDone={() => setOpen(null)} />}
         </div>
       )}
@@ -96,54 +106,69 @@ export function EventsCard({
   )
 }
 
-const HOUR = 44
-/** Hours as Calendar labels them: "9 AM", "Noon". */
-const hourLabel = (h: number) => (h % 24 === 12 ? 'Noon' : `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`)
+/** The hours a grid shows: an hour before the first event (or now) to the end of the last; six to ten hours. */
+function hourRange(events: CalEvent[], now: Date | null, day: number): { from: number; to: number } {
+  const h = (ms: number) => (ms - day) / 3_600_000
+  const starts = events.map((e) => Math.max(0, h(e.start)))
+  const ends = events.map((e) => Math.min(24, h(e.end)))
+  const nowH = now ? h(now.getTime()) : null
+  const firsts = [...starts, ...(nowH !== null ? [nowH - 0.6] : [])]
+  let from = Math.max(0, firsts.length ? Math.floor(Math.min(...firsts)) : 9)
+  const to = Math.min(24, from + 10, Math.ceil(Math.max(from + 6, ...ends, ...(nowH !== null ? [nowH + 1] : []))))
+  if (to - from < 6) from = Math.max(0, to - 6)
+  return { from, to }
+}
+
+function AllDay({ events, open, onOpen }: { events: CalEvent[]; open: string | null; onOpen: (e: CalEvent) => void }) {
+  if (!events.length) return null
+  return (
+    <div className="cal-allday-list">
+      {events.map((e) => (
+        <button key={keyOf(e)} className={`cal-chip${open === keyOf(e) ? ' on' : ''}`} style={{ '--c': color(e) } as React.CSSProperties} onClick={() => onOpen(e)} title={`${e.title} · ${e.calendar}`}>
+          {e.title}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const HOUR = 36
+/** Hours as Calendar's widget labels them: just the number. */
+const hourLabel = (h: number) => String(h % 12 || 12)
 
 /**
- * The day as Calendar draws it: hour lines with their labels, each event a tinted block with its calendar's colour down
- * the left, overlapping ones side by side, the red line for now. Drag a block to move it, its lower edge to change how
- * long it is, click to open it, double-click an empty time to make a new event.
+ * Hour lines with their numbers and, beside them, one column per day: each event a tinted block with its calendar's
+ * colour down the left, overlapping ones side by side, the red line for now. Drag a block to move it, its lower edge
+ * to change how long it is, click to open it, double-click an empty time to make a new event. What doesn't fit the
+ * hours shown is counted at the column's foot.
  */
-function DayGrid({ events, now, open, onOpen, onMade }: { events: CalEvent[]; now: Date; open: string | null; onOpen: (e: CalEvent) => void; onMade: (e: CalEvent) => void }) {
-  const day0 = useMemo(() => {
-    const d = new Date(now)
-    d.setHours(0, 0, 0, 0)
-    return d.getTime()
-  }, [now])
-  const hourOf = (ms: number) => (ms - day0) / 3_600_000
-  const nowH = hourOf(now.getTime())
-  // From an hour before the first thing (or now) to an hour after the last; at least six hours.
-  let from = Math.max(0, Math.floor(Math.min(nowH, ...events.map((e) => hourOf(e.start)))) - 1)
-  let to = Math.min(24, Math.ceil(Math.max(nowH, ...events.map((e) => Math.min(24, hourOf(e.end))))) + 1)
-  if (to - from < 6) to = Math.min(24, from + 6)
-  if (to - from < 6) from = Math.max(0, to - 6)
-  const y = (ms: number) => (hourOf(ms) - from) * HOUR
-  const scroller = useRef<HTMLDivElement>(null)
-  // Opens on what's now (or the next thing), like Calendar does.
-  useEffect(() => {
-    const el = scroller.current
-    if (el) el.scrollTop = Math.max(0, (nowH - from - 1) * HOUR)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from])
-
+function DayGrid({
+  columns,
+  range,
+  now,
+  open,
+  onOpen,
+  onMade,
+}: {
+  columns: { day: number; events: CalEvent[] }[]
+  range: { from: number; to: number }
+  now: Date | null
+  open: string | null
+  onOpen: (e: CalEvent) => void
+  onMade: (e: CalEvent) => void
+}) {
+  const { from, to } = range
   // A drag in progress (minutes moved / added) and changes saved but not read back yet (shown where they were put).
   const [drag, setDrag] = useState<{ key: string; dStart: number; dEnd: number } | null>(null)
   const [pending, setPending] = useState<Map<string, { start: number; end: number }>>(new Map())
   const [err, setErr] = useState('')
-  useEffect(() => setPending(new Map()), [events])
-
-  const shown = events.map((e) => {
-    const p = pending.get(keyOf(e))
-    const d = drag?.key === keyOf(e) ? drag : null
-    return p ? { ...e, ...p } : d ? { ...e, start: e.start + d.dStart * 60_000, end: e.end + d.dEnd * 60_000 } : e
-  })
-  const placed = dayColumns(shown)
+  const all = columns.flatMap((c) => c.events)
+  useEffect(() => setPending(new Map()), [all.length, all.map(keyOf).join(',')])
 
   const startDrag = (x: React.PointerEvent, e: CalEvent, mode: 'move' | 'end') => {
     if (x.button !== 0) return
     x.stopPropagation()
-    const el = x.currentTarget as HTMLElement
+    const el = (mode === 'end' ? (x.currentTarget as HTMLElement).parentElement : x.currentTarget) as HTMLElement
     el.setPointerCapture(x.pointerId)
     const y0 = x.clientY
     let moved = false
@@ -183,58 +208,71 @@ function DayGrid({ events, now, open, onOpen, onMade }: { events: CalEvent[]; no
     el.addEventListener('pointercancel', onUp)
   }
 
-  const make = async (x: React.MouseEvent) => {
+  const make = async (x: React.MouseEvent, day: number) => {
     const r = (x.currentTarget as HTMLElement).getBoundingClientRect()
     const mins = Math.floor((((x.clientY - r.top) / HOUR) * 60) / 15) * 15
-    const start = day0 + from * 3_600_000 + mins * 60_000
+    const start = day + from * 3_600_000 + mins * 60_000
     const res = await window.watson.addEventAt('New Event', start, start + 3_600_000)
     if (res.ok && res.event) onMade(res.event)
     else setErr(res.error ?? 'Calendar didn’t add it.')
   }
 
   const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  const nowH = now ? (now.getTime() - columns[0].day) / 3_600_000 : null
   return (
     <>
-      <div className="cal-scroll" ref={scroller} style={{ maxHeight: Math.min(8, to - from) * HOUR + 12 }}>
-        <div className="cal-grid" style={{ height: (to - from) * HOUR }}>
-          {hours.map((h) => (
-            <div key={h} className="cal-hour" style={{ top: (h - from) * HOUR }}>
-              {h < 24 && Math.abs(h - nowH) > 0.25 && <span>{hourLabel(h)}</span>}
-            </div>
-          ))}
-          <div className="cal-lane" onDoubleClick={(x) => void make(x)}>
-            {placed.map(({ e, col, cols }) => {
-              const k = keyOf(e)
-              const top = Math.max(0, y(e.start))
-              const height = Math.max(18, Math.min((to - from) * HOUR, y(e.end)) - top - 1)
-              const short = height < 34
-              return (
-                <div
-                  key={k}
-                  role="button"
-                  tabIndex={0}
-                  className={`cal-event strip-event${e.end <= now.getTime() ? ' past' : ''}${open === k ? ' on' : ''}${drag?.key === k ? ' dragging' : ''}${short ? ' short' : ''}${e.editable ? '' : ' readonly'}`}
-                  style={{ top, height, left: `calc(${(col / cols) * 100}% + 1px)`, width: `calc(${100 / cols}% - 3px)`, '--c': color(e) } as React.CSSProperties}
-                  onPointerDown={(x) => startDrag(x, e, 'move')}
-                  onDoubleClick={(x) => x.stopPropagation()}
-                  onKeyDown={(x) => (x.key === 'Enter' || x.key === ' ') && (x.preventDefault(), onOpen(e))}
-                  title={`${e.title} · ${timeRange(e)}${e.calendar ? ` · ${e.calendar}` : ''}`}
-                  aria-label={`${e.title}, ${timeRange(e)}`}
-                >
-                  <b>{e.title}</b>
-                  {short ? <span> {timeRange(e)}</span> : <span>{timeRange(e)}</span>}
-                  {!short && e.location && <span className="where">{e.location}</span>}
-                  {e.editable && e.id && <i className="cal-resize" onPointerDown={(x) => startDrag(x, e, 'end')} aria-hidden />}
-                </div>
-              )
-            })}
-            {nowH >= from && nowH <= to && (
-              <div className="cal-now" style={{ top: (nowH - from) * HOUR }} aria-hidden>
-                <span>{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/, '')}</span>
-              </div>
-            )}
+      <div className="cal-grid" style={{ height: (to - from) * HOUR, '--cols': columns.length } as React.CSSProperties}>
+        {hours.map((h) => (
+          <div key={h} className="cal-hour" style={{ top: (h - from) * HOUR }}>
+            {h < 24 && (nowH === null || Math.abs(h - nowH) > 0.3) && <span>{hourLabel(h)}</span>}
           </div>
+        ))}
+        <div className="cal-cols">
+          {columns.map(({ day, events }) => {
+            const y = (ms: number) => ((ms - day) / 3_600_000 - from) * HOUR
+            const shown = events.map((e) => {
+              const p = pending.get(keyOf(e))
+              const d = drag?.key === keyOf(e) ? drag : null
+              return p ? { ...e, ...p } : d ? { ...e, start: e.start + d.dStart * 60_000, end: e.end + d.dEnd * 60_000 } : e
+            })
+            const fits = shown.filter((e) => y(e.end) > 0 && y(e.start) < (to - from) * HOUR)
+            // Counted at the foot: only what comes after the hours shown (what's over is simply above them).
+            const hidden = shown.filter((e) => y(e.start) >= (to - from) * HOUR).length
+            return (
+              <div key={day} className="cal-lane" onDoubleClick={(x) => void make(x, day)}>
+                {dayColumns(fits).map(({ e, col, cols }) => {
+                  const k = keyOf(e)
+                  const top = Math.max(0, y(e.start))
+                  const height = Math.max(16, Math.min((to - from) * HOUR, y(e.end)) - top - 2)
+                  const short = height < 40
+                  return (
+                    <div
+                      key={k}
+                      role="button"
+                      tabIndex={0}
+                      className={`cal-event strip-event${now && e.end <= now.getTime() ? ' past' : ''}${open === k ? ' on' : ''}${drag?.key === k ? ' dragging' : ''}${short ? ' short' : ''}${e.editable ? '' : ' readonly'}`}
+                      style={{ top, height, left: `calc(${(col / cols) * 100}% + 1px)`, width: `calc(${100 / cols}% - 3px)`, '--c': color(e) } as React.CSSProperties}
+                      onPointerDown={(x) => startDrag(x, e, 'move')}
+                      onDoubleClick={(x) => x.stopPropagation()}
+                      onKeyDown={(x) => (x.key === 'Enter' || x.key === ' ') && (x.preventDefault(), onOpen(e))}
+                      title={`${e.title} · ${timeRange(e)}${e.calendar ? ` · ${e.calendar}` : ''}`}
+                      aria-label={`${e.title}, ${timeRange(e)}`}
+                    >
+                      <b>{e.title}</b>
+                      {!short && <span>{new Date(e.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
+                      {!short && e.location && <span className="where">{e.location}</span>}
+                      {e.editable && e.id && <i className="cal-resize" onPointerDown={(x) => startDrag(x, e, 'end')} aria-hidden />}
+                    </div>
+                  )
+                })}
+                {hidden > 0 && <span className="cal-more">{hidden} more</span>}
+              </div>
+            )
+          })}
         </div>
+        {nowH !== null && nowH >= from && nowH <= to && (
+          <div className="cal-now" style={{ top: (nowH - from) * HOUR }} aria-hidden />
+        )}
       </div>
       {err && (
         <p className="ev-err cal-err" onClick={() => setErr('')}>
