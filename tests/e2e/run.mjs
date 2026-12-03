@@ -5499,7 +5499,9 @@ await scenario('MCP server: a fake client lists Watson’s tools, reads the cale
     assert(tools.find((t) => t.name === 'calendar').annotations?.readOnlyHint === true && !tools.find((t) => t.name === 'add_event').annotations?.readOnlyHint, 'read-only hints')
     const cal = await client.callTool({ name: 'calendar', arguments: { range: 'today' } })
     assert(!cal.isError && cal.content[0].text.includes('Team standup'), `calendar: ${JSON.stringify(cal).slice(0, 200)}`)
-    // A write: nothing happens until the user OKs Watson's card.
+    // A write: nothing happens until the user OKs Watson's card. (A Dentist left by an earlier scenario would rightly
+    // be "already on" the calendar, so this one starts without it.)
+    await helper('/calendar', { forget: 'Dentist' })
     const adds = (await helper('/state')).calendarAdds.length
     const pending = client.callTool({ name: 'add_event', arguments: { title: 'Dentist', start: tomorrowIso(15), location: 'Main St' } })
     pending.catch(() => {}) // a failed step closes the client: no unhandled rejection
