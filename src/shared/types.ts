@@ -630,10 +630,12 @@ export type Settings = {
   faceHat: FaceHat
   /** Little extras on the face: a mustache, a bow, eyelashes, rosy cheeks. */
   faceExtras: FaceExtra[]
-  /** Spotify Web API client ID (public; the refresh token is in the Keychain as 'spotify'). '' = not set. */
+  /** The user's own Spotify client ID (Settings → Advanced), used instead of Watson's built-in one. '' = built-in. */
   spotifyClientId: string
   /** The connect-Spotify card was offered once (it isn't offered again). */
   spotifyOffered: boolean
+  /** Fallback reasons already said once ('premium', 'not allowed', 'signed out'). */
+  spotifyNoted?: string[]
   browserBundleId: string
   pinned: PinnedWidget[]
   /** A city that overrides the Mac's location for weather and local answers ('' = automatic). */
@@ -815,10 +817,10 @@ export type WatsonAPI = {
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => void
   previewCharacter: (character: string) => void
-  spotifyStatus: () => Promise<{ connected: boolean; clientId: string }>
-  spotifyConnect: (clientId: string) => Promise<{ error?: string }>
+  spotifyStatus: () => Promise<{ connected: boolean; ready: boolean; override: string }>
+  spotifyConnect: () => Promise<{ error?: string }>
+  spotifyOverride: (clientId: string) => Promise<{ error?: string }>
   spotifyDisconnect: () => Promise<void>
-  spotifyDashboard: () => void
   /** Open reminders for a Today card (one list, or all) and the names of every list. */
   todayReminders: (list?: string) => Promise<{ items: { id: string; title: string; due?: number; list: string; color: string }[]; lists: string[]; note?: string }>
   /** The Mac's calendars (named as their events name them) and the linked ones (Google, Outlook… by iCal address). */

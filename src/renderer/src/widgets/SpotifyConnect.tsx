@@ -1,33 +1,30 @@
-// Connect Spotify (its Web API, with the user's own client ID): the three steps, one box for the Client ID, and Connect.
-// The same piece on the card Watson shows the first time it plays something on Spotify and in Settings → Music.
+// Connect Spotify: one button. Spotify's own sign-in opens in the browser (Watson's built-in client ID, PKCE); Allow there
+// and Watson plays exactly what you ask for. The same piece on the first-play card and in Settings → Music.
 import { useEffect, useState } from 'react'
 import { SPOTIFY_REDIRECT, isClientId } from '@shared/spotify'
 
+type Status = { connected: boolean; ready: boolean; override: string }
+
 export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean; onSkip?: () => void }) {
-  const [status, setStatus] = useState<{ connected: boolean; clientId: string } | null>(null)
-  const [id, setId] = useState('')
+  const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    void window.watson.spotifyStatus().then((s) => {
-      setStatus(s)
-      setId(s.clientId)
-    })
+    void window.watson.spotifyStatus().then(setStatus)
   }, [])
   const connect = async () => {
-    if (!isClientId(id)) return setError('A Client ID is 32 letters and numbers, from your app’s Settings page.')
     setBusy(true)
     setError('')
-    const r = await window.watson.spotifyConnect(id.trim())
+    const r = await window.watson.spotifyConnect()
     setBusy(false)
     if (r.error) setError(r.error)
-    else setStatus({ connected: true, clientId: id.trim() })
+    else setStatus((st) => st && { ...st, connected: true })
   }
-  if (!status) return null
+  if (!status?.ready) return null
   if (status.connected)
     return (
       <div className="spotify-connect done">
-        <span className="spotify-ok">Connected: Watson plays exactly what you ask for.</span>
+        <span className="spotify-ok">Connected</span>
         <button
           className="btn small"
           onClick={async () => {
@@ -41,53 +38,52 @@ export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean;
     )
   return (
     <div className={compact ? 'spotify-connect compact' : 'spotify-connect'}>
-      <ol className="connect-steps spotify-steps">
-        <li>
-          <span className="connect-n">1</span>
-          <span className="step-body">
-            Sign in to Spotify for Developers (developer.spotify.com/dashboard) with your Spotify account.
-            <button type="button" className="btn small step-btn" onClick={() => window.watson.spotifyDashboard()}>
-              Open Spotify for Developers
-            </button>
-          </span>
-        </li>
-        <li>
-          <span className="connect-n">2</span>
-          <span className="step-body">
-            Create app: any name and description. Paste this as its Redirect URI, tick Web API, and save.
-            <CopyField text={SPOTIFY_REDIRECT} label="Redirect URI" />
-          </span>
-        </li>
-        <li>
-          <span className="connect-n">3</span>
-          <span className="step-body">Open the app’s Settings, copy its Client ID and paste it here:</span>
-        </li>
-      </ol>
       <div className="spotify-row">
-        <input
-          className="spotify-input"
-          value={id}
-          placeholder="Client ID"
-          spellCheck={false}
-          onChange={(e) => {
-            setId(e.target.value)
-            setError('')
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && void connect()}
-          aria-label="Spotify Client ID"
-        />
-        <button className="btn primary" disabled={busy || !id.trim()} onClick={() => void connect()}>
-          {busy ? 'Waiting for Spotify…' : 'Connect'}
+        <button className="btn primary spotify-go" disabled={busy} onClick={() => void connect()} title="Opens Spotify’s sign-in in your browser">
+          {busy ? 'Waiting for Spotify…' : 'Connect Spotify'}
         </button>
-      </div>
-      {error && <p className="spotify-error">{error}</p>}
-      <div className="spotify-foot">
         {onSkip && (
           <button className="link-btn quiet" onClick={onSkip}>
-            Keep using the Spotify app
+            Not now
           </button>
         )}
       </div>
+      {error && <p className="spotify-error">{error}</p>}
+    </div>
+  )
+}
+
+/** Settings → Advanced: your own Spotify developer app's Client ID instead of Watson's (empty = Watson's). */
+export function SpotifyOverride() {
+  const [value, setValue] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void window.watson.spotifyStatus().then((s) => setValue(s.override))
+  }, [])
+  if (value === null) return null
+  const commit = async (v: string) => {
+    const id = v.trim()
+    if (id && !isClientId(id)) return setError('A Client ID is 32 letters and numbers.')
+    const r = await window.watson.spotifyOverride(id)
+    setError(r.error ?? '')
+  }
+  return (
+    <div className="spotify-override">
+      <input
+        className="spotify-input"
+        value={value}
+        placeholder="Client ID"
+        spellCheck={false}
+        aria-label="Your own Spotify Client ID"
+        onChange={(e) => {
+          setValue(e.target.value)
+          setError('')
+        }}
+        onBlur={(e) => void commit(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && void commit(value)}
+      />
+      <CopyField text={SPOTIFY_REDIRECT} label="Redirect URI" />
+      {error && <p className="spotify-error">{error}</p>}
     </div>
   )
 }
@@ -101,7 +97,6 @@ export function SpotifyCard() {
       <header className="connect-head">
         <div className="connect-titles">
           <b>Play exactly what you ask for</b>
-          <span className="spotify-sub">Connect Spotify once and Watson picks the right song, episode or playlist every time. Until then it uses the Spotify app.</span>
         </div>
       </header>
       <SpotifyConnect compact onSkip={() => setSkipped(true)} />

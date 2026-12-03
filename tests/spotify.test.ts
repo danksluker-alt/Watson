@@ -39,3 +39,31 @@ test('a trailer is skipped unless asked for', () => {
   assert.equal(pickResult(json, 'episode', 'Elder Corbridge series')?.uri, 'spotify:episode:1')
   assert.equal(pickResult(json, 'episode', 'the stand forever trailer')?.uri, 'spotify:episode:t')
 })
+
+test('client ID: the user override wins only when real, else the built-in one, else none', async () => {
+  const { spotifyClientId } = await import('../src/shared/spotify.ts')
+  const a = '0123456789abcdef0123456789abcdef'
+  const b = 'ffffffffffffffffffffffffffffffff'
+  assert.equal(spotifyClientId(a, b), a)
+  assert.equal(spotifyClientId('nope', b), b)
+  assert.equal(spotifyClientId('', b), b)
+  assert.equal(spotifyClientId('', ''), '')
+  assert.equal(spotifyClientId(` ${a} `, ''), a)
+})
+
+test('playError: a development-mode app refusing this account is "not allowed"', () => {
+  assert.equal(playError(403, '{"error":{"status":403,"message":"Check settings on developer.spotify.com/dashboard, the user may not be registered."}}'), 'not allowed')
+  assert.equal(playError(403, '{"error":{"reason":"PREMIUM_REQUIRED"}}'), 'premium')
+})
+
+test('pickPlay: the Spotify app result whose title matches what was asked, else none', async () => {
+  const { pickPlay, playMatch } = await import('../src/shared/spotify.ts')
+  const labels = ['Play Moonlight Sonata by Beethoven', 'Play Clair de Lune by Claude Debussy', 'Play Clair de Lune (Lo-fi) by Chill Beats']
+  assert.equal(pickPlay(labels, 'Clair de Lune'), 1)
+  assert.equal(pickPlay(labels, 'clair de lune by debussy'), 1)
+  assert.equal(pickPlay(labels, 'the song Moonlight Sonata'), 0)
+  assert.equal(pickPlay(labels, 'Für Elise'), -1)
+  assert.equal(pickPlay(['Play Für Elise by Beethoven'], 'fur elise'), 0)
+  assert.equal(playMatch('Play x', 'on spotify'), 1)
+  assert.equal(pickPlay(['Play 夜に駆ける by YOASOBI'], '夜に駆ける'), 0)
+})

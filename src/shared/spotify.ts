@@ -1,18 +1,23 @@
-// Spotify through its Web API (the user's own client ID, made once at developer.spotify.com; sign-in with PKCE, so
-// there is no client secret): exact search results and playback on the Mac's Spotify. Pure parts, unit-tested.
+// Spotify through its Web API (Watson's own public client ID, or the user's own from Settings → Advanced; sign-in with
+// PKCE, so there is no client secret): exact search results and playback on the Mac's Spotify. Pure parts, unit-tested.
 
 export const SPOTIFY_PORT = 43821
 export const SPOTIFY_REDIRECT = `http://127.0.0.1:${SPOTIFY_PORT}/callback`
 export const SPOTIFY_SCOPES = ['user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing']
 
-/** What the user does once to get a client ID (shown on the card and in Settings). */
-export const SPOTIFY_STEPS = [
-  'Open developer.spotify.com/dashboard and sign in with your Spotify account.',
-  'Create app: any name, and add the Redirect URI ' + SPOTIFY_REDIRECT + ', then tick Web API and save.',
-  'Open the app’s Settings, copy its Client ID and paste it here.',
-]
+/**
+ * Watson's own Spotify app (developer.spotify.com, Redirect URI = SPOTIFY_REDIRECT, Web API). A public PKCE client ID,
+ * not a secret. Empty until that app exists: Connect Spotify then stays hidden and Watson uses the Spotify app.
+ */
+export const SPOTIFY_CLIENT_ID = ''
 
 export const isClientId = (v: string) => /^[0-9a-f]{32}$/i.test(v.trim())
+
+/** The client ID in use: the user's own (Settings → Advanced) when it's a real one, else Watson's built-in one, else ''. */
+export function spotifyClientId(override: string | undefined, builtIn: string = SPOTIFY_CLIENT_ID): string {
+  if (override && isClientId(override)) return override.trim()
+  return isClientId(builtIn) ? builtIn.trim() : ''
+}
 
 export type SpotifyKind = 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show'
 
@@ -61,5 +66,43 @@ export function playError(status: number, body: string): string {
   if (status === 403 && /PREMIUM_REQUIRED|premium/i.test(body)) return 'premium'
   if (status === 404) return 'no device'
   if (status === 401) return 'signed out'
+  // An app still in Spotify's development mode answers 403 for anyone not on its user list.
+  if (status === 403) return 'not allowed'
   return `Spotify said ${status}`
+}
+
+// ---- Picking a Play button from the Spotify app's own search page (no connection) ----
+// Mirrored in the helper (AX.playMatch): change both together.
+
+const FILLER = new Set(['the', 'a', 'an', 'song', 'track', 'album', 'playlist', 'by', 'on', 'spotify', 'some', 'music', 'play', 'please'])
+const words = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .split(' ')
+    .filter(Boolean)
+
+/** How much of what was asked a Play button's label ("Play Clair de Lune by Claude Debussy") covers: 0…1. */
+export function playMatch(label: string, query: string): number {
+  const have = new Set(words(label.replace(/^play\s+/i, '')))
+  const want = words(query).filter((w) => !FILLER.has(w))
+  // Nothing to judge by (only filler words): any result will do.
+  if (!want.length) return 1
+  return want.filter((w) => have.has(w)).length / want.length
+}
+
+/** The Play button to press: the first that covers at least 3/4 of the asked words (best first), else none (-1). */
+export function pickPlay(labels: string[], query: string): number {
+  let best = -1
+  let score = 0.75 - 1e-9
+  labels.forEach((l, i) => {
+    const s = playMatch(l, query)
+    if (s > score) {
+      best = i
+      score = s
+    }
+  })
+  return best
 }

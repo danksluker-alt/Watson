@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import { execFile } from 'node:child_process'
 import { shell } from 'electron'
-import { authorizeUrl, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
+import { authorizeUrl, spotifyClientId, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
 import { getSecret, getSettings, setSecret } from './settings'
 
 let access: { token: string; until: number } | null = null
@@ -20,7 +20,12 @@ const saveRefresh = (v: string) => (fakeStore() ? void (testToken = v || null) :
 const ACCOUNTS = () => process.env.WATSON_SPOTIFY_ACCOUNTS ?? 'https://accounts.spotify.com'
 const API = () => process.env.WATSON_SPOTIFY_API ?? 'https://api.spotify.com/v1'
 
-export const spotifyConnected = () => Boolean(getSettings().spotifyClientId && readRefresh())
+/** The client ID in use (the Advanced override, else the built-in one; tests set it with WATSON_SPOTIFY_CLIENT_ID). */
+export const clientIdNow = () =>
+  spotifyClientId(getSettings().spotifyClientId, process.env.WATSON_FAKE_OS ? process.env.WATSON_SPOTIFY_CLIENT_ID : undefined)
+/** Connect Spotify can be offered: a client ID exists. */
+export const spotifyReady = () => Boolean(clientIdNow())
+export const spotifyConnected = () => Boolean(clientIdNow() && readRefresh())
 
 export function disconnectSpotify() {
   saveRefresh('')
@@ -70,7 +75,7 @@ async function signIn(clientId: string, open: (url: string) => void = (u) => voi
     body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: SPOTIFY_REDIRECT, client_id: clientId, code_verifier: verifier }),
     signal: AbortSignal.timeout(8000),
   })
-  if (!r.ok) throw new Error(r.status === 400 ? 'Spotify refused the sign-in: check the Client ID and that the Redirect URI matches exactly.' : `Spotify sign-in failed (${r.status}).`)
+  if (!r.ok) throw new Error(r.status === 400 ? 'Spotify refused the sign-in: try again in a minute.' : `Spotify sign-in failed (${r.status}).`)
   const j = (await r.json()) as { access_token: string; refresh_token: string; expires_in: number }
   saveRefresh(j.refresh_token)
   access = { token: j.access_token, until: Date.now() + (j.expires_in - 60) * 1000 }
@@ -86,7 +91,7 @@ function token(): Promise<string> {
 }
 
 async function refreshToken(): Promise<string> {
-  const clientId = getSettings().spotifyClientId
+  const clientId = clientIdNow()
   const refresh = readRefresh()
   if (!clientId || !refresh) throw new Error('signed out')
   const r = await fetch(`${ACCOUNTS()}/api/token`, {

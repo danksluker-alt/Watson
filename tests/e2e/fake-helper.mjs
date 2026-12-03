@@ -8,6 +8,7 @@
 import http from 'node:http'
 import readline from 'node:readline'
 import fs from 'node:fs'
+import { pickPlay } from '../../src/shared/spotify.ts'
 
 /** A voice-like shape for the listening bars: strong lows and mids, falling off above. */
 const fakeBands = () => Array.from({ length: 7 }, (_, i) => Math.round(Math.max(0, 0.75 - i * 0.07 + Math.sin(Date.now() / 140 + i) * 0.12) * 100) / 100)
@@ -23,6 +24,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], calendarUpdates: [], calendarDeletes: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 let spotifyTrack = null
+// The Play buttons on the Spotify app's search page (POST /spotifyResults); null = one titled like the search.
+let spotifyResults = null
 // Messages' database for the People card: off = no Full Disk Access.
 let messagesReadable = true
 let listening = false
@@ -981,10 +984,15 @@ async function handle(msg) {
       }
     case 'ping':
       return reply(id, { pong: true })
-    case 'spotify.searchPlay':
-      // The top result starts playing (titled like the search, as Spotify's own result would be).
-      spotifyTrack = String(msg.query ?? '').replace(/\b\w/g, (c) => c.toUpperCase()) || null
-      return reply(id, { pressed: true })
+    case 'spotify.searchPlay': {
+      // Like the helper: the result whose title matches what was asked plays; none matches = nothing pressed.
+      const query = String(msg.query ?? '')
+      const labels = spotifyResults ?? [`Play ${query.replace(/\b\w/g, (c) => c.toUpperCase())} by Fake Artist`]
+      const i = pickPlay(labels, query)
+      if (i < 0) return reply(id, undefined, false, 'Spotify had nothing called that.')
+      spotifyTrack = labels[i].replace(/^Play\s+/i, '').replace(/\s+by\s+.*$/i, '') || null
+      return reply(id, { pressed: labels[i] })
+    }
     default:
       return reply(id, undefined, false, `Unknown command ${cmd}`)
   }
@@ -1009,6 +1017,10 @@ http
       req.on('end', () => r(b ? JSON.parse(b) : {}))
     })
     res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/spotifyResults') {
+      spotifyResults = Array.isArray(body.labels) ? body.labels.map(String) : null
+      return res.end(JSON.stringify({ ok: true }))
+    }
     if (req.url === '/partial') {
       // Words heard so far, with no end yet (the user is still talking).
       if (!listening) return res.end(JSON.stringify({ ok: false }))
@@ -1054,7 +1066,7 @@ http
       speechScale = Number(body.scale) || 1
       return res.end('{}')
     }
-    if (req.url === '/state') return res.end(JSON.stringify({ listening, waking, speaking: speaking || speakQueue.length > 0, speakingText: speakingNow?.text ?? null, fields, ...log }))
+    if (req.url === '/state') return res.end(JSON.stringify({ listening, waking, speaking: speaking || speakQueue.length > 0, speakingText: speakingNow?.text ?? null, fields, spotifyTrack, ...log }))
     if (req.url === '/ptt') {
       // The hold-to-talk key went down or up (or another key was pressed while it was held).
       out({ ev: 'ptt', state: body.state })

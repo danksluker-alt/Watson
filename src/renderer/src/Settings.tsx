@@ -1,7 +1,7 @@
 // Settings, kept simple: a few plain groups, everything technical folded into Advanced.
 import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
 import { play } from './sounds'
-import { SpotifyConnect } from './widgets/SpotifyConnect'
+import { SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
@@ -145,6 +145,20 @@ function Group({ title, icon, tone = 'gray', children }: { title?: string; icon?
 }
 
 /** A setting: its name on the left, the control on the right. Any explanation is a tooltip, not text. */
+/** Settings → Music: Connect Spotify (hidden when this copy of Watson has no Spotify app). */
+function SpotifyRow() {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    void window.watson.spotifyStatus().then((st) => setReady(st.ready))
+  }, [])
+  if (!ready) return null
+  return (
+    <Row label="Spotify connection" hint="Plays exactly the song, album or episode you ask for (Spotify Premium). Without it, Watson uses the Spotify app.">
+      <SpotifyConnect />
+    </Row>
+  )
+}
+
 function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode; icon?: ReactNode; children?: ReactNode }) {
   return (
     <div className="row">
@@ -763,13 +777,7 @@ export function SettingsPage() {
           </div>
         </Row>
         {s.musicApp === 'spotify' && (
-          <div className="row stacked">
-            <div className="row-label">
-              <span>Spotify connection</span>
-              <span className="row-sub">Optional. With your own free Spotify developer app, Watson plays exactly the song, album or episode you ask for (needs Spotify Premium). Without it, Watson uses the Spotify app.</span>
-            </div>
-            <SpotifyConnect />
-          </div>
+          <SpotifyRow />
         )}
         <Row label="Desktop widgets">
           <button className="btn small" onClick={() => window.watson.openWindow('widgets')}>
@@ -809,6 +817,12 @@ export function SettingsPage() {
           <Chevron size={11} open={advanced} /> Advanced
         </summary>
         <Collapse open={advanced}>
+
+        <Group title="Spotify">
+          <Row label="Your own Spotify app" hint="Optional: the Client ID of your own app at developer.spotify.com (Redirect URI below, Web API ticked). Empty = Watson's own connection.">
+            <SpotifyOverride />
+          </Row>
+        </Group>
 
         <Group title="Shortcuts and listening">
         <Row label="Talk shortcut" hint="e.g. Alt+Space, Command+Shift+Space">

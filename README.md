@@ -218,10 +218,11 @@ off your last word: Watson listens a moment longer and waits for the final words
 - **Google Calendar, Gmail, Drive, Notion, Slack…** ("add a weekly team sync with my Zoom link"): Watson
   asks what it needs, then has Claude or ChatGPT do it through their own connector. It checks the account
   you're looking at is the one connected; if it isn't, a card shows how to connect it in three steps.
-- **Spotify, exactly**: Settings → Music → Spotify connection (or the card shown the first time you play
-  something). Make a free app at developer.spotify.com, add the Redirect URI `http://127.0.0.1:43821/callback`,
-  paste its Client ID, and sign in once. Watson then plays the exact song, episode or playlist (Spotify
-  Premium is needed for that; otherwise Watson uses the Spotify app).
+- **Spotify, exactly**: Settings → Music → Connect Spotify (or the card shown the first time you play
+  something): Spotify's page opens in your browser, you press Agree, done. Watson then plays the exact song,
+  episode or playlist (Spotify Premium is needed for that; otherwise Watson quietly uses the Spotify app, which
+  only ever presses a result titled like what you asked). Your own Spotify developer app can replace Watson's
+  under Settings → Advanced → Spotify.
 - **Not now**: press × on a card that waits for you and it folds into the pill ("Needs your OK · tap to
   open"); tap it later and it's exactly as you left it. Esc or Cancel on the card throws it away.
 

@@ -95,7 +95,7 @@ import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type 
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
-import { connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay } from './spotifyApi'
+import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
 import { isClientId } from '@shared/spotify'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
@@ -3084,17 +3084,23 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         } catch (e) {
           const why = e instanceof Error ? e.message : String(e)
           console.log(`[watson] Spotify API play failed (${why}); using the app`)
-          note = why === 'premium' ? ' (Spotify only lets Watson start songs directly with Premium, so I used the app.)' : why === 'signed out' ? ' (Spotify signed Watson out: reconnect it in Settings → Music.)' : ''
+          // Said once (per reason): after that the app quietly takes over.
+          const said = getSettings().spotifyNoted ?? []
+          const line = why === 'premium' ? ' (Spotify lets Watson pick songs directly only with Premium, so I used the Spotify app.)' : why === 'not allowed' ? ' (Spotify didn’t let Watson’s connection play for this account yet, so I used the Spotify app.)' : why === 'signed out' ? ' (Spotify signed Watson out: Connect Spotify again in Settings → Music.)' : ''
+          if (line && !said.includes(why)) {
+            note = line
+            updateSettings({ spotifyNoted: [...said, why] })
+          }
         }
       }
       const r = await music.play('spotify', query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
       // The first time without the connection: offer it (the song still plays through the app meanwhile). Offered
       // again whenever the app couldn't start what was asked, since the connection is what fixes that.
       const appFailed = /couldn['’]t start|didn['’]t start|not found|couldn['’]t find/i.test(r)
-      if (!spotifyConnected() && (!getSettings().spotifyOffered || appFailed)) {
+      if (spotifyReady() && !spotifyConnected() && (!getSettings().spotifyOffered || appFailed)) {
         updateSettings({ spotifyOffered: true })
         host.addBlocks([{ type: 'spotifyConnect' }])
-        return `${r}${note} Tell the user in one short sentence: connecting Spotify (steps on screen, about two minutes) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
+        return `${r}${note} Tell the user in one short sentence: Connect Spotify (one button, then allow it in Spotify) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
       }
       return r + note
     },
@@ -6448,11 +6454,20 @@ function registerIpc() {
     for (const w of asideWins) if (!w.isDestroyed()) w.showInactive()
     asideWins = []
   }
-  ipcMain.handle('spotify:status', () => ({ connected: spotifyConnected(), clientId: getSettings().spotifyClientId }))
-  ipcMain.handle('spotify:connect', async (_e, clientId: unknown) => {
+  ipcMain.handle('spotify:status', () => ({ connected: spotifyConnected(), ready: spotifyReady(), override: getSettings().spotifyClientId }))
+  // Settings → Advanced: the user's own Client ID instead of Watson's ('' = back to the built-in one).
+  ipcMain.handle('spotify:override', (_e, clientId: unknown) => {
     const id = String(clientId ?? '').trim()
-    if (!isClientId(id)) return { error: 'A Client ID is 32 letters and numbers, from your app’s Settings page.' }
-    updateSettings({ spotifyClientId: id })
+    if (id && !isClientId(id)) return { error: 'A Client ID is 32 letters and numbers.' }
+    if (id !== getSettings().spotifyClientId) {
+      disconnectSpotify() // a token belongs to the app that issued it
+      updateSettings({ spotifyClientId: id })
+    }
+    return {}
+  })
+  ipcMain.handle('spotify:connect', async () => {
+    const id = clientIdNow()
+    if (!id) return { error: 'Spotify isn’t set up in this copy of Watson.' }
     try {
       const fake = (globalThis as { __watsonOpened?: string[] }).__watsonOpened
       const open = (u: string) => {
@@ -6470,10 +6485,6 @@ function registerIpc() {
     }
   })
   ipcMain.handle('spotify:disconnect', () => disconnectSpotify())
-  ipcMain.on('spotify:dashboard', () => {
-    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push('spotify:dashboard')
-    void shell.openExternal('https://developer.spotify.com/dashboard')
-  })
   ipcMain.on('connect:open', (_e, url: unknown) => {
     const u = String(url)
     if (!isConnectPage(u)) return

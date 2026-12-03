@@ -49,6 +49,7 @@ const app = await _electron.launch({
     WATSON_XAI_URL: `http://127.0.0.1:${API_PORT}/xai`,
     WATSON_SPOTIFY_ACCOUNTS: `http://127.0.0.1:${API_PORT}/spotify-accounts`,
     WATSON_SPOTIFY_API: `http://127.0.0.1:${API_PORT}/spotify/v1`,
+    WATSON_SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef',
     WATSON_HELPER_CMD: `node ${path.join(here, 'fake-helper.mjs')}`,
     FAKE_HELPER_PORT: String(HELPER_PORT),
     WATSON_FAKE_OS: '1',
@@ -1347,17 +1348,22 @@ await scenario('Group chat by name: "text the family group chat" sends after the
   return `sent to Family after Send; for a missing group Watson offered: "${said}"`
 })
 
-await scenario('Spotify: the first play offers the connection; with a Client ID it signs in once and plays exactly that song on the Mac', async () => {
+await scenario('Spotify: the app plays only a result titled like the request; the first play offers one Connect button, which signs in once and plays exactly that song', async () => {
   await reset()
+  // No connection, and the Spotify app's results have nothing called that: nothing is pressed, Watson says so.
+  await helper('/spotifyResults', { labels: ['Play Moonlight Sonata by Beethoven', 'Play Gymnopédie No. 1 by Erik Satie'] })
   await talk('Play Clair de Lune on Spotify')
-  await overlay.waitForSelector('.spotify-card .spotify-input', { timeout: 20_000 })
-  const steps = `${await overlay.textContent('.spotify-card')} ${await overlay.inputValue('.spotify-card .copy-field input')}`
-  assert(/developer\.spotify\.com/.test(steps) && /127\.0\.0\.1:43821\/callback/.test(steps), `steps ${steps.slice(0, 200)}`)
+  await overlay.waitForSelector('.spotify-card .spotify-go', { timeout: 20_000 })
+  const { spotifyTrack } = await helper('/state')
+  assert(!/Moonlight|Gymnop/.test(spotifyTrack ?? ''), `pressed a wrong result: ${spotifyTrack}`)
+  await helper('/spotifyResults', { labels: null })
+  // One button, no Client ID box, no developer steps.
+  assert(!(await overlay.$('.spotify-card input')), 'a Client ID box is still on the card')
+  assert(!/developer\.spotify|Redirect/i.test(await overlay.textContent('.spotify-card')), 'developer steps still on the card')
   await sleep(700)
   await shot('104-spotify-connect')
-  // Paste a Client ID and connect: the browser would open Spotify's page; here the test answers its callback.
-  await overlay.fill('.spotify-card .spotify-input', '0123456789abcdef0123456789abcdef')
-  await overlay.click('.spotify-card .btn.primary')
+  // Connect: the browser would open Spotify's page; here the test answers its callback.
+  await overlay.click('.spotify-card .spotify-go')
   const auth = await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).find((o) => o.startsWith('spotify:https://accounts.spotify.com/authorize')), 8000)
   // The dashboard and Settings step aside while the sign-in page is up (an earlier scenario may have left one open).
   assert(typeof (await app.evaluate(() => globalThis.__watsonAside)) === 'number', 'step aside did not run')
@@ -1380,7 +1386,7 @@ await scenario('Spotify: the first play offers the connection; with a Client ID 
   assert(!fs.existsSync(secretsFile) || !fs.readFileSync(secretsFile, 'utf8').includes('test-refresh'), 'refresh token stored in plain text')
   assert((await overlay.evaluate(() => window.watson.spotifyStatus())).connected, 'not connected')
   await overlay.evaluate(() => window.watson.spotifyDisconnect()) // later scenarios use the Spotify app
-  return 'offered once with the steps; Client ID → sign-in (PKCE) → token in the Keychain; then searched and played Clair de Lune on the Mac'
+  return 'no matching app result = nothing pressed; one Connect button → sign-in (PKCE, built-in client ID) → token in the Keychain; then searched and played Clair de Lune on the Mac'
 })
 
 await scenario('A card waiting for you can be put away: × folds it into the pill, a tap brings the same card back, still unsent', async () => {

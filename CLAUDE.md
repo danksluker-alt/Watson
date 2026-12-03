@@ -846,12 +846,16 @@
   live talk a `<silent>` answer or `MAX_UNPROMPTED` never ends it (the SILENT branch calls `afterSpeech()`), and it stays open until `liveIdleSeconds` (default 45, Settings → "Live talk waits for you") of quiet. `followUpSeconds` is only for
   modes without live talk. Headphones (helper `{ev:"output", headphones}`: default output Bluetooth/USB or the jack's 'hdpn'
   data source, `AccessoryWatch.reportOutput`) make talking over Watson work without echo cancellation (`talkOverOK()`).
-- Spotify Web API (optional, `src/main/spotifyApi.ts`, pure parts `src/shared/spotify.ts`): the user's own Client ID
-  (settings `spotifyClientId`, Settings → Music, or the `spotifyConnect` card offered once on the first Spotify play:
-  `spotifyOffered`); sign-in = PKCE in the browser with a one-off callback server on 127.0.0.1:43821 (`SPOTIFY_REDIRECT`, the
-  user adds it to their app), refresh token via setSecret('spotify') (memory under WATSON_FAKE_OS without encryption), access
+- Spotify Web API (optional, `src/main/spotifyApi.ts`, pure parts `src/shared/spotify.ts`): Watson's own public client ID
+  `SPOTIFY_CLIENT_ID` (empty = Connect is hidden everywhere: `spotifyReady`), or the user's own (settings `spotifyClientId`,
+  Settings → Advanced → Spotify, `spotify:override`); `clientIdNow()` (tests: `WATSON_SPOTIFY_CLIENT_ID`). One Connect button
+  (Settings → Music, the `spotifyConnect` card offered once on the first Spotify play: `spotifyOffered`), no box, no steps;
+  sign-in = PKCE in the browser with a one-off callback server on 127.0.0.1:43821 (`SPOTIFY_REDIRECT`), refresh token via setSecret('spotify') (memory under WATSON_FAKE_OS without encryption), access
   token in memory. `host.spotifyPlay`: search (`pickResult`, episodes for clips) → device (`pickDevice`, opens Spotify with
-  `open -g`) → play → read back; 'premium'/'no device'/'signed out' fall back to `spotify.searchPlay`. e2e: mock Spotify at
+  `open -g`) → play → read back; 'premium'/'not allowed' (a development-mode app, 403)/'no device'/'signed out' fall back to
+  `spotify.searchPlay`, each reason said once (`spotifyNoted`). The app path presses only a Play button whose label covers
+  ≥3/4 of the asked words (`pickPlay`/`playMatch`, mirrored in the helper's `AX.pickPlay`), else nothing ("couldn't start");
+  fake helper POST `/spotifyResults {labels}`. e2e: mock Spotify at
   `WATSON_SPOTIFY_ACCOUNTS`/`WATSON_SPOTIFY_API` (mock-api `/spotify…`, state at `/__spotify`).
 - Waiting cards (`blockWaits` in src/shared/waiting.ts) = an open ask, an AI's open question, a chat pick, a form at `review`.
   Submit re-reads the form right before pressing and refuses if it changed. Live talk: an AI's answer is said in the first quiet

@@ -1892,9 +1892,38 @@ enum AX {
         return found
     }
 
-    /// Plays the top result of a Spotify search without bringing Spotify forward: the search opens in the
-    /// background (`open -g`), the app you were using is put back in front if Spotify takes it, and only a
-    /// Play button that came with the new results is pressed (never the sidebar's or the old page's).
+    /// Words of a label or a request, for `playMatch` (accents dropped, lower case, split at anything but letters/digits).
+    static func matchWords(_ s: String) -> [String] {
+        let plain = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        return plain.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
+    }
+    static let matchFiller: Set<String> = ["the", "a", "an", "song", "track", "album", "playlist", "by", "on", "spotify", "some", "music", "play", "please"]
+
+    /// How much of what was asked a Play button's label covers, 0…1. Mirrors `playMatch` in src/shared/spotify.ts.
+    static func playMatch(_ label: String, _ query: String) -> Double {
+        var l = label
+        if l.lowercased().hasPrefix("play ") { l = String(l.dropFirst(5)) }
+        let have = Set(matchWords(l))
+        let want = matchWords(query).filter { !matchFiller.contains($0) }
+        if want.isEmpty { return 1 }
+        return Double(want.filter { have.contains($0) }.count) / Double(want.count)
+    }
+
+    /// The best Play button covering at least 3/4 of the asked words, or nil (mirrors `pickPlay`).
+    static func pickPlay(_ found: [(AXUIElement, String)], _ query: String) -> (AXUIElement, String)? {
+        var best: (AXUIElement, String)?
+        var score = 0.75 - 1e-9
+        for f in found {
+            let s = playMatch(f.1, query)
+            if s > score { best = f; score = s }
+        }
+        return best
+    }
+
+    /// Plays the search result whose title matches what was asked, without bringing Spotify forward: the search opens
+    /// in the background (`open -g`), the app you were using is put back in front if Spotify takes it, and only a Play
+    /// button that came with the new results (or, for the same search again, one already there) and matches is pressed.
+    /// Nothing matches = nothing pressed (an error, so Watson says it couldn't start).
     static func spotifySearchPlay(query: String, seconds: Double) throws -> [String: Any] {
         try requireTrust()
         let bundleId = "com.spotify.client"
@@ -1910,16 +1939,21 @@ enum AX {
         }
         let start = Date()
         var pick: (AXUIElement, String)?
+        var sawResults = false
         while Date().timeIntervalSince(start) < seconds {
             usleep(350_000)
             putBack()
             let now = spotifyPlayButtons(bundleId)
-            if let fresh = now.first(where: { !before.contains($0.1) }) { pick = fresh; break }
-            // The same search again: its results were already there. After a while, take the page's first.
-            if Date().timeIntervalSince(start) > 4.5, let first = now.first(where: { _ in !before.isEmpty }) { pick = first; break }
+            let fresh = now.filter { !before.contains($0.1) }
+            if !fresh.isEmpty { sawResults = true }
+            if let m = pickPlay(fresh, query) { pick = m; break }
+            // The same search again: its results were already there. After a while, look at the whole page.
+            if Date().timeIntervalSince(start) > 4.5, !before.isEmpty, let m = pickPlay(now, query) { pick = m; break }
         }
         putBack()
-        guard let (el, label) = pick else { throw fail(31, "Spotify's search showed no Play button.") }
+        guard let (el, label) = pick else {
+            throw fail(sawResults ? 35 : 31, sawResults ? "Spotify had nothing called that." : "Spotify's search showed no Play button.")
+        }
         guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing Play in Spotify didn't work.") }
         usleep(300_000)
         putBack()

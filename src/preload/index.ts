@@ -45,9 +45,9 @@ const api: WatsonAPI = {
   /** Setup: hear a voice character's sample. */
   previewCharacter: (character: string) => ipcRenderer.send('setup:preview', character),
   spotifyStatus: () => ipcRenderer.invoke('spotify:status'),
-  spotifyConnect: (clientId: string) => ipcRenderer.invoke('spotify:connect', clientId),
+  spotifyConnect: () => ipcRenderer.invoke('spotify:connect'),
+  spotifyOverride: (clientId: string) => ipcRenderer.invoke('spotify:override', clientId),
   spotifyDisconnect: () => ipcRenderer.invoke('spotify:disconnect'),
-  spotifyDashboard: () => ipcRenderer.send('spotify:dashboard'),
   todayReminders: (list?: string) => ipcRenderer.invoke('today:reminders', list),
   todayCalendars: () => ipcRenderer.invoke('today:calendars'),
   appIcon: (name: string) => ipcRenderer.invoke('app:icon', name),
