@@ -37,3 +37,11 @@ test("Watson's line needs two AIs with a role", () => {
   assert.equal(rolesLine([{ name: 'Claude', p }]), '')
   assert.match(rolesLine([{ name: 'Claude', p }, { name: 'Codex', p }]), /Claude = Coder \(code\); Codex = Coder/)
 })
+
+test('a month of coding sessions makes the coder, whatever a few chats say', () => {
+  const p = roleOf([{ text: 'help me study for my exam' }, { text: 'explain this history chapter' }, { text: 'a logo idea' }, { text: '', theme: 'code', weight: 75 }])
+  assert.equal(p?.role, 'Coder')
+  assert.ok((p?.themes[0].share ?? 0) > 0.9)
+  assert.equal(p?.samples, 78)
+  assert.equal(roleOf([{ text: '', theme: 'code', weight: 12 }])?.role, 'Coder')
+})

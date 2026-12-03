@@ -452,6 +452,8 @@ export type CodingView = {
 
 export type UIState = {
   phase: Phase
+  /** Watson's panel is popped out on the side (its own window): the notch stays small; answers show there. */
+  companion?: boolean
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
   turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
@@ -992,6 +994,9 @@ export type WatsonAPI = {
   installedApps: () => Promise<{ name: string; bundleId: string }[]>
   /** Opens the dashboard (on a tab, if given). */
   openWindow: (tab?: HomeFocus['tab']) => void
+  /** Watson's panel on the side (a window of its own), and back into the notch. */
+  companionOpen: () => void
+  companionBack: () => void
   /** Forget the short conversation memory ("New conversation"). */
   /** Answer the setup card's step: the chosen option values and any typed text. */
   answerSetup: (stepId: string, values: string[], text?: string) => void

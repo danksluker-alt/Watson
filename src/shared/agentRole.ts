@@ -85,7 +85,11 @@ export const THEMES: Theme[] = [
 export type Sample = { text: string; weight?: number; theme?: ThemeId }
 export type RoleProfile = { role: string; icon: string; themes: { id: ThemeId; label: string; color: string; share: number }[]; samples: number }
 /** A role with the AI's latest chats (its desk and computer show both). */
-export type AgentRole = RoleProfile & { recent: string[] }
+export type AgentRole = RoleProfile & {
+  recent: string[]
+  /** Where its use comes from (last 30 days): coding sessions (Claude Code, Codex…), chats seen in its app, requests via Watson. */
+  sources?: { coding: number; chats: number; watson: number }
+}
 
 /** The themes one request touches (a request can be both code and writing); none = it doesn't count. */
 export function themesOf(text: string): ThemeId[] {
@@ -102,7 +106,8 @@ export function roleOf(samples: Sample[]): RoleProfile | null {
   for (const s of samples) {
     const ids = s.theme ? [s.theme] : themesOf(s.text)
     if (!ids.length) continue
-    counted++
+    // A month of coding sessions comes as one weighted sample: it counts as that many uses.
+    counted += s.weight ?? 1
     const w = (s.weight ?? 1) / ids.length
     for (const id of ids) score.set(id, (score.get(id) ?? 0) + w)
   }

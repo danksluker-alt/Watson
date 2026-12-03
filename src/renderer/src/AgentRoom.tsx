@@ -14,7 +14,7 @@ import { Markdown } from './components/Markdown'
 import { FileChip } from './components/FileChip'
 import { Worker } from './components/Worker'
 import { Close } from './components/Icons'
-import { Pie, PieLegend, RoleBadge } from './components/RolePie'
+import { Pie, PieLegend, RoleBadge, SourcesBar } from './components/RolePie'
 import type { AgentRole } from '@shared/agentRole'
 import { AgentAskCard } from './widgets/AgentAsk'
 import { STATUS } from './widgets/Delegation'
@@ -341,10 +341,18 @@ function Overview({
         <section className="ag-ov-card">
           <h4 className="ag-h">What you use it for</h4>
           {role ? (
-            <div className="ag-ov-pie">
-              <Pie p={role} size={112} />
-              <PieLegend p={role} />
-            </div>
+            <>
+              <div className="ag-ov-pie">
+                <Pie p={role} size={112} />
+                <PieLegend p={role} />
+              </div>
+              {role.sources && (
+                <>
+                  <h4 className="ag-h ag-h-src">Where it comes from · last 30 days</h4>
+                  <SourcesBar src={role.sources} />
+                </>
+              )}
+            </>
           ) : (
             <p className="ag-empty">After a few requests, this shows what you use {d.name} for.</p>
           )}

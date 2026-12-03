@@ -373,6 +373,11 @@ holds until you switch.
 Apple doesn't let other apps embed macOS widgets. Watson reads the same data (EventKit,
 Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the same style.
 
+- **Watson on the side**: the panel's side button pops Watson out of the notch into a window you can place anywhere
+  (beside an article, a homework page, on another monitor) and resize. It keeps the conversation, graphs and formulas,
+  takes questions from its own box or the mic, and "Back to the notch" flies it back.
+- **Math**: answers show the working with proper formulas, and Watson draws graphs of functions with the roots and
+  vertex marked.
 - **A note as a widget**: in the widget gallery pick Notes, then which note (or "Latest notes"). On the dashboard,
   type in "Add a line" to add to it, or click Edit to change a plain note right there (Watson keeps a copy first).
   Notes with checklists or pictures can only be added to; Open shows them in Notes.

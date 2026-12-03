@@ -1478,6 +1478,13 @@ export function Overlay() {
                   </div>
                   <div className="panel-actions">
                     <MuteButton s={s} />
+                    {/* Watson on the side: this panel in a window of its own, beside what you're reading. */}
+                    <button className="icon-btn pop-out" onClick={() => window.watson.companionOpen()} aria-label="Open Watson on the side" title="Open on the side">
+                      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+                        <rect x="2" y="3" width="12" height="10" rx="2.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                        <path d="M10 3.5v9" stroke="currentColor" strokeWidth="1.5" />
+                      </svg>
+                    </button>
                     <button className="icon-btn" onClick={() => window.watson.openWindow()} aria-label="Open the dashboard" title="Dashboard">
                       <Grid size={15} />
                     </button>

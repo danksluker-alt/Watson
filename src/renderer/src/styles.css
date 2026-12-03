@@ -22359,3 +22359,187 @@ button.ag-stat:hover {
 .graph-key p {
   margin: 0;
 }
+
+/* Where an AI's use comes from (coding sessions / its own chats / through Watson). */
+.ag-h-src {
+  margin-top: 14px !important;
+}
+.src-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.src-track {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+.src-track i {
+  min-width: 4px;
+}
+.src-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 11.5px;
+  color: var(--label-2);
+}
+.src-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.src-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.src-legend b {
+  color: var(--label);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Watson on the side (Companion.tsx): a window of its own beside what you're reading ---- */
+html[data-view='companion'],
+html[data-view='companion'] body {
+  height: 100%;
+  margin: 0;
+  background: #16171c;
+  overflow: hidden;
+}
+.cp {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  color: var(--label);
+  background:
+    radial-gradient(120% 40% at 50% 0%, rgba(255, 255, 255, 0.05), transparent 60%),
+    #16171c;
+}
+.cp-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border-bottom: 0.5px solid var(--hairline);
+  -webkit-app-region: drag;
+  user-select: none;
+  flex: none;
+}
+.cp-head button {
+  -webkit-app-region: no-drag;
+}
+.cp-orb {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+.cp-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+}
+.cp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: var(--label-2);
+  font: 600 12px/1 var(--font);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.cp-back:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.cp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: thin;
+}
+.cp-empty {
+  margin: auto 8px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--label-3);
+}
+.cp-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cp-you {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 16px 16px 4px 16px;
+  background: rgba(var(--accent-rgb), 0.85);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.cp-watson {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--label);
+}
+.cp-watson p {
+  margin: 0 0 8px;
+}
+.cp-turn .card {
+  margin: 0;
+}
+.cp-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 12px;
+  padding: 5px 5px 5px 14px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  flex: none;
+}
+.cp-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--label);
+  font: 500 13px/1 var(--font);
+}
+.cp-mic {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label-2);
+  cursor: pointer;
+}
+.cp-mic.on {
+  background: rgb(var(--accent-rgb));
+  color: #fff;
+}

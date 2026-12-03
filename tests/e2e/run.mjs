@@ -1781,8 +1781,24 @@ await scenario('Math: the working in proper notation and a graph with its roots 
   const d = await overlay.$eval('path.graph-line', (el) => el.getAttribute('d') ?? '')
   assert(d.split('L').length > 100, 'the curve has too few points')
   await shot('31-math-graph')
+  // On the side: the panel pops out into a window of its own (graph and all); the notch / pill stays small.
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.click('.panel-actions .pop-out')
+  const side = await opened
+  await side.waitForSelector('.cp .graph-card svg.graph path.graph-line', { timeout: 10_000 })
+  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
+  await until(async () => (await overlay.$('.island[data-mode="pill"], .island[data-mode="compact"]')) || null, 4000)
+  if (process.env.E2E_SHOTS !== 'off') await side.screenshot({ path: path.join(shots, '31b-math-on-the-side.png') })
+  // Asked from the side: the answer shows there.
+  await side.fill('.cp-ask input', 'What is the weather in Lisbon?')
+  await side.press('.cp-ask input', 'Enter')
+  await side.waitForSelector('.cp .weather', { timeout: 10_000 })
+  // Back to the notch: the window goes, the panel opens in the notch again.
+  await side.click('.cp-back')
+  await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
+  await overlay.waitForSelector('.island[data-mode="panel"]', { timeout: 4000 })
   await overlay.evaluate(() => window.watson.dismiss())
-  return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points`
+  return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points; popped out to the side (asked there too) and back to the notch`
 })
 
 await scenario('Calendar: today, then add an event', async () => {

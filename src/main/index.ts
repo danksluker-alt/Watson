@@ -58,6 +58,7 @@ import { SOURCE_LABEL, inlineSkill, matchSkills, promptTier, skillHint, type Sha
 import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
+import { Companion } from './companion'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
@@ -1325,6 +1326,22 @@ webclips.onAutoAdded = (_id, name) => {
 }
 /** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
 const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
+/** Watson's panel on the side: grows out of the notch / pill and flies back into it. */
+const companion = new Companion(
+  makeWindow,
+  () => {
+    const p = pillAnchorOnScreen()
+    if (!p) return null
+    const w = p.notch ? 200 : 160
+    return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: w, height: Math.max(30, Math.round(p.bottom - p.top)) }
+  },
+  (open) => {
+    if (Boolean(store.state.companion) === open) return
+    console.log(`[watson] Watson ${open ? 'on the side' : 'back in the notch'}`)
+    // Back in the notch: what was on the side opens there again.
+    store.set({ companion: open, ...(!open && (store.state.panel || store.state.reply) ? { expanded: true } : {}) })
+  },
+)
 
 /** The menu bar icon's popover (left click). Tests draw its background in the page (no material). */
 const trayPopover = new TrayPopover(makeWindow, INVISIBLE || process.platform !== 'darwin', () => {
@@ -5338,6 +5355,8 @@ function registerIpc() {
     dismiss()
   })
   ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))
+  ipcMain.on('companion:open', () => companion.open())
+  ipcMain.on('companion:back', () => companion.back())
   ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
   ipcMain.on('setup:start', () => void setup.start())
   ipcMain.on('ui:setHidden', (_e, hidden: boolean) => setHidden(Boolean(hidden)))
@@ -6699,6 +6718,8 @@ app.whenReady().then(() => {
   setTimeout(recoverRecordings, 1500)
   history.on('change', (h) => {
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('history', h)
+    // Watson on the side shows the conversation too.
+    companion.send('history', h)
   })
   // Watson's Brain: the Brain tab and the daily digest (one Haiku call, only when due and idle).
   startBrain({
@@ -6801,6 +6822,7 @@ app.on('before-quit', (e) => {
   recordings.saveNow()
   stopAwake(true)
   stopPlanWarm()
+  companion.destroy()
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
   // Website widgets stay signed in after the restart: their session cookies are kept and written to disk before the

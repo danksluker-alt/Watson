@@ -1264,3 +1264,13 @@
   (`placeLabels`). zod refuses an unreadable formula so the model hears why. System prompt: formulas in LaTeX in text
   blocks, numbered steps, a graph when it helps, plain words aloud. On the Claude plan homework/math/general questions
   are answered by Watson itself (no `ask_free` tool, no `tryFreeAnswer`): faster and typeset. e2e "Math: …".
+- Watson on the side (`src/main/companion.ts`, `Companion.tsx`, window `#companion`): the panel's pop-out button
+  (`.pop-out`) → `companion:open`: a real frameless window (rounded, shadow, resizable from any edge, header =
+  `-webkit-app-region: drag`, floating, all Spaces) that grows out of the notch rect (`pillAnchorOnScreen`) to its last
+  spot on that display (companion.json) or a tall panel on the right; "Back to the notch" / Esc → `companion:back`
+  (flies into the notch rect, hides, `expanded` again). `UIState.companion` keeps the island a pill (compact while
+  listening; an OK card still opens in the notch). It shows the last 8 history turns (with their blocks) and the live
+  turn (transcript, reply, panel), plus an ask box and the mic; history is sent to it too. e2e in "Math: …".
+- AI roles count every coding session of the last 30 days (`codingHistory` in codingAgents.ts: log file dates only,
+  cached 10 min; Claude Code → Claude, Codex → ChatGPT…) as one weighted `code` sample; `AgentRole.sources` {coding,
+  chats, watson} drives "Last 30 days: …" in the pie pop-up and the computer's `SourcesBar`.
