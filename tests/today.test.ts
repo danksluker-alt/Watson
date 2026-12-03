@@ -74,11 +74,10 @@ test('saved prefs are repaired', () => {
     [
       ['events', 'half', null],
       ['reminders', 'half', 'Work'],
-      // Saved before the Notifications card existed: it joins once (no People card here, so at the end).
-      ['alerts', 'half', null],
     ],
   )
-  assert.equal(cleanToday({ ...p, layouts: { ...p.layouts, work: p.layouts.work.filter((c) => c.kind !== 'alerts') } }).layouts.work.some((c) => c.kind === 'alerts'), false)
+  // Cards that moved out of Today (modes → Watson's face, notifications → the bell) are dropped from saved layouts.
+  assert.equal(cleanToday({ layouts: { all: [{ id: 'm', kind: 'modes', size: 'full' }, { id: 'n', kind: 'alerts', size: 'half' }, { id: 'e', kind: 'events', size: 'full' }] } }).layouts.all.map((c) => c.kind).join(), 'events')
   assert.equal(p.layouts.all.length, defaultToday().layouts.all.length)
   assert.deepEqual(p.focusViews, { mtc: 'work' })
   assert.deepEqual(cleanToday(null), defaultToday())

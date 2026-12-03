@@ -26,7 +26,6 @@ import { RingingCard } from './widgets/Timers'
 import { FileChip, KindBadge } from './components/FileChip'
 import { Words } from './components/Words'
 import { canDismiss, hoverLine, pillWidth, useHoldToMove, useLive } from './pill'
-import { Earbuds } from './components/Earbuds'
 import { Light } from './light/Light'
 import { lightMode } from '@shared/light'
 
@@ -780,7 +779,7 @@ export function Overlay() {
   const faceW = face && mode === 'pill' && !circle && !faceAside && !faceOnly ? 32 : 0
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
-  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? nw.peek : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
+  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -821,7 +820,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'accessory' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'accessory' ? 26 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -962,14 +961,18 @@ export function Overlay() {
                   {peek && shown && (
                     <motion.span
                       key="peek"
-                      className="notch-peek"
+                      className={`notch-peek${shown.quiet ? ' quiet' : ''}`}
                       aria-label={pillText}
                       initial={{ opacity: 0, filter: 'blur(4px)' }}
                       animate={{ opacity: 1, filter: 'blur(0px)', transition: { duration: 0.3, delay: 0.12, ease: EASE_OUT } }}
                       exit={{ opacity: 0, filter: 'blur(4px)', transition: { duration: 0.12 } }}
                     >
                       <span className="peek-left">
-                        {shown.music ? (
+                        {shown.icon === 'headphones' ? (
+                          <span className="pill-flash-icon headphones">
+                            <BudsGlyph />
+                          </span>
+                        ) : shown.music ? (
                           <MusicMark app={shown.music.app} size={18} />
                         ) : shown.agents?.length ? (
                           shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
@@ -1096,7 +1099,7 @@ export function Overlay() {
                           </span>
                         )}
                         {shown?.tone === 'flash' && (
-                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : shown.icon === 'note' ? <Bell size={11} /> : <Check size={11} />}</span>
+                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'headphones' ? <BudsGlyph /> : shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : shown.icon === 'note' ? <Bell size={11} /> : <Check size={11} />}</span>
                         )}
                         {shown?.tone === 'music' && shown.music && <MusicMark app={shown.music.app} size={16} />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
@@ -1397,19 +1400,6 @@ export function Overlay() {
               </motion.div>
             )}
 
-            {mode === 'accessory' && s.accessory && (
-              <motion.div key="accessory" data-layer="accessory" ref={contentRef} style={layer(WIDTH.accessory)} className="accessory" {...contentMotion}>
-                <Earbuds kind={s.accessory.kind} />
-                <div className="acc-text">
-                  <div className="acc-name">{s.accessory.name}</div>
-                  <div className="acc-sub">Connected</div>
-                </div>
-                <span className="acc-check">
-                  <Check size={12} />
-                </span>
-              </motion.div>
-            )}
-
             {mode === 'dictate' && (
               <motion.div
                 key="dictate"
@@ -1651,5 +1641,15 @@ function EqBars({ playing, still }: { playing: boolean; still?: boolean }) {
         <i key={i} ref={(el) => void (bars.current[i] = el)} />
       ))}
     </span>
+  )
+}
+
+/** Two little earbuds: headphones just connected (a quiet note; macOS shows its own). */
+function BudsGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+      <path d="M4.2 2.5a2.3 2.3 0 0 1 2.3 2.4c0 1.2-.9 2-1.6 2.3v5.6a.9.9 0 0 1-1.8 0V6.9A2.3 2.3 0 0 1 4.2 2.5z" fill="currentColor" />
+      <path d="M11.8 2.5a2.3 2.3 0 0 0-2.3 2.4c0 1.2.9 2 1.6 2.3v5.6a.9.9 0 0 0 1.8 0V6.9a2.3 2.3 0 0 0-1.1-4.4z" fill="currentColor" />
+    </svg>
   )
 }

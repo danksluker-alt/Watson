@@ -526,10 +526,11 @@
   Mistral; ChatGPT, Grok, Copilot use their site's icon via `siteIcon`), used everywhere `AgentMark` is.
 - Recording questions are one at a time (`widgets/Recording.tsx`): `recordAsk` block (meeting on this Mac or
   the room; `openCallApp` marks a running call app), then style → place → AI; the last answer submits.
-- Headphones moment: helper `AccessoryWatch` (CoreAudio device list listener; a new Bluetooth output or any
-  "AirPods" device → `{ev:"accessory", name, kind}`, names only) → `UIState.accessory` for 3.6 s, only when
-  idle (an answer left open doesn't block it; it shows over it for 4.2 s) → island mode `accessory` (`components/Earbuds.tsx`: our own flat drawing: the buds slide together, one glint, no spin).
-  Fake helper POST `/accessory`.
+- Headphones moment: helper `AccessoryWatch` (CoreAudio device list listener; a new Bluetooth output or any "AirPods"
+  device → `{ev:"accessory", name, kind}`, names only) → `UIState.accessory` for 4.2 s, only when idle. Quiet on purpose
+  (macOS shows its own): a pill note (`flash` tone, `icon: 'headphones'`, "Connected · 74%") and in a notch a `quiet` peek
+  (icon + battery) at the notch's resting size; nothing grows. Battery: `system_profiler SPBluetoothDataType -json` →
+  `batteryOf` (src/shared/accessory.ts: the lower bud, else the device's level). Fake helper POST `/accessory {battery}`.
 - Recording safety: `<id>.jsonl` starts with a `{meta}` line and gets each sentence as it comes; `close()`
   writes the .txt and `<id>.json` (the Library's record) and removes the .jsonl. `recover()` on start (a
   crash, a quit, a power cut) rebuilds any .jsonl left. `before-quit` → `saveNow()`; `powerMonitor`
@@ -721,9 +722,9 @@
 - Today workspace (`Today.tsx`, pure rules in `src/shared/today.ts`, settings `today`): views Everything/School/Work/Personal
   or Auto (= the Mac's Focus via `viewForFocus`: the user's `focusViews` mapping, else the Focus's name). Each view has its
   own cards (`TodayCard` kind/size/list: now, events, reminders (pin a list; tick off = `today:complete`, add =
-  `today:addReminder`), done, modes, widgets, agents, insights, suggestion); Customize = drag or ↑↓, ½/full, remove, Add a
-  card, Reset. Modes moved out of Widgets: the Today `modes` card, "All modes" opens the Modes page (`OPENED_FROM` in
-  Home.tsx, "← Today").
+  `today:addReminder`), done, widgets, agents, insights, suggestion); Customize = drag or ↑↓, ½/full, remove, Add a
+  card, Reset. Modes are not a card: Watson's face menu lists them, its "All modes" opens the Modes page (`OPENED_FROM` in
+  Home.tsx, "← Today"). Saved layouts drop cards that moved out (`modes`, `alerts`) because `CARD_KINDS` no longer has them.
 - Focus (`src/main/focus.ts` `FocusWatch`, parser `src/shared/focus.ts`): ~/Library/DoNotDisturb/DB Assertions.json +
   ModeConfigurations.json every 30 s (needs Full Disk Access; EPERM = `access: 'denied'`, never prompts), or a Shortcuts
   automation opening `watson://focus?name=Work` / `?off` (`open-url`, `protocols` in electron-builder.yml); the later
@@ -1149,6 +1150,13 @@
   (replaced `chat`) → pill tone `chat` with the source's logo (`AgentMark` `src:<id>|<label>` → `SourceMark`: `alerts:icon` =
   siteIcon / the Mac app's icon, else a letter); a click opens the banner (`notifications.open`), else the site or app.
   Work chats (Google Chat: `workChatOf`/`atWork` in src/shared/workChat.ts) stay 9 s at work (work Focus or the Work view).
-  Today: `alerts` card (`AlertsCard`: switch, `MODE_LINE`, places with mute chips, the newest 4; IPC `alerts:get|open|mute`,
-  memory only, 2 h; added once to saved Everything/Work layouts via `alertsAdded`) and a bell switch beside the Focus chip.
-  Needs "Watch my notifications"; Chrome's own notifications must be on for a site.
+  Today: the bell beside the Focus chip opens `NotifyMenu` (one switch = `alertMode`, then a switch per app; off dims the
+  list). Apps = those that have sent something (names remembered in `alertLabels`, never words) + Messages/Mail/Calendar;
+  IPC `alerts:get|open|mute`, the banners themselves in memory only, 2 h. No Today card.
+  Needs "Watch my notifications"; Chrome's own notifications must be on for a site.- People card fills itself (`src/main/topPeople.ts`, pure `src/shared/topPeople.ts`): `/usr/bin/sqlite3 -readonly` on
+  ~/Library/Messages/chat.db (Full Disk Access; counts, last time and how many were yours per 1:1 handle, 60 days, never a
+  message's words) + one Contacts dump (`-- watson:handles`) → `topPeople` (a person's numbers/addresses add up, two-way
+  only, not in Contacts or short codes = left out), sorted Most/Recent (`today.peopleSort`). Pinned people come first, then
+  these, 8 in all. A tap → `today:openPerson` → `imessage:<handle>` (handles stay in main; `openableHandle`). No access =
+  `.people-allow` (Full Disk Access button). Fake helper: sqlite3 rows, POST `/messagesAccess {readable}`; `__watsonOpened`
+  `messages:<id>`.

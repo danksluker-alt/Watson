@@ -507,7 +507,7 @@ export type UIState = {
   alert?: { id: string; source: string; label: string; from: string; text: string; work: boolean; until: number } | null
   /** Bumped when a notification arrives or a place is muted (Today's card reloads). */
   alertsAt?: number
-  accessory?: { name: string; kind: AccessoryKind; at: number } | null
+  accessory?: { name: string; kind: AccessoryKind; at: number; battery?: number | null } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
   /** The Mac's Focus ("Work", "School"), for the Today page's view. `access`: can Watson read the Focus files. */
@@ -803,6 +803,8 @@ export type WatsonAPI = {
   renameCalendarFeed: (id: string, name: string, color?: string) => Promise<{ ok: boolean }>
   todayPeople: (names: string[]) => Promise<{ name: string; found: boolean; full?: string; phone?: boolean; email?: boolean; photo?: string }[]>
   findPeople: (q: string) => Promise<{ name: string; detail: string }[]>
+  autoPeople: (sort: 'top' | 'recent', fresh?: boolean) => Promise<{ access: 'ok' | 'denied' | 'none'; people: { id: string; name: string; photo?: string; line: string }[] }>
+  openPerson: (who: { id?: string; name?: string }) => Promise<boolean>
   todayOpen: (which: 'google' | 'outlook' | 'icloud' | 'accounts' | 'fullDisk' | 'focus') => void
   /** Ticks a reminder off (by its title, as the helper finds it). */
   completeReminder: (title: string, id?: string) => Promise<{ ok: boolean; error?: string }>

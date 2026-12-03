@@ -2,7 +2,7 @@
 // back while the island is open over it). Kept tiny: the dashboard page loads it too.
 import type { UIState } from '@shared/types'
 
-export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, accessory: 280, drop: 360, shelf: 460 }
+export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460 }
 export type Mode = keyof typeof WIDTH
 
 export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
@@ -12,8 +12,6 @@ export function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
-  // Headphones just connected: a short moment, even over an answer left open (it comes back after).
-  if (s.accessory && s.phase === 'idle' && !s.confirm && !s.ringing && !s.draft && !s.homeAttached) return 'accessory'
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   if (s.held && s.phase === 'idle' && !s.ringing) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))

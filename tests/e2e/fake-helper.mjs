@@ -22,6 +22,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
+// Messages' database for the People card: off = no Full Disk Access.
+let messagesReadable = true
 let listening = false
 /** Listening for "Hey Watson" (on-device in the real helper). */
 let waking = false
@@ -391,6 +393,13 @@ function execFake(cmd, args) {
   if (cmd === '/usr/bin/memory_pressure') return tune('memory_pressure.txt')
   if (cmd === '/bin/df') return tune('df.txt')
   if (cmd === '/usr/sbin/sysctl') return args.includes('hw.memsize') ? String(8 * 1024 ** 3) : `{ sec = ${Math.floor(Date.now() / 1000) - 12 * 86400}, usec = 0 } Mon Nov 16 09:00:00 2026`
+  // People: counts per conversation from chat.db (never words), and every contact's phones/addresses.
+  if (cmd === '/usr/bin/sqlite3') {
+    if (!messagesReadable) throw new Error('Error: unable to open database "chat.db": authorization denied')
+    const at = (h) => (Date.now() - h * 3600_000 - 978307200000) * 1e6
+    return [['+14155550134', 30, at(30), 12], ['ana@studionorte.com', 10, at(48), 5], ['+12125550110', 20, at(1), 9], ['72000', 80, at(2), 0]].map((r) => r.join('\t')).join('\n')
+  }
+  if (script.includes('-- watson:handles')) return people.map((p) => [p[0], p[1], p[3].map((x) => x[1]).join(GS), p[4].map((x) => x[1]).join(GS)].join('\u001f')).join('\u001e')
   if (script.includes('every login item')) return 'Dropbox, Spotify, Docker'
   const quit = /tell application "([^"]+)" to quit/.exec(script)
   if (quit) {
@@ -897,7 +906,11 @@ async function handle(msg) {
       return reply(id, { title: r.title, list: r.list })
     }
     case 'exec':
-      return reply(id, execFake(msg.program, msg.args ?? []))
+      try {
+        return reply(id, execFake(msg.program, msg.args ?? []))
+      } catch (e) {
+        return reply(id, undefined, false, e.message)
+      }
     case 'ping':
       return reply(id, { pong: true })
     default:
@@ -1016,8 +1029,12 @@ http
       out({ ev: 'nowPlaying', app: body.app ?? 'spotify', state: body.state ?? 'playing', ...(body.title ? { title: body.title } : {}), ...(body.artist ? { artist: body.artist } : {}) })
       return res.end('{}')
     }
+    if (req.url === '/messagesAccess') {
+      messagesReadable = body.readable !== false
+      return res.end('{}')
+    }
     if (req.url === '/accessory') {
-      out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro' })
+      out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro', ...(typeof body.battery === 'number' ? { battery: body.battery } : {}) })
       return res.end('{}')
     }
     if (req.url === '/wake') {

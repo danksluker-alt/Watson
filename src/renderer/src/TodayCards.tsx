@@ -10,8 +10,7 @@ import { AgentMark, STATUS } from './widgets/Delegation'
 import { TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
 import { Worker } from './components/Worker'
-import { Bell, Calendar, Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
-import { MODE_LINE, type AlertMode } from '@shared/notifyPolicy'
+import { Calendar, Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
 
 export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -475,8 +474,6 @@ export function InboxCard({ now, onUnread }: { now: Date; onUnread?: (n: number)
   )
 }
 
-type AlertsData = Awaited<ReturnType<typeof window.watson.alerts>>
-
 /** A bell with a slash: a muted place. */
 export function BellOff({ size = 12 }: { size?: number }) {
   return (
@@ -487,93 +484,19 @@ export function BellOff({ size = 12 }: { size?: number }) {
   )
 }
 
-/**
- * Notifications: one switch (pop up on the pill, or stay quiet), the places they came from with a mute each, and the
- * newest ones (a click opens it). The rules for what pops up are in shared/notifyPolicy.ts; macOS still shows its own.
- */
-export function AlertsCard({ mode, onMode, changed, now }: { mode: AlertMode; onMode: (m: AlertMode) => void; changed?: number; now: Date }) {
-  const [d, setD] = useState<AlertsData | null>(null)
-  const load = useCallback(() => void window.watson.alerts().then(setD).catch(() => setD({ sources: [], recent: [] })), [])
-  useReload(load, [changed])
-  // A tap shows at once; the main process saves it and the next load agrees.
-  const toggle = (id: string, m: boolean) => {
-    window.watson.muteAlerts(id, m)
-    setD((v) => v && { ...v, sources: v.sources.map((x) => (x.id === id ? { ...x, muted: m } : x)) })
-  }
-  const on = mode === 'on'
-  return (
-    <>
-      <header className="card-head">
-        <span className="card-icon">{on ? <Bell size={12} /> : <BellOff size={12} />}</span>
-        <h3>Notifications</h3>
-        <button
-          role="switch"
-          aria-checked={on}
-          aria-label={on ? 'Notifications on the pill: on' : 'Notifications on the pill: off'}
-          title={on ? 'Turn off: nothing pops up' : 'Turn on: messages from people pop up'}
-          className={`toggle alerts-switch${on ? ' on' : ''}`}
-          onClick={() => onMode(on ? 'off' : 'on')}
-        />
-      </header>
-      <p className="alerts-line">{MODE_LINE[mode]}</p>
-      {d === null ? (
-        <div className="card-skeleton" aria-hidden />
-      ) : (
-        <>
-          {d.sources.length > 0 && (
-            <div className="alert-sources" aria-label="Where they come from">
-              {d.sources.map((x) => {
-                const m = x.muted
-                return (
-                  <button
-                    key={x.id}
-                    className={`alert-source${m ? ' muted' : ''}`}
-                    data-source={x.id}
-                    aria-pressed={!m}
-                    title={m ? `${x.label} is muted: tap to let it pop up` : `Mute ${x.label}`}
-                    onClick={() => toggle(x.id, !m)}
-                  >
-                    <AgentMark name={`src:${x.id}|${x.label}`} size={16} />
-                    <span>{x.label}</span>
-                    {m ? <BellOff size={11} /> : x.count > 0 && <b>{x.count}</b>}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-          {d.recent.length ? (
-            <ul className="inbox-list alert-list">
-              {d.recent.slice(0, 4).map((x) => (
-                <li key={x.key}>
-                  <button className={x.shown ? '' : 'held'} onClick={() => window.watson.openAlert(x.key)} title={`Open in ${x.label}`}>
-                    <AgentMark name={`src:${x.source}|${x.label}`} size={26} />
-                    <span className="inbox-text">
-                      <b>{x.from || x.label}</b>
-                      <span>{x.text || x.label}</span>
-                    </span>
-                    <time>{ago(x.at, now.getTime())}</time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="card-empty">Nothing in the last two hours.</p>
-          )}
-        </>
-      )}
-    </>
-  )
-}
-
 type PersonView = { name: string; found: boolean; full?: string; phone?: boolean; email?: boolean; photo?: string }
+type AutoPerson = { id: string; name: string; photo?: string; line: string }
+type PeopleSort = 'top' | 'recent'
 
-/** Your favorite people: a tap opens a little message box (Watson shows the message for your OK before sending). */
+/** Your people: who you text most (or most lately), read from Messages, plus anyone you pinned. A tap opens their chat. */
 export function PeopleCard({
   people,
   editing,
   onAdd,
   onRemove,
   find = 0,
+  sort = 'top',
+  onSort,
 }: {
   people: string[]
   editing: boolean
@@ -581,15 +504,15 @@ export function PeopleCard({
   onRemove: (name: string) => void
   /** Bumped by the setup's "Your people": the card scrolls into view with its search open. */
   find?: number
+  sort?: PeopleSort
+  onSort?: (s: PeopleSort) => void
 }) {
   const [info, setInfo] = useState<PersonView[]>([])
-  const [open, setOpen] = useState<string | null>(null)
-  const [msg, setMsg] = useState('')
-  const [sent, setSent] = useState('')
+  const [auto, setAuto] = useState<{ access: 'ok' | 'denied' | 'none'; people: AutoPerson[] } | null>(null)
   const [adding, setAdding] = useState(false)
   const [q, setQ] = useState('')
   const [found, setFound] = useState<{ name: string; detail: string }[]>([])
-  const box = useRef<HTMLInputElement>(null)
+  const [missed, setMissed] = useState('')
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!find) return
@@ -604,38 +527,67 @@ export function PeopleCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   useEffect(() => {
+    let live = true
+    const load = (fresh = false) => void window.watson.autoPeople(sort, fresh).then((a: typeof auto) => live && setAuto(a))
+    load()
+    // Back from System Settings with Full Disk Access on: read again.
+    const onFocus = () => auto?.access === 'denied' && load(true)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      live = false
+      window.removeEventListener('focus', onFocus)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sort, auto?.access])
+  useEffect(() => {
     if (!adding || q.trim().length < 2) return setFound([])
     const t = setTimeout(() => void window.watson.findPeople(q).then(setFound), 220)
     return () => clearTimeout(t)
   }, [q, adding])
-  useEffect(() => {
-    if (open) box.current?.focus()
-  }, [open])
-  const send = () => {
-    const t = msg.trim()
-    if (!open || !t) return
-    window.watson.ask(`Text ${open}: ${t}`)
-    setSent(`Watson will show it to you before it goes to ${open}.`)
-    setMsg('')
-    setOpen(null)
-    setTimeout(() => setSent(''), 4000)
+  const pinned = people.map((n) => info.find((i) => i.name === n) ?? { name: n, found: true })
+  const pinnedNames = new Set(pinned.flatMap((p) => [p.name.toLowerCase(), (p.full ?? p.name).toLowerCase()]))
+  const autoShown = (auto?.people ?? []).filter((p) => !pinnedNames.has(p.name.toLowerCase())).slice(0, Math.max(0, 8 - pinned.length))
+  const open = async (who: { id?: string; name: string }) => {
+    if (editing) return
+    const ok = await window.watson.openPerson(who)
+    if (!ok) {
+      setMissed(`No number or address for ${who.name.split(' ')[0]} in Contacts.`)
+      setTimeout(() => setMissed(''), 3500)
+    }
   }
-  const shown = people.map((n) => info.find((i) => i.name === n) ?? { name: n, found: true })
+  const face = (name: string, photo?: string) => (
+    <span className="person-face" style={{ '--h': `${[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % 360}` } as React.CSSProperties}>
+      {photo ? <img src={photo} alt="" /> : name.trim()[0]?.toUpperCase()}
+    </span>
+  )
+  const hasAuto = auto?.access === 'ok' && (auto.people.length > 0 || sort === 'recent')
   return (
     <>
-      <CardHead title="People" icon={<span className="people-glyph" aria-hidden />} />
+      <header className="card-head">
+        <span className="card-icon">
+          <span className="people-glyph" aria-hidden />
+        </span>
+        <h3>People</h3>
+        {hasAuto && onSort && (
+          <div className="people-sort" role="radiogroup" aria-label="Order people by">
+            {(['top', 'recent'] as const).map((k) => (
+              <button key={k} role="radio" aria-checked={sort === k} className={sort === k ? 'on' : ''} onClick={() => onSort(k)}>
+                {k === 'top' ? 'Most' : 'Recent'}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
       <div className="people-row" ref={root}>
-        {shown.map((p) => (
-          <div key={p.name} className={`person${open === p.name ? ' on' : ''}${p.found ? '' : ' missing'}`}>
+        {pinned.map((p) => (
+          <div key={`pin:${p.name}`} className={`person${p.found ? '' : ' missing'}`}>
             <button
               className="person-btn"
-              onClick={() => (editing ? undefined : setOpen(open === p.name ? null : p.name))}
-              title={p.found ? `Message ${p.full ?? p.name}` : `${p.name} isn’t in Contacts`}
-              aria-label={`Message ${p.name}`}
+              onClick={() => void open({ name: p.full ?? p.name })}
+              title={p.found ? `Open your chat with ${p.full ?? p.name}` : `${p.name} isn’t in Contacts`}
+              aria-label={`Open your chat with ${p.name}`}
             >
-              <span className="person-face" style={{ '--h': `${[...p.name].reduce((n, c) => n + c.charCodeAt(0), 0) % 360}` } as React.CSSProperties}>
-                {p.photo ? <img src={p.photo} alt="" /> : p.name.trim()[0]?.toUpperCase()}
-              </span>
+              {face(p.name, p.photo)}
               <span className="person-name">{p.name.split(' ')[0]}</span>
             </button>
             {editing && (
@@ -645,7 +597,15 @@ export function PeopleCard({
             )}
           </div>
         ))}
-        {people.length < 8 && (
+        {autoShown.map((p) => (
+          <div key={`auto:${p.id}`} className="person auto" data-person={p.id}>
+            <button className="person-btn" onClick={() => void open({ id: p.id, name: p.name })} title={`${p.name} · ${p.line}`} aria-label={`Open your chat with ${p.name}`}>
+              {face(p.name, p.photo)}
+              <span className="person-name">{p.name.split(' ')[0]}</span>
+            </button>
+          </div>
+        ))}
+        {pinned.length + autoShown.length < 8 && (
           <button className="person-add" onClick={() => setAdding(!adding)} aria-expanded={adding} aria-label="Add a person" title="Add a person">
             <span className="person-face add">
               <Plus size={12} />
@@ -680,33 +640,16 @@ export function PeopleCard({
           {q.trim().length >= 2 && !found.length && <p className="card-empty">No one by that name in Contacts.</p>}
         </div>
       )}
-      {open && (
-        <form
-          className="people-msg"
-          onSubmit={(e) => {
-            e.preventDefault()
-            send()
-          }}
-        >
-          <input
-            ref={box}
-            value={msg}
-            onChange={(e) => setMsg(e.target.value)}
-            placeholder={`Message ${open}…`}
-            aria-label={`Message ${open}`}
-            onKeyDown={(e) => e.key === 'Escape' && setOpen(null)}
-          />
-          <button className="btn small primary" disabled={!msg.trim()}>
-            Send
+      {auto?.access === 'denied' && (
+        <div className="people-allow">
+          <p>Let Watson see who you text most. It reads only names and times, never your messages.</p>
+          <button className="glass-btn" onClick={() => window.watson.todayOpen('fullDisk')}>
+            Allow Full Disk Access
           </button>
-        </form>
+        </div>
       )}
-      {!people.length && !adding && <p className="card-empty">Add the people you talk to most.</p>}
-      {sent && (
-        <p className="people-sent">
-          <Check size={10} /> {sent}
-        </p>
-      )}
+      {auto?.access !== 'denied' && !pinned.length && !autoShown.length && !adding && <p className="card-empty">Add the people you talk to most.</p>}
+      {missed && <p className="people-sent missed">{missed}</p>}
     </>
   )
 }
@@ -737,7 +680,6 @@ export function DoneCard({ h, now, onOpen }: { h: HistoryData; now: Date; onOpen
   )
 }
 
-/** Modes: start or stop one with a click; "All modes" opens the full list (make, share, import). */
 export function ModesCard({ s, onOpen }: { s: UIState | null; onOpen: (t: OpenTab) => void }) {
   const [list, setList] = useState<Mode[]>([])
   useEffect(() => {

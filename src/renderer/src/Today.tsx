@@ -45,16 +45,15 @@ import {
 import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus, Sparkle } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
+import { NotifyMenu } from './NotifyMenu'
 import {
   AgentsCard,
-  AlertsCard,
   BellOff,
   DoneCard,
   EventsCard,
   InboxCard,
   Insights,
   MomentCard,
-  ModesCard,
   NowCard,
   PeopleCard,
   RemindersCard,
@@ -127,6 +126,8 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
 
   // Notifications on the pill: one switch, here and on the card.
   const alertMode: AlertMode = settings?.alertMode === 'off' ? 'off' : 'on'
+  const [notifyOpen, setNotifyOpen] = useState(false)
+  const closeNotify = useCallback(() => setNotifyOpen(false), [])
   const setAlertMode = (m: AlertMode) => {
     setSettings((st) => st && { ...st, alertMode: m })
     void window.watson.setSettings({ alertMode: m })
@@ -325,16 +326,19 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           <Moon size={11} />
           <span>{focus ?? (focusSeen ? 'No Focus on' : 'Sync Focus')}</span>
         </button>
-        <button
-          className={`focus-chip alerts-chip${alertMode === 'on' ? ' on' : ''}`}
-          role="switch"
-          aria-checked={alertMode === 'on'}
-          aria-label="Notifications on the pill"
-          onClick={() => setAlertMode(alertMode === 'on' ? 'off' : 'on')}
-          title={alertMode === 'on' ? 'Notifications pop up on the pill. Click to silence them.' : 'Notifications are silenced. Click to let them pop up.'}
-        >
-          {alertMode === 'on' ? <Bell size={11} /> : <BellOff size={11} />}
-        </button>
+        <span className="notify-anchor">
+          <button
+            className={`focus-chip alerts-chip${alertMode === 'on' ? ' on' : ''}${notifyOpen ? ' open' : ''}`}
+            aria-haspopup="dialog"
+            aria-expanded={notifyOpen}
+            aria-label={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+            onClick={() => setNotifyOpen((o) => !o)}
+            title="Notifications"
+          >
+            {alertMode === 'on' ? <Bell size={11} /> : <BellOff size={11} />}
+          </button>
+          {notifyOpen && <NotifyMenu mode={alertMode} onMode={setAlertMode} changed={s?.alertsAt} onClose={closeNotify} />}
+        </span>
       </nav>
 
       {!p.setupDone && !editing && (
@@ -416,8 +420,8 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
               onAddPerson={(n) => save(addPerson(p, n))}
               findPerson={findPerson}
               onRemovePerson={(n) => save(removePerson(p, n))}
-              alertMode={alertMode}
-              onAlertMode={setAlertMode}
+              peopleSort={p.peopleSort}
+              onPeopleSort={(sort) => save({ ...p, peopleSort: sort })}
             />
           </CardFrame>
         ))}
@@ -673,13 +677,13 @@ function CardBody(props: {
   people: string[]
   onAddPerson: (n: string) => void
   onRemovePerson: (n: string) => void
+  peopleSort: 'top' | 'recent'
+  onPeopleSort: (s: 'top' | 'recent') => void
   findPerson: number
   calOpen: boolean
   picker: ReactNode
   onOverdue: (n: number) => void
   onUnread: (n: number) => void
-  alertMode: AlertMode
-  onAlertMode: (m: AlertMode) => void
 }) {
   const { c, s, h, now, editing, onOpen } = props
   switch (c.kind) {
@@ -692,13 +696,9 @@ function CardBody(props: {
     case 'inbox':
       return <InboxCard now={now} onUnread={props.onUnread} />
     case 'people':
-      return <PeopleCard people={props.people} editing={editing} onAdd={props.onAddPerson} onRemove={props.onRemovePerson} find={props.findPerson} />
-    case 'alerts':
-      return <AlertsCard mode={props.alertMode} onMode={props.onAlertMode} changed={s?.alertsAt} now={now} />
+      return <PeopleCard people={props.people} editing={editing} onAdd={props.onAddPerson} onRemove={props.onRemovePerson} find={props.findPerson} sort={props.peopleSort} onSort={props.onPeopleSort} />
     case 'done':
       return <DoneCard h={h} now={now} onOpen={onOpen} />
-    case 'modes':
-      return <ModesCard s={s} onOpen={onOpen} />
     case 'widgets':
       return <WidgetsCard onOpen={onOpen} />
     case 'agents':

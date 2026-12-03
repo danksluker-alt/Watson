@@ -230,10 +230,11 @@ const tapSetup = async (step, label) => {
 // The dashboard has five places; Files and Brain live under Library, Automations and Modes under Widgets.
 const PLACE_OF = { Files: 'Library', Brain: 'Library', Automations: 'Widgets', Connections: 'AI agents' }
 async function goTab(win, name) {
-  // Modes lives on Today now: its card's "All modes" opens the full list.
+  // Modes live in Watson's face menu on Today: its "All modes" opens the full list.
   if (name === 'Modes') {
     await win.click('.home-side nav button:has-text("Today")')
-    await win.click('.today-card2.k-modes .card-action')
+    await win.click('.today-face-tap')
+    await win.click('.face-menu button:has-text("All modes")')
     return
   }
   if (PLACE_OF[name]) await win.click(`.home-side nav button:has-text("${PLACE_OF[name]}")`)
@@ -2017,30 +2018,44 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
   return 'flush with the top edge at rest; the answer panel grows down from it; a timer peeks sideways at the resting depth'
 })
 
-await scenario('AirPods connecting: a small flat moment in the island, then back to rest', async () => {
+await scenario('AirPods connecting: a quiet note on the resting pill (icon, Connected, battery); a notch never grows', async () => {
   await reset()
   await overlay.mouse.move(5, 700)
-  await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro' })
-  await overlay.waitForSelector('.accessory .bud.left', { timeout: 4000 })
-  assert((await overlay.textContent('.acc-name')).includes('AirPods Pro'), 'no name')
-  await sleep(1300)
+  const island = () => overlay.$eval('.island', (e) => ({ w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height), mode: e.getAttribute('data-mode') }))
+  await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro', battery: 74 })
+  await overlay.waitForSelector('.pill .pill-flash-icon.headphones', { timeout: 4000 })
+  const words = await overlay.textContent('.pill')
+  assert(words.includes('Connected') && words.includes('74%'), `pill: ${words}`)
+  const pill = await island()
+  assert(pill.mode === 'pill' && pill.h <= 40, `the island grew: ${JSON.stringify(pill)}`)
+  await sleep(700)
   await overlay.screenshot({ path: path.join(shots, '99-airpods.png') })
-  await until(async () => !(await overlay.$('.accessory')), 6000)
-  // The same in notch style.
+  await until(async () => !(await overlay.$('.pill-flash-icon.headphones')), 7000)
+  // Notch style: the icon and battery sit in the notch at its resting size.
   await overlay.evaluate(() => window.watson.setPillShape('notch'))
   try {
     await overlay.waitForSelector('.island.notch', { timeout: 4000 })
+    const rest = await until(async () => {
+      const a = await island()
+      await sleep(300)
+      const b = await island()
+      return a.w > 60 && a.w === b.w && a.h === b.h ? b : null
+    }, 5000)
+    // (Another note may be showing at the edge; the headphones note itself is the notch's resting size.)
+    const restW = await overlay.evaluate(() => (window.watson.getState().then((s) => s.layout?.housing ?? 0)))
+    await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro', battery: 74 })
+    await overlay.waitForSelector('.notch-peek.quiet .pill-flash-icon.headphones', { timeout: 4000 })
+    assert((await overlay.textContent('.notch-peek .peek-right')) === '74%', 'no battery in the notch')
     await sleep(900)
-    await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro' })
-    await overlay.waitForSelector('.accessory .bud.left', { timeout: 4000 })
-    await sleep(1300)
+    const now = await island()
+    assert(now.w <= (restW ? restW + 2 * 44 : 124) + 1 && now.h <= Math.max(rest.h, 32), `the notch grew: ${JSON.stringify(rest)} → ${JSON.stringify(now)}`)
     await overlay.screenshot({ path: path.join(shots, '99b-airpods-notch.png') })
   } finally {
     // Back to the shape the other scenarios expect (the circle is the default).
     await overlay.evaluate(() => window.watson.setPillShape('circle'))
     await sleep(900)
   }
-  return 'shown with its name, then gone by itself, in the pill and the notch'
+  return '"Connected · 74%" with an earbuds icon on the pill, then gone by itself; in the notch the icon and 74% at its resting size'
 })
 
 await scenario('Now playing: the song in the pill, play/pause and next on hover, the notch peeks sideways', async () => {
@@ -2922,15 +2937,14 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   assert((await win.getAttribute('.today-page', 'data-view')) === 'all', 'not the Everything view')
   const kinds = await win.$$eval('.today-card2', (els) => els.map((e) => e.getAttribute('data-kind')))
   // Nothing running: "Right now" steps aside, so the schedule leads (Edit still shows it).
-  assert(kinds[0] === 'events' && !kinds.includes('now') && ['modes', 'reminders', 'inbox', 'people'].every((k) => kinds.includes(k)), `cards: ${kinds.join(', ')}`)
+  assert(kinds[0] === 'events' && !kinds.includes('now') && ['reminders', 'inbox', 'people'].every((k) => kinds.includes(k)), `cards: ${kinds.join(', ')}`)
+  // Modes live in Watson's face menu and notifications behind the bell: neither is a card.
+  assert(!kinds.includes('modes') && !kinds.includes('alerts'), `cards: ${kinds.join(', ')}`)
   await win.waitForSelector('.today-card2.k-inbox .inbox-list li', { timeout: 8000 })
   await win.waitForSelector('.today-card2.k-done li', { timeout: 5000 })
   const done = await win.$$eval('.today-card2.k-done li', (els) => els.length)
   await win.waitForSelector('.strip-event', { timeout: 5000 })
   const events = await win.$$eval('.strip-event', (els) => els.length)
-  // Modes sit on Today now (and no longer under Widgets).
-  await win.waitForSelector('.mode-chip[data-mode-id]', { timeout: 5000 })
-  const modes = await win.$$eval('.mode-chip[data-mode-id]', (els) => els.length)
   // Reminders: soonest first; tick one off, add one.
   await win.waitForSelector('.today-card2.k-reminders .rem-list li', { timeout: 8000 })
   const st0 = await helper('/state')
@@ -3038,11 +3052,25 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.waitForSelector('.moment-card.recording', { timeout: 5000 })
   await overlay.evaluate(() => window.watson.finishRecording())
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).recording || null, 8000)
-  // People: find a contact, add them, and a tap opens a message box (Watson asks before sending).
+  // People fill themselves from Messages (counts only): Ana (phone + address add up to 40) before Sam (20); the short
+  // code and numbers not in Contacts never show. A tap opens Messages on that chat.
+  await win.waitForSelector('.today-card2.k-people .person.auto[data-person="p1"]', { timeout: 8000 })
+  const autoOrder = await win.$$eval('.today-card2.k-people .person.auto', (els) => els.map((e) => e.getAttribute('data-person')))
+  assert(autoOrder.join() === 'p1,p3', `people by count: ${autoOrder}`)
+  await win.click('.today-card2.k-people .people-sort button:has-text("Recent")')
+  await until(async () => (await overlay.evaluate(() => window.watson.getSettings())).today.peopleSort === 'recent' || null, 3000)
+  await until(async () => (await win.$$eval('.today-card2.k-people .person.auto', (els) => els.map((e) => e.getAttribute('data-person')))).join() === 'p3,p1' || null, 5000)
+  await win.click('.today-card2.k-people .person.auto[data-person="p1"] .person-btn')
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('messages:p1') || null, 3000)
+  await win.click('.today-card2.k-people .people-sort button:has-text("Most")')
+  // Pinning someone by hand puts them first (and once): find a contact and add them; a tap opens their chat too.
   await win.click('.today-card2.k-people .person-add')
   await win.fill('.people-find input', 'Sam')
   await win.click('.people-find button:has-text("Sam Okafor")')
-  await win.waitForSelector('.today-card2.k-people .person-btn[aria-label="Message Sam Okafor"]', { timeout: 5000 })
+  await win.waitForSelector('.today-card2.k-people .person:not(.auto) .person-btn[aria-label="Open your chat with Sam Okafor"]', { timeout: 5000 })
+  assert(!(await win.$('.today-card2.k-people .person.auto[data-person="p3"]')), 'Sam shows twice')
+  await win.click('.today-card2.k-people .person:not(.auto) .person-btn[aria-label="Open your chat with Sam Okafor"]')
+  await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('messages:p3') || null, 5000)
   // Following the Focus again: the Focus sheet's switch (the Shortcuts link counts as connected now).
   await win.click('.focus-chip')
   await win.waitForSelector('.today-sheet .focus-ok', { timeout: 3000 })
@@ -3054,7 +3082,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   for (const f of feeds) await win.evaluate((id) => window.watson.removeCalendarFeed(id), f.id)
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'all' ? true : null), 5000)
-  return `${hello}; ${events} events, ${done} done today, ${modes} modes, a reminder ticked off and one added; Work Focus → Work view (no School view on a Mac without school); edited and saved (${order.join(' → ')}); a Fitness view added and removed; a Google calendar linked (class on now → recorded); Sam added to People; Full Disk Access opened`
+  return `${hello}; ${events} events, ${done} done today, a reminder ticked off and one added; Work Focus → Work view (no School view on a Mac without school); edited and saved (${order.join(' → ')}); a Fitness view added and removed; a Google calendar linked (class on now → recorded); Sam added to People; Full Disk Access opened`
 })
 
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
@@ -5615,7 +5643,7 @@ await scenario('Work chat: a Google Chat message from the browser shows its logo
   return 'Mick Smith’s Google Chat message showed with the Chat logo (longer, at work), and a click opened its banner'
 })
 
-await scenario('Notifications on Today: the card lists where they came from; mute one app; one switch turns pop-ups off and on', async () => {
+await scenario('Notifications on Today: the bell opens one switch and a switch per app; muting one app and turning them off both hold pop-ups', async () => {
   await closeHome()
   await reset(true)
   await helper('/notification', { key: 'm1', desc: 'Messages', texts: [{ id: 'title', text: 'Mom' }, { id: 'body', text: 'Dinner at 6?' }] })
@@ -5625,35 +5653,55 @@ await scenario('Notifications on Today: the card lists where they came from; mut
   const win = await opened
   await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
   await win.setViewportSize({ width: 1100, height: 900 }).catch(() => {})
-  const pick = await win.$('.view-chip[data-view-id="all"]')
-  if (pick && !(await pick.getAttribute('aria-selected')).includes('true')) await pick.click()
-  await win.waitForSelector('.alert-source[data-source="app:messages"]', { timeout: 6000 })
-  const rows = await win.$$eval('.alert-list .inbox-text b', (els) => els.map((e) => e.textContent))
-  assert(rows.includes('Mom'), `recent: ${rows}`)
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93b-today-notifications.png') })
-  // Mute Messages: the next one is held.
-  await win.click('.alert-source[data-source="app:messages"]')
-  await win.waitForSelector('.alert-source.muted[data-source="app:messages"]', { timeout: 3000 })
-  await until(async () => (await win.evaluate(() => window.watson.getSettings())).alertMuted.includes('app:messages') || null, 3000)
-  await helper('/notification', { key: 'm2', desc: 'Messages', texts: [{ id: 'title', text: 'Mom' }, { id: 'body', text: 'Bring bread' }] })
-  await new Promise((r) => setTimeout(r, 600))
-  const held = (await overlay.evaluate(() => window.watson.getState())).alert
-  assert(!held || held.text !== 'Bring bread', 'a muted app popped up')
-  await win.click('.alert-source[data-source="app:messages"]')
-  // The card's switch and the hero's bell are one setting.
-  await win.click('.alerts-switch')
-  await until(async () => ((await win.evaluate(() => window.watson.getSettings())).alertMode === 'off') || null, 3000)
-  assert((await win.getAttribute('.alerts-chip', 'aria-checked')) === 'false', 'the hero bell still says on')
-  await helper('/notification', { key: 's1', desc: 'Slack', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'quick question' }] })
-  await new Promise((r) => setTimeout(r, 600))
-  assert((await overlay.evaluate(() => window.watson.getState())).alert?.text !== 'quick question', 'Off still popped up')
   await win.click('.alerts-chip')
+  await win.waitForSelector('.notify-menu li[data-source="app:messages"]', { timeout: 6000 })
+  const apps = await win.$$eval('.notify-menu li .notify-app b', (els) => els.map((e) => e.textContent))
+  assert(apps.includes('Messages') && apps.includes('Mail') && apps.includes('Calendar'), `apps: ${apps}`)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93c-today-notifications.png') })
+  // Messages off: the next one is held.
+  await win.click('.notify-menu li[data-source="app:messages"] .toggle')
+  await until(async () => (await win.evaluate(() => window.watson.getSettings())).alertMuted.includes('app:messages') || null, 3000)
+  assert((await win.getAttribute('.notify-menu li[data-source="app:messages"] .toggle', 'aria-checked')) === 'false', 'the Messages switch still says on')
+  await helper('/notification', { key: 'm2', desc: 'Messages', texts: [{ id: 'title', text: 'Mom' }, { id: 'body', text: 'Bring bread' }] })
+  await sleep(600)
+  assert((await overlay.evaluate(() => window.watson.getState())).alert?.text !== 'Bring bread', 'a muted app popped up')
+  await win.click('.notify-menu li[data-source="app:messages"] .toggle')
+  await until(async () => !(await win.evaluate(() => window.watson.getSettings())).alertMuted.includes('app:messages') || null, 3000)
+  // The main switch: off holds everything (the app switches are dimmed), on again lets them through.
+  await win.click('.notify-menu .notify-master')
+  await until(async () => ((await win.evaluate(() => window.watson.getSettings())).alertMode === 'off') || null, 3000)
+  assert(await win.$('.notify-apps.off'), 'the app list is not dimmed when off')
+  await helper('/notification', { key: 's1', desc: 'Slack', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'quick question' }] })
+  await sleep(600)
+  assert((await overlay.evaluate(() => window.watson.getState())).alert?.text !== 'quick question', 'Off still popped up')
+  await win.click('.notify-menu .notify-master')
   await until(async () => ((await win.evaluate(() => window.watson.getSettings())).alertMode === 'on') || null, 3000)
-  assert((await win.getAttribute('.alerts-switch', 'aria-checked')) === 'true', 'the card switch still says off')
-  const st = await win.evaluate(() => window.watson.getSettings())
-  assert(!st.alertMuted.includes('app:messages'), 'unmute did not stick')
+  // Esc closes the panel.
+  await win.keyboard.press('Escape')
+  await until(async () => !(await win.$('.notify-menu')), 2000)
   await win.close()
-  return 'the card listed Messages with Mom’s message; muting Messages held the next one; the switch turned pop-ups off (Slack stayed quiet) and the hero bell turned them back on'
+  return `the bell listed ${apps.join(', ')}; Messages off held Mom’s next message; the main switch off held Slack (apps dimmed); on again; Esc closed it`
+})
+
+await scenario('People without Full Disk Access: the card says what it reads and offers the setting', async () => {
+  await closeHome()
+  await helper('/messagesAccess', { readable: false })
+  await reset(true)
+  try {
+    const opened = app.waitForEvent('window', { timeout: 10_000 })
+    await overlay.evaluate(() => window.watson.openWindow())
+    const win = await opened
+    await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
+    await win.waitForSelector('.today-card2.k-people .people-allow', { timeout: 8000 })
+    assert(!(await win.$('.today-card2.k-people .person.auto')), 'people shown without access')
+    await win.click('.people-allow .glass-btn')
+    await until(async () => (await app.evaluate(() => globalThis.__watsonTodayOpened ?? [])).includes('fullDisk') || null, 3000)
+    await win.close()
+  } finally {
+    await helper('/messagesAccess', { readable: true })
+    await reset(true)
+  }
+  return 'no Full Disk Access: no people, one line saying only names and times are read, and the button opens that setting'
 })
 
 await scenario('Mail: triage my inbox (one Haiku call), then a reply draft that is never sent', async () => {

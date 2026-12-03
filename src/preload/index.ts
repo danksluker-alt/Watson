@@ -62,6 +62,8 @@ const api: WatsonAPI = {
   renameCalendarFeed: (id: string, name: string, color?: string) => ipcRenderer.invoke('today:renameFeed', id, name, color),
   todayPeople: (names: string[]) => ipcRenderer.invoke('today:people', names),
   findPeople: (q: string) => ipcRenderer.invoke('today:findPeople', q),
+  autoPeople: (sort: 'top' | 'recent', fresh = false) => ipcRenderer.invoke('today:autoPeople', sort, fresh),
+  openPerson: (who: { id?: string; name?: string }) => ipcRenderer.invoke('today:openPerson', who),
   todayOpen: (which: 'google' | 'outlook' | 'icloud' | 'accounts' | 'fullDisk' | 'focus') => ipcRenderer.send('today:open', which),
   completeReminder: (title: string, id?: string) => ipcRenderer.invoke('today:complete', title, id),
   addTodayReminder: (title: string, list?: string) => ipcRenderer.invoke('today:addReminder', title, list),

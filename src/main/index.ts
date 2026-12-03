@@ -81,6 +81,7 @@ import { codingAgents } from './codingAgents'
 import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
 import { addNote, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
 import { atWork, workChatOf } from '@shared/workChat'
+import { batteryOf } from '@shared/accessory'
 import { BURST_MS, burstLine, decide, sourceOf, type Source } from '@shared/notifyPolicy'
 import { addClip, clipLines, freshClips, pickClip, type Clip } from '@shared/clipHistory'
 import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
@@ -124,6 +125,7 @@ import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
 import { calculate, copyableText, findAppName, isRetry, formatNumber, matchCopy, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { autoPeople, openChat, openHandle, resetPeople } from './topPeople'
 import { contactPhoto, groupChats, myRelatedNames, pickPhone, sendIMessage, sendIMessageFiles, sendToChat, sendWhatsApp } from './tools/messaging'
 import { looksLikePhone, whatsAppNumber } from '@shared/phone'
 import { findContacts } from './tools/contacts'
@@ -2071,17 +2073,29 @@ function onHelperEvent(e: HelperEvent) {
       void locator.refresh()
       break
     case 'accessory': {
-      // A short "connected" moment in the island, only when Watson isn't busy showing something else.
+      // A quiet "connected" note on the resting pill/notch (icon + battery), only when Watson isn't busy showing
+      // something else. macOS shows its own, so nothing grows (shared/accessory.ts).
       const st = store.state
       // An answer left open doesn't block it: the moment shows over it, then the answer is back.
       if (st.phase !== 'idle' || st.confirm || st.draft || st.veiled || st.recording || st.dropTarget) break
       const kinds = ['airpods', 'airpods-pro', 'airpods-max', 'beats', 'headphones'] as const
       const kind = (kinds as readonly string[]).includes(e.kind) ? (e.kind as (typeof kinds)[number]) : 'headphones'
       const at = Date.now()
-      store.set({ accessory: { name: e.name.slice(0, 40), kind, at } })
+      const name = e.name.slice(0, 40)
+      store.set({ accessory: { name, kind, at, battery: typeof e.battery === 'number' ? e.battery : null } })
       setTimeout(() => {
         if (store.state.accessory?.at === at) store.set({ accessory: null })
       }, 4200)
+      if (typeof e.battery !== 'number' && process.platform === 'darwin' && !process.env.WATSON_FAKE_OS)
+        execFile('/usr/sbin/system_profiler', ['SPBluetoothDataType', '-json'], { timeout: 4000, maxBuffer: 4 << 20 }, (err, out) => {
+          if (err || store.state.accessory?.at !== at) return
+          try {
+            const battery = batteryOf(JSON.parse(out), name)
+            if (battery !== null) store.set({ accessory: { ...store.state.accessory, battery } })
+          } catch {
+            /* no battery shown */
+          }
+        })
       console.log(`[watson] headphones connected (${kind})`)
       break
     }
@@ -4134,6 +4148,8 @@ function showAlert(n: { app: string; title: string; body: string }, key: string)
   const d = decide(n, src, { mode: st.alertMode, muted: st.alertMuted, focus: store.state.focus?.name ?? null, work, busy })
   const now = Date.now()
   alertLog = [{ key, source: src, from, text, at: now, shown: d.show }, ...alertLog.filter((x) => now - x.at < NOTE_KEEP_MS && x.key !== key)].slice(0, 40)
+  // Apps that have sent something are remembered by name (never their words), so the bell's list can switch them off.
+  if (src.kind !== 'system' && src.kind !== 'site' && !st.alertLabels[src.id]) setSettings({ alertLabels: Object.fromEntries([...Object.entries(st.alertLabels), [src.id, src.label]].slice(-30)) })
   store.set({ alertsAt: now })
   if (!d.show) return console.log(`[watson] notification held (${d.why})`)
   // A burst from one place: the note on screen counts up instead of popping again.
@@ -5817,6 +5833,21 @@ function registerIpc() {
       return []
     }
   })
+  // The People card's own list: who you text most / most lately (Messages, Full Disk Access), and opening a chat.
+  ipcMain.handle('today:autoPeople', async (_e, sort: unknown, fresh: unknown) => autoPeople(sort === 'recent' ? 'recent' : 'top', fresh === true))
+  ipcMain.handle('today:openPerson', async (_e, who: unknown) => {
+    const w = (who ?? {}) as { id?: unknown; name?: unknown }
+    if (typeof w.id === 'string' && openChat(w.id)) return true
+    if (typeof w.name !== 'string' || !w.name.trim()) return false
+    try {
+      const found = (await findContacts(w.name.slice(0, 60))).people
+      const p = found.find((x) => x.name.toLowerCase() === String(w.name).toLowerCase()) ?? found[0]
+      const h = p ? (pickPhone(p) ?? p.emails[0]?.value) : null
+      return h ? openHandle(h, p!.id) : false
+    } catch {
+      return false
+    }
+  })
   // Pages Today's setup cards open: Google Calendar's settings (for its secret address), the Mac's Internet Accounts
   // (add Google or Outlook to Calendar), Full Disk Access (so Watson can see the Focus). Nothing else can be opened.
   ipcMain.on('today:open', (_e, which: unknown) => {
@@ -5877,17 +5908,24 @@ function registerIpc() {
   ipcMain.handle('site:icon', (_e, url: unknown) => (typeof url === 'string' ? siteIcon(url) : null))
   // Today's Notifications card: recent banners by place, the switch, mutes; open one; a place's logo.
   ipcMain.handle('alerts:get', () => {
+    // The bell's list: apps that have sent notifications (remembered), the ones muted, and a few common ones to start.
     const now = Date.now()
+    const st = getSettings()
     const recent = alertLog.filter((x) => now - x.at < NOTE_KEEP_MS)
-    const muted = getSettings().alertMuted
     const by = new Map<string, { id: string; label: string; kind: string; count: number; last: number; muted: boolean }>()
+    const add = (id: string, label: string, kind = 'app') => by.has(id) || by.set(id, { id, label, kind, count: 0, last: 0, muted: st.alertMuted.includes(id) })
     for (const x of recent) {
-      const s0 = by.get(x.source.id)
-      by.set(x.source.id, { id: x.source.id, label: x.source.label, kind: x.source.kind, count: (s0?.count ?? 0) + 1, last: Math.max(s0?.last ?? 0, x.at), muted: muted.includes(x.source.id) })
+      if (x.source.kind === 'system' || x.source.kind === 'site') continue
+      add(x.source.id, x.source.label, x.source.kind)
+      const v = by.get(x.source.id)!
+      v.count++
+      v.last = Math.max(v.last, x.at)
     }
-    for (const id of muted) if (!by.has(id)) by.set(id, { id, label: getSettings().alertLabels[id] ?? id.replace(/^(app|site):/, ''), kind: 'app', count: 0, last: 0, muted: true })
+    for (const [id, label] of Object.entries(st.alertLabels)) add(id, label)
+    for (const id of st.alertMuted) add(id, id.replace(/^(app|site):/, ''))
+    for (const [id, label] of [['app:messages', 'Messages'], ['app:mail', 'Mail'], ['app:calendar', 'Calendar']]) add(id, label)
     return {
-      sources: [...by.values()].sort((a, b) => b.last - a.last),
+      sources: [...by.values()].sort((a, b) => b.last - a.last || a.label.localeCompare(b.label)),
       recent: recent.slice(0, 6).map((x) => ({ key: x.key, source: x.source.id, label: x.source.label, from: x.from, text: x.text, at: x.at, shown: x.shown })),
     }
   })
@@ -6303,11 +6341,12 @@ if (process.env.WATSON_FAKE_OS) {
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
     lastDroppedImages = { paths: [], at: 0 }
     lastFailed = null
+    resetPeople()
     // Coding agents read in an earlier scenario (and their plan limits) don't carry over.
     if (!keep) codingAgents.forget()
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
-    store.set({ tucked: false, shelfOpen: false, nowPlaying: null, news: null })
+    store.set({ tucked: false, shelfOpen: false, nowPlaying: null, news: null, alert: null, accessory: null })
     newsItem = null
     if (newsTimer) clearTimeout(newsTimer)
     newsTimer = null
