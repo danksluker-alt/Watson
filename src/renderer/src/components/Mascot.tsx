@@ -4,7 +4,7 @@
 // quiet moods are still (an endless animation keeps the Mac's GPU drawing) and blink now and then on a timer.
 // The eyes follow the pointer when it comes near; a tap gives a small squash.
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
-import { gaze, LAMP, type Mood } from '@shared/mascot'
+import { BADGE, gaze, LAMP, type Badge, type Mood } from '@shared/mascot'
 import './mascot.css'
 import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'
 import { useFaceLook } from '../faceLook'
@@ -25,6 +25,8 @@ type Props = {
   shell?: FaceShell
   hat?: FaceHat
   extras?: FaceExtra[]
+  /** A status badge on the face's corner (working / needs you / done / went wrong), from the mood. */
+  badge?: boolean
   className?: string
 }
 
@@ -66,7 +68,7 @@ function watchPointer(s: PointerSub): () => void {
   }
 }
 
-export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null, finish = 'phosphor', shell: shellProp, hat: hatProp, extras: extrasProp }: Props) {
+export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null, finish = 'phosphor', shell: shellProp, hat: hatProp, extras: extrasProp, badge = false }: Props) {
   const id = useId().replace(/:/g, '')
   const chosen = useFaceLook()
   const shell = shellProp ?? chosen.shell
@@ -293,6 +295,33 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
         <Hat id={id} hat={hat} />
         {extras.includes('bow') && <Bow id={id} onHat={hat !== 'none' && hat !== 'headphones'} />}
         </g>
+      </svg>
+      {badge && BADGE[shown] && <StatusBadge key={BADGE[shown]} kind={BADGE[shown]!} size={size} />}
+    </span>
+  )
+}
+
+/** A small round badge on the face's corner. It pops in once and then stays still (nothing runs at rest). */
+function StatusBadge({ kind, size }: { kind: Badge; size: number }) {
+  const d = Math.max(9, Math.round(size * 0.4))
+  return (
+    <span className="m-badge" data-kind={kind} style={{ width: d, height: d }}>
+      <svg viewBox="0 0 12 12">
+        {kind === 'working' && (
+          <g fill="currentColor">
+            <circle cx="3.2" cy="6" r="1.15" />
+            <circle cx="6" cy="6" r="1.15" />
+            <circle cx="8.8" cy="6" r="1.15" />
+          </g>
+        )}
+        {kind === 'needs' && (
+          <g fill="currentColor">
+            <rect x="5.1" y="2.4" width="1.8" height="4.8" rx="0.9" />
+            <circle cx="6" cy="9.1" r="1.05" />
+          </g>
+        )}
+        {kind === 'done' && <path d="M3.2 6.3 L5.2 8.2 L8.9 3.9" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />}
+        {kind === 'error' && <path d="M4 4 L8 8 M8 4 L4 8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />}
       </svg>
     </span>
   )

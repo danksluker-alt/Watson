@@ -1162,3 +1162,8 @@
   `messages:<id>`.
 - Spotify sign-in: while its page is open in the browser, `stepAside()` hides the dashboard and Settings; `comeBack()` shows
   them again (inactive) when the sign-in ends either way. Test seam `__watsonAside` (windows put away).
+- Status touches (borrowed effects, our own look): the face carries a corner `StatusBadge` (`badge` prop on the pill's
+  Mascots; `BADGE` in shared/mascot.ts: wait = working dots, ok = "!", done = check, error = x; one-shot pop, still after).
+  `.light-spill` (Light.tsx) = a dotted frosted glow spilling out under the island: a mint flash on done, red on error,
+  blue on notice, steady amber while a card waits. AirPods peeks show `BatteryBars` (components/Readouts.tsx); a timer
+  peek in the notch shows its time as LED dots (`DotClock`, 5×7 font in src/shared/dotMatrix.ts, `clockIn`).

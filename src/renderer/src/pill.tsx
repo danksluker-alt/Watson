@@ -30,7 +30,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean } }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -199,7 +199,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     : []
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
-  const acc = s.accessory && now < s.accessory.at + 4500 ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true }] : []
+  const acc = s.accessory && now < s.accessory.at + 4500 ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
   const list = [
     ...greet,
     ...acc,

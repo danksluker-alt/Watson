@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { LIGHT_MODES, type LightMode } from '@shared/light'
 import { Light } from './Light'
 import type { LightIntensity } from './tokens'
+import { Mascot } from '../components/Mascot'
+import { BatteryBars, DotClock } from '../components/Readouts'
 
 const LABEL: Record<LightMode, string> = {
   idle: 'At rest',
@@ -79,5 +81,29 @@ export function LightPreview({ intensity }: { intensity?: LightIntensity }) {
 
 /** #lights (all modes) or #lights=<mode> (one, large): for review videos. */
 export function LightsPage({ only, circle, notch }: { only?: LightMode; circle?: boolean; notch?: boolean }) {
+  if ((only as string) === 'status') return <StatusPage />
   return <div className={notch ? 'lights-page notch-stage' : 'lights-page'}>{only ? <SampleIsland mode={only} big={!notch} circle={circle} notch={notch} /> : <LightPreview />}</div>
+}
+
+/** #lights=status: the face's corner badges and the notch readouts (battery bars, LED timer), for review shots. */
+function StatusPage() {
+  return (
+    <div className="lights-page status-page">
+      {(['wait', 'ok', 'done', 'error'] as const).map((m) => (
+        <div key={m} className="sample-island">
+          <span className="sample-text">{m}</span>
+          <Mascot mood={m} size={26} still badge />
+        </div>
+      ))}
+      <div className="sample-island">
+        <span className="sample-text">Connected</span>
+        <BatteryBars level={74} />
+        <span className="sample-text">74%</span>
+      </div>
+      <div className="sample-island">
+        <BatteryBars level={15} />
+        <DotClock text="4:05" />
+      </div>
+    </div>
+  )
 }

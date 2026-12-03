@@ -266,6 +266,27 @@
 .light[data-light='notice'] .light-rim, .light[data-light='notice'] .light-shoulder, .light[data-light='notice'] .light-edgeline { --rim-color: var(--light-ice); animation: light-alarm var(--light-notice-ms) var(--light-ease-out) forwards; }
 .light[data-light='notice'] .light-halo { --halo-color: color-mix(in srgb, var(--light-blue) 55%, transparent); animation: light-flash var(--light-notice-ms) var(--light-ease-out) forwards; }
 
+/* Spill: when something finishes, needs you or goes wrong, a pool of coloured light spills from the island's lower edge
+   onto the desktop below, frosted (a fine dot grain, like light through glass), then fades. Never at rest. */
+.light-spill {
+  left: 6%;
+  right: 6%;
+  top: calc(100% - 2px);
+  height: 46px;
+  background: radial-gradient(60% 100% at 50% 0%, color-mix(in srgb, var(--spill, transparent) 75%, transparent) 0%, color-mix(in srgb, var(--spill, transparent) 28%, transparent) 45%, transparent 75%);
+  -webkit-mask: radial-gradient(circle, #000 0.6px, rgba(0, 0, 0, 0.5) 0.9px) 0 0 / 2.4px 2.4px;
+}
+.light[data-light][data-dir='up'] .light-spill {
+  top: auto;
+  bottom: calc(100% - 2px);
+  background: radial-gradient(60% 100% at 50% 100%, color-mix(in srgb, var(--spill, transparent) 75%, transparent) 0%, color-mix(in srgb, var(--spill, transparent) 28%, transparent) 45%, transparent 75%);
+}
+.light[data-light][data-notch] .light-spill { top: calc(100% - 2px); bottom: auto; }
+.light[data-light='done'] .light-spill { --spill: var(--light-mint); animation: light-flash calc(var(--light-done-ms) * 1.6) var(--light-ease-out) forwards; }
+.light[data-light='approve'] .light-spill { --spill: var(--light-amber); opacity: calc(0.55 * var(--light-k)); }
+.light[data-light='error'] .light-spill { --spill: var(--light-red); animation: light-flash var(--light-error-ms) var(--light-ease-out) forwards; }
+.light[data-light='notice'] .light-spill { --spill: var(--light-blue); animation: light-flash var(--light-notice-ms) var(--light-ease-out) forwards; }
+
 /* Reduce motion: nothing drifts, travels or breathes; states still show, as steady light or a plain fade. */
 @media (prefers-reduced-motion: reduce) {
   .light[data-light] *,
@@ -449,3 +470,5 @@
   right: -7px;
   background: radial-gradient(circle at 100% 100%, transparent 6.5px, #000 7px);
 }
+.lights-page.status-page { display: flex; flex-wrap: wrap; gap: 18px; align-content: center; justify-content: center; }
+.status-page .sample-island { display: inline-flex; align-items: center; gap: 10px; padding: 0 16px; width: auto; }

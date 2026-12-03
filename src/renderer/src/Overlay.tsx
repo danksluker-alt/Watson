@@ -15,6 +15,8 @@ import { WIDTH, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
 import { AppMark } from './components/AppMark'
 import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { BatteryBars, DotClock } from './components/Readouts'
+import { clockIn } from '@shared/dotMatrix'
 import { MusicMark } from './components/MusicMark'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
@@ -996,7 +998,10 @@ export function Overlay() {
                       {shown.music ? (
                         <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />
                       ) : (
-                        <span className="peek-right">{shown.peek}</span>
+                        <span className="peek-right">
+                          {shown.battery != null && <BatteryBars level={shown.battery} />}
+                          {shown.tone === 'timer' && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.peek}
+                        </span>
                       )}
                     </motion.span>
                   )}
@@ -1018,7 +1023,7 @@ export function Overlay() {
                       layoutDependency={circle}
                       transition={{ layout: { type: 'spring', visualDuration: 0.46, bounce: 0 } }}
                     >
-                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge />
                     </motion.span>
                   ) : pairQuick ? (
                     <button
@@ -1113,6 +1118,7 @@ export function Overlay() {
                         {shown?.tone === 'event' && <span className="pill-event-dot" />}
                         {shown?.tone === 'unsent' && <Pencil size={11} />}
                         <span className="pill-text">{pillText}</span>
+                        {shown?.battery != null && <BatteryBars level={shown.battery} />}
                         {shown?.sub && <span className="pill-sub">{shown.sub}</span>}
                       </motion.span>
                     )}
@@ -1135,7 +1141,7 @@ export function Overlay() {
                           }
                         : {})}
                     >
-                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge />
                     </span>
                   )}
                   {/* A real notch with the face turned off: the right corner is still live talk on hover. */}

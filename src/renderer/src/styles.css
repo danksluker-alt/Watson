@@ -20910,3 +20910,43 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .agent-mark.letter {
   background: linear-gradient(135deg, #636366, #3a3a3c);
 }
+
+/* Readouts (components/Readouts.tsx): an LED dot clock for timers and battery bars for headphones. Still drawings. */
+.dot-clock {
+  display: block;
+  overflow: visible;
+}
+.dot-clock .on {
+  fill: #ffc06a;
+  filter: drop-shadow(0 0 0.6px rgba(255, 170, 70, 0.95));
+}
+.dot-clock .off {
+  fill: rgba(255, 255, 255, 0.07);
+}
+.battery-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+  height: 10px;
+  margin: 0 4px 0 2px;
+  vertical-align: middle;
+  flex: none;
+}
+.battery-bars i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.battery-bars i.on {
+  background: #4cd97b;
+  box-shadow: 0 0 4px rgba(76, 217, 123, 0.55);
+}
+.battery-bars.low i.on {
+  background: #ffb340;
+  box-shadow: 0 0 4px rgba(255, 179, 64, 0.55);
+}
+.peek-right {
+  display: inline-flex;
+  align-items: center;
+}

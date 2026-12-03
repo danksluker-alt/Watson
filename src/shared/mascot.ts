@@ -53,6 +53,10 @@ export const LAMP: Record<Mood, string> = {
   eager: '#9ff0c8',
 }
 
+/** The little badge on the face's corner: what's going on at a glance (working, needs you, done, went wrong). */
+export type Badge = 'working' | 'needs' | 'done' | 'error'
+export const BADGE: Partial<Record<Mood, Badge>> = { wait: 'working', ok: 'needs', done: 'done', error: 'error' }
+
 /** Moods that move all the time; the rest stay still (an endless animation keeps the Mac's GPU busy). */
 export const MOVING: ReadonlySet<Mood> = new Set(['listen', 'think', 'speak'])
 

@@ -76,6 +76,7 @@ export function Light({ mode, level, levelSource, speakSource, dir = 'down', cap
         <i className="b4" />
       </div>
       <div className="light-halo" />
+      <div className="light-spill" />
       <div className="light-rim" />
       <div className="light-edge" />
       <svg className="light-trace">
