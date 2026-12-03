@@ -1162,3 +1162,9 @@
   `messages:<id>`.
 - Spotify sign-in: while its page is open in the browser, `stepAside()` hides the dashboard and Settings; `comeBack()` shows
   them again (inactive) when the sign-in ends either way. Test seam `__watsonAside` (windows put away).
+- Notch + full-screen menu bar: when the bar goes up with the pointer on the notch (`pointerOnNotch`: its resting shape +40 px,
+  or anywhere over an open panel), `holdMenubar` keeps `menubarDown` until the pointer has been off it 0.3 s.
+- Today header: Focus, notifications and Edit are icon-only circles in `.today-tools` (`.tool-dot`; words in tooltips; the
+  Focus name in `data-focus`). For you has no row on the page: `TodayPage` hands its asks to Home (`onSuggestions`), shown as
+  `.ask-ideas` above the Ask box only while it's focused and empty. The hero is a window-drag area: anything clickable in it
+  needs `-webkit-app-region: no-drag` (tests can't feel drag areas).

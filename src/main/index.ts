@@ -483,7 +483,7 @@ function watchMenubarStuck() {
     }
     const p = screen.getCursorScreenPoint()
     const top = screen.getDisplayNearestPoint(p).bounds.y
-    if (p.y - top < 120) awaySince = 0
+    if (p.y - top < 120 || menubarHold) awaySince = 0
     else if (!awaySince) awaySince = Date.now()
     else if (Date.now() - awaySince > 3000) {
       menubarDown = 0
@@ -491,6 +491,41 @@ function watchMenubarStuck() {
       else if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 220, (t) => 1 - Math.pow(1 - t, 3))
     }
   }, 500)
+}
+/** The pointer over the notch: its resting shape (plus a little room), or anywhere over an opened panel. */
+function pointerOnNotch(): boolean {
+  const win = liveOverlay()
+  if (!win) return false
+  const p = screen.getCursorScreenPoint()
+  const b = win.getBounds()
+  const dx = Math.abs(p.x - (b.x + store.state.layout.centerX))
+  const dy = p.y - b.y
+  if (dy < -2) return false
+  return atRest(store.state) ? dx < 200 && dy <= (store.state.layout.cap ?? 0) + 40 : dx < 400 && dy <= 600
+}
+
+/** Holding the notch down after the menu bar left, until the pointer has been off it for 0.3 s. */
+let menubarHold: NodeJS.Timeout | null = null
+function holdMenubar() {
+  if (menubarHold) return
+  let offSince = 0
+  menubarHold = setInterval(() => {
+    if (pointerOnNotch()) {
+      offSince = 0
+      return
+    }
+    if (!offSince) offSince = Date.now()
+    else if (Date.now() - offSince >= 300) {
+      stopMenubarHold()
+      if (!menubarDown) return
+      menubarDown = 0
+      if (getSettings().pillShape === 'notch') placeOverlay()
+    }
+  }, 100)
+}
+function stopMenubarHold() {
+  if (menubarHold) clearInterval(menubarHold)
+  menubarHold = null
 }
 const syncMenubarWatch = () => {
   const s = getSettings()
@@ -2118,8 +2153,15 @@ function onHelperEvent(e: HelperEvent) {
       // The notch (or a peeking hidden Watson) rides down with the menu bar, on the same quick curve,
       // and back up after it.
       const down = e.shown ? Math.round(e.height) : 0
+      if (down) stopMenubarHold()
       if (down === menubarDown) break
       if (getSettings().pillShape !== 'notch' && !getSettings().hidden) break
+      // The bar went up with the pointer still on the notch: it stays where it is until the pointer leaves, so a
+      // click aimed at it (talk, type, the dashboard) never lands on a notch that just moved away.
+      if (!down && getSettings().pillShape === 'notch' && pointerOnNotch()) {
+        holdMenubar()
+        break
+      }
       menubarDown = down
       // A notch grows or shrinks from the edge (layout.cap); a peeking pill glides with the bar.
       if (getSettings().pillShape === 'notch') placeOverlay()

@@ -1988,6 +1988,27 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     await until(async () => (await notchBox()).h <= rest.h + 1, 3000, 50).catch(async () => {
       throw new Error(`the notch didn't shrink back: ${JSON.stringify({ rest, now: await notchBox() })}`)
     })
+    // The bar goes up with the pointer on the notch: it stays down until the pointer leaves (a click never misses it).
+    const onNotch = await overlay.evaluate(() => {
+      const r = document.querySelector('.island').getBoundingClientRect()
+      return { x: Math.round(window.screenX + r.left + r.width / 2), y: Math.round(window.screenY + r.top + 8) }
+    })
+    const putPointer = (pt) => app.evaluate(({ screen }, q) => {
+      const d = screen.getPrimaryDisplay()
+      const at = q ?? { x: d.bounds.x + 200, y: d.workArea.y + 200 }
+      screen.getCursorScreenPoint = () => at
+    }, pt)
+    await putPointer(onNotch)
+    await helper('/menubar', { shown: true })
+    await until(async () => (await notchBox()).h >= rest.h + 25, 3000, 50)
+    await helper('/menubar', { shown: false })
+    await sleep(900)
+    const held = await notchBox()
+    assert(held.h >= rest.h + 25, `the notch went up under the pointer: ${JSON.stringify({ rest, held })}`)
+    await putPointer(null)
+    await until(async () => (await notchBox()).h <= rest.h + 1, 3000, 50).catch(async () => {
+      throw new Error(`the notch stayed down after the pointer left: ${JSON.stringify({ rest, now: await notchBox() })}`)
+    })
     await talk('What is the weather in Lisbon this weekend?')
     await overlay.waitForSelector('.island.notch[data-mode="panel"] .weather', { timeout: 10_000 })
     await shot('98b-notch-panel')
@@ -2984,7 +3005,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?name=Work'))
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'work' ? true : null), 5000)
   assert(await win.$('.view-chip.on[data-view-id="work"] .view-by-focus'), 'the Work chip does not say a Focus opened it')
-  assert((await win.textContent('.focus-chip')).includes('Work'), `chip: ${await win.textContent('.focus-chip')}`)
+  assert((await win.getAttribute('.focus-chip', 'data-focus')) === 'Work', `chip: ${await win.getAttribute('.focus-chip', 'aria-label')}`)
   await win.waitForSelector('.today-card2.k-reminders .card-head h3:text-is("Work")', { timeout: 5000 })
   assert(!(await win.$('.today-seg button.auto')), 'the old dot under the view is back')
   await sleep(500)
@@ -3028,7 +3049,13 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.click('.setup-strip .moment-x')
   await win.waitForSelector('.setup-strip', { state: 'detached', timeout: 3000 })
   // For you: one-tap asks that fit the view (nothing runs until tapped).
-  assert((await win.$$('.for-you .for-you-chip')).length > 0, 'no For you asks on Everything')
+  // They live in the Ask box: nothing on the page until it's clicked into.
+  assert(!(await win.$('.for-you, .ask-ideas')), 'For you shows on the page before the Ask box is clicked')
+  await win.click('.home-ask input')
+  await win.waitForSelector('.ask-ideas .ask-idea', { timeout: 3000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93h-today-ask-ideas.png') })
+  await win.evaluate(() => document.activeElement?.blur())
+  await win.waitForSelector('.ask-ideas', { state: 'detached', timeout: 3000 })
   // A view of your own, from the ideas; its settings remove it again.
   await win.click('.view-chip.add')
   await win.click('.view-idea:has-text("Fitness")')

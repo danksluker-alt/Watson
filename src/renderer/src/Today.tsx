@@ -43,7 +43,7 @@ import {
   type ViewIcon,
 } from '@shared/today'
 import { Orb } from './components/Orb'
-import { Bell, Check, Minus, Moon, Plus, Sparkle } from './components/Icons'
+import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
 import { NotifyMenu } from './NotifyMenu'
 import {
@@ -76,7 +76,7 @@ const calKey = (e: CalEvent): CalendarKey => (e.feed ? `feed:${e.feed}` : `apple
 
 type SheetName = null | 'gallery' | 'focus' | 'view' | 'addCal' | 'newView'
 
-export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData; onOpen: (tab: OpenTab) => void }) {
+export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; h: HistoryData; onOpen: (tab: OpenTab) => void; onSuggestions?: (asks: { id: string; label: string; ask: string }[]) => void }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [prefs, setPrefs] = useState<TodayPrefs | null>(null)
   const [editing, setEditing] = useState(false)
@@ -176,6 +176,13 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
 
   const nextEvent = (viewEvents ?? []).filter((e) => !e.allDay && e.start > now.getTime()).sort((a, b) => a.start - b.start)[0] ?? null
   const suggestions = forYou(view, { hour: now.getHours(), overdue: counts.overdue, unread: counts.unread, next: nextEvent, now: now.getTime() })
+  // For you lives in the Ask box now: it shows these when the box is clicked.
+  const suggestionKey = suggestions.map((x) => x.id).join('|')
+  useEffect(() => {
+    onSuggestions?.(editing ? [] : suggestions)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestionKey, editing, onSuggestions])
+  useEffect(() => () => onSuggestions?.([]), [onSuggestions])
 
   const pickView = (v: TodayView) => {
     // Picking by hand while a Focus holds another view: the Focus stops steering until you turn following back on.
@@ -273,19 +280,6 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             ))}
           </p>
         </div>
-        <button
-          className={`glass-btn today-edit${editing ? ' on' : ''}`}
-          onClick={() => {
-            setEditing(!editing)
-            setSheet(null)
-            if (!editing && !p.edited) save({ ...p, edited: true })
-          }}
-          aria-pressed={editing}
-          title={editing ? 'Done arranging' : 'Arrange, resize and add cards'}
-        >
-          {editing ? <Check size={11} /> : <Grid4 />}
-          <span>{editing ? 'Done' : 'Edit'}</span>
-        </button>
       </header>
 
       <nav className="today-views" aria-label="Views">
@@ -317,28 +311,44 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             <Plus size={11} />
           </button>
         </div>
-        <button
-          className={`focus-chip${focus ? ' on' : ''}${p.followFocus ? ' following' : ''}`}
-          onClick={() => setSheet('focus')}
-          aria-label="Focus"
-          title={!focusSeen ? 'Let Today follow your Mac’s Focus' : p.followFocus ? 'Today follows your Mac’s Focus' : 'Not following Focus'}
-        >
-          <Moon size={11} />
-          <span>{focus ?? (focusSeen ? 'No Focus on' : 'Sync Focus')}</span>
-        </button>
-        <span className="notify-anchor">
+        {/* Focus, notifications and Edit: three quiet round icons side by side (the words are in their tooltips). */}
+        <div className="today-tools">
           <button
-            className={`focus-chip alerts-chip${alertMode === 'on' ? ' on' : ''}${notifyOpen ? ' open' : ''}`}
-            aria-haspopup="dialog"
-            aria-expanded={notifyOpen}
-            aria-label={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
-            onClick={() => setNotifyOpen((o) => !o)}
-            title="Notifications"
+            className={`focus-chip tool-dot${focus ? ' on' : ''}${p.followFocus ? ' following' : ''}`}
+            onClick={() => setSheet('focus')}
+            aria-label={focus ? `Focus: ${focus}` : 'Focus'}
+            data-focus={focus ?? ''}
+            title={focus ? `${focus} Focus${p.followFocus ? ' · Today follows it' : ''}` : !focusSeen ? 'Let Today follow your Mac’s Focus' : p.followFocus ? 'No Focus on · Today follows your Mac’s Focus' : 'Not following Focus'}
           >
-            {alertMode === 'on' ? <Bell size={11} /> : <BellOff size={11} />}
+            <Moon size={13} />
           </button>
-          {notifyOpen && <NotifyMenu mode={alertMode} onMode={setAlertMode} changed={s?.alertsAt} onClose={closeNotify} />}
-        </span>
+          <span className="notify-anchor">
+            <button
+              className={`focus-chip alerts-chip tool-dot${alertMode === 'on' ? ' on' : ''}${notifyOpen ? ' open' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={notifyOpen}
+              aria-label={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+              onClick={() => setNotifyOpen((o) => !o)}
+              title={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+            >
+              {alertMode === 'on' ? <Bell size={13} /> : <BellOff size={13} />}
+            </button>
+            {notifyOpen && <NotifyMenu mode={alertMode} onMode={setAlertMode} changed={s?.alertsAt} onClose={closeNotify} />}
+          </span>
+          <button
+            className={`today-edit tool-dot${editing ? ' on' : ''}`}
+            onClick={() => {
+              setEditing(!editing)
+              setSheet(null)
+              if (!editing && !p.edited) save({ ...p, edited: true })
+            }}
+            aria-pressed={editing}
+            aria-label={editing ? 'Done' : 'Edit'}
+            title={editing ? 'Done arranging' : 'Arrange, resize and add cards'}
+          >
+            {editing ? <Check size={13} /> : <Grid4 />}
+          </button>
+        </div>
       </nav>
 
       {!p.setupDone && !editing && (
@@ -360,19 +370,6 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           ]}
           onClose={() => save({ ...p, setupDone: true })}
         />
-      )}
-
-      {!editing && suggestions.length > 0 && (
-        <div className="for-you" aria-label="For you">
-          <span className="for-you-label">
-            <Sparkle size={10} /> For you
-          </span>
-          {suggestions.map((x) => (
-            <button key={x.id} className="for-you-chip glass-btn" data-id={x.id} onClick={() => window.watson.ask(x.ask)}>
-              {x.label}
-            </button>
-          ))}
-        </div>
       )}
 
       <AnimatePresence initial={false}>

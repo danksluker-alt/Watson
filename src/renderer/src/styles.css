@@ -20904,3 +20904,96 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .today-hero input {
   -webkit-app-region: no-drag;
 }
+
+/* Today's tools: Focus, notifications and Edit as three quiet round icons side by side, no words (tooltips have them). */
+.today-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.today-tools .tool-dot {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.12);
+  color: var(--label-2);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.today-tools .tool-dot:hover,
+.today-tools .tool-dot.open {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+.today-tools .tool-dot.on {
+  color: #fff;
+  background: var(--glass-dark);
+  box-shadow:
+    var(--glass-rim),
+    0 0 0 0.75px rgba(160, 158, 255, 0.4),
+    0 0 12px rgba(94, 92, 230, 0.22);
+}
+.today-tools .alerts-chip.tool-dot:not(.on) {
+  color: var(--label-3);
+}
+.today-tools .alerts-chip.tool-dot.on {
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: var(--label-2);
+}
+.today-tools .tool-dot svg {
+  width: 13px;
+  height: 13px;
+}
+.today-tools .tool-dot:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+  outline-offset: 2px;
+}
+
+/* For you lives in the Ask box: a few quiet ideas float above it while it's clicked into and empty. */
+.ask-ideas {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  animation: ask-ideas-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ask-idea {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(30, 30, 34, 0.92);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: var(--label-2);
+  font: 500 12px/1 var(--font);
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+.ask-idea:hover {
+  color: #fff;
+  background: rgba(44, 44, 50, 0.95);
+}
+@keyframes ask-ideas-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-ideas {
+    animation: none;
+  }
+}

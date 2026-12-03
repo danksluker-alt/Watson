@@ -467,6 +467,9 @@ export function HomePage() {
     }
   }, [tab])
 
+  // Today's "For you" asks: shown above the Ask box only while it's clicked into and empty.
+  const [todayAsks, setTodayAsks] = useState<{ id: string; label: string; ask: string }[]>([])
+  const [askFocused, setAskFocused] = useState(false)
   const send = () => {
     const t = text.trim()
     if (!t) return
@@ -634,7 +637,7 @@ export function HomePage() {
 
         {tab === 'today' ? (
           <div key={tab} className="home-scroll">
-            <TodayPage s={s} h={h} onOpen={setTab} />
+            <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} />
           </div>
         ) : tab === 'modes' ? (
           <div key={tab} className="home-scroll">
@@ -717,7 +720,34 @@ export function HomePage() {
               </button>
             </span>
           )}
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={picked ? `Ask about ${picked.title}…` : 'Ask Watson'} spellCheck={false} />
+          {tab === 'today' && askFocused && !text.trim() && !picked && todayAsks.length > 0 && (
+            <div className="ask-ideas" aria-label="For you">
+              {todayAsks.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  className="ask-idea for-you-chip"
+                  data-id={x.id}
+                  // Keeps the box focused so the list doesn't vanish before the click lands.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    window.watson.ask(x.ask)
+                    ;(document.activeElement as HTMLElement | null)?.blur()
+                  }}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onFocus={() => setAskFocused(true)}
+            onBlur={() => setAskFocused(false)}
+            placeholder={picked ? `Ask about ${picked.title}…` : 'Ask Watson'}
+            spellCheck={false}
+          />
           <button type="submit" className="send" disabled={!text.trim()} aria-label="Send">
             <ArrowUp size={15} />
           </button>
