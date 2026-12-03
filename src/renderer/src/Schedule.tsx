@@ -3,7 +3,7 @@
 // it lives) and Today reads it back. Read-only calendars (subscribed ones, linked feeds) open to read only.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CalEvent } from '@shared/types'
-import { changeOf, changed, draftOf, timeRange, whenLabel, type EventDraft } from '@shared/eventEdit'
+import { changeOf, changed, dayColumns, draftOf, snapMinutes, timeRange, type EventDraft } from '@shared/eventEdit'
 import { Calendar } from './components/Icons'
 
 type Cal = { name: string; color: string; editable: boolean; account: string }
@@ -30,16 +30,18 @@ export function EventsCard({
   pickerOpen?: boolean
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  const [showPast, setShowPast] = useState(false)
+  // A just-made event (double-click) opens as soon as Calendar shows it.
+  const [fresh, setFresh] = useState<CalEvent | null>(null)
   const t = now.getTime()
-  const timed = (events ?? []).filter((e) => !e.allDay)
-  const allDay = (events ?? []).filter((e) => e.allDay)
-  const past = timed.filter((e) => e.end <= t)
+  const list = events ?? []
+  const allDay = list.filter((e) => e.allDay)
+  const timed = list.filter((e) => !e.allDay)
   const ahead = timed.filter((e) => e.end > t)
-  // Earlier events fold away once there are a few, unless one of them is open.
-  const fold = past.length > 2 && !showPast && !past.some((e) => keyOf(e) === open)
-  const rows = [...allDay, ...(fold ? [] : past), ...ahead]
-  const openOne = (e: CalEvent) => setOpen((o) => (o === keyOf(e) ? null : keyOf(e)))
+  const opened = list.find((e) => keyOf(e) === open) ?? (fresh && keyOf(fresh) === open ? fresh : null)
+  useEffect(() => {
+    if (fresh && list.some((e) => keyOf(e) === keyOf(fresh))) setFresh(null)
+  }, [list, fresh])
+  const toggle = (e: CalEvent) => setOpen((o) => (o === keyOf(e) ? null : keyOf(e)))
   return (
     <>
       <header className="card-head">
@@ -47,7 +49,11 @@ export function EventsCard({
           <Calendar size={12} />
         </span>
         <h3>Schedule</h3>
-        {ahead.length > 0 && <span className="today-count" title={`${ahead.length} still ahead today`}>{ahead.length}</span>}
+        {ahead.length > 0 && (
+          <span className="today-count" title={`${ahead.length} still ahead today`}>
+            {ahead.length}
+          </span>
+        )}
         <button className={`cal-dots${pickerOpen ? ' on' : ''}`} onClick={onCalendars} title="Which calendars this view shows" aria-label="Choose calendars" aria-expanded={Boolean(pickerOpen)}>
           {shownCals.slice(0, 5).map((c) => (
             <i key={c.name} style={{ background: c.color }} />
@@ -58,95 +64,189 @@ export function EventsCard({
       {pickerOpen && picker}
       {events === null ? (
         <div className="card-skeleton" aria-hidden />
-      ) : !events.length ? (
-        <p className="card-empty">Nothing on these calendars today.</p>
       ) : (
-        <>
-          {timed.length > 0 && <DayBar events={timed} now={now} open={open} onOpen={openOne} />}
-          {fold && (
-            <button className="sched-earlier" onClick={() => setShowPast(true)}>
-              {past.length} earlier today
-            </button>
-          )}
-          <ul className="sched-list">
-            {rows.map((e) => {
-              const k = keyOf(e)
-              const isOpen = open === k
-              const when = whenLabel(e, t)
-              return (
-                <li key={k} className={`sched-row${e.end <= t ? ' past' : ''}${when === 'now' ? ' current' : ''}${isOpen ? ' open' : ''}`} style={{ '--c': color(e) } as React.CSSProperties}>
-                  <button className="sched-main" onClick={() => openOne(e)} aria-expanded={isOpen} title={e.editable ? 'Edit' : `${e.calendar} · read-only`}>
-                    <span className="sched-time">{timeRange(e)}</span>
-                    <span className="sched-what">
-                      <b>{e.title}</b>
-                      {(e.location || e.calendar) && <small>{[e.location, e.calendar].filter(Boolean).join(' · ')}</small>}
-                    </span>
-                    {when && <em className={when === 'now' ? 'now' : ''}>{when}</em>}
+        <div className="cal-day">
+          {allDay.length > 0 && (
+            <div className="cal-allday">
+              <span className="cal-gutter-label">all-day</span>
+              <div className="cal-allday-list">
+                {allDay.map((e) => (
+                  <button key={keyOf(e)} className={`cal-chip${open === keyOf(e) ? ' on' : ''}`} style={{ '--c': color(e) } as React.CSSProperties} onClick={() => toggle(e)} title={e.calendar}>
+                    {e.title}
                   </button>
-                  {isOpen && <EventEditor e={e} onDone={() => setOpen(null)} />}
-                </li>
-              )
-            })}
-          </ul>
-        </>
+                ))}
+              </div>
+            </div>
+          )}
+          <DayGrid
+            events={timed}
+            now={now}
+            open={open}
+            onOpen={toggle}
+            onMade={(e) => {
+              setFresh(e)
+              setOpen(keyOf(e))
+            }}
+          />
+          {!list.length && <p className="cal-empty">Nothing today. Double-click a time to add something.</p>}
+          {opened && <EventEditor key={keyOf(opened)} e={opened} fresh={fresh !== null && keyOf(fresh) === keyOf(opened)} onDone={() => setOpen(null)} />}
+        </div>
       )}
     </>
   )
 }
 
-/** Today from the first to the last hour on one slim line: each event a coloured block, "now" a fine line. */
-function DayBar({ events, now, open, onOpen }: { events: CalEvent[]; now: Date; open: string | null; onOpen: (e: CalEvent) => void }) {
-  const day0 = new Date(now)
-  day0.setHours(0, 0, 0, 0)
-  const hourOf = (ms: number) => (ms - day0.getTime()) / 3_600_000
-  const startH = Math.max(0, Math.floor(Math.min(now.getHours(), ...events.map((e) => hourOf(e.start)))) - 1)
-  const endH = Math.min(24, Math.ceil(Math.max(now.getHours() + 1, ...events.map((e) => hourOf(e.end)))) + 1)
-  const x = (ms: number) => Math.min(100, Math.max(0, ((hourOf(ms) - startH) / (endH - startH)) * 100))
-  const step = endH - startH > 12 ? 4 : endH - startH > 6 ? 2 : 1
-  const hours = Array.from({ length: endH - startH + 1 }, (_, i) => startH + i).filter((h) => h % step === 0)
-  // Overlapping events stack on up to three thin lines.
-  const lanes: number[] = []
-  const placed = [...events]
-    .sort((a, b) => a.start - b.start)
-    .map((e) => {
-      let lane = lanes.findIndex((end) => end <= e.start)
-      if (lane < 0) lane = lanes.length < 3 ? lanes.length : lanes.indexOf(Math.min(...lanes))
-      lanes[lane] = e.end
-      return { e, lane }
-    })
-  const label = (h: number) => (h === 0 || h === 24 ? '12a' : h === 12 ? '12p' : h > 12 ? `${h - 12}p` : `${h}a`)
-  const n = Math.max(1, lanes.length)
+const HOUR = 44
+/** Hours as Calendar labels them: "9 AM", "Noon". */
+const hourLabel = (h: number) => (h % 24 === 12 ? 'Noon' : `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`)
+
+/**
+ * The day as Calendar draws it: hour lines with their labels, each event a tinted block with its calendar's colour down
+ * the left, overlapping ones side by side, the red line for now. Drag a block to move it, its lower edge to change how
+ * long it is, click to open it, double-click an empty time to make a new event.
+ */
+function DayGrid({ events, now, open, onOpen, onMade }: { events: CalEvent[]; now: Date; open: string | null; onOpen: (e: CalEvent) => void; onMade: (e: CalEvent) => void }) {
+  const day0 = useMemo(() => {
+    const d = new Date(now)
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  }, [now])
+  const hourOf = (ms: number) => (ms - day0) / 3_600_000
+  const nowH = hourOf(now.getTime())
+  // From an hour before the first thing (or now) to an hour after the last; at least six hours.
+  let from = Math.max(0, Math.floor(Math.min(nowH, ...events.map((e) => hourOf(e.start)))) - 1)
+  let to = Math.min(24, Math.ceil(Math.max(nowH, ...events.map((e) => Math.min(24, hourOf(e.end))))) + 1)
+  if (to - from < 6) to = Math.min(24, from + 6)
+  if (to - from < 6) from = Math.max(0, to - 6)
+  const y = (ms: number) => (hourOf(ms) - from) * HOUR
+  const scroller = useRef<HTMLDivElement>(null)
+  // Opens on what's now (or the next thing), like Calendar does.
+  useEffect(() => {
+    const el = scroller.current
+    if (el) el.scrollTop = Math.max(0, (nowH - from - 1) * HOUR)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from])
+
+  // A drag in progress (minutes moved / added) and changes saved but not read back yet (shown where they were put).
+  const [drag, setDrag] = useState<{ key: string; dStart: number; dEnd: number } | null>(null)
+  const [pending, setPending] = useState<Map<string, { start: number; end: number }>>(new Map())
+  const [err, setErr] = useState('')
+  useEffect(() => setPending(new Map()), [events])
+
+  const shown = events.map((e) => {
+    const p = pending.get(keyOf(e))
+    const d = drag?.key === keyOf(e) ? drag : null
+    return p ? { ...e, ...p } : d ? { ...e, start: e.start + d.dStart * 60_000, end: e.end + d.dEnd * 60_000 } : e
+  })
+  const placed = dayColumns(shown)
+
+  const startDrag = (x: React.PointerEvent, e: CalEvent, mode: 'move' | 'end') => {
+    if (x.button !== 0) return
+    x.stopPropagation()
+    const el = x.currentTarget as HTMLElement
+    el.setPointerCapture(x.pointerId)
+    const y0 = x.clientY
+    let moved = false
+    let last = { dStart: 0, dEnd: 0 }
+    const k = keyOf(e)
+    const onMove = (m: PointerEvent) => {
+      if (!e.editable || !e.id) return
+      const dy = m.clientY - y0
+      if (!moved && Math.abs(dy) < 4) return
+      moved = true
+      const mins = snapMinutes(dy, HOUR)
+      const len = (e.end - e.start) / 60_000
+      last = mode === 'move' ? { dStart: mins, dEnd: mins } : { dStart: 0, dEnd: Math.max(mins, 15 - len) }
+      setDrag({ key: k, ...last })
+    }
+    const onUp = () => {
+      el.removeEventListener('pointermove', onMove)
+      el.removeEventListener('pointerup', onUp)
+      el.removeEventListener('pointercancel', onUp)
+      setDrag(null)
+      if (!moved) return onOpen(e)
+      if (!last.dStart && !last.dEnd) return
+      const change = { start: e.start + last.dStart * 60_000, end: e.end + last.dEnd * 60_000 }
+      setPending((p) => new Map(p).set(k, change))
+      void window.watson.updateEvent(e, change).then((r) => {
+        if (r.ok) return
+        setErr(r.error ?? 'Calendar didn’t take the change.')
+        setPending((p) => {
+          const n = new Map(p)
+          n.delete(k)
+          return n
+        })
+      })
+    }
+    el.addEventListener('pointermove', onMove)
+    el.addEventListener('pointerup', onUp)
+    el.addEventListener('pointercancel', onUp)
+  }
+
+  const make = async (x: React.MouseEvent) => {
+    const r = (x.currentTarget as HTMLElement).getBoundingClientRect()
+    const mins = Math.floor((((x.clientY - r.top) / HOUR) * 60) / 15) * 15
+    const start = day0 + from * 3_600_000 + mins * 60_000
+    const res = await window.watson.addEventAt('New Event', start, start + 3_600_000)
+    if (res.ok && res.event) onMade(res.event)
+    else setErr(res.error ?? 'Calendar didn’t add it.')
+  }
+
+  const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i)
   return (
-    <div className="day-bar" style={{ '--lanes': n } as React.CSSProperties} aria-label="Today's events">
-      <div className="day-track">
-        {hours.map((h) => (
-          <i key={h} className="day-tick" style={{ left: `${x(day0.getTime() + h * 3_600_000)}%` }} />
-        ))}
-        {placed.map(({ e, lane }) => (
-          <button
-            key={keyOf(e)}
-            className={`strip-event day-block${e.end < now.getTime() ? ' past' : ''}${open === keyOf(e) ? ' on' : ''}`}
-            style={{ left: `${x(e.start)}%`, width: `max(6px, ${x(e.end) - x(e.start)}%)`, top: `calc(${lane} * (100% / var(--lanes)))`, '--c': color(e) } as React.CSSProperties}
-            title={`${e.title} · ${timeRange(e)}`}
-            aria-label={`${e.title}, ${timeRange(e)}`}
-            onClick={() => onOpen(e)}
-          />
-        ))}
-        <i className="day-now" style={{ left: `${x(now.getTime())}%` }} aria-hidden />
+    <>
+      <div className="cal-scroll" ref={scroller} style={{ maxHeight: Math.min(8, to - from) * HOUR + 12 }}>
+        <div className="cal-grid" style={{ height: (to - from) * HOUR }}>
+          {hours.map((h) => (
+            <div key={h} className="cal-hour" style={{ top: (h - from) * HOUR }}>
+              {h < 24 && Math.abs(h - nowH) > 0.25 && <span>{hourLabel(h)}</span>}
+            </div>
+          ))}
+          <div className="cal-lane" onDoubleClick={(x) => void make(x)}>
+            {placed.map(({ e, col, cols }) => {
+              const k = keyOf(e)
+              const top = Math.max(0, y(e.start))
+              const height = Math.max(18, Math.min((to - from) * HOUR, y(e.end)) - top - 1)
+              const short = height < 34
+              return (
+                <div
+                  key={k}
+                  role="button"
+                  tabIndex={0}
+                  className={`cal-event strip-event${e.end <= now.getTime() ? ' past' : ''}${open === k ? ' on' : ''}${drag?.key === k ? ' dragging' : ''}${short ? ' short' : ''}${e.editable ? '' : ' readonly'}`}
+                  style={{ top, height, left: `calc(${(col / cols) * 100}% + 1px)`, width: `calc(${100 / cols}% - 3px)`, '--c': color(e) } as React.CSSProperties}
+                  onPointerDown={(x) => startDrag(x, e, 'move')}
+                  onDoubleClick={(x) => x.stopPropagation()}
+                  onKeyDown={(x) => (x.key === 'Enter' || x.key === ' ') && (x.preventDefault(), onOpen(e))}
+                  title={`${e.title} · ${timeRange(e)}${e.calendar ? ` · ${e.calendar}` : ''}`}
+                  aria-label={`${e.title}, ${timeRange(e)}`}
+                >
+                  <b>{e.title}</b>
+                  {short ? <span> {timeRange(e)}</span> : <span>{timeRange(e)}</span>}
+                  {!short && e.location && <span className="where">{e.location}</span>}
+                  {e.editable && e.id && <i className="cal-resize" onPointerDown={(x) => startDrag(x, e, 'end')} aria-hidden />}
+                </div>
+              )
+            })}
+            {nowH >= from && nowH <= to && (
+              <div className="cal-now" style={{ top: (nowH - from) * HOUR }} aria-hidden>
+                <span>{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/, '')}</span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-      <div className="day-hours" aria-hidden>
-        {hours.map((h) => (
-          <span key={h} style={{ left: `${x(day0.getTime() + h * 3_600_000)}%` }}>
-            {label(h)}
-          </span>
-        ))}
-      </div>
-    </div>
+      {err && (
+        <p className="ev-err cal-err" onClick={() => setErr('')}>
+          {err}
+        </p>
+      )}
+    </>
   )
 }
 
 /** One event, opened in place: change it and Save (straight into Calendar), or Delete with a second click. */
-function EventEditor({ e, onDone }: { e: CalEvent; onDone: () => void }) {
+function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDone: () => void }) {
   const [d, setD] = useState<EventDraft>(() => draftOf(e))
   const [cals, setCals] = useState<Cal[]>([])
   const [span, setSpan] = useState<'this' | 'future'>('this')
@@ -158,7 +258,9 @@ function EventEditor({ e, onDone }: { e: CalEvent; onDone: () => void }) {
   useEffect(() => {
     if (editable) void calendars().then(setCals)
     first.current?.focus()
-  }, [editable])
+    // A new event's "New Event" is selected, so typing names it.
+    if (fresh) first.current?.select()
+  }, [editable, fresh])
   useEffect(() => {
     if (!sure) return
     const t = setTimeout(() => setSure(false), 4000)
@@ -189,7 +291,9 @@ function EventEditor({ e, onDone }: { e: CalEvent; onDone: () => void }) {
 
   if (!editable)
     return (
-      <div className="ev-edit readonly">
+      <div className="ev-edit readonly" style={{ '--c': color(e) } as React.CSSProperties}>
+        <b className="ev-ro-title">{e.title}</b>
+        <span className="ev-ro-when">{timeRange(e)}</span>
         <p>
           On <b>{e.feed ? 'a linked calendar' : e.calendar}</b>, which can only be read here. To change it from Watson, add its account in System Settings → Internet Accounts.
         </p>
@@ -204,6 +308,7 @@ function EventEditor({ e, onDone }: { e: CalEvent; onDone: () => void }) {
   return (
     <form
       className="ev-edit"
+      style={{ '--c': color(e) } as React.CSSProperties}
       onSubmit={(x) => {
         x.preventDefault()
         void save()

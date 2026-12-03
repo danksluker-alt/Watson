@@ -809,6 +809,7 @@ export type WatsonAPI = {
   updateEvent: (e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string }>
   calendarList: () => Promise<{ name: string; color: string; editable: boolean; account: string }[]>
+  addEventAt: (title: string, start: number, end: number) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   todayHints: () => Promise<{ school: boolean; work: boolean }>
   addCalendarFeed: (url: string, name?: string) => Promise<{ ok: boolean; feed?: CalendarFeedInfo; error?: string }>
   removeCalendarFeed: (id: string) => Promise<{ ok: boolean }>

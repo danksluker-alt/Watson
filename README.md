@@ -347,7 +347,7 @@ holds until you switch.
 |---|---|---|
 | Weather | Open-Meteo | free |
 | Stocks | Yahoo Finance chart data, with a Stooq fallback | free |
-| Calendar (read, add) | Apple Calendar via EventKit (all your accounts) | free |
+| Calendar (read, add, change, delete) | Apple Calendar via EventKit (all your accounts) | free |
 | Reminders (read, add, check off) | Apple Reminders via EventKit | free |
 | Timers and alarms | Local; a countdown in the pill, a chime, a spoken alert and a notification | free |
 | Mac controls | Volume, mute, dark/light mode, sleep the display | free |
@@ -373,6 +373,12 @@ holds until you switch.
 Apple doesn't let other apps embed macOS widgets. Watson reads the same data (EventKit,
 Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the same style.
 
+- **Your calendar on Today** looks like Calendar's day view: click an event to change its title, time, place or
+  calendar (or delete it, with a second click), drag it to move it, drag its lower edge to make it longer, and
+  double-click an empty time for a new event. Changes go straight into the Mac's Calendar, whichever account the event
+  is in (iCloud, Google, Exchange), and Today updates when Calendar changes anywhere else. By voice: "move my dentist
+  to 3", "rename Friday's lunch", "cancel my investor call" (deleting asks first). Subscribed or linked calendars are
+  read-only.
 - Say "pin my calendar", "put the weather on my other screen", or hover any widget and click 📌.
 - A pinned widget floats above other windows, can be dragged anywhere on any display,
   remembers where it is, and refreshes itself.

@@ -76,3 +76,35 @@ export function whenLabel(e: Pick<CalEvent, 'start' | 'end'>, now: number): stri
   if (mins < 360) return `in ${Math.round(mins / 60)} h`
   return ''
 }
+
+/**
+ * Side-by-side columns for overlapping events (like Calendar's day view): events that overlap share a group and each
+ * takes a column; `cols` is how many columns its group needs.
+ */
+export function dayColumns<T extends { start: number; end: number }>(events: T[]): { e: T; col: number; cols: number }[] {
+  const sorted = [...events].sort((a, b) => a.start - b.start || b.end - a.end)
+  const out: { e: T; col: number; cols: number }[] = []
+  let group: { e: T; col: number; cols: number }[] = []
+  let groupEnd = -Infinity
+  let colEnds: number[] = []
+  const close = () => {
+    const n = Math.max(1, colEnds.length)
+    for (const g of group) g.cols = n
+    out.push(...group)
+    group = []
+    colEnds = []
+  }
+  for (const e of sorted) {
+    if (e.start >= groupEnd && group.length) close()
+    let col = colEnds.findIndex((end) => end <= e.start)
+    if (col < 0) col = colEnds.length
+    colEnds[col] = e.end
+    group.push({ e, col, cols: 1 })
+    groupEnd = group.length === 1 ? e.end : Math.max(groupEnd, e.end)
+  }
+  if (group.length) close()
+  return out
+}
+
+/** A drag on the day grid: minutes moved, snapped to 15. */
+export const snapMinutes = (dyPx: number, hourPx: number, step = 15) => Math.round((dyPx / hourPx) * 60 / step) * step

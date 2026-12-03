@@ -54,3 +54,15 @@ test('rows read naturally', () => {
   assert.equal(whenLabel(ev, at(7, 30)), 'in 2 h')
   assert.equal(whenLabel(ev, at(11)), '')
 })
+
+test('overlapping events sit side by side, separate ones full width', async () => {
+  const { dayColumns, snapMinutes } = await import('../src/shared/eventEdit.ts')
+  const a = { id: 'a', start: at(9), end: at(10) }
+  const b = { id: 'b', start: at(9, 30), end: at(11) }
+  const c = { id: 'c', start: at(10), end: at(10, 30) }
+  const d = { id: 'd', start: at(13), end: at(14) }
+  const r = Object.fromEntries(dayColumns([d, c, b, a]).map((x) => [x.e.id, `${x.col}/${x.cols}`]))
+  assert.deepEqual(r, { a: '0/2', b: '1/2', c: '0/2', d: '0/1' })
+  assert.equal(snapMinutes(22, 44), 30)
+  assert.equal(snapMinutes(-5, 44), -0)
+})

@@ -19,7 +19,7 @@ import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
 import { history } from './history'
 import { getStock } from './tools/stocks'
-import { addReminders, calendarList, completeReminder, deleteEvent, getCalendar, getReminders, setLinkedCalendars, updateEvent } from './tools/calendar'
+import { addEventAt, addReminders, calendarList, completeReminder, deleteEvent, getCalendar, getReminders, setLinkedCalendars, updateEvent } from './tools/calendar'
 import { CalendarFeeds } from './calendarFeeds'
 import { activeView, cleanToday, viewHints } from '@shared/today'
 import { existingList } from '@shared/reminderList'
@@ -5849,6 +5849,17 @@ function registerIpc() {
       console.log('[watson] today: event deleted')
       dashboardChanged()
       return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:addEvent', async (_e, title: unknown, start: unknown, end: unknown) => {
+    try {
+      if (typeof start !== 'number' || typeof end !== 'number' || !Number.isFinite(start) || !Number.isFinite(end)) throw new Error('That time can’t be read.')
+      const ev = await addEventAt(helper, typeof title === 'string' && title.trim() ? title.trim().slice(0, 300) : 'New Event', start, end)
+      console.log('[watson] today: event added')
+      dashboardChanged()
+      return { ok: true, event: ev }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }

@@ -892,24 +892,21 @@ await scenario('Saving what you say: a quote asks where once (a new “Quotes”
   return 'asked once with a preview and a "New note: Quotes" option; the next quote went straight to “Quotes”; the shopping list went to a new Reminders list picked by voice'
 })
 
-await scenario('Calendar on Today: open an event, change it and it is in Calendar; delete takes a second click; by voice too', async () => {
+await scenario('Calendar on Today: open an event, change it and it is in Calendar; drag to move; double-click to add; delete takes a second click; by voice too', async () => {
   await reset()
   const win = await openHome()
   await goTab(win, 'Today')
-  const row = '.sched-row:has-text("Lunch with Ana")'
-  // Earlier events fold away after a few (in the evening Lunch is one of them).
-  await win.waitForSelector('.sched-list', { timeout: 8000 })
-  if (await win.$('.sched-earlier')) await win.click('.sched-earlier')
-  await win.waitForSelector(row, { timeout: 8000 })
-  assert(await win.$('.day-bar .day-block'), 'no day bar')
-  // Open it in place: title and times, Save goes straight into Calendar (the helper's calendar.update).
-  await win.click(`${row} .sched-main`)
-  await win.waitForSelector(`${row} .ev-edit .ev-title`, { timeout: 3000 })
-  await win.fill(`${row} .ev-title`, 'Lunch with Ana and Sam')
-  await win.fill(`${row} input[aria-label="Starts"]`, '13:30')
-  await win.fill(`${row} input[aria-label="Ends"]`, '14:45')
+  const ev = (t) => `.cal-event:has-text("${t}")`
+  await win.waitForSelector(ev('Lunch with Ana'), { timeout: 8000 })
+  assert(await win.$('.cal-now'), 'no red line for now')
+  // Open it: title and times, Save goes straight into Calendar (the helper's calendar.update).
+  await win.click(ev('Lunch with Ana'))
+  await win.waitForSelector('.cal-day .ev-edit .ev-title', { timeout: 3000 })
+  await win.fill('.ev-edit .ev-title', 'Lunch with Ana and Sam')
+  await win.fill('.ev-edit input[aria-label="Starts"]', '13:30')
+  await win.fill('.ev-edit input[aria-label="Ends"]', '14:45')
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93i-today-event-edit.png') })
-  await win.click(`${row} .ev-actions .btn.primary`)
+  await win.click('.ev-edit .ev-actions .btn.primary')
   const upd = await until(async () => (await helper('/state')).calendarUpdates.at(-1), 5000)
   assert(upd.title === 'Lunch with Ana and Sam', `title sent: ${upd.title}`)
   const start = new Date(upd.start * 1000)
@@ -917,17 +914,48 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   assert(start.getHours() === 13 && start.getMinutes() === 30 && end.getHours() === 14 && end.getMinutes() === 45, `times sent: ${start} – ${end}`)
   assert(upd.location === undefined && upd.calendar === undefined, `sent more than what changed: ${JSON.stringify(upd)}`)
   // Today reads Calendar again by itself.
-  const moved = '.sched-row:has-text("Lunch with Ana and Sam")'
-  await win.waitForSelector(moved, { timeout: 5000 })
-  assert((await win.textContent(`${moved} .sched-time`)).includes('1:30'), 'the row kept the old time')
+  await win.waitForSelector(ev('Lunch with Ana and Sam'), { timeout: 5000 })
+  assert((await win.getAttribute(ev('Lunch with Ana and Sam'), 'title')).includes('1:30'), 'the block kept the old time')
+  // Drag it down an hour (44 points an hour): moved in Calendar, same length.
+  await sleep(400)
+  const box = await win.$eval(ev('Lunch with Ana and Sam'), (el) => {
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + 8 }
+  })
+  await win.mouse.move(box.x, box.y)
+  await win.mouse.down()
+  await win.mouse.move(box.x, box.y + 22, { steps: 4 })
+  await win.mouse.move(box.x, box.y + 44, { steps: 4 })
+  await win.mouse.up()
+  const dragged = await until(async () => (await helper('/state')).calendarUpdates.find((u) => u !== upd && u.eventId === upd.eventId && u.start !== upd.start) ?? null, 5000)
+  assert(new Date(dragged.start * 1000).getHours() === 14 && new Date(dragged.start * 1000).getMinutes() === 30, `dragged to ${new Date(dragged.start * 1000)}`)
+  assert(dragged.end - dragged.start === 75 * 60, 'the drag changed its length')
+  // Double-click an empty time: a "New Event" there, opened with its name selected.
+  // A visible spot where nothing is scheduled (the grid scrolls to now).
+  const lane = await win.$eval('.cal-scroll', (sc) => {
+    sc.scrollIntoView({ block: 'center' })
+    const r = sc.getBoundingClientRect()
+    const x = r.x + r.width - 24
+    for (let y = r.y + 14; y < r.bottom - 14; y += 6) if (document.elementFromPoint(x, y)?.classList.contains('cal-lane')) return { x, y }
+    return null
+  })
+  assert(lane, 'no empty time to double-click')
+  await win.mouse.dblclick(lane.x, lane.y)
+  const made = await until(async () => (await helper('/state')).calendarAdds.find((a) => a.title === 'New Event') ?? null, 5000)
+  await win.waitForSelector('.ev-edit .ev-title', { timeout: 3000 })
+  await win.keyboard.type('Dentist')
+  await win.keyboard.press('Enter')
+  await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === made.id && u.title === 'Dentist') ?? null, 5000)
+  await win.waitForSelector(ev('Dentist'), { timeout: 5000 })
   // Delete: the first click only asks.
-  await win.click(`${moved} .sched-main`)
-  await win.click(`${moved} .ev-delete`)
-  await win.waitForSelector(`${moved} .ev-delete.sure`, { timeout: 2000 })
+  await win.click(ev('Lunch with Ana and Sam'))
+  await win.click('.ev-edit .ev-delete')
+  await win.waitForSelector('.ev-edit .ev-delete.sure', { timeout: 2000 })
   assert(!(await helper('/state')).calendarDeletes.length, 'deleted on the first click')
-  await win.click(`${moved} .ev-delete.sure`)
+  await win.click('.ev-edit .ev-delete.sure')
   await until(async () => (await helper('/state')).calendarDeletes.length === 1 || null, 5000)
-  await win.waitForSelector(moved, { state: 'detached', timeout: 5000 })
+  await win.waitForSelector(ev('Lunch with Ana and Sam'), { state: 'detached', timeout: 5000 })
   // By voice: a change goes in without a card; a delete asks first.
   await talk('Move my investor call to 11')
   const v = await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === 'fx6') ?? null, 10_000)
@@ -939,7 +967,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await overlay.click('.confirm-dock .btn.primary, .confirm .btn.primary')
   await until(async () => (await helper('/state')).calendarDeletes.includes('fx6') || null, 8000)
   await overlay.evaluate(() => window.watson.dismiss())
-  return 'Lunch moved to 1:30–2:45 and renamed in Calendar, Today showed it at once; deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
+  return 'Lunch renamed and moved to 1:30–2:45 in Calendar, dragged to 2:30 keeping its length, a double-click made "Dentist", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
 })
 
 await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {
@@ -3126,7 +3154,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   assert(!(await overlay.evaluate(() => JSON.stringify(window.watson.getSettings()))).includes('private-abc'), 'the secret address was saved in settings')
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93e-today-calendars.png') })
   await win.keyboard.press('Escape')
-  await win.waitForSelector('.sched-row:has-text("Team standup")', { timeout: 8000 })
+  await win.waitForSelector('.cal-event:has-text("Team standup")', { timeout: 8000 })
   await win.waitForSelector('.moment-card.class:has-text("HIST 201")', { timeout: 8000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-moment.png') })
   await win.click('.moment-card .moment-go')

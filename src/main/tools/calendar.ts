@@ -223,3 +223,10 @@ export async function findEvents(helper: Helper, find: string, on?: string): Pro
       return true
     })
 }
+
+/** A new event at an exact time (Today's double-click): saved in the default calendar and returned as shown. */
+export async function addEventAt(helper: Helper, title: string, start: number, end: number): Promise<CalEvent> {
+  if (end <= start) throw new Error('The event ends before it starts.')
+  const raw = await helper.request<RawEvent>('calendar.add', { title, start: start / 1000, end: end / 1000, allDay: false }, 30_000)
+  return { ...fromRaw(raw), occ: raw.start * 1000, editable: true }
+}

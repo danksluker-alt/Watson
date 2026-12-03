@@ -1168,3 +1168,14 @@
   Focus name in `data-focus`). For you has no row on the page: `TodayPage` hands its asks to Home (`onSuggestions`), shown as
   `.ask-ideas` above the Ask box only while it's focused and empty. The hero is a window-drag area: anything clickable in it
   needs `-webkit-app-region: no-drag` (tests can't feel drag areas).
+- Calendar editing: helper `calendar.update {eventId, occ, title?, start?, end?, allDay?, location?, calendar?, span}` /
+  `calendar.delete` / `calendar.list` (EventKit; `occ` finds one day of a repeating event; a read-only calendar is an
+  error), events carry `id`/`occ`/`editable`/`recurring`, and `EKEventStoreChanged` → `{ev:"calendarChanged"}` →
+  `dashboardChanged()`. Linked feeds are read-only. Brain tool `change_calendar_event` (find words + `on`; several matches
+  = asks; delete = `host.confirm`; changes read back). Today's Schedule (`Schedule.tsx`, pure parts `shared/eventEdit.ts`:
+  `draftOf`/`changeOf` send only what changed, `dayColumns`, `snapMinutes`) is a Calendar-style day grid (44 px an hour):
+  click = editor under it, drag = move (15 min steps), lower edge = length, double-click = "New Event" (`addEventAt`).
+  IPC `today:updateEvent|deleteEvent|addEvent|calendarList`. Today reloads events via `useReload`. e2e "Calendar on Today".
+- Notch motion: a resting notch without a camera has its pill layer pinned to the island's bottom at a fixed depth
+  (`.rest-layer` eases top/height; a note's layer never eases height: its measured height drives the island). Hover lets
+  go 220 ms after the pointer leaves (`leaveTimer`). Face and words glide (`glideKey`) whenever the words change.

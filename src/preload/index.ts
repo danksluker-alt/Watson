@@ -59,6 +59,7 @@ const api: WatsonAPI = {
   updateEvent: (e, change) => ipcRenderer.invoke('today:updateEvent', e, change),
   deleteEvent: (e, span) => ipcRenderer.invoke('today:deleteEvent', e, span),
   calendarList: () => ipcRenderer.invoke('today:calendarList'),
+  addEventAt: (title, start, end) => ipcRenderer.invoke('today:addEvent', title, start, end),
   todayHints: () => ipcRenderer.invoke('today:hints'),
   addCalendarFeed: (url: string, name?: string) => ipcRenderer.invoke('today:addFeed', url, name),
   removeCalendarFeed: (id: string) => ipcRenderer.invoke('today:removeFeed', id),
