@@ -57,8 +57,6 @@ const QUICK_ROOM = 76
 /** With words in the pill, each end needs room for its button plus a clear gap (46 a side); the × beside live
  *  talk adds the same on both sides, so the centred words never run under it. */
 const NOTE_ROOM = 92
-/** Room each hover button takes at the end of a pill with words: 9 px in + 28 px + a 7 px gap. */
-const QUICK_CLEAR = 44
 
 function useMeasuredHeight(mode: string) {
   const [h, setH] = useState(0)
@@ -787,8 +785,9 @@ export function Overlay() {
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
   // The words need more room than the widest pill gives (pillWidth stops at 360).
-  const noteCapped = !circle && pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText) >= 360
   const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
+  // The width without the hover's extra room (the words are laid out for this one, hovered or not).
+  const restWidth = width - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
@@ -929,7 +928,13 @@ export function Overlay() {
             : notch && !growing
               ? // A notch closes in one smooth motion (width and depth together), no folding in two steps.
                 { type: 'spring', visualDuration: 0.46, bounce: 0, opacity: { duration: handing ? 0 : 0.18 } }
-              : { ...islandTransition(growing, area), opacity: { duration: handing ? 0 : 0.18 } }
+              : {
+                  ...islandTransition(growing, area),
+                  opacity: { duration: handing ? 0 : 0.18 },
+                  // A notch coming back down (the hotkey while hidden) never bounces past the screen's edge: the lively grow
+                  // spring overshot its slide and showed a sliver of the screen above it for a moment.
+                  ...(notch ? { y: { type: 'spring', visualDuration: 0.42, bounce: 0 } } : {}),
+                }
         }
         data-veiled={veiled ? '' : undefined}
         data-light={light}
@@ -1032,10 +1037,10 @@ export function Overlay() {
                   className={(face || wings) && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}
                   // Hovered words: the hover buttons sit 9 px in from each end (28 px wide), so the words, the face and the
                   // logos keep clear of them however long the text is (a long note used to slide under the dashboard button).
-                  // Only a note too long for the island (at its widest) is held back, and by the width the island is growing to
-                  // (in points): a limit relative to its width this frame cut the words short the instant the pointer arrived,
-                  // so everything jumped. A note that fits keeps its size and the island simply grows around it.
-                  style={quick && !circle && noteCapped ? { maxWidth: Math.max(60, width - 2 * QUICK_CLEAR - quickExtra) } : undefined}
+                  // A note's words keep one width, in points, from the island's resting width: hovering (wider) or letting go
+                  // (narrowing back) never re-measures them, so nothing re-truncates or re-centres while the island moves.
+                  // (A limit relative to the island's width this frame cut the words the instant the pointer came or went.)
+                  style={!circle && shown?.tone !== 'music' ? { maxWidth: Math.max(60, restWidth - 28) } : undefined}
                 >
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
                     <motion.span
@@ -1277,13 +1282,19 @@ export function Overlay() {
                   )}
                   {/* Hovered words that run under the buttons on the right fade into the island's dark, so the
                       buttons never sit on letters (a song has its own fade). */}
-                  {quick && !circle && shown?.tone !== 'music' && (
-                    <span
-                      className="pill-fade"
-                      aria-hidden
-                      style={{ '--solid': `${s.recording?.state === 'paused' ? 88 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 66 : 38}px` } as CSSProperties}
-                    />
-                  )}
+                  <AnimatePresence>
+                    {quick && !circle && shown?.tone !== 'music' && (
+                      <motion.span
+                        key="fade"
+                        className="pill-fade"
+                        aria-hidden
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: 0.22 } }}
+                        exit={{ opacity: 0, transition: { duration: 0.3 } }}
+                        style={{ '--solid': `${s.recording?.state === 'paused' ? 88 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 66 : 38}px` } as CSSProperties}
+                      />
+                    )}
+                  </AnimatePresence>
                   {quick && !circle && canDismiss(shown) && (
                     <motion.button
                       key="hide-note"

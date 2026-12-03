@@ -1249,3 +1249,12 @@
 - A notch's note layer is pinned to the island's bottom (`top: auto; bottom: 0`), so a menu bar deepening the notch
   never slides the words out of it; a long (capped) note's hovered limit is in points from the target width.
 - Only list cards have the corner handle (`RESIZABLE` in Today.tsx: events, reminders, inbox, people, done, agents).
+- Weather: Open-Meteo gets one quick try (4 s); unreachable (a network that blocks it, seen on the owner's Mac) = wttr.in
+  (`fromWttr` in shared/wttr.ts maps its j1 JSON and WWO codes → WeatherData; fixture tests/fixtures/wttr-provo.json; off
+  under WATSON_MOCK_DATA). Worst case ~5 s instead of 18 s of retries then "can't reach the internet".
+- Notch/pill words: every note's `.pill-core` max-width is in points from the resting width (`restWidth − 28`, music
+  excepted: its CSS moves the song for the controls), so hovering or letting go never re-measures or re-centres them;
+  `.pill-fade` fades in and out (AnimatePresence). A notch's `y` always springs without bounce (the grow spring overshot
+  the screen's edge when the hotkey brought a hidden notch down).
+- e2e order: "Notch style" / "Now playing in the notch" fail after the Hide scenarios, and "Particle orb" needs the Brain
+  scenarios first; each passes in its own slice.

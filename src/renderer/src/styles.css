@@ -17205,7 +17205,6 @@ html[data-appearance='glass'] .card {
   pointer-events: none;
   z-index: 1;
   background: linear-gradient(90deg, transparent, var(--island) 22px);
-  animation: pill-fade-in 0.22s ease-out;
 }
 @keyframes pill-fade-in {
   from {
