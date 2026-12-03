@@ -528,6 +528,8 @@ export type UIState = {
   accessory?: { name: string; kind: AccessoryKind; at: number; battery?: number | null; /** Kept longer when the battery came late. */ until?: number } | null
   /** What Spotify or Music is playing (from the apps' own broadcasts); `at` = when it last changed. */
   nowPlaying?: { app: MusicApp; title: string; artist: string; playing: boolean; at: number } | null
+  /** The last song heard (kept across restarts) and when its cover was stored (`art`; read via `music:art`). */
+  lastSong?: { app: MusicApp; title: string; artist: string; art?: number } | null
   /** The Mac's Focus ("Work", "School"), for the Today page's view. `access`: can Watson read the Focus files. */
   focus?: { name: string | null; source: 'system' | 'shortcut' | null; access: 'ok' | 'denied' | 'missing'; modes?: string[] }
   layout: IslandLayout
@@ -1088,6 +1090,8 @@ export type WatsonAPI = {
   /** Opens the popover without clicking the icon (tests). */
   openTray: () => void
   /** The toolbox: open/close (no argument = toggle), what you copied, copy one back, stop a hand-off, a quick timer. */
+  /** The last song's cover as a data URL (null when there is none). */
+  albumArt: () => Promise<string | null>
   toolbox: {
     open: (open?: boolean) => void
     clips: () => Promise<{ on: boolean; clips: import('./toolbox').ToolboxClip[] }>

@@ -50,6 +50,69 @@ const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
   timer: Hourglass,
 }
 
+/** The cover of the last song (main keeps it in userData; `art` changes when a new one is stored). */
+function useCover(version: number | undefined) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.watson
+      .albumArt()
+      .then((u) => live && setSrc(u))
+      .catch(() => live && setSrc(null))
+    return () => {
+      live = false
+    }
+  }, [version])
+  return src
+}
+
+/** Now playing as a little music widget: the cover (the last song's, even when nothing plays), title, artist, controls. */
+function MusicCard({ s }: { s: UIState }) {
+  const np = s.nowPlaying?.title ? s.nowPlaying : null
+  const song = np ?? (s.lastSong?.title ? { ...s.lastSong, playing: false } : null)
+  const cover = useCover(s.lastSong?.art)
+  const same = Boolean(song && s.lastSong && s.lastSong.title === song.title && s.lastSong.artist === song.artist)
+  const art = same ? cover : null
+  return (
+    <div className="tb-card tb-music" data-card="music" data-playing={np?.playing ? 'yes' : 'no'}>
+      {art && <div className="tb-music-tint" style={{ backgroundImage: `url("${art}")` }} aria-hidden />}
+      <div className="tb-music-top">
+        <div className="tb-cover">
+          {art ? <img src={art} alt="" draggable={false} /> : <span className="tb-cover-empty">{song ? <MusicMark app={song.app} size={20} /> : <MusicMark app="music" size={20} />}</span>}
+          {song && art && (
+            <span className="tb-cover-app">
+              <MusicMark app={song.app} size={12} />
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="tb-card-main tb-music-text">
+        {song ? (
+          <>
+            <div className="tb-song" title={song.title}>
+              {song.title}
+            </div>
+            <div className="tb-sub">{song.artist || (np ? '' : 'Last played')}</div>
+          </>
+        ) : (
+          <div className="tb-quiet">Nothing played yet</div>
+        )}
+      </div>
+      <div className="tb-controls">
+        <button className="tb-btn" disabled={!song} onClick={() => song && window.watson.music(song.app, 'previous')} aria-label="Previous" title="Previous">
+          <Prev size={11} />
+        </button>
+        <button className="tb-btn main" disabled={!song} onClick={() => song && window.watson.music(song.app, 'playpause')} aria-label={song?.playing ? 'Pause' : 'Play'} title={song?.playing ? 'Pause' : 'Play'}>
+          {song?.playing ? <Pause size={12} /> : <Play size={12} />}
+        </button>
+        <button className="tb-btn" disabled={!song} onClick={() => song && window.watson.music(song.app, 'next')} aria-label="Next" title="Next">
+          <Next size={11} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** The tab you were on last time (this run only). */
 let lastTab: ToolboxTab = 'home'
 
@@ -185,33 +248,11 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
     }
   }, [])
   const now = useNow(true, ai.length ? 1000 : 15_000)
-  const np = s.nowPlaying
   const first = ai[0]
   const d = new Date(now)
   return (
     <div className="tb-home">
-      <div className="tb-card tb-music" data-card="music">
-        <div className="tb-cap">{np ? <MusicMark app={np.app} size={12} /> : null}Now playing</div>
-        {np?.title ? (
-          <div className="tb-card-main">
-            <div className="tb-big-title">{np.title}</div>
-            <div className="tb-sub">{np.artist}</div>
-          </div>
-        ) : (
-          <div className="tb-card-main tb-quiet">Nothing playing</div>
-        )}
-        <div className="tb-controls">
-          <button className="glass-btn round quiet" disabled={!np} onClick={() => np && window.watson.music(np.app, 'previous')} aria-label="Previous" title="Previous">
-            <Prev size={12} />
-          </button>
-          <button className="glass-btn round" disabled={!np} onClick={() => np && window.watson.music(np.app, 'playpause')} aria-label={np?.playing ? 'Pause' : 'Play'} title={np?.playing ? 'Pause' : 'Play'}>
-            {np?.playing ? <Pause size={12} /> : <Play size={12} />}
-          </button>
-          <button className="glass-btn round quiet" disabled={!np} onClick={() => np && window.watson.music(np.app, 'next')} aria-label="Next" title="Next">
-            <Next size={12} />
-          </button>
-        </div>
-      </div>
+      <MusicCard s={s} />
 
       <div className="tb-card tb-ai-card" data-card="ai">
         <div className="tb-cap">AI work{ai.length > 1 ? <span className="tb-cap-n">{ai.length}</span> : null}</div>
@@ -296,7 +337,7 @@ function AiTab({ items }: { items: AiItem[] }) {
           <div className="tb-ai-side">
             {it.startedAt ? <span className="tb-time">{elapsed(now - it.startedAt)}</span> : null}
             {it.kind === 'handoff' && it.jobId ? (
-              <button className="glass-btn round quiet tb-stop" onClick={() => window.watson.toolbox.stopJob(it.jobId!)} aria-label={`Stop ${it.agent}`} title={`Stop waiting for ${it.agent}`}>
+              <button className="tb-btn tb-stop" onClick={() => window.watson.toolbox.stopJob(it.jobId!)} aria-label={`Stop ${it.agent}`} title={`Stop waiting for ${it.agent}`}>
                 <StopSquare size={12} />
               </button>
             ) : null}
@@ -392,11 +433,11 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
           </span>
           <span className="tb-actions">
             {selUrl && (
-              <button className="glass-btn round quiet" onClick={() => window.watson.openExternal(selUrl)} aria-label="Open the link" title="Open the link">
+              <button className="tb-btn" onClick={() => window.watson.openExternal(selUrl)} aria-label="Open the link" title="Open the link">
                 <ArrowOut size={12} />
               </button>
             )}
-            <button className={copied === sel.id ? 'glass-btn round on' : 'glass-btn round'} onClick={() => copy(sel)} aria-label="Copy again" title="Copy again">
+            <button className={copied === sel.id ? 'tb-btn on' : 'tb-btn'} onClick={() => copy(sel)} aria-label="Copy again" title="Copy again">
               {copied === sel.id ? <Check size={12} /> : <Clipboard size={12} />}
             </button>
           </span>
@@ -453,7 +494,7 @@ function ShelfTab({ s }: { s: UIState }) {
         <div className="tb-sub">{files.length === 1 ? 'file within reach' : 'files within reach'}</div>
         <div className="tb-line tb-shelf-line">{shelfLine(files)}</div>
         <div className="tb-foot">
-          <button className="glass-btn tb-small" onClick={() => window.watson.shelfAsk()}>
+          <button className="tb-btn wide" onClick={() => window.watson.shelfAsk()}>
             <Sparkle size={11} /> Ask Watson
           </button>
         </div>
@@ -588,7 +629,7 @@ function TimerTab({ s }: { s: UIState }) {
       <div className="tb-quick">
         <span className="tb-sub">Start a timer</span>
         {QUICK_TIMERS.map((m) => (
-          <button key={m} className="glass-btn tb-small" onClick={() => window.watson.toolbox.startTimer(m)}>
+          <button key={m} className="tb-btn wide" onClick={() => window.watson.toolbox.startTimer(m)}>
             {m} min
           </button>
         ))}
@@ -599,7 +640,7 @@ function TimerTab({ s }: { s: UIState }) {
             <div key={t.id} className="tb-card tb-timer-card" data-kind={t.kind}>
               <div className="tb-cap">{t.label || (t.kind === 'alarm' ? 'Alarm' : 'Timer')}</div>
               <div className="tb-clock-time">{t.kind === 'alarm' ? new Date(t.endsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : left(t.endsAt)}</div>
-              <button className="glass-btn round quiet tb-timer-x" onClick={() => window.watson.cancelTimer(t.id)} aria-label={`Cancel ${t.label || 'the timer'}`} title="Cancel">
+              <button className="tb-btn tb-timer-x" onClick={() => window.watson.cancelTimer(t.id)} aria-label={`Cancel ${t.label || 'the timer'}`} title="Cancel">
                 <Close size={9} />
               </button>
             </div>

@@ -80,6 +80,7 @@ import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
 import { codingAgents, codingHistory } from './codingAgents'
+import { coverDataUrl, loadLastSong, refreshCover } from './albumArt'
 import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
 import { addNote, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
 import { atWork, workChatOf } from '@shared/workChat'
@@ -689,8 +690,27 @@ async function seedNowPlaying(): Promise<void> {
   if (process.env.WATSON_FAKE_OS || store.state.nowPlaying) return
   for (const app of ['spotify', 'music'] as const) {
     const d = await music.nowPlaying(app).catch(() => null)
-    if (d && d.state === 'playing') return store.set({ nowPlaying: { app, title: d.title, artist: d.artist, playing: true, at: Date.now() } })
+    if (d && d.state === 'playing') {
+      store.set({ nowPlaying: { app, title: d.title, artist: d.artist, playing: true, at: Date.now() } })
+      return noteSong()
+    }
   }
+}
+
+/** A new song: its cover is fetched once (shortly after, so a quick skip through tracks reads only where it stops). */
+let songTimer: ReturnType<typeof setTimeout> | null = null
+function noteSong() {
+  const np = store.state.nowPlaying
+  if (!np?.title) return
+  const last = store.state.lastSong
+  if (last && last.title === np.title && last.artist === np.artist && last.app === np.app) return
+  if (songTimer) clearTimeout(songTimer)
+  songTimer = setTimeout(() => {
+    songTimer = null
+    const now = store.state.nowPlaying
+    if (!now?.title) return
+    void refreshCover({ app: now.app, title: now.title, artist: now.artist }).then((lastSong) => store.set({ lastSong }))
+  }, 600)
 }
 
 async function musicNow(action: MusicCommand): Promise<{ said: string; panel: Panel | null }> {
@@ -2176,6 +2196,7 @@ function onHelperEvent(e: HelperEvent) {
       // A pause from the other app doesn't replace the one that's playing.
       if (e.state !== 'playing' && was && was.app !== app && was.playing) break
       store.set({ nowPlaying: { app, title: e.title ?? was?.title ?? '', artist: e.artist ?? was?.artist ?? '', playing: e.state === 'playing', at: Date.now() } })
+      noteSong()
       break
     }
     case 'ready':
@@ -6764,6 +6785,8 @@ app.whenReady().then(() => {
   codingAgents.start({ announce: (said, from) => quietNews(from ?? 'Claude Code', said, null), changed: (coding) => store.set({ coding }) })
   // How much you code with each AI (for its role): counted in the background now, so the first read has it.
   if (!process.env.WATSON_FAKE_OS) codingHistory()
+  store.set({ lastSong: loadLastSong() })
+  ipcMain.handle('music:art', () => coverDataUrl())
   ipcMain.handle('coding:refreshLimits', async () => {
     await codingAgents.refreshClaudeUsage()
     return codingAgents.view()

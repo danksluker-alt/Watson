@@ -115,6 +115,7 @@ const api: WatsonAPI = {
   shelfRemove: (p) => ipcRenderer.send('shelf:remove', p),
   shelfClear: () => ipcRenderer.send('shelf:clear'),
   shelfAsk: () => ipcRenderer.send('shelf:ask'),
+  albumArt: () => ipcRenderer.invoke('music:art'),
   toolbox: {
     open: (open?: boolean) => ipcRenderer.send('toolbox:open', typeof open === 'boolean' ? open : null),
     clips: () => ipcRenderer.invoke('toolbox:clips'),
