@@ -1160,3 +1160,5 @@
   these, 8 in all. A tap → `today:openPerson` → `imessage:<handle>` (handles stay in main; `openableHandle`). No access =
   `.people-allow` (Full Disk Access button). Fake helper: sqlite3 rows, POST `/messagesAccess {readable}`; `__watsonOpened`
   `messages:<id>`.
+- Spotify sign-in: while its page is open in the browser, `stepAside()` hides the dashboard and Settings; `comeBack()` shows
+  them again (inactive) when the sign-in ends either way. Test seam `__watsonAside` (windows put away).

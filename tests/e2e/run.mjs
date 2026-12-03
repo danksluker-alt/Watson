@@ -1247,6 +1247,8 @@ await scenario('Spotify: the first play offers the connection; with a Client ID 
   await overlay.fill('.spotify-card .spotify-input', '0123456789abcdef0123456789abcdef')
   await overlay.click('.spotify-card .btn.primary')
   const auth = await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).find((o) => o.startsWith('spotify:https://accounts.spotify.com/authorize')), 8000)
+  // The dashboard and Settings step aside while the sign-in page is up (none were open here).
+  assert((await app.evaluate(() => globalThis.__watsonAside)) === 0, 'step aside did not run')
   const u = new URL(auth.slice('spotify:'.length))
   assert(u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('client_id') === '0123456789abcdef0123456789abcdef', `auth ${auth}`)
   const cb = await fetch(`http://127.0.0.1:43821/callback?code=test-code&state=${u.searchParams.get('state')}`)

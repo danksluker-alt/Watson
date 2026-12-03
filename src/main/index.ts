@@ -5865,6 +5865,16 @@ function registerIpc() {
     void shell.openExternal(url)
   })
   // "Open in <AI>" on an agent's computer: its Mac app, else its website. Nothing is typed or pressed.
+  // Windows put away while a sign-in page is open in the browser, brought back once it's done (or given up).
+  let asideWins: BrowserWindow[] = []
+  const stepAside = () => {
+    for (const w of [homeWin, settingsWin]) if (w && !w.isDestroyed() && w.isVisible()) (w.hide(), asideWins.push(w))
+    if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonAside?: number }).__watsonAside = asideWins.length
+  }
+  const comeBack = () => {
+    for (const w of asideWins) if (!w.isDestroyed()) w.showInactive()
+    asideWins = []
+  }
   ipcMain.handle('spotify:status', () => ({ connected: spotifyConnected(), clientId: getSettings().spotifyClientId }))
   ipcMain.handle('spotify:connect', async (_e, clientId: unknown) => {
     const id = String(clientId ?? '').trim()
@@ -5872,10 +5882,18 @@ function registerIpc() {
     updateSettings({ spotifyClientId: id })
     try {
       const fake = (globalThis as { __watsonOpened?: string[] }).__watsonOpened
-      await connectSpotify(id, process.env.WATSON_FAKE_OS ? (u) => ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= fake ?? []).push(`spotify:${u}`) : undefined)
+      const open = (u: string) => {
+        // The sign-in page opens in the browser: the dashboard and Settings step aside so they don't cover it.
+        stepAside()
+        if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= fake ?? []).push(`spotify:${u}`)
+        else void shell.openExternal(u)
+      }
+      await connectSpotify(id, open)
       return {}
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) }
+    } finally {
+      comeBack()
     }
   })
   ipcMain.handle('spotify:disconnect', () => disconnectSpotify())
