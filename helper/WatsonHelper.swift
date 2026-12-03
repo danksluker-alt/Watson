@@ -240,21 +240,30 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     /// Plugging in AirPods or switching devices stops an engine; restart it if we still need it.
     func observeConfigurationChanges() {
         if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
-        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            // Turning on echo cancellation itself reports a change right after we start: if audio
-            // keeps flowing, there's nothing to do (the watchdog checks). Real changes later rebuild.
-            if Date().timeIntervalSince(self.micStartedAt) < 1.5 { return }
-            log("Audio input changed; restarting the microphone.")
-            DispatchQueue.main.async { self.restartMic() }
+        // Never `queue: .main`: the engine posts this from its own queue and waits until every observer has run, so a
+        // main thread busy tearing that engine down (its dealloc waits on that same queue) deadlocked the helper for good
+        // (seen switching from live talk to the hotkey: every listen.start timed out after). Take it on the posting
+        // thread and do the work on main later.
+        let watched = engine
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: watched, queue: nil) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.engine === watched else { return }
+                // Turning on echo cancellation itself reports a change right after we start: if audio
+                // keeps flowing, there's nothing to do (the watchdog checks). Real changes later rebuild.
+                if Date().timeIntervalSince(self.micStartedAt) < 1.5 { return }
+                log("Audio input changed; restarting the microphone.")
+                self.restartMic()
+            }
         }
         if outConfigObserver == nil {
-            outConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: outEngine, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                log("Audio output changed; restarting the voice.")
-                self.outRunning = false
-                if self.isSpeaking {
-                    do { try self.ensureOutput() } catch { emit(["ev": "error", "message": error.localizedDescription]) }
+            outConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: outEngine, queue: nil) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    log("Audio output changed; restarting the voice.")
+                    self.outRunning = false
+                    if self.isSpeaking {
+                        do { try self.ensureOutput() } catch { emit(["ev": "error", "message": error.localizedDescription]) }
+                    }
                 }
             }
         }
@@ -302,6 +311,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     /// A fresh mic engine. A failed voice-processing start can leave the old one unusable.
     func rebuildEngine() {
+        // Stop hearing the old engine's changes before it goes (its teardown may report one).
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+        configObserver = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         engine = AVAudioEngine()

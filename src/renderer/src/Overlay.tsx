@@ -423,7 +423,7 @@ function DraftEditor({ s }: { s: UIState }) {
               send()
             }
           }}
-          placeholder="Ask anything… (/ for the app’s menu commands)"
+          placeholder="Ask anything…"
           spellCheck
         />
         {slash.items.length > 0 && (

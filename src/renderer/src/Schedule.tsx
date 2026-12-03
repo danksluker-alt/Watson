@@ -4,6 +4,7 @@
 // lives) and Today reads it back. Drag to move, drag the lower edge to lengthen, double-click an empty time for a new
 // event. Read-only calendars (subscribed ones, linked feeds) open to read only.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import type { CalEvent } from '@shared/types'
 import { changeOf, changed, dayColumns, draftOf, snapMinutes, timeRange, type EventDraft } from '@shared/eventEdit'
 
@@ -99,7 +100,20 @@ export function EventsCard({
               <DayGrid columns={days.slice(1).map((d) => ({ day: d, events: onDay(d).filter((e) => !e.allDay) }))} range={nextRange} now={null} open={open} onOpen={toggle} onMade={made} />
             </section>
           </div>
-          {opened && <EventEditor key={keyOf(opened)} e={opened} fresh={fresh !== null && keyOf(fresh) === keyOf(opened)} onDone={() => setOpen(null)} />}
+          <AnimatePresence initial={false} mode="popLayout">
+            {opened && (
+              <motion.div
+                key={keyOf(opened)}
+                className="ev-wrap"
+                initial={{ opacity: 0, height: 0, scale: 0.97, y: -8 }}
+                animate={{ opacity: 1, height: 'auto', scale: 1, y: 0, transition: { type: 'spring', visualDuration: 0.38, bounce: 0.18 } }}
+                exit={{ opacity: 0, height: 0, scale: 0.97, y: -6, transition: { duration: 0.24, ease: [0.4, 0, 0.2, 1] } }}
+                style={{ transformOrigin: '50% 0%', overflow: 'hidden' }}
+              >
+                <EventEditor e={opened} fresh={fresh !== null && keyOf(fresh) === keyOf(opened)} onDone={() => setOpen(null)} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </>
@@ -345,7 +359,7 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
 
   return (
     <form
-      className="ev-edit"
+      className="ev-edit ios"
       style={{ '--c': color(e) } as React.CSSProperties}
       onSubmit={(x) => {
         x.preventDefault()
@@ -358,41 +372,60 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
         }
       }}
     >
-      <input ref={first} className="ev-title" value={d.title} onChange={(x) => set({ title: x.target.value })} aria-label="Title" placeholder="Title" />
-      <div className="ev-when">
-        <input type="date" value={d.date} onChange={(x) => set({ date: x.target.value, ...(d.allDay && d.endDate < x.target.value ? { endDate: x.target.value } : {}) })} aria-label="Day" />
-        {d.allDay ? (
-          <>
-            <span className="ev-to">to</span>
-            <input type="date" value={d.endDate} min={d.date} onChange={(x) => set({ endDate: x.target.value })} aria-label="Last day" />
-          </>
-        ) : (
-          <>
-            <input type="time" value={d.start} onChange={(x) => set({ start: x.target.value })} aria-label="Starts" />
-            <span className="ev-to">to</span>
-            <input type="time" value={d.end} onChange={(x) => set({ end: x.target.value })} aria-label="Ends" />
-          </>
-        )}
-        <label className="ev-allday">
-          <input type="checkbox" checked={d.allDay} onChange={(x) => set({ allDay: x.target.checked })} />
-          All day
+      {/* Like the iPhone's event screen: Cancel and Done on top, grouped rows, Delete Event at the foot. */}
+      <div className="ev-actions ev-top">
+        <button type="button" className="btn ev-cancel" onClick={onDone} disabled={busy}>
+          Cancel
+        </button>
+        <span className="ev-top-title">{fresh ? 'New Event' : 'Edit Event'}</span>
+        <button type="submit" className="btn primary ev-done" disabled={busy || Boolean(error)}>
+          {busy ? 'Saving…' : 'Done'}
+        </button>
+      </div>
+      <div className="ev-group">
+        <input ref={first} className="ev-title" value={d.title} onChange={(x) => set({ title: x.target.value })} aria-label="Title" placeholder="Title" />
+        <input className="ev-place" value={d.location} onChange={(x) => set({ location: x.target.value })} aria-label="Place" placeholder="Location" />
+      </div>
+      <div className="ev-group">
+        <label className="ev-row">
+          <span>All-day</span>
+          <input type="checkbox" className="ev-switch" checked={d.allDay} onChange={(x) => set({ allDay: x.target.checked })} />
         </label>
-      </div>
-      <div className="ev-where">
-        <input value={d.location} onChange={(x) => set({ location: x.target.value })} aria-label="Place" placeholder="Add a place" />
-        {choices.length > 1 && (
-          <span className="ev-cal" style={{ '--c': choices.find((c) => c.name === d.calendar)?.color ?? color(e) } as React.CSSProperties}>
-            <select value={d.calendar} onChange={(x) => set({ calendar: x.target.value })} aria-label="Calendar">
-              {choices.map((c) => (
-                <option key={`${c.account}|${c.name}`} value={c.name}>
-                  {c.name}
-                  {c.account ? ` · ${c.account}` : ''}
-                </option>
-              ))}
-            </select>
+        <div className="ev-row">
+          <span>Starts</span>
+          <span className="ev-vals">
+            <input type="date" value={d.date} onChange={(x) => set({ date: x.target.value, ...(d.allDay && d.endDate < x.target.value ? { endDate: x.target.value } : {}) })} aria-label="Day" />
+            {!d.allDay && <input type="time" value={d.start} onChange={(x) => set({ start: x.target.value })} aria-label="Starts" />}
           </span>
-        )}
+        </div>
+        <div className="ev-row">
+          <span>Ends</span>
+          <span className="ev-vals">
+            {d.allDay ? (
+              <input type="date" value={d.endDate} min={d.date} onChange={(x) => set({ endDate: x.target.value })} aria-label="Last day" />
+            ) : (
+              <input type="time" value={d.end} onChange={(x) => set({ end: x.target.value })} aria-label="Ends" />
+            )}
+          </span>
+        </div>
       </div>
+      {choices.length > 1 && (
+        <div className="ev-group">
+          <label className="ev-row">
+            <span>Calendar</span>
+            <span className="ev-cal" style={{ '--c': choices.find((c) => c.name === d.calendar)?.color ?? color(e) } as React.CSSProperties}>
+              <select value={d.calendar} onChange={(x) => set({ calendar: x.target.value })} aria-label="Calendar">
+                {choices.map((c) => (
+                  <option key={`${c.account}|${c.name}`} value={c.name}>
+                    {c.name}
+                    {c.account ? ` · ${c.account}` : ''}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+        </div>
+      )}
       {e.recurring && (
         <div className="ev-span" role="radiogroup" aria-label="Which days">
           <button type="button" className={span === 'this' ? 'on' : ''} aria-pressed={span === 'this'} onClick={() => setSpan('this')}>
@@ -404,18 +437,9 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
         </div>
       )}
       {(err || (error && dirty)) && <p className="ev-err">{err || error}</p>}
-      <div className="ev-actions">
-        <button type="button" className={`btn ev-delete${sure ? ' sure' : ''}`} onClick={() => void remove()} disabled={busy}>
-          {sure ? 'Delete it?' : 'Delete'}
-        </button>
-        <span className="ev-gap" />
-        <button type="button" className="btn" onClick={onDone} disabled={busy}>
-          Cancel
-        </button>
-        <button type="submit" className="btn primary" disabled={busy || Boolean(error)}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-      </div>
+      <button type="button" className={`ev-delete${sure ? ' sure' : ''}`} onClick={() => void remove()} disabled={busy}>
+        {sure ? 'Tap again to delete' : 'Delete Event'}
+      </button>
     </form>
   )
 }

@@ -160,6 +160,8 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
     (s?.timers?.length ?? 0) > 0 ||
     (s?.coding?.sessions ?? []).some((c) => c.working)
   const cards = editing || busy ? allCards : allCards.filter((c) => c.kind !== 'now')
+  // Widgets with a card of their own on this view: the widgets card leaves them out.
+  const ownCards = [...new Set(allCards.flatMap((c) => (c.kind === 'reminders' ? ['reminders'] : c.kind === 'events' ? ['calendar'] : c.kind === 'inbox' ? ['mail'] : c.kind === 'widget' && c.widget ? [c.widget.kind] : [])))]
   const sizes = shownSizes(cards)
   // The view's calendars over the next four days (the Schedule card), and today's alone (everything else on Today).
   const weekEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
@@ -409,6 +411,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
           >
             <CardBody
               c={c}
+              ownCards={ownCards}
               s={s}
               h={h}
               now={now}
@@ -671,6 +674,8 @@ function CardFrame(props: {
 
 function CardBody(props: {
   c: TodayCard
+  /** Widget kinds that already have a card of their own here (the widgets card skips them). */
+  ownCards?: string[]
   s: UIState | null
   h: HistoryData
   now: Date
@@ -706,7 +711,7 @@ function CardBody(props: {
     case 'done':
       return <DoneCard h={h} now={now} onOpen={onOpen} />
     case 'widgets':
-      return <WidgetsCard onOpen={onOpen} />
+      return <WidgetsCard onOpen={onOpen} skip={props.ownCards ?? []} />
     case 'agents':
       return <AgentsCard s={s} h={h} onOpen={onOpen} />
     case 'insights':

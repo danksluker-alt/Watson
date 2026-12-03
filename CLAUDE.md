@@ -1203,3 +1203,10 @@
   Checklists/pictures/links/styles = add-only + Open. Fake helper: n2 plain, n1 has a checklist.
 - Close buttons (`.icon-btn`, `.moment-x`, `.sheet-icon.close`, `.wg-close`, `.file-send-close`, `.brain-sheet-close`)
   take clicks 6 px around them (`::after`).
+- Mic deadlock (seen live → hotkey): `AVAudioEngineConfigurationChange` observers use `queue: nil` and hop to main with
+  `async` (the engine posts synchronously from its own queue while main tears that engine down = both wait forever);
+  `rebuildEngine` drops the old engine's observer first. Safety net: a helper request that times out sends `ping`; no
+  answer in 4 s = the helper is restarted (`Helper.checkAlive`).
+- Reminders tick off with a small celebration (check draws, sparks `.rem-burst`, row glow, strike-through), rows fold away
+  via AnimatePresence. Today's event editor is iPhone-style (Cancel / Done, grouped rows, a switch, Delete Event) and
+  opens/closes with a height spring (`.ev-wrap`). The widgets card skips widgets that have a card of their own (`ownCards`).

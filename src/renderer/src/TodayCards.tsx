@@ -11,6 +11,7 @@ import { TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
 import { Worker } from './components/Worker'
 import { Check, Close, Envelope, Mic, Plus, Sparkle } from './components/Icons'
+import { AnimatePresence, motion } from 'motion/react'
 
 export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -268,11 +269,11 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
       })
       return
     }
-    // Let the tick show for a moment, then the row folds away.
+    // The celebration plays (the check draws, sparks, a glow, the words crossed out), then the row folds away.
     setTimeout(() => {
       setItems((xs) => xs?.filter((x) => x.id !== r.id) ?? xs)
       load()
-    }, 650)
+    }, 1150)
   }
   const add = async () => {
     const t = text.trim()
@@ -301,11 +302,20 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
         <p className="card-empty">{note ?? (list ? `Nothing open in ${list}.` : 'Nothing to do. Nice.')}</p>
       ) : (
         <ul className="rem-list">
+          <AnimatePresence initial={false}>
           {shown.map((r) => {
             const d = r.due ? dueLabel(r.due, now.getTime()) : null
             const done = ticking.has(r.id)
             return (
-              <li key={r.id} className={`${done ? 'done' : ''}${isNew(r) ? ' fresh' : ''}`}>
+              <motion.li
+                key={r.id}
+                layout="position"
+                className={`${done ? 'done' : ''}${isNew(r) ? ' fresh' : ''}`}
+                style={{ '--c': r.color } as React.CSSProperties}
+                // Folds away once it's done: fades, slides a touch and closes its height.
+                exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, x: 12, transition: { duration: 0.34, ease: [0.4, 0, 0.2, 1] } }}
+                transition={{ layout: { type: 'spring', visualDuration: 0.32, bounce: 0.1 } }}
+              >
                 <button
                   className="rem-check"
                   role="checkbox"
@@ -313,9 +323,18 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
                   aria-label={`Check off ${r.title}`}
                   onClick={() => !done && void tick(r)}
                   disabled={editing}
-                  style={{ '--c': r.color } as React.CSSProperties}
                 >
                   <i />
+                  <svg className="rem-tick" viewBox="0 0 12 12" aria-hidden>
+                    <path d="M2.6 6.3l2.3 2.3 4.6-5" />
+                  </svg>
+                  {done && (
+                    <span className="rem-burst" aria-hidden>
+                      {Array.from({ length: 8 }, (_, i) => (
+                        <i key={i} style={{ '--a': `${i * 45 + 22}deg` } as React.CSSProperties} />
+                      ))}
+                    </span>
+                  )}
                 </button>
                 <span className="rem-text">
                   <b>{r.title}</b>
@@ -326,9 +345,10 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
                     </span>
                   )}
                 </span>
-              </li>
+              </motion.li>
             )
           })}
+          </AnimatePresence>
         </ul>
       )}
       {items && items.length > 7 && (
@@ -677,10 +697,18 @@ export function WidgetCard({ w }: { w: { kind: string; params: Record<string, st
   )
 }
 
-export function WidgetsCard({ onOpen }: { onOpen: (t: OpenTab) => void }) {
+export function WidgetsCard({ onOpen, skip = [] }: { onOpen: (t: OpenTab) => void; skip?: string[] }) {
   const [tiles, setTiles] = useState<DashTile[] | null>(null)
-  // Only a layout the user already has: reading it first would set it up (from past answers) too early.
-  useReload(() => void window.watson.getSettings().then((st) => (st.dashboardWidgets?.length ? void window.watson.dashboard().then((t) => setTiles(t.slice(0, 4))) : setTiles([]))), [])
+  const skipKey = skip.join(',')
+  // Only a layout the user already has: reading it first would set it up (from past answers) too early. What already has
+  // its own card on Today (Reminders, the calendar, mail) isn't shown twice: the next widgets fill in.
+  useReload(
+    () =>
+      void window.watson
+        .getSettings()
+        .then((st) => (st.dashboardWidgets?.length ? void window.watson.dashboard().then((t) => setTiles(t.filter((x) => !skip.includes(x.widget.kind)).slice(0, 4))) : setTiles([]))),
+    [skipKey],
+  )
   if (tiles && !tiles.length)
     return (
       <div className="card-cta">
