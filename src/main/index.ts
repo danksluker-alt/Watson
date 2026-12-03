@@ -97,6 +97,7 @@ import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
 import { isClientId } from '@shared/spotify'
+import { notchDepth, notchWidths } from '@shared/notchSize'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -286,7 +287,8 @@ function pillAnchorOnScreen(): { x: number; top: number; bottom: number; notch: 
   const b = store.state.veiled ? overlayPlacement().bounds : win.getBounds()
   const notch = getSettings().pillShape === 'notch' && Boolean(layout.notch)
   const top = b.y + (notch ? 0 : EDGE)
-  const h = notch ? 32 + (layout.cap ?? 0) : PILL_H
+  // A notch without a camera housing rests as deep as the menu bar (notchDepth); with one, its content starts below it.
+  const h = notch ? (layout.cap ? 32 + layout.cap : notchDepth(layout.bar).rest) : PILL_H
   return { x: b.x + layout.centerX, top, bottom: top + h, notch, neck: 100 }
 }
 
@@ -1460,7 +1462,8 @@ const companion = new Companion(
   () => {
     const p = pillAnchorOnScreen()
     if (!p) return null
-    const w = p.notch ? 200 : 160
+    // The resting notch's own size, so the side window grows out of it and folds back into it exactly.
+    const w = p.notch ? notchWidths(store.state.layout.housing).rest : 160
     return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: w, height: Math.max(30, Math.round(p.bottom - p.top)) }
   },
   (open) => {

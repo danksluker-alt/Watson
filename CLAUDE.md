@@ -1403,3 +1403,6 @@
   song playing, else the app mark; bigger on hover. Controls read back the real state (`music.onControl` → `readBackMusic`,
   350/1100 ms; skipped under WATSON_FAKE_OS); pause/next never launch an app (`if application … is running`); the Today
   now-playing card reloads on the same state.
+- OK cards (`ConfirmCard`): one answer per card (`answered`; reset when a new hash arrives), Cancel and the action are equal
+  34 px buttons on the right, Edit on the left. The side window (`Companion`) grows from and folds into the resting notch's
+  real size (`notchWidths(housing).rest` × `notchDepth(bar).rest`, via `pillAnchorOnScreen`).

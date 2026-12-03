@@ -174,9 +174,23 @@ const initials = (name: string) =>
 function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
   const [text, setText] = useState(c.body)
   const [editing, setEditing] = useState(false)
-  // The payload changed under the card (a new version arrived): show the new text.
-  useEffect(() => setText(c.body), [c.hash]) // eslint-disable-line react-hooks/exhaustive-deps
-  const ok = () => window.watson.answerConfirm(c.id, true, c.hash, c.editable && text !== c.body ? text : undefined)
+  // One answer per card: a double click (or OK then Cancel) never sends two.
+  const [answered, setAnswered] = useState(false)
+  // The payload changed under the card (a new version arrived): show the new text, and it can be answered again.
+  useEffect(() => {
+    setText(c.body)
+    setAnswered(false)
+  }, [c.hash]) // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = () => {
+    if (answered) return
+    setAnswered(true)
+    window.watson.answerConfirm(c.id, true, c.hash, c.editable && text !== c.body ? text : undefined)
+  }
+  const cancel = () => {
+    if (answered) return
+    setAnswered(true)
+    window.watson.answerConfirm(c.id, false)
+  }
   return (
     <motion.div className={`card confirm${c.changed ? ' changed' : ''}${c.contact ? ' message' : ''}${c.tool ? ' app-action' : ''}`} data-hash={c.hash} initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}>
       {c.contact ? (
@@ -240,14 +254,14 @@ function ConfirmCard({ c }: { c: NonNullable<UIState['confirm']> }) {
       {c.changed && <div className="confirm-changed">Updated: check it before you OK</div>}
       <div className="confirm-actions">
         {c.editable && !editing && (
-          <button className="btn ghost confirm-edit-btn" onClick={() => setEditing(true)}>
+          <button className="btn ghost confirm-edit-btn" disabled={answered} onClick={() => setEditing(true)}>
             <Pencil size={12} /> Edit
           </button>
         )}
-        <button className="btn" onClick={() => window.watson.answerConfirm(c.id, false)}>
+        <button className="btn confirm-no" disabled={answered} onClick={cancel}>
           Cancel
         </button>
-        <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={ok}>
+        <button className="btn primary confirm-yes" disabled={answered} onMouseDown={(e) => e.preventDefault()} onClick={ok}>
           {c.actionLabel}
         </button>
       </div>

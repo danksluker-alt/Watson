@@ -1252,6 +1252,22 @@ td.num {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+  align-items: center;
+}
+/* Cancel and the action share the row's right side, equal and easy to hit; the action never wraps. */
+.confirm-actions .confirm-no,
+.confirm-actions .confirm-yes {
+  flex: 0 1 132px;
+  min-width: 96px;
+  height: 34px;
+  justify-content: center;
+  white-space: nowrap;
+}
+.confirm-actions .confirm-edit-btn {
+  margin-right: auto;
+}
+.confirm-actions .btn:disabled {
+  opacity: 0.55;
 }
 
 /* A card that needs you sits below what it's about, pinned above the reply bar: its buttons never
