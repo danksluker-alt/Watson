@@ -291,14 +291,30 @@ await scenario('First run: setup in chat', async () => {
   for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
   await shot('00b-setup-apps')
   await tapSetup('apps', 'Continue')
-  // Calendars weren't answered yet: asked right here, Allow or Not now.
-  await overlay.waitForSelector('.setup-card[data-step="perm-calendar"] .setup-note:has-text("For your day")', { timeout: 5000 })
-  await tapSetup('perm-calendar', 'Allow')
-  // Location too: the same plain question, nothing chosen in advance.
-  await overlay.waitForSelector('.setup-card[data-step="perm-location"]', { timeout: 5000 })
-  assert(!(await overlay.$('.setup-card[data-step="perm-location"] .setup-skip, .setup-card[data-step="perm-location"] .btn.primary')), 'location step has a default')
-  await shot('00c-setup-location')
-  await tapSetup('perm-location', 'Allow')
+  // Which music app: only the installed ones, nothing chosen; Spotify offers its one Connect button on the same card.
+  await overlay.waitForSelector('.setup-card[data-step="music"]', { timeout: 5000 })
+  const music = await overlay.$$eval('.setup-card[data-step="music"] .setup-choice', (els) => els.map((e) => e.textContent.trim()))
+  assert(music.join(',') === 'Spotify,Apple Music', `music apps ${music}`)
+  assert(!(await overlay.$('.setup-card[data-step="music"] .setup-choice.on')), 'a music app is pre-selected')
+  await tapSetup('music', 'Spotify')
+  await overlay.waitForSelector('.setup-card[data-step="music"] .spotify-go', { timeout: 5000 })
+  await shot('00b2-setup-music')
+  await tapSetup('music', 'Continue')
+  // One permissions screen: a row for each permission the answers need (calendar for My day, location for nearby;
+  // Accessibility for the AIs). Continue waits until every row is on; there is no Skip.
+  await overlay.waitForSelector('.setup-card[data-step="permissions"] .perm-row', { timeout: 5000 })
+  const rows = await overlay.$$eval('.setup-card[data-step="permissions"] .perm-row', (els) => els.map((e) => e.getAttribute('data-perm')))
+  assert(rows.join(',') === 'perm-calendar,perm-location', `rows ${rows}`)
+  assert(await overlay.isDisabled('.setup-card[data-step="permissions"] .setup-next'), 'Continue works before the rows are on')
+  assert(!(await overlay.$('.setup-card[data-step="permissions"] :is(.setup-skip, button:has-text("Not now"))')), 'permissions can be skipped')
+  assert(await overlay.getAttribute('.perm-row[data-perm="perm-calendar"]', 'title'), 'no tooltip on a row')
+  await shot('00c-setup-permissions')
+  await overlay.click('.perm-row[data-perm="perm-calendar"] button:has-text("Allow")')
+  await overlay.waitForSelector('.perm-row[data-perm="perm-calendar"].on', { timeout: 5000 })
+  await overlay.click('.perm-row[data-perm="perm-location"] button:has-text("Allow")')
+  await overlay.waitForSelector('.perm-row[data-perm="perm-location"].on', { timeout: 5000 })
+  await overlay.waitForSelector('.setup-card[data-step="permissions"] .setup-next:not([disabled])', { timeout: 3000 })
+  await overlay.click('.setup-card[data-step="permissions"] .setup-next')
   await overlay.waitForSelector('.panel :text("All set, Dana")', { timeout: 5000 })
   await shot('00d-setup-done')
   const s = await overlay.evaluate(() => window.watson.getSettings())
@@ -307,11 +323,11 @@ await scenario('First run: setup in chat', async () => {
   // Claude's app is installed, Grok's isn't: its website.
   const kinds = Object.fromEntries(s.agents.map((a) => [a.id, a.kind]))
   assert(kinds.claude === 'app' && kinds.grok === 'web' && !s.agents.some((a) => /-web$/.test(a.id)), `kinds ${JSON.stringify(kinds)}`)
-  assert(s.voiceCharacter === 'watson' && s.pillShape === 'circle', `voice ${s.voiceCharacter}, shape ${s.pillShape}`)
+  assert(s.voiceCharacter === 'watson' && s.pillShape === 'circle' && s.musicApp === 'spotify', `voice ${s.voiceCharacter}, shape ${s.pillShape}, music ${s.musicApp}`)
   const st = await helper('/state')
   assert(st.permAsks.join(',') === 'calendar,location', `asked for ${st.permAsks.join(',')}`)
   assert((await apiRequests()).length === before, 'setup called the API')
-  return 'Watson wakes up and says hello, then voice (▶ samples) and look; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); address, name, talking, AI apps, calendar and location set by taps; no API calls'
+  return 'Watson wakes up and says hello with four feature tiles, then voice (▶ samples) and look; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); music app (Spotify + Connect); one permissions screen (calendar, location) whose Continue waits for every row; no API calls'
 })
 await scenario('Setup checks each permission: Open Settings, carries on by itself, resumes after a restart', async () => {
   // Like the real Mac: "Allow" on the location prompt didn't stick, and Screen Recording is off.
@@ -331,32 +347,38 @@ await scenario('Setup checks each permission: Open Settings, carries on by itsel
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
   for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
   await tapSetup('apps', 'Continue')
-  // Calendars are on from the first run, so they aren't asked again (run alone, they are).
-  const calendarAsked = await overlay.waitForSelector('.setup-card[data-step="perm-calendar"]', { timeout: 1200 }).then(() => true, () => false)
-  if (calendarAsked) await tapSetup('perm-calendar', 'Allow')
-  await tapSetup('perm-location', 'Allow')
-  // macOS kept nothing: the step stays open with a one-tap way to the exact switch.
-  await overlay.waitForSelector('.setup-card[data-step="perm-location"] .setup-wait', { timeout: 5000 })
-  assert(!(await overlay.$('.setup-card[data-step="perm-location"] button:has-text("Allow")')), 'still offers Allow after it did not stick')
-  assert(await overlay.$('.setup-card[data-step="perm-location"] button:has-text("Not now")'), 'no Not now for an optional permission')
+  await tapSetup('music', 'Apple Music')
+  await overlay.waitForSelector('.setup-card[data-step="permissions"] .perm-row', { timeout: 5000 })
+  // Calendars are on from the first run, so they get no row (run alone, they do).
+  const calendarAsked = Boolean(await overlay.$('.perm-row[data-perm="perm-calendar"]'))
+  if (calendarAsked) {
+    await overlay.click('.perm-row[data-perm="perm-calendar"] button:has-text("Allow")')
+    await overlay.waitForSelector('.perm-row[data-perm="perm-calendar"].on', { timeout: 5000 })
+  }
+  await overlay.click('.perm-row[data-perm="perm-location"] button:has-text("Allow")')
+  // macOS kept nothing: the row offers a one-tap way to the exact switch instead of Allow.
+  await overlay.waitForSelector('.perm-row[data-perm="perm-location"].waiting button:has-text("Open Settings")', { timeout: 5000 })
+  assert(!(await overlay.$('.perm-row[data-perm="perm-location"] button:has-text("Allow")')), 'still offers Allow after it did not stick')
+  assert(await overlay.isDisabled('.setup-card[data-step="permissions"] .setup-next'), 'Continue works with location off')
   await shot('00e-setup-open-settings')
-  await tapSetup('perm-location', 'Open Settings')
+  await overlay.click('.perm-row[data-perm="perm-location"] button:has-text("Open Settings")')
   await until(async () => (await helper('/state')).privacyOpens.includes('LocationServices'), 4000)
-  // Switched on in System Settings: setup notices by itself and moves on.
+  // Switched on in System Settings: the row ticks by itself.
   await helper('/location', { allowed: true })
-  await overlay.waitForSelector('.setup-card[data-step="perm-screen"]', { timeout: 8000 })
-  await tapSetup('perm-screen', 'Allow')
-  await overlay.waitForSelector('.setup-card[data-step="perm-screen"] .setup-wait', { timeout: 5000 })
-  // Switched on, but macOS applies it only after Watson reopens: the step waits and offers a restart.
+  await overlay.waitForSelector('.perm-row[data-perm="perm-location"].on', { timeout: 8000 })
+  await overlay.click('.perm-row[data-perm="perm-screen"] button:has-text("Allow")')
+  await overlay.waitForSelector('.perm-row[data-perm="perm-screen"].waiting', { timeout: 5000 })
+  // Switched on, but macOS applies it only after Watson reopens: the row waits and offers a restart.
   await helper('/screen', { allowed: true, afterRestart: true })
   await sleep(2000)
-  assert(await overlay.$('.setup-card[data-step="perm-screen"] button:has-text("Restart Watson")'), 'no Restart Watson')
+  assert(await overlay.$('.perm-row[data-perm="perm-screen"] button:has-text("Restart")'), 'no Restart')
+  assert(await overlay.isDisabled('.setup-card[data-step="permissions"] .setup-next'), 'Continue works with the screen off')
   const saved = (await overlay.evaluate(() => window.watson.getSettings())).setupAt
-  assert(saved === 'perm-screen', `saved step ${saved}`)
+  assert(saved === 'permissions', `saved step ${saved}`)
   await shot('00f-setup-restart')
-  await tapSetup('perm-screen', 'Restart Watson')
+  await overlay.click('.perm-row[data-perm="perm-screen"] button:has-text("Restart")')
   await until(async () => (await helper('/state')).commands.includes('fake.relaunch'), 4000)
-  // After the restart setup carries on at the saved step; Screen Recording is on now, so it's done.
+  // After the restart setup carries on at the saved step; everything is on now, so it's done.
   await overlay.waitForSelector('.setup-done:has-text("All set, Dana")', { timeout: 8000 })
   assert(!(await overlay.$('.setup-card[data-step="address"]')), 'started over after the restart')
   await shot('00g-setup-done-after-restart')
@@ -364,7 +386,7 @@ await scenario('Setup checks each permission: Open Settings, carries on by itsel
   assert(s.onboarded && !s.setupAt, `onboarded ${s.onboarded}, setupAt ${s.setupAt}`)
   const st = await helper('/state')
   assert(st.permAsks.join(',') === (calendarAsked ? 'calendar,location,screen' : 'location,screen'), `asked for ${st.permAsks.join(',')}`)
-  return 'location that did not stick → Open Settings (Location Services) → on → moved on by itself; Screen Recording → Restart Watson → resumed and finished; granted ones not asked'
+  return 'location that did not stick → Open Settings (Location Services) → ticked by itself; Screen Recording → Restart → resumed and finished; Continue waited for every row; granted ones not asked'
 })
 // Most scenarios talk live; the dictation scenarios switch to the default (dictate, then send).
 await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))

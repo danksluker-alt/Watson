@@ -342,7 +342,7 @@ export type SetupStep = {
   total: number
   question: string
   /** sub: a short second line; preview: a ▶ that plays it (voice characters). */
-  options: { value: string; label: string; on?: boolean; hint?: 'app'; sub?: string; preview?: boolean }[]
+  options: { value: string; label: string; on?: boolean; hint?: 'app'; sub?: string; preview?: boolean; /** Shown but not yet usable. */ off?: boolean }[]
   multiple?: boolean
   /** A text box (name, API key) instead of, or with, the options. */
   input?: { placeholder: string; secret?: boolean }
@@ -352,8 +352,14 @@ export type SetupStep = {
   link?: { label: string; url: string }
   /** A permission step that asked macOS and now waits for the switch in System Settings. */
   waiting?: boolean
-  /** A line under the question (what to do in System Settings). */
+  /** A line under the question. */
   note?: string
+  /** The first card's feature tiles. */
+  features?: { icon: 'mic' | 'agents' | 'calendar' | 'screen'; title: string; sub: string }[]
+  /** The permissions screen: a row per permission, live (on, or waiting for System Settings after Allow). */
+  perms?: { id: string; name: string; usedFor: string; on: boolean; waiting: boolean; restart?: boolean }[]
+  /** The music step offers Connect Spotify. */
+  spotify?: boolean
 }
 
 /**

@@ -122,8 +122,8 @@ let noField = false
 let locationSticks = true
 /** Where the Mac is (made up: Provo, Utah). */
 const LOCATION = JSON.parse(fs.readFileSync(new URL('../fixtures/location-provo.json', import.meta.url), 'utf8'))
-/** The assistants' Mac apps installed here: only Claude (the others open their websites). */
-const INSTALLED = [CLAUDE]
+/** The Mac apps installed here: of the assistants only Claude (the others open their websites); and Spotify. */
+const INSTALLED = [CLAUDE, 'com.spotify.client']
 const permissionState = () => ({ microphone: 'granted', speech: 'granted', accessibility: true, calendar: calendarAsked ? 'granted' : 'notDetermined', reminders: calendarAsked ? 'granted' : 'notDetermined', screenRecording: screenAllowed ? 'granted' : 'unknown', location })
 /** A 1×1 JPEG standing in for a window capture. */
 const TINY_JPEG = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='

@@ -3913,6 +3913,11 @@ const setup = new Setup({
     return (await installedApps()).filter((a) => isAiApp(a) && !ASSISTANT_BUNDLE_IDS.includes(a.bundleId) && !named.has(agentName(a).toLowerCase()) && !agents.some((g) => g.bundleId === a.bundleId))
   },
   installedAssistants,
+  musicApps: async () => {
+    const spotify = helper.ready ? await helper.request<string[]>('apps.installed', { bundleIds: ['com.spotify.client'] }, 5000).catch(() => []) : []
+    return [...(spotify.length ? (['spotify'] as const) : []), 'music' as const]
+  },
+  spotifyReady: () => spotifyReady(),
   addApp: (agents, a) => addAppAgent(agents, a),
   permissions: async () => (helper.ready ? helper.request<PermissionStatus>('permissions') : null),
   askPermission: async (which) => (helper.ready ? helper.request<PermissionStatus>('permissions.ask', { which }, 120_000).catch(() => null) : null),
@@ -7169,9 +7174,10 @@ app.whenReady().then(() => {
     await new Promise((r) => setTimeout(r, 1200))
     if (!getSettings().onboarded && !setup.active) void setup.start({ resume: true })
   })()
-  // Back from System Settings: a setup step waiting for a switch looks again right away.
-  app.on('did-become-active', () => void setup.recheck())
-  app.on('browser-window-focus', () => void setup.recheck())
+  // Back from System Settings: the permissions screen looks again right away; while Watson is away it doesn't check.
+  app.on('did-become-active', () => setup.setFocused(true))
+  app.on('browser-window-focus', () => setup.setFocused(true))
+  app.on('did-resign-active', () => setup.setFocused(false))
   setTimeout(() => void refreshGlance(), 4000)
   setInterval(() => void refreshGlance(), 60_000)
   const keys = secretStatus()

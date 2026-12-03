@@ -2,17 +2,67 @@
 // there is no skipping: the way on is to pick (or type) an answer.
 import { useEffect, useState } from 'react'
 import type { NeuralStatus, SetupStep } from '@shared/types'
-import { Calendar, Check, Hand, Location, Mic, Monitor, Play } from '../components/Icons'
+import { Bubble, Calendar, Check, Hand, Location, Mic, Monitor, Play } from '../components/Icons'
+import { SpotifyConnect } from './SpotifyConnect'
 import { Mascot } from '../components/Mascot'
 import { play } from '../sounds'
 import type { Mood } from '@shared/mascot'
 
 const PERM_ICON: Record<string, React.ReactNode> = {
-  'perm-voice': <Mic size={20} />,
-  'perm-accessibility': <Hand size={20} />,
-  'perm-calendar': <Calendar size={20} />,
-  'perm-location': <Location size={19} />,
-  'perm-screen': <Monitor size={19} />,
+  'perm-voice': <Mic size={16} />,
+  'perm-accessibility': <Hand size={16} />,
+  'perm-calendar': <Calendar size={16} />,
+  'perm-location': <Location size={15} />,
+  'perm-screen': <Monitor size={15} />,
+}
+
+const FEATURE_ICON: Record<string, React.ReactNode> = {
+  mic: <Mic size={15} />,
+  agents: <Bubble size={15} />,
+  calendar: <Calendar size={15} />,
+  screen: <Monitor size={15} />,
+}
+
+/** The permissions screen: one row each, live. Allow asks macOS; if it didn't stick, Open Settings (and Restart). */
+function PermRows({ data }: { data: SetupStep }) {
+  const [asking, setAsking] = useState('')
+  useEffect(() => setAsking(''), [data])
+  const tap = (value: string) => {
+    if (value.startsWith('allow:')) setAsking(value)
+    window.watson.answerSetup(data.id, [value], '')
+  }
+  return (
+    <ul className="setup-perms">
+      {data.perms!.map((p) => (
+        <li key={p.id} className={p.on ? 'perm-row on' : p.waiting ? 'perm-row waiting' : 'perm-row'} data-perm={p.id} title={p.usedFor}>
+          <span className="perm-ic" aria-hidden>
+            {PERM_ICON[p.id]}
+          </span>
+          <span className="perm-name">{p.name}</span>
+          {p.on ? (
+            <span className="perm-on" aria-label="On">
+              <Check size={13} />
+            </span>
+          ) : p.waiting ? (
+            <span className="perm-btns">
+              {p.restart && (
+                <button className="btn small" onClick={() => tap(`restart:${p.id}`)} title="Screen Recording often works only after Watson reopens">
+                  Restart
+                </button>
+              )}
+              <button className="btn small primary" onClick={() => tap(`open:${p.id}`)} title="Switch Watson on there; this row ticks by itself">
+                Open Settings
+              </button>
+            </span>
+          ) : (
+            <button className="btn small primary" disabled={asking === `allow:${p.id}`} onClick={() => tap(`allow:${p.id}`)}>
+              Allow
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** The last card: "All set", plus the natural voice's download while it is still coming (or Try again). */
@@ -97,6 +147,19 @@ export function SetupIntro({ data }: { data: SetupStep }) {
       </div>
       <div className={stage >= 1 ? 'intro-hi show' : 'intro-hi'}>{data.question}</div>
       <p className={stage >= 2 ? 'intro-note show' : 'intro-note'}>{data.note}</p>
+      {data.features && (
+        <ul className={stage >= 2 ? 'intro-features show' : 'intro-features'}>
+          {data.features.map((f) => (
+            <li key={f.title}>
+              <span className="feat-ic" aria-hidden>
+                {FEATURE_ICON[f.icon]}
+              </span>
+              <b>{f.title}</b>
+              <span>{f.sub}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className={stage >= 3 ? 'intro-go show' : 'intro-go'}>
         <button className="btn primary" disabled={sent || stage < 3} onClick={go}>
           {data.options[0]?.label ?? 'Let’s go'}
@@ -110,6 +173,8 @@ export function SetupCard({ data }: { data: SetupStep }) {
   const [picked, setPicked] = useState<string[]>([])
   const [text, setText] = useState('')
   const [sent, setSent] = useState(false)
+  // The same step can turn into its next part (music → Connect Spotify): a fresh question takes taps again.
+  useEffect(() => setSent(false), [data.question])
   const send = (values: string[]) => {
     if (sent) return
     // "Open Settings" can be tapped again (the step stays open until the switch is on).
@@ -119,7 +184,7 @@ export function SetupCard({ data }: { data: SetupStep }) {
   // "None of these" stands alone: picking it clears the others, picking another clears it.
   const toggle = (v: string) =>
     setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : v === 'none' ? ['none'] : [...p.filter((x) => x !== 'none'), v]))
-  const single = !data.multiple && !data.input
+  const single = !data.multiple && !data.input && !data.perms && !data.spotify
 
   return (
     <div className="card setup-card" data-step={data.id}>
@@ -143,6 +208,8 @@ export function SetupCard({ data }: { data: SetupStep }) {
           {data.note}
         </div>
       )}
+      {data.perms && <PermRows data={data} />}
+      {data.spotify && <SpotifyConnect compact />}
       {data.input && (
         <input
           className="setup-input"
@@ -222,9 +289,9 @@ export function SetupCard({ data }: { data: SetupStep }) {
             </button>
           )}
           <button
-            className="btn primary"
-            disabled={sent || (data.input ? !text.trim() : picked.length === 0)}
-            onClick={() => send(data.multiple ? picked : ['ok'])}
+            className="btn primary setup-next"
+            disabled={sent || (data.input ? !text.trim() : data.multiple ? picked.length === 0 : Boolean(data.options[0]?.off))}
+            onClick={() => send(data.multiple ? picked : data.input ? ['ok'] : [data.options[0]?.value ?? 'ok'])}
           >
             {data.multiple ? 'Continue' : ((data.options.find((o) => o.value === 'ok') ?? data.options[0])?.label ?? 'Continue')}
           </button>

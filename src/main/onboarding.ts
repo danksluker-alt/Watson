@@ -3,17 +3,18 @@
 // and widgets have defaults and live in Settings). Nothing is pre-selected and every step needs a
 // tap to move on; closing the panel ends setup. Finishing (or closing) sets `onboarded`.
 //
-// Permissions are asked one step at a time and then checked: macOS doesn't always keep an answer
-// (a location "Allow" that stays undetermined, Screen Recording that needs a reopen, Accessibility
-// that is only ever a switch in System Settings). A step that isn't on afterwards shows "Open
-// Settings" for its exact pane and checks again every 1.5 s (for 2 minutes) and whenever Watson
-// comes to the front, moving on by itself once it is on. The current step is saved, so a restart
+// Permissions are one screen near the end: a row per permission the answers need, each with Allow, then
+// checked live: macOS doesn't always keep an answer (a location "Allow" that stays undetermined, Screen
+// Recording that needs a reopen, Accessibility that is only ever a switch in System Settings). A row that isn't
+// on afterwards shows "Open Settings" for its exact pane (and Restart Watson for Screen Recording); while one
+// waits, Watson checks every 1.5 s (for 2 minutes) only while it is in front, and again whenever it comes back.
+// Nothing waits = no checking. Continue works once every row is on. The current step is saved, so a restart
 // (Restart Watson, or macOS's own "Quit & Reopen") picks up where it was.
 import { PURPOSES, USED_FOR, type Purpose } from './setupPlan'
 import { CHARACTERS, characterOf } from '../shared/voiceCharacters.ts'
 import type { AgentTarget, PermissionStatus, SetupStep, Settings } from '@shared/types'
 import { assistantOf, chooseAssistant } from '@shared/aiApps'
-import { granted, isPermStep, missingFor, PERM_STEPS, planSetup, stepAfter, stepFrom, type PermKey, type PermStepId, type StepId } from './setupPlan'
+import { granted, isPermRow, missingFor, PERM_STEPS, planSetup, rowsToAsk, stepAfter, stepFrom, type PermKey, type PermStepId, type StepId } from './setupPlan'
 
 export type { PermKey }
 
@@ -28,6 +29,10 @@ export type SetupDeps = {
   usePlan?: () => void
   /** Other AI apps found on this Mac (not one of the known assistants) that aren't agents yet. */
   foundApps: () => Promise<{ name: string; bundleId: string }[]>
+  /** The music apps on this Mac (Apple Music is always there; Spotify when installed). */
+  musicApps?: () => Promise<('spotify' | 'music')[]>
+  /** Connect Spotify can be offered (Watson has a Spotify client ID). */
+  spotifyReady?: () => boolean
   /** Bundle ids of the known assistants' Mac apps that are installed (null: couldn't check). */
   installedAssistants: () => Promise<string[] | null>
   addApp: (agents: AgentTarget[], app: { name: string; bundleId: string }) => AgentTarget[]
@@ -36,7 +41,7 @@ export type SetupDeps = {
   askPermission: (which: PermKey) => Promise<PermissionStatus | null>
   /** Opens System Settings at this Privacy & Security pane. */
   openSettings: (pane: string) => void
-  /** A permission step finished with everything on (e.g. location: look up where the Mac is). */
+  /** A permission row came on (e.g. location: look up where the Mac is). */
   granted?: (step: PermStepId) => void
   /** Quits and reopens Watson; setup carries on at the saved step. */
   relaunch: () => void
@@ -44,15 +49,24 @@ export type SetupDeps = {
   finish: (text: string) => void
 }
 
-type Step = { question: string; options: SetupStep['options']; multiple?: boolean; input?: SetupStep['input']; link?: SetupStep['link']; visual?: SetupStep['visual']; note?: string; waiting?: boolean }
+type Step = Omit<SetupStep, 'id' | 'index' | 'total'>
 
-const QUESTIONS: Record<PermStepId, string> = {
-  'perm-voice': 'May I use your microphone and speech recognition?',
-  'perm-accessibility': 'May I use Accessibility?',
-  'perm-calendar': 'May I see your calendar and reminders?',
-  'perm-location': 'May I use your location?',
-  'perm-screen': 'May I see your screen when you ask?',
+/** Each row's name on the permissions screen. */
+const ROW_NAME: Record<PermStepId, string> = {
+  'perm-voice': 'Microphone and speech',
+  'perm-accessibility': 'Accessibility',
+  'perm-calendar': 'Calendar and reminders',
+  'perm-location': 'Location',
+  'perm-screen': 'Screen',
 }
+
+/** What Watson can do, on the first card (Watson's own words; four at most). */
+const FEATURES: NonNullable<SetupStep['features']> = [
+  { icon: 'mic', title: 'Talk or type', sub: 'Ask anything, dictate anywhere' },
+  { icon: 'agents', title: 'Your AIs', sub: 'Hands requests to Claude, ChatGPT…' },
+  { icon: 'calendar', title: 'Your day', sub: 'Calendar, reminders, timers' },
+  { icon: 'screen', title: 'Your screen', sub: 'Questions about what you see' },
+]
 
 /** The status fields one macOS request answers. */
 const ASKS: Record<PermKey, (keyof PermissionStatus)[]> = {
@@ -79,8 +93,15 @@ export class Setup {
   private appOptions: SetupStep['options'] = []
   private found: { name: string; bundleId: string }[] = []
   private installed: string[] | null = null
-  /** The permission step asked macOS and is now waiting for the switch in System Settings. */
-  private waiting = false
+  /** The permissions screen's rows (fixed when it opens, so a row turning on stays as a tick). */
+  private rows: PermStepId[] = []
+  /** Rows that asked macOS and now wait for the switch in System Settings. */
+  private waitingRows = new Set<PermStepId>()
+  /** Watson is in front (checking runs only then). */
+  private focused = true
+  private musicApps: ('spotify' | 'music')[] = []
+  /** Spotify was picked on the music step: the same step offers Connect Spotify. */
+  private musicConnect = false
   private poll: ReturnType<typeof setInterval> | null = null
   private pollUntil = 0
   private checking = false
@@ -103,6 +124,10 @@ export class Setup {
     this.perms = await d.permissions().catch(() => null)
     this.found = await d.foundApps().catch(() => [])
     this.installed = await d.installedAssistants().catch(() => null)
+    this.musicApps = (await d.musicApps?.().catch(() => null)) ?? []
+    this.musicConnect = false
+    this.rows = []
+    this.waitingRows.clear()
     const hasApp = (a: AgentTarget) => Boolean(this.installed && assistantOf(a)?.bundleIds.some((b) => this.installed!.includes(b)))
     // One chip per assistant (its Mac app if installed, else its website); installed apps first.
     const ordered = [...s.agents.filter(hasApp), ...s.agents.filter((a) => !hasApp(a))]
@@ -116,7 +141,6 @@ export class Setup {
     this.purposes = resumeAt ? (s.setupPurposes ?? null) : null
     // Before the assistants are picked, Accessibility isn't planned (unless there is nothing to pick).
     this.agentsPicked = (Boolean(resumeAt) || !this.appOptions.length) && s.agents.some((a) => a.enabled)
-    this.waiting = false
     this.replan()
     const first = stepFrom(this.plan, resumeAt)
     this.active = true
@@ -133,39 +157,44 @@ export class Setup {
       wantsName: this.wantsName,
       agentsPicked: this.agentsPicked,
       purposes: this.purposes,
+      musicApps: this.musicApps.length,
     })
+  }
+
+  private planInput() {
+    return { hasApiKey: this.deps.hasApiKey(), perms: this.perms, hasAppChoices: this.appOptions.length > 0, wantsName: this.wantsName, agentsPicked: this.agentsPicked, purposes: this.purposes, musicApps: this.musicApps.length }
   }
 
   private go(id: StepId) {
     this.at = id
-    this.waiting = false
+    this.waitingRows.clear()
+    this.musicConnect = false
     this.stopPolling()
+    if (id === 'permissions') this.rows = rowsToAsk(this.planInput())
     // Saved with the step: a restart (or quitting) in the middle carries on here next time.
     this.deps.save({ setupAt: id, onboarded: false })
     this.deps.show(this.view())
   }
 
   private step(id: StepId): Step {
-    if (isPermStep(id)) {
-      const p = PERM_STEPS[id]
-      const later = p.essential ? [] : [{ value: 'later', label: 'Not now' }]
-      if (!this.waiting) return { question: QUESTIONS[id], note: USED_FOR[id], visual: 'permission', options: [{ value: 'allow', label: 'Allow' }, ...later] }
-      const off = missingFor(id, this.perms)
-      const names = (off.length ? off : p.fields).map((f) => f.name).join(' and ')
-      const note = p.restart
-        ? `macOS hasn’t turned on ${names} for me yet. Open Settings and switch Watson on. If macOS asks, choose Quit & Reopen, or tap Restart Watson; I’ll carry on right here.`
-        : `macOS hasn’t turned on ${names} for me yet. Open Settings and switch Watson on; I’ll carry on by myself.`
-      return {
-        question: QUESTIONS[id],
-        visual: 'permission',
-        waiting: true,
-        note,
-        options: [{ value: 'open', label: 'Open Settings' }, ...(p.restart ? [{ value: 'restart', label: 'Restart Watson' }] : []), ...later],
-      }
-    }
     switch (id) {
       case 'intro':
-        return { question: 'Hi, I’m Watson.', note: 'I’ll live up here and help with anything on your Mac. A few quick questions to set me up: it takes about a minute.', options: [{ value: 'go', label: 'Let’s go' }] }
+        return { question: 'Hi, I’m Watson.', note: 'A few quick questions and I’m ready: about a minute.', features: FEATURES, options: [{ value: 'go', label: 'Let’s go' }] }
+      case 'music':
+        if (this.musicConnect)
+          return { question: 'Connect Spotify so I play exactly what you ask for?', spotify: true, options: [{ value: 'done', label: 'Continue' }] }
+        return {
+          question: 'Which music app do you use?',
+          options: this.musicApps.map((m) => ({ value: m, label: m === 'spotify' ? 'Spotify' : 'Apple Music' })),
+        }
+      case 'permissions': {
+        const perms = this.rows.map((r) => {
+          const p = PERM_STEPS[r]
+          const on = missingFor(r, this.perms).length === 0
+          return { id: r, name: ROW_NAME[r], usedFor: USED_FOR[r], on, waiting: !on && this.waitingRows.has(r), ...(p.restart ? { restart: true } : {}) }
+        })
+        return { question: 'Last, a few switches on your Mac.', perms, options: [{ value: 'continue', label: 'Continue', ...(perms.every((x) => x.on) ? {} : { off: true }) }] }
+      }
       case 'voice':
         return {
           question: 'Which voice shall I speak with? Tap ▶ to hear each one.',
@@ -245,6 +274,7 @@ export class Setup {
     for (let i = 0; this.checking && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
     if (!this.active || this.busy || stepId !== this.at) return
     const step = this.step(this.at)
+    if (this.at === 'permissions') return this.permAnswer(values[0] ?? '')
     // The key step can also be answered by choosing the Claude plan instead of a key.
     const valid = step.input ? text.trim().length > 0 || (values[0] === 'plan' && step.options.some((o) => o.value === 'plan')) : values.length > 0 && values.every((v) => step.options.some((o) => o.value === v))
     if (!valid) return
@@ -265,40 +295,20 @@ export class Setup {
   private async apply(id: StepId, values: string[], text: string): Promise<boolean> {
     const d = this.deps
     const v = values[0]
-    if (isPermStep(id)) {
-      if (v === 'later') return false
-      if (v === 'restart') {
-        console.log('[watson] setup: restarting to apply a permission')
-        d.relaunch()
-        return true
-      }
-      if (v === 'open') {
-        const off = missingFor(id, this.perms)
-        d.openSettings((off[0] ?? PERM_STEPS[id].fields[0]).pane)
-        this.startPolling()
-        return true
-      }
-      // Allow: macOS's own prompts, one after the other, then a check.
-      for (const key of PERM_STEPS[id].asks) {
-        // Already on (e.g. the microphone, with only speech recognition missing): not asked again.
-        const fields = ASKS[key]
-        if (this.perms && fields.every((f) => granted(this.perms![f]))) continue
-        const p = await d.askPermission(key).catch(() => null)
-        if (p) this.perms = p
-      }
-      if (!missingFor(id, this.perms).length) {
-        d.granted?.(id)
-        return false
-      }
-      console.log(`[watson] setup: ${id} not on after asking`)
-      this.waiting = true
-      d.show(this.view())
-      this.startPolling()
-      return true
-    }
     switch (id) {
       case 'intro':
         return false
+      case 'music':
+        if (this.musicConnect) return false
+        d.save({ musicApp: v === 'spotify' ? 'spotify' : 'music' })
+        if (v === 'spotify' && d.spotifyReady?.()) {
+          this.musicConnect = true
+          d.show(this.view())
+          return true
+        }
+        return false
+      case 'permissions':
+        return true
       case 'voice':
         d.save({ voiceCharacter: characterOf(v) })
         return false
@@ -376,11 +386,59 @@ export class Setup {
     this.go(next)
   }
 
+  /** A row's button: Allow (macOS's own prompts, then a check), Open Settings, Restart Watson; or Continue. */
+  private async permAnswer(value: string) {
+    const d = this.deps
+    const [what, row] = value.split(':') as [string, string | undefined]
+    if (what === 'continue') {
+      if (this.rows.some((r) => missingFor(r, this.perms).length)) return
+      this.stopPolling()
+      return this.advance()
+    }
+    if (!row || !isPermRow(row) || !this.rows.includes(row)) return
+    if (what === 'restart') {
+      if (!PERM_STEPS[row].restart) return
+      console.log('[watson] setup: restarting to apply a permission')
+      return d.relaunch()
+    }
+    if (what === 'open') {
+      const off = missingFor(row, this.perms)
+      d.openSettings((off[0] ?? PERM_STEPS[row].fields[0]).pane)
+      this.waitingRows.add(row)
+      d.show(this.view())
+      return this.startPolling()
+    }
+    if (what !== 'allow') return
+    this.busy = true
+    try {
+      for (const key of PERM_STEPS[row].asks) {
+        // Already on (e.g. the microphone, with only speech recognition missing): not asked again.
+        if (this.perms && ASKS[key].every((f) => granted(this.perms![f]))) continue
+        const p = await d.askPermission(key).catch(() => null)
+        if (p) this.perms = p
+      }
+    } finally {
+      this.busy = false
+    }
+    if (!this.active || this.at !== 'permissions') return
+    if (!missingFor(row, this.perms).length) {
+      d.granted?.(row)
+      this.waitingRows.delete(row)
+    } else {
+      console.log(`[watson] setup: ${row} not on after asking`)
+      this.waitingRows.add(row)
+      this.startPolling()
+    }
+    d.show(this.view())
+  }
+
+  /** Checks run only while a row waits for System Settings and Watson is in front. */
   private startPolling() {
+    if (!this.waitingRows.size || !this.focused) return
     this.pollUntil = Date.now() + POLL_FOR_MS
     if (this.poll) return
     this.poll = setInterval(() => {
-      if (Date.now() > this.pollUntil) return this.stopPolling()
+      if (Date.now() > this.pollUntil || !this.waitingRows.size || !this.focused) return this.stopPolling()
       void this.recheck()
     }, POLL_MS)
   }
@@ -390,24 +448,32 @@ export class Setup {
     this.poll = null
   }
 
-  /** Looks again at a permission step waiting for System Settings (also when Watson comes to the front). */
+  /** Watson left the front (checking stops) or came back (one check now, and checking again while a row waits). */
+  setFocused(on: boolean) {
+    this.focused = on
+    if (!on) return this.stopPolling()
+    void this.recheck()
+    this.startPolling()
+  }
+
+  /** Looks again at the rows waiting for System Settings; a row that came on turns into a tick. */
   async recheck() {
-    if (!this.active || !this.waiting || this.checking || this.busy || !isPermStep(this.at)) return
-    const id = this.at
+    if (!this.active || this.at !== 'permissions' || !this.waitingRows.size || this.checking || this.busy) return
     this.checking = true
     try {
       const p = await this.deps.permissions().catch(() => null)
-      if (!this.active || this.at !== id || !this.waiting || this.busy || !p) return
+      if (!this.active || this.at !== 'permissions' || this.busy || !p) return
       this.perms = p
-      if (missingFor(id, p).length) {
-        if (!this.poll) this.startPolling()
-        return
+      let changed = false
+      for (const r of [...this.waitingRows]) {
+        if (missingFor(r, p).length) continue
+        console.log(`[watson] setup: ${r} is on now`)
+        this.deps.granted?.(r)
+        this.waitingRows.delete(r)
+        changed = true
       }
-      console.log(`[watson] setup: ${id} is on now`)
-      this.deps.granted?.(id)
-      this.waiting = false
-      this.stopPolling()
-      await this.advance()
+      if (!this.waitingRows.size) this.stopPolling()
+      if (changed) this.deps.show(this.view())
     } finally {
       this.checking = false
     }

@@ -289,12 +289,14 @@
   build with `scripts/tts-smoke.mjs`. electron-builder unpacks `onnxruntime-node/bin` and drops its
   Windows/Linux binaries.
 - First-run setup: `planSetup` (`src/main/setupPlan.ts`, pure, unit-tested) decides the steps, re-planned
-  after every answer: address → name → key → `perm-voice` (mic + speech, Allow only) → talk → wake → apps →
-  `perm-accessibility` (only if assistants picked) → `perm-calendar` (+ reminders) → `perm-location` →
-  `perm-screen`. Granted permissions are never asked. After Allow the step checks; if macOS didn't keep it
-  (seen: location Allow stayed undetermined) it shows Open Settings (exact pane via `openPrivacy`), polls
-  `permissions` every 1.5 s for 2 min and on app focus, and moves on by itself. Screen adds Restart Watson
-  (`relaunchWatson`); `setupAt` (with `onboarded: false`) is saved per step so a restart resumes there.
+  after every answer: intro (four `features` tiles) → address → name → voice → look → purpose → key → talk → wake → apps →
+  `music` (only with a choice: Spotify installed + Apple Music; Spotify then offers `SpotifyConnect` on the same card when
+  `spotifyReady`) → `permissions`: one screen, a row per `wantedRows` permission still off when it opened (`rowsToAsk`:
+  voice always, Accessibility for AIs/apps, calendar, location, screen by purpose; granted ones are never asked). A row:
+  Allow (macOS prompts) → ✓, or if macOS didn't keep it (seen: location Allow stayed undetermined) Open Settings (exact pane
+  via `openPrivacy`) and for Screen Restart (`relaunchWatson`). Checks every 1.5 s for 2 min only while a row waits and
+  Watson is in front (`setFocused`: did-resign-active stops, focus re-checks at once). Continue is off until every row is
+  on; no Not now/Skip. `setupAt` (with `onboarded: false`) is saved per step so a restart resumes there.
   The last card (`id: 'done'`, `SetupDone`) shows the natural voice download / Try again. On helper ready,
   mic/speech are asked only once onboarded (setup asks otherwise).
 - Installer: `npm run dist` = helper + build + `--dir` + `sign-adhoc.sh` + `scripts/make-dmg.sh` →
@@ -944,8 +946,8 @@
   last minute outranks AI work. Gestures (`src/shared/gestures.ts`, island `onWheel`): pull down = dashboard, push up =
   dismiss an idle answer (after the panel's own scrolling), sideways over a song = next/previous. `hoverDelay` setting.
 - Setup asks `purpose` (multi, nothing pre-selected) after look: calendar / apps / screen / local; only those permission
-  steps are planned (Accessibility also when AIs are picked); each permission step's note says what it's used for
-  (`USED_FOR`). `setupPurposes` is saved.
+  rows are planned (Accessibility also when AIs are picked); each row's tooltip says what it's used for (`USED_FOR`).
+  `setupPurposes` is saved.
 - Notch marks: without a camera housing (`realNotch` false: `notchWidths(housing).min === 0`) Watson's face is the only mark
   (`faceOnly`: centred at rest, leading any words, no orb); a real notch keeps orb + face (`.pill-core.pair`) at rest and
   shows nothing in the centre while a peek (song, timer, hand-off) is up. Without a housing, hover adds `QUICK_ROOM` (76)

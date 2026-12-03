@@ -1,18 +1,20 @@
 // Which first-run setup steps to show, in order. Pure (no Electron) so it can be unit-tested.
-// A permission step appears only while that permission isn't granted, so anything already allowed
-// is never asked; the list is worked out again after every answer.
+// Permissions are one step (`permissions`), a row per permission the user's answers need; it appears only while one
+// of them isn't granted, so anything already allowed is never asked. The list is worked out again after every answer.
 import type { PermissionStatus } from '../shared/types'
 
 export type PermKey = 'microphone' | 'speech' | 'accessibility' | 'calendar' | 'screen' | 'location'
+/** A row of the permissions step (one or two macOS permissions that go together). */
 export type PermStepId = 'perm-voice' | 'perm-accessibility' | 'perm-calendar' | 'perm-location' | 'perm-screen'
+export const ROWS: PermStepId[] = ['perm-voice', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen']
 
 /** Every step there can be, in the order they are asked. */
-export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'purpose', 'key', 'perm-voice', 'talk', 'wake', 'apps', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen'] as const
+export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'purpose', 'key', 'talk', 'wake', 'apps', 'music', 'permissions'] as const
 export type StepId = (typeof ORDER)[number]
 
 type Field = keyof PermissionStatus
 
-/** What each permission step asks macOS for, which fields say it is on, and their System Settings panes. */
+/** What each permission row asks macOS for, which fields say it is on, and their System Settings panes. */
 export const PERM_STEPS: Record<PermStepId, { asks: PermKey[]; fields: { field: Field; pane: string; name: string }[]; essential?: boolean; restart?: boolean }> = {
   'perm-voice': {
     asks: ['microphone', 'speech'],
@@ -35,7 +37,7 @@ export const PERM_STEPS: Record<PermStepId, { asks: PermKey[]; fields: { field: 
   'perm-screen': { asks: ['screen'], fields: [{ field: 'screenRecording', pane: 'ScreenCapture', name: 'Screen Recording' }], restart: true },
 }
 
-export const isPermStep = (id: string): id is PermStepId => id in PERM_STEPS
+export const isPermRow = (id: string): id is PermStepId => id in PERM_STEPS
 
 export const granted = (v: string | boolean | undefined) => v === true || v === 'granted'
 
@@ -56,6 +58,8 @@ export type PlanInput = {
   agentsPicked: boolean
   /** What the user said they'll use Watson for (null = not answered yet: every permission may still be asked). */
   purposes?: Purpose[] | null
+  /** Music apps on this Mac (the music step only when there is a choice). */
+  musicApps?: number
 }
 
 /** "What will you use me for?": each purpose names the permissions it needs, so only those are asked. */
@@ -67,7 +71,7 @@ export const PURPOSES: { value: Purpose; label: string; sub: string }[] = [
   { value: 'local', label: 'Weather and nearby', sub: 'Local weather and answers about where I am' },
 ]
 
-/** What each permission is used for, in the user's terms (shown on its step). */
+/** What each permission is used for, in the user's terms (the row's tooltip). */
 export const USED_FOR: Record<PermStepId, string> = {
   'perm-voice': 'So you can talk to me and dictate anywhere. Both stay on this Mac.',
   'perm-accessibility': 'To hand off to your AIs, type and use menus in your apps, arrange windows and read notifications.',
@@ -76,10 +80,26 @@ export const USED_FOR: Record<PermStepId, string> = {
   'perm-screen': 'For questions about what’s on your screen and your desktop widgets. macOS calls it Screen Recording; nothing is recorded.',
 }
 
-export function planSetup(i: PlanInput): StepId[] {
-  const need = (id: PermStepId) => Boolean(i.perms) && missingFor(id, i.perms).length > 0
-  // Before the purposes are picked every one may still come; after, only the chosen ones.
+/** The permission rows these answers need, in order (granted or not). */
+export function wantedRows(i: PlanInput): PermStepId[] {
   const wants = (p: Purpose) => !i.purposes || i.purposes.includes(p)
+  const want: Record<PermStepId, boolean> = {
+    'perm-voice': true,
+    'perm-accessibility': i.agentsPicked || Boolean(i.purposes?.includes('apps')),
+    'perm-calendar': wants('calendar'),
+    'perm-location': wants('local'),
+    'perm-screen': wants('screen'),
+  }
+  return ROWS.filter((r) => want[r])
+}
+
+/** The rows still to turn on (none when the helper couldn't be asked: Settings has them). */
+export function rowsToAsk(i: PlanInput): PermStepId[] {
+  if (!i.perms) return []
+  return wantedRows(i).filter((r) => missingFor(r, i.perms).length > 0)
+}
+
+export function planSetup(i: PlanInput): StepId[] {
   const show: Record<StepId, boolean> = {
     intro: true,
     address: true,
@@ -87,15 +107,12 @@ export function planSetup(i: PlanInput): StepId[] {
     look: true,
     name: i.wantsName,
     key: !i.hasApiKey,
-    'perm-voice': need('perm-voice'),
     talk: true,
     wake: true,
     apps: i.hasAppChoices,
     purpose: true,
-    'perm-accessibility': (i.agentsPicked || Boolean(i.purposes?.includes('apps'))) && need('perm-accessibility'),
-    'perm-calendar': wants('calendar') && need('perm-calendar'),
-    'perm-location': wants('local') && need('perm-location'),
-    'perm-screen': wants('screen') && need('perm-screen'),
+    music: (i.musicApps ?? 0) > 1,
+    permissions: rowsToAsk(i).length > 0,
   }
   return ORDER.filter((id) => show[id])
 }
