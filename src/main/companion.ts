@@ -17,6 +17,7 @@ export class Companion {
   private saved: Saved = {}
   private file = path.join(app.getPath('userData'), 'companion.json')
   private closing = false
+  private hideTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     private make: MakeWindow,
@@ -61,10 +62,14 @@ export class Companion {
   }
 
   open(): void {
+    // Popped out again while flying back: the pending hide is called off and it grows out again.
+    const wasClosing = this.closing
+    if (this.hideTimer) clearTimeout(this.hideTimer)
+    this.hideTimer = null
     this.closing = false
     const to = this.target()
     if (this.win && !this.win.isDestroyed()) {
-      if (!this.win.isVisible()) this.grow(to)
+      if (!this.win.isVisible() || wasClosing) this.grow(to)
       this.win.focus()
       this.onChange(true)
       return
@@ -129,7 +134,8 @@ export class Companion {
     if (!win || win.isDestroyed() || !win.isVisible()) return this.onChange(false)
     this.closing = true
     win.setBounds(this.from(), true)
-    setTimeout(() => {
+    this.hideTimer = setTimeout(() => {
+      this.hideTimer = null
       if (!win.isDestroyed()) win.hide()
       this.closing = false
       this.onChange(false)

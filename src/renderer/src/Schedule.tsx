@@ -37,6 +37,8 @@ export function EventsCard({
   const [open, setOpen] = useState<string | null>(null)
   // A just-made event (double-click) opens as soon as Calendar shows it.
   const [fresh, setFresh] = useState<CalEvent | null>(null)
+  // Which opened event is one just made (kept after Calendar shows it, so Cancel still takes it out again).
+  const [madeKey, setMadeKey] = useState<string | null>(null)
   const list = events ?? []
   const dayKey = now.toDateString()
   const days = useMemo(() => {
@@ -48,9 +50,10 @@ export function EventsCard({
   useEffect(() => {
     if (fresh && list.some((e) => keyOf(e) === keyOf(fresh))) setFresh(null)
   }, [list, fresh])
-  const toggle = (e: CalEvent) => setOpen((o) => (o === keyOf(e) ? null : keyOf(e)))
+  const toggle = (e: CalEvent) => (setMadeKey(null), setOpen((o) => (o === keyOf(e) ? null : keyOf(e))))
   const made = (e: CalEvent) => {
     setFresh(e)
+    setMadeKey(keyOf(e))
     setOpen(keyOf(e))
   }
   // The next three days share one hour range: from their first event to their last (at least six hours).
@@ -81,7 +84,7 @@ export function EventsCard({
       {events === null ? (
         <div className="card-skeleton" aria-hidden />
       ) : (
-        <div className="cal-day">
+        <div className="sched-day">
           <div className="cal-widget">
             <section className="cal-today" aria-label="Today">
               <header className="cal-dayhead today">
@@ -113,7 +116,7 @@ export function EventsCard({
                 exit={{ opacity: 0, height: 0, scale: 0.97, y: -6, transition: { duration: 0.24, ease: [0.4, 0, 0.2, 1] } }}
                 style={{ transformOrigin: '50% 0%', overflow: 'hidden' }}
               >
-                <EventEditor e={opened} fresh={fresh !== null && keyOf(fresh) === keyOf(opened)} onDone={() => setOpen(null)} />
+                <EventEditor e={opened} fresh={madeKey === keyOf(opened)} onDone={() => (setOpen(null), setMadeKey(null))} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -180,18 +183,20 @@ function DayGrid({
   const [pending, setPending] = useState<Map<string, { start: number; end: number }>>(new Map())
   const [err, setErr] = useState('')
   const all = columns.flatMap((c) => c.events)
-  useEffect(() => setPending(new Map()), [all.length, all.map(keyOf).join(',')])
+  useEffect(() => setPending(new Map()), [all.length, all.map((e) => `${keyOf(e)}@${e.start}-${e.end}`).join(',')])
 
   const startDrag = (x: React.PointerEvent, e: CalEvent, mode: 'move' | 'end') => {
     if (x.button !== 0) return
     x.stopPropagation()
-    const el = (mode === 'end' ? (x.currentTarget as HTMLElement).parentElement : x.currentTarget) as HTMLElement
-    el.setPointerCapture(x.pointerId)
+    // Listened for on the window: an event dragged past the grid's edge stops being drawn (its element goes away), and
+    // the drag must still end.
+    const pid = x.pointerId
     const y0 = x.clientY
     let moved = false
     let last = { dStart: 0, dEnd: 0 }
     const k = keyOf(e)
     const onMove = (m: PointerEvent) => {
+      if (m.pointerId !== pid) return
       if (!e.editable || !e.id) return
       const dy = m.clientY - y0
       if (!moved && Math.abs(dy) < 4) return
@@ -201,10 +206,11 @@ function DayGrid({
       last = mode === 'move' ? { dStart: mins, dEnd: mins } : { dStart: 0, dEnd: Math.max(mins, 15 - len) }
       setDrag({ key: k, ...last })
     }
-    const onUp = () => {
-      el.removeEventListener('pointermove', onMove)
-      el.removeEventListener('pointerup', onUp)
-      el.removeEventListener('pointercancel', onUp)
+    const onUp = (u: PointerEvent) => {
+      if (u.pointerId !== pid) return
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
       setDrag(null)
       if (!moved) return onOpen(e)
       if (!last.dStart && !last.dEnd) return
@@ -220,9 +226,9 @@ function DayGrid({
         })
       })
     }
-    el.addEventListener('pointermove', onMove)
-    el.addEventListener('pointerup', onUp)
-    el.addEventListener('pointercancel', onUp)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
   }
 
   const make = async (x: React.MouseEvent, day: number) => {
@@ -301,13 +307,14 @@ function DayGrid({
 }
 
 /** One event, opened in place: change it and Save (straight into Calendar), or Delete with a second click. */
-function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDone: () => void }) {
+function EventEditor({ e, fresh: freshProp, onDone }: { e: CalEvent; fresh?: boolean; onDone: () => void }) {
+  // Fixed when the editor opens: a reload that brings the new event in must not turn it into an ordinary one.
+  const [fresh] = useState(Boolean(freshProp))
   const [d, setD] = useState<EventDraft>(() => draftOf(e))
   const [cals, setCals] = useState<Cal[]>([])
   const [span, setSpan] = useState<'this' | 'future'>('this')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [sure, setSure] = useState(false)
   const first = useRef<HTMLInputElement>(null)
   const editable = Boolean(e.editable && e.id)
   useEffect(() => {
@@ -315,12 +322,7 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
     first.current?.focus()
     // A new event's "New Event" is selected, so typing names it.
     if (fresh) first.current?.select()
-  }, [editable, fresh])
-  useEffect(() => {
-    if (!sure) return
-    const t = setTimeout(() => setSure(false), 4000)
-    return () => clearTimeout(t)
-  }, [sure])
+  }, [editable])
   const choices = useMemo(() => cals.filter((c) => c.editable || c.name === e.calendar), [cals, e.calendar])
   const { change, error } = changeOf(e, d)
   const dirty = changed(change)
@@ -340,11 +342,12 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
     if (fresh) void window.watson.deleteEvent(e)
     onDone()
   }
+  // Asks with Watson's OK card first (shown at the top of the dashboard); Cancel there leaves the event as it was.
   const remove = async () => {
-    if (!sure) return setSure(true)
     setBusy(true)
     const r = await window.watson.deleteEvent(e, span)
     setBusy(false)
+    if (r.declined) return
     if (!r.ok) return setErr(r.error ?? 'Calendar didn’t delete it.')
     onDone()
   }
@@ -445,8 +448,8 @@ function EventEditor({ e, fresh, onDone }: { e: CalEvent; fresh?: boolean; onDon
         </div>
       )}
       {(err || (error && dirty)) && <p className="ev-err">{err || error}</p>}
-      <button type="button" className={`ev-delete${sure ? ' sure' : ''}`} onClick={() => void remove()} disabled={busy}>
-        {sure ? 'Tap again to delete' : 'Delete Event'}
+      <button type="button" className="ev-delete" onClick={() => void remove()} disabled={busy}>
+        Delete Event
       </button>
     </form>
   )

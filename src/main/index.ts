@@ -79,7 +79,7 @@ import { dialog } from 'electron'
 import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
-import { codingAgents } from './codingAgents'
+import { codingAgents, codingHistory } from './codingAgents'
 import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
 import { addNote, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
 import { atWork, workChatOf } from '@shared/workChat'
@@ -5958,9 +5958,22 @@ function registerIpc() {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   })
+  // Events made here by a double-click (still only a draft to you): Cancel takes them out again without a card.
+  const madeOnToday = new Set<string>()
   ipcMain.handle('today:deleteEvent', async (_e, ev: unknown, span: unknown) => {
     try {
-      await deleteEvent(helper, eventRef(ev), span === 'future' ? 'future' : 'this')
+      const ref = eventRef(ev)
+      const all = span === 'future' ? 'future' : 'this'
+      const o = (ev && typeof ev === 'object' ? ev : {}) as Record<string, unknown>
+      const title = typeof o.title === 'string' ? o.title.slice(0, 200) : 'this event'
+      const draft = ref.id !== undefined && madeOnToday.has(ref.id) && all === 'this'
+      if (!draft) {
+        const when = typeof o.start === 'number' ? new Date(o.start).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+        const body = `${title}${when ? ` · ${when}` : ''}${all === 'future' ? ' (and every later one)' : ''}`
+        if (!(await confirm('Delete this event?', body, 'Delete', { payload: { delete: ref, span: all } }))) return { ok: false, declined: true }
+      }
+      if (ref.id) madeOnToday.delete(ref.id)
+      await deleteEvent(helper, ref, all)
       console.log('[watson] today: event deleted')
       dashboardChanged()
       return { ok: true }
@@ -5972,6 +5985,7 @@ function registerIpc() {
     try {
       if (typeof start !== 'number' || typeof end !== 'number' || !Number.isFinite(start) || !Number.isFinite(end)) throw new Error('That time can’t be read.')
       const ev = await addEventAt(helper, typeof title === 'string' && title.trim() ? title.trim().slice(0, 300) : 'New Event', start, end)
+      if (ev?.id) madeOnToday.add(ev.id)
       console.log('[watson] today: event added')
       dashboardChanged()
       return { ok: true, event: ev }
@@ -5993,7 +6007,7 @@ function registerIpc() {
   })
   ipcMain.handle('notes:save', async (_e, id: unknown, text: unknown) => {
     try {
-      const data = await setNoteText(String(id ?? ''), String(text ?? '').slice(0, 20_000))
+      const data = await setNoteText(String(id ?? ''), String(text ?? ''))
       console.log('[watson] a note was edited from its widget')
       dashboard.forget('notes')
       dashboardChanged()
@@ -6690,6 +6704,8 @@ app.whenReady().then(() => {
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
   // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
   codingAgents.start({ announce: (said, from) => quietNews(from ?? 'Claude Code', said, null), changed: (coding) => store.set({ coding }) })
+  // How much you code with each AI (for its role): counted in the background now, so the first read has it.
+  if (!process.env.WATSON_FAKE_OS) codingHistory()
   ipcMain.handle('coding:refreshLimits', async () => {
     await codingAgents.refreshClaudeUsage()
     return codingAgents.view()

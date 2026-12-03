@@ -902,7 +902,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   if (process.env.E2E_SHOTS !== 'off') await (await win.$('.today-card2.k-events')).screenshot({ path: path.join(shots, '93j-today-schedule.png') })
   // Open it: title and times, Save goes straight into Calendar (the helper's calendar.update).
   await win.click(ev('Dinner with Sam'))
-  await win.waitForSelector('.cal-day .ev-edit .ev-title', { timeout: 3000 })
+  await win.waitForSelector('.sched-day .ev-edit .ev-title', { timeout: 3000 })
   await win.fill('.ev-edit .ev-title', 'Dinner with Sam and Ana')
   await win.fill('.ev-edit input[aria-label="Starts"]', '18:00')
   await win.fill('.ev-edit input[aria-label="Ends"]', '19:15')
@@ -951,12 +951,12 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await win.keyboard.press('Enter')
   await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === made.id && u.title === 'Haircut') ?? null, 5000)
   await win.waitForSelector(ev('Haircut'), { timeout: 5000 })
-  // Delete: the first click only asks.
+  // Delete: Watson's OK card asks first (at the top of the dashboard).
   await win.click(ev('Dinner with Sam and Ana'))
   await win.click('.ev-edit .ev-delete')
-  await win.waitForSelector('.ev-edit .ev-delete.sure', { timeout: 2000 })
-  assert(!(await helper('/state')).calendarDeletes.length, 'deleted on the first click')
-  await win.click('.ev-edit .ev-delete.sure')
+  await win.waitForSelector('.needs-you .btn.primary', { timeout: 4000 })
+  assert(!(await helper('/state')).calendarDeletes.length, 'deleted before the OK')
+  await win.click('.needs-you .btn.primary')
   await until(async () => (await helper('/state')).calendarDeletes.length === 1 || null, 5000)
   await win.waitForSelector(ev('Dinner with Sam and Ana'), { state: 'detached', timeout: 5000 })
   // By voice: a change goes in without a card; a delete asks first.
@@ -970,7 +970,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await overlay.click('.confirm-dock .btn.primary, .confirm .btn.primary')
   await until(async () => (await helper('/state')).calendarDeletes.includes('fx6') || null, 8000)
   await overlay.evaluate(() => window.watson.dismiss())
-  return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Haircut", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
+  return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Haircut", deleted after the OK; by voice: moved the investor call to 11, then deleted it after the OK'
 })
 
 await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {
@@ -2182,7 +2182,7 @@ await scenario('AirPods connecting: a quiet note on the resting pill (icon, Conn
     const restW = await overlay.evaluate(() => (window.watson.getState().then((s) => s.layout?.housing ?? 0)))
     await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro', battery: 74 })
     await overlay.waitForSelector('.notch-peek.quiet .pill-flash-icon.headphones', { timeout: 4000 })
-    assert((await overlay.textContent('.notch-peek .peek-right')) === '74%', 'no battery in the notch')
+    assert(await overlay.$('.notch-peek .peek-right .battery-bars[aria-label="Battery 74%"]'), 'no battery in the notch')
     await sleep(900)
     const now = await island()
     assert(now.w <= (restW ? restW + 2 * 44 : 124) + 1 && now.h <= Math.max(rest.h, 32), `the notch grew: ${JSON.stringify(rest)} → ${JSON.stringify(now)}`)
@@ -2192,7 +2192,7 @@ await scenario('AirPods connecting: a quiet note on the resting pill (icon, Conn
     await overlay.evaluate(() => window.watson.setPillShape('circle'))
     await sleep(900)
   }
-  return '"Connected · 74%" with an earbuds icon on the pill, then gone by itself; in the notch the icon and 74% at its resting size'
+  return '"Connected · 74%" with an earbuds icon on the pill, then gone by itself; in the notch the icon and battery bars at its resting size'
 })
 
 await scenario('Now playing: the song in the pill, play/pause and next on hover, the notch peeks sideways', async () => {

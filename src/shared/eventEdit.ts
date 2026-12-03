@@ -27,6 +27,12 @@ export function draftOf(e: CalEvent): EventDraft {
   return { title: e.title, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end), endDate: dateInput(lastDay), allDay: e.allDay, location: e.location ?? '', calendar: e.calendar }
 }
 
+/** Whole local days since the epoch (a calendar day, whatever the time or a daylight-saving change). */
+const dayIndex = (ms: number) => {
+  const d = new Date(ms)
+  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000)
+}
+
 /** Only what changed, or why it can't be saved. Nothing changed = an empty change. */
 export function changeOf(e: CalEvent, d: EventDraft): { change: EventChange; error?: string } {
   const change: EventChange = {}
@@ -42,8 +48,16 @@ export function changeOf(e: CalEvent, d: EventDraft): { change: EventChange; err
   } else {
     start = fromInputs(d.date, d.start)
     end = fromInputs(d.date, d.end)
+    // A timed event over several days (a conference Mon 9:00 – Wed 17:00) keeps its days: the form has one date, so
+    // the end stays as many days after the start as it was.
+    const days = e.allDay ? 0 : dayIndex(e.end) - dayIndex(e.start)
+    if (!Number.isNaN(end) && days > 0) {
+      const x = new Date(end)
+      x.setDate(x.getDate() + days)
+      end = x.getTime()
+    }
     // 11 PM to 1 AM: it ends the next day.
-    if (!Number.isNaN(end) && end <= start && d.end < d.start) end += 86_400_000
+    if (!Number.isNaN(end) && end <= start && d.end < d.start) end = new Date(new Date(end).setDate(new Date(end).getDate() + 1)).getTime()
   }
   if (Number.isNaN(start) || Number.isNaN(end)) return { change, error: 'That date or time can’t be read.' }
   if (end <= start) return { change, error: 'It ends before it starts.' }

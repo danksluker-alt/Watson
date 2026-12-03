@@ -38,3 +38,9 @@ test('ticks land on round numbers', () => {
   assert.deepEqual(ticks(-5, 5, 5), [-4, -2, 0, 2, 4])
   assert.deepEqual(ticks(0, 1, 5), [0, 0.2, 0.4, 0.6, 0.8, 1])
 })
+
+test('ticks never loop forever on a range too fine for the numbers', () => {
+  assert.ok(ticks(1e16, 1e16 + 5).length <= 50)
+  assert.deepEqual(ticks(0, Number.NaN), [])
+  assert.deepEqual(ticks(3, 3), [])
+})

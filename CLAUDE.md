@@ -1279,3 +1279,8 @@
   `.light-spill` (Light.tsx) = a dotted frosted glow spilling out under the island: a mint flash on done, red on error,
   blue on notice, steady amber while a card waits. AirPods peeks show `BatteryBars` (components/Readouts.tsx); a timer
   peek in the notch shows its time as LED dots (`DotClock`, 5×7 font in src/shared/dotMatrix.ts, `clockIn`).
+- Final audit: Today's Delete Event goes through `confirm()` (the card shows at the top of the dashboard, `.needs-you`);
+  only an event made there by a double-click and not yet kept (`madeOnToday`) is taken out without one. Schedule's day
+  wrapper is `.sched-day` (`.cal-day` is the calendar widget's big date). A Notes widget edits only notes that fit
+  (`NOTE_MAX`); note backups prune oldest by time. `codingHistory` counts in the background (last value at once).
+  Watson on the side still opens the notch's panel for errors, notices and cards left waiting after a turn.

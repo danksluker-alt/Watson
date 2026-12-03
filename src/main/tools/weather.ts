@@ -46,7 +46,8 @@ export async function getWeather(place: string | Spot, unit: 'C' | 'F'): Promise
       geo = await geocode(place)
     } catch (e) {
       // Open-Meteo unreachable (not "no such place"): the second source looks the place up itself.
-      if (WTTR && /reach the internet|not answering|timeout|aborted/i.test(e instanceof Error ? e.message : '')) return wttr(place, place.split(',')[0].trim(), unit)
+      // Anything but "no such place" (a blocked network gives 403 pages, resets or certificate errors too).
+      if (WTTR && !/couldn't find a place/i.test(e instanceof Error ? e.message : '')) return wttr(place, place.split(',')[0].trim(), unit)
       const head = place.split(',')[0].trim()
       if (head === place) throw e
       geo = await geocode(head)

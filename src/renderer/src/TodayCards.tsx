@@ -250,9 +250,17 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
   const [err, setErr] = useState('')
   // What you just added stays at the top (a long list sorted by date would hide one with no date at the end).
   const [added, setAdded] = useState<string[]>([])
+  // Rows still celebrating stay in place through a reload (checking one off makes Calendar report a change at once).
+  const celebrating = useRef<Set<string>>(new Set())
   const load = useCallback(() => {
     void window.watson.todayReminders(list).then((r) => {
-      setItems(r.items)
+      setItems((prev) => {
+        const next = [...r.items]
+        prev?.forEach((x, i) => {
+          if (celebrating.current.has(x.id) && !next.some((y) => y.id === x.id)) next.splice(Math.min(i, next.length), 0, x)
+        })
+        return next
+      })
       setNote(r.note)
     })
   }, [list])
@@ -260,6 +268,7 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
 
   const tick = async (r: Rem) => {
     setTicking((t) => new Set(t).add(r.id))
+    celebrating.current.add(r.id)
     const res = await window.watson.completeReminder(r.title, r.id)
     // A soft "done" in Watson's own sound style once it really is done (off when Sounds is off).
     if (res.ok) {
@@ -267,6 +276,7 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
       void window.watson.getSettings().then((st) => st.sounds && play('check', st.soundStyle ?? 'chirps')).catch(() => {})
     }
     if (!res.ok) {
+      celebrating.current.delete(r.id)
       setErr(res.error ?? 'Couldn’t check it off.')
       setTicking((t) => {
         const n = new Set(t)
@@ -277,6 +287,7 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
     }
     // The celebration plays (the check draws, sparks, a glow, the words crossed out), then the row folds away.
     setTimeout(() => {
+      celebrating.current.delete(r.id)
       setItems((xs) => xs?.filter((x) => x.id !== r.id) ?? xs)
       load()
     }, 1150)

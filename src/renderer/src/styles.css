@@ -21011,7 +21011,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .cal-widget-tools .cal-dots {
   padding: 4px 6px;
 }
-.cal-day {
+.sched-day {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -21379,10 +21379,6 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 }
 .ev-delete {
   color: #ff6961;
-}
-.ev-delete.sure {
-  color: #fff;
-  background: rgba(255, 69, 58, 0.8);
 }
 .ev-edit.readonly p {
   margin: 0;
@@ -22178,10 +22174,6 @@ button.ag-stat:hover {
 }
 .ev-edit.ios .ev-delete:hover {
   background: rgba(255, 69, 58, 0.12);
-}
-.ev-edit.ios .ev-delete.sure {
-  background: #ff453a;
-  color: #fff;
 }
 .ev-edit.ios .ev-span {
   align-self: stretch;

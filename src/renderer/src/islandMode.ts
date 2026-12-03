@@ -1,6 +1,7 @@
 // Which shape the overlay's island takes for a state: shared by the overlay and the dashboard (whose tab steps
 // back while the island is open over it). Kept tiny: the dashboard page loads it too.
 import type { UIState } from '@shared/types'
+import { blockWaits } from '@shared/waiting'
 
 export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460 }
 export type Mode = keyof typeof WIDTH
@@ -17,7 +18,10 @@ export function modeOf(s: UIState): Mode {
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
   if (s.dropTarget && !s.confirm) return 'drop'
   if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'
-  // Watson is on the side: answers show in its window, so the notch stays small (an OK to give still opens here).
-  if (s.companion && !s.confirm && !s.ringing) return s.phase === 'listening' ? 'compact' : 'pill'
+  // Watson is on the side: answers show in its window, so the notch stays small. An OK to give, an error or notice, or
+  // a card still waiting for you once the turn is over (the side window shows only the live turn and saved answers)
+  // still opens here.
+  const waits = s.phase === 'idle' && Boolean(s.panel?.blocks?.some(blockWaits))
+  if (s.companion && !s.confirm && !s.ringing && !s.error && !s.notice && !waits) return s.phase === 'listening' ? 'compact' : 'pill'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }

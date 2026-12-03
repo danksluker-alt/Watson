@@ -5,7 +5,7 @@ import type { WeatherData } from './types'
 type Hour = { time: string; tempC: string; tempF: string; weatherCode: string; chanceofrain: string }
 type Day = { date: string; maxtempC: string; maxtempF: string; mintempC: string; mintempF: string; hourly: Hour[]; astronomy: { sunrise: string; sunset: string }[] }
 export type Wttr = {
-  current_condition: { temp_C: string; temp_F: string; FeelsLikeC: string; FeelsLikeF: string; weatherCode: string; humidity: string; windspeedKmph: string; windspeedMiles: string }[]
+  current_condition: { localObsDateTime?: string; temp_C: string; temp_F: string; FeelsLikeC: string; FeelsLikeF: string; weatherCode: string; humidity: string; windspeedKmph: string; windspeedMiles: string }[]
   weather: Day[]
 }
 
@@ -38,7 +38,10 @@ export function fromWttr(j: Wttr, unit: 'C' | 'F', place: string, now = new Date
   const c = j.current_condition[0]
   const days = j.weather
   const sun = days[0]?.astronomy?.[0]
-  const mins = now.getHours() * 60 + now.getMinutes()
+  // The place's own clock (wttr's hours and sunrise are in its time), from its last observation ("2026-12-03 08:41 PM");
+  // the Mac's clock only when that's missing.
+  const obs = c.localObsDateTime ? minutes(c.localObsDateTime) : NaN
+  const mins = Number.isNaN(obs) ? now.getHours() * 60 + now.getMinutes() : obs
   const dayAt = (m: number) => (sun ? m >= minutes(sun.sunrise) && m < minutes(sun.sunset) : m >= 360 && m < 1140)
   // Its hours come every 3 hours ("0", "300" … "2100"): the next 12 points from now, over today and tomorrow.
   const points = days.slice(0, 2).flatMap((d, di) => d.hourly.map((h) => ({ at: di * 1440 + Number(h.time) / 100 * 60, h })))

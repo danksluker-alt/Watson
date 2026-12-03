@@ -814,7 +814,7 @@ export type WatsonAPI = {
   /** Today's events from every calendar (the page filters them per view). */
   todayEvents: (days?: number) => Promise<{ events: CalEvent[]; note?: string }>
   updateEvent: (e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
-  deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string }>
+  deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'> & Partial<Pick<CalEvent, 'title' | 'start'>>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string; declined?: boolean }>
   calendarList: () => Promise<{ name: string; color: string; editable: boolean; account: string }[]>
   notesRecent: () => Promise<{ id: string; title: string; folder: string; modified: number }[]>
   noteAppend: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>

@@ -28,3 +28,13 @@ test('condition codes map to the ones the card draws', () => {
   assert.equal(wmoOf(389), 95)
   assert.equal(wmoOf(296), 61)
 })
+
+test('the place’s own clock decides "now" (a city in another time zone)', () => {
+  const day0 = j.weather[0].date
+  const there = structuredClone(j)
+  there.current_condition[0].localObsDateTime = `${day0} 10:30 AM`
+  // The Mac says 11 PM; the place says 10:30 AM: the next point is still its noon, and it's daytime there.
+  const w = fromWttr(there, 'F', 'Tokyo', new Date(`${day0}T23:00:00`))
+  assert.equal(w.hourly[1].time, '12PM')
+  assert.equal(w.now.isDay, true)
+})

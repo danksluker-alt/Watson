@@ -193,7 +193,7 @@ export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; 
   const nextEvent = (viewEvents ?? []).filter((e) => !e.allDay && e.start > now.getTime()).sort((a, b) => a.start - b.start)[0] ?? null
   const suggestions = forYou(view, { hour: now.getHours(), overdue: counts.overdue, unread: counts.unread, next: nextEvent, now: now.getTime() })
   // For you lives in the Ask box now: it shows these when the box is clicked.
-  const suggestionKey = suggestions.map((x) => x.id).join('|')
+  const suggestionKey = suggestions.map((x) => `${x.id}:${x.label}:${x.ask}`).join('|')
   useEffect(() => {
     onSuggestions?.(editing ? [] : suggestions)
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -365,31 +365,44 @@ export const codingAgents = new CodingAgents()
  * inside). Counts how much you code with each AI, for its role (agentRoles.ts). Cached 10 minutes.
  */
 let historyCache: { at: number; days: number; counts: Partial<Record<CodingKind, number>> } | null = null
+let historyRunning = false
+/** The last counts at once (empty the first time); a fresh walk runs in the background when they're old. */
 export function codingHistory(days = 30, now = Date.now()): Partial<Record<CodingKind, number>> {
-  if (historyCache && historyCache.days === days && now - historyCache.at < 10 * 60_000) return historyCache.counts
+  const fresh = historyCache && historyCache.days === days && now - historyCache.at < 10 * 60_000
+  if (!fresh && !historyRunning) {
+    historyRunning = true
+    void countHistory(days, now)
+      .then((counts) => (historyCache = { at: now, days, counts }))
+      .catch(() => {})
+      .finally(() => (historyRunning = false))
+  }
+  return historyCache?.days === days ? historyCache.counts : {}
+}
+
+/** Walks the logs without blocking (thousands of session files once held up a voice turn). */
+async function countHistory(days: number, now: number): Promise<Partial<Record<CodingKind, number>>> {
   const since = now - days * 86_400_000
   const counts: Partial<Record<CodingKind, number>> = {}
-  const walk = (dir: string, kind: CodingKind, match: (rel: string) => boolean, depth = 5, rel = '') => {
+  const walk = async (dir: string, kind: CodingKind, match: (rel: string) => boolean, depth = 5, rel = ''): Promise<void> => {
     if (depth < 0) return
     let entries: fs.Dirent[]
     try {
-      entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true })
+      entries = await fs.promises.readdir(path.join(dir, rel), { withFileTypes: true })
     } catch {
       return
     }
     for (const e of entries) {
       const r = rel ? `${rel}/${e.name}` : e.name
-      if (e.isDirectory()) walk(dir, kind, match, depth - 1, r)
+      if (e.isDirectory()) await walk(dir, kind, match, depth - 1, r)
       else if (match(`/${r}`)) {
         try {
-          if (fs.statSync(path.join(dir, r)).mtimeMs >= since) counts[kind] = (counts[kind] ?? 0) + 1
+          if ((await fs.promises.stat(path.join(dir, r))).mtimeMs >= since) counts[kind] = (counts[kind] ?? 0) + 1
         } catch {
           /* gone */
         }
       }
     }
   }
-  for (const root of roots()) walk(root.dir, root.kind, root.match)
-  historyCache = { at: now, days, counts }
+  for (const root of roots()) await walk(root.dir, root.kind, root.match)
   return counts
 }

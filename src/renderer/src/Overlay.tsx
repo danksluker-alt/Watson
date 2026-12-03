@@ -1031,8 +1031,9 @@ export function Overlay() {
                       ) : (
                         <span className="peek-right">
                           {shown.battery != null && <BatteryBars level={shown.battery} />}
-                          {/* A real notch's wing has room for the bars or the number, not both. */}
-                          {shown.battery != null && realNotch ? null : shown.tone === 'timer' && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.peek}
+                          {/* A notch's wing (beside the camera, or beside the face at the resting width) has room for
+                              the bars or the number, not both. */}
+                          {shown.battery != null && (realNotch || shown.quiet) ? null : shown.tone === 'timer' && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.peek}
                         </span>
                       )}
                     </motion.span>

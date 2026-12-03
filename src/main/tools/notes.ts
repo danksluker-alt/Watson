@@ -260,6 +260,9 @@ export function notesForModel(n: NotesData) {
   return { count: n.notes.length, notes: n.notes.map((x) => `${x.title} — ${x.snippet.slice(0, 80)}`), widget: 'shown to the user already' }
 }
 
+/** The most of a note's text a widget shows (and the most an edit from there may hold). */
+export const NOTE_MAX = 20_000
+
 /** One note as its widget shows it: the whole text, and whether it can be edited there (a plain note). */
 export async function noteForWidget(id: string): Promise<NotesData> {
   const out = await osascript(`-- watson:widgetnote
@@ -270,7 +273,8 @@ export async function noteForWidget(id: string): Promise<NotesData> {
     end tell`, 20_000)
   const [title, modified, body = '', html = ''] = out.split(FS)
   const text = body.startsWith(title) ? body.slice(title.length).replace(/^\n/, '') : body
-  return { notes: [], noteId: id, editable: plainNote(html), open: { title, body: text.slice(0, 20_000), modified: Date.parse(modified) || 0 } }
+  // A note longer than the widget shows can't be edited there (saving the shown part would cut the rest off).
+  return { notes: [], noteId: id, editable: plainNote(html) && text.length <= NOTE_MAX, open: { title, body: text.slice(0, NOTE_MAX), modified: Date.parse(modified) || 0 } }
 }
 
 const BACKUPS = 30
@@ -281,6 +285,7 @@ const BACKUPS = 30
  */
 export async function setNoteText(id: string, text: string): Promise<NotesData> {
   if (!text.trim()) throw new Error('A note can’t be left empty here. Delete it in Notes instead.')
+  if (text.length > NOTE_MAX + 300) throw new Error('This note is too long to edit here. Edit it in Notes.')
   const before = await osascript(`-- watson:notehtml
     tell application "Notes" to return body of note id ${asString(id)}`, 20_000)
   if (!plainNote(before)) throw new Error('This note has checklists, pictures or styling that would be lost. Edit it in Notes.')
@@ -288,7 +293,9 @@ export async function setNoteText(id: string, text: string): Promise<NotesData> 
     const dir = path.join(app.getPath('userData'), 'backups', 'notes')
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(dir, `${id.replace(/[^a-z0-9]+/gi, '_').slice(-60)}-${Date.now()}.html`), before, { mode: 0o600 })
-    const old = fs.readdirSync(dir).sort()
+    // Oldest first by the time in the name (sorting whole names would group by note id and could drop the new copy).
+    const stamp = (f: string) => Number(/-(\d+)\.html$/.exec(f)?.[1] ?? 0)
+    const old = fs.readdirSync(dir).sort((x, y) => stamp(x) - stamp(y))
     for (const f of old.slice(0, Math.max(0, old.length - BACKUPS))) fs.rmSync(path.join(dir, f), { force: true })
   } catch {
     throw new Error('Couldn’t keep a copy of the note first, so it wasn’t changed.')

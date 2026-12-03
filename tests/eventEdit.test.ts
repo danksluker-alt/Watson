@@ -66,3 +66,12 @@ test('overlapping events sit side by side, separate ones full width', async () =
   assert.equal(snapMinutes(22, 44), 30)
   assert.equal(snapMinutes(-5, 44), -0)
 })
+
+test('a timed event over several days keeps its days when only the title changes', () => {
+  const start = new Date(2026, 11, 7, 9, 0).getTime()
+  const end = new Date(2026, 11, 9, 17, 0).getTime()
+  const e = { title: 'Conference', start, end, allDay: false, calendar: 'Work', editable: true, id: 'c1' } as CalEvent
+  const { change, error } = changeOf(e, { ...draftOf(e), title: 'Big conference' })
+  assert.equal(error, undefined)
+  assert.deepEqual(change, { title: 'Big conference' })
+})

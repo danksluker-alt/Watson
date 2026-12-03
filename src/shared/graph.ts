@@ -224,6 +224,11 @@ export function ticks(min: number, max: number, count = 6): number[] {
   const mag = Math.pow(10, Math.floor(Math.log10(raw)))
   const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw
   const out: number[] = []
-  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12)))
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !(step > 0) || !Number.isFinite(step)) return out
+  // Capped, and stopped when a step no longer moves the value (a range like 1e16…1e16+5 once looped forever).
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9 && out.length < 50; v += step) {
+    out.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12)))
+    if (v + step === v) break
+  }
   return out
 }
