@@ -423,7 +423,7 @@ export function HomePage() {
       if (!f) return
       if (f.tab === 'widgets') {
         setTabRaw('today')
-        setTodayFocus((x) => ({ gallery: f.gallery || f.widget === undefined, widget: f.widget, n: (x?.n ?? 0) + 1 }))
+        setTodayFocus((x) => ({ gallery: Boolean(f.gallery), widget: f.widget, n: (x?.n ?? 0) + 1 }))
       } else setTabRaw(f.tab)
     }
     void window.watson.homeFocus().then(show)

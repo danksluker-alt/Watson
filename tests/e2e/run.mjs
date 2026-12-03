@@ -3037,7 +3037,11 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27-window-chat.png') })
   // Widgets live on Today now: a fresh Today starts with an "At a glance" section of four small widgets in one row.
-  await overlay.evaluate(() => window.watson.setSettings({ today: null }))
+  // (Default layouts, but the same views: a fresh set of views would bring School back for the Today scenario.)
+  await overlay.evaluate(async () => {
+    const t = (await window.watson.getSettings()).today
+    return window.watson.setSettings({ today: t ? { ...t, layouts: {} } : null })
+  })
   await win.reload()
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.click('nav button:has-text("Today")')
@@ -3045,10 +3049,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   const tileInfo = async () => win.$$eval('.today-card2.k-widget', (els) => els.map((e) => ({ id: e.getAttribute('data-card'), type: e.querySelector('.today-widget')?.getAttribute('data-type'), size: [...e.classList].find((c) => ['quarter', 'half', 'full'].includes(c)), box: e.getBoundingClientRect().toJSON() })))
   await until(async () => (await tileInfo()).every((t) => t.box.height > 40), 5000)
   let tiles = await tileInfo()
-  assert.deepEqual(
-    tiles.map((t) => t.type),
-    ['weather', 'clock', 'battery', 'nowPlaying'],
-  )
+  assert(tiles.map((t) => t.type).join() === 'weather,clock,battery,nowPlaying', `small widgets: ${tiles.map((t) => t.type)}`)
   assert(tiles.every((t) => t.size === 'quarter'), `sizes ${tiles.map((t) => t.size)}`)
   // One row of squares.
   assert(new Set(tiles.map((t) => Math.round(t.box.top))).size === 1, 'small widgets not on one row')
