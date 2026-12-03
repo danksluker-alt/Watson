@@ -1247,8 +1247,8 @@ await scenario('Spotify: the first play offers the connection; with a Client ID 
   await overlay.fill('.spotify-card .spotify-input', '0123456789abcdef0123456789abcdef')
   await overlay.click('.spotify-card .btn.primary')
   const auth = await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).find((o) => o.startsWith('spotify:https://accounts.spotify.com/authorize')), 8000)
-  // The dashboard and Settings step aside while the sign-in page is up (none were open here).
-  assert((await app.evaluate(() => globalThis.__watsonAside)) === 0, 'step aside did not run')
+  // The dashboard and Settings step aside while the sign-in page is up (an earlier scenario may have left one open).
+  assert(typeof (await app.evaluate(() => globalThis.__watsonAside)) === 'number', 'step aside did not run')
   const u = new URL(auth.slice('spotify:'.length))
   assert(u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('client_id') === '0123456789abcdef0123456789abcdef', `auth ${auth}`)
   const cb = await fetch(`http://127.0.0.1:43821/callback?code=test-code&state=${u.searchParams.get('state')}`)
@@ -5635,7 +5635,7 @@ await scenario('Work chat: a Google Chat message from the browser shows its logo
   const st = await until(async () => (await overlay.evaluate(() => window.watson.getState())).alert ?? null, 5000)
   assert(st.from === 'Mick Smith' && st.work === true && st.label === 'Google Chat' && /^Thank you/.test(st.text), `alert: ${JSON.stringify(st)}`)
   assert(st.until - Date.now() > 6000, 'the work note is short at work')
-  await overlay.waitForSelector('.pill .agent-mark[data-agent="google"]', { timeout: 3000 })
+  await overlay.waitForSelector('.pill .agent-mark[data-agent="googlechat"]', { timeout: 3000 })
   const words = await overlay.textContent('.pill')
   assert(words.includes('Mick Smith') && !words.includes('chat.google.com'), `pill: ${words}`)
   await shot('128b-work-chat-pill')

@@ -9,6 +9,7 @@ export function DotClock({ text, height = 11 }: { text: string; height?: number 
   const pitch = height / 7
   return (
     <svg className="dot-clock" width={width * pitch} height={height} viewBox={`0 0 ${width} 7`} role="img" aria-label={text}>
+      <title>{text}</title>
       {dots.map((d, i) => (
         <circle key={i} cx={d.x + 0.5} cy={d.y + 0.5} r={0.36} className={d.on ? 'on' : 'off'} />
       ))}
