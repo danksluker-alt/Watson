@@ -18,8 +18,9 @@ import { setExecBridge } from './tools/os'
 import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
 import { history } from './history'
+import { AgentRoles } from './agentRoles'
 import { getStock } from './tools/stocks'
-import { addReminders, completeReminder, getCalendar, getReminders, setLinkedCalendars } from './tools/calendar'
+import { addEventAt, addReminders, calendarList, completeReminder, deleteEvent, getCalendar, getReminders, setLinkedCalendars, updateEvent } from './tools/calendar'
 import { CalendarFeeds } from './calendarFeeds'
 import { activeView, cleanToday, viewHints } from '@shared/today'
 import { existingList } from '@shared/reminderList'
@@ -31,10 +32,10 @@ import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
 import { appScript, osascript, runOs, asString } from './tools/os'
-import type { AutomationItem } from '@shared/types'
+import type { AutomationItem, CalEvent } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
-import { PlanError, planSignIn, planStatus } from './claudePlan'
+import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
 import { answerInBackground } from './backgroundAi'
 import { hideSecrets, withoutSecrets } from '@shared/secrets'
 import type { IslandLayout, PillPlace, TimerItem } from '@shared/types'
@@ -57,6 +58,7 @@ import { SOURCE_LABEL, inlineSkill, matchSkills, promptTier, skillHint, type Sha
 import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
+import { Companion } from './companion'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
@@ -117,7 +119,7 @@ import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFr
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
 import type { AppMarkName } from '@shared/types'
-import { appendById, createNote, createNoteHtml, noteExists, notesTitled, recentNotes, showNote } from './tools/notes'
+import { appendById, createNote, createNoteHtml, noteExists, noteForWidget, notesTitled, recentNotes, setNoteText, showNote } from './tools/notes'
 import { Places } from './places'
 import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, type PlaceOption } from '@shared/places'
 import { homeDir as recordHome } from './tuneup'
@@ -467,6 +469,17 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
   return { display, x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + EDGE }
 }
 
+/** How you use each AI (role + themes), made once it's first needed. */
+let agentRolesMade: AgentRoles | null = null
+const agentRoles = () => (agentRolesMade ??= new AgentRoles())
+/** On a request that names none of your AIs, the roles they play for you, so Watson hands it to the right one. */
+function rolesNote(text: string): string {
+  if (text.trim().length < 20) return ''
+  const named = store.state.handTo.some((a) => new RegExp(`\\b${a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text))
+  if (named) return ''
+  return agentRoles().line(history.get(), store.state.coding, store.state.handTo)
+}
+
 /** How far a full-screen app's menu bar has come down over the notch (0 = it's up). */
 let menubarDown = 0
 let menubarGuard: NodeJS.Timeout | null = null
@@ -483,7 +496,7 @@ function watchMenubarStuck() {
     }
     const p = screen.getCursorScreenPoint()
     const top = screen.getDisplayNearestPoint(p).bounds.y
-    if (p.y - top < 120) awaySince = 0
+    if (p.y - top < 120 || menubarHold) awaySince = 0
     else if (!awaySince) awaySince = Date.now()
     else if (Date.now() - awaySince > 3000) {
       menubarDown = 0
@@ -491,6 +504,41 @@ function watchMenubarStuck() {
       else if (!store.state.veiled) glideOverlay(overlayPlacement().bounds, 220, (t) => 1 - Math.pow(1 - t, 3))
     }
   }, 500)
+}
+/** The pointer over the notch: its resting shape (plus a little room), or anywhere over an opened panel. */
+function pointerOnNotch(): boolean {
+  const win = liveOverlay()
+  if (!win) return false
+  const p = screen.getCursorScreenPoint()
+  const b = win.getBounds()
+  const dx = Math.abs(p.x - (b.x + store.state.layout.centerX))
+  const dy = p.y - b.y
+  if (dy < -2) return false
+  return atRest(store.state) ? dx < 260 && dy <= (store.state.layout.cap ?? 0) + 48 : dx < 400 && dy <= 600
+}
+
+/** Holding the notch down after the menu bar left, until the pointer has been off it for 0.3 s. */
+let menubarHold: NodeJS.Timeout | null = null
+function holdMenubar() {
+  if (menubarHold) return
+  let offSince = 0
+  menubarHold = setInterval(() => {
+    if (pointerOnNotch()) {
+      offSince = 0
+      return
+    }
+    if (!offSince) offSince = Date.now()
+    else if (Date.now() - offSince >= 300) {
+      stopMenubarHold()
+      if (!menubarDown) return
+      menubarDown = 0
+      if (getSettings().pillShape === 'notch') placeOverlay()
+    }
+  }, 100)
+}
+function stopMenubarHold() {
+  if (menubarHold) clearInterval(menubarHold)
+  menubarHold = null
 }
 const syncMenubarWatch = () => {
   const s = getSettings()
@@ -598,8 +646,10 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     return done(`${item.label ? `${item.label[0].toUpperCase()}${item.label.slice(1)} timer` : 'Timer'} for ${spokenDuration(item.durationSec)}. It ends at ${at}.`, { title: 'Timers', blocks: [{ type: 'timers', data: { items: timerStore.list(), highlight: item.id } }] })
   }
   // "Cancel the timer" with exactly one running; several go to the model, which asks which.
-  if (timer?.action === 'cancel' && timerStore.list().length === 1) {
-    const gone = timerStore.cancel()
+  // Only timers count: "stop the timer" never cancels an alarm (or a Focus session) that happens to be the only one.
+  const plainTimers = timerStore.list().filter((t) => t.kind === 'timer')
+  if (timer?.action === 'cancel' && plainTimers.length === 1) {
+    const gone = timerStore.cancel(plainTimers[0].id)
     return done(`Cancelled ${gone.map(timerName).join(', ')}.`, null)
   }
   const tune = matchMusic(text)
@@ -645,6 +695,11 @@ async function seedNowPlaying(): Promise<void> {
 
 async function musicNow(action: MusicCommand): Promise<{ said: string; panel: Panel | null }> {
   console.log(`[watson] music ${action} on this Mac`)
+  // Pause / next / previous with no music app open: nothing to do (it used to launch Spotify and say "Paused.").
+  if (action !== 'resume') {
+    const [a, b] = await Promise.all([music.nowPlaying('spotify').catch(() => null), music.nowPlaying('music').catch(() => null)])
+    if (!a && !b) return { said: 'Nothing is playing right now.', panel: null }
+  }
   const which = await music.activeMusicApp(getSettings().musicApp)
   try {
     await music.control(which, action)
@@ -1271,6 +1326,22 @@ webclips.onAutoAdded = (_id, name) => {
 }
 /** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
 const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
+/** Watson's panel on the side: grows out of the notch / pill and flies back into it. */
+const companion = new Companion(
+  makeWindow,
+  () => {
+    const p = pillAnchorOnScreen()
+    if (!p) return null
+    const w = p.notch ? 200 : 160
+    return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: w, height: Math.max(30, Math.round(p.bottom - p.top)) }
+  },
+  (open) => {
+    if (Boolean(store.state.companion) === open) return
+    console.log(`[watson] Watson ${open ? 'on the side' : 'back in the notch'}`)
+    // Back in the notch: what was on the side opens there again.
+    store.set({ companion: open, ...(!open && (store.state.panel || store.state.reply) ? { expanded: true } : {}) })
+  },
+)
 
 /** The menu bar icon's popover (left click). Tests draw its background in the page (no material). */
 const trayPopover = new TrayPopover(makeWindow, INVISIBLE || process.platform !== 'darwin', () => {
@@ -1783,6 +1854,8 @@ const ANSWER_SILENCE = 2.5
 
 /** `adopt`: a helper session already listening (the wake word carried on into the request): no listen.start. */
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
+  // On the Claude plan, the next run loads while you talk (about a second off the answer).
+  brain.prewarm(voiceOn())
   listenKind = kind
   heardSoFar = emptyHeard()
   listenStartedAt = Date.now()
@@ -1801,7 +1874,9 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
-  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 1.1))
+  // Live talk answers after 0.9 s of quiet (a conversation, not a dictation); pauses after "and", a comma or "um" still
+  // wait longer (the helper's pauseNeeded), and a question asked back gets ANSWER_SILENCE.
+  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 0.9))
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
   if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
@@ -1957,6 +2032,9 @@ function deliverWaiting(force = false): boolean {
   inputMode = 'voice'
   store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
   mutedNotice(next.spoken)
+  // Muted, nothing is spoken: the next waiting answer still waits its usual gap, so each one stays on screen long
+  // enough to read (they used to replace each other within milliseconds).
+  if (!voiceOn()) attention.touch()
   speakText(next.spoken)
   return true
 }
@@ -2050,6 +2128,10 @@ function appendDraft(text: string) {
 
 function onHelperEvent(e: HelperEvent) {
   switch (e.ev) {
+    case 'calendarChanged':
+      // Calendar changed (here, in the Calendar app, or synced from a phone): Today reads it again.
+      dashboardChanged()
+      break
     case 'nowPlaying': {
       const app: MusicApp = e.app === 'spotify' ? 'spotify' : 'music'
       const was = store.state.nowPlaying
@@ -2125,8 +2207,15 @@ function onHelperEvent(e: HelperEvent) {
       // The notch (or a peeking hidden Watson) rides down with the menu bar, on the same quick curve,
       // and back up after it.
       const down = e.shown ? Math.round(e.height) : 0
+      if (down) stopMenubarHold()
       if (down === menubarDown) break
       if (getSettings().pillShape !== 'notch' && !getSettings().hidden) break
+      // The bar went up with the pointer still on the notch: it stays where it is until the pointer leaves, so a
+      // click aimed at it (talk, type, the dashboard) never lands on a notch that just moved away.
+      if (!down && getSettings().pillShape === 'notch' && pointerOnNotch()) {
+        holdMenubar()
+        break
+      }
       menubarDown = down
       // A notch grows or shrinks from the edge (layout.cap); a peeking pill glides with the bar.
       if (getSettings().pillShape === 'notch') placeOverlay()
@@ -2239,9 +2328,21 @@ function onHelperEvent(e: HelperEvent) {
         console.log("[watson] ignored Watson's own voice heard by the mic")
         listening = false
         echoWindow = ''
-        // The conversation carries on: listen again (the follow-up timer still ends it).
-        if (store.state.phase === 'listening' && liveTalk) startListening('watch')
-        else if (store.state.phase === 'listening') goIdle()
+        // The conversation carries on: listen again with a fresh idle timer (only "yeah" / "um" was left, the timer had
+        // been cleared by those words and the call sat in "Listening…" forever), and nothing stays on screen.
+        if (store.state.phase === 'listening' && liveTalk) {
+          store.set({ transcript: '' })
+          if (!responding) afterSpeech()
+          else startListening('watch')
+        } else if (store.state.phase === 'listening') goIdle()
+        break
+      }
+      // A turn still working (a tool running between its sentences): only "stop" / "wait" / "cancel" counts. Anything else
+      // heard then (the TV, a side remark) would replace the request being worked on, so it's let go.
+      if (responding && !speakingActive && !/^\s*(stop|wait|cancel|never ?mind|hold on|no)\b/i.test(heard)) {
+        console.log('[watson] ignored words heard while the answer was still being worked on')
+        listening = false
+        store.set({ transcript: '' })
         break
       }
       if (heard !== e.text) e = { ...e, text: heard }
@@ -2270,7 +2371,10 @@ function onHelperEvent(e: HelperEvent) {
       console.log('[watson] no speech')
       listening = false
       if (dictateApp) endAppDictation()
-      if (store.state.phase === 'listening') goIdle()
+      // In live talk a recognizer hiccup (no speech for a while, a session limit) doesn't end the call: the idle timer
+      // (liveIdleSeconds) does.
+      if (store.state.phase === 'listening' && liveTalk && timers.followUp) startListening('watch')
+      else if (store.state.phase === 'listening') goIdle()
       break
     case 'bargein':
       // An older helper stopped the voice itself. Answers still waiting stay queued.
@@ -2297,7 +2401,9 @@ function onHelperEvent(e: HelperEvent) {
       console.log(`[watson] finished speaking${e.stopped ? ' (stopped)' : ''}`)
       speakingActive = false
       speechEndedAt = Date.now()
-      if (e.stopped) neuralSpeech.cancel()
+      // A stop Watson asked for has already dropped what was queued (stopSpeech); its late "stopped" must not also drop
+      // the reply that was queued right after ("Okay, I won't send it." went silent for 15 s).
+      if (e.stopped && Date.now() - speechCutAt > 1500) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
       break
@@ -2392,7 +2498,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     // Heard without the key and not a pick (side talk): the card stays up.
     if (i === null && unprompted && !NO.test(text)) {
       console.log('[watson] ignored unprompted words while waiting for a chat pick')
-      return goIdle()
+      // In live talk the call goes on (the card stays up).
+      return liveTalk ? afterSpeech() : goIdle()
     }
     const said = i === null ? (NO.test(text) ? "Okay, I won't send it." : null) : i === 0 ? 'Okay, in a new chat.' : `Okay, ${lastPick.options[i].title.replace(/^Current chat: /, '')}.`
     lastPick.resolve(i)
@@ -2405,15 +2512,18 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     store.set({ reply: '' })
     return goIdle()
   }
+  // Live talk is a conversation: what's said there may use the quick, no-model paths too (a timer, "pause the music",
+  // a sum, a routine, a mode), the same as a request made with the key. Only free answers stay for prompted requests.
+  const local = !unprompted || liveTalk
   // "Start Study Buddy", "stop the mode": switched here, no API call.
   if (!store.state.confirm) {
     const mc = matchModeCommand(text, modes.list())
-    if (mc && (!unprompted || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
+    if (mc && (local || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
   }
   // Arithmetic, a focus session, keeping the Mac awake: right here, no API call.
-  if (!unprompted && !store.state.confirm && (quickAction(text, mode))) return
+  if (local && !store.state.confirm && (quickAction(text, mode))) return
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
-  if (!unprompted && !store.state.confirm) {
+  if (local && !store.state.confirm) {
     const rc = matchRecordCommand(text)
     if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
@@ -2432,7 +2542,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     }
   }
   // A routine's key phrase on its own ("Good morning, Watson", "Brief me") runs it here: no API call to decide.
-  if (!unprompted && !store.state.confirm) {
+  if (local && !store.state.confirm) {
     const r = matchRoutine(text, routines.list())
     if (r) return runRoutineNow(r, mode, text)
   }
@@ -2547,6 +2657,9 @@ const POINTS_AT = /\b(problem|question|exercise|equation|graph|diagram|picture|i
 async function tryFreeAnswer(text: string, mode: 'voice' | 'text'): Promise<boolean> {
   // About something on the screen: Watson looks (text, and a picture when needed) and answers itself.
   if (ON_SCREEN.test(text) && !/^(please )?(summari[sz]e|sum up|tl;?dr)/i.test(text.trim())) return false
+  // On the Claude plan Watson answers these itself: no extra cost, faster than typing into a website, and math keeps its
+  // formatting (and can be graphed).
+  if (getSettings().modelSource === 'plan') return false
   const route = freeRoute(text)
   if (!route || !free.available()) return false
   try {
@@ -2615,6 +2728,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   let reply = ''
   // An unprompted turn may come back as SILENT: hold its text until that's ruled out.
   let held = unprompted
+  let fillerSaid = false
   const speaker = new Speaker((s) => {
     if (mode === 'voice' && !ac.signal.aborted) say(s)
   })
@@ -2641,7 +2755,18 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       }
       store.set({ panel: turnPanel, expanded: true })
     },
-    activity: (t) => store.activity(t),
+    activity: (t) => {
+      // A spoken turn that has to do something first (read the calendar, search, open an app) says a short "Let me
+      // check." if nothing has been said 0.7 s into that work, so a voice conversation never sits in silence.
+      if (mode === 'voice' && voiceOn() && !unprompted && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
+        fillerSaid = true
+        const words = /^(Adding|Sending|Creating|Changing|Deleting|Opening|Moving|Playing|Setting|Saving|Starting|Turning|Making|Writing|Filling|Arranging)/.test(t) ? 'On it.' : 'Let me check.'
+        setTimeout(() => {
+          if (!ac.signal.aborted && !reply.trim() && turnAbort === ac) say(words)
+        }, 700)
+      }
+      return store.activity(t)
+    },
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
     delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames) => {
       const attach = attachPrevious ? previousAnswer() : undefined
@@ -3183,7 +3308,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host,
       unprompted,
       noFree,
-      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note()].filter(Boolean).join('\n'),
+      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note(), rolesNote(text)].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -5246,6 +5371,8 @@ function registerIpc() {
     dismiss()
   })
   ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))
+  ipcMain.on('companion:open', () => companion.open())
+  ipcMain.on('companion:back', () => companion.back())
   ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
   ipcMain.on('setup:start', () => void setup.start())
   ipcMain.on('ui:setHidden', (_e, hidden: boolean) => setHidden(Boolean(hidden)))
@@ -5308,7 +5435,14 @@ function registerIpc() {
     startListening('fresh')
   })
   ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
-  ipcMain.handle('agent:chats', (_e, agentId: unknown) => delegations.chatsOf(String(agentId)).catch(() => ({ chats: [], note: "Couldn't read its chats." })))
+  ipcMain.handle('agent:chats', async (_e, agentId: unknown) => {
+    const id = String(agentId)
+    const r = await delegations.chatsOf(id).catch(() => ({ chats: [] as { title: string; current?: boolean }[], note: "Couldn't read its chats." }))
+    // Its chat titles also tell what it's used for (its role on the desk).
+    agentRoles().noteChats(id, r.chats.map((c) => c.title))
+    return r
+  })
+  ipcMain.handle('agents:roles', () => agentRoles().profiles(history.get(), store.state.coding, store.state.handTo))
   ipcMain.on('agent:reply', async (_e, agentId: string, text: string, newChat?: unknown, chatTitle?: unknown) => {
     const t = String(text ?? '').trim().slice(0, 4000)
     if (!t) return
@@ -5779,14 +5913,97 @@ function registerIpc() {
     }
     return { apple, feeds: calendarFeeds.list() }
   })
-  ipcMain.handle('today:events', async () => {
+  ipcMain.handle('today:events', async (_e, days: unknown) => {
     try {
-      const c = await getCalendar(helper, 'today')
-      return { events: c.days.flatMap((d) => d.events) }
+      // Today, or today and the next days (the Schedule card shows four, like Calendar's large widget).
+      const n = typeof days === 'number' && days > 1 ? Math.min(7, Math.floor(days)) : 1
+      const d0 = new Date()
+      const d1 = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n - 1)
+      const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const c = await getCalendar(helper, n === 1 ? 'today' : `${ymd(d0)}..${ymd(d1)}`)
+      // An event over several days is listed on each of them: once is enough.
+      const seen = new Set<string>()
+      const events = c.days.flatMap((d) => d.events).filter((e) => {
+        const k = `${e.feed ?? ''}|${e.id ?? e.title}|${e.occ ?? e.start}`
+        return seen.has(k) ? false : (seen.add(k), true)
+      })
+      return { events }
     } catch (e) {
       return { events: [], note: e instanceof Error ? e.message : String(e) }
     }
   })
+  // Editing an event from Today: straight into the Mac's Calendar (where it lives), read back, Today refreshed.
+  const eventRef = (v: unknown): Pick<CalEvent, 'id' | 'occ'> => {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    return { id: typeof o.id === 'string' ? o.id.slice(0, 500) : undefined, occ: typeof o.occ === 'number' ? o.occ : undefined }
+  }
+  ipcMain.handle('today:updateEvent', async (_e, ev: unknown, change: unknown) => {
+    try {
+      const c = (change && typeof change === 'object' ? change : {}) as Record<string, unknown>
+      const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined)
+      const str = (x: unknown, n: number) => (typeof x === 'string' ? x.slice(0, n) : undefined)
+      const saved = await updateEvent(helper, eventRef(ev), {
+        title: str(c.title, 300),
+        start: num(c.start),
+        end: num(c.end),
+        allDay: typeof c.allDay === 'boolean' ? c.allDay : undefined,
+        location: str(c.location, 300),
+        calendar: str(c.calendar, 200),
+        span: c.span === 'future' ? 'future' : 'this',
+      })
+      console.log('[watson] today: event changed')
+      dashboardChanged()
+      return { ok: true, event: saved }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:deleteEvent', async (_e, ev: unknown, span: unknown) => {
+    try {
+      await deleteEvent(helper, eventRef(ev), span === 'future' ? 'future' : 'this')
+      console.log('[watson] today: event deleted')
+      dashboardChanged()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('today:addEvent', async (_e, title: unknown, start: unknown, end: unknown) => {
+    try {
+      if (typeof start !== 'number' || typeof end !== 'number' || !Number.isFinite(start) || !Number.isFinite(end)) throw new Error('That time can’t be read.')
+      const ev = await addEventAt(helper, typeof title === 'string' && title.trim() ? title.trim().slice(0, 300) : 'New Event', start, end)
+      console.log('[watson] today: event added')
+      dashboardChanged()
+      return { ok: true, event: ev }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  // A Notes widget: pick a note, add a line to it, edit a plain one, open it in Notes. Tiles read it again after.
+  ipcMain.handle('notes:recent', async () => (await recentNotes(20).catch(() => ({ notes: [] }))).notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder, modified: n.modified })))
+  ipcMain.handle('notes:append', async (_e, id: unknown, text: unknown) => {
+    try {
+      await appendById(String(id ?? ''), String(text ?? '').slice(0, 4000))
+      dashboard.forget('notes')
+      dashboardChanged()
+      return { ok: true, data: await noteForWidget(String(id)) }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('notes:save', async (_e, id: unknown, text: unknown) => {
+    try {
+      const data = await setNoteText(String(id ?? ''), String(text ?? '').slice(0, 20_000))
+      console.log('[watson] a note was edited from its widget')
+      dashboard.forget('notes')
+      dashboardChanged()
+      return { ok: true, data }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.on('notes:show', (_e, id: unknown) => void showNote(String(id ?? '')).catch(() => {}))
+  ipcMain.handle('today:calendarList', async () => (helper.ready ? calendarList(helper).catch(() => []) : []))
   ipcMain.handle('today:addFeed', async (_e, url: unknown, name: unknown) => {
     try {
       const f = await calendarFeeds.add(String(url ?? '').slice(0, 2000), typeof name === 'string' ? name : undefined)
@@ -6517,6 +6734,8 @@ app.whenReady().then(() => {
   setTimeout(recoverRecordings, 1500)
   history.on('change', (h) => {
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('history', h)
+    // Watson on the side shows the conversation too.
+    companion.send('history', h)
   })
   // Watson's Brain: the Brain tab and the daily digest (one Haiku call, only when due and idle).
   startBrain({
@@ -6618,6 +6837,8 @@ app.on('before-quit', (e) => {
   // A recording going on is finished and saved now (its transcript and sound), not lost.
   recordings.saveNow()
   stopAwake(true)
+  stopPlanWarm()
+  companion.destroy()
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
   // Website widgets stay signed in after the restart: their session cookies are kept and written to disk before the

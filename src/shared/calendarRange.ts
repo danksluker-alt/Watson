@@ -51,9 +51,13 @@ export function calendarRange(range: string | undefined, now: Date, opts: { sear
     return { from, days: daysBetween(from, addDays(sat, 2)), title: 'This weekend' }
   }
   if (['month', 'this month', 'next 30 days', '30 days'].includes(r)) return { from: today, days: 30, title: 'Next 30 days' }
-  // "friday", "this friday", "next friday": the next one from today (today itself if it is that day).
-  const wd = /^(?:this |next |on )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/.exec(r)
-  if (wd) return one(addDays(today, (WEEKDAYS.indexOf(wd[1]) - today.getDay() + 7) % 7))
+  // "friday", "this friday": the next one from today (today itself if it is that day). "next friday" said on a Friday
+  // is a week away, never today.
+  const wd = /^(this |next |on )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/.exec(r)
+  if (wd) {
+    const ahead = (WEEKDAYS.indexOf(wd[2]) - today.getDay() + 7) % 7
+    return one(addDays(today, ahead === 0 && wd[1] === 'next ' ? 7 : ahead))
+  }
   const date = parseDate(r)
   if (date) return one(date)
   const span = /^(\d{4}-\d{2}-\d{2})\s*(?:\.\.|to|–|—|-(?=\s))\s*(\d{4}-\d{2}-\d{2})$/.exec(r)

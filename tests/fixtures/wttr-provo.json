@@ -1,0 +1,229 @@
+{
+ "current_condition": [
+  {
+   "temp_C": "4",
+   "temp_F": "40",
+   "FeelsLikeC": "3",
+   "FeelsLikeF": "37",
+   "weatherCode": "143",
+   "humidity": "96",
+   "windspeedKmph": "4",
+   "windspeedMiles": "2"
+  }
+ ],
+ "weather": [
+  {
+   "date": "2026-12-02",
+   "maxtempC": "9",
+   "maxtempF": "47",
+   "mintempC": "4",
+   "mintempF": "39",
+   "astronomy": [
+    {
+     "sunrise": "07:32 AM",
+     "sunset": "05:01 PM"
+    }
+   ],
+   "hourly": [
+    {
+     "time": "0",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "122",
+     "chanceofrain": "15"
+    },
+    {
+     "time": "300",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "176",
+     "chanceofrain": "17"
+    },
+    {
+     "time": "600",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "176",
+     "chanceofrain": "20"
+    },
+    {
+     "time": "900",
+     "tempC": "5",
+     "tempF": "42",
+     "weatherCode": "176",
+     "chanceofrain": "16"
+    },
+    {
+     "time": "1200",
+     "tempC": "9",
+     "tempF": "47",
+     "weatherCode": "176",
+     "chanceofrain": "17"
+    },
+    {
+     "time": "1500",
+     "tempC": "7",
+     "tempF": "44",
+     "weatherCode": "266",
+     "chanceofrain": "45"
+    },
+    {
+     "time": "1800",
+     "tempC": "5",
+     "tempF": "41",
+     "weatherCode": "176",
+     "chanceofrain": "40"
+    },
+    {
+     "time": "2100",
+     "tempC": "5",
+     "tempF": "40",
+     "weatherCode": "143",
+     "chanceofrain": "41"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-03",
+   "maxtempC": "7",
+   "maxtempF": "45",
+   "mintempC": "4",
+   "mintempF": "40",
+   "astronomy": [
+    {
+     "sunrise": "07:33 AM",
+     "sunset": "05:01 PM"
+    }
+   ],
+   "hourly": [
+    {
+     "time": "0",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "143",
+     "chanceofrain": "39"
+    },
+    {
+     "time": "300",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "248",
+     "chanceofrain": "46"
+    },
+    {
+     "time": "600",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "143",
+     "chanceofrain": "41"
+    },
+    {
+     "time": "900",
+     "tempC": "5",
+     "tempF": "41",
+     "weatherCode": "176",
+     "chanceofrain": "30"
+    },
+    {
+     "time": "1200",
+     "tempC": "7",
+     "tempF": "44",
+     "weatherCode": "176",
+     "chanceofrain": "17"
+    },
+    {
+     "time": "1500",
+     "tempC": "7",
+     "tempF": "44",
+     "weatherCode": "122",
+     "chanceofrain": "20"
+    },
+    {
+     "time": "1800",
+     "tempC": "5",
+     "tempF": "41",
+     "weatherCode": "176",
+     "chanceofrain": "26"
+    },
+    {
+     "time": "2100",
+     "tempC": "5",
+     "tempF": "41",
+     "weatherCode": "176",
+     "chanceofrain": "30"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-04",
+   "maxtempC": "5",
+   "maxtempF": "42",
+   "mintempC": "-1",
+   "mintempF": "30",
+   "astronomy": [
+    {
+     "sunrise": "07:34 AM",
+     "sunset": "05:01 PM"
+    }
+   ],
+   "hourly": [
+    {
+     "time": "0",
+     "tempC": "5",
+     "tempF": "40",
+     "weatherCode": "266",
+     "chanceofrain": "69"
+    },
+    {
+     "time": "300",
+     "tempC": "4",
+     "tempF": "39",
+     "weatherCode": "296",
+     "chanceofrain": "81"
+    },
+    {
+     "time": "600",
+     "tempC": "4",
+     "tempF": "39",
+     "weatherCode": "296",
+     "chanceofrain": "77"
+    },
+    {
+     "time": "900",
+     "tempC": "4",
+     "tempF": "40",
+     "weatherCode": "353",
+     "chanceofrain": "40"
+    },
+    {
+     "time": "1200",
+     "tempC": "5",
+     "tempF": "41",
+     "weatherCode": "353",
+     "chanceofrain": "41"
+    },
+    {
+     "time": "1500",
+     "tempC": "3",
+     "tempF": "37",
+     "weatherCode": "317",
+     "chanceofrain": "72"
+    },
+    {
+     "time": "1800",
+     "tempC": "0",
+     "tempF": "32",
+     "weatherCode": "332",
+     "chanceofrain": "53"
+    },
+    {
+     "time": "2100",
+     "tempC": "-1",
+     "tempF": "31",
+     "weatherCode": "338",
+     "chanceofrain": "58"
+    }
+   ]
+  }
+ ]
+}

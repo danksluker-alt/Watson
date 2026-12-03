@@ -1,7 +1,7 @@
 // The dashboard's Watson widgets, drawn like the Mac's own: small (square), medium (2×1) and large
 // (2×2) for each kind. Type is sized in em from the grid cell, so a tile looks the same at any width.
-import { useEffect, useState, type ReactNode } from 'react'
-import type { Block, DashKind, TileSize, WeatherData } from '@shared/types'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Block, DashKind, NotesData, TileSize, WeatherData } from '@shared/types'
 import { skyLabel } from '@shared/weather'
 import { hostName, presetOf } from '@shared/webclips'
 import { BatteryIcon, Bolt, Calendar, Chart, Checklist, Clock, Envelope, Globe, Hourglass, Location, Lock, MusicNote, Next, Note, Pause, Play, Prev, Sparkle, WeatherIcon } from '../components/Icons'
@@ -145,6 +145,8 @@ export function tileLabel(kind: DashKind, b: Block | null, params: Record<string
   if (b?.type === 'reminders') return b.data.title || 'Reminders'
   if (b?.type === 'nowPlaying') return `Now playing ${b.data.title}`
   if (b?.type === 'webClip') return b.data.name
+  if (b?.type === 'notes' && b.data.open && b.data.noteId) return `Note ${b.data.open.title}`
+  if (kind === 'notes' && params.title) return `Note ${params.title}`
   if (kind === 'weather') return `Weather ${params.location || 'here'}`
   if (kind === 'stock') return `Stocks ${params.symbol ?? ''}`
   if (kind === 'web') return params.name || (presetOf(params.preset)?.ask?.kind === 'url' ? '' : presetOf(params.preset)?.name) || hostName(params.url ?? '')
@@ -270,6 +272,113 @@ function Empty({ kind, text, k }: { kind: DashKind; text: string; k: number }) {
 
 /** `look`: a website widget as its numbers (default when it has a figure) or as the picture of its area. */
 type Props = { kind: DashKind; b: Block | null; size: TileSize; k: number; onSignIn?: () => void; look?: string }
+
+/** On the dashboard (not in the gallery's previews), a tile can be used in place: it gets its own refresh. */
+export const TileActions = createContext<{ refresh: () => void } | null>(null)
+
+/**
+ * One chosen note, like iOS's Notes widget: its title and text. On the dashboard you can add a line at the bottom, or
+ * (a plain note) edit the whole text in place; Save writes it into Notes. A click elsewhere opens it in Notes.
+ */
+function NoteTile({ d, size }: { d: NotesData; size: TileSize }) {
+  const acts = useContext(TileActions)
+  const n = d.open
+  const [line, setLine] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (editing !== null) box.current?.focus()
+  }, [editing !== null])
+  if (!n || !d.noteId) return <div className="wt wt-notes"><div className="wt-muted">That note isn’t in Notes anymore.</div></div>
+  const id = d.noteId
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation()
+  const done = (r: { ok: boolean; error?: string }) => {
+    setBusy(false)
+    if (!r.ok) return setErr(r.error ?? 'Notes didn’t take it.')
+    setErr('')
+    acts?.refresh()
+  }
+  const add = async () => {
+    const t = line.trim()
+    if (!t || busy) return
+    setBusy(true)
+    const r = await window.watson.noteAppend(id, t)
+    if (r.ok) setLine('')
+    done(r)
+  }
+  const save = async () => {
+    if (editing === null || busy) return
+    setBusy(true)
+    const r = await window.watson.noteSave(id, editing)
+    if (r.ok) setEditing(null)
+    done(r)
+  }
+  const live = Boolean(acts) && size !== 'small'
+  return (
+    <div className={`wt wt-notes wt-note-one wt-${size}${editing !== null ? ' editing' : ''}`}>
+      <div className="wt-note-top">
+        <span className="wt-notes-head">Notes</span>
+        {live && editing === null && (
+          <span className="wt-note-tools" onClick={stop} onPointerDown={stop}>
+            {d.editable && (
+              <button className="wt-note-btn" title="Edit the note" aria-label="Edit the note" onClick={() => (setEditing(`${n.title}\n${n.body}`), setErr(''))}>
+                Edit
+              </button>
+            )}
+            <button className="wt-note-btn" title="Open in Notes" aria-label="Open in Notes" onClick={() => window.watson.noteShow(id)}>
+              Open
+            </button>
+          </span>
+        )}
+      </div>
+      {editing !== null ? (
+        <div className="wt-note-edit" onClick={stop} onPointerDown={stop}>
+          <textarea
+            ref={box}
+            value={editing}
+            onChange={(e) => setEditing(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Escape') setEditing(null)
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void save()
+            }}
+            aria-label="The note's text"
+          />
+          <span className="wt-note-row-actions">
+            {err && <span className="wt-note-err">{err}</span>}
+            <button className="wt-note-btn" onClick={() => setEditing(null)} disabled={busy}>
+              Cancel
+            </button>
+            <button className="wt-note-btn primary" onClick={() => void save()} disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className="wt-note-title">{n.title}</div>
+          <div className="wt-note-body">{n.body || <span className="wt-muted">Empty</span>}</div>
+          {live && (
+            <form
+              className="wt-note-add"
+              onClick={stop}
+              onPointerDown={stop}
+              onSubmit={(e) => {
+                e.preventDefault()
+                void add()
+              }}
+            >
+              <input value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={stop} placeholder="Add a line" aria-label="Add a line to the note" disabled={busy} />
+              {err && <span className="wt-note-err" title={err}>!</span>}
+            </form>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
 
 export function TileBody({ kind, b, size, k, onSignIn, look }: Props) {
   const now = useNow(kind === 'timers' ? 1000 : 30_000)
@@ -556,6 +665,7 @@ export function TileBody({ kind, b, size, k, onSignIn, look }: Props) {
       )
     }
     case 'notes': {
+      if (b.data.noteId) return <NoteTile d={b.data} size={size} />
       const notes = b.data.notes
       if (size === 'small') {
         const [first, second] = notes

@@ -347,7 +347,7 @@ holds until you switch.
 |---|---|---|
 | Weather | Open-Meteo | free |
 | Stocks | Yahoo Finance chart data, with a Stooq fallback | free |
-| Calendar (read, add) | Apple Calendar via EventKit (all your accounts) | free |
+| Calendar (read, add, change, delete) | Apple Calendar via EventKit (all your accounts) | free |
 | Reminders (read, add, check off) | Apple Reminders via EventKit | free |
 | Timers and alarms | Local; a countdown in the pill, a chime, a spoken alert and a notification | free |
 | Mac controls | Volume, mute, dark/light mode, sleep the display | free |
@@ -373,6 +373,24 @@ holds until you switch.
 Apple doesn't let other apps embed macOS widgets. Watson reads the same data (EventKit,
 Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the same style.
 
+- **Watson on the side**: the panel's side button pops Watson out of the notch into a window you can place anywhere
+  (beside an article, a homework page, on another monitor) and resize. It keeps the conversation, graphs and formulas,
+  takes questions from its own box or the mic, and "Back to the notch" flies it back.
+- **Math**: answers show the working with proper formulas, and Watson draws graphs of functions with the roots and
+  vertex marked.
+- **A note as a widget**: in the widget gallery pick Notes, then which note (or "Latest notes"). On the dashboard,
+  type in "Add a line" to add to it, or click Edit to change a plain note right there (Watson keeps a copy first).
+  Notes with checklists or pictures can only be added to; Open shows them in Notes.
+- **Your AI team** (dashboard → AI agents): each AI's desk shows what it is to you, worked out from what you ask it
+  ("💻 Coder", "🎓 Tutor", "📣 Marketing Manager"…); hover it for a pie of what you use it for. Click a desk for its
+  computer: today and this week, its recent chats (click one to continue it), your coding sessions, and a box to ask it
+  something. Watson uses the same roles to pick which AI gets a task when you don't name one.
+- **Your calendar on Today** looks like Calendar's day view: click an event to change its title, time, place or
+  calendar (or delete it, with a second click), drag it to move it, drag its lower edge to make it longer, and
+  double-click an empty time for a new event. Changes go straight into the Mac's Calendar, whichever account the event
+  is in (iCloud, Google, Exchange), and Today updates when Calendar changes anywhere else. By voice: "move my dentist
+  to 3", "rename Friday's lunch", "cancel my investor call" (deleting asks first). Subscribed or linked calendars are
+  read-only.
 - Say "pin my calendar", "put the weather on my other screen", or hover any widget and click 📌.
 - A pinned widget floats above other windows, can be dragged anywhere on any display,
   remembers where it is, and refreshes itself.

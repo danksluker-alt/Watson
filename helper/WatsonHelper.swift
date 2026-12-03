@@ -240,21 +240,30 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     /// Plugging in AirPods or switching devices stops an engine; restart it if we still need it.
     func observeConfigurationChanges() {
         if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
-        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            // Turning on echo cancellation itself reports a change right after we start: if audio
-            // keeps flowing, there's nothing to do (the watchdog checks). Real changes later rebuild.
-            if Date().timeIntervalSince(self.micStartedAt) < 1.5 { return }
-            log("Audio input changed; restarting the microphone.")
-            DispatchQueue.main.async { self.restartMic() }
+        // Never `queue: .main`: the engine posts this from its own queue and waits until every observer has run, so a
+        // main thread busy tearing that engine down (its dealloc waits on that same queue) deadlocked the helper for good
+        // (seen switching from live talk to the hotkey: every listen.start timed out after). Take it on the posting
+        // thread and do the work on main later.
+        let watched = engine
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: watched, queue: nil) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.engine === watched else { return }
+                // Turning on echo cancellation itself reports a change right after we start: if audio
+                // keeps flowing, there's nothing to do (the watchdog checks). Real changes later rebuild.
+                if Date().timeIntervalSince(self.micStartedAt) < 1.5 { return }
+                log("Audio input changed; restarting the microphone.")
+                self.restartMic()
+            }
         }
         if outConfigObserver == nil {
-            outConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: outEngine, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                log("Audio output changed; restarting the voice.")
-                self.outRunning = false
-                if self.isSpeaking {
-                    do { try self.ensureOutput() } catch { emit(["ev": "error", "message": error.localizedDescription]) }
+            outConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: outEngine, queue: nil) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    log("Audio output changed; restarting the voice.")
+                    self.outRunning = false
+                    if self.isSpeaking {
+                        do { try self.ensureOutput() } catch { emit(["ev": "error", "message": error.localizedDescription]) }
+                    }
                 }
             }
         }
@@ -302,6 +311,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     /// A fresh mic engine. A failed voice-processing start can leave the old one unusable.
     func rebuildEngine() {
+        // Stop hearing the old engine's changes before it goes (its teardown may report one).
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+        configObserver = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         engine = AVAudioEngine()
@@ -873,7 +885,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             self.request.set(nil) // the audio thread stops feeding it
             DispatchQueue.main.asyncAfter(deadline: .now() + Voice.finalWait) { [weak self] in
                 guard let self, sid == self.session, self.listening else { return }
-                if self.lastText.isEmpty { self.endRecognition(cancel: true) } else { self.finish(sid) }
+                // Nothing heard: say so (the app waited for a final that never came and stayed in "Listening…").
+                if self.lastText.isEmpty {
+                    self.endRecognition(cancel: true)
+                    emit(["ev": "nospeech", "session": sid])
+                } else { self.finish(sid) }
             }
         }
     }
@@ -1058,7 +1074,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         guard let head = queue.first else { checkIdle(); return }
         if head.neural && !audioFallback.contains(head.id) {
             guard let buf = audioReady.removeValue(forKey: head.id) else {
-                // Still being made. Never wait forever: after 15 s say it with the Apple voice.
+                // Still being made. Never wait long: after 5 s say it with the Apple voice (a sentence takes 1–2 s to make;
+                // 15 s of silence felt like Watson had frozen).
                 if audioWaitId == head.id, let w = audioWait, !w.isCancelled { return }
                 audioWait?.cancel()
                 audioWaitId = head.id
@@ -1070,7 +1087,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                     if self.writingUtterance == nil { self.writeNext() }
                 }
                 audioWait = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
                 return
             }
             audioWait?.cancel()
@@ -2581,6 +2598,11 @@ enum Apple {
                     "allDay": e.isAllDay,
                     "calendar": e.calendar.title,
                     "color": hex(e.calendar.cgColor),
+                    "id": e.eventIdentifier ?? "",
+                    // One day of a repeating event: its own start, so a change can find that day again.
+                    "occ": (e.occurrenceDate ?? e.startDate).timeIntervalSince1970,
+                    "editable": e.calendar.allowsContentModifications,
+                    "recurring": e.hasRecurrenceRules,
                 ]
                 if let l = e.location, !l.isEmpty { o["location"] = l }
                 return o
@@ -2621,6 +2643,77 @@ enum Apple {
         return ["id": e.eventIdentifier ?? id, "title": e.title ?? "", "start": e.startDate.timeIntervalSince1970, "end": e.endDate.timeIntervalSince1970, "allDay": e.isAllDay, "calendar": e.calendar?.title ?? ""]
     }
 
+    /// One event as the app shows it (id + the day of a repeating one).
+    static func eventDict(_ e: EKEvent) -> [String: Any] {
+        var o: [String: Any] = [
+            "id": e.eventIdentifier ?? "", "title": e.title ?? "", "start": e.startDate.timeIntervalSince1970,
+            "end": e.endDate.timeIntervalSince1970, "allDay": e.isAllDay, "calendar": e.calendar?.title ?? "",
+            "color": hex(e.calendar?.cgColor), "occ": (e.occurrenceDate ?? e.startDate).timeIntervalSince1970,
+            "editable": e.calendar?.allowsContentModifications ?? false, "recurring": e.hasRecurrenceRules,
+        ]
+        if let l = e.location, !l.isEmpty { o["location"] = l }
+        return o
+    }
+
+    /// The event by id; for a repeating event, the occurrence that started at `occ` (else its first).
+    static func findEvent(id: String, occ: Date?) -> EKEvent? {
+        guard !id.isEmpty else { return nil }
+        if let occ {
+            let pred = eventStore.predicateForEvents(withStart: occ.addingTimeInterval(-86_400), end: occ.addingTimeInterval(86_400), calendars: nil)
+            let same = eventStore.events(matching: pred).filter { $0.eventIdentifier == id }
+            if let hit = same.min(by: { abs(($0.occurrenceDate ?? $0.startDate).timeIntervalSince(occ)) < abs(($1.occurrenceDate ?? $1.startDate).timeIntervalSince(occ)) }) { return hit }
+        }
+        return eventStore.event(withIdentifier: id)
+    }
+
+    static func cantChange(_ e: EKEvent) -> NSError {
+        NSError(domain: "watson", code: 6, userInfo: [NSLocalizedDescriptionKey: "“\(e.calendar?.title ?? "That calendar")” is read-only, so this event can't be changed from here."])
+    }
+
+    /// Changes one event (or, with `future`, this and the later ones of a repeating event). Only the fields given.
+    static func updateEvent(_ msg: [String: Any]) throws -> [String: Any] {
+        guard let e = findEvent(id: msg["eventId"] as? String ?? "", occ: date(msg["occ"])) else {
+            throw NSError(domain: "watson", code: 7, userInfo: [NSLocalizedDescriptionKey: "That event isn't in Calendar anymore."])
+        }
+        guard e.calendar?.allowsContentModifications == true else { throw cantChange(e) }
+        if let t = msg["title"] as? String, !t.trimmingCharacters(in: .whitespaces).isEmpty { e.title = t }
+        if let a = msg["allDay"] as? Bool { e.isAllDay = a }
+        let start = date(msg["start"]), end = date(msg["end"])
+        if let start {
+            // A new start alone keeps the event's length.
+            let length = e.endDate.timeIntervalSince(e.startDate)
+            e.startDate = start
+            if end == nil { e.endDate = start.addingTimeInterval(max(length, 60)) }
+        }
+        if let end { e.endDate = end }
+        guard e.endDate > e.startDate else { throw NSError(domain: "watson", code: 8, userInfo: [NSLocalizedDescriptionKey: "The event would end before it starts."]) }
+        if let l = msg["location"] as? String { e.location = l.isEmpty ? nil : l }
+        if let n = msg["notes"] as? String { e.notes = n.isEmpty ? nil : n }
+        if let name = msg["calendar"] as? String, !name.isEmpty, name != e.calendar?.title {
+            guard let cal = eventStore.calendars(for: .event).first(where: { $0.title == name && $0.allowsContentModifications }) else {
+                throw NSError(domain: "watson", code: 9, userInfo: [NSLocalizedDescriptionKey: "There's no calendar called “\(name)” that can be changed."])
+            }
+            e.calendar = cal
+        }
+        let span: EKSpan = (msg["span"] as? String) == "future" ? .futureEvents : .thisEvent
+        try eventStore.save(e, span: span, commit: true)
+        return eventDict(e)
+    }
+
+    static func deleteEvent(_ msg: [String: Any]) throws -> [String: Any] {
+        guard let e = findEvent(id: msg["eventId"] as? String ?? "", occ: date(msg["occ"])) else { return ["removed": false, "gone": true] }
+        guard e.calendar?.allowsContentModifications == true else { throw cantChange(e) }
+        let span: EKSpan = (msg["span"] as? String) == "future" ? .futureEvents : .thisEvent
+        try eventStore.remove(e, span: span, commit: true)
+        return ["removed": true]
+    }
+
+    /// The Mac's calendars: name, colour, and whether events on it can be changed.
+    static func calendarList() -> [[String: Any]] {
+        eventStore.calendars(for: .event)
+            .map { ["name": $0.title, "color": hex($0.cgColor), "editable": $0.allowsContentModifications, "account": $0.source?.title ?? ""] }
+    }
+
     /// Removes events Watson added (by the ids calendar.add returned). Returns how many were removed.
     static func removeEvents(ids: [String]) -> Int {
         var n = 0
@@ -2632,11 +2725,21 @@ enum Apple {
         return n
     }
 
-    static func reminders(list: String?, _ done: @escaping ([[String: Any]]) -> Void) {
+    /// "grocery" and "Groceries", "work" and "Work stuff": the same list. Lower-cased, a plural ending dropped.
+    static func listKey(_ s: String) -> String {
+        var k = s.lowercased().trimmingCharacters(in: .whitespaces)
+        if k.hasSuffix("ies") { k = String(k.dropLast(3)) + "y" } else if k.hasSuffix("s") && !k.hasSuffix("ss") { k = String(k.dropLast()) }
+        return k
+    }
+
+    /// Open reminders, soonest first. `list`: only that list (matched loosely); a name that matches no list gives
+    /// nothing (never every list under that name). `limit`: how many (0 = all, for checks that must see every one).
+    static func reminders(list: String?, limit: Int = 40, _ done: @escaping ([[String: Any]]) -> Void) {
         var calendars: [EKCalendar]?
         if let list, !list.isEmpty {
-            calendars = eventStore.calendars(for: .reminder).filter { $0.title.localizedCaseInsensitiveContains(list) }
-            if calendars?.isEmpty == true { calendars = nil }
+            let want = listKey(list)
+            calendars = eventStore.calendars(for: .reminder).filter { $0.title.localizedCaseInsensitiveContains(list) || listKey($0.title).contains(want) }
+            if calendars?.isEmpty == true { return done([]) }
         }
         let pred = eventStore.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: calendars)
         eventStore.fetchReminders(matching: pred) { found in
@@ -2646,7 +2749,7 @@ enum Apple {
                     let db = b.dueDateComponents.flatMap { Calendar.current.date(from: $0) } ?? .distantFuture
                     return da < db
                 }
-                .prefix(40)
+                .prefix(limit > 0 ? limit : Int.max)
                 .map { r -> [String: Any] in
                     var o: [String: Any] = [
                         "id": r.calendarItemIdentifier,
@@ -4403,6 +4506,21 @@ func handle(_ msg: [String: Any]) {
                 reply(id, data: try Apple.addEvent(title: msg["title"] as? String ?? "New event", start: start, end: end, allDay: msg["allDay"] as? Bool ?? false, location: msg["location"] as? String, notes: msg["notes"] as? String, calendar: msg["calendar"] as? String))
             } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
+    case "calendar.update":
+        Apple.access(.event) { granted in
+            guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
+            do { reply(id, data: try Apple.updateEvent(msg)) } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "calendar.delete":
+        Apple.access(.event) { granted in
+            guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
+            do { reply(id, data: try Apple.deleteEvent(msg)) } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "calendar.list":
+        Apple.access(.event) { granted in
+            guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
+            reply(id, data: Apple.calendarList())
+        }
     case "calendar.get":
         Apple.access(.event) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Calendar."); return }
@@ -4441,7 +4559,7 @@ func handle(_ msg: [String: Any]) {
     case "reminders.list":
         Apple.access(.reminder) { granted in
             guard granted else { reply(id, ok: false, error: "Watson doesn't have access to Reminders. Allow it in System Settings → Privacy & Security → Reminders."); return }
-            Apple.reminders(list: msg["list"] as? String) { reply(id, data: $0) }
+            Apple.reminders(list: msg["list"] as? String, limit: msg["limit"] as? Int ?? 40) { reply(id, data: $0) }
         }
     case "reminders.add":
         Apple.access(.reminder) { granted in
@@ -4999,6 +5117,15 @@ enum PointerWatch {
 
 Rest.start()
 NowPlayingWatch.start()
+var calendarChangedPending = false
+NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { _ in
+    guard !calendarChangedPending else { return }
+    calendarChangedPending = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        calendarChangedPending = false
+        emit(["ev": "calendarChanged"])
+    }
+}
 PointerWatch.schedule(0.125)
 
 // Read stdin on a background thread; handle commands on the main thread.

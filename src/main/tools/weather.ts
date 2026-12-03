@@ -1,17 +1,32 @@
-// Weather from Open-Meteo: free, no API key.
+// Weather from Open-Meteo (free, no API key), and wttr.in when Open-Meteo can't be reached (some networks block it).
 import type { WeatherData } from '@shared/types'
 import { skyLabel } from '@shared/weather'
 import { fetchRetry } from './net'
+import { fromWttr, type Wttr } from '@shared/wttr'
 
 // WATSON_MOCK_DATA points every data source at a local mock server (tests only).
 const GEO = process.env.WATSON_MOCK_DATA ?? 'https://geocoding-api.open-meteo.com'
 const METEO = process.env.WATSON_MOCK_DATA ?? 'https://api.open-meteo.com'
+// Tests never reach out to the second source.
+const WTTR = process.env.WATSON_MOCK_DATA ? null : 'https://wttr.in'
+
+/** The second source: a place name or "lat,lon". */
+async function wttr(query: string, place: string, unit: 'C' | 'F'): Promise<WeatherData> {
+  if (!WTTR) throw new Error('The weather service is not answering right now.')
+  const res = await fetchRetry(`${WTTR}/${encodeURIComponent(query)}?format=j1`, {}, { timeoutMs: 6000, tries: 2 })
+  if (!res.ok) throw new Error('The weather service is not answering right now.')
+  console.log('[watson] weather from the second source (Open-Meteo unreachable)')
+  return fromWttr((await res.json()) as Wttr, unit, place)
+}
+
+/** Open-Meteo gets one quick try (about 4 s) before the second source is asked: no 18 s of retries on a blocked network. */
+const QUICK = { timeoutMs: 4000, tries: 1 }
 
 type Geo = { name: string; admin1?: string; country_code?: string; latitude: number; longitude: number; timezone?: string }
 
 export async function geocode(place: string): Promise<Geo> {
   const url = `${GEO}/v1/search?count=1&language=en&format=json&name=${encodeURIComponent(place)}`
-  const res = await fetchRetry(url)
+  const res = await fetchRetry(url, {}, WTTR ? QUICK : undefined)
   if (!res.ok) throw new Error(`Couldn't look up "${place}".`)
   const json = (await res.json()) as { results?: Geo[] }
   const hit = json.results?.[0]
@@ -30,6 +45,8 @@ export async function getWeather(place: string | Spot, unit: 'C' | 'F'): Promise
     try {
       geo = await geocode(place)
     } catch (e) {
+      // Open-Meteo unreachable (not "no such place"): the second source looks the place up itself.
+      if (WTTR && /reach the internet|not answering|timeout|aborted/i.test(e instanceof Error ? e.message : '')) return wttr(place, place.split(',')[0].trim(), unit)
       const head = place.split(',')[0].trim()
       if (head === place) throw e
       geo = await geocode(head)
@@ -46,8 +63,14 @@ export async function getWeather(place: string | Spot, unit: 'C' | 'F'): Promise
     temperature_unit: unit === 'F' ? 'fahrenheit' : 'celsius',
     wind_speed_unit: unit === 'F' ? 'mph' : 'kmh',
   })
-  const res = await fetchRetry(`${METEO}/v1/forecast?${params}`)
-  if (!res.ok) throw new Error('The weather service is not answering right now.')
+  const res = await fetchRetry(`${METEO}/v1/forecast?${params}`, {}, WTTR ? QUICK : undefined).catch((e: unknown) => {
+    if (WTTR) return null
+    throw e
+  })
+  if (!res || !res.ok) {
+    if (WTTR) return wttr(`${geo.latitude},${geo.longitude}`, geo.name, unit)
+    throw new Error('The weather service is not answering right now.')
+  }
   const j = (await res.json()) as {
     current: { time: string; temperature_2m: number; apparent_temperature: number; weather_code: number; wind_speed_10m: number; relative_humidity_2m: number; is_day: number }
     hourly: { time: string[]; temperature_2m: number[]; weather_code: number[]; is_day: number[] }

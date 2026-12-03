@@ -1,0 +1,115 @@
+// Watson on the side (the "companion" window, main/companion.ts): the conversation with its graphs, formulas and cards,
+// beside whatever you're reading, on any screen. Drag it by its header, resize it from any edge, ask from the box at
+// the bottom (or the mic); "Back to the notch" flies it back where it came from.
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useEffect, useRef, useState } from 'react'
+import type { HistoryData, HistoryTurn, UIState } from '@shared/types'
+import { Blocks } from './widgets/Blocks'
+import { Markdown } from './components/Markdown'
+import { Orb } from './components/Orb'
+import { Mic } from './components/Icons'
+
+const status = (s: UIState) =>
+  s.phase === 'listening' ? 'Listening…' : s.phase === 'thinking' ? 'Thinking…' : s.phase === 'speaking' ? 'Speaking…' : 'Watson'
+
+function Turn({ t }: { t: HistoryTurn }) {
+  return (
+    <div className="cp-turn">
+      {t.you.trim() && <div className="cp-you">{t.you}</div>}
+      {t.watson.trim() && (
+        <div className="cp-watson">
+          <Markdown text={t.watson} />
+        </div>
+      )}
+      {t.blocks?.length ? <Blocks blocks={t.blocks} /> : null}
+    </div>
+  )
+}
+
+export function CompanionView() {
+  const [s, setS] = useState<UIState | null>(null)
+  const [h, setH] = useState<HistoryData | null>(null)
+  const [text, setText] = useState('')
+  const scroll = useRef<HTMLDivElement>(null)
+  const reduce = useReducedMotion()
+
+  useEffect(() => {
+    void window.watson.getState().then(setS)
+    const off = window.watson.onState(setS)
+    void window.watson.getHistory().then(setH)
+    const offH = window.watson.onHistory(setH)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && window.watson.companionBack()
+    window.addEventListener('keydown', onKey)
+    return () => {
+      off()
+      offH()
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
+  // Newest at the bottom, like a chat: it follows new words as they arrive.
+  const live = Boolean(s && s.phase !== 'idle')
+  const turns = (h?.turns ?? []).filter((t) => t.you.trim() || t.watson.trim()).slice(-8)
+  // While a turn is live its words show below; once it's saved, the history has it (never twice).
+  const shownTurns = live && s?.reply && turns.at(-1)?.watson === s.reply ? turns.slice(0, -1) : turns
+  useEffect(() => {
+    const el = scroll.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+  }, [turns.length, s?.reply, s?.panel, s?.transcript, reduce])
+
+  if (!s) return null
+  const send = () => {
+    const v = text.trim()
+    if (!v) return
+    window.watson.ask(v)
+    setText('')
+  }
+  return (
+    <div className="cp">
+      <header className="cp-head">
+        <span className="cp-orb">
+          <Orb phase={s.phase} size={22} />
+        </span>
+        <span className={`cp-title${s.phase === 'thinking' ? ' shimmer' : ''}`}>{status(s)}</span>
+        <button className="cp-back" onClick={() => window.watson.companionBack()} title="Back to the notch (Esc)" aria-label="Back to the notch">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+            <path d="M3 9.5L8 4.5l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M4 12.5h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          <span>Back to the notch</span>
+        </button>
+      </header>
+      <div className="cp-scroll" ref={scroll}>
+        {!shownTurns.length && !live && <p className="cp-empty">Ask anything. Answers, graphs and formulas stay here beside what you’re reading.</p>}
+        {shownTurns.map((t) => (
+          <Turn key={t.id} t={t} />
+        ))}
+        <AnimatePresence initial={false}>
+          {live && (
+            <motion.div key="live" className="cp-turn live" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+              {s.transcript.trim() && <div className="cp-you">{s.transcript}</div>}
+              {s.reply.trim() && (
+                <div className="cp-watson">
+                  <Markdown text={s.reply} />
+                </div>
+              )}
+              {s.panel?.blocks?.length ? <Blocks blocks={s.panel.blocks} /> : null}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+      <form
+        className="cp-ask"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send()
+        }}
+      >
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask Watson…" aria-label="Ask Watson" spellCheck={false} />
+        <button type="button" className={`cp-mic${s.phase === 'listening' ? ' on' : ''}`} onClick={() => window.watson.toggleListen()} aria-label="Talk" title="Talk">
+          <Mic size={14} />
+        </button>
+      </form>
+    </div>
+  )
+}

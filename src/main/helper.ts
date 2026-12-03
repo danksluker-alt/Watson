@@ -36,6 +36,7 @@ export type HelperEvent =
   /** Bluetooth headphones (AirPods…) just connected. */
   | { ev: 'accessory'; name: string; kind: string; battery?: number }
   | { ev: 'nowPlaying'; app: string; state: string; title?: string; artist?: string }
+  | { ev: 'calendarChanged' }
   /** How loud the recording is (0..1), ~12 a second while recording. */
   | { ev: 'record.level'; value: number }
   /** How loud Watson's own voice is as it plays (0..1), ~16 a second while speaking. */
@@ -134,6 +135,27 @@ export class Helper extends EventEmitter {
     }
   }
 
+  /**
+   * A request went unanswered: is the helper still answering at all? If a ping gets no reply either, its main thread is
+   * stuck (a microphone deadlock once left every "listen" timing out until Watson was quit), so it's stopped and
+   * started again; a frozen helper is never left in place.
+   */
+  private checking = false
+  private checkAlive() {
+    if (this.checking || !this.proc) return
+    this.checking = true
+    const proc = this.proc
+    this.request('ping', {}, 4000)
+      .catch(() => {
+        if (this.proc !== proc) return
+        console.error('[watson] the helper stopped answering; restarting it')
+        this.restarts = 0
+        proc.kill('SIGTERM')
+        setTimeout(() => proc.exitCode === null && proc.signalCode === null && proc.kill('SIGKILL'), 2000)
+      })
+      .finally(() => (this.checking = false))
+  }
+
   /** Fire-and-forget command. */
   send(cmd: string, args: Record<string, unknown> = {}) {
     if (!this.proc) return
@@ -148,6 +170,7 @@ export class Helper extends EventEmitter {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(`${cmd} timed out`))
+        if (cmd !== 'ping') this.checkAlive()
       }, timeoutMs)
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
       // id and cmd last: an argument named `id` must never replace the request id.

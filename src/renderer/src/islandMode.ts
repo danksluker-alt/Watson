@@ -17,5 +17,7 @@ export function modeOf(s: UIState): Mode {
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
   if (s.dropTarget && !s.confirm) return 'drop'
   if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'
+  // Watson is on the side: answers show in its window, so the notch stays small (an OK to give still opens here).
+  if (s.companion && !s.confirm && !s.ringing) return s.phase === 'listening' ? 'compact' : 'pill'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }

@@ -892,11 +892,95 @@ await scenario('Saving what you say: a quote asks where once (a new “Quotes”
   return 'asked once with a preview and a "New note: Quotes" option; the next quote went straight to “Quotes”; the shopping list went to a new Reminders list picked by voice'
 })
 
+await scenario('Calendar on Today: open an event, change it and it is in Calendar; drag to move; double-click to add; delete takes a second click; by voice too', async () => {
+  await reset()
+  const win = await openHome()
+  await goTab(win, 'Today')
+  const ev = (t) => `.cal-event:has-text("${t}")`
+  await win.waitForSelector(ev('Dinner with Sam'), { timeout: 8000 })
+  assert(await win.$('.cal-now'), 'no red line for now')
+  if (process.env.E2E_SHOTS !== 'off') await (await win.$('.today-card2.k-events')).screenshot({ path: path.join(shots, '93j-today-schedule.png') })
+  // Open it: title and times, Save goes straight into Calendar (the helper's calendar.update).
+  await win.click(ev('Dinner with Sam'))
+  await win.waitForSelector('.cal-day .ev-edit .ev-title', { timeout: 3000 })
+  await win.fill('.ev-edit .ev-title', 'Dinner with Sam and Ana')
+  await win.fill('.ev-edit input[aria-label="Starts"]', '18:00')
+  await win.fill('.ev-edit input[aria-label="Ends"]', '19:15')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93i-today-event-edit.png') })
+  await win.click('.ev-edit .ev-actions .btn.primary')
+  const upd = await until(async () => (await helper('/state')).calendarUpdates.at(-1), 5000)
+  assert(upd.title === 'Dinner with Sam and Ana', `title sent: ${upd.title}`)
+  const start = new Date(upd.start * 1000)
+  const end = new Date(upd.end * 1000)
+  assert(start.getHours() === 18 && start.getMinutes() === 0 && end.getHours() === 19 && end.getMinutes() === 15, `times sent: ${start} – ${end}`)
+  assert(upd.location === undefined && upd.calendar === undefined, `sent more than what changed: ${JSON.stringify(upd)}`)
+  // Today reads Calendar again by itself.
+  await win.waitForSelector(ev('Dinner with Sam and Ana'), { timeout: 5000 })
+  assert((await win.getAttribute(ev('Dinner with Sam and Ana'), 'title')).includes('6 – 7:15'), 'the block kept the old time')
+  // Drag it down an hour (36 points an hour): moved in Calendar, same length.
+  await sleep(400)
+  const box = await win.$eval(ev('Dinner with Sam and Ana'), (el) => {
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + 8 }
+  })
+  await win.mouse.move(box.x, box.y)
+  await win.mouse.down()
+  await win.mouse.move(box.x, box.y + 18, { steps: 4 })
+  await win.mouse.move(box.x, box.y + 36, { steps: 4 })
+  await win.mouse.up()
+  const dragged = await until(async () => (await helper('/state')).calendarUpdates.find((u) => u !== upd && u.eventId === upd.eventId && u.start !== upd.start) ?? null, 5000)
+  assert(new Date(dragged.start * 1000).getHours() === 19 && new Date(dragged.start * 1000).getMinutes() === 0, `dragged to ${new Date(dragged.start * 1000)}`)
+  assert(dragged.end - dragged.start === 75 * 60, 'the drag changed its length')
+  // Double-click an empty time: a "New Event" there, opened with its name selected.
+  // A spot where nothing is scheduled, in one of the next days' columns.
+  const lane = await win.$eval('.cal-next .cal-grid', (g) => {
+    g.scrollIntoView({ block: 'center' })
+    for (const l of g.querySelectorAll('.cal-lane')) {
+      const r = l.getBoundingClientRect()
+      const x = r.x + r.width / 2
+      for (let y = r.y + 6; y < r.bottom - 6; y += 6) if (document.elementFromPoint(x, y) === l) return { x, y }
+    }
+    return null
+  })
+  assert(lane, 'no empty time to double-click')
+  await win.mouse.dblclick(lane.x, lane.y)
+  const made = await until(async () => (await helper('/state')).calendarAdds.find((a) => a.title === 'New Event') ?? null, 5000)
+  await win.waitForSelector('.ev-edit .ev-title', { timeout: 3000 })
+  await win.keyboard.type('Haircut')
+  await win.keyboard.press('Enter')
+  await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === made.id && u.title === 'Haircut') ?? null, 5000)
+  await win.waitForSelector(ev('Haircut'), { timeout: 5000 })
+  // Delete: the first click only asks.
+  await win.click(ev('Dinner with Sam and Ana'))
+  await win.click('.ev-edit .ev-delete')
+  await win.waitForSelector('.ev-edit .ev-delete.sure', { timeout: 2000 })
+  assert(!(await helper('/state')).calendarDeletes.length, 'deleted on the first click')
+  await win.click('.ev-edit .ev-delete.sure')
+  await until(async () => (await helper('/state')).calendarDeletes.length === 1 || null, 5000)
+  await win.waitForSelector(ev('Dinner with Sam and Ana'), { state: 'detached', timeout: 5000 })
+  // By voice: a change goes in without a card; a delete asks first.
+  await talk('Move my investor call to 11')
+  const v = await until(async () => (await helper('/state')).calendarUpdates.find((u) => u.eventId === 'fx6') ?? null, 10_000)
+  assert(new Date(v.start * 1000).getHours() === 11, `voice moved it to ${new Date(v.start * 1000)}`)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await talk('Cancel my investor call')
+  await overlay.waitForSelector('.confirm-dock .btn.primary, .confirm .btn.primary', { timeout: 8000 })
+  assert((await helper('/state')).calendarDeletes.length === 1, 'deleted before the OK')
+  await overlay.click('.confirm-dock .btn.primary, .confirm .btn.primary')
+  await until(async () => (await helper('/state')).calendarDeletes.includes('fx6') || null, 8000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Haircut", deleted on the second click; by voice: moved the investor call to 11, then deleted it after the OK'
+})
+
 await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {
   await reset()
   const win = await openHome()
   await goTab(win, 'Today')
   await win.waitForSelector('.today-face-tap', { timeout: 8000 })
+  // The hero drags the window; on a real Mac a drag region eats clicks, so the face must opt out (tests can't feel it).
+  const regions = await win.evaluate(() => ['.today-face', '.today-face-tap', '.today-face-pen'].map((q) => getComputedStyle(document.querySelector(q)).getPropertyValue('-webkit-app-region') || 'none'))
+  assert(regions.every((r) => r === 'no-drag'), `face app regions ${regions.join(',')}`)
   // His menu: a tap on a mode puts him in it (the ring on his face shows it), a second tap turns it off.
   await win.click('.today-face-tap')
   // The modes load a moment after the menu opens ("Create your own mode" is there at once).
@@ -1688,6 +1772,35 @@ await scenario('Dictate into the app you were using', async () => {
   return `typed "${ins.text}" into TextEdit`
 })
 
+await scenario('Math: the working in proper notation and a graph with its roots marked', async () => {
+  await talk('Graph y equals x squared minus 3x plus 2')
+  await overlay.waitForSelector('.graph-card svg.graph path.graph-line', { timeout: 10_000 })
+  assert(await overlay.$('.katex'), 'the formulas are not typeset')
+  const pts = await overlay.$$eval('.graph-point text', (els) => els.map((e) => e.textContent))
+  assert(pts.some((t) => /root \(1, 0\)/.test(t)) && pts.some((t) => /vertex \(1\.5, -0\.25\)/.test(t)), `points: ${pts.join(' | ')}`)
+  const d = await overlay.$eval('path.graph-line', (el) => el.getAttribute('d') ?? '')
+  assert(d.split('L').length > 100, 'the curve has too few points')
+  await shot('31-math-graph')
+  // On the side: the panel pops out into a window of its own (graph and all); the notch / pill stays small.
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.click('.panel-actions .pop-out')
+  const side = await opened
+  await side.waitForSelector('.cp .graph-card svg.graph path.graph-line', { timeout: 10_000 })
+  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
+  await until(async () => (await overlay.$('.island[data-mode="pill"], .island[data-mode="compact"]')) || null, 4000)
+  if (process.env.E2E_SHOTS !== 'off') await side.screenshot({ path: path.join(shots, '31b-math-on-the-side.png') })
+  // Asked from the side: the answer shows there.
+  await side.fill('.cp-ask input', 'What is the weather in Lisbon?')
+  await side.press('.cp-ask input', 'Enter')
+  await side.waitForSelector('.cp .weather', { timeout: 10_000 })
+  // Back to the notch: the window goes, the panel opens in the notch again.
+  await side.click('.cp-back')
+  await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).companion ? true : null), 3000)
+  await overlay.waitForSelector('.island[data-mode="panel"]', { timeout: 4000 })
+  await overlay.evaluate(() => window.watson.dismiss())
+  return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points; popped out to the side (asked there too) and back to the notch`
+})
+
 await scenario('Calendar: today, then add an event', async () => {
   await talk("What's on my calendar today?")
   await overlay.waitForSelector('.calendar-w .cal-event', { timeout: 10_000 })
@@ -1984,6 +2097,27 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     await helper('/menubar', { shown: false })
     await until(async () => (await notchBox()).h <= rest.h + 1, 3000, 50).catch(async () => {
       throw new Error(`the notch didn't shrink back: ${JSON.stringify({ rest, now: await notchBox() })}`)
+    })
+    // The bar goes up with the pointer on the notch: it stays down until the pointer leaves (a click never misses it).
+    const onNotch = await overlay.evaluate(() => {
+      const r = document.querySelector('.island').getBoundingClientRect()
+      return { x: Math.round(window.screenX + r.left + r.width / 2), y: Math.round(window.screenY + r.top + 8) }
+    })
+    const putPointer = (pt) => app.evaluate(({ screen }, q) => {
+      const d = screen.getPrimaryDisplay()
+      const at = q ?? { x: d.bounds.x + 200, y: d.workArea.y + 200 }
+      screen.getCursorScreenPoint = () => at
+    }, pt)
+    await putPointer(onNotch)
+    await helper('/menubar', { shown: true })
+    await until(async () => (await notchBox()).h >= rest.h + 25, 3000, 50)
+    await helper('/menubar', { shown: false })
+    await sleep(900)
+    const held = await notchBox()
+    assert(held.h >= rest.h + 25, `the notch went up under the pointer: ${JSON.stringify({ rest, held })}`)
+    await putPointer(null)
+    await until(async () => (await notchBox()).h <= rest.h + 1, 3000, 50).catch(async () => {
+      throw new Error(`the notch stayed down after the pointer left: ${JSON.stringify({ rest, now: await notchBox() })}`)
     })
     await talk('What is the weather in Lisbon this weekend?')
     await overlay.waitForSelector('.island.notch[data-mode="panel"] .weather', { timeout: 10_000 })
@@ -2406,6 +2540,9 @@ await scenario('On the Claude plan: no API call, Watson’s tools still run, Set
     const last = runs.at(-1)
     assert(last.tools && /haiku/.test(last.model) && /remind me to call grandma/i.test(last.prompt), `run: ${JSON.stringify(last)}`)
     assert(await overlay.evaluate(() => window.watson.planStatus().then((p) => p.installed && p.signedIn)), 'plan status')
+    // The run had started while Watson listened (pre-warmed), so the answer only waited for Claude.
+    // The run had started while Watson listened (pre-warmed): it waited for the request instead of starting after it.
+    assert(last.waitedMs > 150, `the run started only after the request (waited ${last.waitedMs} ms): not pre-warmed`)
     return `answered through Claude Code (${last.model}), add_reminder ran in Watson, 0 API calls`
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ modelSource: 'key' }))
@@ -2824,8 +2961,18 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   assert(!(await win.$('.agent-room.room-awake')), 'the room stayed awake after blur')
   // Its computer: the chats (Watson's and the app's own), each request as a conversation, tokens, one box.
   await win.click('.desk[data-agent="claude"]')
+  // It opens on an overview: what it did today and this week, what you use it for, its recent chats.
+  await win.waitForSelector('.ag-monitor .ag-overview .ag-stats', { timeout: 5000 })
+  assert((await win.textContent('.ag-stats')).includes('tokens'), 'no token count')
+  // Nothing under it catches the mouse (the window's drag strips once ate clicks on half of each row).
+  const regions = await win.$$eval('.ag-computer, .ag-computer .ag-chat, .ag-computer .ag-close', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
+  assert(regions.length >= 3 && regions.every((r) => r === 'no-drag'), `app regions: ${regions.join(',')}`)
+  // Clear of the window's own red/yellow/green buttons (top left).
+  const top = await win.$eval('.ag-monitor', (el) => el.getBoundingClientRect().top)
+  assert(top >= 56, `the computer starts at ${top}, under the window's buttons`)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28b-agent-overview.png') })
+  await win.click('.ag-chats .ag-chat:has-text("All requests")')
   await win.waitForSelector('.ag-monitor .ag-x .ag-bubble', { timeout: 5000 })
-  assert((await win.textContent('.ag-meter')).includes('tokens'), 'no token meter')
   assert((await win.textContent('.ag-thread')).includes('Watson’s take'), "no Watson's take in the conversation")
   // The Claude app's own sidebar chats are listed (read-only), and picking one sends into it by name.
   // (Listed under the app's chats, or under "Chats Watson used" once an earlier scenario sent into it.)
@@ -2847,8 +2994,22 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   await win.click('.ag-chat.new')
   const dest = await until(async () => ((await win.textContent('.ag-sent-note')).includes('a new chat') ? true : null), 3000).catch(async () => win.textContent('.ag-sent-note'))
   assert(dest === true, `new chat not shown as the destination: "${dest}"`)
-  await win.keyboard.press('Escape')
+  // Its own × closes it (Esc does too).
+  await win.click('.ag-close')
   await until(async () => !(await win.$('.ag-computer')), 3000)
+  // Its desk now says what it's to you; hovering the title shows the pie of what you use it for.
+  await win.waitForSelector('.desk[data-agent="claude"] .role-badge', { timeout: 5000 })
+  const tag = await win.$eval('.desk[data-agent="claude"] .role-badge', (el) => {
+    const r = el.getBoundingClientRect()
+    const cs = getComputedStyle(el)
+    return { w: Math.round(r.width), h: Math.round(r.height), height: cs.height }
+  })
+  assert(tag.h <= 26, `the role tag is ${JSON.stringify(tag)}`)
+  await win.hover('.desk[data-agent="claude"] .role-badge')
+  await win.waitForSelector('.desk[data-agent="claude"] .role-pop .role-pie', { state: 'visible', timeout: 3000 })
+  await sleep(450)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28e-agent-role.png') })
+  await win.mouse.move(5, 5)
   return `${room.length} desks (${room.join(', ')}), idle ones ${[...new Set(acts)].join('/')} (${playing ? 'moving while looked at, ' : ''}still on blur); Claude's computer listed its app chats, sent into “Quarterly budget review” by name and filed it there`
 }, { keep: true })
 
@@ -2982,7 +3143,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?name=Work'))
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'work' ? true : null), 5000)
   assert(await win.$('.view-chip.on[data-view-id="work"] .view-by-focus'), 'the Work chip does not say a Focus opened it')
-  assert((await win.textContent('.focus-chip')).includes('Work'), `chip: ${await win.textContent('.focus-chip')}`)
+  assert((await win.getAttribute('.focus-chip', 'data-focus')) === 'Work', `chip: ${await win.getAttribute('.focus-chip', 'aria-label')}`)
   await win.waitForSelector('.today-card2.k-reminders .card-head h3:text-is("Work")', { timeout: 5000 })
   assert(!(await win.$('.today-seg button.auto')), 'the old dot under the view is back')
   await sleep(500)
@@ -3026,7 +3187,13 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.click('.setup-strip .moment-x')
   await win.waitForSelector('.setup-strip', { state: 'detached', timeout: 3000 })
   // For you: one-tap asks that fit the view (nothing runs until tapped).
-  assert((await win.$$('.for-you .for-you-chip')).length > 0, 'no For you asks on Everything')
+  // They live in the Ask box: nothing on the page until it's clicked into.
+  assert(!(await win.$('.for-you, .ask-ideas')), 'For you shows on the page before the Ask box is clicked')
+  await win.click('.home-ask input')
+  await win.waitForSelector('.ask-ideas .ask-idea', { timeout: 3000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93h-today-ask-ideas.png') })
+  await win.evaluate(() => document.activeElement?.blur())
+  await win.waitForSelector('.ask-ideas', { state: 'detached', timeout: 3000 })
   // A view of your own, from the ideas; its settings remove it again.
   await win.click('.view-chip.add')
   await win.click('.view-idea:has-text("Fitness")')
@@ -3047,7 +3214,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   assert(!(await overlay.evaluate(() => JSON.stringify(window.watson.getSettings()))).includes('private-abc'), 'the secret address was saved in settings')
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93e-today-calendars.png') })
   await win.keyboard.press('Escape')
-  await win.waitForSelector('.strip-event:has-text("Team standup"), .event-list li:has-text("Team standup")', { timeout: 8000 })
+  await win.waitForSelector('.cal-event:has-text("Team standup")', { timeout: 8000 })
   await win.waitForSelector('.moment-card.class:has-text("HIST 201")', { timeout: 8000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-moment.png') })
   await win.click('.moment-card .moment-go')
@@ -3086,6 +3253,93 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'all' ? true : null), 5000)
   return `${hello}; ${events} events, ${done} done today, a reminder ticked off and one added; Work Focus → Work view (no School view on a Mac without school); edited and saved (${order.join(' → ')}); a Fitness view added and removed; a Google calendar linked (class on now → recorded); Sam added to People; Full Disk Access opened`
+})
+
+await scenario('Today cards: press and hold for a menu, swap a card in place, drag the corner to resize', async () => {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 800 }).catch(() => {})
+  await goTab(win, 'Today')
+  await win.waitForSelector('.today-card2.k-reminders .card-head', { timeout: 8000 })
+  const today = async () => (await overlay.evaluate(() => window.watson.getSettings())).today
+  const original = await today()
+  const layout = async () => {
+    const t = await today()
+    return t.layouts[(await win.getAttribute('.today-page', 'data-view')) ?? 'all'] ?? []
+  }
+  // Hold: the card sinks, then its menu opens where you pressed; the release doesn't click anything.
+  const head = await win.$eval('.today-card2.k-reminders .card-head h3', (el) => {
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return { x: r.right + 30, y: r.y + r.height / 2 }
+  })
+  let menu = null
+  for (let attempt = 1; attempt <= 3 && !menu; attempt++) {
+    await win.mouse.move(head.x, head.y)
+    await win.mouse.down()
+    await sleep(700)
+    await win.mouse.up()
+    menu = await win.waitForSelector('.card-menu', { timeout: 1500 }).catch(() => null)
+  }
+  assert(menu, 'holding the card opened no menu')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93k-today-hold-menu.png') })
+  const before = (await layout()).find((c) => c.kind === 'reminders')
+  await win.click(`.card-menu button:has-text("${before.size === 'half' ? 'Make it wide' : 'Make it half width'}")`)
+  await until(async () => ((await layout()).find((c) => c.id === before.id)?.size !== before.size ? true : null), 3000)
+  // Change…: another card takes its place (same position).
+  const at = (await layout()).findIndex((c) => c.id === before.id)
+  await win.click('.today-card2.k-reminders .card-head h3', { button: 'right' })
+  await win.click('.card-menu button:has-text("Change")')
+  await win.waitForSelector('.today-sheet .gallery-item[data-kind]', { timeout: 3000 })
+  const swap = await win.$eval('.today-sheet .gallery-item[data-kind]:not([data-kind="reminders"])', (el) => el.getAttribute('data-kind'))
+  await win.click(`.today-sheet .gallery-item[data-kind="${swap}"]`)
+  await until(async () => ((await layout())[at]?.kind === swap ? true : null), 3000).catch(async () => {
+    throw new Error(`after Change… to ${swap}, card ${at} is ${JSON.stringify((await layout()).map((c) => c.kind))}`)
+  })
+  assert(!(await layout()).some((c) => c.id === before.id), 'the old card stayed')
+  // The Schedule's corner: dragged down, it shows more hours.
+  await win.$eval('.today-card2.k-events', (el) => el.scrollIntoView({ block: 'center' }))
+  const shownHours = await win.$eval('.today-card2.k-events .cal-today .cal-grid', (el) => Math.round(el.getBoundingClientRect().height / 36))
+  await win.hover('.today-card2.k-events')
+  await sleep(300)
+  const grip = await win.$eval('.today-card2.k-events', (el) => {
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.right - 13, r.bottom - 13)
+    return { x: r.right - 13, y: r.bottom - 13, hit: `${hit?.tagName}.${hit?.className}` }
+  })
+  assert(grip.hit.includes('card-grip'), `the corner is covered by ${grip.hit}`)
+  await win.mouse.move(grip.x, grip.y)
+  await win.mouse.down()
+  await win.mouse.move(grip.x, grip.y + 40, { steps: 4 })
+  await win.mouse.move(grip.x, grip.y + 80, { steps: 4 })
+  await win.mouse.up()
+  const ev = await until(async () => (await layout()).find((c) => c.kind === 'events' && c.hours) ?? null, 3000).catch(async () => {
+    throw new Error(`no hours after dragging the corner: ${JSON.stringify((await layout()).find((c) => c.kind === 'events'))}`)
+  })
+  // It grows from the hours it already showed (fit to the day), two hours for the 80-point drag: never a jump back to 8.
+  assert(ev.hours === Math.min(12, shownHours + 2), `hours after dragging: ${ev.hours} (it showed ${shownHours})`)
+  // Any card grows taller as you drag its corner down, and keeps that height.
+  const card = '.today-card2.k-done'
+  if (await win.$(card)) {
+    await win.$eval(card, (el) => el.scrollIntoView({ block: 'center' }))
+    await win.hover(card)
+    await sleep(250)
+    const c0 = await win.$eval(card, (el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.right - 13, y: r.bottom - 13, h: r.height }
+    })
+    await win.mouse.move(c0.x, c0.y)
+    await win.mouse.down()
+    await win.mouse.move(c0.x, c0.y + 60, { steps: 4 })
+    const mid = await win.$eval(card, (el) => el.getBoundingClientRect().height)
+    await win.mouse.move(c0.x, c0.y + 120, { steps: 4 })
+    await win.mouse.up()
+    assert(mid > c0.h + 30, `the card didn't follow the drag (${c0.h} → ${mid})`)
+    const done = await until(async () => (await layout()).find((x) => x.kind === 'done' && x.height) ?? null, 3000)
+    assert(Math.abs(done.height - (c0.h + 120)) < 12, `saved height ${done.height}, dragged to ${c0.h + 120}`)
+  }
+  // Put things back for later scenarios.
+  await overlay.evaluate((t) => window.watson.setSettings({ today: t }), original)
+  return `held → menu → resized; Change… put ${swap} where Reminders was; the corner made the Schedule ${ev.hours} hours tall`
 })
 
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
@@ -3181,6 +3435,9 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   // The gallery: Watson's kinds and websites on the left, live previews in each size on the right.
   await win.click('.wt-add')
   await win.waitForSelector('.wg .wg-preview[data-size="large"] .wt-weather', { timeout: 10_000 })
+  // Every row and button in the gallery takes a click anywhere (the window's drag strips under it once ate them).
+  const galleryRegions = await win.$$eval('.wg-back, .wg-kind, .wg-preview', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
+  assert(galleryRegions.length > 5 && galleryRegions.every((r) => r === 'no-drag'), `gallery app regions: ${[...new Set(galleryRegions)].join(',')}`)
   const kinds = await win.$$eval('.wg-kind[data-kind]', (els) => els.map((e) => e.getAttribute('data-kind')))
   assert(['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail', 'timers'].every((k) => kinds.includes(k)), `gallery kinds: ${kinds.join(',')}`)
   assert((await win.$$('.wg-kind[data-preset]')).length >= 6, 'website presets')
@@ -3256,6 +3513,48 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   await sleep(600)
   await win.screenshot({ path: path.join(shots, '27k-widgets-arranged.png') })
   return `gallery with ${kinds.length} kinds; added Lisbon weather (medium) and TSLA (small); reordered by drag, made large, removed one; kept after reload`
+})
+
+await scenario('Notes widget: pick one note in the gallery, add a line from the widget, edit a plain note in place', async () => {
+  const win = await openHome()
+  await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
+  await win.click('nav button:has-text("Widgets")')
+  await win.waitForSelector('.wt-add', { timeout: 10_000 })
+  await win.click('.wt-add')
+  await win.click('.wg-kind[data-kind="notes"]')
+  // Which note: your latest notes as chips (like iOS's Edit Widget).
+  await win.waitForSelector('.wg-notes-pick .wg-note-chip:has-text("Grocery list")', { timeout: 8000 })
+  await win.click('.wg-notes-pick .wg-note-chip:has-text("Grocery list")')
+  await win.waitForSelector('.wg-preview[data-size="medium"] .wt-note-one .wt-note-title:has-text("Grocery list")', { timeout: 8000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '95n-notes-pick.png') })
+  await win.click('.wg-preview[data-size="medium"]')
+  await win.keyboard.press('Escape')
+  await until(async () => !(await win.$('.wg-back')), 3000)
+  const found = '.wt-tile[data-type="notes"]:has(.wt-note-title:has-text("Grocery list"))'
+  await win.waitForSelector(found, { timeout: 8000 })
+  const tile = `.wt-tile[data-id="${await win.getAttribute(found, 'data-id')}"]`
+  // Add a line right on the widget: it goes into the note, and the widget shows it.
+  await win.fill(`${tile} .wt-note-add input`, 'Bread')
+  await win.press(`${tile} .wt-note-add input`, 'Enter')
+  await until(async () => ((await helper('/state')).notesAppended ?? []).some((a) => a.added.includes('Bread')) || null, 8000)
+  await win.waitForSelector(`${tile} .wt-note-body:has-text("Bread")`, { timeout: 8000 })
+  // A plain note can be edited in place: Save writes it back.
+  await win.click(`${tile} .wt-note-btn:has-text("Edit")`)
+  await win.waitForSelector(`${tile} .wt-note-edit textarea`, { timeout: 3000 })
+  await win.fill(`${tile} .wt-note-edit textarea`, 'Grocery list\nOat milk, eggs, coffee beans\nBread\nApples')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '95o-notes-edit.png') })
+  await win.click(`${tile} .wt-note-btn.primary`)
+  const saved = await until(async () => ((await helper('/state')).notesSaved ?? []).at(-1) ?? null, 8000)
+  assert(saved.lines.join('|') === 'Grocery list|Oat milk, eggs, coffee beans|Bread|Apples', `saved: ${saved.lines.join('|')}`)
+  await win.waitForSelector(`${tile} .wt-note-body:has-text("Apples")`, { timeout: 8000 })
+  // A note with a checklist would lose it: no Edit there (adding a line still works).
+  const checklist = await overlay.evaluate(() => window.watson.dashPreview('notes', { note: 'n1' }))
+  assert(checklist?.data?.editable === false, `the checklist note is editable: ${JSON.stringify(checklist?.data)}`)
+  // Clean up: the tile goes again.
+  await win.click(tile, { button: 'right' })
+  const rm = await win.$('.ctx-menu button:has-text("Remove")')
+  if (rm) await rm.click()
+  return 'picked “Grocery list” in the gallery; added “Bread” from the widget; edited it in place and Save wrote it into Notes; a checklist note stays add-only'
 })
 
 await scenario('Watson opens its own dashboard tab and the widget gallery by voice', async () => {
@@ -5034,7 +5333,8 @@ await scenario('A confirmation is bound to its exact text: an edit needs a new O
 })
 
 await scenario('An unverified calendar add is worded honestly', async () => {
-  await helper('/calendar', { lose: true })
+  // A Dentist left by an earlier scenario would (rightly) be "already on" the calendar.
+  await helper('/calendar', { lose: true, forget: 'Dentist' })
   try {
     const t = await nextTurn(/dentist/i, () => overlay.evaluate(() => window.watson.ask('Add the dentist to my calendar tomorrow at 3pm')))
     assert(/couldn't confirm it went through/.test(t.watson) && !/\badded\b/i.test(t.watson), `said: ${t.watson}`)

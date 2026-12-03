@@ -13,8 +13,9 @@ type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
 const REACTIONS: Reaction[] = ['hop', 'wink', 'wow', 'spin']
 const REACTION_MOOD: Record<Reaction, Mood> = { hop: 'hello', wink: 'ok', wow: 'eager', spin: 'done' }
 import { moodOf } from '@shared/mascot'
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { createPortal } from 'react-dom'
 import type { CalEvent, HistoryData, Settings, UIState } from '@shared/types'
 import {
   activeView,
@@ -41,9 +42,13 @@ import {
   type TodayPrefs,
   type TodayView,
   type ViewIcon,
+  replaceCard,
+  replaceWithWidget,
+  setCardHours,
+  setCardHeight,
 } from '@shared/today'
 import { Orb } from './components/Orb'
-import { Bell, Check, Minus, Moon, Plus, Sparkle } from './components/Icons'
+import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
 import { NotifyMenu } from './NotifyMenu'
 import {
@@ -76,7 +81,7 @@ const calKey = (e: CalEvent): CalendarKey => (e.feed ? `feed:${e.feed}` : `apple
 
 type SheetName = null | 'gallery' | 'focus' | 'view' | 'addCal' | 'newView'
 
-export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData; onOpen: (tab: OpenTab) => void }) {
+export function TodayPage({ s, h, onOpen, onSuggestions }: { s: UIState | null; h: HistoryData; onOpen: (tab: OpenTab) => void; onSuggestions?: (asks: { id: string; label: string; ask: string }[]) => void }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [prefs, setPrefs] = useState<TodayPrefs | null>(null)
   const [editing, setEditing] = useState(false)
@@ -112,8 +117,10 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
       setPrefs((p) => p ?? first)
       void window.watson.setSettings({ today: first })
     })
-    void window.watson.todayEvents().then((r) => setEvents(r.events))
   }, [])
+  // Events stay live: read again whenever Calendar changes (here, in the Calendar app, from a phone) and on focus.
+  const loadEvents = useCallback(() => void window.watson.todayEvents(4).then((r) => setEvents(r.events)), [])
+  useReload(loadEvents, [loadEvents])
   const loadCals = useCallback(() => void window.watson.todayCalendars().then(setCals), [])
   useEffect(loadCals, [loadCals])
   useEffect(() => window.watson.refreshFocus(), [])
@@ -158,8 +165,17 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
     (s?.timers?.length ?? 0) > 0 ||
     (s?.coding?.sessions ?? []).some((c) => c.working)
   const cards = editing || busy ? allCards : allCards.filter((c) => c.kind !== 'now')
+  // Widgets with a card of their own on this view: the widgets card leaves them out.
+  const ownCards = [...new Set(allCards.flatMap((c) => (c.kind === 'reminders' ? ['reminders'] : c.kind === 'events' ? ['calendar'] : c.kind === 'inbox' ? ['mail'] : c.kind === 'widget' && c.widget ? [c.widget.kind] : [])))]
   const sizes = shownSizes(cards)
-  const viewEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
+  // The view's calendars over the next four days (the Schedule card), and today's alone (everything else on Today).
+  const weekEvents = useMemo(() => (events ? events.filter((e) => calendarShown(p, view, calKey(e))) : null), [events, p, view])
+  const dayKey = now.toDateString()
+  const viewEvents = useMemo(() => {
+    if (!weekEvents) return null
+    const d0 = new Date(dayKey).getTime()
+    return weekEvents.filter((e) => e.start < d0 + 86_400_000 && e.end > d0)
+  }, [weekEvents, dayKey])
   const moment = viewEvents ? momentNow(viewEvents, now.getTime(), view, p.dismissed) : null
   // A recording started from Today keeps its card until it ends, even past the event.
   const shownMoment =
@@ -176,6 +192,13 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
 
   const nextEvent = (viewEvents ?? []).filter((e) => !e.allDay && e.start > now.getTime()).sort((a, b) => a.start - b.start)[0] ?? null
   const suggestions = forYou(view, { hour: now.getHours(), overdue: counts.overdue, unread: counts.unread, next: nextEvent, now: now.getTime() })
+  // For you lives in the Ask box now: it shows these when the box is clicked.
+  const suggestionKey = suggestions.map((x) => x.id).join('|')
+  useEffect(() => {
+    onSuggestions?.(editing ? [] : suggestions)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestionKey, editing, onSuggestions])
+  useEffect(() => () => onSuggestions?.([]), [onSuggestions])
 
   const pickView = (v: TodayView) => {
     // Picking by hand while a Focus holds another view: the Focus stops steering until you turn following back on.
@@ -193,6 +216,9 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
   const [penShown, setPenShown] = useState(false)
   const [faceEditor, setFaceEditor] = useState(false)
   const [faceMenu, setFaceMenu] = useState(false)
+  // Press and hold (or right-click) a card: its menu. Change… swaps it for another card in its place.
+  const [cardMenu, setCardMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [replacing, setReplacing] = useState<string | null>(null)
   const closeFaceMenu = useCallback(() => setFaceMenu(false), [])
   useEffect(() => {
     if (!reaction) return
@@ -273,19 +299,6 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             ))}
           </p>
         </div>
-        <button
-          className={`glass-btn today-edit${editing ? ' on' : ''}`}
-          onClick={() => {
-            setEditing(!editing)
-            setSheet(null)
-            if (!editing && !p.edited) save({ ...p, edited: true })
-          }}
-          aria-pressed={editing}
-          title={editing ? 'Done arranging' : 'Arrange, resize and add cards'}
-        >
-          {editing ? <Check size={11} /> : <Grid4 />}
-          <span>{editing ? 'Done' : 'Edit'}</span>
-        </button>
       </header>
 
       <nav className="today-views" aria-label="Views">
@@ -317,28 +330,44 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             <Plus size={11} />
           </button>
         </div>
-        <button
-          className={`focus-chip${focus ? ' on' : ''}${p.followFocus ? ' following' : ''}`}
-          onClick={() => setSheet('focus')}
-          aria-label="Focus"
-          title={!focusSeen ? 'Let Today follow your Mac’s Focus' : p.followFocus ? 'Today follows your Mac’s Focus' : 'Not following Focus'}
-        >
-          <Moon size={11} />
-          <span>{focus ?? (focusSeen ? 'No Focus on' : 'Sync Focus')}</span>
-        </button>
-        <span className="notify-anchor">
+        {/* Focus, notifications and Edit: three quiet round icons side by side (the words are in their tooltips). */}
+        <div className="today-tools">
           <button
-            className={`focus-chip alerts-chip${alertMode === 'on' ? ' on' : ''}${notifyOpen ? ' open' : ''}`}
-            aria-haspopup="dialog"
-            aria-expanded={notifyOpen}
-            aria-label={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
-            onClick={() => setNotifyOpen((o) => !o)}
-            title="Notifications"
+            className={`focus-chip tool-dot${focus ? ' on' : ''}${p.followFocus ? ' following' : ''}`}
+            onClick={() => setSheet('focus')}
+            aria-label={focus ? `Focus: ${focus}` : 'Focus'}
+            data-focus={focus ?? ''}
+            title={focus ? `${focus} Focus${p.followFocus ? ' · Today follows it' : ''}` : !focusSeen ? 'Let Today follow your Mac’s Focus' : p.followFocus ? 'No Focus on · Today follows your Mac’s Focus' : 'Not following Focus'}
           >
-            {alertMode === 'on' ? <Bell size={11} /> : <BellOff size={11} />}
+            <Moon size={13} />
           </button>
-          {notifyOpen && <NotifyMenu mode={alertMode} onMode={setAlertMode} changed={s?.alertsAt} onClose={closeNotify} />}
-        </span>
+          <span className="notify-anchor">
+            <button
+              className={`focus-chip alerts-chip tool-dot${alertMode === 'on' ? ' on' : ''}${notifyOpen ? ' open' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={notifyOpen}
+              aria-label={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+              onClick={() => setNotifyOpen((o) => !o)}
+              title={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+            >
+              {alertMode === 'on' ? <Bell size={13} /> : <BellOff size={13} />}
+            </button>
+            {notifyOpen && <NotifyMenu mode={alertMode} onMode={setAlertMode} changed={s?.alertsAt} onClose={closeNotify} />}
+          </span>
+          <button
+            className={`today-edit tool-dot${editing ? ' on' : ''}`}
+            onClick={() => {
+              setEditing(!editing)
+              setSheet(null)
+              if (!editing && !p.edited) save({ ...p, edited: true })
+            }}
+            aria-pressed={editing}
+            aria-label={editing ? 'Done' : 'Edit'}
+            title={editing ? 'Done arranging' : 'Arrange, resize and add cards'}
+          >
+            {editing ? <Check size={13} /> : <Grid4 />}
+          </button>
+        </div>
       </nav>
 
       {!p.setupDone && !editing && (
@@ -360,19 +389,6 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
           ]}
           onClose={() => save({ ...p, setupDone: true })}
         />
-      )}
-
-      {!editing && suggestions.length > 0 && (
-        <div className="for-you" aria-label="For you">
-          <span className="for-you-label">
-            <Sparkle size={10} /> For you
-          </span>
-          {suggestions.map((x) => (
-            <button key={x.id} className="for-you-chip glass-btn" data-id={x.id} onClick={() => window.watson.ask(x.ask)}>
-              {x.label}
-            </button>
-          ))}
-        </div>
       )}
 
       <AnimatePresence initial={false}>
@@ -399,17 +415,26 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
             onResize={() => save(resizeCard(p, view, c.id))}
             onRemove={() => save(removeCard(p, view, c.id))}
             onList={(l) => save(setCardList(p, view, c.id, l))}
+            onSize={(size) => size !== c.size && save(resizeCard(p, view, c.id, size))}
+            onHours={(hours) => save(setCardHours(p, view, c.id, hours))}
+            onHeight={(height) => save(setCardHeight(p, view, c.id, height))}
+            onResized={(size, height) => {
+              const sized = size !== c.size ? resizeCard(p, view, c.id, size) : p
+              save(height !== undefined ? setCardHeight(sized, view, c.id, height) : sized)
+            }}
+            onMenu={(x, y) => setCardMenu({ id: c.id, x, y })}
             count={cards.length}
           >
             <CardBody
               c={c}
+              ownCards={ownCards}
               s={s}
               h={h}
               now={now}
               editing={editing}
               onOpen={onOpen}
               plan={settings?.modelSource === 'plan'}
-              events={viewEvents}
+              events={weekEvents}
               cals={viewCals}
               onCalendars={() => setCalOpen(!calOpen)}
               calOpen={calOpen}
@@ -449,11 +474,39 @@ export function TodayPage({ s, h, onOpen }: { s: UIState | null; h: HistoryData;
         <GallerySheet
           p={p}
           view={view}
-          onClose={() => setSheet(null)}
-          onAdd={(k, list) => (save(addCard(p, view, k, list)), setSheet(null))}
-          onAddWidget={(k, params) => (save(addWidget(p, view, k, params)), setSheet(null))}
+          onClose={() => (setSheet(null), setReplacing(null))}
+          // From a card's hold menu (Change…): the pick takes that card's place.
+          onAdd={(k, list) => (save(replacing ? replaceCard(p, view, replacing, k, list) : addCard(p, view, k, list)), setSheet(null), setReplacing(null))}
+          onAddWidget={(k, params) => (save(replacing ? replaceWithWidget(p, view, replacing, k, params) : addWidget(p, view, k, params)), setSheet(null), setReplacing(null))}
         />
       )}
+      <AnimatePresence>
+        {cardMenu && (() => {
+          const at = cards.findIndex((x) => x.id === cardMenu.id)
+          const c = cards[at]
+          if (!c) return null
+          return (
+            <CardMenu
+              key="menu"
+              x={cardMenu.x}
+              y={cardMenu.y}
+              title={c.kind === 'widget' && c.widget ? c.widget.kind.replace(/^./, (x) => x.toUpperCase()) : CARD_INFO[c.kind].title}
+              onClose={() => setCardMenu(null)}
+              items={[
+                { label: 'Change…', act: () => (setReplacing(c.id), setSheet('gallery')) },
+                { label: c.size === 'half' ? 'Make it wide' : 'Make it half width', act: () => save(resizeCard(p, view, c.id)) },
+                ...(c.kind === 'events' && c.hours ? [{ label: 'Fit to my day', act: () => save(setCardHours(p, view, c.id, null)) }] : []),
+                ...(c.height ? [{ label: 'Fit to content', act: () => save(setCardHeight(p, view, c.id, null)) }] : []),
+                // Past the visible neighbour (a hidden "Right now" card in between would swallow a one-step move).
+                ...(at > 0 ? [{ label: 'Move up', act: () => save(moveCard(p, view, c.id, cards[at - 1].id)) }] : []),
+                ...(at < cards.length - 1 ? [{ label: 'Move down', act: () => save(moveCard(p, view, c.id, cards[at + 1].id)) }] : []),
+                { label: 'Edit Today', act: () => (setEditing(true), !p.edited && save({ ...p, edited: true })) },
+                { label: 'Remove', act: () => save(removeCard(p, view, c.id)), danger: true },
+              ]}
+            />
+          )
+        })()}
+      </AnimatePresence>
       {sheet === 'focus' && <FocusSheet p={p} s={s} onSave={save} onClose={() => setSheet(null)} />}
       {sheet === 'view' && <ViewSheet p={p} view={view} s={s} cals={cals} onSave={save} onClose={() => setSheet(null)} onAddCalendar={() => addCalendar('view')} />}
       {sheet === 'addCal' && (
@@ -572,22 +625,131 @@ function CardFrame(props: {
   onResize: () => void
   onRemove: () => void
   onList: (l: string) => void
+  onSize: (size: 'half' | 'full') => void
+  onHours: (hours: number | null) => void
+  onHeight: (height: number | null) => void
+  onResized: (size: 'half' | 'full', height?: number) => void
+  onMenu: (x: number, y: number) => void
 }) {
   const { c, editing, shown } = props
   const [over, setOver] = useState(false)
+  const self = useRef<HTMLElement>(null)
+  // A drag outlives the render it started in: it always calls the newest handlers (each saves on the newest layout).
+  const latest = useRef(props)
+  latest.current = props
+  // Press and hold: the card sinks a little while held, then its menu opens (like the iPhone's). A held press never
+  // also clicks what's under it; a press on a button, a box or an event works as usual.
+  const [holding, setHolding] = useState(false)
+  const hold = useRef<{ x: number; y: number; t: ReturnType<typeof setTimeout>; fired: boolean } | null>(null)
+  const endHold = () => {
+    if (hold.current) clearTimeout(hold.current.t)
+    hold.current = null
+    setHolding(false)
+  }
+  const startHold = (e: React.PointerEvent) => {
+    if (editing || e.button !== 0) return
+    const t = e.target as HTMLElement
+    if (t.closest('button, input, textarea, select, a, [role="button"], .cal-lane, .card-grip, .ev-wrap')) return
+    const at = { x: e.clientX, y: e.clientY }
+    hold.current = {
+      ...at,
+      fired: false,
+      t: setTimeout(() => {
+        if (!hold.current) return
+        hold.current.fired = true
+        setHolding(false)
+        props.onMenu(at.x, at.y)
+      }, 480),
+    }
+    setTimeout(() => hold.current && !hold.current.fired && setHolding(true), 120)
+  }
+  // Drag the corner: the card follows the pointer, wider and taller, as you drag (the Schedule shows more hours as it
+  // grows). Let go and it settles: half or full width, and the height it was given.
+  const [sizing, setSizing] = useState<{ w: number; h?: number } | null>(null)
+  const startSize = (e: React.PointerEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const el = self.current
+    const grid = el?.parentElement
+    if (!el || !grid) return
+    // The pointer stays with the handle even outside the window, so letting go anywhere ends the drag.
+    const grip = e.currentTarget as HTMLElement
+    grip.setPointerCapture(e.pointerId)
+    const g = grid.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const x0 = e.clientX
+    const y0 = e.clientY
+    const events = c.kind === 'events'
+    // The Schedule starts from the hours it shows now (fit to the day it may show 6–10), so grabbing it never jumps.
+    const shownHours = Math.round((el.querySelector('.cal-today .cal-grid')?.getBoundingClientRect().height ?? 288) / 36)
+    const h0 = c.hours ?? shownHours
+    let hours = c.hours ?? null
+    const maxW = g.right - r.left
+    let w = r.width
+    let h = r.height
+    setSizing({ w, h: events ? undefined : h })
+    const move = (m: PointerEvent) => {
+      w = Math.max(Math.min(r.width, g.width * 0.32), Math.min(maxW, r.width + (m.clientX - x0)))
+      const dy = m.clientY - y0
+      if (events) {
+        // Only an up/down drag changes the hours (a sideways one leaves them as they were).
+        if (Math.abs(dy) >= 18) {
+          const n = Math.max(4, Math.min(12, Math.round(h0 + dy / 36)))
+          if (n !== hours) {
+            hours = n
+            latest.current.onHours(n)
+          }
+        }
+      } else h = Math.max(140, Math.min(1200, r.height + dy))
+      setSizing({ w, h: events ? undefined : h })
+    }
+    const up = () => {
+      grip.removeEventListener('pointermove', move)
+      grip.removeEventListener('pointerup', up)
+      grip.removeEventListener('pointercancel', up)
+      setSizing(null)
+      // Wider than about two thirds of the row (and room to be): full width; else half. Size and height are saved
+      // together (two saves in one moment would each start from the same layout, and the second would undo the first).
+      const size = w > g.width * 0.66 && maxW > g.width * 0.66 ? 'full' : 'half'
+      const height = !events && Math.abs(h - r.height) > 6 ? h : undefined
+      if (size !== c.size || height !== undefined) latest.current.onResized(size, height)
+    }
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', up)
+    grip.addEventListener('pointercancel', up)
+  }
   const [lists, setLists] = useState<string[] | null>(null)
   useEffect(() => {
     if (editing && c.kind === 'reminders' && !lists) void window.watson.todayReminders().then((r) => setLists(r.lists))
   }, [editing, c.kind, lists])
   return (
     <motion.section
+      ref={self}
       layout="position"
       transition={{ layout: { type: 'spring', visualDuration: 0.35, bounce: 0.15 } }}
-      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}`}
+      className={`today-card2 k-${c.kind} ${shown}${props.dragging ? ' dragging' : ''}${over ? ' over' : ''}${holding ? ' holding' : ''}${sizing ? ' sizing' : ''}${sizing?.h || (c.height && !sizing) ? ' fixed-h' : ''}`}
       data-card={c.id}
       data-kind={c.kind}
-      style={{ ['--wiggle-delay' as string]: `${(props.index % 4) * -0.09}s` }}
+      style={{
+        ['--wiggle-delay' as string]: `${(props.index % 4) * -0.09}s`,
+        ...(sizing ? { width: sizing.w, ...(sizing.h ? { height: sizing.h } : {}), zIndex: 8 } : c.height ? { height: c.height } : {}),
+      }}
+      onPointerDown={startHold}
+      onPointerMove={(e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 6 && endHold()}
+      onPointerUp={endHold}
+      onPointerLeave={endHold}
+      onClickCapture={(e) => {
+        // The release after a held press opened the menu: it isn't a click on the card.
+        if (hold.current?.fired) e.stopPropagation()
+      }}
+      onContextMenu={(e) => {
+        if (editing) return
+        e.preventDefault()
+        endHold()
+        props.onMenu(e.clientX, e.clientY)
+      }}
     >
+      {!editing && RESIZABLE.has(c.kind) && <span className="card-grip" onPointerDown={startSize} title="Drag to resize" aria-hidden />}
       {/* Drag and drop on an inner layer (motion's own drag props would take the outer one's). */}
       <div
         className="card-drag"
@@ -665,6 +827,8 @@ function CardFrame(props: {
 
 function CardBody(props: {
   c: TodayCard
+  /** Widget kinds that already have a card of their own here (the widgets card skips them). */
+  ownCards?: string[]
   s: UIState | null
   h: HistoryData
   now: Date
@@ -690,7 +854,7 @@ function CardBody(props: {
     case 'now':
       return <NowCard s={s} now={now} onOpen={onOpen} />
     case 'events':
-      return <EventsCard events={props.events} now={now} calendars={props.cals} onCalendars={props.onCalendars} picker={props.picker} pickerOpen={props.calOpen} />
+      return <EventsCard events={props.events} now={now} calendars={props.cals} onCalendars={props.onCalendars} picker={props.picker} pickerOpen={props.calOpen} hours={c.hours} />
     case 'reminders':
       return <RemindersCard list={c.list} now={now} editing={editing} onOverdue={props.onOverdue} />
     case 'inbox':
@@ -700,7 +864,7 @@ function CardBody(props: {
     case 'done':
       return <DoneCard h={h} now={now} onOpen={onOpen} />
     case 'widgets':
-      return <WidgetsCard onOpen={onOpen} />
+      return <WidgetsCard onOpen={onOpen} skip={props.ownCards ?? []} />
     case 'agents':
       return <AgentsCard s={s} h={h} onOpen={onOpen} />
     case 'insights':
@@ -729,5 +893,53 @@ function Chevron({ dir }: { dir: 'up' | 'down' }) {
     <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden style={dir === 'down' ? { transform: 'rotate(180deg)' } : undefined}>
       <path d="M3.5 10.5 8 6l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/**
+ * Cards whose corner can be dragged: lists that show more when taller, and the Schedule (more hours). Cards with a
+ * fixed layout (This week's four figures, a suggestion, the widgets grid, Right now) only change width, from their menu.
+ */
+const RESIZABLE = new Set(['events', 'reminders', 'inbox', 'people', 'done', 'agents'])
+
+/** A card's menu (press and hold, or right-click): what you can do with it, right where you pressed. */
+function CardMenu({ x, y, title, items, onClose }: { x: number; y: number; title: string; items: { label: string; act: () => void; danger?: boolean }[]; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  // Kept on screen: opens left / up when there isn't room.
+  const left = Math.min(x, window.innerWidth - 220)
+  const top = Math.min(y, window.innerHeight - (items.length * 34 + 52))
+  return createPortal(
+    <div className="ctx-back card-menu-back" onPointerDown={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())}>
+      <motion.div
+        className="ctx-menu card-menu"
+        role="menu"
+        aria-label={`${title} card`}
+        style={{ left, top, transformOrigin: `${x - left}px ${y - top}px` }}
+        initial={{ opacity: 0, scale: 0.86, filter: 'blur(4px)' }}
+        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { type: 'spring', visualDuration: 0.26, bounce: 0.25 } }}
+        exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.14 } }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="card-menu-title">{title}</div>
+        {items.map((it) => (
+          <button
+            key={it.label}
+            role="menuitem"
+            className={it.danger ? 'danger' : ''}
+            onClick={() => {
+              onClose()
+              it.act()
+            }}
+          >
+            {it.label}
+          </button>
+        ))}
+      </motion.div>
+    </div>,
+    document.body,
   )
 }

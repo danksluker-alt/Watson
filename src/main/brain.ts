@@ -7,14 +7,16 @@
 //   - Widgets (weather, stocks, Spotify) are drawn locally from free data;
 //     the model only sees a one-line summary of them.
 import { freshHistory } from '../shared/conversation'
-import { planRun } from './claudePlan'
+import { planRun, prewarmPlan } from './claudePlan'
 import { agentLinksLine } from './connections'
 import type { PlanContent, PlanToolDef } from './planSocket'
 import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
 import { clipboard } from 'electron'
 import { z } from 'zod'
-import type { Block, DashKind, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
+import { pickPlanTools } from '@shared/planToolPick'
+import { compile as compileFormula } from '@shared/graph'
+import type { Block, CalEvent, DashKind, EventChange, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
@@ -29,7 +31,7 @@ import { getStock, stockForModel } from './tools/stocks'
 import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
-import { addEvent, addReminders, calendarForModel, completeReminder, eventSaved, getCalendar, getReminders, remindersForModel } from './tools/calendar'
+import { addEvent, addReminders, calendarForModel, completeReminder, deleteEvent, eventSaved, findEvents, getCalendar, getReminders, parseLocal, remindersForModel, updateEvent } from './tools/calendar'
 import { bookOfMormonVerse } from './tools/scripture'
 import { searchYouTube } from './tools/youtube'
 import { pickVideo, type Video } from '@shared/youtube'
@@ -157,7 +159,7 @@ function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Tools that do something: their result is an outcome (done, unverified, failed). */
-const ACTING = new Set(['add_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library'])
+const ACTING = new Set(['add_calendar_event', 'change_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library'])
 
 export class BudgetError extends Error {}
 
@@ -167,6 +169,15 @@ export const isSilent = (t: string) => /^<?silent>?\.?$/i.test(t.trim())
 
 // ---------------- Tool schemas ----------------
 
+/** A formula the panel's graph can draw. */
+const canDraw = (e: string) => {
+  try {
+    compileFormula(e)
+    return true
+  } catch {
+    return false
+  }
+}
 const PanelBlock = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), markdown: z.string() }),
   z.object({
@@ -188,6 +199,17 @@ const PanelBlock = z.discriminatedUnion('type', [
     kind: z.enum(['line', 'bar']),
     yLabel: z.string().optional(),
     series: z.array(z.object({ name: z.string(), points: z.array(z.object({ x: z.string(), y: z.number() })) })),
+  }),
+  z.object({
+    type: z.literal('graph'),
+    functions: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(4)
+      .refine((fs) => fs.every(canDraw), { message: 'A function couldn\'t be read: write it in x with + - * / ^, parentheses, sin cos tan sqrt abs ln log exp, pi and e (e.g. "x^2 - 3x + 2").' }),
+    x: z.tuple([z.number(), z.number()]).optional(),
+    points: z.array(z.object({ x: z.number(), y: z.number(), label: z.string().optional() })).max(12).optional(),
+    yLabel: z.string().optional(),
   }),
 ])
 const ShowPanelInput = z.object({ title: z.string().optional(), subtitle: z.string().optional(), blocks: z.array(PanelBlock).min(1) })
@@ -227,8 +249,20 @@ const ATTACH_FILES = {
   description: 'Files to attach, as the user named them ("my resume", "the budget spreadsheet") or a path. Watson finds each one (their Files library, then Spotlight) and opens a picker when unsure; the user sees the files before anything is sent. Never describe the files in request.',
 }
 const CalendarInput = z.object({ range: z.string().optional(), query: z.string().optional() })
-const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional() })
+const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional(), calendar: z.string().optional() })
 const AddEventInput = OneEvent.partial().extend({ events: z.array(OneEvent).optional() })
+const ChangeEventInput = z.object({
+  find: z.string().min(1),
+  on: z.string().optional(),
+  title: z.string().optional(),
+  start: z.string().optional(),
+  end: z.string().optional(),
+  all_day: z.boolean().optional(),
+  location: z.string().optional(),
+  calendar: z.string().optional(),
+  delete: z.boolean().optional(),
+  all_future: z.boolean().optional(),
+})
 const RemindersInput = z.object({ list: z.string().optional() })
 const ReminderItemInput = z.object({ title: z.string(), due: z.string().optional(), notes: z.string().optional() })
 const AddReminderInput = z
@@ -256,7 +290,7 @@ const MacInput = z.object({
   action: z.enum(['volume', 'volume_up', 'volume_down', 'mute', 'unmute', 'dark_mode', 'light_mode', 'toggle_appearance', 'sleep_display']),
   level: z.number().optional(),
 })
-const CompleteReminderInput = z.object({ title: z.string().min(1) })
+const CompleteReminderInput = z.object({ title: z.string().min(1), list: z.string().optional() })
 const BrainInput = z.object({ action: z.enum(['remember', 'forget', 'correct', 'show']), text: z.string().optional(), target: z.string().optional(), area: z.string().optional() })
 const FindInput = z.object({ query: z.string().min(1) })
 const AutomationInput = z.object({
@@ -311,7 +345,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'show_panel',
       description:
-        'Show a visual answer in Watson\'s panel. Use it for anything better seen than heard: comparisons, steps, schedules, data, code. Block types: text (markdown), cards (items: title, subtitle?, body?), list (items: title, detail?, meta?; ordered?), table (columns, rows), stats (items: label, value, delta?, trend up|down|flat), chart (kind line|bar, series: [{name, points: [{x, y}]}], yLabel?).',
+        'Show a visual answer in Watson\'s panel. Use it for anything better seen than heard: comparisons, steps, schedules, data, code, math. Block types: text (markdown; math in LaTeX: $x^2$ inline, $$\\frac{a}{b}$$ on its own line), cards (items: title, subtitle?, body?), list (items: title, detail?, meta?; ordered?), table (columns, rows), stats (items: label, value, delta?, trend up|down|flat), chart (data: kind line|bar, series: [{name, points: [{x, y}]}], yLabel?), graph (functions: up to 4 formulas in x like "x^2 - 3x + 2", x: [min, max], points: [{x, y, label}] to mark roots, a vertex or intersections).',
       input_schema: {
         type: 'object',
         properties: {
@@ -322,7 +356,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
             items: {
               type: 'object',
               properties: {
-                type: { type: 'string', enum: ['text', 'cards', 'list', 'table', 'stats', 'chart'] },
+                type: { type: 'string', enum: ['text', 'cards', 'list', 'table', 'stats', 'chart', 'graph'] },
                 markdown: { type: 'string' },
                 ordered: { type: 'boolean' },
                 items: { type: 'array', items: { type: 'object' } },
@@ -331,6 +365,9 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
                 kind: { type: 'string', enum: ['line', 'bar'] },
                 yLabel: { type: 'string' },
                 series: { type: 'array', items: { type: 'object' } },
+                functions: { type: 'array', items: { type: 'string' } },
+                x: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+                points: { type: 'array', items: { type: 'object' } },
               },
               required: ['type'],
             },
@@ -375,7 +412,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'add_calendar_event',
-      description: 'Add events to the user\'s default calendar. Times are local, format YYYY-MM-DDTHH:mm. Several events in one request ("a meeting tomorrow at 2:30 and lunch with Sam on Friday") go together in events, in one call.',
+      description: 'Add events to the user\'s calendar (the default one, or `calendar` when they name one: "my Work calendar"). Times are local, format YYYY-MM-DDTHH:mm. Several events in one request ("a meeting tomorrow at 2:30 and lunch with Sam on Friday") go together in events, in one call.',
       input_schema: {
         type: 'object',
         properties: {
@@ -384,8 +421,30 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           end: { type: 'string' },
           all_day: { type: 'boolean' },
           location: { type: 'string' },
+          calendar: { type: 'string', description: 'A calendar the user named' },
           events: { type: 'array', description: 'Two or more events at once', items: { type: 'object', properties: { title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, all_day: { type: 'boolean' }, location: { type: 'string' } }, required: ['title', 'start'] } },
         },
+      },
+    },
+    {
+      name: 'change_calendar_event',
+      description:
+        'Move, rename, re-time or delete ONE existing event in the user\'s Apple Calendar (any account on the Mac: iCloud, Google, Exchange). `find` = words from its title; `on` = its day (same forms as get_calendar\'s range) when known. Give only what changes; times are local YYYY-MM-DDTHH:mm (a new start alone keeps its length). Several matches = you get the list: ask which. `delete` asks the user first.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          find: { type: 'string' },
+          on: { type: 'string' },
+          title: { type: 'string' },
+          start: { type: 'string' },
+          end: { type: 'string' },
+          all_day: { type: 'boolean' },
+          location: { type: 'string' },
+          calendar: { type: 'string', description: 'Move it to this calendar' },
+          delete: { type: 'boolean' },
+          all_future: { type: 'boolean', description: 'A repeating event: this and every later one' },
+        },
+        required: ['find'],
       },
     },
     {
@@ -396,7 +455,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'add_reminder',
       description:
-        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Groceries"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
+        'Add reminders to Apple Reminders, always in ONE call however many (a shopping, grocery or other list the user names as a place, "put X on my shopping list", goes through save_to instead): a list of things as `titles`; tasks with their own dates (homework or assignments from a page the user is on) as `items`, each with its own `due`. Ones already in that list are skipped, so a repeat never doubles it. `list` = the list the user named (e.g. "School", "Work"; made if missing), else the default list. Due time is local, YYYY-MM-DD or YYYY-MM-DDTHH:mm (a time only if the page gives one). Afterwards say one short line (how many, which list); the list is on screen.',
       input_schema: {
         type: 'object',
         properties: {
@@ -414,8 +473,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'complete_reminder',
-      description: 'Check off (complete) one of the user\'s open reminders by its title or words in it. Shows the updated list.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+      description: 'Check off (complete) one of the user\'s open reminders by its title or words in it. Two with the same title: pass `list` (the one the user means). Shows the updated list.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, list: { type: 'string', description: 'Its list, when several reminders have that title' } }, required: ['title'] },
     },
     {
       name: 'save_to',
@@ -975,9 +1034,11 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
     'Another app\'s data ("my Canvas homework", "check my X widget", "what\'s on my widgets"): one desktop_widgets call (it reads a matching website widget as text first). The screen or an open window ("what\'s on my screen", "look at Robinhood", "summarize this page"): one look call. Never both, and not get_reminders or get_calendar for another app\'s items. In finance apps only read and explain: never trade or move money.',
     'When the user names two or more AIs, says "compare", "ask everyone" or wants a second opinion, use ask_several once (not delegate twice). When they refer to an earlier AI answer ("send that to Claude"), set include_previous_answer. Files to send along ("my resume", "this PDF") go in attach_files.',
-    freeSites(settings).length
+    // On the user's Claude plan answering costs nothing extra and is faster than a website: Watson answers these itself.
+    freeSites(settings).length && settings.modelSource !== 'plan'
       ? 'Easy, non-personal questions (homework, math, definitions, explanations, general knowledge) go to ask_free; then just say in a few words which site you asked. Anything about what is on the screen (a problem, a question, a picture, a page) never goes to ask_free: use look, then answer it yourself, step by step.'
       : '',
+    'Math: show it with show_panel. Formulas in LaTeX inside text blocks ($x^2$ inline, $$...$$ on its own line), the working as short numbered steps, the answer last and bold. When a picture helps (a function, an equation to solve, two lines crossing), add a graph block with the formula(s) in x, a sensible x range and points marking roots, the vertex or intersections; a chart block for data. What you say aloud is plain words ("x equals two"), never LaTeX or symbols.',
     'Less common tools load on demand: search for them (tool_search_tool_bm25) for routines and the daily brief, automations, Mac health, tidying the desktop, planning the week, Mail triage and drafts, the Files library and finding files, contacts, notes, shortcuts, world clock, battery, the clipboard, your personality, pinning widgets, saving a website to the Library, what Watson can do, a box to type a value, and the user\'s own tool servers.',
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
     'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
@@ -1032,6 +1093,12 @@ function hideInResult(tool: string, result: string | Anthropic.Beta.BetaToolResu
 }
 
 /** Watson's own tools as MCP tool definitions for a run on the Claude plan (server tools and tool search left out). */
+/** What the rare-tool hints look at: the newest request and the two lines before it. */
+function planHints(messages: Msg[]): string[] {
+  const text = (m: Msg) => (typeof m.content === 'string' ? m.content : (m.content ?? []).map((b) => ('text' in b && typeof b.text === 'string' ? b.text : '')).join(' '))
+  return messages.slice(-3).map(text)
+}
+
 function planTools(tools: Anthropic.Beta.BetaToolUnion[]): PlanToolDef[] {
   return tools.flatMap((t) =>
     'input_schema' in t && t.name !== TOOL_SEARCH.name ? [{ name: t.name, description: ('description' in t && t.description) || t.name, inputSchema: t.input_schema as unknown as Record<string, unknown> }] : [],
@@ -1119,6 +1186,16 @@ export class Brain {
    * `unprompted`: heard without the hotkey (the seconds after an answer, or talking over Watson).
    * The model may then answer SILENT when it wasn't meant for Watson; nothing is spoken or kept.
    */
+  /**
+   * On your Claude plan: start the next Claude Code run now (while you're still talking), with the same settings a turn
+   * will use, so the answer only waits for Claude. A request that picks Sonnet starts its own.
+   */
+  prewarm(spoken: boolean): void {
+    const settings = getSettings()
+    if (!this.onPlan(settings)) return
+    prewarmPlan({ model: HAIKU, system: systemPrompt(settings, spoken), webSearch: settings.webSearch, tools: true })
+  }
+
   async respond(text: string, opts: { spoken: boolean; signal: AbortSignal; host: ToolHost; onText: (delta: string) => void; unprompted?: boolean; context?: string; noFree?: boolean }): Promise<string> {
     const started = Date.now()
     const settings = getSettings()
@@ -1127,7 +1204,7 @@ export class Brain {
     const client = plan ? null : this.getClient()
     const model = pickModel(text, settings)
     // A question the free sites couldn't answer comes back here: answer it, don't send it out again.
-    const all = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree)))
+    const all = toolDefs(settings).filter((t) => !(toolName(t) === 'ask_free' && (opts.noFree || !opts.host.askFree || settings.modelSource === 'plan')))
     const tools = this.toolSearchBroken ? withoutToolSearch(all) : all
     const place = locator.known()
     if (!plan && settings.webSearch && !this.webSearchBroken.has(model)) {
@@ -1218,7 +1295,8 @@ export class Brain {
         model,
         system: systemPrompt(settings, opts.spoken),
         prompt: transcriptOf(messages),
-        tools: planTools(tools),
+        // Only the tools this request could use (plan mode has no deferred loading): a smaller request starts faster.
+        tools: planTools(pickPlanTools(tools.filter((t): t is Anthropic.Beta.BetaTool => 'name' in t), DEFERRED_TOOLS, planHints(messages))),
         webSearch: settings.webSearch,
         signal: opts.signal,
         onRound: () => {
@@ -1427,6 +1505,11 @@ export class Brain {
           } else if (action !== 'now_playing') {
             await music.control(which, action)
           }
+          // "I couldn't find / start …" is a failure, not a success with whatever was playing before tacked on.
+          if (/^I couldn['’]t/i.test(result)) {
+            host.finishActivity(a, false)
+            return outcome({ tool: name, status: 'failed', what: query ?? action, why: result }, result)
+          }
           await new Promise((r) => setTimeout(r, 700))
           const np = await music.nowPlaying(which).catch(() => null)
           if (np) host.addBlocks([{ type: 'nowPlaying', data: np }])
@@ -1453,14 +1536,14 @@ export class Brain {
       }
       case 'add_calendar_event': {
         const p = AddEventInput.parse(input)
-        const list = dedupeEvents([...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location }] : [])])
+        const list = dedupeEvents([...(p.events ?? []), ...(p.title && p.start ? [{ title: p.title, start: p.start, end: p.end, all_day: p.all_day, location: p.location, calendar: p.calendar }] : [])])
         if (!list.length) throw new Error('An event needs a title and a start time.')
         const a = host.activity(list.length === 1 ? `Adding “${list[0].title}” to your calendar` : `Adding ${list.length} events to your calendar`)
         try {
           const done: Awaited<ReturnType<typeof addEvent>>[] = []
           for (const e of list) {
             try {
-              done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location }))
+              done.push(await addEvent(host.helper, { title: e.title, start: e.start, end: e.end, allDay: e.all_day, location: e.location, calendar: e.calendar ?? p.calendar }))
             } catch (err) {
               const why = err instanceof Error ? err.message : String(err)
               if (!done.length) throw err
@@ -1481,6 +1564,63 @@ export class Brain {
           // "Added "Meeting" on … and "Lunch" on …": one line for all of them.
           const said = done.length === 1 ? done[0].summary : `Added ${done.map((d) => d.summary.replace(/^Added /, '').replace(/\.$/, '')).join(' and ')}.`
           return outcome({ tool: name, status: missing.length ? 'unverified' : 'done', what: done.map((d) => d.title).join(', '), ...(missing.length ? { why: `${missing.join(', ')} wasn't found when the calendar was read back` } : {}) }, said)
+        } catch (err) {
+          host.finishActivity(a, false)
+          throw err
+        }
+      }
+      case 'change_calendar_event': {
+        const p = ChangeEventInput.parse(input)
+        const found = await findEvents(host.helper, p.find, p.on)
+        const when = (e: CalEvent) => new Date(e.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(e.allDay ? {} : { hour: 'numeric', minute: '2-digit' }) })
+        if (!found.length) throw new Error(`No event matching “${p.find}”${p.on ? ` (${p.on})` : ' in the next 60 days'}. Ask the user which event they mean.`)
+        // The days of one repeating event count as one when no day was given: the next one.
+        const target = found.length === 1 || (!p.on && new Set(found.map((e) => e.id ?? e.title)).size === 1) ? found[0] : null
+        if (!target) throw new Error(`Several events match: ${found.slice(0, 8).map((e) => `“${e.title}” ${when(e)} (${e.calendar})`).join('; ')}. Ask the user which one.`)
+        if (!target.editable || !target.id)
+          throw new Error(
+            `“${target.title}” is on ${target.feed ? 'a linked calendar' : `“${target.calendar}”`}, which Watson can only read. To change it here, its account has to be on the Mac (System Settings → Internet Accounts) with that calendar writable.`,
+          )
+        const span = p.all_future ? 'future' : 'this'
+        if (p.delete) {
+          const ok = await host.confirm(`Delete “${target.title}”?`, `${when(target)} · ${target.calendar}${target.recurring ? (span === 'future' ? ' · and every later one' : ' · only this one') : ''}. It's removed from Calendar.`, 'Delete')
+          if (!ok) return outcome({ tool: name, status: 'failed', what: target.title, why: 'the user said no' }, `Kept “${target.title}”.`)
+          const a = host.activity(`Deleting “${target.title}”`)
+          try {
+            await deleteEvent(host.helper, target, span)
+            const still = await host.helper.request<{ id?: string } | null>('calendar.get', { eventId: target.id }, 15_000).catch(() => undefined)
+            const gone = span === 'future' || target.recurring ? true : still === null
+            host.finishActivity(a, gone)
+            return outcome({ tool: name, status: gone ? 'done' : 'unverified', what: target.title }, `Deleted “${target.title}” (${when(target)}).`)
+          } catch (err) {
+            host.finishActivity(a, false)
+            throw err
+          }
+        }
+        const change: EventChange = { span }
+        if (p.title?.trim()) change.title = p.title.trim()
+        if (p.all_day !== undefined) change.allDay = p.all_day
+        if (p.start) change.start = parseLocal(p.start).getTime()
+        if (p.end) change.end = parseLocal(p.end).getTime()
+        // An all-day end date counts (Dec 4 to Dec 6 = three days).
+        if (p.all_day && p.end) {
+          const last = parseLocal(p.end.slice(0, 10))
+          change.end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime()
+        }
+        if (p.location !== undefined) change.location = p.location
+        if (p.calendar?.trim()) change.calendar = p.calendar.trim()
+        if (Object.keys(change).length <= 1) throw new Error('Say what to change: a new title, time, place or calendar, or delete it.')
+        const a = host.activity(`Changing “${target.title}”`)
+        try {
+          const saved = await updateEvent(host.helper, target, change)
+          // Read back from Calendar before saying it's done.
+          const back = await host.helper.request<{ title?: string; start?: number } | null>('calendar.get', { eventId: saved.id ?? target.id }, 15_000).catch(() => undefined)
+          const ok = Boolean(back) && (!change.title || back?.title === change.title) && (change.start === undefined || target.recurring || Math.abs((back?.start ?? 0) * 1000 - change.start) < 60_000)
+          const day = new Date(saved.start)
+          const c = await getCalendar(host.helper, `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, saved.title).catch(() => null)
+          if (c) host.addBlocks([{ type: 'calendar', data: c }])
+          host.finishActivity(a, ok)
+          return outcome({ tool: name, status: ok ? 'done' : 'unverified', what: saved.title, ...(ok ? {} : { why: 'the change was not found when Calendar was read back' }) }, `Changed “${target.title}”: now ${saved.title !== target.title ? `“${saved.title}”, ` : ''}${when(saved)}${saved.calendar !== target.calendar ? ` on ${saved.calendar}` : ''}.`)
         } catch (err) {
           host.finishActivity(a, false)
           throw err
@@ -1823,14 +1963,17 @@ export class Brain {
         return b.percent === null ? 'This Mac has no battery (it is on power).' : `${b.percent}%, ${b.state}${b.timeRemaining ? `, ${b.timeRemaining} left` : ''}.`
       }
       case 'complete_reminder': {
-        const { title } = CompleteReminderInput.parse(input)
+        const { title, list } = CompleteReminderInput.parse(input)
         const a = host.activity(`Checking off “${title}”`)
         try {
-          const msg = await completeReminder(host.helper, title)
+          // Same title in two lists: the list the user named picks the one (by its id), never "which one?" forever.
+          const inList = list ? (await getReminders(host.helper, list)).items.filter((i) => i.title.toLowerCase().includes(title.toLowerCase())) : []
+          const pick = inList.length === 1 ? inList[0] : undefined
+          const msg = await completeReminder(host.helper, pick?.title ?? title, pick?.id)
           const left = await getReminders(host.helper)
           host.addBlocks([{ type: 'reminders', data: left }])
           const done = /^Checked off "(.*)" in /.exec(msg)?.[1] ?? title
-          const gone = !left.items.some((i) => i.title === done)
+          const gone = pick ? !left.items.some((i) => i.id === pick.id) : !left.items.some((i) => i.title === done)
           host.finishActivity(a, gone)
           return outcome({ tool: name, status: gone ? 'done' : 'unverified', what: done, ...(gone ? {} : { why: 'it was still open when read back' }) }, msg)
         } catch (e) {

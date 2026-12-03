@@ -53,7 +53,16 @@ export type CalEvent = {
   location?: string
   /** A linked calendar's id (Google and other iCal feeds); none = the Mac's own Calendar. */
   feed?: string
+  /** The Mac's Calendar: its event id, and (ms) the start of this day of it when it repeats. */
+  id?: string
+  occ?: number
+  /** Can be changed from Watson (false: a subscribed or read-only calendar, or a linked feed). */
+  editable?: boolean
+  recurring?: boolean
 }
+
+/** A change to one event (only the fields given). Times are ms. */
+export type EventChange = { title?: string; start?: number; end?: number; allDay?: boolean; location?: string; calendar?: string; span?: 'this' | 'future' }
 
 export type CalendarFeedInfo = { id: string; name: string; color: string; source: 'google' | 'outlook' | 'icloud' | 'other' }
 
@@ -75,6 +84,9 @@ export type NotesData = {
   query?: string
   notes: { id: string; title: string; snippet: string; modified: number; folder: string }[]
   open?: { title: string; body: string; modified: number }
+  /** A widget showing one chosen note: its id, and whether its text can be edited there (a plain note). */
+  noteId?: string
+  editable?: boolean
 }
 
 export type ContactPerson = {
@@ -257,6 +269,8 @@ export type Block =
       yLabel?: string
       series: { name: string; points: { x: string; y: number }[] }[]
     }
+  /** Functions drawn on axes (show_panel graph): formulas in x, the x range, marked points (roots, a vertex). */
+  | { type: 'graph'; functions: string[]; x?: [number, number]; points?: { x: number; y: number; label?: string }[]; yLabel?: string }
   | { type: 'weather'; data: WeatherData }
   | { type: 'stock'; data: StockData }
   | { type: 'nowPlaying'; data: NowPlayingData }
@@ -438,6 +452,8 @@ export type CodingView = {
 
 export type UIState = {
   phase: Phase
+  /** Watson's panel is popped out on the side (its own window): the notch stays small; answers show there. */
+  companion?: boolean
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
   turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
@@ -796,7 +812,16 @@ export type WatsonAPI = {
   muteAlerts: (id: string, muted: boolean) => void
   todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
   /** Today's events from every calendar (the page filters them per view). */
-  todayEvents: () => Promise<{ events: CalEvent[]; note?: string }>
+  todayEvents: (days?: number) => Promise<{ events: CalEvent[]; note?: string }>
+  updateEvent: (e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
+  deleteEvent: (e: Pick<CalEvent, 'id' | 'occ'>, span?: 'this' | 'future') => Promise<{ ok: boolean; error?: string }>
+  calendarList: () => Promise<{ name: string; color: string; editable: boolean; account: string }[]>
+  notesRecent: () => Promise<{ id: string; title: string; folder: string; modified: number }[]>
+  noteAppend: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
+  noteSave: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
+  noteShow: (id: string) => void
+  agentRoles: () => Promise<Record<string, import('./agentRole').AgentRole>>
+  addEventAt: (title: string, start: number, end: number) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   todayHints: () => Promise<{ school: boolean; work: boolean }>
   addCalendarFeed: (url: string, name?: string) => Promise<{ ok: boolean; feed?: CalendarFeedInfo; error?: string }>
   removeCalendarFeed: (id: string) => Promise<{ ok: boolean }>
@@ -969,6 +994,9 @@ export type WatsonAPI = {
   installedApps: () => Promise<{ name: string; bundleId: string }[]>
   /** Opens the dashboard (on a tab, if given). */
   openWindow: (tab?: HomeFocus['tab']) => void
+  /** Watson's panel on the side (a window of its own), and back into the notch. */
+  companionOpen: () => void
+  companionBack: () => void
   /** Forget the short conversation memory ("New conversation"). */
   /** Answer the setup card's step: the chosen option values and any typed text. */
   answerSetup: (stepId: string, values: string[], text?: string) => void

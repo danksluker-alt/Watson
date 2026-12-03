@@ -7,7 +7,7 @@ import { battery } from './tools/battery'
 import { getCalendar, getReminders } from './tools/calendar'
 import { worldClock } from './tools/clock'
 import { nowPlaying } from './tools/music'
-import { recentNotes, searchNotes } from './tools/notes'
+import { noteForWidget, recentNotes, searchNotes } from './tools/notes'
 import { searchMail, unreadMail } from './tools/mail'
 import { getStock } from './tools/stocks'
 import { getWeather } from './tools/weather'
@@ -30,7 +30,8 @@ export async function buildWidget(helper: Helper, kind: WidgetKind, params: Widg
     case 'reminders':
       return { type: 'reminders', data: await getReminders(helper, params.list || undefined) }
     case 'notes':
-      return { type: 'notes', data: params.query ? await searchNotes(params.query) : await recentNotes(6) }
+      // One chosen note (in full), else notes matching words, else the latest ones.
+      return { type: 'notes', data: params.note ? await noteForWidget(params.note) : params.query ? await searchNotes(params.query) : await recentNotes(6) }
     case 'mail':
       return { type: 'mail', data: params.query ? await searchMail(params.query) : await unreadMail() }
     case 'clock':

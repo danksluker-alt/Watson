@@ -198,7 +198,8 @@ const secondsOf = (num: string, unit: string): number => {
  */
 export function matchTimer(text: string): { action: 'start'; seconds: number; label?: string } | { action: 'cancel' } | null {
   // "…for 25 minutes for deep work": the purpose at the end becomes the label (one or two words).
-  let t = plain(text)
+  // "a 10-minute timer": the hyphen joins the number and the unit (clean() may keep it or make it a space).
+  let t = plain(text.replace(/(\w)-(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b/gi, '$1 $2'))
   let purpose: string | undefined
   const tail = / for ((?:the |my )?[a-z]+(?: [a-z]+)?)$/.exec(t)
   if (tail && /(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)$/.test(t.slice(0, tail.index)) && !/^(?:seconds?|minutes?|hours?)$/.test(tail[1])) {

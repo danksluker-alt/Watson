@@ -1,5 +1,5 @@
 // Calendar and Reminders through EventKit in the native helper.
-import type { CalEvent, CalendarData, RemindersData } from '@shared/types'
+import type { CalEvent, CalendarData, EventChange, RemindersData } from '@shared/types'
 import type { Helper } from '../helper'
 import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
 import { batchLabel, dueTime, existingList, planReminders, type ReminderItem } from '@shared/reminderList'
@@ -23,7 +23,10 @@ export function setLinkedCalendars(fn: typeof linked): void {
   linked = fn
 }
 
-type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string }
+type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string; id?: string; occ?: number; editable?: boolean; recurring?: boolean }
+
+/** The helper's event (seconds) as the app keeps it (ms). */
+const fromRaw = (e: RawEvent): CalEvent => ({ ...e, start: e.start * 1000, end: e.end * 1000, ...(e.occ ? { occ: e.occ * 1000 } : {}) })
 
 /**
  * The events of the days asked for ("today", "friday", "next week", a date or a span; see calendarRange).
@@ -37,7 +40,7 @@ export async function getCalendar(helper: Helper, range: string, highlight?: str
   const to = day(span.days)
   const raw = await helper.request<RawEvent[]>('calendar.events', { from: span.from.getTime() / 1000, to: to.getTime() / 1000 }, 60_000)
   const more = linked ? await linked(span.from.getTime(), to.getTime()).catch(() => []) : []
-  const events: CalEvent[] = [...raw.map((e) => ({ ...e, start: e.start * 1000, end: e.end * 1000 })), ...more].sort((a, b) => a.start - b.start).filter((e) => !q || eventMatches(q, e))
+  const events: CalEvent[] = [...raw.map(fromRaw), ...more.map((e) => ({ ...e, editable: false }))].sort((a, b) => a.start - b.start).filter((e) => !q || eventMatches(q, e))
   const out: CalendarData['days'] = []
   for (let i = 0; i < span.days; i++) {
     const d = day(i)
@@ -50,10 +53,23 @@ export async function getCalendar(helper: Helper, range: string, highlight?: str
   return { range: range || 'today', title, days: out, highlight: highlight ?? q }
 }
 
+/**
+ * The calendar the user named ("my Work calendar"), matched loosely among the ones that can be written to. A name
+ * that matches none is an error listing them (a misheard name never becomes a new calendar).
+ */
+export async function namedCalendar(helper: Helper, name: string): Promise<string> {
+  const all = (await calendarList(helper).catch(() => [])).filter((c) => c.editable)
+  const key = (s: string) => s.toLowerCase().replace(/\bcalendar\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+  const want = key(name)
+  const hit = all.find((c) => key(c.name) === want) ?? all.find((c) => key(c.name).includes(want) || (want && want.includes(key(c.name)) && key(c.name).length > 2))
+  if (hit) return hit.name
+  throw new Error(`There's no calendar called "${name}". The ones Watson can add to: ${[...new Set(all.map((c) => c.name))].join(', ') || 'none'}. Ask which one.`)
+}
+
 export async function addEvent(
   helper: Helper,
-  e: { title: string; start: string; end?: string; allDay?: boolean; location?: string },
-): Promise<{ date: string; summary: string; id: string; title: string; start: number }> {
+  e: { title: string; start: string; end?: string; allDay?: boolean; location?: string; calendar?: string },
+): Promise<{ date: string; summary: string; id: string; title: string; start: number; already?: boolean }> {
   const start = parseLocal(e.start)
   let end = e.end ? parseLocal(e.end) : new Date(start.getTime() + (e.allDay ? DAY : 3_600_000))
   // All-day: "Dec 4 to Dec 4" is that whole day, "Dec 4 to Dec 6" three days (the end date counts).
@@ -62,17 +78,26 @@ export async function addEvent(
     end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
   }
   if (end <= start) throw new Error('The event ends before it starts.')
-  const saved = await helper.request<{ id?: string }>('calendar.add', {
+  const calendar = e.calendar?.trim() ? await namedCalendar(helper, e.calendar) : undefined
+  const when = e.allDay
+    ? start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
+    : `${start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} at ${start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+  // Already there (a retry after a slow save, or said twice): never a second copy.
+  const day0 = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+  const same = await helper
+    .request<RawEvent[]>('calendar.events', { from: day0.getTime() / 1000, to: day0.getTime() / 1000 + 86_400 }, 30_000)
+    .then((xs) => xs.find((x) => x.title.trim().toLowerCase() === e.title.trim().toLowerCase() && Math.abs(x.start * 1000 - start.getTime()) < 60_000))
+    .catch(() => undefined)
+  if (same) return { date: ymd(start), summary: `"${e.title}" was already on ${when}.`, id: same.id ?? '', title: e.title, start: start.getTime(), already: true }
+  const saved = await helper.request<{ id?: string; calendar?: string }>('calendar.add', {
     title: e.title,
     start: start.getTime() / 1000,
     end: end.getTime() / 1000,
     allDay: Boolean(e.allDay),
     location: e.location,
+    ...(calendar ? { calendar } : {}),
   }, 60_000)
-  const when = e.allDay
-    ? start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
-    : `${start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} at ${start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
-  return { date: ymd(start), summary: `Added "${e.title}" on ${when}.`, id: saved?.id ?? '', title: e.title, start: start.getTime() }
+  return { date: ymd(start), summary: `Added "${e.title}" on ${when}${calendar ? ` to ${calendar}` : ''}.`, id: saved?.id ?? '', title: e.title, start: start.getTime() }
 }
 
 /**
@@ -124,7 +149,8 @@ export async function getReminders(helper: Helper, list?: string, highlight?: st
  */
 export async function addReminders(helper: Helper, r: { items: ReminderItem[]; list?: string }): Promise<{ text: string; list: string; added: string[]; failed: string[]; skipped: string[]; label: string }> {
   let list = r.list
-  const open = await helper.request<RawReminder[]>('reminders.list', {}, 30_000).catch(() => [] as RawReminder[])
+  // Every open reminder (not the 40 soonest): the list's real name and what's already there must both be seen.
+  const open = await helper.request<RawReminder[]>('reminders.list', { limit: 0 }, 30_000).catch(() => [] as RawReminder[])
   // "grocery" goes to the user's "Groceries" (lists that have open reminders), not into a new list beside it.
   if (list) list = existingList(list, open.map((x) => x.list)) ?? list
   const { add, skipped } = planReminders(r.items, open, list)
@@ -174,7 +200,57 @@ export async function completeReminder(helper: Helper, title: string, id?: strin
 export function remindersForModel(r: RemindersData) {
   return {
     count: r.items.length,
-    items: r.items.slice(0, 12).map((i) => `${i.title}${i.due ? ` (due ${new Date(i.due).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` : ''}`),
+    // A title that's in two lists says which list each is in (so "the one in Work" can be checked off).
+    items: r.items.slice(0, 12).map((i) => `${i.title}${r.items.filter((x) => x.title === i.title).length > 1 ? ` [${i.list}]` : ''}${i.due ? ` (due ${new Date(i.due).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` : ''}`),
     widget: 'shown to the user already',
   }
+}
+
+/** The Mac's calendars: name, colour, whether its events can be changed, and the account. */
+export async function calendarList(helper: Helper): Promise<{ name: string; color: string; editable: boolean; account: string }[]> {
+  return helper.request('calendar.list', {}, 30_000)
+}
+
+const sec = (ms?: number) => (typeof ms === 'number' ? ms / 1000 : undefined)
+
+/** Changes one event in the Mac's Calendar (where it lives: iCloud, Google, Exchange…) and returns it as saved. */
+export async function updateEvent(helper: Helper, e: Pick<CalEvent, 'id' | 'occ'>, change: EventChange): Promise<CalEvent> {
+  if (!e.id) throw new Error('That event is on a linked calendar Watson can only read.')
+  if (change.start !== undefined && change.end !== undefined && change.end <= change.start) throw new Error('The event would end before it starts.')
+  const saved = await helper.request<RawEvent>(
+    'calendar.update',
+    { eventId: e.id, occ: sec(e.occ), title: change.title, start: sec(change.start), end: sec(change.end), allDay: change.allDay, location: change.location, calendar: change.calendar, span: change.span === 'future' ? 'future' : 'this' },
+    30_000,
+  )
+  return fromRaw(saved)
+}
+
+export async function deleteEvent(helper: Helper, e: Pick<CalEvent, 'id' | 'occ'>, span: 'this' | 'future' = 'this'): Promise<boolean> {
+  if (!e.id) throw new Error('That event is on a linked calendar Watson can only read.')
+  const r = await helper.request<{ removed: boolean; gone?: boolean }>('calendar.delete', { eventId: e.id, occ: sec(e.occ), span }, 30_000)
+  return r.removed || Boolean(r.gone)
+}
+
+/**
+ * The events a request means ("the dentist", on a day or in the next 60 days): words from the title or place.
+ * Only the Mac's own events (with an id); linked feeds are read-only.
+ */
+export async function findEvents(helper: Helper, find: string, on?: string): Promise<CalEvent[]> {
+  const c = await getCalendar(helper, on?.trim() || '', undefined, find)
+  const seen = new Set<string>()
+  return c.days
+    .flatMap((d) => d.events)
+    .filter((e) => {
+      const k = `${e.id ?? e.title}|${e.start}`
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+}
+
+/** A new event at an exact time (Today's double-click): saved in the default calendar and returned as shown. */
+export async function addEventAt(helper: Helper, title: string, start: number, end: number): Promise<CalEvent> {
+  if (end <= start) throw new Error('The event ends before it starts.')
+  const raw = await helper.request<RawEvent>('calendar.add', { title, start: start / 1000, end: end / 1000, allDay: false }, 30_000)
+  return { ...fromRaw(raw), occ: raw.start * 1000, editable: true }
 }

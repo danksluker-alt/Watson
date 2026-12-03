@@ -48,3 +48,11 @@ test('search and duplicates', () => {
   ])
   assert.equal(list.length, 2)
 })
+
+test('"next friday" said on a Friday is a week away; "friday" is today', async () => {
+  const { calendarRange } = await import('../src/shared/calendarRange.ts')
+  const fri = new Date(2026, 11, 4, 10)
+  assert.equal(calendarRange('next friday', fri).from.getDate(), 11)
+  assert.equal(calendarRange('friday', fri).from.getDate(), 4)
+  assert.equal(calendarRange('next monday', fri).from.getDate(), 7)
+})

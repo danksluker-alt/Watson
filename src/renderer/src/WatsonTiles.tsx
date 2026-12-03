@@ -7,7 +7,7 @@ import type { DashKind, DashTile, DashWidget, TileSize } from '@shared/types'
 import { addWidget, kindInfo, moveWidget, removeWidget, resizeWidget, SPAN } from '@shared/tiles'
 import { Check, Minus, Pin, Plus, Sparkle } from './components/Icons'
 import { GAP, useGrid } from './MacWidgets'
-import { TileBody, tileLabel } from './widgets/DashTile'
+import { TileActions, TileBody, tileLabel } from './widgets/DashTile'
 import { DRAG_TYPE, WidgetGallery, type GalleryPick } from './WidgetGallery'
 
 const REFRESH_MS = 60_000
@@ -187,10 +187,13 @@ export function WatsonTilesSection({ query, version, openGallery }: { query: str
               onClick={() => {
                 if (editing) return
                 if (w.kind === 'web') window.watson.openWebClip(w.id)
+                else if (w.kind === 'notes' && w.params.note) window.watson.noteShow(w.params.note)
                 else window.watson.openKind(w.kind)
               }}
             >
-              <TileBody kind={w.kind} b={t.block} size={w.size} k={k} look={w.params.look} onSignIn={() => window.watson.openWebClip(w.id)} />
+              <TileActions.Provider value={editing ? null : { refresh: () => void refresh(w.id) }}>
+                <TileBody kind={w.kind} b={t.block} size={w.size} k={k} look={w.params.look} onSignIn={() => window.watson.openWebClip(w.id)} />
+              </TileActions.Provider>
               {editing ? (
                 <button className="wt-remove" aria-label="Remove" title="Remove" onClick={(e) => (e.stopPropagation(), remove(w.id))}>
                   <Minus size={11} />

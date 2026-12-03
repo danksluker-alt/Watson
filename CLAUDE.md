@@ -284,7 +284,7 @@
   then `speak.audio.data` (16-bit PCM base64, or `fallback`) to the helper, which plays it on `outEngine`
   with the same events as `speak`. Every stop goes through `stopSpeech()` (drops sentences still being
   made). Apple voice until ready, for non-English, and after 3 failures in a row. `ensureNeuralVoice()`
-  starts/retries the download; `UIState.naturalVoice` has its state. Male by default (`am_michael`; "any" =
+  starts/retries the download; `UIState.naturalVoice` has its state. Male by default (`am_puck`, the owner's pick; "any" =
   male too). `WATSON_TTS=apple|fake|kokoro` (e2e uses `fake`; `WATSON_FAKE_OS` alone means off). Check a
   build with `scripts/tts-smoke.mjs`. electron-builder unpacks `onnxruntime-node/bin` and drops its
   Windows/Linux binaries.
@@ -1162,6 +1162,118 @@
   `messages:<id>`.
 - Spotify sign-in: while its page is open in the browser, `stepAside()` hides the dashboard and Settings; `comeBack()` shows
   them again (inactive) when the sign-in ends either way. Test seam `__watsonAside` (windows put away).
+- Notch + full-screen menu bar: when the bar goes up with the pointer on the notch (`pointerOnNotch`: its resting shape +40 px,
+  or anywhere over an open panel), `holdMenubar` keeps `menubarDown` until the pointer has been off it 0.3 s.
+- Today header: Focus, notifications and Edit are icon-only circles in `.today-tools` (`.tool-dot`; words in tooltips; the
+  Focus name in `data-focus`). For you has no row on the page: `TodayPage` hands its asks to Home (`onSuggestions`), shown as
+  `.ask-ideas` above the Ask box only while it's focused and empty. The hero is a window-drag area: anything clickable in it
+  needs `-webkit-app-region: no-drag` (tests can't feel drag areas).
+- Calendar editing: helper `calendar.update {eventId, occ, title?, start?, end?, allDay?, location?, calendar?, span}` /
+  `calendar.delete` / `calendar.list` (EventKit; `occ` finds one day of a repeating event; a read-only calendar is an
+  error), events carry `id`/`occ`/`editable`/`recurring`, and `EKEventStoreChanged` → `{ev:"calendarChanged"}` →
+  `dashboardChanged()`. Linked feeds are read-only. Brain tool `change_calendar_event` (find words + `on`; several matches
+  = asks; delete = `host.confirm`; changes read back). Today's Schedule (`Schedule.tsx`, pure parts `shared/eventEdit.ts`:
+  `draftOf`/`changeOf` send only what changed, `dayColumns`, `snapMinutes`) is laid out like Calendar's large widget:
+  today (red weekday, big date, from just before now, red now line) + the next three days on one hour range (both sides
+  the same number of hours, 6–10, 36 px an hour), all-day pills under each day name; a half-width card shows today only
+  (container query). `today:events` takes a day count (4 here); Today's other parts use today's events only.
+  Click = editor under it, drag = move (15 min steps), lower edge = length, double-click = "New Event" (`addEventAt`).
+  IPC `today:updateEvent|deleteEvent|addEvent|calendarList`. Today reloads events via `useReload`. e2e "Calendar on Today".
+- Notch motion: a resting notch without a camera has its pill layer pinned to the island's bottom at a fixed depth
+  (`.rest-layer` eases top/height; a note's layer never eases height: its measured height drives the island). Hover lets
+  go 220 ms after the pointer leaves (`leaveTimer`). Face and words glide (`glideKey`) whenever the words change.
+- How you use each AI (`src/shared/agentRole.ts`, pure: `THEMES` = words → theme → role + icon + colour, `roleOf` (3+
+  requests, lead ≥34% else "All-rounder"), `pieSlices`, `rolesLine`): `src/main/agentRoles.ts` reads Watson's hand-offs,
+  the chat titles last read from the AI's sidebar (agent-chats.json, titles only, 0600, noted in `agent:chats`) and your
+  coding sessions at its desk (`CODING_DESK`); IPC `agents:roles`. No model call. Desks show a `.desk-role` tag and the
+  computer's title bar a `RoleBadge` (hover = pie, `components/RolePie.tsx`). Watson's turn note gets `rolesNote` (only
+  when the words name none of your AIs and 2+ have a role). The computer opens on an Overview (today / this week / coding
+  sessions / ≈tokens, the pie, recent chats; every row opens that chat), has one `.ag-close` × on the right and starts
+  64 px down (the window's own traffic lights). Don't reuse generic class names (`.compact`, `.ag-x` were taken).
+- Dashboard sheets (`.ag-computer`, `.wg-back`, `.r-scrim`, `.brain-backdrop`, `.mw-sheet-back`, menus) are
+  `-webkit-app-region: no-drag` with everything inside: the window's drag strips under a sheet otherwise eat clicks on
+  a real Mac (tests can't feel it; e2e checks the computed value).
+- Voice characters always sound different: `characterVoice` gives Watson the user's own pick and each other character the
+  first voice from its list (`voices.male/female`) not already Watson's or an earlier character's (unit test checks
+  every voice × gender). Default male voice: `am_puck`.
+- Notes widget (iOS-style): params `note` (+ `title`) = one chosen note (`noteForWidget`: full text, `editable` =
+  `plainNote` in shared/noteEdit.ts); the gallery's `NotePicker` lists your latest notes. On the dashboard (`TileActions`
+  context = live tile) `NoteTile` adds a line (`notes:append` → appendById) or, for a plain note only, edits the whole
+  text (`notes:save` → `setNoteText`: refuses non-plain notes, keeps a copy in userData/backups/notes first, last 30).
+  Checklists/pictures/links/styles = add-only + Open. Fake helper: n2 plain, n1 has a checklist.
+- Close buttons (`.icon-btn`, `.moment-x`, `.sheet-icon.close`, `.wg-close`, `.file-send-close`, `.brain-sheet-close`)
+  take clicks 6 px around them (`::after`).
+- Mic deadlock (seen live → hotkey): `AVAudioEngineConfigurationChange` observers use `queue: nil` and hop to main with
+  `async` (the engine posts synchronously from its own queue while main tears that engine down = both wait forever);
+  `rebuildEngine` drops the old engine's observer first. Safety net: a helper request that times out sends `ping`; no
+  answer in 4 s = the helper is restarted (`Helper.checkAlive`).
+- Reminders tick off with a small celebration (check draws, sparks `.rem-burst`, row glow, strike-through), rows fold away
+  via AnimatePresence. Today's event editor is iPhone-style (Cancel / Done, grouped rows, a switch, Delete Event) and
+  opens/closes with a height spring (`.ev-wrap`). The widgets card skips widgets that have a card of their own (`ownCards`).
+- Today cards: press and hold (480 ms, never on a button/box/event) or right-click = `CardMenu` (Change… = the gallery in
+  replace mode via `replaceCard`/`replaceWithWidget`, wide/half, move, Fit to my day, Edit Today, Remove). The corner
+  `.card-grip` drags: past ~72% of the row = wide, under ~56% = half; the Schedule's height in hours (`TodayCard.hours`,
+  4–12, `setCardHours`; EventsCard `hours`). Drags call the newest handlers (`latest` ref). `setCardList` only touches its
+  own card (it used to strip other cards' widget settings).
+- Hovered pill/notch words: `.pill-core` is only limited when the note is too long for the widest pill (`noteCapped`);
+  limiting every note by `calc(100% − …)` cut the words the instant the pointer arrived (the island hadn't grown) = jump.
+- Voice speed (plan mode measured on the owner's M1: Claude Code ready 0.3–0.9 s, first words ~1.5 s on a tiny prompt):
+  `prewarmPlan` (claudePlan.ts) keeps ONE Claude Code process started with the next turn's settings (`keyOf`: model,
+  system, web search, max turns, tools), waiting on stdin; `Brain.prewarm(spoken)` runs at every `startListening`; a
+  turn takes it if the key matches (log "(warm)", plus "first words at"), else starts its own; idle 5 min = stopped,
+  `stopPlanWarm` on quit. Claude Code starts MCP servers only after the prompt, so they aren't warmed. Plan mode sends
+  only the tools a request may use (`pickPlanTools`, shared/planToolPick.ts: rare = DEFERRED_TOOLS, each with hint words
+  over the last 3 messages). Speaker: the first piece may end at a comma once ≥28 chars. A spoken turn whose first
+  tool starts says "Let me check." / "On it." if nothing was said 0.7 s in (`fillerSaid`). Live talk ends a turn after
+  0.9 s of quiet (dictation 1.8 s).
+- e2e: "Follow-up: a real question…" and "A follow-up goes into the same Claude chat" fail when run after the voice
+  group (Mute/Switch/Hover/Live voice/barge-in/echo/Timer/plan) at HEAD too: order-dependent, not a regression.
+- Review fixes (voice): words left empty after echo-stripping ("yeah", "um") re-arm the live idle timer and clear the
+  transcript; while a turn is still working between sentences only "stop/wait/cancel/never mind/hold on/no" counts;
+  `nospeech` in live talk keeps the call (the idle timer ends it); a late `speak.idle{stopped}` only cancels queued speech
+  if Watson didn't stop it itself in the last 1.5 s; live-talk follow-ups use the local quick paths (`local`); muted
+  deliveries `touch()` the arbiter; helper `stopGracefully` with nothing heard emits `nospeech`; natural-voice wait 5 s.
+- Review fixes (actions): `reminders.list {limit: 0}` = all (addReminders), a list name that matches nothing gives
+  nothing (`listKey` loose match); pause/next with no music app open = "Nothing is playing"; "cancel the timer" counts
+  timers only; music "I couldn't…" is a failed outcome; "next friday" on a Friday = a week out; complete_reminder `list`
+  (ids picked by list; duplicate titles show [list]); add_calendar_event `calendar` (`namedCalendar`, never created) and
+  an identical event (title, start ±1 min) is "already on", not added again.
+- Review fixes (hand-offs): once the request was seen, a read without it is ignored (another tab); website AIs in a
+  group run one after another; the prompt's end is searched to the bottom and prompt lines are dropped if it's folded;
+  only finished jobs are trimmed; `handoffLooksRisky` catches "email X …", share/archive/sell/approve/sign, and
+  when/do/did only count as a question with "?". Today: corner drag saves size + height together (`onResized`),
+  captures the pointer, Schedule hours start from what's shown; Cancel/Esc on a double-click event deletes it.
+- Claude Code quits after 3 s with nothing on stdin ("no stdin data received in 3s"): `launch` writes a blank line at
+  once, so a pre-warmed run is still there when the request comes (measured: first words 1.0 s after the request,
+  10 s after the start). e2e checks it through fake-claude's `waitedMs`.
+- A notch's note layer is pinned to the island's bottom (`top: auto; bottom: 0`), so a menu bar deepening the notch
+  never slides the words out of it; a long (capped) note's hovered limit is in points from the target width.
+- Only list cards have the corner handle (`RESIZABLE` in Today.tsx: events, reminders, inbox, people, done, agents).
+- Weather: Open-Meteo gets one quick try (4 s); unreachable (a network that blocks it, seen on the owner's Mac) = wttr.in
+  (`fromWttr` in shared/wttr.ts maps its j1 JSON and WWO codes → WeatherData; fixture tests/fixtures/wttr-provo.json; off
+  under WATSON_MOCK_DATA). Worst case ~5 s instead of 18 s of retries then "can't reach the internet".
+- Notch/pill words: every note's `.pill-core` max-width is in points from the resting width (`restWidth − 28`, music
+  excepted: its CSS moves the song for the controls), so hovering or letting go never re-measures or re-centres them;
+  `.pill-fade` fades in and out (AnimatePresence). A notch's `y` always springs without bounce (the grow spring overshot
+  the screen's edge when the hotkey brought a hidden notch down).
+- e2e order: "Notch style" / "Now playing in the notch" fail after the Hide scenarios, and "Particle orb" needs the Brain
+  scenarios first; each passes in its own slice.
+- Math: show_panel `graph` block (functions in x, `x` range, marked `points`) drawn by `components/Graph.tsx` from
+  `shared/graph.ts` (`compile`: a recursive-descent reader, never eval — + − × ÷ ^, implicit ×, sin…ln/log/exp/sqrt/abs,
+  pi/e, "y =", a little LaTeX; `sample` breaks at asymptotes, y range = middle 96%; `ticks`). Labels avoid each other
+  (`placeLabels`). zod refuses an unreadable formula so the model hears why. System prompt: formulas in LaTeX in text
+  blocks, numbered steps, a graph when it helps, plain words aloud. On the Claude plan homework/math/general questions
+  are answered by Watson itself (no `ask_free` tool, no `tryFreeAnswer`): faster and typeset. e2e "Math: …".
+- Watson on the side (`src/main/companion.ts`, `Companion.tsx`, window `#companion`): the panel's pop-out button
+  (`.pop-out`) → `companion:open`: a real frameless window (rounded, shadow, resizable from any edge, header =
+  `-webkit-app-region: drag`, floating, all Spaces) that grows out of the notch rect (`pillAnchorOnScreen`) to its last
+  spot on that display (companion.json) or a tall panel on the right; "Back to the notch" / Esc → `companion:back`
+  (flies into the notch rect, hides, `expanded` again). `UIState.companion` keeps the island a pill (compact while
+  listening; an OK card still opens in the notch). It shows the last 8 history turns (with their blocks) and the live
+  turn (transcript, reply, panel), plus an ask box and the mic; history is sent to it too. e2e in "Math: …".
+- AI roles count every coding session of the last 30 days (`codingHistory` in codingAgents.ts: log file dates only,
+  cached 10 min; Claude Code → Claude, Codex → ChatGPT…) as one weighted `code` sample; `AgentRole.sources` {coding,
+  chats, watson} drives "Last 30 days: …" in the pie pop-up and the computer's `SourcesBar`.
 - Status touches (borrowed effects, our own look): the face carries a corner `StatusBadge` (`badge` prop on the pill's
   Mascots; `BADGE` in shared/mascot.ts: wait = working dots, ok = "!", done = check, error = x; one-shot pop, still after).
   `.light-spill` (Light.tsx) = a dotted frosted glow spilling out under the island: a mint flash on done, red on error,
