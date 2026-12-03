@@ -1182,3 +1182,14 @@
 - Notch motion: a resting notch without a camera has its pill layer pinned to the island's bottom at a fixed depth
   (`.rest-layer` eases top/height; a note's layer never eases height: its measured height drives the island). Hover lets
   go 220 ms after the pointer leaves (`leaveTimer`). Face and words glide (`glideKey`) whenever the words change.
+- How you use each AI (`src/shared/agentRole.ts`, pure: `THEMES` = words → theme → role + icon + colour, `roleOf` (3+
+  requests, lead ≥34% else "All-rounder"), `pieSlices`, `rolesLine`): `src/main/agentRoles.ts` reads Watson's hand-offs,
+  the chat titles last read from the AI's sidebar (agent-chats.json, titles only, 0600, noted in `agent:chats`) and your
+  coding sessions at its desk (`CODING_DESK`); IPC `agents:roles`. No model call. Desks show a `.desk-role` tag and the
+  computer's title bar a `RoleBadge` (hover = pie, `components/RolePie.tsx`). Watson's turn note gets `rolesNote` (only
+  when the words name none of your AIs and 2+ have a role). The computer opens on an Overview (today / this week / coding
+  sessions / ≈tokens, the pie, recent chats; every row opens that chat), has one `.ag-close` × on the right and starts
+  64 px down (the window's own traffic lights). Don't reuse generic class names (`.compact`, `.ag-x` were taken).
+- Dashboard sheets (`.ag-computer`, `.wg-back`, `.r-scrim`, `.brain-backdrop`, `.mw-sheet-back`, menus) are
+  `-webkit-app-region: no-drag` with everything inside: the window's drag strips under a sheet otherwise eat clicks on
+  a real Mac (tests can't feel it; e2e checks the computed value).

@@ -2928,8 +2928,18 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   assert(!(await win.$('.agent-room.room-awake')), 'the room stayed awake after blur')
   // Its computer: the chats (Watson's and the app's own), each request as a conversation, tokens, one box.
   await win.click('.desk[data-agent="claude"]')
+  // It opens on an overview: what it did today and this week, what you use it for, its recent chats.
+  await win.waitForSelector('.ag-monitor .ag-overview .ag-stats', { timeout: 5000 })
+  assert((await win.textContent('.ag-stats')).includes('tokens'), 'no token count')
+  // Nothing under it catches the mouse (the window's drag strips once ate clicks on half of each row).
+  const regions = await win.$$eval('.ag-computer, .ag-computer .ag-chat, .ag-computer .ag-close', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
+  assert(regions.length >= 3 && regions.every((r) => r === 'no-drag'), `app regions: ${regions.join(',')}`)
+  // Clear of the window's own red/yellow/green buttons (top left).
+  const top = await win.$eval('.ag-monitor', (el) => el.getBoundingClientRect().top)
+  assert(top >= 56, `the computer starts at ${top}, under the window's buttons`)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28b-agent-overview.png') })
+  await win.click('.ag-chats .ag-chat:has-text("All requests")')
   await win.waitForSelector('.ag-monitor .ag-x .ag-bubble', { timeout: 5000 })
-  assert((await win.textContent('.ag-meter')).includes('tokens'), 'no token meter')
   assert((await win.textContent('.ag-thread')).includes('Watson’s take'), "no Watson's take in the conversation")
   // The Claude app's own sidebar chats are listed (read-only), and picking one sends into it by name.
   // (Listed under the app's chats, or under "Chats Watson used" once an earlier scenario sent into it.)
@@ -2951,8 +2961,22 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   await win.click('.ag-chat.new')
   const dest = await until(async () => ((await win.textContent('.ag-sent-note')).includes('a new chat') ? true : null), 3000).catch(async () => win.textContent('.ag-sent-note'))
   assert(dest === true, `new chat not shown as the destination: "${dest}"`)
-  await win.keyboard.press('Escape')
+  // Its own × closes it (Esc does too).
+  await win.click('.ag-close')
   await until(async () => !(await win.$('.ag-computer')), 3000)
+  // Its desk now says what it's to you; hovering the title shows the pie of what you use it for.
+  await win.waitForSelector('.desk[data-agent="claude"] .role-badge', { timeout: 5000 })
+  const tag = await win.$eval('.desk[data-agent="claude"] .role-badge', (el) => {
+    const r = el.getBoundingClientRect()
+    const cs = getComputedStyle(el)
+    return { w: Math.round(r.width), h: Math.round(r.height), height: cs.height }
+  })
+  assert(tag.h <= 26, `the role tag is ${JSON.stringify(tag)}`)
+  await win.hover('.desk[data-agent="claude"] .role-badge')
+  await win.waitForSelector('.desk[data-agent="claude"] .role-pop .role-pie', { state: 'visible', timeout: 3000 })
+  await sleep(450)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28e-agent-role.png') })
+  await win.mouse.move(5, 5)
   return `${room.length} desks (${room.join(', ')}), idle ones ${[...new Set(acts)].join('/')} (${playing ? 'moving while looked at, ' : ''}still on blur); Claude's computer listed its app chats, sent into “Quarterly budget review” by name and filed it there`
 }, { keep: true })
 
@@ -3291,6 +3315,9 @@ await scenario('Dashboard widgets: gallery, sizes, reorder, resize, remove; the 
   // The gallery: Watson's kinds and websites on the left, live previews in each size on the right.
   await win.click('.wt-add')
   await win.waitForSelector('.wg .wg-preview[data-size="large"] .wt-weather', { timeout: 10_000 })
+  // Every row and button in the gallery takes a click anywhere (the window's drag strips under it once ate them).
+  const galleryRegions = await win.$$eval('.wg-back, .wg-kind, .wg-preview', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
+  assert(galleryRegions.length > 5 && galleryRegions.every((r) => r === 'no-drag'), `gallery app regions: ${[...new Set(galleryRegions)].join(',')}`)
   const kinds = await win.$$eval('.wg-kind[data-kind]', (els) => els.map((e) => e.getAttribute('data-kind')))
   assert(['weather', 'stock', 'calendar', 'reminders', 'clock', 'battery', 'nowPlaying', 'notes', 'mail', 'timers'].every((k) => kinds.includes(k)), `gallery kinds: ${kinds.join(',')}`)
   assert((await win.$$('.wg-kind[data-preset]')).length >= 6, 'website presets')

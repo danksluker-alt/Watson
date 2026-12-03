@@ -21415,3 +21415,316 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   font-size: 12px;
   color: var(--label-2);
 }
+
+/* Sheets drawn over the dashboard (an AI's computer, the Brain, editors): the window's drag strips under them would
+   otherwise still catch the mouse on a real Mac, so a row worked only in places. Everything on them is clickable. */
+.ag-computer,
+.ag-computer *,
+.brain-backdrop,
+.brain-backdrop *,
+.r-scrim,
+.r-scrim *,
+.wg-back,
+.wg-back *,
+.mw-sheet-back,
+.mw-sheet-back *,
+.ctx-back,
+.ctx-menu,
+.ctx-menu *,
+.face-menu,
+.face-menu *,
+.notify-menu,
+.notify-menu * {
+  -webkit-app-region: no-drag;
+}
+
+/* ---- An AI's computer, cleaned up: clear of the window's own buttons, one × to close, an overview first ---- */
+.ag-computer {
+  /* The window's red/yellow/green sit at the top left: the computer starts below them. */
+  padding: 64px 28px 28px;
+}
+.ag-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label-2);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.ag-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.ag-close::after {
+  /* A forgiving target. */
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.ag-close {
+  position: relative;
+}
+.ag-titlebar .ag-pill {
+  margin-left: auto;
+}
+.ag-chat.overview {
+  font-weight: 600;
+  color: var(--label);
+}
+
+/* The role badge: "💻 Coder", the pie on hover. */
+.role-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+}
+.role-badge.mini {
+  height: 18px;
+  padding: 0 7px 0 5px;
+  margin-left: 6px;
+  font-size: 10.5px;
+  vertical-align: 1px;
+}
+.role-icon {
+  font-size: 0.95em;
+  line-height: 1;
+}
+.role-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 260px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(28, 29, 35, 0.98);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    0 16px 40px rgba(0, 0, 0, 0.5);
+  color: var(--label);
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s linear 0.16s;
+}
+.role-badge:hover .role-pop,
+.role-badge:focus-visible .role-pop {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0.12s, 0.12s, 0s;
+}
+.role-pop-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.role-pop-title small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--label-3);
+}
+.role-pop-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.role-pie {
+  flex: none;
+}
+.role-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.role-legend-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--label-2);
+}
+.role-legend-row i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.role-legend-row b {
+  font-weight: 600;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The overview page. */
+.ag-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ag-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ag-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.ag-stat {
+  cursor: pointer;
+}
+button.ag-stat:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.ag-stat b {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.ag-stat span {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.ag-ov-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.ag-ov-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 0.5px var(--hairline);
+  min-width: 0;
+}
+.ag-ov-card .ag-h {
+  margin: 0 0 6px;
+}
+.ag-ov-pie {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ag-ov-row {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--label-2);
+  cursor: pointer;
+}
+.ag-ov-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--label);
+}
+.ag-ov-row:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+}
+.ag-ov-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--label-3);
+}
+.ag-ov-dot[data-live] {
+  background: #30d158;
+  box-shadow: 0 0 6px rgba(48, 209, 88, 0.6);
+}
+.ag-ov-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag-ov-meta {
+  font-size: 11px;
+  color: var(--label-3);
+}
+.ag-ov-row.code .ag-ov-text {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+}
+/* On a desk: its role as a tag at the scene's lower right, over the floor; the pie pops out below it. */
+.desk-plate {
+  position: relative;
+}
+.desk-role {
+  position: absolute;
+  right: 10px;
+  bottom: calc(100% + 8px);
+  z-index: 3;
+  max-width: calc(100% - 20px);
+}
+.desk-role .role-badge.mini {
+  margin: 0;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(14, 15, 20, 0.82);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.desk-role .role-pop {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+.desk:has(.role-badge:hover),
+.desk:has(.role-badge:focus-visible) {
+  z-index: 10;
+}

@@ -18,6 +18,7 @@ import { setExecBridge } from './tools/os'
 import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
 import { history } from './history'
+import { AgentRoles } from './agentRoles'
 import { getStock } from './tools/stocks'
 import { addEventAt, addReminders, calendarList, completeReminder, deleteEvent, getCalendar, getReminders, setLinkedCalendars, updateEvent } from './tools/calendar'
 import { CalendarFeeds } from './calendarFeeds'
@@ -465,6 +466,17 @@ function pillAnchor(): { display: Electron.Display; x: number; y: number } {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   // Snug under the menu bar: the island's top sits EDGE points below it (room for its shadow only).
   return { display, x: display.workArea.x + display.workArea.width / 2, y: display.workArea.y + EDGE }
+}
+
+/** How you use each AI (role + themes), made once it's first needed. */
+let agentRolesMade: AgentRoles | null = null
+const agentRoles = () => (agentRolesMade ??= new AgentRoles())
+/** On a request that names none of your AIs, the roles they play for you, so Watson hands it to the right one. */
+function rolesNote(text: string): string {
+  if (text.trim().length < 20) return ''
+  const named = store.state.handTo.some((a) => new RegExp(`\\b${a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text))
+  if (named) return ''
+  return agentRoles().line(history.get(), store.state.coding, store.state.handTo)
 }
 
 /** How far a full-screen app's menu bar has come down over the notch (0 = it's up). */
@@ -3222,7 +3234,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host,
       unprompted,
       noFree,
-      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note()].filter(Boolean).join('\n'),
+      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note(), rolesNote(text)].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -5338,7 +5350,14 @@ function registerIpc() {
     startListening('fresh')
   })
   ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
-  ipcMain.handle('agent:chats', (_e, agentId: unknown) => delegations.chatsOf(String(agentId)).catch(() => ({ chats: [], note: "Couldn't read its chats." })))
+  ipcMain.handle('agent:chats', async (_e, agentId: unknown) => {
+    const id = String(agentId)
+    const r = await delegations.chatsOf(id).catch(() => ({ chats: [] as { title: string; current?: boolean }[], note: "Couldn't read its chats." }))
+    // Its chat titles also tell what it's used for (its role on the desk).
+    agentRoles().noteChats(id, r.chats.map((c) => c.title))
+    return r
+  })
+  ipcMain.handle('agents:roles', () => agentRoles().profiles(history.get(), store.state.coding, store.state.handTo))
   ipcMain.on('agent:reply', async (_e, agentId: string, text: string, newChat?: unknown, chatTitle?: unknown) => {
     const t = String(text ?? '').trim().slice(0, 4000)
     if (!t) return

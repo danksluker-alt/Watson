@@ -373,6 +373,10 @@ holds until you switch.
 Apple doesn't let other apps embed macOS widgets. Watson reads the same data (EventKit,
 Notes, Contacts, Mail, pmset, Spotify or Music) and draws its own widgets in the same style.
 
+- **Your AI team** (dashboard → AI agents): each AI's desk shows what it is to you, worked out from what you ask it
+  ("💻 Coder", "🎓 Tutor", "📣 Marketing Manager"…); hover it for a pie of what you use it for. Click a desk for its
+  computer: today and this week, its recent chats (click one to continue it), your coding sessions, and a box to ask it
+  something. Watson uses the same roles to pick which AI gets a task when you don't name one.
 - **Your calendar on Today** looks like Calendar's day view: click an event to change its title, time, place or
   calendar (or delete it, with a second click), drag it to move it, drag its lower edge to make it longer, and
   double-click an empty time for a new event. Changes go straight into the Mac's Calendar, whichever account the event

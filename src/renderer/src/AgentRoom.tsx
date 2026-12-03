@@ -13,6 +13,9 @@ import { AgentMark } from './components/AgentMark'
 import { Markdown } from './components/Markdown'
 import { FileChip } from './components/FileChip'
 import { Worker } from './components/Worker'
+import { Close } from './components/Icons'
+import { Pie, PieLegend, RoleBadge } from './components/RolePie'
+import type { AgentRole } from '@shared/agentRole'
 import { AgentAskCard } from './widgets/AgentAsk'
 import { STATUS } from './widgets/Delegation'
 
@@ -101,7 +104,7 @@ function codingState(c: CodingWork, now: number): string {
   return c.working ? `Working${c.startedAt ? ` · ${minutes(now - c.startedAt)}` : ''}` : `Done ${ago(c.lastAt, now)}`
 }
 
-function DeskCard({ d, now, onOpen, links, flash }: { d: Desk; now: number; onOpen: () => void; links?: AgentLink[]; flash?: boolean }) {
+function DeskCard({ d, now, onOpen, links, flash, role }: { d: Desk; now: number; onOpen: () => void; links?: AgentLink[]; flash?: boolean; role?: AgentRole }) {
   const live = LIVE_POSES.has(d.pose)
   const total = d.tokens.sent + d.tokens.received
   const code = d.fromCoding ? d.coding?.[0] : undefined
@@ -139,6 +142,12 @@ function DeskCard({ d, now, onOpen, links, flash }: { d: Desk; now: number; onOp
         )}
       </div>
       <div className="desk-plate">
+        {/* What it is to you, as a little tag on its desk: hover for the pie. */}
+        {role && (
+          <span className="desk-role" onClick={(e) => e.stopPropagation()}>
+            <RoleBadge p={role} name={d.name} mini />
+          </span>
+        )}
         <AgentMark name={d.name} small />
         <div className="desk-text">
           <span className="desk-name">{d.name}</span>
@@ -161,7 +170,7 @@ function DeskCard({ d, now, onOpen, links, flash }: { d: Desk; now: number; onOp
 }
 
 /** Where the box sends: everything (= the same chat as last time), a new chat, or one chat by name. */
-type Pick = { kind: 'all' } | { kind: 'new' } | { kind: 'chat'; title: string } | { kind: 'coding'; id: string }
+type Pick = { kind: 'overview' } | { kind: 'all' } | { kind: 'new' } | { kind: 'chat'; title: string } | { kind: 'coding'; id: string }
 
 /**
  * Your own coding session, watched live from its log (Watson never types into it): what you asked, what it's doing
@@ -279,12 +288,97 @@ function Exchange({ j, name }: { j: RoomJob; name: string }) {
   )
 }
 
-function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent: Agent | undefined; jobs: RoomJob[]; s: UIState | null; onClose: () => void; closing: boolean; now: number }) {
+/**
+ * The computer's first page: what this AI has done for you (today, this week, roughly how much text), what you use it
+ * for (the pie), its recent chats and your coding sessions here. Each row opens that chat.
+ */
+function Overview({
+  d,
+  role,
+  list,
+  tokens,
+  now,
+  coding,
+  chats,
+  onChat,
+  onCoding,
+  onAll,
+}: {
+  d: Desk
+  role?: AgentRole
+  list: RoomJob[]
+  tokens: number
+  now: number
+  coding: CodingWork[]
+  chats: string[]
+  onChat: (title: string) => void
+  onCoding: (id: string) => void
+  onAll: () => void
+}) {
+  const week = list.filter((j) => (j.at ?? 0) > now - 7 * 86_400_000).length
+  const recent = [...new Set(chats)].slice(0, 6)
+  return (
+    <div className="ag-overview">
+      <div className="ag-stats">
+        <button className="ag-stat" onClick={onAll} title="Everything Watson asked it">
+          <b>{d.today}</b>
+          <span>today through Watson</span>
+        </button>
+        <button className="ag-stat" onClick={onAll} title="Everything Watson asked it">
+          <b>{week}</b>
+          <span>this week</span>
+        </button>
+        <div className="ag-stat" title="Your own coding sessions here today (from their logs)">
+          <b>{coding.length}</b>
+          <span>coding sessions</span>
+        </div>
+        <div className="ag-stat" title="Estimated from the text (the apps don't show their own counts)">
+          <b>≈{formatTokens(tokens)}</b>
+          <span>tokens today</span>
+        </div>
+      </div>
+      <div className="ag-ov-cols">
+        <section className="ag-ov-card">
+          <h4 className="ag-h">What you use it for</h4>
+          {role ? (
+            <div className="ag-ov-pie">
+              <Pie p={role} size={112} />
+              <PieLegend p={role} />
+            </div>
+          ) : (
+            <p className="ag-empty">After a few requests, this shows what you use {d.name} for.</p>
+          )}
+        </section>
+        <section className="ag-ov-card">
+          <h4 className="ag-h">Recent chats</h4>
+          {coding.slice(0, 2).map((c) => (
+            <button key={c.id} className="ag-ov-row code" onClick={() => onCoding(c.id)}>
+              <span className="ag-ov-dot" data-live={c.working ? '' : undefined} />
+              <span className="ag-ov-text">
+                {c.name} · {c.project}
+              </span>
+              <span className="ag-ov-meta">{c.working ? 'working' : 'today'}</span>
+            </button>
+          ))}
+          {recent.map((t) => (
+            <button key={t} className="ag-ov-row" onClick={() => onChat(t)}>
+              <span className="ag-ov-dot" />
+              <span className="ag-ov-text">{t}</span>
+            </button>
+          ))}
+          {!recent.length && !coding.length && <p className="ag-empty">No chats seen yet. They show here once Watson reads its sidebar.</p>}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Computer({ d, agent, jobs, s, onClose, closing, now, role }: { d: Desk; agent: Agent | undefined; jobs: RoomJob[]; s: UIState | null; onClose: () => void; closing: boolean; now: number; role?: AgentRole }) {
   const list = deskJobs(d.id, jobs)
   const groups = chatGroups(list)
   const coding = d.coding ?? []
   // Opening a desk that's busy with your own coding session shows that session first.
-  const [pick, setPick] = useState<Pick>(() => (d.fromCoding && coding[0] ? { kind: 'coding', id: coding[0].id } : { kind: 'all' }))
+  const [pick, setPick] = useState<Pick>(() => (d.fromCoding && coding[0]?.working ? { kind: 'coding', id: coding[0].id } : { kind: 'overview' }))
   const codingPick = pick.kind === 'coding' ? coding.find((c) => c.id === pick.id) : undefined
   const [text, setText] = useState('')
   const [sent, setSent] = useState<string | null>(null)
@@ -328,7 +422,7 @@ function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent
   }, [pick])
 
   // The conversation shown: everything, or one chat's requests (oldest first, like a chat).
-  const shown = (pick.kind === 'chat' ? list.filter((j) => j.chat === pick.title) : pick.kind === 'new' || pick.kind === 'coding' ? [] : list).slice(0, 30).reverse()
+  const shown = (pick.kind === 'chat' ? list.filter((j) => j.chat === pick.title) : pick.kind === 'all' ? list : []).slice(0, 30).reverse()
   const lastReply = shown[shown.length - 1]?.reply
   useEffect(() => {
     const el = thread.current
@@ -338,7 +432,7 @@ function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent
   const appOnly = (appChats?.chats ?? []).filter((c) => !groups.some((g) => g.title === c.title))
   const last = list[0]
   const target =
-    pick.kind === 'new' || (pick.kind === 'all' && !last)
+    pick.kind === 'new' || ((pick.kind === 'all' || pick.kind === 'overview') && !last)
       ? { label: 'a new chat', newChat: true as const }
       : pick.kind === 'chat' && app
         ? {
@@ -357,7 +451,7 @@ function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent
     window.watson.replyToAgent(d.id, v, target.newChat, 'title' in target ? target.title : undefined)
     setSent(`Sent to ${d.name} in ${target.label}`)
     setText('')
-    if (pick.kind === 'new') setPick({ kind: 'all' })
+    if (pick.kind === 'new' || pick.kind === 'overview') setPick({ kind: 'all' })
     setTimeout(() => setSent(null), 3000)
   }
 
@@ -373,40 +467,24 @@ function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent
     <div className={`ag-computer${closing ? ' closing' : ''}`} role="dialog" aria-label={`${d.name}'s computer`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="ag-monitor" style={{ ['--agent' as string]: lookOf(d.id, d.name).hoodie }}>
         <header className="ag-titlebar">
-          <span className="ag-lights">
-            <button className="ag-light close" onClick={onClose} aria-label="Close" title="Close (Esc)" />
-            <i />
-            <i />
-          </span>
-          <AgentMark name={d.name} size={20} />
-          <span className="ag-title">{d.name}’s computer</span>
+          <AgentMark name={d.name} size={22} />
+          <span className="ag-title">{d.name}</span>
+          {role && <RoleBadge p={role} name={d.name} />}
           <span className={`ag-pill pose-${d.pose}`}>{d.say || (d.enabled ? 'Ready' : 'Turned off')}</span>
           {d.enabled && (
             <button className="btn small ag-open" onClick={() => window.watson.openAgent(d.id)} title={`Bring ${where} forward`}>
               Open {d.name}
             </button>
           )}
+          <button className="ag-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
+            <Close size={11} />
+          </button>
         </header>
 
         <div className="ag-body">
           <aside className="ag-side">
-            <div className="ag-side-top">
-              <div className="ag-worker-mini">
-                <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={LIVE_POSES.has(d.pose)} />
-              </div>
-              <div className="ag-meter">
-                <div title="Requests Watson handed it today">
-                  <b>{d.today}</b>
-                  <span>{d.coding?.length ? 'via Watson' : 'today'}</span>
-                </div>
-                <div title="Estimated from the text Watson typed and read back (the apps don't show their own counts)">
-                  <b>≈{formatTokens(today)}</b>
-                  <span>tokens today</span>
-                </div>
-              </div>
-            </div>
-
             <div className="ag-chats" role="list" aria-label="Chats">
+              {chatButton('overview', 'Overview', pick.kind === 'overview', () => setPick({ kind: 'overview' }), undefined, 'overview')}
               {coding.length > 0 && <h4 className="ag-h">Your coding sessions</h4>}
               {coding.map((c) =>
                 chatButton(
@@ -455,9 +533,13 @@ function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent
 
           <section className="ag-main">
             <div className="ag-main-head">
-              <b>{codingPick ? `${codingPick.name} in ${codingPick.project}` : pick.kind === 'new' ? 'New chat' : pick.kind === 'chat' ? pick.title : 'All requests'}</b>
+              <b>{codingPick ? `${codingPick.name} in ${codingPick.project}` : pick.kind === 'overview' ? `How you use ${d.name}` : pick.kind === 'new' ? 'New chat' : pick.kind === 'chat' ? pick.title : 'All requests'}</b>
               <span>
-                {codingPick
+                {pick.kind === 'overview'
+                  ? role
+                    ? `Mostly as your ${role.role.toLowerCase()}, from what you’ve asked it`
+                    : `What it does for you, through Watson and on its own`
+                  : codingPick
                   ? 'Your own session, followed from its log as it works. Watson only watches it.'
                   : pick.kind === 'new'
                     ? `Your message starts a new conversation in ${where}.`
@@ -471,13 +553,27 @@ function Computer({ d, agent, jobs, s, onClose, closing, now }: { d: Desk; agent
               </span>
             </div>
             <div className="ag-thread" ref={thread}>
+              {pick.kind === 'overview' && (
+                <Overview
+                  d={d}
+                  role={role}
+                  list={list}
+                  tokens={today}
+                  now={now}
+                  coding={coding}
+                  chats={[...groups.map((g) => g.title), ...appOnly.map((c) => c.title), ...(role?.recent ?? [])]}
+                  onChat={(title) => setPick({ kind: 'chat', title })}
+                  onCoding={(id) => setPick({ kind: 'coding', id })}
+                  onAll={() => setPick({ kind: 'all' })}
+                />
+              )}
               {codingPick && <CodingTab c={codingPick} name={d.name} now={now} />}
               {pick.kind === 'coding' && !codingPick && <p className="ag-empty">That session isn’t running anymore.</p>}
               {!codingPick && asks.map((a) => <AgentAskCard key={a.id} data={a} />)}
               {shown.map((j) => (
                 <Exchange key={j.jobId} j={j} name={d.name} />
               ))}
-              {!shown.length && !asks.length && pick.kind !== 'coding' && (
+              {!shown.length && !asks.length && pick.kind !== 'coding' && pick.kind !== 'overview' && (
                 <div className="ag-blank">
                   <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={false} />
                   <p>{pick.kind === 'all' ? `${d.name} hasn’t had a request yet. Say hi below.` : pick.kind === 'new' ? `What should ${d.name} work on?` : 'Nothing from Watson here yet.'}</p>
@@ -567,6 +663,11 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   }
   // What each AI reaches through its own connectors (Claude Duet shares Claude's).
   const [cx] = useConnections()
+  // What each AI is to you (its role and themes), read again when its requests change.
+  const [roles, setRoles] = useState<Record<string, AgentRole>>({})
+  useEffect(() => {
+    void window.watson.agentRoles().then(setRoles).catch(() => {})
+  }, [h.jobs.length, open, coding?.length])
   const linksOf = (id: string) => cx?.agents.find((a) => a.id === id || a.id === id.replace(/-duet$/, ''))?.links
   const allJobs = useMemo(() => {
     const m = new Map<string, RoomJob>()
@@ -600,10 +701,10 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       )}
       <div className="room-floor">
         {room.map((d) => (
-          <DeskCard key={d.id} d={d} now={now} onOpen={() => openDesk(d.id)} links={linksOf(d.id)} flash={flash === d.id} />
+          <DeskCard key={d.id} d={d} now={now} onOpen={() => openDesk(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} />
         ))}
       </div>
-      {desk && <Computer key={desk.id} d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} closing={closing} now={now} />}
+      {desk && <Computer key={desk.id} d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} closing={closing} now={now} role={roles[desk.id]} />}
     </section>
   )
 }
