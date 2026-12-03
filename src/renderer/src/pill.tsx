@@ -30,7 +30,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -223,7 +223,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   // unless it's put away with × (its key ends in :paused, so playing again brings it back).
   const np = s.nowPlaying
   if (!list.length && np && np.title && (np.playing || now - np.at < PAUSED_MS))
-    list.push({ key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing }, peek: 'music' })
+    list.push({ key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing, title: np.title }, peek: 'music' })
   // No raw addresses in the pill: a link shows as its title or the site's name.
   return (list as LiveItem[]).map((i) => (/https?:\/\/|\]\(|\*\*|`/.test(i.text + (i.sub ?? '')) ? { ...i, text: readable(i.text), ...(i.sub ? { sub: readable(i.sub) } : {}) } : i))
 }

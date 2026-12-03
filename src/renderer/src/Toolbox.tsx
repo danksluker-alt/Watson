@@ -45,6 +45,7 @@ import {
 import { ArrowOut, Bell, Calendar, Check, Checklist, Chevron, Clipboard, Close, Hourglass, House, LinkIcon, Next, Pause, Play, Prev, ShelfTray, Sparkle, StopSquare, TextLines, WeatherIcon } from './components/Icons'
 import { AgentMark } from './components/AgentMark'
 import { MusicMark } from './components/MusicMark'
+import { useCover } from './components/Cover'
 import { KindBadge } from './components/FileChip'
 
 const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
@@ -56,22 +57,6 @@ const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
   reminders: Checklist,
   calendar: Calendar,
   timer: Hourglass,
-}
-
-/** The cover of the last song (main keeps it in userData; `art` changes when a new one is stored). */
-function useCover(version: number | undefined) {
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    let live = true
-    void window.watson
-      .albumArt()
-      .then((u) => live && setSrc(u))
-      .catch(() => live && setSrc(null))
-    return () => {
-      live = false
-    }
-  }, [version])
-  return src
 }
 
 /** Now playing as a little music widget: the cover (the last song's, even when nothing plays), title, artist, controls. */

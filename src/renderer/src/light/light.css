@@ -393,18 +393,19 @@
     --rim-color var(--light-crossfade-ms) var(--light-ease-out);
 }
 .light-shoulder {
+  --sh: var(--notch-sh, 7px);
   top: 0;
-  width: 7px;
-  height: 7px;
+  width: var(--sh);
+  height: var(--sh);
 }
-/* The shoulder's curve, lit like the rim (a thin ring on the same arc as the black shoulder's edge). */
+/* The shoulder's curve, lit like the rim (a thin ring on the same arc as the black shoulder's edge, whatever its size). */
 .light-shoulder.l {
-  left: -7px;
-  background: radial-gradient(circle at 0 100%, transparent 5.6px, var(--rim-color) 6.1px, var(--rim-color) 7px, transparent 7.4px);
+  left: calc(-1 * var(--sh));
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--sh) - 1.4px), var(--rim-color) calc(var(--sh) - 0.9px), var(--rim-color) var(--sh), transparent calc(var(--sh) + 0.4px));
 }
 .light-shoulder.r {
-  right: -7px;
-  background: radial-gradient(circle at 100% 100%, transparent 5.6px, var(--rim-color) 6.1px, var(--rim-color) 7px, transparent 7.4px);
+  right: calc(-1 * var(--sh));
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--sh) - 1.4px), var(--rim-color) calc(var(--sh) - 0.9px), var(--rim-color) var(--sh), transparent calc(var(--sh) + 0.4px));
 }
 /* Along the screen's top edge, out from each shoulder to the ends of the bar, never across the notch itself (a
    line there would look like a gap between the notch and the screen's edge). Fades only at the far ends. */
@@ -414,11 +415,11 @@
   height: 1.5px;
 }
 .light-edgeline.l {
-  right: calc(100% + 6px);
+  right: calc(100% + var(--notch-sh, 6px));
   background: linear-gradient(270deg, var(--rim-color) 0%, var(--rim-color) 80%, transparent 100%);
 }
 .light-edgeline.r {
-  left: calc(100% + 6px);
+  left: calc(100% + var(--notch-sh, 6px));
   background: linear-gradient(90deg, var(--rim-color) 0%, var(--rim-color) 80%, transparent 100%);
 }
 .light-edgeline::after {

@@ -11506,18 +11506,18 @@ html[data-view='home'] #root,
   background: linear-gradient(180deg, #000 0%, #0b0b0d 40%, rgba(13, 13, 15, 0.98) 100%);
 }
 /* Concave shoulders where it meets the edge, so it flows out of the screen's top. They grow with the island
-   (7 px at rest, 13 px open), so an open notch reads as one liquid shape with the screen's edge. */
+   (6 px at rest, 16 px open), so an open notch reads as one liquid shape with the screen's edge. */
 @property --notch-sh {
   syntax: '<length>';
   inherits: true;
-  initial-value: 7px;
+  initial-value: 6px;
 }
 .island.notch {
-  --notch-sh: 7px;
-  transition: --notch-sh 0.46s cubic-bezier(0.32, 0.72, 0, 1);
+  --notch-sh: 6px;
+  transition: --notch-sh 0.42s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .island.notch:not([data-mode='pill']) {
-  --notch-sh: 13px;
+  --notch-sh: 16px;
 }
 .island.notch::before,
 .island.notch::after {
@@ -24737,5 +24737,23 @@ button.tb-row:hover,
     opacity: 0;
     transform: translateY(5px);
     filter: blur(3px);
+  }
+}
+
+/* The song's own cover in the pill and the notch: a small rounded square with a fine edge; hovered (the controls show)
+   or peeking it grows a little in place (a transform, so the words beside it never move). */
+.song-cover {
+  display: block;
+  flex: none;
+  object-fit: cover;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.pill.quick .song-cover {
+  transform: scale(1.22);
+}
+@media (prefers-reduced-motion: reduce) {
+  .song-cover {
+    transition: none;
   }
 }

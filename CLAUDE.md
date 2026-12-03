@@ -1388,3 +1388,12 @@
 - Hearing: spoken turns carry a note that the words came through speech recognition (read misheard words by sound; on
   the message, not the cached prompt). Recognizer: `contextualStrings` (names first, up to 100) include Today's people;
   `taskHint = .dictation` for real listens.
+- Island size and motion (Atoll study: ideas and numbers only, GPL code never copied): a notch without a camera housing rests
+  `NOTCH_REST` 150 wide (hover 162, peek 260) and as deep as the menu bar (`notchDepth(layout.bar)`: 18–44, else 32; hover +4;
+  face `notchFace`). Corners `NOTCH_RADIUS` in Overlay.tsx (rest 14, hover 15, compact 22, open 24; shoulders `--notch-sh`
+  6 → 16 px, which the light's shoulder rings follow). Open/close = `OPEN` spring 0.42 s no bounce, pill→pill hover changes
+  = `HOVER` (small bounce), Reduce Motion = `QUIET` 0.15 s ease.
+- Music note: `SongCover` (components/Cover.tsx; `useCover` shared with the toolbox) shows the album art when `lastSong` is the
+  song playing, else the app mark; bigger on hover. Controls read back the real state (`music.onControl` → `readBackMusic`,
+  350/1100 ms; skipped under WATSON_FAKE_OS); pause/next never launch an app (`if application … is running`); the Today
+  now-playing card reloads on the same state.

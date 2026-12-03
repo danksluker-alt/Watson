@@ -1244,12 +1244,13 @@ export class Brain {
       : ''
     // Spoken words come through speech recognition: names and short words are often misheard ("Grok" as "grok it",
     // "remind" as "rewind"). Read them by sound; on this message only (the system prompt stays cached).
-    const heard = opts.spoken ? '\n(Heard by speech recognition: a word that makes no sense is likely misheard; go by how it sounds and what fits.)' : ''
+    // Inside the same bracket as the time, so it's never mistaken for the request (a hand-off once carried it along).
+    const heard = opts.spoken ? '; heard by speech recognition, so a word that makes no sense is likely misheard: go by how it sounds' : ''
     // Recent hand-offs (if any) help choose between the same chat and a new one; also on this message only.
     const context = opts.context ? ` ${opts.context}` : ''
     // After a quiet spell the request starts fresh (no stale turns resent uncached).
     this.history = freshHistory(this.history, this.historyAt, Date.now())
-    const messages: Msg[] = [...this.history, { role: 'user', content: `${withoutSecrets(text)}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context})${heard}${note}` }]
+    const messages: Msg[] = [...this.history, { role: 'user', content: `${withoutSecrets(text)}\n\n(Local time: ${now}${where ? `; ${where}` : ''}${context}${heard})${note}` }]
     const toolsUsed: string[] = []
     let finalText = ''
     let shown = ''

@@ -56,9 +56,19 @@ export async function activeMusicApp(preferred: MusicApp): Promise<MusicApp> {
   return preferred
 }
 
+/** Called after every control (main reads the real state back so the pill and the dashboard show what happened). */
+let afterControl: ((app: MusicApp) => void) | null = null
+export const onControl = (f: (app: MusicApp) => void) => {
+  afterControl = f
+}
+
 export async function control(app: MusicApp, action: MusicAction): Promise<void> {
   const cmd = { pause: 'pause', resume: 'play', next: 'next track', previous: 'previous track', playpause: 'playpause' }[action]
-  await osascript(`tell application "${APP_NAME[app]}" to ${cmd}`)
+  // Only "play" may start the app: a "tell" to an app that isn't running launches it, so pause / next / previous /
+  // play-pause go only to a running one.
+  const name = APP_NAME[app]
+  await osascript(action === 'resume' ? `tell application "${name}" to ${cmd}` : `if application "${name}" is running then tell application "${name}" to ${cmd}`)
+  afterControl?.(app)
 }
 
 export async function nowPlaying(app: MusicApp): Promise<NowPlayingData | null> {

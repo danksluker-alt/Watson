@@ -6,7 +6,7 @@ import type { MenuEntry } from '@shared/menus'
 import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
 import { moodOf } from '@shared/mascot'
-import { notchWidths } from '@shared/notchSize'
+import { notchDepth, notchFace, notchWidths } from '@shared/notchSize'
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -17,7 +17,7 @@ import { AppMark } from './components/AppMark'
 import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { BatteryBars, DotClock } from './components/Readouts'
 import { clockIn } from '@shared/dotMatrix'
-import { MusicMark } from './components/MusicMark'
+import { SongCover } from './components/Cover'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
@@ -34,18 +34,22 @@ import { Prompter } from './Prompter'
 import { lightMode } from '@shared/light'
 
 const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9 }
-// The island's shape: opening has a little life in it, closing settles softly with no bounce.
-// Growing goes wide first, then tall; shrinking folds up first, then narrows, like a sheet being put away.
-const GROW = { type: 'spring' as const, visualDuration: 0.5, bounce: 0.2 }
-// No bounce at all: frame sampling showed bounce 0.04 overshooting the circle by ~5 px before settling.
-const SHRINK = { type: 'spring' as const, visualDuration: 0.52, bounce: 0 }
-// Big shapes don't wobble: the bounce fades out as the island's target area grows (a panel ~0).
-const growFor = (area: number) => ({ ...GROW, bounce: Math.max(0, 0.2 - Math.max(0, area - 20_000) / 600_000) })
-const islandTransition = (growing: boolean, area = 0) => {
-  const GROW = growFor(area)
+// The island's shape. Opening and closing are calm: a critically damped spring (~0.42 s) that never overshoots, so the
+// island reads as part of the Mac. Only the pointer arriving or leaving gets a little life (HOVER). Reduce Motion: a
+// short ease. Growing goes wide first, then tall; shrinking folds up first, then narrows, like a sheet being put away.
+const OPEN = { type: 'spring' as const, visualDuration: 0.42, bounce: 0 }
+// A notch's lower corners, in one place: rounder than before (closed 14, open 24), the shoulders where it meets the
+// screen's edge are CSS (--notch-sh: 6 closed, 16 open). A notch around a real camera keeps its own (half its depth).
+const NOTCH_RADIUS = { rest: 14, hover: 15, compact: 22, open: 24 }
+const HOVER = { type: 'spring' as const, visualDuration: 0.34, bounce: 0.28 }
+const QUIET = { duration: 0.15, ease: [0.4, 0, 0.2, 1] as const }
+type IslandMove = 'open' | 'hover' | 'reduced'
+const islandTransition = (growing: boolean, move: IslandMove) => {
+  if (move === 'reduced') return { default: QUIET, scale: QUIET }
+  if (move === 'hover') return { default: HOVER, scale: SPRING }
   return growing
-    ? { default: GROW, left: GROW, width: GROW, height: { ...GROW, delay: 0.05 }, borderRadius: GROW, scale: SPRING }
-    : { default: SHRINK, left: { ...SHRINK, delay: 0.07 }, width: { ...SHRINK, delay: 0.07 }, height: SHRINK, borderRadius: SHRINK, scale: SPRING }
+    ? { default: OPEN, left: OPEN, width: OPEN, height: { ...OPEN, delay: 0.05 }, borderRadius: OPEN, scale: SPRING }
+    : { default: OPEN, left: { ...OPEN, delay: 0.07 }, width: { ...OPEN, delay: 0.07 }, height: OPEN, borderRadius: OPEN, scale: SPRING }
 }
 // What's inside cross-fades: the old view leaves quickly, the new one arrives once the shape is on its way.
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
@@ -650,6 +654,8 @@ export function Overlay() {
   }, [panelBlocks])
   const prevArea = useRef(0)
   const growDir = useRef(true)
+  const moveKind = useRef<IslandMove>('open')
+  const lastHoverState = useRef('')
 
   useEffect(() => {
     const off = window.watson.onState(setS)
@@ -761,6 +767,8 @@ export function Overlay() {
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
   const nw = notchWidths(notch ? s.layout.housing : 0)
+  // Without a camera housing the notch is as deep as the menu bar (it reads as part of it), 4 pt more hovered.
+  const nd = notchDepth(s.layout.bar)
   // A notch that wraps a real camera housing (nw.min > 0) vs the compact one drawn on Macs without it.
   const realNotch = notch && nw.min > 0
   // Watson's face (Settings → Look): its mood from what's going on; still in tests and with Reduce Motion.
@@ -806,13 +814,20 @@ export function Overlay() {
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
   const up = s.layout.dir === 'up'
   // A real notch at rest (or peeking) is exactly as deep as the camera housing, its marks in the wings beside it; it
-  // grows 4 pt on hover. Without a housing the notch hangs 32 pt below the edge.
+  // grows 4 pt on hover. Without a housing the notch is as deep as the menu bar.
   const wings = realNotch && circle && cap > 0
-  const height = wings ? cap + (notchHover ? 4 : 0) : (circle ? (notch ? (notchHover ? 36 : 32) : 38) : contentH || 38) + cap
+  const height = wings ? cap + (notchHover ? 4 : 0) : (circle ? (notch ? (notchHover ? nd.hover : nd.rest) : 38) : contentH || 38) + cap
   const area = width * height
   // Re-renders at the same size keep the direction the island is already moving in.
-  if (area !== prevArea.current) growDir.current = area > prevArea.current
+  // What the size change is (decided when the size changes, kept until the next one): the pointer arriving or leaving a
+  // resting pill/notch (lively), anything else (calm, no overshoot).
+  const hoverState = `${mode}|${quick}|${notchHover}`
+  if (area !== prevArea.current) {
+    growDir.current = area > prevArea.current
+    moveKind.current = reduceMotion ? 'reduced' : mode === 'pill' && lastHoverState.current.startsWith('pill|') && lastHoverState.current !== hoverState && (!shown || circle) ? 'hover' : 'open'
+  }
   prevArea.current = area
+  lastHoverState.current = hoverState
   const growing = growDir.current
 
   // Every view sits centred at its own final width, anchored to the edge the island grows from. While
@@ -835,7 +850,7 @@ export function Overlay() {
     left: 0,
     right: 0,
     ...(up ? { bottom: 0 } : { top: wings ? 0 : cap }),
-    ...(notch && circle ? (wings ? { bottom: 0, height: 'auto' } : { top: 'auto', bottom: 0, height: notchHover ? 36 : 32 }) : notch && !up ? { top: 'auto', bottom: 0 } : {}),
+    ...(notch && circle ? (wings ? { bottom: 0, height: 'auto' } : { top: 'auto', bottom: 0, height: notchHover ? nd.hover : nd.rest }) : notch && !up ? { top: 'auto', bottom: 0 } : {}),
   }
 
   // Leaving lets go after a short grace: a pointer resting on the island's edge (which moves as it reshapes) never
@@ -859,7 +874,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? 18 : 16) + 2 : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? 28 : 30) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (wings || !circle ? (notchHover ? 18 : 16) + 2 : notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -939,11 +954,11 @@ export function Overlay() {
             ? notch
               ? { type: 'spring', visualDuration: 0.5, bounce: 0 }
               : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
-            : notch && !growing
+            : notch && !growing && moveKind.current === 'open'
               ? // A notch closes in one smooth motion (width and depth together), no folding in two steps.
-                { type: 'spring', visualDuration: 0.46, bounce: 0, opacity: { duration: handing ? 0 : 0.18 } }
+                { ...OPEN, opacity: { duration: handing ? 0 : 0.18 } }
               : {
-                  ...islandTransition(growing, area),
+                  ...islandTransition(growing, moveKind.current),
                   opacity: { duration: handing ? 0 : 0.18 },
                   // A notch coming back down (the hotkey while hidden) never bounces past the screen's edge: the lively grow
                   // spring overshot its slide and showed a sliver of the screen above it for a moment.
@@ -1018,7 +1033,7 @@ export function Overlay() {
                             <BudsGlyph />
                           </span>
                         ) : shown.music ? (
-                          <MusicMark app={shown.music.app} size={18} />
+                          <SongCover app={shown.music.app} title={shown.music.title} last={s.lastSong} size={notch ? Math.min(18, nd.rest - 6) : 18} />
                         ) : shown.agents?.length ? (
                           shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
                         ) : (
@@ -1071,7 +1086,7 @@ export function Overlay() {
                       layoutDependency={glideKey}
                       transition={{ layout: { type: 'spring', visualDuration: 0.46, bounce: 0 } }}
                     >
-                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? 24 : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge />
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? (circle ? notchFace(nd.rest) : 24) : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge />
                     </motion.span>
                   ) : pairQuick ? (
                     <button
@@ -1158,7 +1173,7 @@ export function Overlay() {
                         {shown?.tone === 'flash' && (
                           <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'headphones' ? <BudsGlyph /> : shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : shown.icon === 'note' ? <Bell size={11} /> : <Check size={11} />}</span>
                         )}
-                        {shown?.tone === 'music' && shown.music && <MusicMark app={shown.music.app} size={16} />}
+                        {shown?.tone === 'music' && shown.music && <SongCover app={shown.music.app} title={shown.music.title} last={s.lastSong} size={16} />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
                         {shown?.tone === 'awake' && (
                           <span className="pill-flash-icon awake">

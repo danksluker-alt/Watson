@@ -773,6 +773,37 @@ function verifyNowPlaying(delay = 2500) {
   }, delay)
 }
 
+/**
+ * After a press (pill, dashboard, toolbox, voice): what the player itself now says, read twice (the app takes a moment),
+ * so play/pause and the song never show a guess. Never launches an app (nowPlaying checks it's running).
+ */
+let readBackSeq = 0
+function readBackMusic(app: MusicApp) {
+  if (process.env.WATSON_FAKE_OS) return
+  const my = ++readBackSeq
+  for (const ms of [350, 1100]) {
+    setTimeout(async () => {
+      if (my !== readBackSeq) return
+      const d = await music.nowPlaying(app).catch(() => undefined)
+      if (d === undefined || my !== readBackSeq) return
+      const was = store.state.nowPlaying
+      if (!d) {
+        if (was?.app === app) store.set({ nowPlaying: { ...was, playing: false, at: Date.now() } })
+        return
+      }
+      const playing = d.state === 'playing'
+      if (was && was.app === app && was.title === d.title && was.artist === d.artist && was.playing === playing) return
+      store.set({ nowPlaying: { app, title: d.title, artist: d.artist, playing, at: Date.now() } })
+      noteSong()
+      if (playing) verifyNowPlaying()
+    }, ms)
+  }
+}
+music.onControl((app) => {
+  readBackMusic(app)
+  setTimeout(() => void refreshNowPlaying(app), 400)
+})
+
 /** A new song: its cover is fetched once (shortly after, so a quick skip through tracks reads only where it stops). */
 let songTimer: ReturnType<typeof setTimeout> | null = null
 function noteSong() {
@@ -1068,7 +1099,7 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
     // A full-screen menu bar that came down: the notch doesn't move, it grows taller from the top edge
     // (its extra depth is `cap`), so it is always joined to the edge, even if the bar goes up first.
     const cap = (notchInsets.get(display.id) ?? 0) + menubarDown
-    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0, housing: notchHousings.get(display.id) ?? 0 } }
+    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0, housing: notchHousings.get(display.id) ?? 0, bar } }
   }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
@@ -1090,7 +1121,7 @@ function placeOverlay() {
   const { bounds, layout } = overlayPlacement()
   if (!glide) win.setBounds(store.state.veiled ? veiledBounds() : bounds)
   const cur = store.state.layout
-  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing) store.set({ layout })
+  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing || cur.bar !== layout.bar) store.set({ layout })
 }
 
 // ---------------- Hide Watson ----------------
@@ -5955,7 +5986,6 @@ function registerIpc() {
   ipcMain.on('widget:music', async (_e, app: MusicApp, action: 'playpause' | 'next' | 'previous') => {
     try {
       await music.control(app, action)
-      setTimeout(() => void refreshNowPlaying(app), 400)
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e) })
     }

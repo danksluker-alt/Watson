@@ -794,6 +794,19 @@ export function WidgetCard({ c, editing }: { c: TodayCard; editing?: boolean }) 
     window.addEventListener('today:refresh', on)
     return () => window.removeEventListener('today:refresh', on)
   }, [load, c.id])
+  // Now playing follows the pill: a new song or play/pause (what main read back from the player) reloads it at once.
+  useEffect(() => {
+    if (kind !== 'nowPlaying') return
+    let last = ''
+    return window.watson.onState((st) => {
+      const np = st.nowPlaying
+      const k = np ? `${np.app}|${np.title}|${np.playing}` : ''
+      if (k === last) return
+      const first = last === '' && k !== ''
+      last = k
+      if (!first) load()
+    })
+  }, [kind, load])
   // Live ones refresh every minute; weather, stocks and websites every ten.
   useEffect(() => {
     const t = setInterval(load, ['timers', 'nowPlaying', 'battery', 'clock'].includes(kind) ? 60_000 : 600_000)
