@@ -2510,6 +2510,9 @@ await scenario('On the Claude plan: no API call, Watson’s tools still run, Set
     const last = runs.at(-1)
     assert(last.tools && /haiku/.test(last.model) && /remind me to call grandma/i.test(last.prompt), `run: ${JSON.stringify(last)}`)
     assert(await overlay.evaluate(() => window.watson.planStatus().then((p) => p.installed && p.signedIn)), 'plan status')
+    // The run had started while Watson listened (pre-warmed), so the answer only waited for Claude.
+    // The run had started while Watson listened (pre-warmed): it waited for the request instead of starting after it.
+    assert(last.waitedMs > 150, `the run started only after the request (waited ${last.waitedMs} ms): not pre-warmed`)
     return `answered through Claude Code (${last.model}), add_reminder ran in Watson, 0 API calls`
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ modelSource: 'key' }))

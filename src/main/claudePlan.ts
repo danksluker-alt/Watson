@@ -196,6 +196,9 @@ function launch(bin: string, l: Launch): Started {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'watson-plan-'))
   const child = spawn(bin, argsFor(l, token), { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] })
   child.on('error', () => {})
+  // Claude Code gives up on stdin after 3 s with nothing on it ("no stdin data received in 3s") and quits: a blank line
+  // now tells it the request is coming, so a run started while you talk is still there when you finish.
+  child.stdin.write('\n')
   return { child, token, cwd }
 }
 
@@ -244,6 +247,13 @@ export const stopPlanWarm = dropWarm
 /** The warm process if it fits this request (taken: the next one is started later), else a fresh one. */
 function takeOrLaunch(bin: string, l: Launch): Started & { warm: boolean } {
   const key = keyOf(l)
+  if (warm && warm.key !== key) {
+    // Which part differed (never the text itself): so a warm run that keeps going unused shows why in the log.
+    const [a, b] = [JSON.parse(warm.key) as unknown[], JSON.parse(key) as unknown[]]
+    const names = ['model', 'instructions', 'web search', 'max turns', 'tools']
+    console.log(`[watson] plan: the warm run didn't fit (${names.filter((_, i) => JSON.stringify(a[i]) !== JSON.stringify(b[i])).join(', ')})`)
+  } else if (warm && warm.child.exitCode !== null) console.log('[watson] plan: the warm run had stopped')
+  else if (!warm) console.log('[watson] plan: no warm run ready')
   if (warm && warm.key === key && warm.child.exitCode === null) {
     clearTimeout(warm.timer)
     const s = { child: warm.child, token: warm.token, cwd: warm.cwd }

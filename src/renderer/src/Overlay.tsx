@@ -816,7 +816,14 @@ export function Overlay() {
   // glides with the hover instead of jumping to the new middle.
   // A notch without a camera: the layer rides the island's lower edge at a fixed depth, so when the menu bar comes down
   // (a deeper cap) or the pointer arrives the face moves with the island's one spring instead of two edges at once.
-  const pillLayer: CSSProperties = { left: 0, right: 0, ...(up ? { bottom: 0 } : { top: wings ? 0 : cap }), ...(notch && circle ? (wings ? { bottom: 0, height: 'auto' } : { top: 'auto', bottom: 0, height: notchHover ? 36 : 32 }) : {}) }
+  // A notch's words ride its lower edge too (a menu bar coming down deepens the notch from the top): pinned to the top
+  // they slid down on their own curve and were cut off at the bottom for a moment.
+  const pillLayer: CSSProperties = {
+    left: 0,
+    right: 0,
+    ...(up ? { bottom: 0 } : { top: wings ? 0 : cap }),
+    ...(notch && circle ? (wings ? { bottom: 0, height: 'auto' } : { top: 'auto', bottom: 0, height: notchHover ? 36 : 32 }) : notch && !up ? { top: 'auto', bottom: 0 } : {}),
+  }
 
   // Leaving lets go after a short grace: a pointer resting on the island's edge (which moves as it reshapes) never
   // flickers it between its hovered and resting shapes.
@@ -1025,10 +1032,10 @@ export function Overlay() {
                   className={(face || wings) && realNotch && circle && !peek ? 'pill-core pair' : 'pill-core'}
                   // Hovered words: the hover buttons sit 9 px in from each end (28 px wide), so the words, the face and the
                   // logos keep clear of them however long the text is (a long note used to slide under the dashboard button).
-                  // Only a note too long for the island (at its widest) is held back: limiting every note cut its words short the
-                  // instant the pointer arrived (the island hadn't grown yet), so everything jumped to a new centre. A note
-                  // that fits keeps its size and the island simply grows around it.
-                  style={quick && !circle && noteCapped ? { maxWidth: `calc(100% - ${2 * QUICK_CLEAR + quickExtra}px)` } : undefined}
+                  // Only a note too long for the island (at its widest) is held back, and by the width the island is growing to
+                  // (in points): a limit relative to its width this frame cut the words short the instant the pointer arrived,
+                  // so everything jumped. A note that fits keeps its size and the island simply grows around it.
+                  style={quick && !circle && noteCapped ? { maxWidth: Math.max(60, width - 2 * QUICK_CLEAR - quickExtra) } : undefined}
                 >
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
                     <motion.span

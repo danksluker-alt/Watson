@@ -1243,3 +1243,9 @@
   only finished jobs are trimmed; `handoffLooksRisky` catches "email X …", share/archive/sell/approve/sign, and
   when/do/did only count as a question with "?". Today: corner drag saves size + height together (`onResized`),
   captures the pointer, Schedule hours start from what's shown; Cancel/Esc on a double-click event deletes it.
+- Claude Code quits after 3 s with nothing on stdin ("no stdin data received in 3s"): `launch` writes a blank line at
+  once, so a pre-warmed run is still there when the request comes (measured: first words 1.0 s after the request,
+  10 s after the start). e2e checks it through fake-claude's `waitedMs`.
+- A notch's note layer is pinned to the island's bottom (`top: auto; bottom: 0`), so a menu bar deepening the notch
+  never slides the words out of it; a long (capped) note's hovered limit is in points from the target width.
+- Only list cards have the corner handle (`RESIZABLE` in Today.tsx: events, reminders, inbox, people, done, agents).

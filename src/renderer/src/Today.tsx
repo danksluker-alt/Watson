@@ -749,7 +749,7 @@ function CardFrame(props: {
         props.onMenu(e.clientX, e.clientY)
       }}
     >
-      {!editing && <span className="card-grip" onPointerDown={startSize} title="Drag to resize" aria-hidden />}
+      {!editing && RESIZABLE.has(c.kind) && <span className="card-grip" onPointerDown={startSize} title="Drag to resize" aria-hidden />}
       {/* Drag and drop on an inner layer (motion's own drag props would take the outer one's). */}
       <div
         className="card-drag"
@@ -895,6 +895,12 @@ function Chevron({ dir }: { dir: 'up' | 'down' }) {
     </svg>
   )
 }
+
+/**
+ * Cards whose corner can be dragged: lists that show more when taller, and the Schedule (more hours). Cards with a
+ * fixed layout (This week's four figures, a suggestion, the widgets grid, Right now) only change width, from their menu.
+ */
+const RESIZABLE = new Set(['events', 'reminders', 'inbox', 'people', 'done', 'agents'])
 
 /** A card's menu (press and hold, or right-click): what you can do with it, right where you pressed. */
 function CardMenu({ x, y, title, items, onClose }: { x: number; y: number; title: string; items: { label: string; act: () => void; danger?: boolean }[]; onClose: () => void }) {

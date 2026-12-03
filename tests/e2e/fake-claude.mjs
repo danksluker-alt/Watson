@@ -15,9 +15,14 @@ const arg = (name) => args[args.indexOf(name) + 1]
 const mcp = JSON.parse(arg('--mcp-config') || '{"mcpServers":{}}')
 const w = mcp.mcpServers?.watson?.env ?? {}
 let prompt = ''
+const bornAt = Date.now()
+let promptAt = 0
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => (prompt += d))
-process.stdin.on('end', () => void run())
+process.stdin.on('end', () => {
+  promptAt = Date.now()
+  void run()
+})
 
 function call(op, tool, toolArgs) {
   return new Promise((resolve, reject) => {
@@ -44,7 +49,7 @@ const say = (text) => {
 }
 
 async function run() {
-  if (log) fs.appendFileSync(log, `${JSON.stringify({ model: arg('--model'), tools: Boolean(w.WATSON_PLAN_TOKEN), prompt: prompt.slice(-300), system: (arg('--system-prompt') || '').slice(0, 40) })}\n`)
+  if (log) fs.appendFileSync(log, `${JSON.stringify({ model: arg('--model'), tools: Boolean(w.WATSON_PLAN_TOKEN), prompt: prompt.slice(-300), system: (arg('--system-prompt') || '').slice(0, 40), waitedMs: promptAt - bornAt })}\n`)
   const user = prompt.split('</earlier_conversation>').pop().toLowerCase()
   let answer = 'Here is an answer from your Claude plan.'
   if (w.WATSON_PLAN_TOKEN && user.includes('remind me')) {
