@@ -110,6 +110,8 @@ export type ToolHost = {
   saveTo?: (p: { place: string; text?: string; items?: string[]; kind?: 'note' | 'list' | 'any'; style?: string }) => Promise<{ said: string; blocks?: Block[]; asked?: boolean }>
   /** Opens a YouTube video in the user's browser (it starts playing there). */
   openVideo?: (id: string) => Promise<void>
+  /** Opens the teleprompter with words, an Apple Note's text, or (neither) the last script. */
+  prompter?: (p: { text?: string; note?: string }) => Promise<string>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
   /** The words in an image (a dropped one, or the latest screenshot), read on the Mac; optionally put on the clipboard. */
@@ -282,6 +284,7 @@ const MailInput = z.object({ action: z.enum(['unread', 'search']), query: z.stri
 const ShortcutsInput = z.object({ action: z.enum(['list', 'run']), name: z.string().optional() })
 const ClockInput = z.object({ cities: z.array(z.string()).max(5) })
 const ScriptureInput = z.object({ reference: z.string().optional() })
+const TeleprompterInput = z.object({ text: z.string().max(60_000).optional(), note: z.string().max(200).optional() })
 const SaveToInput = z.object({ place: z.string(), text: z.string().optional(), items: z.array(z.string()).optional(), kind: z.enum(['note', 'list', 'any']).optional(), style: z.string().optional() })
 const YouTubeInput = z.object({ action: z.enum(['suggest', 'play']), query: z.string().optional(), which: z.string().optional() })
 /** The videos shown last (memory only), so "play the second one" picks from what's on screen. */
@@ -760,6 +763,18 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'teleprompter',
+      description:
+        'Shows a script on the teleprompter under the notch, so the user reads it while looking at the camera (a talk, a video call, a recording). text = the words to read (written by you when asked, e.g. "write me a 1-minute intro and put it on the teleprompter", or what the user dictated); Markdown headings split it into sections. note = an Apple Note by title (its whole text). Neither = the last script. Never read the script aloud afterwards.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'The script, plain words; "# Heading" lines start sections' },
+          note: { type: 'string', description: 'Title of an Apple Note to show instead' },
+        },
+      },
+    },
+    {
       name: 'scripture',
       description:
         'A verse from the Book of Mormon, word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s verse (a new one each day). Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
@@ -993,7 +1008,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1976,6 +1991,19 @@ export class Brain {
           const gone = pick ? !left.items.some((i) => i.id === pick.id) : !left.items.some((i) => i.title === done)
           host.finishActivity(a, gone)
           return outcome({ tool: name, status: gone ? 'done' : 'unverified', what: done, ...(gone ? {} : { why: 'it was still open when read back' }) }, msg)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
+      }
+      case 'teleprompter': {
+        const { text, note } = TeleprompterInput.parse(input)
+        if (!host.prompter) return 'The teleprompter isn\'t available here.'
+        const a = host.activity(note ? `Opening “${note}” on the teleprompter` : 'Opening the teleprompter')
+        try {
+          const said = await host.prompter({ text, note })
+          host.finishActivity(a, true)
+          return outcome({ tool: name, status: 'done', what: 'the teleprompter' }, said)
         } catch (e) {
           host.finishActivity(a, false)
           throw e

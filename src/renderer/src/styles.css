@@ -23444,3 +23444,170 @@ button.tb-row:hover,
   justify-content: space-between;
   height: 32px;
 }
+
+/* ---- Teleprompter (Prompter.tsx): a wide panel under the notch. The section pill on top, the script in big bold
+   lines with the reading line marked at both sides, play/restart and the speed below. Nothing animates by itself:
+   a frame loop sets one transform and --pos while playing. Buttons wear the toolbox's quiet .tb-btn look. ---- */
+.prompter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 14px;
+  color: var(--label);
+  font: var(--t-body);
+}
+.tp-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+}
+.tp-close.tb-close {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+.tp-section {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  max-width: 440px;
+  padding: 0 3px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+}
+.tp-section-empty {
+  padding: 0 14px;
+}
+.tb-btn.tp-small {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+}
+.tp-section-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  padding: 0 6px;
+  font: 600 12.5px/1 var(--font);
+  color: var(--label);
+  white-space: nowrap;
+}
+.tp-section-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.tp-section-n {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+.tp-view {
+  position: relative;
+  height: 158px;
+  overflow: hidden;
+  /* The line before fades out at the top; the lines after it fade into the controls (a row coming up shows only as a
+     glow, never as cut-off letters). */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 52px), rgba(0, 0, 0, 0.35) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 52px), rgba(0, 0, 0, 0.35) calc(100% - 18px), transparent 100%);
+}
+.tp-track {
+  position: absolute;
+  top: calc(var(--tp-read) - var(--tp-lh) / 2);
+  left: 50%;
+  width: var(--tp-text);
+  margin-left: calc(var(--tp-text) / -2);
+  will-change: transform;
+}
+.tp-line {
+  --d: calc(var(--i) - var(--pos, 0));
+  height: var(--tp-lh);
+  font: 700 28px/var(--tp-lh) var(--display);
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  color: #fff;
+  /* Full white on the reading line; the lines after it fade, the one before more. */
+  opacity: clamp(0.14, calc(1 - max(0, var(--d) - 0.5) * 0.44 - max(0, -0.5 - var(--d)) * 0.85), 1);
+}
+.prompter[data-reduce] .tp-line {
+  transition: opacity 0.15s linear;
+}
+.tp-mark {
+  position: absolute;
+  top: calc(var(--tp-read) - 1.5px);
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(var(--accent-rgb), 0.95);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.85), 0 0 14px rgba(var(--accent-rgb), 0.45);
+}
+.tp-mark.left {
+  left: 10px;
+}
+.tp-mark.right {
+  right: 10px;
+}
+.tp-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+.tp-empty-title {
+  font: var(--t-card);
+  color: var(--label);
+}
+.tp-empty-sub {
+  color: var(--label-3);
+}
+.tp-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+}
+.tp-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tp-speed {
+  gap: 4px;
+}
+.tp-speed-label {
+  min-width: 46px;
+  text-align: center;
+  font: 600 13px/1 var(--font);
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.tp-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--label-3);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tp-hint kbd {
+  min-width: 0;
+  margin: 0 3px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  color: var(--label-2);
+}

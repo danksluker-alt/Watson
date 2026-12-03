@@ -120,13 +120,15 @@ import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFr
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
 import type { AppMarkName } from '@shared/types'
-import { appendById, createNote, createNoteHtml, noteExists, noteForWidget, notesTitled, recentNotes, setNoteText, showNote } from './tools/notes'
+import { appendById, createNote, createNoteHtml, noteExists, noteForWidget, notesTitled, readNoteText, recentNotes, setNoteText, showNote } from './tools/notes'
+import { lastScript, saveScript } from './prompter'
+import { BASE_WPM, clampSpeed } from '@shared/prompter'
 import { Places } from './places'
 import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, type PlaceOption } from '@shared/places'
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
-import { calculate, copyableText, findAppName, isRetry, formatNumber, matchCopy, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchTimer } from '@shared/quick'
+import { calculate, copyableText, findAppName, isRetry, formatNumber, matchCopy, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchPrompter, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { autoPeople, openChat, openHandle, resetPeople } from './topPeople'
 import { contactPhoto, groupChats, myRelatedNames, pickPhone, sendIMessage, sendIMessageFiles, sendToChat, sendWhatsApp } from './tools/messaging'
@@ -612,6 +614,31 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     clipboard.writeText((ownClip = withoutSecrets(words)))
     console.log('[watson] copied the last answer')
     return done(`Copied. With Handoff on, you can paste it on your iPhone too.`, null)
+  }
+  // The teleprompter: open (the last script), a note by name, close. Nothing is said: the script is the answer.
+  const tp = matchPrompter(text)
+  if (tp) {
+    const quiet = (said: string) => {
+      if (store.state.phase !== 'idle') goIdle()
+      store.set({ reply: '' })
+      history.addTurn({ mode, you: text, watson: said })
+      return true
+    }
+    if (tp.action === 'close') {
+      closePrompter()
+      return quiet('Teleprompter closed.')
+    }
+    if (!tp.note) {
+      openPrompter()
+      return quiet('Teleprompter open.')
+    }
+    const seq = utterSeq
+    store.set({ phase: 'thinking', reply: '' })
+    void prompterFromNote(tp.note).then(
+      (r) => seq === utterSeq && quiet(`“${r.title}” is on the teleprompter.`),
+      (e) => seq === utterSeq && done(e instanceof Error ? e.message : String(e), null),
+    )
+    return true
   }
   const calc = calculate(text)
   if (calc) {
@@ -1428,6 +1455,7 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
     { type: 'separator' },
     { label: 'Dashboard', click: () => openWindow() },
     { label: 'Toolbox', ...(s.toolboxHotkey ? { accelerator: s.toolboxHotkey, registerAccelerator: false } : {}), click: () => toggleToolbox(true) },
+    store.state.prompter ? { label: 'Close the teleprompter', click: () => closePrompter() } : { label: 'Teleprompter', click: () => openPrompter() },
     { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
     { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
   ]
@@ -1627,6 +1655,8 @@ function setSettings(patch: Partial<Settings>): Settings {
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
+  // Hiding Watson puts the teleprompter away too.
+  if (next.hidden && !prev.hidden) closePrompter()
   // Changed in Settings: exactly what the shape picker does (the island, the dashboard hanging from it, Spaces).
   if (next.pillShape !== store.state.pillShape) shapeNow?.(next.pillShape, homeWasAttached)
   if (next.lightIntensity !== store.state.lightIntensity) store.set({ lightIntensity: next.lightIntensity })
@@ -1710,6 +1740,45 @@ function toggleToolbox(open = !store.state.toolbox) {
 }
 // The e2e run opens it the way the shortcut does.
 if (INVISIBLE) Object.assign(globalThis, { __watsonToolbox: (open?: boolean) => toggleToolbox(open) })
+
+// ---------------- Teleprompter ----------------
+
+let prompterSeq = 0
+
+/**
+ * The teleprompter (src/renderer/src/Prompter.tsx, rules in shared/prompter.ts): the island opens wide under the notch
+ * with the script. A new script is kept in userData/prompter.json; none = the last one. While it's open, answers and
+ * notices wait in the arbiter (attentionNow) and the pill's hover buttons stay away. Its words are never logged.
+ */
+function openPrompter(script?: { text: string; title?: string }) {
+  const s = script?.text.trim() ? saveScript(script.text, script.title ?? '') : lastScript()
+  if (store.state.ringing) stopRinging()
+  if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
+  if (store.state.draft) parkDraft()
+  store.set({ prompter: { v: ++prompterSeq, title: s?.title ?? '' }, toolbox: false, tucked: false, shelfOpen: false })
+  if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
+  liveOverlay()?.focus()
+  console.log(`[watson] teleprompter opened (${s ? (script?.text.trim() ? 'new script' : 'last script') : 'no script'})`)
+  return s
+}
+
+function closePrompter() {
+  if (!store.state.prompter) return
+  store.set({ prompter: null })
+  console.log('[watson] teleprompter closed')
+  // What waited while it was open gets its turn now.
+  syncAttention()
+}
+
+/** "Teleprompter with my keynote note": the note's whole plain text (exact title, else the newest match). */
+async function prompterFromNote(name: string): Promise<{ words: number; title: string }> {
+  const note = await readNoteText(name)
+  if (!note.text.trim()) throw new Error(`The note “${note.title}” is empty.`)
+  openPrompter({ text: note.text, title: note.title })
+  return { words: note.text.split(/\s+/).filter(Boolean).length, title: note.title }
+}
+// The e2e run opens it with a script (false closes it).
+if (INVISIBLE) Object.assign(globalThis, { __watsonPrompter: (text?: string | false, title?: string) => (text === false ? closePrompter() : void openPrompter(text ? { text, title } : undefined)) })
 
 // ---------------- Voice flow ----------------
 
@@ -2000,7 +2069,8 @@ function attentionNow(): Now {
   const busy = responding || speakingActive || s.phase === 'thinking' || s.phase === 'speaking' || words || (listening && listenKind === 'fresh') || Boolean(activeDraft()) || Boolean(s.dictating) || setup.active
   // A card put away in the pill: what arrives meanwhile waits behind it (it would replace the card's panel); a timer
   // still rings.
-  if (s.held) return { busy, conversing: true, held: true }
+  // The teleprompter counts the same: nothing opens a panel over the script being read (a timer still rings).
+  if (s.held || s.prompter) return { busy, conversing: true, held: true }
   // A live call that has gone quiet is a pause, not talk: an AI's answer that came in may be said in it.
   if (quietLiveListen()) return { busy, conversing: busy }
   return { busy, conversing: busy || liveTalk || listening || s.phase === 'listening' }
@@ -3295,6 +3365,20 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     imageText: async (a) => imageText(a),
     openVideo: async (id) => openVideo(id),
     saveTo: async (req) => saveToPlace(req),
+    prompter: async ({ text, note }) => {
+      const minutes = (words: number) => Math.max(1, Math.round(words / (BASE_WPM * clampSpeed(getSettings().prompterSpeed))))
+      if (note?.trim()) {
+        const r = await prompterFromNote(note.trim())
+        return `“${r.title}” is on the teleprompter (${r.words} words, about ${minutes(r.words)} min). Say only that it's ready and Space starts it.`
+      }
+      if (text?.trim()) {
+        openPrompter({ text, title: '' })
+        const words = text.split(/\s+/).filter(Boolean).length
+        return `On the teleprompter (${words} words, about ${minutes(words)} min). Don't read the script aloud: say only that it's ready and Space starts it.`
+      }
+      openPrompter()
+      return lastScript() ? 'The last script is on the teleprompter. Say only that it is open.' : 'The teleprompter is open but empty: ask what it should show (words to write, or a note by name).'
+    },
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -5660,6 +5744,16 @@ function registerIpc() {
   ipcMain.on('shelf:open', (_e, open: boolean) => store.set({ shelfOpen: Boolean(open) && shelf.list().length > 0, ...(open ? { tucked: false } : {}) }))
   ipcMain.on('shelf:remove', (_e, p: string) => shelf.remove(String(p)))
   ipcMain.on('toolbox:open', (_e, open: unknown) => toggleToolbox(typeof open === 'boolean' ? open : undefined))
+  ipcMain.handle('prompter:get', () => {
+    const last = store.state.prompter ? lastScript() : null
+    return last ? { text: last.text, title: last.title, speed: clampSpeed(getSettings().prompterSpeed) } : null
+  })
+  ipcMain.on('prompter:speed', (_e, speed: unknown) => {
+    const x = clampSpeed(Number(speed))
+    // Saved quietly (nothing else depends on it: the full setSettings would reconfigure the helper on every step).
+    if (x !== getSettings().prompterSpeed) updateSettings({ prompterSpeed: x })
+  })
+  ipcMain.on('prompter:open', (_e, open: unknown) => (open === false ? closePrompter() : void openPrompter()))
   // What you copied (secrets already hidden when kept; private copies are never kept), newest first.
   ipcMain.handle('toolbox:clips', () => {
     const on = Boolean(getSettings().clipboardHistory)
@@ -6690,7 +6784,7 @@ if (process.env.WATSON_FAKE_OS) {
     if (!keep) codingAgents.forget()
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
-    store.set({ tucked: false, shelfOpen: false, toolbox: false, nowPlaying: null, news: null, alert: null, accessory: null })
+    store.set({ tucked: false, shelfOpen: false, toolbox: false, prompter: null, nowPlaying: null, news: null, alert: null, accessory: null })
     newsItem = null
     if (newsTimer) clearTimeout(newsTimer)
     newsTimer = null

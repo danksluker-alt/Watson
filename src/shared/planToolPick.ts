@@ -35,6 +35,7 @@ export const RARE_TOOL_HINTS: Record<string, RegExp> = {
   scripture: /\b(scriptures?|verse|book of mormon|nephi|alma|mosiah|ether|moroni|bible|gospel)\b/i,
   spreadsheet: /\b(spreadsheet|excel|sheets?|csv|cells?|columns?|rows?|xlsx)\b/i,
   fill_form: /\b(form|fill (in|out)|application|apply)\b/i,
+  teleprompter: /\b(tele ?prompter|prompter|autocue|cue cards?)\b/i,
   via_connected_ai: /\b(google (calendar|drive|docs|sheets)|gmail|notion|slack|asana|linear|g ?drive)\b/i,
 }
 

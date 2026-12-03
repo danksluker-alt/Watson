@@ -6238,6 +6238,112 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   return `badges: alerts ${alerts}, clipboard 3, shelf 3, AI 1, reminders ${rems || 'none'}; keys switched all 8 tabs; filters worked; Copy put a clip back; Esc and the shortcut closed it; the last tab came back; notch too; no model call`
 })
 
+await scenario('Teleprompter: a script with two headings under the pill, Space plays and pauses, → next section, speed, wheel, Esc closes; a note by name and close with no model call', async () => {
+  await closeHome()
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  const settings = () => overlay.evaluate(() => window.watson.getSettings())
+  const before = (await apiRequests()).length
+  const { pillShape: shape0 } = await settings()
+  await overlay.evaluate(() => window.watson.prompter.setSpeed(1))
+  const script = [
+    '# Intro',
+    'Good morning, everyone, and thank you for coming. Today I want to show you how **Watson** helps you get through a busy day without ever looking away from the people you are talking to.',
+    '',
+    '# The demo',
+    'First, the notch. Everything you need sits right under the camera, so your eyes stay on your audience.',
+    'Then a quick look at hand-offs, timers and the dashboard.',
+  ].join('\n')
+  await app.evaluate((_e, t) => globalThis.__watsonPrompter(t), script)
+  await overlay.waitForSelector('.island[data-mode="prompter"] .prompter .tp-line', { timeout: 4000 })
+  assert((await state()).prompter?.v > 0, 'state.prompter not set')
+  const label = () => overlay.evaluate(() => document.querySelector('.tp-section-label')?.textContent ?? '')
+  const posNow = () => overlay.evaluate(() => Number(document.querySelector('.prompter')?.dataset.pos ?? NaN))
+  const playing = () => overlay.evaluate(() => document.querySelector('.prompter')?.dataset.playing)
+  const key = (k) => overlay.evaluate((kk) => window.dispatchEvent(new KeyboardEvent('keydown', { key: kk, code: kk === ' ' ? 'Space' : kk, bubbles: true, cancelable: true })), k)
+  assert((await label()) === 'Intro 1/2', `section pill: "${await label()}"`)
+  assert(await overlay.$('.tp-hint:has-text("to start")'), 'no "Press Space to start" hint')
+  // Never starts by itself, and nothing runs at rest (no animation, no frame loop moving it).
+  const p0 = await posNow()
+  await sleep(900)
+  assert((await posNow()) === p0 && p0 === 0.5, `moved by itself: ${p0} → ${await posNow()}`)
+  const running = await overlay.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.prompter, .island') && a.playState === 'running' && a.effect.getTiming().iterations === Infinity).length)
+  assert(running === 0, `${running} endless animations with the teleprompter open`)
+  // Lines are wrapped to fit: none runs past the text column.
+  const wide = await overlay.evaluate(() => [...document.querySelectorAll('.tp-line')].filter((l) => l.scrollWidth > l.clientWidth + 1).length)
+  assert(wide === 0, `${wide} lines wider than the column`)
+  const lines = await overlay.$$eval('.tp-line', (els) => els.length)
+  assert(lines >= 5, `only ${lines} lines`)
+  await shot('150-prompter')
+  const islandW = await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().width))
+  assert(Math.abs(islandW - 680) <= 2, `island ${islandW} wide`)
+
+  // Space plays: the reading line moves; Space again stops it there.
+  await key(' ')
+  await until(async () => (await playing()) === 'yes', 2000)
+  await sleep(1500)
+  await key(' ')
+  await until(async () => (await playing()) === 'no', 2000)
+  const p1 = await posNow()
+  assert(p1 > 0.6, `didn't move while playing: ${p1}`)
+  assert(!(await overlay.$('.tp-hint')), 'the hint stayed after play')
+  await sleep(600)
+  assert((await posNow()) === p1, 'kept moving after pause')
+  await shot('152-prompter-paused')
+  // → goes to the next section; ← back.
+  await key('ArrowRight')
+  await until(async () => (await label()) === 'The demo 2/2', 2000).catch(async () => {
+    throw new Error(`→: "${await label()}"`)
+  })
+  await key('ArrowLeft')
+  await until(async () => (await label()) === 'Intro 1/2', 2000)
+  // Speed: + on screen, ↑/↓ keys; remembered in settings.
+  const speed = () => overlay.evaluate(() => document.querySelector('.tp-speed-label')?.textContent)
+  assert((await speed()) === '1.0×', `speed ${await speed()}`)
+  await overlay.click('.tp-speed button[aria-label="Faster"]')
+  await until(async () => (await speed()) === '1.1×', 2000)
+  await key('ArrowUp')
+  await until(async () => (await speed()) === '1.2×', 2000)
+  await until(async () => (await settings()).prompterSpeed === 1.2, 2000)
+  await key('ArrowDown')
+  await key('ArrowDown')
+  await until(async () => (await speed()) === '1.0×' && (await settings()).prompterSpeed === 1, 2000)
+  // The wheel scrolls by hand and pauses; R goes back to the top.
+  await key(' ')
+  await until(async () => (await playing()) === 'yes', 2000)
+  const pw = await posNow()
+  await overlay.evaluate(() => document.querySelector('.tp-view').dispatchEvent(new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true })))
+  await until(async () => (await playing()) === 'no', 2000)
+  assert((await posNow()) >= pw + 1.9, `wheel moved ${pw} → ${await posNow()}`)
+  await key('r')
+  await until(async () => (await posNow()) === 0.5, 2000)
+  // Esc closes only the teleprompter.
+  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  await until(async () => !(await state()).prompter && (await overlay.$('.pill')) !== null, 3000)
+
+  // Notch shape: the last script opens again under the notch, from the top.
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch' }))
+  await sleep(600)
+  await app.evaluate(() => globalThis.__watsonPrompter())
+  await overlay.waitForSelector('.island.notch[data-mode="prompter"] .prompter .tp-line', { timeout: 3000 })
+  assert((await label()) === 'Intro 1/2', `last script: "${await label()}"`)
+  await shot('151-prompter-notch')
+  // Hiding Watson puts it away.
+  await overlay.evaluate(() => window.watson.setHidden(true))
+  await until(async () => !(await state()).prompter, 3000)
+  await overlay.evaluate(() => window.watson.setHidden(false))
+  await overlay.evaluate((sh) => window.watson.setSettings({ pillShape: sh }), shape0)
+  await sleep(600)
+
+  // Said or typed: a note by name (no model call), then close.
+  await overlay.evaluate(() => window.watson.ask('Teleprompter with my launch checklist note'))
+  await overlay.waitForSelector('.island[data-mode="prompter"] .tp-line:has-text("Final QA")', { timeout: 6000 })
+  assert((await label()) === 'Script 1/1', `note's section: "${await label()}"`)
+  await overlay.evaluate(() => window.watson.ask('close the teleprompter'))
+  await until(async () => !(await state()).prompter, 4000)
+  assert((await apiRequests()).length === before, 'the teleprompter called the model')
+  return `Intro 1/2 → The demo 2/2; played ${p1.toFixed(2)} lines and stopped; speed 1.0→1.2→1.0× saved; wheel paused it; R, Esc, notch, Hide; a note by name; no model call`
+})
+
 const reqs = await apiRequests()
 const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }), {})
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)

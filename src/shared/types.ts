@@ -511,6 +511,8 @@ export type UIState = {
   shelfOpen?: boolean
   /** The toolbox is open (its own shortcut, the menu): the island shows the tabbed panel of live tools. */
   toolbox?: boolean
+  /** The teleprompter is open: `v` changes with each new script (the words come from `prompter.get`). */
+  prompter?: { v: number; title: string } | null
   /** Keeping the Mac awake (caffeinate) until this time; 0 = until told otherwise. */
   awake?: { until: number; since: number } | null
   /** A short moment on the pill: "Copied", "Screenshot saved", "Charging · 76%". */
@@ -597,6 +599,8 @@ export type Settings = {
   reviewHotkey: string
   /** Opens and closes the toolbox (the tabbed panel of live tools under the pill). '' = none. */
   toolboxHotkey: string
+  /** The teleprompter's reading speed (1.0× ≈ 140 words a minute; 0.5–3). */
+  prompterSpeed: number
   inputMode: InputMode
   /** Listen on this Mac for "Hey Watson" to start a live conversation. Off unless chosen. */
   wakeWord: boolean
@@ -1098,6 +1102,13 @@ export type WatsonAPI = {
     copyClip: (id: string) => Promise<boolean>
     stopJob: (jobId: string) => void
     startTimer: (minutes: number) => void
+  }
+  /** The teleprompter: its script and speed, a new speed, open (the last script) or close. */
+  prompter: {
+    get: () => Promise<{ text: string; title: string; speed: number } | null>
+    setSpeed: (speed: number) => void
+    open: () => void
+    close: () => void
   }
 }
 
