@@ -550,6 +550,8 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
   const [filter, setFilter] = useState<ClipFilter>('all')
   const [picked, setPicked] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  // A copy that didn't go through (the clip aged out, or the clipboard refused): an × for a moment, never silence.
+  const [failed, setFailed] = useState<string | null>(null)
   const now = Date.now()
   if (!data) return <Empty> </Empty>
   if (!data.on) return <Empty>Clipboard history is off (Settings → Look)</Empty>
@@ -559,11 +561,14 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
   const sel = data.clips.find((c) => c.id === picked) ?? shown[0] ?? data.clips[0]
   const selUrl = clipUrl(sel.text)
   const copy = (c: ToolboxClip) =>
-    void window.watson.toolbox.copyClip(c.id).then((ok) => {
-      if (!ok) return
-      setCopied(c.id)
-      setTimeout(() => setCopied((x) => (x === c.id ? null : x)), 1600)
-    })
+    void window.watson.toolbox
+      .copyClip(c.id)
+      .catch(() => false)
+      .then((ok) => {
+        const set = ok ? setCopied : setFailed
+        set(c.id)
+        setTimeout(() => set((x) => (x === c.id ? null : x)), 1600)
+      })
   return (
     <div className="tb-split">
       <div className="tb-card tb-summary tb-clip-sel">
@@ -580,8 +585,13 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
                 <ArrowOut size={12} />
               </button>
             )}
-            <button className={copied === sel.id ? 'tb-btn on' : 'tb-btn'} onClick={() => copy(sel)} aria-label="Copy again" title="Copy again">
-              {copied === sel.id ? <Check size={12} /> : <Clipboard size={12} />}
+            <button
+              className={copied === sel.id ? 'tb-btn on' : failed === sel.id ? 'tb-btn failed' : 'tb-btn'}
+              onClick={() => copy(sel)}
+              aria-label={failed === sel.id ? 'Couldn’t copy that one' : 'Copy again'}
+              title={failed === sel.id ? 'Couldn’t copy that one: it may have expired' : 'Copy again'}
+            >
+              {copied === sel.id ? <Check size={12} /> : failed === sel.id ? <Close size={10} /> : <Clipboard size={12} />}
             </button>
           </span>
         </div>
