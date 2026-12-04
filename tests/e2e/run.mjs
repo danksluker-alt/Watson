@@ -2571,7 +2571,7 @@ await scenario('Shortcuts: running one asks first, and No runs nothing', async (
 })
 
 await scenario('Timer: counts down in the pill, rings, stops', async () => {
-  await talk('Set a tea timer for 25 seconds')
+  await talk('Set a tea timer for 40 seconds')
   await overlay.waitForSelector('.timers-w .timer-row', { timeout: 10_000 })
   await shot('21-timer')
   await overlay.evaluate(() => window.watson.dismiss())
@@ -2582,12 +2582,15 @@ await scenario('Timer: counts down in the pill, rings, stops', async () => {
   await sleep(700)
   await overlay.screenshot({ path: path.join(shots, '22-pill-timer.png') })
   // Hovering shows a small × that hides the note; the timer itself keeps running and still rings.
-  const at = await overlay.$eval('.island', (el) => {
+  // Aimed afresh each try: the pill can still be growing (springs run slowly in hidden test windows).
+  const islandAt = () => overlay.$eval('.island', (el) => {
     const r = el.getBoundingClientRect()
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
   })
   let x = null
-  for (let attempt = 1; attempt <= 3 && !x; attempt++) {
+  for (let attempt = 1; attempt <= 5 && !x; attempt++) {
+    const at = await islandAt()
+    await overlay.mouse.move(5, 700)
     await overlay.mouse.move(at.x - 6 + attempt, at.y, { steps: 3 })
     await overlay.mouse.move(at.x, at.y, { steps: 3 })
     x = await overlay.waitForSelector('.pill-dismiss', { timeout: 2500 }).catch(() => null)
@@ -2599,7 +2602,7 @@ await scenario('Timer: counts down in the pill, rings, stops', async () => {
   await until(async () => !(await overlay.$$eval('.pill-label.live.timer', (els) => els.length)), 3000)
   await overlay.mouse.move(5, 700)
   assert((await overlay.evaluate(() => window.watson.getState())).timers.length === 1, 'hiding the note cancelled the timer')
-  await overlay.waitForSelector('.card.ringing', { timeout: 30_000 })
+  await overlay.waitForSelector('.card.ringing', { timeout: 45_000 })
   await shot('23-timer-ringing')
   await until(async () => (await helper('/state')).spoken.some((x) => /tea timer is done/i.test(x)), 8000)
   await overlay.click('.ringing-stop')
