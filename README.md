@@ -278,7 +278,8 @@ or meeting name from your calendar, and the time.
   night. Each plays once, nothing is spoken and no AI is used. Off in Settings → On the pill → Little surprises.
 - **Personal agents beside Watson (up to three):** by default it's just Watson. Point at Watson and a small **+** appears
   beside the face; click it to pick Claude Duet, Dots (OpenAI), Grok Bot or Muse (Meta), in the order you want them,
-  then Done. Also in setup (when Watson lives in the notch), Settings → AI apps → Personal agents, or right-click Watson.
+  then Done. Also in setup (any shape: up to three, or "Just you, Watson"), Settings → AI apps → Personal agents, the
+  dashboard (AI agents → Personal), or right-click Watson → Personal agents.
   Where they sit: in a notch without a camera, after Watson's face; on a Mac with a camera notch, in the wing to the
   right of the camera (Watson's face keeps the left); with the pill or circle, each agent is its own little black island
   beside Watson's, like a split Dynamic Island. Each logo opens its own agent; clicking another switches the panel. The logo
@@ -288,14 +289,25 @@ or meeting name from your calendar, and the time.
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
   itself after 10 minutes unused to save memory; you stay signed in.
+  - **Their news on the island:** while an agent's page is open in the background (you closed its panel or switched to
+    another agent), what it tells you shows on Watson's island with its logo for a few seconds, like Watson's own notes:
+    the page's own notifications ("Trip plan ready"), an answer that finished (its Stop button went away), or new messages
+    in its title. Its door gets a small dot until you look. A click on the note opens that agent's chat. If no Watson window
+    is in front, a quiet Mac notification comes too. Only the note's title and words are used; nothing else on the page is
+    read. A page that was closed after 10 minutes can't send news (open the agent again).
+  - **Their home in the dashboard:** AI agents → **Personal**. A card per agent, in the order they sit beside Watson: what
+    it last told you, a box that types a message into its own chat (you press Send there), Open chat, move closer or
+    further from Watson, change its look (the card widens to show the editor), and remove. Agents not chosen yet are tiles
+    to add. Right-click Watson → Personal agents → Open in Dashboard… goes straight there, and so does the picker's "Talk to
+    them and change their look".
   - **No double work:** with an agent chosen, Watson no longer sorts or drafts email or reaches online accounts itself.
     Ask Watson "triage my inbox" or "find me a cheaper flight" and it opens the agent with the request typed in; you
     press Send there. Watson keeps what it does best: your screen and this Mac's apps.
-  - **Their look:** each its real app icon, or a buddy you dress up (Settings → AI apps, under Personal agents → Buddy; with
-    several, a tab per agent): a plush
-    cloud, frog, gumdrop, heart or bean, eight colours, five kinds of eyes (dots, googly, sleepy, glasses, shades) and an
-    extra (beret, beanie, antenna, bow, space helmet). It pops awake when its panel opens and hops when Watson types
-    something in for you.
+  - **Their look:** each its real company logo (Muse has its own blue "M"), or a buddy you dress up (the dashboard card's
+    pen, or Settings → AI apps under Personal agents → Buddy): ten shapes (ball, rounded triangle, capsule, pebble, cloud,
+    blob, frog, drop, heart, bean), ten colours, four textures (plain, fuzzy, metal, 3D), seven kinds of eyes (pills,
+    slanted, dots, googly, sleepy, glasses, shades), an eye colour (or automatic) and an extra (beret, beanie, antenna,
+    bow, space helmet). It pops awake when its panel opens and hops when Watson types something in for you.
 - On a big external display (wider than a laptop's), the pill and circle are drawn a little bigger, up to 15%.
 
 ## Quick messages

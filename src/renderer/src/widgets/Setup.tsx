@@ -184,7 +184,7 @@ export function SetupCard({ data }: { data: SetupStep }) {
   }
   // "None of these" stands alone: picking it clears the others, picking another clears it.
   const toggle = (v: string) =>
-    setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : v === 'none' ? ['none'] : [...p.filter((x) => x !== 'none'), v]))
+    setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : v === 'none' ? ['none'] : data.max && p.filter((x) => x !== 'none').length >= data.max ? p : [...p.filter((x) => x !== 'none'), v]))
   const single = !data.multiple && !data.input && !data.perms && !data.spotify
 
   return (
@@ -229,9 +229,11 @@ export function SetupCard({ data }: { data: SetupStep }) {
         <div className={data.options.some((o) => o.sub) ? 'setup-chips list' : 'setup-chips'} role="group">
           {data.options.map((o) => {
             const on = picked.includes(o.value)
+            const full = Boolean(data.max) && !on && o.value !== 'none' && picked.filter((x) => x !== 'none').length >= (data.max ?? 0)
             return (
-              <button key={o.value} className={`${on ? 'setup-chip on' : 'setup-chip'}${o.sub ? ' rich' : ''}`} role="checkbox" aria-checked={on} onClick={() => toggle(o.value)}>
+              <button key={o.value} data-value={o.value} disabled={full} className={`${on ? 'setup-chip on' : 'setup-chip'}${o.sub ? ' rich' : ''}${data.id === 'agent' ? ' with-mark' : ''}`} role="checkbox" aria-checked={on} onClick={() => toggle(o.value)}>
                 {on && <Check size={11} />}
+                {data.id === 'agent' && (o.mark ? <AgentMark name={o.mark} size={28} /> : <span className="setup-just-watson" aria-hidden><Mascot mood="rest" size={28} still /></span>)}
                 {o.sub ? (
                   <span className="rich-text">
                     <b>{o.label}</b>

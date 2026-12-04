@@ -8,7 +8,7 @@ const all: PermissionStatus = { microphone: 'granted', speech: 'granted', access
 const base: PlanInput = { hasApiKey: true, perms: none, hasAppChoices: true, wantsName: false, agentsPicked: false }
 
 test('a fresh Mac: the questions, then one permissions screen at the end', () => {
-  assert.deepEqual(planSetup(base), ['intro', 'address', 'voice', 'look', 'purpose', 'talk', 'wake', 'apps', 'permissions'])
+  assert.deepEqual(planSetup(base), ['intro', 'address', 'voice', 'look', 'purpose', 'talk', 'wake', 'apps', 'agent', 'permissions'])
   assert.deepEqual(planSetup({ ...base, agentsPicked: true, wantsName: true, hasApiKey: false, musicApps: 2 }), [
     'intro',
     'address',
@@ -20,6 +20,7 @@ test('a fresh Mac: the questions, then one permissions screen at the end', () =>
     'talk',
     'wake',
     'apps',
+    'agent',
     'music',
     'permissions',
   ])
@@ -31,7 +32,7 @@ test('the music step only when there is a choice of apps', () => {
 })
 
 test('granted permissions are never asked: no screen when all are on, rows only for what is missing', () => {
-  assert.deepEqual(planSetup({ ...base, perms: all, agentsPicked: true }), ['intro', 'address', 'voice', 'look', 'purpose', 'talk', 'wake', 'apps'])
+  assert.deepEqual(planSetup({ ...base, perms: all, agentsPicked: true }), ['intro', 'address', 'voice', 'look', 'purpose', 'talk', 'wake', 'apps', 'agent'])
   const p = { ...all, speech: 'denied' }
   assert.deepEqual(rowsToAsk({ ...base, perms: p }), ['perm-voice'])
   assert.deepEqual(missingFor('perm-voice', p).map((f) => f.pane), ['SpeechRecognition'])
@@ -45,7 +46,7 @@ test('calendar and reminders are one row; either missing keeps it', () => {
 })
 
 test('no permissions screen when the helper could not be asked', () => {
-  assert.deepEqual(planSetup({ ...base, perms: null, agentsPicked: true }), ['intro', 'address', 'voice', 'look', 'purpose', 'talk', 'wake', 'apps'])
+  assert.deepEqual(planSetup({ ...base, perms: null, agentsPicked: true }), ['intro', 'address', 'voice', 'look', 'purpose', 'talk', 'wake', 'apps', 'agent'])
 })
 
 test('resuming after a restart picks up at the saved step, or the next one still needed', () => {
@@ -64,7 +65,8 @@ test('the next step follows the setup order, whatever was added or dropped', () 
   assert.equal(stepAfter(plan, 'address'), 'name')
   assert.equal(stepAfter(plan, 'name'), 'voice')
   assert.equal(stepAfter(plan, 'intro'), 'address')
-  assert.equal(stepAfter(plan, 'apps'), undefined)
+  assert.equal(stepAfter(plan, 'apps'), 'agent')
+  assert.equal(stepAfter(plan, 'agent'), undefined)
   assert.equal(stepAfter(planSetup({ ...base, musicApps: 2 }), 'music'), 'permissions')
 })
 
@@ -78,8 +80,9 @@ test('only the permissions the chosen purposes need get a row', () => {
   assert.ok(wantedRows({ ...base, purposes: ['local'] }).includes('perm-location'))
 })
 
-test('the personal agent step only when Watson lives in the notch (its door is there), after the AI apps', () => {
-  assert.ok(!planSetup(base).includes('agent'))
-  const plan = planSetup({ ...base, notch: true })
-  assert.equal(plan[plan.indexOf('apps') + 1], 'agent')
+test('the personal agents step in every shape, after the AI apps', () => {
+  for (const notch of [false, true]) {
+    const plan = planSetup({ ...base, notch })
+    assert.equal(plan[plan.indexOf('apps') + 1], 'agent')
+  }
 })

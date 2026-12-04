@@ -113,7 +113,8 @@ export function planSetup(i: PlanInput): StepId[] {
     wake: true,
     apps: i.hasAppChoices,
     purpose: true,
-    agent: Boolean(i.notch),
+    // Personal agents sit beside Watson in every shape (in the notch, or as little islands beside the pill/circle).
+    agent: true,
     music: (i.musicApps ?? 0) > 1,
     permissions: rowsToAsk(i).length > 0,
   }

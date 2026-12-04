@@ -1604,3 +1604,22 @@
   face keeps its corner); pill/circle = `.satellites` (38 px black islands beside the island, any time it's a pill, + on
   hover). `hand_to_agent` takes `agent` when several. Settings: `.pp-order` numbers, `.agents-look-tabs`. e2e "Personal
   agents: …" (163–167 shots).
+- Personal agents, round 4: their news. `PartnerPanel` keeps one `WebContentsView` per agent (`pages`, `shownId`; switching
+  hides the others, never reloads). A page you're not looking at (`looking` = panel open on it) is watched every 2 s for a
+  Stop button (`BUSY`): busy → idle = note `answered`; a rising "(N)" in its title = `unread`; the page's own web
+  notifications come from preload `src/preload/partner.ts` (a `Notification`/`showNotification` shim in the page's world →
+  `postMessage` → `partner:note`, title/body only, clipped). `onNote` → `agentNoted` (index.ts): `UIState.agentNote`
+  (`AGENT_NOTE_MS` 9 s, pill item tone `chat` with the agent's logo; a tap opens that agent via `ui:toggleListen`), the door's
+  `.door-dot` (`PartnerDoorState.unread`, cleared by `seen` on open), `last` (the card's line), and a silent Mac notification
+  when no Watson window is focused. Doors step aside while a note shows. Pages are still dropped after `IDLE_MS` (no news
+  then). Settings changes call `keepOnly`. Test seams: `__watsonPartner.run(id, js)` / `.alive()` (Playwright's
+  `app.evaluate` passes the electron module first: `(_e, arg) => …`).
+- Dashboard → AI agents → Personal (`Partners.tsx`, tab key `partners`, also `personal`/`personal_agents` for the `watson`
+  tool): a card per agent (unread badge, last line, a box that types into its chat via `handToPartner(text, id)`, Open/Close
+  chat, move closer/further = `partnerAgents` order, look editor in place (`.pa-card.editing` spans the row), Remove) and add
+  tiles. Entry points: right-click → Personal agents → Open in Dashboard…, the picker's footer link.
+- Setup's `agent` step is planned in every shape (multi, `max: 3`, "Just you, Watson" = `none` clears the rest; chips show
+  logos). Buddies: `BUDDY_TEXTURES` plain/plush/metal/glossy (`Paint` in Buddy.tsx; old saved buddies = plush),
+  `BUDDY_EYE_COLORS` ('auto' = `eyeInk`), shapes from the owner's examples (ball, triangle, capsule, pebble, blob) plus the
+  old ones; review page `#buddies`. Muse's mark is its own blue "M" (`MUSE_DRAW`), not Meta's.
+- e2e: the "another run" guard ignores the run's own parent processes (xvfb-run, wrappers).

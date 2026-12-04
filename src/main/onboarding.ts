@@ -183,11 +183,13 @@ export class Setup {
         return { question: 'Hi, I’m Watson.', note: 'A few quick questions and I’m ready: about a minute.', features: FEATURES, options: [{ value: 'go', label: 'Let’s go' }] }
       case 'agent':
         return {
-          question: 'Would you like a personal agent beside me in the notch?',
-          note: 'It handles email, research and bookings on the web; I take care of your Mac.',
+          question: this.deps.settings().pillShape === 'notch' ? 'Would you like personal agents beside me in the notch? Up to three.' : 'Would you like personal agents beside me? Up to three.',
+          note: 'They handle email, research and bookings on the web; I take care of your Mac.',
+          multiple: true,
+          max: 3,
           options: [
             ...PARTNER_IDS.map((id) => ({ value: id, label: PARTNERS[id].name, sub: PARTNERS[id].pitch, mark: PARTNERS[id].mark })),
-            { value: 'none', label: 'Just you, Watson', sub: 'You can add one later in Settings' },
+            { value: 'none', label: 'Just you, Watson', sub: 'Add them any time with the + beside me' },
           ],
         }
       case 'music':
@@ -318,7 +320,7 @@ export class Setup {
         }
         return false
       case 'agent':
-        d.save({ partnerAgents: partnerOf(v) ? [v as PartnerId] : [] })
+        d.save({ partnerAgents: values.filter((x): x is PartnerId => Boolean(partnerOf(x))).slice(0, 3) })
         return false
       case 'permissions':
         return true

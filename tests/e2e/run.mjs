@@ -27,7 +27,13 @@ const results = []
 // Safety first (two full runs once froze the owner's Mac): never two runs at once.
 {
   const { execSync } = await import('node:child_process')
-  const others = execSync('pgrep -f "tests/e2e/[r]un.mjs" || true').toString().split('\n').map(Number).filter((p) => p && p !== process.pid && p !== process.ppid)
+  // This run's own parents (xvfb-run, a wrapper script) carry the same words: they're not another run.
+  const mine = new Set([process.pid])
+  for (let p = process.ppid; p > 1 && !mine.has(p); ) {
+    mine.add(p)
+    p = Number(execSync(`ps -o ppid= -p ${p} || true`).toString().trim()) || 0
+  }
+  const others = execSync('pgrep -f "tests/e2e/[r]un.mjs" || true').toString().split('\n').map(Number).filter((p) => p && !mine.has(p))
   if (others.length) {
     console.error(`Another e2e run is going (pid ${others.join(', ')}): not starting a second one.`)
     process.exit(2)
@@ -317,6 +323,17 @@ await scenario('First run: setup in chat', async () => {
   for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
   await shot('00b-setup-apps')
   await tapSetup('apps', 'Continue')
+  // Personal agents, in every shape: nothing picked, at most three, "Just you, Watson" clears the others.
+  await overlay.waitForSelector('.setup-card[data-step="agent"] .setup-chip', { timeout: 5000 })
+  assert(!(await overlay.$('.setup-card[data-step="agent"] .setup-chip.on')), 'an agent is pre-selected')
+  assert(await overlay.isDisabled('.setup-card[data-step="agent"] .btn.primary'), 'Continue works with no agent answer')
+  for (const v of ['duet', 'dots', 'grok']) await overlay.click(`.setup-card[data-step="agent"] .setup-chip[data-value="${v}"]`)
+  assert(await overlay.isDisabled('.setup-card[data-step="agent"] .setup-chip[data-value="muse"]'), 'a fourth agent can be picked')
+  assert((await overlay.$$('.setup-card[data-step="agent"] .setup-chip.with-mark .agent-mark, .setup-card[data-step="agent"] .setup-chip.with-mark svg')).length >= 4, 'agent chips show their logos')
+  await shot('00b1-setup-agents')
+  await overlay.click('.setup-card[data-step="agent"] .setup-chip[data-value="none"]')
+  assert((await overlay.$$('.setup-card[data-step="agent"] .setup-chip.on')).length === 1, 'Just you, Watson keeps other picks')
+  await tapSetup('agent', 'Continue')
   // Which music app: only the installed ones, nothing chosen; Spotify offers its one Connect button on the same card.
   await overlay.waitForSelector('.setup-card[data-step="music"]', { timeout: 5000 })
   const music = await overlay.$$eval('.setup-card[data-step="music"] .setup-choice', (els) => els.map((e) => e.textContent.trim()))
@@ -2213,6 +2230,86 @@ async function threeAgents() {
   await overlay.press('body', 'Escape')
   await until(async () => (!(await state()).agentPicker ? true : null), 3000)
   return "none by default; + opened the picker; three picked in order, a fourth refused; doors in a plain notch, a camera notch's wing, and beside the pill and circle; doors switch the panel; one taken away"
+}
+
+await scenario('Personal agents: their news on the island, a dot on the door, and their own page in the dashboard', async () => {
+  try {
+    return await agentNews()
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
+  }
+})
+async function agentNews() {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  const run = (id, js) => app.evaluate((_e, { id, js }) => globalThis.__watsonPartner.run(id, js), { id, js })
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'dots'] }))
+  await overlay.waitForSelector('.island.notch .door-row .partner-door', { timeout: 4000 })
+  // Open Dots, then Duet: Dots' page stays alive in the background; then the panel closes.
+  await overlay.click('.island .partner-door[aria-label="Open Dots"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.open ? true : null), 6000)
+  await overlay.click('.island .partner-door[aria-label="Open Claude Duet"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.open ? true : null), 6000)
+  await until(async () => ((await run('duet', 'document.readyState')) === 'complete' ? true : null), 6000)
+  await app.evaluate(() => globalThis.__watsonPartner.close())
+  await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
+  const alive = await app.evaluate(() => globalThis.__watsonPartner.alive())
+  assert(alive.includes('dots') && alive.includes('duet'), `pages not kept: ${alive}`)
+  // The page's own web notification comes to the island with its logo.
+  await run('dots', 'new Notification("Trip plan ready", { body: "Three flights to Lisbon under $400" }); true')
+  const note = await until(async () => (await state()).agentNote ?? null, 5000)
+  assert(note.id === 'dots' && /Lisbon|Trip/.test(`${note.text} ${note.sub ?? ''}`), `agent note ${JSON.stringify(note)}`)
+  assert(((await state()).partners.find((p) => p.id === 'dots')?.unread ?? 0) >= 1, 'no unread count for Dots')
+  await sleep(600)
+  await shot('168-agent-note-notch')
+  // A tap on the note opens that agent's chat and clears its news (a fresh note: the picture may outlast the first).
+  await run('dots', 'new Notification("One more thing", { body: "The hotel is booked" }); true')
+  await until(async () => ((await state()).agentNote?.text?.includes('One more') ? true : null), 5000)
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => {
+    const s = await state()
+    const d = s.partners.find((p) => p.id === 'dots')
+    return d?.open && !d.unread && !s.agentNote ? true : null
+  }, 6000)
+  await app.evaluate(() => globalThis.__watsonPartner.close())
+  await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
+  // An answer that finishes while the panel is closed (its Stop button goes away) is news too; the door gets a dot.
+  await run('duet', 'const b = document.createElement("button"); b.id = "stop"; b.setAttribute("aria-label", "Stop"); document.body.append(b); true')
+  await sleep(2600)
+  await run('duet', 'document.getElementById("stop").outerHTML = ""; true')
+  const done = await until(async () => ((await state()).agentNote?.id === 'duet' ? (await state()).agentNote : null), 6000)
+  assert(/answer/i.test(`${done.text} ${done.sub ?? ''}`), `answered note ${JSON.stringify(done)}`)
+  // The doors step aside while a note shows; once it has gone, Duet's door carries a dot.
+  await overlay.waitForSelector('.island .partner-door[aria-label*="Claude Duet"] .door-dot', { timeout: 14000 })
+  await sleep(500)
+  await shot('169-agent-door-dot')
+  // A page's title count ("(2) …") counts as news as well.
+  await run('dots', 'document.title = "(2) Agent"; true')
+  await until(async () => (((await state()).partners.find((p) => p.id === 'dots')?.unread ?? 0) >= 1 ? true : null), 5000)
+  // The dashboard: AI agents → Personal, one card per agent; its box types into that agent's own chat.
+  const home = await openHome()
+  await overlay.evaluate(() => window.watson.openWindow('partners'))
+  await home.waitForSelector('.pa-card', { timeout: 6000 })
+  assert((await home.$$('.pa-card')).length === 2, 'not one card per agent')
+  assert(await home.$('.pa-card .pa-unread'), 'no unread badge on a card')
+  await home.fill('.pa-card:has(b:text-is("Dots")) .pa-ask input', 'Find me a hotel near the river')
+  await home.click('.pa-card:has(b:text-is("Dots")) .pa-send')
+  await home.waitForSelector('.pa-card:has(b:text-is("Dots")) .pa-sent', { timeout: 6000 })
+  assert((await run('dots', 'document.querySelector("textarea").value')) === 'Find me a hotel near the river', 'the words did not reach the Dots box')
+  // Move Dots closer to Watson: the order is the settings' order.
+  await home.click('.pa-card:has(b:text-is("Dots")) button[aria-label^="Move Dots closer"]')
+  await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["dots","duet"]' ? true : null), 4000)
+  // Its look opens in place: the company logo or a buddy; a buddy has shapes, textures and eye colours.
+  await home.click('.pa-card:has(b:text-is("Dots")) button[aria-label^="Change how"]')
+  await home.click('.pa-look .be-pick button:has-text("Buddy")', { timeout: 10000 })
+  for (const row of ['Shape', 'Texture', 'Eye colour']) await home.waitForSelector(`.pa-look .be-row[data-label="${row}"]`, { timeout: 8000 })
+  await home.click('.pa-look .be-row[data-label="Texture"] button >> nth=2', { timeout: 10000 })
+  await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.look?.texture === 'metal' ? true : null), 4000)
+  await home.waitForSelector('.pa-card:has(b:text-is("Dots")) .pa-face [data-texture="metal"]', { timeout: 6000 })
+  await sleep(500)
+  await winShot(home, '170-dashboard-personal-agents')
+  await app.evaluate(() => globalThis.__watsonPartner.close())
+  return 'a notification and a finished answer became island notes (logo, door dot); a tap opened that agent; the title count counted; the dashboard card typed into its chat, reordered and opened its look'
 }
 
 await scenario('Calendar: today, then add an event', async () => {
