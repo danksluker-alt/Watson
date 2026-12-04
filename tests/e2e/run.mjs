@@ -1808,6 +1808,42 @@ await scenario('A click opens the typing box; its mic stays on through pauses an
   return 'a click opened "Ask me anything…" (no mic); the mic held through pauses; Enter sent "What is the capital of France"'
 })
 
+await scenario('Vault: a passport on the shelf is read on the Mac, checked by the user, kept encrypted, and filled into a form only after an OK (the model never sees it)', async () => {
+  await reset()
+  const file = path.join(userData, 'Docs', 'Passport scan.pdf')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, '%PDF-1.4 test')
+  await app.evaluate((_e, p) => globalThis.__watsonVault?.([p]), file)
+  await overlay.waitForSelector('.capture-offer .btn.primary', { timeout: 8000 })
+  await overlay.click('.capture-offer .btn.primary')
+  // Every number found, in full, to check before anything is kept.
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Save to vault")', { timeout: 10_000 })
+  const card = await overlay.textContent('.confirm')
+  assert(/Passport number: X12345678/.test(card) && /Date of birth: 04\/12\/1995/.test(card), `card ${card}`)
+  await shot('170-vault-confirm')
+  await overlay.click('.confirm .btn.primary')
+  const kept = await until(async () => {
+    const l = await overlay.evaluate(() => window.watson.vault.list())
+    return l.some((i) => i.key === 'passport_number') ? l : null
+  }, 6000)
+  assert(kept.find((i) => i.key === 'passport_number').masked === '•••• 5678', `masked ${JSON.stringify(kept)}`)
+  await overlay.evaluate(() => window.watson.dismiss())
+  // A form with a passport field: filled from the vault after the OK; the model only hears that it was done.
+  await reset({ keep: true })
+  await helper('/formField', { label: 'Passport number' })
+  const before = (await apiRequests()).length
+  await talk('Fill my passport number on this form')
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Fill them")', { timeout: 15_000 })
+  assert(/Passport number → •••• 5678/.test(await overlay.textContent('.confirm')), 'the fill card should name the field and mask the number')
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => (await helper('/state')).formFills.some((f) => f.label === 'Passport number' && f.value === 'X12345678'), 8000)
+  const sent = JSON.stringify((await apiRequests()).slice(before))
+  assert(!sent.includes('X12345678'), 'the passport number reached the model')
+  await helper('/formField', { remove: true })
+  await overlay.evaluate(() => window.watson.dismiss())
+  return 'the passport PDF was read on the Mac, shown in full to check, kept (shown as •••• 5678), and filled into the form after "Fill them" without the number ever reaching the model'
+})
+
 await scenario('Secrets are hidden before they reach the model', async () => {
   const key = 'sk-ant-api03-' + 'Zx9'.repeat(10)
   const before = (await apiRequests()).length

@@ -1550,3 +1550,13 @@
   tries it first (no screenshot asked, not a named web page) and asks for a presentable summary with what to watch for.
 - Copy: `CardCopy` (widgets/Blocks.tsx) in the corner of text cards (≥60 chars) and on hover of long Conversation
   replies (≥140), copying `copyableText` (no Markdown marks).
+- Vault (shared/vault.ts rules, src/main/vault.ts storage): ID numbers (SSN, passport number/expiry, driver's license
+  number/expiry, date of birth, EIN, ITIN). An ID document added to the shelf (`ID_DOC` by name, or a Keep handy chip)
+  gets an offer (`offerVault`, a `captureOffer` block id `vault-…`); Yes → helper `pdf.text` (PDFKit text, Vision for
+  scanned pages, ≤12 pages) or `ocr.file` → `findIds` (MRZ, labelled SSN/DL/DOB/EIN/ITIN; masked numbers skipped) →
+  `approve()` card with every value in full ("Label: value" lines, editable) → `fromLines` → `vaultSet` (safeStorage,
+  vault.json 0600; memory under WATSON_FAKE_OS). Forms: `vaultFields` = empty non-secure fields whose label maps
+  (`vaultKeyFor`) to a kept value; on `fill_form` fill, a confirm card shows "Label → •••• 1234" (`masked`) and Watson
+  types them itself; the model only ever gets labels ("Filled from the user's vault"). Tool `vault` (deferred): list
+  (masked) / remove / read_shelf. Settings → Your vault: masked rows, Show (6 s, the user's own screen), Remove (asks).
+  Passwords and card numbers stay the user's. e2e: `__watsonVault(paths)`, fake `pdf.text`, POST `/formField`.

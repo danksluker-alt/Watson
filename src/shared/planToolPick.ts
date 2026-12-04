@@ -37,6 +37,7 @@ export const RARE_TOOL_HINTS: Record<string, RegExp> = {
   fill_form: /\b(form|fill (in|out)|application|apply)\b/i,
   teleprompter: /\b(tele ?prompter|prompter|autocue|cue cards?)\b/i,
   ai_account: /\b(accounts?|work (?:chatgpt|claude|gemini)|other (?:chatgpt|claude)|email|@|\.org|\.com|\.edu)\b/i,
+  vault: /\b(vault|passport|social security|ssn|driver'?s licen[cs]e|tax id|itin|ein|id numbers?)\b/i,
   read_selection: /\b(this|selected|selection|highlighted|reword|rephrase|rewrite|professional|grammar|shorten|translate|improve|polish)\b/i,
   via_connected_ai: /\b(google (calendar|drive|docs|sheets)|gmail|notion|slack|asana|linear|g ?drive)\b/i,
 }

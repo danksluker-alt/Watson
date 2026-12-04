@@ -949,6 +949,13 @@ export type WatsonAPI = {
   captureAnswer: (id: string, yes: boolean) => void
   /** Enter while the typing box's mic is on: stop and send everything. */
   dictateSend: () => void
+  /** The vault (ID numbers, masked here; a value only for the user's own Show). */
+  vault: {
+    list: () => Promise<{ key: string; label: string; masked: string; source: string; at: number }[]>
+    remove: (key: string) => void
+    reveal: (key: string) => Promise<string | null>
+    onChanged: (cb: () => void) => () => void
+  }
   /** The screenshot saved in the last 3 minutes (a drag from its floating thumbnail carries no file yet). */
   lastScreenshot: () => Promise<string | null>
   cancel: () => void

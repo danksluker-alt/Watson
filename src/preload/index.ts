@@ -152,6 +152,16 @@ const api: WatsonAPI = {
   askFiles: (text, paths, about) => ipcRenderer.send('ui:askFiles', text, paths, about),
   captureAnswer: (id: string, yes: boolean) => ipcRenderer.send('capture:answer', id, yes),
   dictateSend: () => ipcRenderer.send('ui:dictateSend'),
+  vault: {
+    list: () => ipcRenderer.invoke('vault:list'),
+    remove: (key: string) => ipcRenderer.send('vault:remove', key),
+    reveal: (key: string) => ipcRenderer.invoke('vault:reveal', key),
+    onChanged: (cb: () => void) => {
+      const h = () => cb()
+      ipcRenderer.on('vault:changed', h)
+      return () => ipcRenderer.removeListener('vault:changed', h)
+    },
+  },
   lastScreenshot: () => ipcRenderer.invoke('drop:lastShot'),
   cancel: () => ipcRenderer.send('ui:cancel'),
   dismiss: () => ipcRenderer.send('ui:dismiss'),

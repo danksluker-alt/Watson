@@ -189,6 +189,52 @@ function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode;
 }
 
 /** Delete all history: a second click within a few seconds confirms (no native dialog, nothing at one click). */
+/** Your vault: each number masked, Show for a few seconds (only here, on your screen), Remove with a second click. */
+function VaultList() {
+  const [items, setItems] = useState<{ key: string; label: string; masked: string; source: string }[] | null>(null)
+  const [shown, setShown] = useState<{ key: string; value: string } | null>(null)
+  const [sure, setSure] = useState<string | null>(null)
+  useEffect(() => {
+    const load = () => void window.watson.vault.list().then(setItems).catch(() => setItems([]))
+    load()
+    return window.watson.vault.onChanged(load)
+  }, [])
+  useEffect(() => {
+    if (!shown) return
+    const t = setTimeout(() => setShown(null), 6000)
+    return () => clearTimeout(t)
+  }, [shown])
+  if (!items) return null
+  if (!items.length) return <p className="muted small vault-empty" title="Put your passport, Social Security card or tax forms on the shelf and Watson offers to read them.">Empty</p>
+  return (
+    <ul className="vault-list">
+      {items.map((i) => (
+        <li key={i.key} className="vault-row">
+          <span className="vault-label">
+            <b>{i.label}</b>
+            <span className="muted small">from {i.source}</span>
+          </span>
+          <code className="vault-value">{shown?.key === i.key ? shown.value : i.masked}</code>
+          <button className="link subtle" onClick={async () => (shown?.key === i.key ? setShown(null) : setShown({ key: i.key, value: (await window.watson.vault.reveal(i.key)) ?? '' }))}>
+            {shown?.key === i.key ? 'Hide' : 'Show'}
+          </button>
+          <button
+            className={sure === i.key ? 'link danger' : 'link subtle'}
+            onClick={() => {
+              if (sure !== i.key) return setSure(i.key)
+              setSure(null)
+              window.watson.vault.remove(i.key)
+            }}
+            onBlur={() => setSure(null)}
+          >
+            {sure === i.key ? 'Remove it?' : 'Remove'}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function ClearHistoryButton() {
   const [armed, setArmed] = useState(false)
   const [done, setDone] = useState(false)
@@ -609,6 +655,10 @@ export function SettingsPage() {
             <LightPreview intensity={s.lightIntensity ?? 'normal'} />
           </div>
         </Collapse>
+      </Group>
+
+      <Group title="Your vault" icon={<Lock size={11} />} tone="gray">
+        <VaultList />
       </Group>
 
       <Group title="On the pill" icon={<Grid size={11} />} tone="gray">

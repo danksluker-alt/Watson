@@ -135,6 +135,8 @@ export type ToolHost = {
   spotifyDevice?: (name: string) => Promise<string>
   /** A second account of an AI website ("my work ChatGPT is train.missionary.org"): its own agent, run in the background. */
   addAccount?: (ai: string, label: string, account: string) => string
+  /** The vault: what's kept (masked), remove one, or offer to read the ID documents on the shelf. */
+  vault?: (action: 'list' | 'remove' | 'read_shelf', key?: string) => string
   /** Calls off everything waiting for the user's OK (Send cards, chat picks) and hand-offs not typed yet. */
   cancelPending?: () => string
   /** A change in an online account (Google Calendar, Gmail…) done by the user's Claude or ChatGPT through its connector. */
@@ -972,6 +974,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'vault',
+      description:
+        'The user\'s vault of ID numbers (passport, Social Security, driver\'s license, date of birth, EIN/ITIN), read from their documents and confirmed by them, kept encrypted. You never see the numbers, only labels and last digits. list: what is kept. remove: one (key). read_shelf: offer to read the ID documents on their shelf into it. Forms: fill_form fills these fields from the vault itself after the user\'s OK, so never ask the user to say these numbers aloud.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'remove', 'read_shelf'] }, key: { type: 'string', enum: ['ssn', 'passport_number', 'passport_expiry', 'drivers_license', 'license_expiry', 'dob', 'ein', 'itin'] } }, required: ['action'] },
+    },
+    {
       name: 'cancel_pending',
       description:
         'Call off everything still waiting for the user before it is sent: Send cards, chat pickers and hand-offs not typed yet. Use it at once when the user says a waiting send is wrong ("wrong ChatGPT", "not that chat", "don\'t send it", "cancel that"), then say it was called off and ask what to do instead. Never ask the user to find the card themselves.',
@@ -1077,7 +1085,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter', 'ai_account', 'read_selection',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter', 'ai_account', 'read_selection', 'vault',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -2298,6 +2306,10 @@ export class Brain {
       case 'ai_account': {
         const a = z.object({ ai: z.string(), label: z.string(), account: z.string() }).parse(input)
         return host.addAccount ? host.addAccount(a.ai, a.label, a.account) : 'Not available here.'
+      }
+      case 'vault': {
+        const a = z.object({ action: z.enum(['list', 'remove', 'read_shelf']), key: z.string().optional() }).parse(input)
+        return host.vault ? host.vault(a.action, a.key) : 'Not available here.'
       }
       case 'cancel_pending': {
         const said = host.cancelPending ? host.cancelPending() : 'Nothing was waiting to be sent.'

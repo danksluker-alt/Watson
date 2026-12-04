@@ -4839,6 +4839,27 @@ func handle(_ msg: [String: Any]) {
             let text = TextReader.lines(img, accurate: true).joined(separator: "\n")
             DispatchQueue.main.async { reply(id, data: ["text": text]) }
         }
+    case "pdf.text":
+        // The words in a PDF file (a W-2, a scanned passport): its text layer, and for pages with none (a scan) the
+        // page drawn as a picture and read by Vision, on this Mac. Read only: the file isn't changed or kept.
+        guard let p = msg["path"] as? String, let pdf = PDFDocument(url: URL(fileURLWithPath: p)) else {
+            reply(id, ok: false, error: "That PDF couldn’t be opened.")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var parts: [String] = []
+            for i in 0..<min(pdf.pageCount, 12) {
+                guard let page = pdf.page(at: i) else { continue }
+                let t = page.string ?? ""
+                if t.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 { parts.append(t); continue }
+                let box = page.bounds(for: .mediaBox)
+                let scale: CGFloat = 2.5
+                let img = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
+                if let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) { parts.append(TextReader.lines(cg, accurate: true).joined(separator: "\n")) }
+            }
+            let text = parts.joined(separator: "\n\n")
+            DispatchQueue.main.async { reply(id, data: ["text": text]) }
+        }
     case "widgets.capture":
         // One numbered picture of the desktop widgets (all, or the given ids). Needs Screen Recording.
         let ids = (msg["ids"] as? [Any])?.compactMap { ($0 as? NSNumber)?.uint32Value }

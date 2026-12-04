@@ -97,6 +97,8 @@ import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady, spotifyTransfer } from './spotifyApi'
 import { matchVideo } from '@shared/video'
+import { findIds, fromLines, ID_DOC, masked, toLines, VAULT_KEYS, VAULT_LABEL, vaultKeyFor, type VaultKey } from '@shared/vault'
+import { vaultGet, vaultList, vaultRemove, vaultSet } from './vault'
 import { captureQuestion, capturePrompt, captureSuggestion, clock12, defaultInstruction, parseCapture, REPORT, type CaptureOffer, type CaptureSpec } from '@shared/capture'
 import { chromeAsk } from './chromeChat'
 import { askAgentCli } from './backgroundAi'
@@ -2044,6 +2046,7 @@ async function prompterFromNote(name: string): Promise<{ words: number; title: s
   return { words: note.text.split(/\s+/).filter(Boolean).length, title: note.title }
 }
 // The e2e run opens it with a script (false closes it).
+if (INVISIBLE) Object.assign(globalThis, { __watsonVault: (paths: string[], hint?: string) => offerVault(paths, hint) })
 if (INVISIBLE) Object.assign(globalThis, { __watsonCapture: (spec: CaptureSpec) => offerCapture(spec) })
 if (INVISIBLE) Object.assign(globalThis, { __watsonPrompter: (text?: string | false, title?: string) => (text === false ? closePrompter() : void openPrompter(text ? { text, title } : undefined)) })
 
@@ -3372,6 +3375,22 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       console.log('[watson] a second AI account was added')
       return `Added ${r.agent.name} for ${r.agent.account}: "${r.agent.aliases?.[1] ?? r.agent.name}" now goes there, in the background in Chrome. The first time, ChatGPT opens in Chrome for them to sign in with that account; after that nothing opens.`
     },
+    vault: (action, key) => {
+      if (action === 'list') {
+        const items = vaultList()
+        return items.length ? `In the vault: ${items.map((i) => `${i.label} (${i.masked}, from ${i.source})`).join('; ')}.` : 'The vault is empty. Offer to read their passport, Social Security card or tax forms: they put them on the shelf (toolbox → Shelf, or drop them on the notch).'
+      }
+      if (action === 'remove') {
+        if (!key || !VAULT_KEYS.includes(key as VaultKey)) return 'Say which one to remove.'
+        vaultRemove(key as VaultKey)
+        vaultChanged()
+        return `Removed the ${VAULT_LABEL[key as VaultKey].toLowerCase()} from the vault.`
+      }
+      const docs = shelf.list().map((f) => f.path).filter((p) => ID_DOC.test(path.basename(p)))
+      if (!docs.length) return 'There are no ID documents on the shelf. They can drop their passport, Social Security card or tax forms on the notch (Shelf side), then ask again.'
+      offerVault(docs)
+      return 'Offered to read it: the card waits for their Yes.'
+    },
     cancelPending: () => {
       // Everything waiting for an OK, and hand-offs not typed yet: called off at once (nothing is sent).
       let n = 0
@@ -3477,7 +3496,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (action === 'read') {
         show(now, 'reading')
         console.log(`[watson] read a form: ${now.fields.length} fields`)
-        return `Form “${now.title}” in ${target.name}, ${now.fields.length} fields:\n${fieldsForModel(now.fields)}\nButtons: ${now.buttons.join(', ') || 'none'}\nFill what you know (action fill); ask the user once for the rest; never fill the ones marked as theirs.`
+        const fromVault = vaultFields(now.fields)
+        return `Form “${now.title}” in ${target.name}, ${now.fields.length} fields:\n${fieldsForModel(now.fields)}\nButtons: ${now.buttons.join(', ') || 'none'}\nFill what you know (action fill); ask the user once for the rest; never fill the ones marked as theirs.${fromVault.length ? ` Watson fills these from the user's vault itself when you call fill (after their OK; you never see the values, never ask for them): ${fromVault.map((x) => x.f.label).join(', ')}.` : ''}`
       }
       if (action === 'fill') {
         const plan = planFill(now.fields, a.values ?? [])
@@ -3491,16 +3511,36 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
             } else formState.failed.set(r.index, r.why ?? 'didn’t take')
           }
         }
+        // ID fields the user's vault has (passport, Social Security…): typed by Watson itself, after a card that shows which
+        // goes where (masked). The model never sees these values.
+        const fromVault = vaultFields(now.fields).filter((x) => !formState.done.has(x.f.index))
+        let vaultNote = ''
+        if (fromVault.length) {
+          const ok = await confirm(
+            `Fill ${fromVault.length === 1 ? 'this' : `these ${fromVault.length}`} from your vault?`,
+            fromVault.map((x) => `${x.f.label} → ${masked(x.value)}`).join('\n'),
+            'Fill them',
+            { payload: { bundleId: target.bundleId, fields: fromVault.map((x) => [x.f.index, x.key]) } },
+          )
+          if (ok) {
+            const res = await helper.request<{ results: { index: number; ok: boolean; why?: string }[] }>('form.fill', { bundleId: target.bundleId, fields: fromVault.map((x) => ({ index: x.f.index, label: x.f.label, value: x.value })) }, 30_000 + fromVault.length * 2000)
+            const good = (res.results ?? []).filter((r) => r.ok).map((r) => r.index)
+            for (const i of good) formState.done.add(i)
+            console.log(`[watson] filled ${good.length} field(s) from the vault`)
+            vaultNote = `Filled from the user's vault (values not shown to you): ${fromVault.filter((x) => good.includes(x.f.index)).map((x) => x.f.label).join(', ')}.`
+          } else vaultNote = 'The user said no to filling from the vault; those fields stay theirs.'
+        }
         const after = await read()
         show(after, 'filling')
         const left = after.fields.filter((f) => !isPrivateField(f) && !formState.done.has(f.index) && (f.value === '' || f.value === false))
-        const yours = after.fields.filter((f) => isPrivateField(f))
+        const yours = after.fields.filter((f) => isPrivateField(f) && !formState.done.has(f.index))
         console.log(`[watson] filled a form: ${formState.done.size} fields`)
         return [
           `Filled ${plan.fill.length - [...formState.failed.keys()].filter((i) => plan.fill.some((p) => p.index === i)).length} of ${plan.fill.length}.`,
           formState.failed.size ? `Not filled: ${[...formState.failed.entries()].map(([i, w]) => `${i} (${w})`).join(', ')}.` : '',
           left.length ? `Still empty: ${left.map((f) => `${f.index}. ${f.label}`).join('; ')}. Ask the user for these in one question (skip ones that are optional).` : 'Every field you can fill is done: use submit to show it for their OK.',
           yours.length ? `The user types these themselves: ${yours.map((f) => f.label).join(', ')}.` : '',
+          vaultNote,
         ].filter(Boolean).join(' ')
       }
       // Submit: the whole form on a card; pressed only with the user's OK, for exactly what's shown.
@@ -4610,7 +4650,84 @@ function maybeOfferRoutine(text: string, agent: string, chat?: string) {
   console.log('[watson] capture: offered to make it a routine')
 }
 
+// ---------------- The vault (ID numbers from your documents) ----------------
+
+/** A form's empty private fields the vault has a value for (never a password or a card: those stay the user's). */
+function vaultFields(fields: FormField[]): { f: FormField; key: VaultKey; value: string }[] {
+  const out: { f: FormField; key: VaultKey; value: string }[] = []
+  for (const f of fields) {
+    if (f.kind === 'secure' || f.enabled === false || (f.value !== '' && f.value !== false)) continue
+    const key = vaultKeyFor(f.label)
+    const value = key ? vaultGet(key) : null
+    if (key && value) out.push({ f, key, value })
+  }
+  return out
+}
+
+/** "Keep the numbers from Passport.pdf in your vault?" waiting for Yes / No (id → the file). */
+const vaultOffers = new Map<string, { path: string; name: string }>()
+
+/** An ID document landed on the shelf (by its name, or the Keep handy chip it was added with): offer to read it. */
+function offerVault(paths: string[], hint = '') {
+  for (const p of paths) {
+    const name = path.basename(p)
+    if (!ID_DOC.test(`${name} ${hint}`) || !/\.(pdf|png|jpe?g|heic|tiff?|webp)$/i.test(name)) continue
+    const id = `vault-${Date.now()}-${vaultOffers.size}`
+    vaultOffers.set(id, { path: p, name })
+    const q = `Want me to read the numbers in ${name} and keep them in your vault?`
+    announce(q, { title: 'Your vault', blocks: [{ type: 'captureOffer', id, question: q, detail: 'Read on this Mac, shown to you to check, kept encrypted. Then I can fill them into forms after your OK.', yes: 'Yes, read it', no: 'Not now' }] }, 'background')
+    console.log('[watson] vault: offered to read a document')
+    return
+  }
+}
+
+/** Yes: read the file on this Mac, show every number found to check and correct, keep what's confirmed. */
+async function readIntoVault(file: { path: string; name: string }) {
+  const act = store.activity(`Reading ${file.name}`)
+  store.set({ expanded: true, tucked: false })
+  let text = ''
+  try {
+    if (/\.pdf$/i.test(file.path)) text = (await helper.request<{ text: string }>('pdf.text', { path: file.path }, 60_000)).text ?? ''
+    else text = (await helper.request<{ text: string }>('ocr.file', { path: file.path }, 30_000)).text ?? ''
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    return announce(`I couldn't read ${file.name}: ${e instanceof Error ? e.message : String(e)}`, null, 'answer')
+  }
+  const found = findIds(text)
+  store.finishActivity(act, found.length ? 'done' : 'error')
+  if (!found.length) return announce(`I couldn't find an ID number in ${file.name}. If it's a photo, a sharper, straight-on one helps.`, null, 'answer')
+  // Every value shown in full, to check and correct with Edit; only what's on the card when Save is pressed is kept.
+  const ok = await approve(`Keep these from ${file.name}?`, toLines(found), 'Save to vault', { text: toLines(found) })
+  if (!ok) return
+  const keep = fromLines(ok.text)
+  try {
+    for (const f of keep) vaultSet(f.key, f.value, file.name)
+  } catch (e) {
+    return announce(e instanceof Error ? e.message : String(e), null, 'answer')
+  }
+  console.log(`[watson] vault: kept ${keep.length} number(s)`)
+  vaultChanged()
+  const said = keep.length ? `Kept in your vault: ${keep.map((f) => VAULT_LABEL[f.key].toLowerCase()).join(', ')}. I'll fill them into forms only after you OK it.` : 'Nothing was kept.'
+  store.set({ reply: said, expanded: true })
+  speakText(said)
+}
+
+function vaultChanged() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('vault:changed')
+}
+
 function answerCapture(id: string, yes: boolean) {
+  // The answered question leaves the panel (it stayed greyed out under what came next).
+  const p = store.state.panel
+  if (p?.blocks.some((b) => b.type === 'captureOffer' && b.id === id)) {
+    const blocks = p.blocks.filter((b) => !(b.type === 'captureOffer' && b.id === id))
+    store.set({ panel: blocks.length ? { ...p, blocks } : null })
+  }
+  const v = vaultOffers.get(id)
+  if (v) {
+    vaultOffers.delete(id)
+    return yes ? void readIntoVault(v) : dismiss()
+  }
   const o = captureOffers.get(id)
   captureOffers.delete(id)
   if (!o) return
@@ -6031,6 +6148,13 @@ function registerIpc() {
   })
   ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
   // Typed in the Conversation or the side panel with files or pictures: they go with this request, like a drop on the notch.
+  ipcMain.handle('vault:list', () => vaultList())
+  ipcMain.on('vault:remove', (_e, key: unknown) => {
+    if (VAULT_KEYS.includes(key as VaultKey)) vaultRemove(key as VaultKey)
+    vaultChanged()
+  })
+  // Show one value on the user's own screen (their click in Settings), never to a model.
+  ipcMain.handle('vault:reveal', (_e, key: unknown) => (VAULT_KEYS.includes(key as VaultKey) ? vaultGet(key as VaultKey) : null))
   ipcMain.on('capture:answer', (_e, id: unknown, yes: unknown) => answerCapture(String(id), yes === true))
   ipcMain.on('ui:askFiles', (_e, text: unknown, paths: unknown, about?: unknown) => {
     const files = (Array.isArray(paths) ? paths : [])
@@ -6328,6 +6452,7 @@ function registerIpc() {
     if (n) {
       library.add(list.filter((x) => fs.existsSync(x)), 'Shelf')
       libraryChanged()
+      offerVault(list)
     }
   })
   // The toolbox's Shelf: "Add files…" picks them with the Mac's own Open panel (references only, as with a drop).
@@ -6340,6 +6465,7 @@ function registerIpc() {
     if (n) {
       library.add(r.filePaths.filter((x) => fs.existsSync(x)), 'Shelf')
       libraryChanged()
+      offerVault(r.filePaths, label)
     }
     return n
   })

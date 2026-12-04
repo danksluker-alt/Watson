@@ -374,6 +374,11 @@ export function startMockApi(port) {
     const text = lastUserText(messages)
     const results = toolResults(messages)
     // A second ChatGPT account, then a request for it in a remembered chat; "wrong one" calls off what waits.
+    if (!results.length && /^fill my passport number/i.test(text)) return { tools: [{ name: 'fill_form', input: { action: 'fill', values: [] } }] }
+    if (results.length && /^fill my passport number/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join(' ')
+      return { text: /Filled from the user's vault/.test(r) ? 'Done: your passport number is in.' : r.slice(0, 120), tools: [] }
+    }
     if (!results.length && /^my work chatgpt is/i.test(text)) return { tools: [{ name: 'ai_account', input: { ai: 'ChatGPT', label: 'work', account: 'train.missionary.org' } }] }
     if (!results.length && /^ask my work chatgpt/i.test(text)) return { tools: [{ name: 'delegate', input: { agent: 'chatgpt-work', request: 'Format today\'s tutoring report from my notes.', sensitive: false, chat: 'new', chat_title: 'format tutoring report' } }] }
     if (!results.length && /^ask chatgpt to email my boss/i.test(text)) return { tools: [{ name: 'delegate', input: { agent: 'chatgpt', request: 'Email my boss that I am running late.', sensitive: true, chat: 'new' } }] }
