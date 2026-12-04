@@ -136,11 +136,17 @@ await app.evaluate(({ screen }) => {
 // hand-offs (nothing more is typed or announced), drops queued answers and unsent words, puts the
 // talking mode back to the setting and, unless the scenario builds on the one before (`keep`),
 // forgets the remembered chats and the short conversation.
+let clickTalks = false
 async function reset(keep = false) {
   await overlay.evaluate(() => {
     window.watson.cancelDraft()
     window.watson.dismiss()
   })
+  // Scenarios talk by clicking the pill (the default click opens the typing box; one scenario checks that).
+  if (!clickTalks) {
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+    clickTalks = true
+  }
   await app.evaluate((_electron, k) => globalThis.__watsonTestReset?.(k), keep)
   await until(async () => (await overlay.$('.pill')) !== null, 5000)
   // Words a failed scenario left in the pill would open as a draft on the next click.
@@ -154,6 +160,12 @@ async function reset(keep = false) {
 }
 
 async function talk(text, { review = false } = {}) {
+  // The scenarios talk by clicking the pill: a click opens the typing box by default now (clickOpens 'type'), so they
+  // use the "starts talking" setting; "A click opens the typing box…" checks the default.
+  if (!clickTalks) {
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+    clickTalks = true
+  }
   // A notch's face is Watson's door (it opens Watson's chat): talking is a click on the notch beside it.
   if (await overlay.$('.island.notch .pill')) await overlay.click('.pill', { position: { x: 6, y: 6 } })
   else if (await overlay.$('.pill')) await overlay.click('.pill')
@@ -1732,6 +1744,130 @@ await scenario('YouTube by voice: skip 20 seconds, go back 10, pause the video, 
   assert(got[0].seconds === 20 && got[1].seconds === -10 && got[2].kind === 'pause', `video ${JSON.stringify(got)}`)
   assert((await apiRequests()).length === before, `${(await apiRequests()).length - before} API calls`)
   return 'seek +20, seek −10 and pause went to the video, no API call'
+})
+
+await scenario('Work ChatGPT and routines: a second account runs in the background, "wrong one" calls off the send, a shift report goes from question to clipboard', async () => {
+  await reset()
+  // "My work ChatGPT is train.missionary.org": its own AI, used in the background in Chrome (nothing typed in front).
+  await talk('My work ChatGPT is my train.missionary.org account')
+  await until(async () => (await overlay.evaluate(() => window.watson.getSettings())).agents.some((a) => a.id === 'chatgpt-work' && a.account === 'train.missionary.org'), 10_000)
+  await sleep(600)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await reset({ keep: true })
+  await talk('Ask my work ChatGPT to format today\'s tutoring report')
+  const sent = await until(async () => (await app.evaluate(() => globalThis.__watsonChrome ?? []))[0], 15_000)
+  assert(sent.account === 'train.missionary.org' && sent.chat === 'format tutoring report', `chrome ${JSON.stringify(sent)}`)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).jobs.some((j) => j.agentId === 'chatgpt-work' && j.status === 'done'), 15_000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await reset({ keep: true })
+  // A send waiting for its OK, then "that's the wrong ChatGPT": Watson calls it off itself.
+  await talk('Ask ChatGPT to email my boss that I am running late')
+  await overlay.waitForSelector('.confirm .btn.primary', { timeout: 15_000 })
+  await overlay.evaluate(() => window.watson.ask("That's the wrong ChatGPT"))
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).confirm, 10_000)
+  assert((await overlay.evaluate(() => window.watson.getState())).jobs.some((j) => j.status === 'failed' && /Cancelled/.test(j.error ?? '')), 'the waiting send was not called off')
+  await overlay.evaluate(() => window.watson.dismiss())
+  // A shift report routine: the question, a long dictation, written up, reviewed, copied.
+  await reset({ keep: true })
+  await app.evaluate(() => globalThis.__watsonCapture?.({ title: 'Shift report', question: 'Shift report today, sir?', agent: 'watson', instruction: 'Bullet points please.' }))
+  await overlay.waitForSelector('.capture-offer .btn.primary', { timeout: 8000 })
+  await shot('160-capture-question')
+  await overlay.click('.capture-offer .btn.primary')
+  await until(async () => (await helper('/state')).listening, 6000)
+  const listen = (await helper('/state')).listens.at(-1)
+  assert((listen?.silence ?? 0) >= 10, `the mic would cut you off: ${JSON.stringify(listen)}`)
+  await helper('/say', { text: 'I tutored three elders in grammar and reviewed lesson four, need to send the practice sheet' })
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Copy")', { timeout: 15_000 })
+  await shot('161-capture-review')
+  await overlay.click('.confirm .btn.primary')
+  const clip = await until(async () => {
+    const t = await app.evaluate(({ clipboard }) => clipboard.readText())
+    return /Tutored three elders/.test(t) ? t : null
+  }, 6000)
+  assert(clip.includes('- '), 'not bullet points')
+  return 'ChatGPT (work) answered in the background in its named chat; "wrong ChatGPT" called off the waiting send; the shift report went question → dictation → review → clipboard'
+})
+
+await scenario('A click opens the typing box; its mic stays on through pauses and Enter sends what was typed and said', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'type' }))
+  await sleep(300)
+  await overlay.click('.pill')
+  await overlay.waitForSelector('.composer textarea[placeholder="Ask me anything…"]', { timeout: 5000 })
+  assert(!(await helper('/state')).listening, 'a click started listening')
+  await overlay.fill('.composer textarea', 'What is')
+  await overlay.click('.composer .tool[aria-label="Keep talking"]')
+  await until(async () => (await helper('/state')).listening, 4000)
+  const l = (await helper('/state')).listens.at(-1)
+  assert((l?.silence ?? 0) >= 20, `the box's mic would stop at a pause: ${JSON.stringify(l)}`)
+  const before = (await apiRequests()).length
+  await helper('/partial', { text: 'the capital of France' })
+  await sleep(400)
+  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })))
+  const sent = await until(async () => (await apiRequests()).slice(before).find((r) => /What is/.test(r.text) && /capital of France/.test(r.text)), 12_000)
+  assert(sent, 'typed and spoken words were not sent together')
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+  return 'a click opened "Ask me anything…" (no mic); the mic held through pauses; Enter sent "What is the capital of France"'
+})
+
+await scenario('Vault: a passport on the shelf is read on the Mac, checked by the user, kept encrypted, and filled into a form only after an OK (the model never sees it)', async () => {
+  await reset()
+  const file = path.join(userData, 'Docs', 'Passport scan.pdf')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, '%PDF-1.4 test')
+  await app.evaluate((_e, p) => globalThis.__watsonVault?.([p]), file)
+  await overlay.waitForSelector('.capture-offer .btn.primary', { timeout: 8000 })
+  await overlay.click('.capture-offer .btn.primary')
+  // Every number found, in full, to check before anything is kept.
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Save to vault")', { timeout: 10_000 })
+  const card = await overlay.textContent('.confirm')
+  assert(/Passport number: X12345678/.test(card) && /Date of birth: 04\/12\/1995/.test(card), `card ${card}`)
+  await shot('170-vault-confirm')
+  await overlay.click('.confirm .btn.primary')
+  const kept = await until(async () => {
+    const l = await overlay.evaluate(() => window.watson.vault.list())
+    return l.some((i) => i.key === 'passport_number') ? l : null
+  }, 6000)
+  assert(kept.find((i) => i.key === 'passport_number').masked === '•••• 5678', `masked ${JSON.stringify(kept)}`)
+  await overlay.evaluate(() => window.watson.dismiss())
+  // A form with a passport field: filled from the vault after the OK; the model only hears that it was done.
+  await reset({ keep: true })
+  await helper('/formField', { label: 'Passport number' })
+  const before = (await apiRequests()).length
+  await talk('Fill my passport number on this form')
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Fill them")', { timeout: 15_000 })
+  assert(/Passport number → •••• 5678/.test(await overlay.textContent('.confirm')), 'the fill card should name the field and mask the number')
+  await overlay.click('.confirm .btn.primary')
+  await until(async () => (await helper('/state')).formFills.some((f) => f.label === 'Passport number' && f.value === 'X12345678'), 8000)
+  const sent = JSON.stringify((await apiRequests()).slice(before))
+  assert(!sent.includes('X12345678'), 'the passport number reached the model')
+  await helper('/formField', { remove: true })
+  await overlay.evaluate(() => window.watson.dismiss())
+  return 'the passport PDF was read on the Mac, shown in full to check, kept (shown as •••• 5678), and filled into the form after "Fill them" without the number ever reaching the model'
+})
+
+await scenario('Toolbox when hidden: the shortcut brings Watson down with it, and it stays open when you click elsewhere until Esc', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ hidden: true }))
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).veiled, 5000)
+  await app.evaluate(() => globalThis.__watsonToolbox(true))
+  await until(async () => {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    return st.toolbox && !st.veiled
+  }, 5000)
+  // Focus goes elsewhere (the dashboard, another app): it stays.
+  await app.evaluate(({ BrowserWindow }) => {
+    const o = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
+    o?.emit('blur')
+  })
+  await sleep(600)
+  assert((await overlay.evaluate(() => window.watson.getState())).toolbox, 'clicking elsewhere closed the toolbox')
+  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).toolbox, 3000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).veiled, 5000)
+  await overlay.evaluate(() => window.watson.setSettings({ hidden: false }))
+  return 'hidden Watson came down with the toolbox, it stayed through a blur, Esc closed it and Watson hid again'
 })
 
 await scenario('Secrets are hidden before they reach the model', async () => {
@@ -4315,6 +4451,30 @@ await scenario('Drop a file on the pill: it opens for the drop, the text box car
   return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
 })
 
+await scenario('Files without aiming: the drop zone opens 220 px below the top; a question typed in the Conversation or side panel carries a file', async () => {
+  await reset()
+  // A file brought toward Watson opens the zone well before the screen's top edge.
+  const low = await app.evaluate(({ BrowserWindow }) => {
+    const b = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds()
+    return { x: b.x + 380, y: b.y + 220 }
+  })
+  await pointer(low)
+  await helper('/drag', { state: 'start' })
+  await overlay.waitForSelector('.drop-zone', { timeout: 3000 })
+  await helper('/drag', { state: 'end' })
+  await pointer('away')
+  await overlay.evaluate(() => window.watson.dismiss())
+  // Typed with a file (the Conversation's or the side panel's box): the path goes with the request to the model.
+  const file = path.join(userData, 'Docs', 'lab-results.txt')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'Creatinine 0.9 mg/dL')
+  const before = (await apiRequests()).length
+  await overlay.evaluate((p) => window.watson.askFiles('What does this say?', [p]), file)
+  const sent = await until(async () => (await apiRequests()).slice(before).find((r) => `${r.text} ${r.note ?? ''}`.includes('lab-results.txt')), 15_000)
+  assert(`${sent.text} ${sent.note ?? ''}`.includes(file), 'the file path did not reach the model')
+  return 'the zone opened 220 px down; a typed question carried lab-results.txt to Watson'
+})
+
 await scenario('Drop a screenshot on Watson and say “send it to my wife”: her card from Contacts, the picture on the Send card, sent with Messages', async () => {
   await reset()
   const shotFile = path.join(userData, 'Desktop', 'Screenshot 2026-12-02 at 11.04.png')
@@ -4376,6 +4536,10 @@ await scenario('File shelf: files kept on the pill show as tiles, Ask moves them
   await until(async () => (await state()).shelf?.length === 2, 3000)
   await overlay.waitForSelector('.pill-text:has-text("2 on the shelf"), .island:has-text("2 on the shelf")', { timeout: 3000 })
   assert(JSON.parse(fs.readFileSync(path.join(userData, 'shelf.json'), 'utf8')).items.length === 2, 'shelf.json not saved')
+  // The note is a moment's confirmation, not a fixture: it goes by itself (the shelf stays in the toolbox).
+  await until(async () => !(await overlay.$('.island:has-text("2 on the shelf")')), 9000).catch(() => {
+    throw new Error('"2 on the shelf" stayed on the pill')
+  })
   await overlay.evaluate(() => window.watson.shelfOpen(true))
   await overlay.waitForSelector('.shelf .shelf-tile:has-text("shelf-essay.txt")', { timeout: 3000 })
   await overlay.waitForSelector('.shelf .shelf-tile:has-text("shelf-chart.png")', { timeout: 3000 })
@@ -6627,7 +6791,9 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   // ← from Home wraps round to Timer; a quick 5 minutes starts one.
   await key('8')
   await until(async () => (await onTab()) === 'timer', 2000)
-  await overlay.click('.tb-quick button:has-text("5 min")')
+  // The dial: pick 5 minutes, then Start.
+  await overlay.click('.tb-preset:has(b:text-is("5"))')
+  await overlay.click('.tb-dial-go')
   await until(async () => (await state()).timers.length === 1, 3000)
   // The state is pushed to the page a moment after it changes.
   await until(async () => (await badge('timer')) === '1', 2000).catch(async () => { throw new Error(`timer badge ${await badge('timer')}`) })

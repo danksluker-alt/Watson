@@ -10,6 +10,7 @@ import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
 import { Mic } from './components/Icons'
 import { AgentMark } from './widgets/Delegation'
+import { AttachChips, askText, useAttach } from './Attach'
 
 const status = (s: UIState) =>
   s.phase === 'listening' ? 'Listening…' : s.phase === 'thinking' ? 'Thinking…' : s.phase === 'speaking' ? 'Speaking…' : 'Watson'
@@ -37,6 +38,8 @@ export function CompanionView() {
   // "Hand to <agent>": a quick check mark when the words landed in the agent's box.
   const [handed, setHanded] = useState(false)
   useEffect(() => window.watson.onCompanionDraft((t) => setText(t)), [])
+  // Files and pictures dropped on the window or pasted in the box go with the next question.
+  const attach = useAttach()
   // The window's own motion (main/companion.ts): the page fades its words in after a grow, keeps them while lifted off
   // the dashboard, and blurs them away into the notch's black before it shrinks.
   const [motionPhase, setMotionPhase] = useState<'lift' | 'grow' | 'leave' | 'still'>('still')
@@ -90,14 +93,16 @@ export function CompanionView() {
 
   if (!s) return null
   const send = () => {
-    const v = text.trim()
+    const v = askText(text, attach.files)
     if (!v) return
     pinned.current = true // your own question always brings the answer into view
-    window.watson.ask(v)
+    if (attach.files.length) window.watson.askFiles(v, attach.files.map((f) => f.path))
+    else window.watson.ask(v)
+    attach.clear()
     setText('')
   }
   return (
-    <div className="cp" data-motion={motionPhase}>
+    <div className="cp" data-motion={motionPhase} {...attach.dropProps}>
       <header className="cp-head">
         <span className="cp-orb">
           <Orb phase={s.phase} size={22} />
@@ -130,14 +135,15 @@ export function CompanionView() {
           )}
         </AnimatePresence>
       </div>
+      <AttachChips files={attach.files} onRemove={attach.remove} />
       <form
-        className="cp-ask"
+        className={attach.over ? 'cp-ask drop-over' : 'cp-ask'}
         onSubmit={(e) => {
           e.preventDefault()
           send()
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask Watson…" aria-label="Ask Watson" spellCheck={false} />
+        <input value={text} onChange={(e) => setText(e.target.value)} onPaste={attach.onPaste} placeholder={attach.files.length ? 'Ask about this…' : 'Ask Watson…'} aria-label="Ask Watson" spellCheck={false} />
         {s.partner && (
           <button
             type="button"

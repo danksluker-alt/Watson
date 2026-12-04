@@ -143,6 +143,8 @@ function useSounds(s: UIState | null) {
     if (!p.confirm && s.confirm) say('ask')
     if (!p.greeting && s.greeting) say('hello')
     if (!p.veiled && s.veiled) say('sleep')
+    // A little dance out of the blue comes with a soft chirp (never while muted: s.sounds already covers it).
+    if (s.trick?.kind === 'dance' && p.trick?.at !== s.trick.at && !s.muted) say('hello')
     const was = (id: string) => p.jobs.find((x) => x.jobId === id)?.status
     if (s.jobs.some((j) => j.status === 'waiting' && was(j.jobId) === 'sending')) say('sent')
     if (s.jobs.some((j) => j.status === 'done' && was(j.jobId) !== 'done')) say('arrived')
@@ -450,7 +452,7 @@ function DraftEditor({ s }: { s: UIState }) {
               send()
             }
           }}
-          placeholder="Ask anything…"
+          placeholder="Ask me anything…"
           spellCheck
         />
         {slash.items.length > 0 && (
@@ -628,6 +630,54 @@ export function Overlay() {
   const [hover, setHover] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
+  // Files dropped (on the island or anywhere around it while the drop zone is open): asked about, or kept on the shelf.
+  const dropIn = (files: File[], side: 'ask' | 'shelf') => {
+    void (async () => {
+      const paths: string[] = []
+      for (const f of files) {
+        const p = window.watson.files.pathFor(f)
+        // No path behind it (a promised file or an image out of an app): its bytes are saved by Watson instead.
+        if (p) paths.push(p)
+        else if (f.size > 0) {
+          const saved = await window.watson.dropData(f.name || 'Dropped image.png', await f.arrayBuffer()).catch(() => null)
+          if (saved) paths.push(saved)
+        }
+      }
+      // Always tells main, even with nothing: it clears the drop zone and says what happened (never silently gone).
+      if (side === 'shelf' && paths.length) window.watson.shelfAdd(paths)
+      else window.watson.dropFiles(paths)
+    })()
+  }
+  // While the drop zone is open, the whole window catches the file: letting go a little below or beside the zone still
+  // counts (the side is the half of the screen around the island's centre), so you never have to hit it exactly.
+  useEffect(() => {
+    if (!s?.dropTarget) return
+    // The island's centre in page pixels (main gives window points; a big display zooms the page by layout.scale).
+    const mid = (s.layout?.centerX ?? window.innerWidth / 2) / (s.layout?.scale ?? 1)
+    const side = (x: number) => (x > mid ? 'shelf' : 'ask')
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+      setDropOver(true)
+      const sd = side(e.clientX)
+      setDropSide((cur) => (cur === sd ? cur : sd))
+    }
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      setDropOver(false)
+      dropIn(Array.from(e.dataTransfer.files), side(e.clientX))
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+      // The zone closed (a drop, or the file taken away): it never opens next time already lit.
+      setDropOver(false)
+    }
+  }, [s?.dropTarget, s?.layout?.centerX, s?.layout?.scale])
   const [hoverLong, setHoverLong] = useState(false)
   const near = useApproach()
   // Late at night the face yawns once when the pointer comes by (at most once an hour; a little surprise).
@@ -715,6 +765,18 @@ export function Overlay() {
     return off
   }, [])
   useSounds(s)
+  // Talking into the typing box (its mic on): Enter sends what was typed and heard, in one go.
+  const boxMic = Boolean(s && s.phase === 'listening' && s.capture === 'review' && s.draft)
+  useEffect(() => {
+    if (!boxMic) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+      e.preventDefault()
+      window.watson.dictateSend()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [boxMic])
   const { item: live, dismiss: dismissLive } = useLive(s)
   // Esc with the toolbox open closes only the toolbox (an answer under it stays).
   const toolboxShown = useRef(false)
@@ -999,24 +1061,9 @@ export function Overlay() {
         onDragLeave={() => setDropOver(false)}
         onDrop={(e) => {
           e.preventDefault()
+          e.stopPropagation()
           setDropOver(false)
-          const side = dropSide
-          const files = Array.from(e.dataTransfer.files)
-          void (async () => {
-            const paths: string[] = []
-            for (const f of files) {
-              const p = window.watson.files.pathFor(f)
-              // No path behind it (a promised file or an image out of an app): its bytes are saved by Watson instead.
-              if (p) paths.push(p)
-              else if (f.size > 0) {
-                const saved = await window.watson.dropData(f.name || 'Dropped image.png', await f.arrayBuffer()).catch(() => null)
-                if (saved) paths.push(saved)
-              }
-            }
-            // Always tells main, even with nothing: it clears the drop zone and says what happened (never silently gone).
-            if (side === 'shelf' && paths.length) window.watson.shelfAdd(paths)
-            else window.watson.dropFiles(paths)
-          })()
+          dropIn(Array.from(e.dataTransfer.files), dropSide)
         }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined, ...(notch ? { '--sh-rest': `${NOTCH_RADIUS.shoulder}px`, '--sh-open': `${NOTCH_RADIUS.shoulderOpen}px`, '--pair-pad': `${Math.max(2, NOTCH_RADIUS.rest - 14)}px`, '--pair-pad-hover': `${Math.max(3, NOTCH_RADIUS.hover - 14)}px` } : {}) } as CSSProperties}

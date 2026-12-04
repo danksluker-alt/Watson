@@ -4,10 +4,29 @@
 import type { FaceHat } from './types'
 
 /** A one-shot move of the face: a big happy hop with sparkles, a blush, or a sleepy yawn. */
-export type Trick = 'cheer' | 'blush' | 'yawn'
+export type Trick = 'cheer' | 'blush' | 'yawn' | 'dance' | 'spin' | 'wink' | 'peekaboo'
 
 /** How long each trick plays (ms); the face is back to its mood after. */
-export const TRICK_MS: Record<Trick, number> = { cheer: 1600, blush: 2200, yawn: 2000 }
+export const TRICK_MS: Record<Trick, number> = { cheer: 1600, blush: 2200, yawn: 2000, dance: 2600, spin: 1400, wink: 900, peekaboo: 1700 }
+
+/** The ones that may happen out of the blue, now and then (a little dance plays a soft chirp too). */
+export const RANDOM_TRICKS: Trick[] = ['wink', 'dance', 'spin', 'peekaboo']
+
+/**
+ * Whether a surprise may happen right now: Watson is idle with nothing on screen, you're around (not hidden, no Focus
+ * like Do Not Disturb, not recording), and the last one was at least `gapMin` minutes ago. Then a small chance each check,
+ * so they stay rare and unexpected (about one every hour or two of use).
+ */
+export function surpriseOk(i: { idle: boolean; hidden: boolean; focus: boolean; recording: boolean; lastAt: number; now: number; roll: number; gapMin?: number }): boolean {
+  if (!i.idle || i.hidden || i.focus || i.recording) return false
+  if (i.now - i.lastAt < (i.gapMin ?? 75) * 60_000) return false
+  return i.roll < 0.18
+}
+
+/** Which surprise: winks most often, a dance now and then. */
+export function pickSurprise(roll: number): Trick {
+  return roll < 0.4 ? 'wink' : roll < 0.65 ? 'peekaboo' : roll < 0.85 ? 'spin' : 'dance'
+}
 
 const norm = (s: string) =>
   s
@@ -51,9 +70,30 @@ export function streakCheer(days: number, cheeredOn: string | undefined, now: nu
 
 export function streakLine(days: number): string {
   if (days >= 365) return 'A whole year together 🎉'
-  if (days >= 100) return `${days} days in a row · legendary`
-  if (days >= 30) return `${days} days in a row · a habit now`
-  return `${days} days in a row 🎉`
+  if (days >= 100) return `${days} days in a row with Watson · legendary`
+  if (days >= 30) return `${days} days in a row with Watson · a habit now`
+  return `${days} days in a row with Watson 🎉`
+}
+
+/** What a streak's thank-you may say (the form of address is added at the end). */
+export const STREAK_THANKS = [
+  'Thanks for working with me',
+  'A pleasure working with you',
+  'Glad to be on your team',
+  'Always happy to help',
+  'Thanks for keeping me busy',
+  'Here whenever you need me',
+] as const
+
+/**
+ * A short thank-you after a streak's cheer, only some of the time (so it never feels like a script): `roll` < 0.55
+ * picks one of `STREAK_THANKS` by `pick`, ended with how the user likes to be addressed. Null = say nothing more.
+ */
+export function streakThanks(address: 'sir' | 'maam' | 'name' | 'none', name: string, roll: number, pick: number): string | null {
+  if (roll >= 0.55) return null
+  const line = STREAK_THANKS[Math.floor(pick * STREAK_THANKS.length) % STREAK_THANKS.length]
+  const who = address === 'sir' ? ', sir' : address === 'maam' ? ", ma'am" : address === 'name' && name.trim() ? `, ${name.trim().split(/\s+/)[0]}` : ''
+  return `${line}${who}!`
 }
 
 /** Late at night (11 pm to 4 am): the face yawns once when the pointer comes by. */

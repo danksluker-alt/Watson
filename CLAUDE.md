@@ -1489,6 +1489,88 @@
   YouTube's keys go to that browser's process only (helper `keys.send`, a fixed list of key codes, `postToPid`). A bare
   "pause"/"resume" with no song goes to the video. `matchPlay` leaves "the TED one"/"the second one" to the model.
   e2e records commands in `__watsonVideo`.
+- Listening wave (`Bars` in components/Orb.tsx, class `.bars`): a 60×22 canvas of three dotted sine waves (accent, violet,
+  white), tapered at the ends, nearly flat in silence; each x takes its height from the helper's seven bands (low → high
+  across the width) times the level, fast attack, slow release. Drawn by requestAnimationFrame only while mounted.
+- Files without aiming: the drop watch (`startDropWatch`) opens the zone within 260 px of the top (±260 px around the
+  island; 330/340 once open), well before the screen edge where macOS slides menu bars and tabs down; the zone is 112 px
+  tall, and while it's open the whole overlay window catches the drop (`dropIn`, side = which half of the island).
+- Files and pictures in the Conversation box and Watson on the side (`useAttach`/`AttachChips` in renderer/Attach.tsx):
+  drop anywhere on the page or paste (⌘V) a picture; chips with ×; sent with `askFiles(text, paths)` → `droppedForTurn`
+  like a drop on the notch. A thumbnail drag with no file uses `lastScreenshot()` (saved in the last 3 min).
+- Clicks: every Watson window has `acceptFirstMouse` (the first click on a window that isn't in front does what it was
+  aimed at), and anything clickable inside `.home-frame/.home/.cp/.settings` is `-webkit-app-region: no-drag`.
+- Toolbox: tabs home/ai/alerts/clipboard/shelf/reminders/calendar/timer/prompter (1–9). AI work shows `recentAi` (finished
+  hand-offs and coding sessions) when nothing runs, and the last two under live work. Shelf: empty = a drop target, Add
+  files… (`shelf:pick`, the Mac's Open panel) and `KEEP_HANDY` chips (Resume, Passport…); files have × and the card a
+  Clear. Timer: a dial (soonest timer, or the length to start with − / +), `TIMER_PRESETS`, Focus/Break. Prompter: edit
+  the last script (`prompter:last`) and Start (`prompter:start`). A notch never draws the pill's top highlight (no line).
+  Option + Command tapped alone opens it (helper `ComboKey`, `combo.watch`, Input Monitoring; setting `toolboxOptCmd`).
+- Surprises: every 10 min, when idle with nothing on screen (not hidden, no Focus, not recording), at most one per 75 min
+  and by an 18 % chance (`surpriseOk`), the face plays `pickSurprise`: wink, peekaboo, spin or (with a soft chirp) a dance.
+- Audit fixes (Dec 4): video keys only when the YouTube tab is the front window's tab (`nojs|front`), never a guessed
+  pause/play toggle, and the reply says the seconds really moved; a bare "rewind 30" with no YouTube goes to the model
+  (`skipVideoFor`); `matchPlay` ignores "listen to me", "play along", "put on my jacket"; a final heard in the second
+  language (`e.lang`) isn't merged with the main recognizer's partials; quick paths clear `droppedForTurn`;
+  `playOnMac` returns at once when Spotify isn't installed; `front.guard` bounces back once and leaves a visible Spotify
+  window alone; Attach ignores drops another target handled (`defaultPrevented`); the overlay's window drop side uses
+  page pixels (`/ layout.scale`); the Prompter tab keeps its draft (`prompterDraft`) and Esc in it doesn't close the
+  toolbox; the shelf's Clear asks first; the big notch shadow is only for panel/toolbox/prompter; a second language equal
+  to the new main one is cleared; Spotify status refreshes after a Client ID change (`SPOTIFY_CHANGED`).
+- Second AI accounts (`ai_account` tool → `accountAgent` in shared/aiApps.ts): "ChatGPT (work)" = AgentTarget with
+  `account` (email or domain), id `chatgpt-work`, aliases "my work ChatGPT"…; never folded or reconciled into the main
+  agent. Hand-offs to it run in Chrome in the background (`chromeAsk` in src/main/chromeChat.ts): the chatgpt.com tab whose
+  session (`/api/auth/session`) is that account, a sidebar chat by title (`chat_title` on `delegate`) or a new chat, text
+  set and Send clicked by page script, the answer read when the Stop button is gone; a window comes forward only to sign
+  in. Needs Chrome's View → Developer → Allow JavaScript from Apple Events (said when off). `via_connected_ai` picks the
+  agent whose account the request names (`agentForAccount`). e2e: `__watsonChrome`.
+- `cancel_pending` tool (host.cancelPending): calls off Send cards, chat picks and untyped hand-offs at once ("wrong
+  ChatGPT"). The system prompt: never stop at "I can't" (offer the closest thing or the step that makes it possible), and
+  ask which account when an AI has several and it's unclear or a named chat isn't found.
+- Spotify device: `music` action `device` → `spotifyTransfer(name)` (Web API transfer; Premium; lists the speakers it sees).
+- Capture routines (shared/capture.ts, index.ts "Capture routines"): automation action `capture` (value = CaptureSpec:
+  title, question, agent, chat?, instruction). At its time, in a quiet moment, the question with a `captureOffer` block
+  (Yes / Not today; IPC `capture:answer`); Yes → a 12 s-silence review listen whose final goes to `processCapture` (not the
+  draft): the agent (Chrome account, CLI/API, else `brain.oneShot`) writes it up from `capturePrompt`, `approve()` shows
+  the text (editable, button Copy), Copy → clipboard. `maybeOfferRoutine` after a model turn: a write-up request (`REPORT`)
+  on 2+ days in 3 weeks → offer once (`captureOffered`) at the median time, weekdays when all were. The automation tool
+  creates one by voice (`do: 'capture'`, ai, chat, instruction). e2e seam `__watsonCapture(spec)`.
+- A click on the resting notch/pill opens the typing box ("Ask me anything…", `openComposer`; setting `clickOpens`
+  'type' default | 'talk'); the hotkeys still talk at once. The box's mic (`ui:dictate`) listens with `hold` (30 s
+  silence) and Enter while it's on (`ui:dictateSend`) stops it and sends typed + heard words together
+  (`sendAfterFinal`). e2e scenarios talk by clicking the pill, so `reset()` sets clickOpens 'talk' once.
+- Instant listening: `listen.start` carries `echo` (live talk, Watson speaking, or a watch listen); a plain request
+  starts on the already-running plain mic (`ensureEngine(idle: true)`) instead of a ~1.5 s rebuild with echo
+  cancellation that lost the first words.
+- `ask_choices` tool: one short question said aloud, 2–4 answers on a `choices` card (each `say` = its title, sent back
+  as the user's next words; in live talk they can just say it). `read_selection` (deferred): helper `ax.selection`
+  (read-only AXSelectedText of the app the user was in) → reword/fix/translate → `type_text` replaces it.
+- Whole documents: helper `doc.text {bundleId, limit}` (read-only) reads the file behind the front window's AXDocument
+  (PDF via PDFKit, every page tagged [Page n]; txt/md/html; rtf/docx via NSAttributedString), ≤120k chars; `lookAt`
+  tries it first (no screenshot asked, not a named web page) and asks for a presentable summary with what to watch for.
+- Copy: `CardCopy` (widgets/Blocks.tsx) in the corner of text cards (≥60 chars) and on hover of long Conversation
+  replies (≥140), copying `copyableText` (no Markdown marks).
+- Vault (shared/vault.ts rules, src/main/vault.ts storage): ID numbers (SSN, passport number/expiry, driver's license
+  number/expiry, date of birth, EIN, ITIN). An ID document added to the shelf (`ID_DOC` by name, or a Keep handy chip)
+  gets an offer (`offerVault`, a `captureOffer` block id `vault-…`); Yes → helper `pdf.text` (PDFKit text, Vision for
+  scanned pages, ≤12 pages) or `ocr.file` → `findIds` (MRZ, labelled SSN/DL/DOB/EIN/ITIN; masked numbers skipped) →
+  `approve()` card with every value in full ("Label: value" lines, editable) → `fromLines` → `vaultSet` (safeStorage,
+  vault.json 0600; memory under WATSON_FAKE_OS). Forms: `vaultFields` = empty non-secure fields whose label maps
+  (`vaultKeyFor`) to a kept value; on `fill_form` fill, a confirm card shows "Label → •••• 1234" (`masked`) and Watson
+  types them itself; the model only ever gets labels ("Filled from the user's vault"). Tool `vault` (deferred): list
+  (masked) / remove / read_shelf. Settings → Your vault: masked rows, Show (6 s, the user's own screen), Remove (asks).
+  Passwords and card numbers stay the user's. e2e: `__watsonVault(paths)`, fake `pdf.text`, POST `/formField`.
+- The toolbox stays open when the overlay loses focus (only Esc, its ×, the shortcut again, the talk shortcut or a dismiss
+  close it), and `atRest` (veil.ts) counts the toolbox and the teleprompter, so a hidden Watson comes down for them and
+  hides again when they close. e2e "Toolbox when hidden…".
+- ID documents read fast: helper `pdf.text {codes}` draws scanned pages with Core Graphics (`drawPDFPage`, ≤2,200 px,
+  ≤4 pages; PDFKit's `thumbnail` took ~30 s a page) and `ocr.file {codes}` reads a photo at ≤2,600 px; `codes` = Vision
+  accurate without language correction (it "corrected" codes into words). Vault keys include green cards (`a_number`
+  "USCIS number (A-number)", `green_card_number`, `green_card_expiry`). Errors are said in plain words (`docName` drops
+  the extension) and `spokenUnits` never says a file extension, a path ("that file") or a command name before
+  "timed out/failed".
+- The pill's "N on the shelf" shows for 5 s after something is added (`shelfAt`, counted apart since the shelf changes
+  its list in place), then goes; the shelf lives in the toolbox.
 - Personal agent (setting `partnerAgent`: none/duet/dots/grok/muse; `src/shared/partner.ts` pure + tests/partner.test.ts):
   two doors in the notch. Watson's face (`faceDoor` in Overlay.tsx, notch or a pill with words; the plain resting circle
   still talks) → `watson:panel` → `toggleWatsonPanel` = the companion window hung under the notch (`Companion.open(_,

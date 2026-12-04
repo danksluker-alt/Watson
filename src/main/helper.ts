@@ -11,7 +11,7 @@ export type HelperEvent =
   /** `speaking`: heard while Watson talks (the app decides whether it's the user or Watson's own
    *  voice); `voice`: a voice louder than the playback was heard; `echo`: echo cancellation is on. */
   | { ev: 'partial'; text: string; session: number; speaking?: boolean; voice?: boolean; echo?: boolean }
-  | { ev: 'final'; text: string; session: number }
+  | { ev: 'final'; text: string; session: number; lang?: string }
   | { ev: 'nospeech'; session: number }
   | { ev: 'level'; value: number; bands?: number[] }
   | { ev: 'bargein' }
@@ -22,6 +22,8 @@ export type HelperEvent =
   | { ev: 'wake'; continued?: boolean; session?: number }
   /** The hold-to-talk key went down or up, or another key was pressed while it was held. */
   | { ev: 'ptt'; state: 'down' | 'up' | 'other' }
+  | { ev: 'combo'; name: string }
+  | { ev: 'combo.unavailable'; reason: string }
   /** The hold-to-talk key can't be watched (Input Monitoring is off). */
   | { ev: 'ptt.unavailable'; reason?: string }
   /** Location Services were turned on or off for Watson. */

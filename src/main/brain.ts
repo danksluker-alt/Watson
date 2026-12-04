@@ -34,6 +34,7 @@ import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, deleteEvent, eventSaved, findEvents, getCalendar, getReminders, parseLocal, remindersForModel, updateEvent } from './tools/calendar'
 import { scriptureVerse } from './tools/scripture'
+import { captureQuestion, defaultInstruction } from '@shared/capture'
 import { searchYouTube } from './tools/youtube'
 import { controlVideo } from './tools/video'
 import type { VideoCommand } from '@shared/video'
@@ -70,7 +71,7 @@ export type ToolHost = {
   activity: (text: string) => string
   finishActivity: (id: string, ok: boolean, text?: string) => void
   /** Hand a request to another AI app. Resolves once it has been queued. */
-  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean, files?: string[]) => Promise<string>
+  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean, files?: string[], chatTitle?: string) => Promise<string>
   /** Read an app's window (the one the user was in, or a named one); a screenshot only when allowed. */
   look: (app: string | undefined, screenshot: boolean, wholePage?: boolean) => Promise<{ text: string; image?: string }>
   /** One numbered picture of the desktop widgets plus their names (read only). */
@@ -131,12 +132,22 @@ export type ToolHost = {
   form?: (action: 'read' | 'fill' | 'submit', a: { app?: string; values?: { field: number; value: string }[] }) => Promise<string>
   /** A song/episode/playlist on Spotify: its Web API when connected (exact), else the app; offers the connection once. */
   spotifyPlay?: (query: string, kind: 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show') => Promise<string>
+  /** Moves Spotify to another speaker or device by name (Spotify Connect). */
+  spotifyDevice?: (name: string) => Promise<string>
+  /** A second account of an AI website ("my work ChatGPT is train.missionary.org"): its own agent, run in the background. */
+  addAccount?: (ai: string, label: string, account: string) => string
+  /** The vault: what's kept (masked), remove one, or offer to read the ID documents on the shelf. */
+  vault?: (action: 'list' | 'remove' | 'read_shelf', key?: string) => string
+  /** Calls off everything waiting for the user's OK (Send cards, chat picks) and hand-offs not typed yet. */
+  cancelPending?: () => string
   /** A change in an online account (Google Calendar, Gmail…) done by the user's Claude or ChatGPT through its connector. */
   viaConnector?: (service: string, request: string, agent?: string) => Promise<string>
   /** An Excel or CSV file: read a sheet, or fill cells / add rows after the user's OK (a backup is kept). */
   spreadsheet?: (action: 'read' | 'write', a: { file: string; sheet?: string; cells?: { cell: string; value: string }[]; append_rows?: string[][] }) => Promise<string>
   /** Types or pastes text at the cursor of the app the user was in (never presses Return), or puts it on the clipboard. */
   typeText?: (text: string, into: 'app' | 'clipboard') => Promise<string>
+  /** The text selected in the app the user was in (for "reword this", "make this shorter"). */
+  selection?: () => Promise<string>
   /** A message Watson sends by itself later (an AI chat, a person, an email): approved on a card now. */
   sendLater?: (p: { to_kind: 'ai' | 'person' | 'email'; to: string; text: string; at?: string; in_minutes?: number; via?: 'messages' | 'whatsapp'; chat?: string; subject?: string }) => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
@@ -231,8 +242,9 @@ const ShowPanelInput = z.object({ title: z.string().optional(), subtitle: z.stri
 const WeatherInput = z.object({ location: z.string().optional() })
 const StockInput = z.object({ symbol: z.string().min(1), range: z.enum(['1D', '1W', '1M', '3M', '1Y']).optional() })
 const MusicInput = z.object({
-  action: z.enum(['play', 'pause', 'resume', 'next', 'previous', 'now_playing']),
+  action: z.enum(['play', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device']),
   query: z.string().optional(),
+  device: z.string().optional(),
   kind: z.enum(['track', 'album', 'playlist', 'artist', 'episode', 'show']).optional(),
   app: z.enum(['spotify', 'apple_music']).optional(),
 })
@@ -247,6 +259,7 @@ const DelegateInput = z.object({
   include_previous_answer: z.boolean().optional(),
   attach_screenshot: z.boolean().optional(),
   attach_files: z.array(z.string().min(1)).max(5).optional(),
+  chat_title: z.string().optional(),
 })
 const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional(), whole_page: z.boolean().optional() })
 const AskFreeInput = z.object({ request: z.string().min(1), include_screen: z.boolean().optional(), show: z.enum(['side', 'panel']).optional() })
@@ -311,7 +324,10 @@ const BrainInput = z.object({ action: z.enum(['remember', 'forget', 'correct', '
 const FindInput = z.object({ query: z.string().min(1) })
 const AutomationInput = z.object({
   action: z.enum(['create', 'list', 'delete']),
-  do: z.enum(['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce', 'ask']).optional(),
+  do: z.enum(['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce', 'ask', 'capture']).optional(),
+  ai: z.string().optional(),
+  chat: z.string().optional(),
+  instruction: z.string().optional(),
   value: z.string().optional(),
   time: z.string().optional(),
   date: z.string().optional(),
@@ -413,7 +429,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'now_playing'] },
+          action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device'] },
+          device: { type: 'string', description: 'action device: the speaker or device to play on ("Daniel\'s Echo Dot", "living room TV"), Spotify only' },
           query: { type: 'string', description: 'For play: only what the user named (song, album, artist, playlist or genre); leave out to resume' },
           kind: { type: 'string', enum: ['track', 'album', 'playlist', 'artist', 'episode', 'show'], description: 'episode/show = a podcast episode or clip' },
           app: { type: 'string', enum: ['spotify', 'apple_music'] },
@@ -624,6 +641,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'read_selection',
+      description:
+        'The text the user has selected in the app they were in (a paragraph in an email, a message, a document). Use it for "make this more professional", "fix the grammar", "shorten this", "translate this", "make this a better prompt": read it, write the new version (keep their meaning and voice), show it with show_panel, then type_text it into the app, which replaces the selection.',
+      input_schema: { type: 'object', properties: {} },
+    },
+    {
       name: 'type_text',
       description:
         'Put text where the user needs it: into = "app" pastes it at the cursor of the app they were in before calling Watson (a field, a document, a chat box; Return is never pressed, nothing is sent), "clipboard" puts it on the clipboard for them to paste ("copy that", "copy this address"; with Handoff on it pastes on their iPhone too). When they ask you to write something AND copy it ("write a Christmas post for my profile and copy it"), write it, show it with show_panel, then type_text it to the clipboard in the same turn, as plain text (no Markdown marks). For copying something from one place to another: read it (look, read_clipboard), then type_text it.',
@@ -745,13 +768,16 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'automation',
       description:
-        '(To send a message, an AI request or an email later, use send_later instead.) Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
+        '(To send a message, an AI request or an email later, use send_later instead.) Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. capture (label = what it is, e.g. "Shift report"): at that time Watson asks "Shift report today?", the user talks freely, the AI (ai, chat) writes it up with instruction, the user reviews it and Copy puts it on the clipboard; use it for "every weekday at 3:30 ask me for my shift report", "at the end of my shift, ask me…" (take the time from their calendar\'s work events when they say end of shift). list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
       input_schema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['create', 'list', 'delete'] },
-          do: { type: 'string', enum: ['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce', 'ask'] },
+          do: { type: 'string', enum: ['shut_down', 'restart', 'sleep', 'sleep_display', 'dark_mode', 'light_mode', 'mute', 'volume', 'open_app', 'quit_app', 'announce', 'ask', 'capture'] },
           value: { type: 'string' },
+          ai: { type: 'string', description: 'capture: which AI writes it up (an agent id or name, e.g. "ChatGPT (work)"); leave out for Watson' },
+          chat: { type: 'string', description: 'capture: a chat in that AI by its title' },
+          instruction: { type: 'string', description: 'capture: how to write it up, when the user said (format, sections); else a clear bullet-point default' },
           time: { type: 'string', description: 'Local time HH:mm (24 h)' },
           date: { type: 'string', description: 'YYYY-MM-DD, only for a one-off on a specific day' },
           repeat: { type: 'string', enum: ['once', 'daily', 'weekdays', 'weekends'] },
@@ -926,6 +952,41 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'ask_choices',
+      description:
+        'Ask the user one short question with 2-4 answers to tap (they can also just say one, e.g. in live talk), when the request is unclear in a way that changes the result: which account or chat, which of several matches, what tone/length/format, who it is for. Say the question aloud in one short sentence (the card shows only the answers). Never for things with a sensible default, never more than one question at a time. The tapped answer comes back as the user\'s next message.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          question: { type: 'string' },
+          options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' } }, required: ['title'] } },
+        },
+        required: ['question', 'options'],
+      },
+    },
+    {
+      name: 'ai_account',
+      description:
+        'Remember a second account of an AI website ("my work ChatGPT is my train.missionary.org account", "use my other ChatGPT"): it becomes its own AI, e.g. "ChatGPT (work)", used in the background (in Chrome, never typed into a window in front of the user). label: what the user calls it (work, school, personal). account: the email or its domain. After it, hand-offs that are for that account use that AI (delegate agent "ChatGPT (work)"); a remembered chat in it is passed as chat_title.',
+      input_schema: {
+        type: 'object',
+        properties: { ai: { type: 'string', description: 'ChatGPT, Claude, Gemini…' }, label: { type: 'string' }, account: { type: 'string', description: 'email or domain, e.g. train.missionary.org' } },
+        required: ['ai', 'label', 'account'],
+      },
+    },
+    {
+      name: 'vault',
+      description:
+        'The user\'s vault of ID numbers (passport, Social Security, driver\'s license, green card / USCIS number, date of birth, EIN/ITIN), read from their documents and confirmed by them, kept encrypted. You never see the numbers, only labels and last digits. list: what is kept. remove: one (key). read_shelf: offer to read the ID documents on their shelf into it. Forms: fill_form fills these fields from the vault itself after the user\'s OK, so never ask the user to say these numbers aloud.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'remove', 'read_shelf'] }, key: { type: 'string', enum: ['ssn', 'passport_number', 'passport_expiry', 'drivers_license', 'license_expiry', 'dob', 'ein', 'itin', 'a_number', 'green_card_number', 'green_card_expiry'] } }, required: ['action'] },
+    },
+    {
+      name: 'cancel_pending',
+      description:
+        'Call off everything still waiting for the user before it is sent: Send cards, chat pickers and hand-offs not typed yet. Use it at once when the user says a waiting send is wrong ("wrong ChatGPT", "not that chat", "don\'t send it", "cancel that"), then say it was called off and ask what to do instead. Never ask the user to find the card themselves.',
+      input_schema: { type: 'object', properties: {} },
+    },
+    {
       name: 'watson',
       description:
         'Control Watson itself: dashboard (opens Watson\'s window on a tab: today (the start page: today\'s events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, automations, brain, modes; widgets live on today), widget_gallery (Today\'s gallery: any widget at any size, cards and titled sections), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
@@ -970,6 +1031,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
             description: 'true when the user refers to an earlier AI answer ("send that to Claude", "ask Grok if this is right", "turn it into an email"): Watson pastes that full answer after the request, so do not copy it into request',
           },
           attach_files: ATTACH_FILES,
+          chat_title: { type: 'string', description: 'A chat in that AI by its title, when the user named one or Watson remembers which chat this kind of request goes to (e.g. "format tutoring report"). If it isn\'t found, the user is asked.' },
         },
         required: ['agent', 'request', 'sensitive', 'chat'],
       },
@@ -1024,7 +1086,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter', 'ai_account', 'read_selection', 'vault',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1053,6 +1115,10 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
     'Answer in the language the user spoke or wrote (Portuguese to Portuguese, Spanish to Spanish), whatever language the rest of this prompt is in.',
+    'When a request is unclear in a way that would change the result (which account or chat, which of several matches, tone, length, format, who it is for), ask one short question with ask_choices instead of guessing; when there\'s a sensible default, just do it.',
+    'Aloud, say a file by its plain name ("your Green Card"), never its extension, path or a technical error; numbers and codes only when the user asked for them.',
+    'Never stop at "I can\'t". When something isn\'t possible, say why in a few words and offer the closest thing you can do now, or the one step that would make it possible (a setting, a connection, a sign-in), as a question the user can answer with yes.',
+    'When the user has more than one account for an AI (the AI list shows them, e.g. "ChatGPT (work)"), use the one the request, the remembered chat or the account (an email or its domain) points to; if it\'s unclear, or a named chat isn\'t found, ask which account before sending anything.',
     'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
     'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
@@ -1530,7 +1596,11 @@ export class Brain {
         }
       }
       case 'music': {
-        const { action, query, kind, app } = MusicInput.parse(input)
+        const { action, query, kind, app, device } = MusicInput.parse(input)
+        if (action === 'device') {
+          const said = host.spotifyDevice ? await host.spotifyDevice(device ?? query ?? '') : 'Moving music to another speaker works with Spotify only.'
+          return outcome({ tool: name, status: /^Playing on/.test(said) ? 'done' : 'failed', what: device ?? 'the speaker', ...(/^Playing on/.test(said) ? {} : { why: said }) }, said)
+        }
         // Named: that app. Not named: a song goes to the default app; pause/next/resume to the one that's playing.
         const which: MusicApp = app === 'apple_music' ? 'music' : app === 'spotify' ? 'spotify' : action === 'play' && query ? settings.musicApp : await music.activeMusicApp(settings.musicApp)
         const label = which === 'music' ? 'Music' : 'Spotify'
@@ -2140,7 +2210,14 @@ export class Brain {
             const ok = await host.confirm(`${what} your Mac ${when}?`, 'Watson will warn you a minute before, and you can cancel it then.', 'Schedule it')
             if (!ok) return 'The user said no, so nothing was scheduled.'
           }
-          const item = automations.add({ action: a.do, value: a.value, time: a.time, date: a.date, repeat: a.repeat ?? 'once', label: a.label })
+          // A capture routine: the question then, a long dictation, the AI writes it up, review, copy.
+          let value = a.value
+          if (a.do === 'capture') {
+            const title = (a.label || a.value || 'Report').replace(/^(?:my|a|the)\s+/i, '').replace(/^./, (c) => c.toUpperCase()).slice(0, 60)
+            const agent = a.ai ? (settings.agents.find((x) => x.enabled && (x.id === a.ai!.toLowerCase() || x.name.toLowerCase() === a.ai!.toLowerCase() || (x.aliases ?? []).some((y) => y.toLowerCase() === a.ai!.toLowerCase())))?.id ?? 'watson') : 'watson'
+            value = JSON.stringify({ title, question: captureQuestion(title, settings.address, settings.userName ?? ''), agent, ...(a.chat ? { chat: a.chat } : {}), instruction: a.instruction?.trim() || defaultInstruction(title) })
+          }
+          const item = automations.add({ action: a.do, value, time: a.time, date: a.date, repeat: a.repeat ?? 'once', label: a.label })
           show()
           const kept = automations.list().some((x) => x.id === item.id && x.enabled)
           return outcome({ tool: name, status: kept ? 'done' : 'unverified', what: item.label }, `Created "${item.label}": ${describeSchedule(item.time, item.repeat, item.nextAt)}. Watson must be running for it to happen.`)
@@ -2219,6 +2296,28 @@ export class Brain {
         await host.pin(kind, params, p.screen ?? 'this')
         return `Pinned the ${name} widget to the ${typeof p.screen === 'number' ? `screen ${p.screen}` : p.screen === 'other' ? 'other screen' : p.screen === 'main' ? 'main screen' : 'screen'}. It refreshes on its own and can be dragged anywhere.`
       }
+      case 'read_selection': {
+        const t = host.selection ? await host.selection() : ''
+        return t.trim() ? `Selected text:\n<selection>\n${withoutSecrets(t)}\n</selection>` : 'Nothing is selected in their app. Ask them to select the text first (or to paste it).'
+      }
+      case 'ask_choices': {
+        const a = z.object({ question: z.string(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2).max(4) }).parse(input)
+        // The question is said (and shown as the reply); the card holds the answers, each sent back as the user's words.
+        host.addBlocks([{ type: 'choices', data: { options: a.options.map((o) => ({ title: o.title.slice(0, 80), ...(o.detail ? { detail: o.detail.slice(0, 120) } : {}), say: o.title.slice(0, 200) })) } }], { title: a.question.slice(0, 80) })
+        return 'Shown: the answers are on a card the user can tap or say. Ask the question aloud in one short sentence and stop there; their answer is their next message.'
+      }
+      case 'ai_account': {
+        const a = z.object({ ai: z.string(), label: z.string(), account: z.string() }).parse(input)
+        return host.addAccount ? host.addAccount(a.ai, a.label, a.account) : 'Not available here.'
+      }
+      case 'vault': {
+        const a = z.object({ action: z.enum(['list', 'remove', 'read_shelf']), key: z.string().optional() }).parse(input)
+        return host.vault ? host.vault(a.action, a.key) : 'Not available here.'
+      }
+      case 'cancel_pending': {
+        const said = host.cancelPending ? host.cancelPending() : 'Nothing was waiting to be sent.'
+        return said
+      }
       case 'watson': {
         const { action, tab } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute']), tab: z.string().optional() }).parse(input)
         if (!host.self) throw new Error('Not available here.')
@@ -2237,8 +2336,8 @@ export class Brain {
         }
       }
       case 'delegate': {
-        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot, attach_files } = DelegateInput.parse(input)
-        const note = await host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files)
+        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot, attach_files, chat_title } = DelegateInput.parse(input)
+        const note = await host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files, chat_title)
         return outcome(handoffOutcome(name, agent, note), note)
       }
       case 'look': {

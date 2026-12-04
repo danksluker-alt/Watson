@@ -3,6 +3,7 @@
 // logs tokens or what was searched.
 import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
+import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import { shell } from 'electron'
 import { authorizeUrl, spotifyClientId, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
@@ -119,6 +120,28 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * "Play it on Daniel's Echo Dot": moves what's playing to another Spotify Connect device by its name (the speaker, a
+ * phone, a TV), the same as Spotify's device button. Needs the connection (and Premium, as Spotify's own Connect does).
+ */
+export async function spotifyTransfer(name: string): Promise<string> {
+  if (!spotifyConnected()) return 'Moving music to another speaker needs the Spotify connection: Settings → Music → Connect Spotify. Then ask me again.'
+  const list = await devices()
+  if (!list.length) return "Spotify doesn't see any other speakers right now. Make sure the speaker is on and has Spotify open or set up, then ask again."
+  const want = name.toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9 ]+/g, ' ').trim()
+  const words = want.split(/\s+/).filter((w) => w.length > 1 && !['the', 'my', 'speaker', 'device'].includes(w))
+  const score = (d: Device) => {
+    const n = d.name.toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9 ]+/g, ' ')
+    return words.filter((w) => n.includes(w)).length / Math.max(1, words.length)
+  }
+  const best = [...list].sort((a, b) => score(b) - score(a))[0]
+  if (!best || score(best) < 0.5) return `I couldn't find "${name}" among your Spotify speakers. Spotify sees: ${list.map((d) => d.name).join(', ')}. Which one?`
+  const r = await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [best.id], play: true }) })
+  if (r.status === 403) return `Spotify only lets apps move music between speakers with Premium. You can switch to ${best.name} from the speaker icon in Spotify's playback bar.`
+  if (!r.ok && r.status !== 204 && r.status !== 202) return `Spotify didn't switch to ${best.name} (it answered ${r.status}).`
+  return `Playing on ${best.name} now.`
+}
+
 async function devices(): Promise<Device[]> {
   const r = await api('/me/player/devices')
   return r.ok ? (((await r.json()) as { devices: Device[] }).devices ?? []) : []
@@ -148,9 +171,12 @@ const macNow = () =>
  */
 async function playOnMac(uri: string, label: string, context: boolean): Promise<string | null> {
   if (!(await macSpotifyRunning())) {
+    // Not on this Mac at all (connected for the phone only): straight to the Web API, no waiting.
+    const home = process.env.HOME ?? ''
+    if (!['/Applications/Spotify.app', `${home}/Applications/Spotify.app`].some((p) => fs.existsSync(p))) return null
     execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], () => undefined)
     let up = false
-    for (let i = 0; i < 30 && !up; i++) {
+    for (let i = 0; i < 20 && !up; i++) {
       await sleepMs(400)
       // Ready once it answers at all (a fresh start has no current track yet, so only the player state is asked).
       up = await osascript('tell application "Spotify" to player state as string', 3000).then(() => true, () => false)
@@ -216,7 +242,7 @@ export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<str
     if (i >= 2 && nudged < 2) {
       nudged++
       if (nudged === 1 && device.type === 'Computer' && !process.env.WATSON_FAKE_OS) {
-        execFile('/usr/bin/osascript', ['-e', ours ? 'tell application "Spotify" to play' : `tell application "Spotify" to play track "${hit.uri}"`], () => undefined)
+        execFile('/usr/bin/osascript', ['-e', ours ? 'tell application "Spotify" to play' : `tell application "Spotify" to play track "${hit.uri.replace(/[^\w:.-]/g, '')}"`], () => undefined)
       } else if (ours) await api(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, { method: 'PUT' }).catch(() => null)
       else await play().catch(() => null)
     }

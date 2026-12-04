@@ -19,6 +19,7 @@ export { joinNames }
 import type { Helper } from './helper'
 import { getSettings } from './settings'
 import { askAgentCli } from './backgroundAi'
+import { chromeAsk } from './chromeChat'
 import { matchAgent, modesOf, withModes } from '@shared/aiApps'
 import type { Store } from './store'
 import { AwakeClock, type PendingHandoff, type PendingHandoffs } from './durableHandoffs'
@@ -652,6 +653,32 @@ export class Delegations {
       // answer from the same AI (that exchange goes along, since the CLI keeps no chat). A failure says so and opens
       // nothing: the app is never taken over behind your back ("try again" runs it again).
       const named = opts.chatTitle?.trim()
+      // A second account of an AI website ("ChatGPT (work)"): in Chrome, in the tab signed in with that account, in the
+      // background (chromeChat.ts). It opens a window only to sign in; a failure says what to do and types nothing else.
+      if (agent.kind === 'web' && agent.account && !this.stale(gen) && !this.called.has(jobId)) {
+        const act = this.deps.store.activity(`Asking ${agent.name} in the background`)
+        this.update(jobId, { status: 'sending', via: 'in Chrome, in the background' })
+        this.asking.add(jobId)
+        try {
+          const text = await chromeAsk(agent.account, prompt, named ?? this.lastChat.get(agent.id)?.title, signal)
+          this.asking.delete(jobId)
+          this.deps.store.finishActivity(act, 'done', `${agent.name} answered`)
+          if (this.stale(gen) || this.called.has(jobId)) return
+          this.update(jobId, { status: 'reading', reply: text, via: 'in Chrome, in the background' })
+          console.log(`[watson] hand-off to ${agent.name} answered in Chrome in the background`)
+          await this.finish(jobId, agent, prompt, text, gen)
+        } catch (e) {
+          this.asking.delete(jobId)
+          this.deps.store.finishActivity(act, 'error')
+          if (this.stale(gen) || this.called.has(jobId)) return
+          const why = (e instanceof Error ? e.message : String(e)).slice(0, 400)
+          console.warn(`[watson] ${agent.name} in Chrome: ${why.slice(0, 120)}`)
+          this.update(jobId, { status: 'failed', error: why })
+          this.deps.failed?.({ agentId: agent.id, prompt })
+          this.deps.announce(why, null)
+        }
+        return
+      }
       const prior = this.background.get(agent.id)
       const followUp = Boolean(prior && Date.now() - prior.at < 30 * 60_000 && (chat === 'current' || chat === 'auto'))
       const plain = !this.images.has(jobId) && !this.job(jobId)?.files?.length && !named && !agent.mode && (chat === 'new' || (chat === 'auto' && !this.lastChat.get(agent.id)) || followUp)

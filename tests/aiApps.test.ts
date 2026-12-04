@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp, matchAgent, modesOf, reconcileInstalled, withModes } from '../src/shared/aiApps.ts'
+import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp, matchAgent, modesOf, reconcileInstalled, withModes, accountAgent, agentForAccount } from '../src/shared/aiApps.ts'
 import type { AgentTarget } from '../src/shared/types.ts'
 
 const presets: AgentTarget[] = [
@@ -130,4 +130,18 @@ test('an AI whose Mac app is missing goes to its other app or its website; chose
   assert.equal(next[3], agents[3])
   assert.equal(reconcileInstalled(agents.slice(2), ['com.anthropic.claudefordesktop']), null)
   assert.equal(reconcileInstalled(agents, null), null)
+})
+
+test('a second account is its own agent, never folded into the main one', () => {
+  const r = accountAgent(ASSISTANTS.map((x) => ({ id: x.id, name: x.name, kind: 'web' as const, url: x.url, enabled: x.id === 'chatgpt' })), 'ChatGPT', 'work', 'train.missionary.org')!
+  assert.equal(r.agent.id, 'chatgpt-work')
+  assert.equal(r.agent.name, 'ChatGPT (work)')
+  assert.equal(r.agent.account, 'train.missionary.org')
+  const folded = foldAgents(r.agents, 'claude').agents
+  assert.ok(folded.find((a) => a.id === 'chatgpt-work'), 'folded away')
+  assert.ok(folded.find((a) => a.id === 'chatgpt' && !a.account))
+  assert.equal(matchAgent(folded, 'my work ChatGPT')?.id, 'chatgpt-work')
+  assert.equal(agentForAccount(folded, 'use my google calendar through train.missionary.org')?.id, 'chatgpt-work')
+  assert.equal(agentForAccount(folded, 'what is the weather'), undefined)
+  assert.equal(reconcileInstalled(folded, []), null)
 })

@@ -1,7 +1,7 @@
 // The toolbox: one shortcut opens the island into a tabbed panel of Watson's live tools (now playing, your AIs, alerts,
 // clipboard, shelf, reminders, calendar, timers). Everything here is read locally; nothing calls the model. Pure rules
 // (counts, filters, groupings) are in shared/toolbox.ts. The last tab is remembered in memory only.
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { CalEvent, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
@@ -27,7 +27,9 @@ import {
   filterFiles,
   KIND_WORD,
   monthCells,
-  QUICK_TIMERS,
+  recentAi,
+  TIMER_PRESETS,
+  KEEP_HANDY,
   shelfLine,
   TAB_LABEL,
   tabCounts,
@@ -57,6 +59,7 @@ const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
   reminders: Checklist,
   calendar: Calendar,
   timer: Hourglass,
+  prompter: TextLines,
 }
 
 /** Now playing as a little music widget: the cover (the last song's, even when nothing plays), title, artist, controls. */
@@ -207,13 +210,14 @@ export function Toolbox({ s }: { s: UIState }) {
       </div>
       <div className="tb-body" id="tb-body" role="tabpanel" aria-label={TAB_LABEL[tab]}>
         {tab === 'home' && <HomeTab s={s} ai={ai} />}
-        {tab === 'ai' && <AiTab items={ai} />}
+        {tab === 'ai' && <AiTab items={ai} s={s} />}
         {tab === 'alerts' && <AlertsTab list={alerts} />}
         {tab === 'clipboard' && <ClipsTab data={clips} />}
         {tab === 'shelf' && <ShelfTab s={s} />}
         {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
         {tab === 'calendar' && <CalendarTab />}
         {tab === 'timer' && <TimerTab s={s} />}
+        {tab === 'prompter' && <PrompterTab />}
       </div>
     </div>
   )
@@ -455,9 +459,9 @@ function useCardDrag(ref: RefObject<HTMLDivElement | null>, onDrop: (order: Tool
 
 // ---------- AI work ----------
 
-function AiTab({ items }: { items: AiItem[] }) {
+function AiTab({ items, s }: { items: AiItem[]; s: UIState }) {
   const now = useNow(items.length > 0, 1000)
-  if (!items.length) return <Empty>No AI is working right now</Empty>
+  if (!items.length) return <RecentAi s={s} />
   return (
     <div className="tb-scroll tb-ai-list">
       {items.map((it) => (
@@ -487,7 +491,38 @@ function AiTab({ items }: { items: AiItem[] }) {
           </div>
         </div>
       ))}
+      <RecentAi s={s} n={2} inline />
     </div>
+  )
+}
+
+/** Nothing running: the last work your AIs finished (what was asked, how it ended, its last line). */
+function RecentAi({ s, n = 4, inline = false }: { s: UIState; n?: number; inline?: boolean }) {
+  const now = useNow(true, 30_000)
+  const done = recentAi(s.jobs, s.coding?.sessions ?? [], n)
+  if (!done.length) return inline ? null : <Empty>No AI is working right now</Empty>
+  const Wrap = inline ? Fragment : 'div'
+  return (
+    <Wrap {...(inline ? {} : { className: 'tb-scroll tb-ai-list' })}>
+      <div className="tb-sub tb-recent-head">Recently finished</div>
+      {done.map((d) => (
+        <div key={d.key} className="tb-card tb-ai-row done" data-ok={d.ok ? '' : undefined}>
+          <AgentMark name={d.mark} size={26} />
+          <div className="tb-ai-text">
+            <div className="tb-line">
+              {d.agent}
+              {d.project ? ` · ${d.project}` : ''}
+            </div>
+            <div className="tb-task one">{d.task}</div>
+            {d.line && <div className="tb-done-line one">{d.line}</div>}
+          </div>
+          <div className="tb-ai-side">
+            <span className={d.ok ? 'tb-done-mark ok' : 'tb-done-mark'}>{d.ok ? <Check size={10} /> : <Close size={8} />}</span>
+            <span className="tb-time">{agoShort(d.at, now)}</span>
+          </div>
+        </div>
+      ))}
+    </Wrap>
   )
 }
 
@@ -637,7 +672,51 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
 function ShelfTab({ s }: { s: UIState }) {
   const [filter, setFilter] = useState<FileFilter>('all')
   const files = s.shelf ?? []
-  if (!files.length) return <div title="Drop files on the pill to keep them here"><Empty>Nothing on the shelf</Empty></div>
+  const [over, setOver] = useState(false)
+  const [sure, setSure] = useState(false)
+  useEffect(() => {
+    if (!sure) return
+    const t = setTimeout(() => setSure(false), 3000)
+    return () => clearTimeout(t)
+  }, [sure])
+  // Files dropped right here (from Finder, a screenshot's thumbnail) join the shelf.
+  const dropProps = {
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setOver(true)
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false)
+    },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setOver(false)
+      const paths = Array.from(e.dataTransfer.files).map((f) => window.watson.files.pathFor(f)).filter(Boolean)
+      if (paths.length) window.watson.shelfAdd(paths)
+    },
+  }
+  if (!files.length)
+    return (
+      <div className={over ? 'tb-shelf-empty over' : 'tb-shelf-empty'} {...dropProps}>
+        <span className="tb-shelf-ic">
+          <ShelfTray size={22} />
+        </span>
+        <div className="tb-shelf-title">Drop files here</div>
+        <button className="tb-btn wide" onClick={() => void window.watson.shelfPick()}>
+          Add files…
+        </button>
+        <div className="tb-handy" aria-label="Keep handy">
+          {KEEP_HANDY.map((d) => (
+            <button key={d} className="tb-handy-chip" onClick={() => void window.watson.shelfPick(d)}>
+              + {d}
+            </button>
+          ))}
+        </div>
+      </div>
+    )
   const c = fileCounts(files)
   const shown = filterFiles(files, filter)
   return (
@@ -650,9 +729,24 @@ function ShelfTab({ s }: { s: UIState }) {
           <button className="tb-btn wide" onClick={() => window.watson.shelfAsk()}>
             <Sparkle size={11} /> Ask Watson
           </button>
+          <button className="tb-btn" onClick={() => void window.watson.shelfPick()} title="Add files" aria-label="Add files">
+            +
+          </button>
         </div>
+        <button
+          className={sure ? 'tb-btn quiet tb-shelf-clear sure' : 'tb-btn quiet tb-shelf-clear'}
+          onClick={() => {
+            // Two steps: the first click asks (it names how many), a second within 3 s clears.
+            if (!sure) return setSure(true)
+            setSure(false)
+            window.watson.shelfClear()
+          }}
+          onBlur={() => setSure(false)}
+        >
+          {sure ? `Clear all ${files.length}?` : 'Clear'}
+        </button>
       </div>
-      <div className="tb-side">
+      <div className={over ? 'tb-side over' : 'tb-side'} {...dropProps}>
         <Chips
           items={[
             { id: 'all' as FileFilter, label: 'All', count: c.all },
@@ -677,6 +771,9 @@ function ShelfTab({ s }: { s: UIState }) {
               >
                 <span className="tb-file-thumb">{f.thumb ? <img src={f.thumb} alt="" draggable={false} /> : <KindBadge kind={f.kind} large />}</span>
                 <span className="tb-file-name">{f.name}</span>
+                <button className="tb-file-x" onClick={() => window.watson.shelfRemove(f.path)} aria-label={`Remove ${f.name}`} title="Remove from the shelf">
+                  <Close size={7} />
+                </button>
                 <span className="tb-line">
                   {KIND_WORD[f.kind]}
                   {f.size > 0 ? ` · ${sizeLabel(f.size)}` : ''}
@@ -723,7 +820,10 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
   const tick = (r: Reminder) => {
     setDone((d) => new Set(d).add(r.id))
     setError('')
-    void window.watson.completeReminder(r.title, r.id).then((res) => {
+    void window.watson
+      .completeReminder(r.title, r.id)
+      .catch(() => ({ ok: false, error: 'Couldn’t check it off.' }))
+      .then((res) => {
       // It comes back with the reason, never silently.
       if (!res.ok) {
         setDone((d) => new Set([...d].filter((x) => x !== r.id)))
@@ -949,6 +1049,11 @@ function CalendarTab() {
 
 function TimerTab({ s }: { s: UIState }) {
   const now = useNow(s.timers.length > 0, 1000)
+  const [mins, setMins] = useState(lastMinutes)
+  const pick = (m: number) => {
+    lastMinutes = Math.max(1, Math.min(180, m))
+    setMins(lastMinutes)
+  }
   // A double click never starts the same timer twice.
   const lastStart = useRef(0)
   const start = (m: number) => {
@@ -962,31 +1067,136 @@ function TimerTab({ s }: { s: UIState }) {
     const m = Math.floor((sec % 3600) / 60)
     return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}` : `${m}:${String(sec % 60).padStart(2, '0')}`
   }
+  // The soonest timer fills the dial; with none, the dial shows the length you're about to start.
+  const next = [...s.timers].filter((t) => t.kind !== 'alarm').sort((a, b) => a.endsAt - b.endsAt)[0]
+  const total = next ? Math.max(1000, next.durationSec * 1000) : 1
+  const frac = next ? Math.max(0, Math.min(1, (next.endsAt - now) / total)) : mins / 60
+  const R = 46
+  const C = 2 * Math.PI * R
   return (
-    <div className="tb-timer">
-      <div className="tb-quick">
-        <span className="tb-sub">Start a timer</span>
-        {QUICK_TIMERS.map((m) => (
-          <button key={m} className="tb-btn wide" onClick={() => start(m)}>
-            {m} min
+    <div className="tb-timer2">
+      <div className="tb-card tb-dial-card">
+        <svg viewBox="0 0 110 110" className="tb-dial" aria-hidden>
+          <circle cx="55" cy="55" r={R} className="tb-dial-track" />
+          <circle cx="55" cy="55" r={R} className="tb-dial-fill" strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(1, frac))} transform="rotate(-90 55 55)" />
+        </svg>
+        <div className="tb-dial-mid">
+          {next ? (
+            <>
+              <div className="tb-dial-time">{left(next.endsAt)}</div>
+              <div className="tb-sub one">{next.label || 'Timer'}</div>
+            </>
+          ) : (
+            <>
+              <div className="tb-dial-time">
+                <button className="tb-dial-step" onClick={() => pick(mins - (mins > 10 ? 5 : 1))} aria-label="Less">
+                  −
+                </button>
+                {mins}
+                <button className="tb-dial-step" onClick={() => pick(mins + (mins >= 10 ? 5 : 1))} aria-label="More">
+                  +
+                </button>
+              </div>
+              <div className="tb-sub">minutes</div>
+            </>
+          )}
+        </div>
+        {next ? (
+          <button className="tb-btn wide tb-dial-go" onClick={() => window.watson.cancelTimer(next.id)}>
+            Cancel
           </button>
-        ))}
+        ) : (
+          <button className="tb-btn wide primary tb-dial-go" onClick={() => start(mins)}>
+            <Play size={10} /> Start
+          </button>
+        )}
       </div>
-      {s.timers.length ? (
-        <div className="tb-scroll tb-grid timers">
-          {s.timers.map((t) => (
-            <div key={t.id} className="tb-card tb-timer-card" data-kind={t.kind}>
-              <div className="tb-cap">{t.label || (t.kind === 'alarm' ? 'Alarm' : 'Timer')}</div>
-              <div className="tb-clock-time">{t.kind === 'alarm' ? new Date(t.endsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : left(t.endsAt)}</div>
-              <button className="tb-btn tb-timer-x" onClick={() => window.watson.cancelTimer(t.id)} aria-label={`Cancel ${t.label || 'the timer'}`} title="Cancel">
-                <Close size={9} />
-              </button>
-            </div>
+      <div className="tb-side">
+        <div className="tb-presets">
+          {TIMER_PRESETS.map((m) => (
+            <button key={m} className={m === mins && !next ? 'tb-preset on' : 'tb-preset'} onClick={() => (next ? start(m) : pick(m))} onDoubleClick={() => start(m)}>
+              <b>{m >= 60 ? m / 60 : m}</b>
+              <span>{m >= 60 ? 'hour' : 'min'}</span>
+            </button>
           ))}
         </div>
-      ) : (
-        <Empty>No timers running</Empty>
-      )}
+        {s.timers.length > (next ? 1 : 0) ? (
+          <div className="tb-scroll tb-grid timers">
+            {s.timers
+              .filter((t) => t.id !== next?.id)
+              .map((t) => (
+                <div key={t.id} className="tb-card tb-timer-card" data-kind={t.kind}>
+                  <div className="tb-cap">{t.label || (t.kind === 'alarm' ? 'Alarm' : 'Timer')}</div>
+                  <div className="tb-clock-time">{t.kind === 'alarm' ? new Date(t.endsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : left(t.endsAt)}</div>
+                  <button className="tb-btn tb-timer-x" onClick={() => window.watson.cancelTimer(t.id)} aria-label={`Cancel ${t.label || 'the timer'}`} title="Cancel">
+                    <Close size={9} />
+                  </button>
+                </div>
+              ))}
+          </div>
+        ) : (
+          <div className="tb-focus-row">
+            <button className="tb-card tb-focus" onClick={() => start(25)}>
+              <b>Focus</b>
+              <span>25 min</span>
+            </button>
+            <button className="tb-card tb-focus" onClick={() => start(5)}>
+              <b>Break</b>
+              <span>5 min</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+let lastMinutes = 10
+
+// ---------- Prompter: paste a script, then Start (it opens wide under the notch; Space plays, Esc closes) ----------
+
+/** What you typed in the Prompter tab, kept while the toolbox lives (switching tabs never loses it). */
+let prompterDraft: { text: string; title: string } | null = null
+
+function PrompterTab() {
+  const [text, setTextState] = useState<string | null>(prompterDraft?.text ?? null)
+  const [title, setTitleState] = useState(prompterDraft?.title ?? '')
+  const setText = (t: string) => {
+    prompterDraft = { text: t, title: prompterDraft?.title ?? title }
+    setTextState(t)
+  }
+  const setTitle = (t: string) => {
+    prompterDraft = { text: prompterDraft?.text ?? text ?? '', title: t }
+    setTitleState(t)
+  }
+  useEffect(() => {
+    if (prompterDraft) return
+    void window.watson.prompter
+      .last()
+      .then((l) => {
+        setTextState(l.text)
+        setTitleState(l.title)
+      })
+      .catch(() => setTextState(''))
+  }, [])
+  // Esc in a box with words in it only leaves the box (it never closes the toolbox and its script with it).
+  const keepEsc = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape' && (e.currentTarget as HTMLInputElement).value) {
+      e.stopPropagation()
+      ;(e.currentTarget as HTMLElement).blur()
+    }
+  }
+  if (text === null) return null
+  const words = text.split(/\s+/).filter(Boolean).length
+  return (
+    <div className="tb-prompter">
+      <input className="tb-prompter-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" spellCheck={false} onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
+      <textarea className="tb-prompter-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste or type your script" onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
+      <div className="tb-foot">
+        <span className="tb-sub">{words ? `${words.toLocaleString()} words · about ${Math.max(1, Math.round(words / 140))} min` : ' '}</span>
+        <button className="tb-btn wide primary" disabled={!text.trim()} onClick={() => window.watson.prompter.start(text, title)}>
+          <Play size={10} /> Start
+        </button>
+      </div>
     </div>
   )
 }

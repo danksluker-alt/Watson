@@ -17,3 +17,11 @@ test('other text is left alone', () => {
   assert.equal(spokenUnits('Room 4F at 3pm'), 'Room 4F at 3pm')
   assert.equal(spokenUnits('a 45 degree angle'), 'a 45 degree angle')
 })
+
+test('file names are said without their extension; code names and paths are not read out', () => {
+  assert.equal(spokenUnits('I read Green Card.pdf for you.'), 'I read Green Card for you.')
+  assert.equal(spokenUnits('Saved Passport scan.JPG and W-2 2025.pdf.'), 'Saved Passport scan and W-2 2025.')
+  assert.equal(spokenUnits("I couldn't read it: pdf.text timed out"), "I couldn't read it: it timed out")
+  assert.equal(spokenUnits('It is in /Users/daniel/Documents/report.pdf now'), 'It is in that file now')
+  assert.equal(spokenUnits('Visit chatgpt.com later'), 'Visit chatgpt.com later')
+})

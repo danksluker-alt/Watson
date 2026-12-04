@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { copyableText } from '@shared/quick'
+import { Check, Clipboard } from '../components/Icons'
 import { ElicitCard } from './Elicit'
 import { AgentAskCard } from './AgentAsk'
 import { RecordAskCard, RecordingCard } from './Recording'
@@ -32,6 +35,7 @@ export function BlockView({ block }: { block: Block }) {
     case 'text':
       return (
         <div className="card text-card">
+          <CardCopy text={block.markdown} />
           <Markdown text={block.markdown} />
         </div>
       )
@@ -128,6 +132,8 @@ export function BlockView({ block }: { block: Block }) {
       return <ConnectCard data={block.data} />
     case 'spotifyConnect':
       return <SpotifyCard />
+    case 'captureOffer':
+      return <CaptureOfferCard id={block.id} question={block.question} detail={block.detail} yes={block.yes} no={block.no} />
     case 'videos':
       return <VideosCard data={block.data} />
     case 'image':
@@ -212,5 +218,54 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
         </motion.div>
       ))}
     </div>
+  )
+}
+
+/** "Shift report today, sir?": Yes opens the mic for a long dictation; or Watson offering to make it a routine. */
+function CaptureOfferCard({ id, question, detail, yes, no }: { id: string; question: string; detail?: string; yes: string; no: string }) {
+  const [done, setDone] = useState(false)
+  const answer = (v: boolean) => {
+    if (done) return
+    setDone(true)
+    window.watson.captureAnswer(id, v)
+  }
+  return (
+    // The question itself is Watson's words just above (spoken and shown once): the card holds the answer buttons.
+    <div className="card capture-offer" aria-label={question}>
+      {detail && <div className="muted small">{detail}</div>}
+      <div className="capture-actions">
+        <button className="btn" disabled={done} onClick={() => answer(false)}>
+          {no}
+        </button>
+        <button className="btn primary" disabled={done} onClick={() => answer(true)}>
+          {yes}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Copy for a whole written answer (notes, a draft, a summary): a small button in the card's corner. What's copied reads
+ * well when pasted: no Markdown marks, links as their titles (copyableText, the same as "copy it").
+ */
+export function CardCopy({ text, min = 60 }: { text: string; min?: number }) {
+  const [done, setDone] = useState(false)
+  if (text.trim().length < min) return null
+  return (
+    <button
+      type="button"
+      className={done ? 'card-copy done' : 'card-copy'}
+      aria-label={done ? 'Copied' : 'Copy all of it'}
+      title={done ? 'Copied' : 'Copy'}
+      onClick={() => {
+        window.watson.copyText(copyableText(text))
+        setDone(true)
+        setTimeout(() => setDone(false), 1500)
+      }}
+    >
+      {done ? <Check size={12} /> : <Clipboard size={12} />}
+      <span>{done ? 'Copied' : 'Copy'}</span>
+    </button>
   )
 }

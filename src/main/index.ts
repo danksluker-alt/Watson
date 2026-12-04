@@ -34,7 +34,7 @@ import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
 import { appScript, osascript, runOs, asString } from './tools/os'
-import type { AutomationItem, CalEvent } from '@shared/types'
+import type { AgentTarget, AutomationItem, CalEvent } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
@@ -52,7 +52,7 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, reconcileInstalled, withModes } from '@shared/aiApps'
+import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
@@ -97,14 +97,19 @@ import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type 
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
-import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
+import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady, spotifyTransfer } from './spotifyApi'
 import { matchVideo } from '@shared/video'
+import { findIds, fromLines, ID_DOC, masked, toLines, VAULT_KEYS, VAULT_LABEL, vaultKeyFor, type VaultKey } from '@shared/vault'
+import { vaultGet, vaultList, vaultRemove, vaultSet } from './vault'
+import { captureQuestion, capturePrompt, captureSuggestion, clock12, defaultInstruction, parseCapture, REPORT, type CaptureOffer, type CaptureSpec } from '@shared/capture'
+import { chromeAsk } from './chromeChat'
+import { askAgentCli } from './backgroundAi'
 import { controlVideo } from './tools/video'
 import { looksForeign } from '@shared/language'
 import { isClientId, type SpotifyKind } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
 import { pillScale } from '@shared/pillScale'
-import { ALL_DONE_LINE, focusLine, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
+import { ALL_DONE_LINE, focusLine, pickSurprise, streakThanks, surpriseOk, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -240,6 +245,10 @@ if (TEST_MOTION) {
 
 function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions): BrowserWindow {
   const win = new BrowserWindow({
+    // The first click on a Watson window that isn't in front does what it was aimed at (a tab, a button) instead of only
+    // bringing the window forward: the dashboard opened from the notch is often not the key window, and its first click
+    // was being swallowed, so buttons felt hard to click.
+    acceptFirstMouse: true,
     ...opts,
     ...(INVISIBLE ? { focusable: false } : {}),
     webPreferences: { preload: PRELOAD(), sandbox: true, contextIsolation: true, backgroundThrottling: !INVISIBLE },
@@ -595,8 +604,13 @@ function stopAwake(quiet = false) {
 }
 
 /** Arithmetic, focus sessions and keeping awake, recognised and done on this Mac. True when handled. */
+/** A video command that found no video: its words go to the model once, without matching it again. */
+let skipVideoFor = ''
+
 function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   const done = (said: string, panel: Panel | null) => {
+    // Files attached to this request don't wait around for a later, unrelated one.
+    droppedForTurn = []
     supersedeTurn()
     if (store.state.phase !== 'idle') goIdle()
     if (panel) {
@@ -710,8 +724,22 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     )
   }
   // A YouTube video in the browser: "skip 20 seconds", "go back 10 seconds", "pause the video" (no model call).
-  const vid = matchVideo(text)
-  if (vid) return later(controlVideo(vid, helper).then((r) => ({ said: r.said, panel: null })), done)
+  const vid = skipVideoFor === text ? null : matchVideo(text)
+  skipVideoFor = ''
+  if (vid) {
+    // "Rewind 30", "skip ahead" without the word video: with no YouTube to control, Watson's model takes it (a podcast,
+    // another app), instead of answering "No YouTube video is open".
+    const soft = !/\b(video|youtube|clip)\b/i.test(text)
+    return later(
+      controlVideo(vid, helper).then((r) => {
+        if (r.ok || !soft) return { said: r.said, panel: null }
+        skipVideoFor = text
+        void handleUtterance(text, mode)
+        return { said: '', panel: null }
+      }),
+      done,
+    )
+  }
   const tune = matchMusic(text)
   // A bare "pause" / "resume" with no song playing (or paused) is for the video you're watching.
   if ((tune === 'pause' && !store.state.nowPlaying?.playing) || (tune === 'resume' && !store.state.nowPlaying)) {
@@ -970,6 +998,21 @@ function delight(trick: Trick, line?: string) {
   console.log(`[watson] little moment: ${trick}`)
 }
 
+/**
+ * Now and then, out of the blue, Watson does a little something (a wink, a peekaboo, a twirl, rarely a dance with a soft
+ * chirp): checked every 10 minutes, only while idle with nothing on screen, never hidden, in a Focus or while recording,
+ * at most one every 75 minutes and only by a small chance, so it stays a surprise and never a habit.
+ */
+let lastSurprise = Date.now()
+setInterval(() => {
+  const s = store.state
+  const now = Date.now()
+  const idle = s.phase === 'idle' && !s.panel && !s.draft && !s.confirm && !s.toolbox && !s.prompter && !s.trick && !responding
+  if (!surpriseOk({ idle, hidden: Boolean(s.veiled || getSettings().hidden), focus: Boolean(s.focus?.name), recording: Boolean(s.recording), lastAt: lastSurprise, now, roll: Math.random() })) return
+  lastSurprise = now
+  delight(pickSurprise(Math.random()))
+}, 10 * 60_000).unref?.()
+
 /** Where macOS saves screenshots (the Screenshot app's setting, else the Desktop). */
 async function screenshotFolder(): Promise<string> {
   try {
@@ -1074,7 +1117,10 @@ function startDropWatch() {
     const b = win.getBounds()
     const cx = b.x + store.state.layout.centerX
     const top = b.y + 4
-    const near = Math.abs(p.x - cx) < 190 && p.y >= top - 30 && p.y <= top + 150
+    // Opens well before the very top (where macOS slides menu bars and tabs down), and once open stays open over a wider
+    // area around the zone, so a file can be brought in and let go without aiming at the screen's edge.
+    const open = Boolean(store.state.dropTarget)
+    const near = Math.abs(p.x - cx) < (open ? 340 : 260) && p.y >= top - 30 && p.y <= top + (open ? 330 : 260)
     if (near !== Boolean(store.state.dropTarget)) {
       store.set({ dropTarget: near })
       win.setIgnoreMouseEvents(!near && !hovered, { forward: true })
@@ -1403,7 +1449,8 @@ function createOverlay() {
       if (overlay && !overlay.isDestroyed() && !overlay.isFocused() && !hovered) {
         parkDraft()
         if (store.state.shelfOpen) store.set({ shelfOpen: false })
-        if (store.state.toolbox) store.set({ toolbox: false })
+        // The toolbox stays open when you click elsewhere (to copy something, to look): Esc, its ×, or the shortcut
+        // again closes it.
       }
     }, 800),
   )
@@ -1555,7 +1602,16 @@ const creations = new Creations()
 /** The skills library: every app's SKILL.md skills on this Mac, plus Watson's own (skills.ts). */
 const skills = new Skills()
 /** Files kept on the pill to drag out later. */
-const shelf = new Shelf((items) => store.set({ shelf: items, ...(items.length ? {} : { shelfOpen: false }) }))
+// The pill says "4 on the shelf" for a few seconds when something was just added (shelfAt), then lets it go: the
+// shelf itself is always in the toolbox.
+// (The count is kept apart: the shelf changes its list in place, so the store's copy already has the new length.)
+let shelfCount = -1
+const shelf = new Shelf((items) => {
+  const grew = shelfCount >= 0 && items.length > shelfCount
+  shelfCount = items.length
+  store.set({ shelf: [...items], ...(grew ? { shelfAt: Date.now() } : {}), ...(items.length ? {} : { shelfOpen: false }) })
+})
+shelfCount = shelf.list().length
 /** The glow at the text cursor while dictating into another app. */
 const caretGlow = new CaretGlow(() => (helper.ready ? helper : null))
 if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonCaret?: () => unknown }).__watsonCaret = () => caretGlow.at
@@ -1926,6 +1982,18 @@ function parkDraftNow() {
   store.set({ draft: null, ...(text || files.length ? { parked: { text: store.state.parked && text ? `${store.state.parked.text}\n\n${text}` : text || store.state.parked?.text || '', at: Date.now(), ...(files.length ? { files } : {}) } } : {}) })
 }
 
+/** Enter pressed while the typing box's mic was on: send as soon as the last words arrive. */
+let sendAfterFinal = false
+
+/** An empty typing box, focused, with the app you were in remembered (for "type it there"). */
+function openComposer() {
+  void rememberInsertTarget()
+  store.set({ draft: { id: ++draftSeq, text: '' }, expanded: true, tucked: false, held: false, toolbox: false, capture: 'review', panel: null, reply: '' })
+  if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
+  liveOverlay()?.focus()
+  console.log('[watson] typing box opened')
+}
+
 function openDraft() {
   const p = store.state.parked
   if (!p || store.state.draft) return
@@ -2029,7 +2097,8 @@ function registerHotkeys() {
 /**
  * The toolbox (its shortcut, the menus): the island opens into a tabbed panel of live tools (src/renderer/src/Toolbox.tsx,
  * rules in shared/toolbox.ts). Local reads only, never a model call. No argument = toggle. It takes keyboard focus so
- * ←/→, 1–8 and Esc work at once; clicking away, Esc, the talk shortcut or a dismiss close it.
+ * ←/→, 1–9 and Esc work at once; it stays open when you click elsewhere, and Esc, its ×, the shortcut again, the talk
+ * shortcut or a dismiss close it. A hidden Watson comes down for it (veil.ts atRest).
  */
 function toggleToolbox(open = !store.state.toolbox) {
   if (!open) {
@@ -2085,6 +2154,8 @@ async function prompterFromNote(name: string): Promise<{ words: number; title: s
   return { words: note.text.split(/\s+/).filter(Boolean).length, title: note.title }
 }
 // The e2e run opens it with a script (false closes it).
+if (INVISIBLE) Object.assign(globalThis, { __watsonVault: (paths: string[], hint?: string) => offerVault(paths, hint) })
+if (INVISIBLE) Object.assign(globalThis, { __watsonCapture: (spec: CaptureSpec) => offerCapture(spec) })
 if (INVISIBLE) Object.assign(globalThis, { __watsonPrompter: (text?: string | false, title?: string) => (text === false ? closePrompter() : void openPrompter(text ? { text, title } : undefined)) })
 
 // ---------------- Voice flow ----------------
@@ -2354,7 +2425,10 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
   adoptedWake = opts.adopt !== undefined
-  if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
+  // Echo cancellation only when Watson may be talking while you do (live talk, a listen during its voice): a plain request
+  // starts on the running mic at once instead of waiting ~1.5 s for it to be rebuilt.
+  const echo = liveTalk || speakingActive || kind === 'watch'
+  if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, echo, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
     if (typeof (r as { echo?: unknown } | undefined)?.echo === 'boolean') echoCancel = (r as { echo: boolean }).echo
     if (seq !== listenSeq) return
     if (typeof r?.session === 'number') listenSession = Math.max(r.session, typeof listenSession === 'number' ? listenSession : 0)
@@ -2401,6 +2475,8 @@ function stopListening(cancel: boolean) {
 }
 
 function goIdle() {
+  captureNow = null
+  sendAfterFinal = false
   // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
   if (liveTalk) console.log(`[watson] live talk ended (${(new Error().stack ?? '').split('\n')[2]?.trim().split(' ')[1] ?? '?'})`)
   clearTimer('noSpeech')
@@ -2793,7 +2869,11 @@ function onHelperEvent(e: HelperEvent) {
       // are words from an earlier session that arrive after a new listen started.
       if (!listening || !fromThisListen(e.session)) break
       // The whole request, not only the part after the recognizer's last fresh start (see heardText.ts).
-      {
+      // Heard in your second language: those words stand alone (the main recognizer's partials were in another language
+      // and would be glued in front of them).
+      const otherLang = Boolean(e.lang && e.lang !== getSettings().speechLocale)
+      if (otherLang) heardSoFar = emptyHeard()
+      if (!otherLang) {
         const whole = mergeHeard(heardSoFar, adoptedWake ? withoutWake(e.text) : e.text).full
         if (whole.length > e.text.length) console.log(`[watson] kept the earlier part of a long request (${whole.split(/\s+/).length} words in all)`)
         e = { ...e, text: whole }
@@ -2847,7 +2927,22 @@ function onHelperEvent(e: HelperEvent) {
       if (pttListen && ptt.kind !== 'idle') ptt = pttIdle()
       pttListen = false
       e = { ...e, text: applyWordbook(e.text, book, { snippets: store.state.capture === 'review' }) }
-      if (store.state.capture === 'review') appendDraft(e.text)
+      // A capture routine's dictation: written up by the AI, never put in the draft.
+      if (captureNow) {
+        const spec = captureNow
+        captureNow = null
+        void processCapture(spec, e.text)
+        break
+      }
+      if (store.state.capture === 'review') {
+        appendDraft(e.text)
+        // Enter was pressed while the mic was on: the words go now, together with what was typed.
+        if (sendAfterFinal) {
+          sendAfterFinal = false
+          const d = store.state.draft
+          if (d?.text.trim()) void submitDraft(d.text, 'watson')
+        }
+      }
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
       // Heard without the key: the model may answer <silent> when it clearly wasn't for Watson. In live talk that never
       // ends the conversation (see afterSpeech and the SILENT branch): it's a call, Watson just stays quiet.
@@ -2900,6 +2995,12 @@ function onHelperEvent(e: HelperEvent) {
       if (e.stopped && Date.now() - speechCutAt > 1500) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
+      break
+    case 'combo':
+      if (e.name === 'optcmd') toggleToolbox()
+      break
+    case 'combo.unavailable':
+      console.log('[watson] Option+Command needs Input Monitoring')
       break
     case 'ptt':
       onPtt(e.state === 'down' ? 'down' : e.state === 'up' ? 'up' : 'other')
@@ -3300,7 +3401,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return store.activity(t)
     },
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
-    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames) => {
+    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames, chatTitle) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       // The files first: the picker may open (an unclear "my resume"), and nothing is sent without them.
       const { files, note: fileNote } = await filesFor(fileNames)
@@ -3313,7 +3414,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
       const hint = skillHint(agent, matchSkills(prompt, skills.list().filter((k) => !k.builtIn), 2))
-      const { note, job } = await delegations.start(agent, hint ? `${prompt}\n\n${hint}` : prompt, sensitive, { chat, attach, screenshot, context, files })
+      const { note, job } = await delegations.start(agent, hint ? `${prompt}\n\n${hint}` : prompt, sensitive, { chat, attach, screenshot, context, files, ...(chatTitle?.trim() ? { chatTitle: chatTitle.trim() } : {}) })
       started.push(job.jobId)
       // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
@@ -3374,11 +3475,66 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     confirm: (title, body, actionLabel, extra) => confirm(title, body, actionLabel, extra),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
     spotifyPlay: (query, kind) => playSpotifyNow(query, kind, (b) => host.addBlocks(b)),
+    spotifyDevice: (name) => spotifyTransfer(name),
+    addAccount: (ai, label, account) => {
+      const r = accountAgent(getSettings().agents, ai, label, account)
+      if (!r) return `Not added: ${ai} isn't one of the AIs with a website Watson knows.`
+      setSettings({ agents: r.agents })
+      console.log('[watson] a second AI account was added')
+      return `Added ${r.agent.name} for ${r.agent.account}: "${r.agent.aliases?.[1] ?? r.agent.name}" now goes there, in the background in Chrome. The first time, ChatGPT opens in Chrome for them to sign in with that account; after that nothing opens.`
+    },
+    vault: (action, key) => {
+      if (action === 'list') {
+        const items = vaultList()
+        return items.length ? `In the vault: ${items.map((i) => `${i.label} (${i.masked}, from ${i.source})`).join('; ')}.` : 'The vault is empty. Offer to read their passport, Social Security card or tax forms: they put them on the shelf (toolbox → Shelf, or drop them on the notch).'
+      }
+      if (action === 'remove') {
+        if (!key || !VAULT_KEYS.includes(key as VaultKey)) return 'Say which one to remove.'
+        vaultRemove(key as VaultKey)
+        vaultChanged()
+        return `Removed the ${VAULT_LABEL[key as VaultKey].toLowerCase()} from the vault.`
+      }
+      const docs = shelf.list().map((f) => f.path).filter((p) => ID_DOC.test(path.basename(p)))
+      if (!docs.length) return 'There are no ID documents on the shelf. They can drop their passport, Social Security card or tax forms on the notch (Shelf side), then ask again.'
+      offerVault(docs)
+      return 'Offered to read it: the card waits for their Yes.'
+    },
+    cancelPending: () => {
+      // Everything waiting for an OK, and hand-offs not typed yet: called off at once (nothing is sent).
+      let n = 0
+      for (const c of [...confirmQueue]) {
+        confirms.get(c.id)?.(false)
+        n++
+      }
+      const pending = store.state.confirm
+      if (pending) {
+        confirms.get(pending.id)?.(false)
+        n++
+      }
+      for (const p of [...chatPicks.values()]) {
+        p.resolve(null)
+        n++
+      }
+      // A hand-off's own Send card was counted above: its job is the same send, not another one.
+      let jobs = 0
+      for (const j of store.state.jobs) if (delegations.cancelJob(j.jobId)) jobs++
+      n = Math.max(n, jobs)
+      if (store.state.held) store.set({ held: false })
+      console.log(`[watson] called off ${n} waiting send(s)`)
+      return n ? `Called off ${n === 1 ? 'the waiting send' : `${n} waiting sends`}: nothing was sent.` : 'Nothing was waiting to be sent.'
+    },
     viaConnector: async (serviceId, request, wanted) => {
       const service = serviceOf(serviceId)
       if (!service) return `Not sent: I don't know “${serviceId}”. Say which app it is.`
-      const ais = getSettings().agents.filter((a) => a.enabled && CONNECTOR_AIS.includes(a.id))
-      const agent = (wanted ? ais.find((a) => a.id === wanted.toLowerCase() || a.name.toLowerCase() === wanted.toLowerCase()) : undefined) ?? ais.sort((a, b) => CONNECTOR_AIS.indexOf(a.id) - CONNECTOR_AIS.indexOf(b.id))[0]
+      // Connector AIs, second accounts included ("ChatGPT (work)" is a ChatGPT too).
+      const baseId = (a: AgentTarget) => (a.account ? (assistantOfAgent(a)?.id ?? a.id) : a.id)
+      const ais = getSettings().agents.filter((a) => a.enabled && CONNECTOR_AIS.includes(baseId(a)))
+      // The account the request names ("my train.missionary.org calendar", "my work ChatGPT") picks its agent.
+      const byAccount = agentForAccount(ais, `${request} ${wanted ?? ''}`)
+      const agent =
+        byAccount ??
+        (wanted ? matchAgent(ais, wanted) : undefined) ??
+        ais.filter((a) => !a.account).sort((a, b) => CONNECTOR_AIS.indexOf(a.id) - CONNECTOR_AIS.indexOf(b.id))[0]
       if (!agent) return `Not sent: Claude or ChatGPT needs to be one of their AIs for this (Settings → AI agents), with ${service.connector} connected there.${service.id === 'google_calendar' ? ' Or, if they add that Google account to the Mac (System Settings → Internet Accounts), Watson can change its calendar itself.' : ''}`
       // Which account the page in front shows, so the AI can check it's working on the same one.
       let account: string | undefined
@@ -3448,7 +3604,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (action === 'read') {
         show(now, 'reading')
         console.log(`[watson] read a form: ${now.fields.length} fields`)
-        return `Form “${now.title}” in ${target.name}, ${now.fields.length} fields:\n${fieldsForModel(now.fields)}\nButtons: ${now.buttons.join(', ') || 'none'}\nFill what you know (action fill); ask the user once for the rest; never fill the ones marked as theirs.`
+        const fromVault = vaultFields(now.fields)
+        return `Form “${now.title}” in ${target.name}, ${now.fields.length} fields:\n${fieldsForModel(now.fields)}\nButtons: ${now.buttons.join(', ') || 'none'}\nFill what you know (action fill); ask the user once for the rest; never fill the ones marked as theirs.${fromVault.length ? ` Watson fills these from the user's vault itself when you call fill (after their OK; you never see the values, never ask for them): ${fromVault.map((x) => x.f.label).join(', ')}.` : ''}`
       }
       if (action === 'fill') {
         const plan = planFill(now.fields, a.values ?? [])
@@ -3462,16 +3619,36 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
             } else formState.failed.set(r.index, r.why ?? 'didn’t take')
           }
         }
+        // ID fields the user's vault has (passport, Social Security…): typed by Watson itself, after a card that shows which
+        // goes where (masked). The model never sees these values.
+        const fromVault = vaultFields(now.fields).filter((x) => !formState.done.has(x.f.index))
+        let vaultNote = ''
+        if (fromVault.length) {
+          const ok = await confirm(
+            `Fill ${fromVault.length === 1 ? 'this' : `these ${fromVault.length}`} from your vault?`,
+            fromVault.map((x) => `${x.f.label} → ${masked(x.value)}`).join('\n'),
+            'Fill them',
+            { payload: { bundleId: target.bundleId, fields: fromVault.map((x) => [x.f.index, x.key]) } },
+          )
+          if (ok) {
+            const res = await helper.request<{ results: { index: number; ok: boolean; why?: string }[] }>('form.fill', { bundleId: target.bundleId, fields: fromVault.map((x) => ({ index: x.f.index, label: x.f.label, value: x.value })) }, 30_000 + fromVault.length * 2000)
+            const good = (res.results ?? []).filter((r) => r.ok).map((r) => r.index)
+            for (const i of good) formState.done.add(i)
+            console.log(`[watson] filled ${good.length} field(s) from the vault`)
+            vaultNote = `Filled from the user's vault (values not shown to you): ${fromVault.filter((x) => good.includes(x.f.index)).map((x) => x.f.label).join(', ')}.`
+          } else vaultNote = 'The user said no to filling from the vault; those fields stay theirs.'
+        }
         const after = await read()
         show(after, 'filling')
         const left = after.fields.filter((f) => !isPrivateField(f) && !formState.done.has(f.index) && (f.value === '' || f.value === false))
-        const yours = after.fields.filter((f) => isPrivateField(f))
+        const yours = after.fields.filter((f) => isPrivateField(f) && !formState.done.has(f.index))
         console.log(`[watson] filled a form: ${formState.done.size} fields`)
         return [
           `Filled ${plan.fill.length - [...formState.failed.keys()].filter((i) => plan.fill.some((p) => p.index === i)).length} of ${plan.fill.length}.`,
           formState.failed.size ? `Not filled: ${[...formState.failed.entries()].map(([i, w]) => `${i} (${w})`).join(', ')}.` : '',
           left.length ? `Still empty: ${left.map((f) => `${f.index}. ${f.label}`).join('; ')}. Ask the user for these in one question (skip ones that are optional).` : 'Every field you can fill is done: use submit to show it for their OK.',
           yours.length ? `The user types these themselves: ${yours.map((f) => f.label).join(', ')}.` : '',
+          vaultNote,
         ].filter(Boolean).join(' ')
       }
       // Submit: the whole form on a card; pressed only with the user's OK, for exactly what's shown.
@@ -3495,6 +3672,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       show(now, 'submitted')
       console.log('[watson] submitted a form after the user OK\'d it')
       return `Submitted (pressed “${button}” in ${target.name}).`
+    },
+    selection: async () => {
+      const to = store.state.insertTarget
+      if (!to || !helper.ready) return ''
+      const r = await helper.request<{ text: string }>('ax.selection', { bundleId: to }, 4000).catch(() => null)
+      console.log(`[watson] read the selected text: ${r?.text?.length ?? 0} characters`)
+      return r?.text ?? ''
     },
     typeText: async (text, into) => {
       if (into === 'clipboard') {
@@ -3876,6 +4060,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     if (offers.length) host.addBlocks(offers)
     const shown = turnPanel as Panel | null // set by tools during the turn
     history.addTurn({ mode, you: text, watson: reply.trim(), title: shown?.title, blocks: shown?.blocks })
+    // A write-up asked for again on another day ("shift report"): offer once to make it a routine, with the AI and chat
+    // this one went to.
+    const job = started.length ? store.state.jobs.find((j) => j.jobId === started[started.length - 1]) : undefined
+    maybeOfferRoutine(text, job?.agentId ?? 'watson', job?.chat && !/background/.test(job.chat) ? job.chat : undefined)
   } catch (e) {
     if (ac.signal.aborted) return
     const message = e instanceof BudgetError || e instanceof Error ? e.message : String(e)
@@ -3935,6 +4123,18 @@ async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen 
   if (!target) throw new Error("I don't know which app you're looking at. Click into it, then ask again.")
   const act = store.activity(fullPage ? `Reading all of ${target.name}` : `Looking at ${target.name}`)
   try {
+    // A document open in a document app (a PDF contract in Preview, a Word file): every page, straight from the file.
+    // Tried first for a whole read, and for documents asked about at all (the window shows only a page or two).
+    if (!target.match && !shotAsked && !wholeScreen && helper.ready) {
+      const doc = await helper.request<{ path: string; name: string; pages: number; text: string; cut: boolean }>('doc.text', { bundleId: target.bundleId, limit: 120_000 }, 20_000).catch(() => null)
+      if (doc?.text?.trim()) {
+        store.finishActivity(act, 'done', `Read ${doc.name}`)
+        console.log(`[watson] read a whole document: ${doc.pages ? `${doc.pages} pages, ` : ''}${doc.text.length} characters`)
+        return {
+          text: `App: ${target.name} · Document: ${doc.name}${doc.pages ? ` (${doc.pages} pages)` : ''}\n<document_text>\n${doc.text}${doc.cut ? '\n[…cut: it is longer; say so]' : ''}\n</document_text>\nThis is the whole document, every page, read from the file. For a summary or review, show it on a panel: the main points as short bullets, then what to watch out for (deadlines, money, obligations, renewals, penalties, anything unusual) with the page it is on; say one or two sentences aloud. ${nowLine(new Date())}\nRead only: Watson cannot change this document.`,
+        }
+      }
+    }
     // `full`: the helper walks the whole page for longer (scrolled-out parts are in the page's accessibility tree too).
     const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match, ...(fullPage ? { full: true } : {}) }, fullPage ? 26_000 : 12_000)
     if (target.match && !r.matched) {
@@ -4528,6 +4728,184 @@ function whenQuiet(maxMs: number): Promise<boolean> {
   })
 }
 
+// ---------------- Capture routines ("Shift report today, sir?") ----------------
+
+/** Questions on screen: a routine's ("Shift report today?") or Watson offering to make one (learn). */
+const captureOffers = new Map<string, { kind: 'run'; spec: CaptureSpec } | { kind: 'learn'; offer: CaptureOffer; agent: string; chat?: string }>()
+/** The routine whose dictation is being taken now: its final words go to processCapture, not the draft. */
+let captureNow: CaptureSpec | null = null
+
+/** At the routine's time: the question, in a quiet moment (never over you), with Yes / Not today. */
+function offerCapture(spec: CaptureSpec) {
+  const id = `cap-${Date.now()}`
+  captureOffers.set(id, { kind: 'run', spec })
+  announce(spec.question, { title: spec.title, blocks: [{ type: 'captureOffer', id, question: spec.question, yes: 'Yes, start', no: 'Not today' }] }, 'background')
+  console.log('[watson] capture: asked')
+}
+
+/** After a write-up request seen on two different days: offer once to make it a routine at the usual time. */
+function maybeOfferRoutine(text: string, agent: string, chat?: string) {
+  if (!REPORT.test(text)) return
+  const s = getSettings()
+  const offer = captureSuggestion(history.get().turns, Date.now(), s.captureOffered ?? [], automations.list().map((a) => a.label))
+  if (!offer) return
+  updateSettings({ captureOffered: [...(s.captureOffered ?? []), offer.title.toLowerCase()] })
+  const id = `learn-${Date.now()}`
+  captureOffers.set(id, { kind: 'learn', offer, agent, ...(chat ? { chat } : {}) })
+  const when = `${offer.repeat === 'weekdays' ? 'every weekday' : 'every day'} at ${clock12(offer.time)}`
+  const q = `Want me to ask you for your ${offer.title.toLowerCase()} ${when}?`
+  announce(q, { title: offer.title, blocks: [{ type: 'captureOffer', id, question: q, detail: 'You talk, it gets written up for you to check, then copied.', yes: 'Yes, every time', no: 'No thanks' }] }, 'background')
+  console.log('[watson] capture: offered to make it a routine')
+}
+
+// ---------------- The vault (ID numbers from your documents) ----------------
+
+/** A form's empty private fields the vault has a value for (never a password or a card: those stay the user's). */
+function vaultFields(fields: FormField[]): { f: FormField; key: VaultKey; value: string }[] {
+  const out: { f: FormField; key: VaultKey; value: string }[] = []
+  for (const f of fields) {
+    if (f.kind === 'secure' || f.enabled === false || (f.value !== '' && f.value !== false)) continue
+    const key = vaultKeyFor(f.label)
+    const value = key ? vaultGet(key) : null
+    if (key && value) out.push({ f, key, value })
+  }
+  return out
+}
+
+/** "Keep the numbers from Passport.pdf in your vault?" waiting for Yes / No (id → the file). */
+const vaultOffers = new Map<string, { path: string; name: string }>()
+
+/** An ID document landed on the shelf (by its name, or the Keep handy chip it was added with): offer to read it. */
+function offerVault(paths: string[], hint = '') {
+  for (const p of paths) {
+    const name = path.basename(p)
+    if (!ID_DOC.test(`${name} ${hint}`) || !/\.(pdf|png|jpe?g|heic|tiff?|webp)$/i.test(name)) continue
+    const id = `vault-${Date.now()}-${vaultOffers.size}`
+    vaultOffers.set(id, { path: p, name })
+    const q = `Want me to read the numbers in your ${docName(name)} and keep them in your vault?`
+    announce(q, { title: 'Your vault', blocks: [{ type: 'captureOffer', id, question: q, detail: 'Read on this Mac, shown to you to check, kept encrypted. Then I can fill them into forms after your OK.', yes: 'Yes, read it', no: 'Not now' }] }, 'background')
+    console.log('[watson] vault: offered to read a document')
+    return
+  }
+}
+
+/** Yes: read the file on this Mac, show every number found to check and correct, keep what's confirmed. */
+async function readIntoVault(file: { path: string; name: string }) {
+  const act = store.activity(`Reading ${file.name}`)
+  store.set({ expanded: true, tucked: false })
+  let text = ''
+  try {
+    if (/\.pdf$/i.test(file.path)) text = (await helper.request<{ text: string }>('pdf.text', { path: file.path, codes: true }, 45_000)).text ?? ''
+    else text = (await helper.request<{ text: string }>('ocr.file', { path: file.path, codes: true }, 30_000)).text ?? ''
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    // In plain words (never a command name like "pdf.text timed out").
+    const m = e instanceof Error ? e.message : String(e)
+    const why = /timed out/i.test(m) ? 'it took too long' : /couldn.t be opened|no such file/i.test(m) ? "the file couldn't be opened (was it moved?)" : 'something went wrong reading it'
+    console.warn(`[watson] vault: reading a document failed (${m.slice(0, 60)})`)
+    return announce(`I couldn't read ${docName(file.name)}: ${why}. Try again, or add a clear photo of it instead.`, null, 'answer')
+  }
+  const found = findIds(text)
+  store.finishActivity(act, found.length ? 'done' : 'error')
+  if (!found.length) return announce(`I couldn't find an ID number in ${docName(file.name)}. If it's a photo, a sharper, straight-on one helps.`, null, 'answer')
+  // Every value shown in full, to check and correct with Edit; only what's on the card when Save is pressed is kept.
+  const ok = await approve(`Keep these from your ${docName(file.name)}?`, toLines(found), 'Save to vault', { text: toLines(found) })
+  if (!ok) return
+  const keep = fromLines(ok.text)
+  try {
+    for (const f of keep) vaultSet(f.key, f.value, file.name)
+  } catch (e) {
+    return announce(e instanceof Error ? e.message : String(e), null, 'answer')
+  }
+  console.log(`[watson] vault: kept ${keep.length} number(s)`)
+  vaultChanged()
+  const said = keep.length ? `Kept in your vault: ${keep.map((f) => VAULT_LABEL[f.key].toLowerCase()).join(', ')}. I'll fill them into forms only after you OK it.` : 'Nothing was kept.'
+  store.set({ reply: said, expanded: true })
+  speakText(said)
+}
+
+/** A file as people say it: "Green Card.pdf" → "Green Card" (no extension, no underscores). */
+function docName(name: string): string {
+  return name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').trim() || name
+}
+
+function vaultChanged() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('vault:changed')
+}
+
+function answerCapture(id: string, yes: boolean) {
+  // The answered question leaves the panel (it stayed greyed out under what came next).
+  const p = store.state.panel
+  if (p?.blocks.some((b) => b.type === 'captureOffer' && b.id === id)) {
+    const blocks = p.blocks.filter((b) => !(b.type === 'captureOffer' && b.id === id))
+    store.set({ panel: blocks.length ? { ...p, blocks } : null })
+  }
+  const v = vaultOffers.get(id)
+  if (v) {
+    vaultOffers.delete(id)
+    return yes ? void readIntoVault(v) : dismiss()
+  }
+  const o = captureOffers.get(id)
+  captureOffers.delete(id)
+  if (!o) return
+  if (o.kind === 'learn') {
+    if (!yes) return dismiss()
+    const s = getSettings()
+    const spec: CaptureSpec = { title: o.offer.title, question: captureQuestion(o.offer.title, s.address, s.userName ?? ''), agent: o.agent, ...(o.chat ? { chat: o.chat } : {}), instruction: defaultInstruction(o.offer.title) }
+    try {
+      automations.add({ action: 'capture', value: JSON.stringify(spec), time: o.offer.time, repeat: o.offer.repeat, label: o.offer.title })
+    } catch (e) {
+      return store.set({ notice: e instanceof Error ? e.message : String(e), expanded: true })
+    }
+    const said = `Done. ${o.offer.repeat === 'weekdays' ? 'Every weekday' : 'Every day'} at ${clock12(o.offer.time)} I'll ask you. You can change it in Automations.`
+    store.set({ panel: null, reply: said, expanded: true })
+    console.log('[watson] capture: routine created')
+    return speakText(said)
+  }
+  if (!yes) return dismiss()
+  startCapture(o.spec)
+}
+
+/** The open mic for it: a long pause (12 s) or a click ends it, so you can think while you talk. */
+function startCapture(spec: CaptureSpec) {
+  if (store.state.phase !== 'idle') goIdle()
+  captureNow = spec
+  store.set({ panel: null, reply: '', capture: 'review', expanded: true, tucked: false })
+  console.log('[watson] capture: listening')
+  startListening('fresh', { silence: 12 })
+}
+
+/** What you said → the AI writes it up → you check and edit it → Copy puts it on the clipboard. */
+async function processCapture(spec: CaptureSpec, said: string) {
+  if (!said.trim()) return goIdle()
+  store.set({ phase: 'thinking', transcript: said, reply: '', panel: null, expanded: true })
+  const act = store.activity(`Writing your ${spec.title.toLowerCase()}`)
+  const prompt = capturePrompt(spec, said)
+  let text = ''
+  try {
+    const agent = getSettings().agents.find((a) => a.id === spec.agent && a.enabled)
+    if (agent?.account) text = await chromeAsk(agent.account, prompt, spec.chat)
+    else if (agent) text = (await askAgentCli(agent.id, prompt).catch(() => null))?.text ?? ''
+    // No AI to use in the background (or it gave nothing): Watson's own model writes it.
+    if (!text.trim()) text = (await brain.oneShot('You turn dictated notes into the finished document asked for. Keep every fact; never invent any.', prompt, 1400)).text
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    // Nothing said is lost: the words wait as a draft in the pill.
+    store.set({ parked: { text: said, at: Date.now() }, phase: 'idle' })
+    const why = e instanceof Error ? e.message : String(e)
+    console.warn(`[watson] capture failed: ${why.slice(0, 120)}`)
+    return announce(`I couldn't write your ${spec.title.toLowerCase()}: ${why} Your words are kept in the pill.`, null, 'answer')
+  }
+  store.finishActivity(act, 'done')
+  store.set({ phase: 'idle' })
+  // The card shows the report itself: read it, change anything with Edit, then Copy.
+  const ok = await approve(`Your ${spec.title.toLowerCase()}`, text.trim(), 'Copy', { text: text.trim() })
+  if (!ok) return
+  clipboard.writeText((ownClip = ok.text))
+  flashPill('copy', 'Copied · ready to paste')
+  console.log('[watson] capture: copied')
+}
+
 async function runAutomation(a: AutomationItem) {
   console.log(`[watson] automation due: ${a.action}`)
   try {
@@ -4557,6 +4935,11 @@ async function runAutomation(a: AutomationItem) {
       announce(a.value ?? a.label, null, 'background')
     } else if (a.action === 'send') {
       await runScheduledSend(a)
+    } else if (a.action === 'capture') {
+      const spec = parseCapture(a.value)
+      if (!spec) return console.warn('[watson] capture automation without a spec')
+      if (!(await whenQuiet(2 * 3600_000))) return console.log('[watson] capture skipped: never a quiet moment')
+      offerCapture(spec)
     } else if (a.action === 'ask') {
       // A request on a schedule ("Share today's scripture"): run like a typed one, in a quiet moment, never over you.
       if (!(await whenQuiet(2 * 3600_000))) {
@@ -5759,6 +6142,8 @@ function configureHelper(s: Settings) {
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
   if (s.holdKey === 'off') helper.send('keys.unwatch')
   else helper.send('keys.watch', { key: s.holdKey })
+  // Option + Command on their own: the toolbox.
+  helper.send('combo.watch', { on: s.toolboxOptCmd !== false && !INVISIBLE })
 }
 
 /** Microphone and speech never answered (e.g. reset in System Settings): asked again. Before setup, setup asks. */
@@ -5868,6 +6253,9 @@ function registerIpc() {
     // Something one of your AIs is waiting on: a click on the pill shows its card (its mic answers by voice).
     const waiting = agentAsks.target()
     if (waiting && store.state.phase === 'idle' && !store.state.confirm && !store.state.panel?.blocks.some((b) => b.type === 'agentAsk' && b.data.id === waiting.id)) return agentAsks.showAsk(waiting.id)
+    // A click on the resting notch or pill opens the typing box ("Ask me anything…"); its mic is one tap away. The
+    // hotkeys still start talking at once. (Setting clickOpens: 'talk' brings back a click that listens.)
+    if (store.state.phase === 'idle' && !activeDraft() && !listening && getSettings().clickOpens !== 'talk') return openComposer()
     onHotkey(activeDraft() ? 'review' : getSettings().inputMode)
   })
   ipcMain.on('ui:openDraft', () => openDraft())
@@ -5876,6 +6264,27 @@ function registerIpc() {
     if (d) store.set({ draft: { ...d, text: String(text ?? '').slice(0, 8000) } })
   })
   ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
+  // Typed in the Conversation or the side panel with files or pictures: they go with this request, like a drop on the notch.
+  ipcMain.handle('vault:list', () => vaultList())
+  ipcMain.on('vault:remove', (_e, key: unknown) => {
+    if (VAULT_KEYS.includes(key as VaultKey)) vaultRemove(key as VaultKey)
+    vaultChanged()
+  })
+  // Show one value on the user's own screen (their click in Settings), never to a model.
+  ipcMain.handle('vault:reveal', (_e, key: unknown) => (VAULT_KEYS.includes(key as VaultKey) ? vaultGet(key as VaultKey) : null))
+  ipcMain.on('capture:answer', (_e, id: unknown, yes: unknown) => answerCapture(String(id), yes === true))
+  ipcMain.on('ui:askFiles', (_e, text: unknown, paths: unknown, about?: unknown) => {
+    const files = (Array.isArray(paths) ? paths : [])
+      .slice(0, 5)
+      .map((p) => attachedFile(String(p)))
+      .filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir))
+      .map(({ isDir: _d, ...f }) => f)
+    droppedForTurn = files
+    const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
+    if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
+    console.log(`[watson] ${files.length} file(s) with a typed request`)
+    askTyped(String(text ?? ''), about)
+  })
   // The menu bar popover.
   ipcMain.on('tray:ask', (_e, text: string) => {
     const t = String(text ?? '').trim()
@@ -6126,7 +6535,19 @@ function registerIpc() {
     store.set({ draft: { ...(store.state.draft ?? {}), id: store.state.draft?.id ?? ++draftSeq, text: String(text ?? '') }, capture: 'review' })
     // "Done" with no new words: stop listening now (no words are coming back from the mic).
     if (store.state.phase === 'listening') return stopListening(!store.state.transcript)
-    startListening('fresh')
+    // The box's mic stays on through pauses until you press Enter or tap it again (a 30 s silence is the only limit).
+    startListening('fresh', { hold: true })
+  })
+  // Enter while the box's mic is on: what was heard joins the words, and it all goes (no second Enter).
+  ipcMain.on('ui:dictateSend', () => {
+    console.log(`[watson] Enter in the typing box (${listening ? 'mic on' : 'mic off'})`)
+    if (store.state.phase !== 'listening' || !listening) {
+      const d = store.state.draft
+      if (d?.text.trim()) void submitDraft(d.text, 'watson')
+      return
+    }
+    sendAfterFinal = true
+    stopListening(false)
   })
   ipcMain.on('ui:submitDraft', (_e, text: string, target: string) => {
     if (listening) helper.send('listen.cancel')
@@ -6136,6 +6557,7 @@ function registerIpc() {
   ipcMain.on('drop:files', (_e, paths: unknown) => dropFiles(Array.isArray(paths) ? paths.map(String).slice(0, 10) : []))
   // Something dropped with no file behind it (an image dragged out of an app or a screenshot's thumbnail): kept in
   // userData/drops so it can be asked about, shelved and attached like a file.
+  ipcMain.handle('drop:lastShot', () => (lastScreenshot && Date.now() - lastScreenshot.at < 3 * 60_000 && fs.existsSync(lastScreenshot.path) ? lastScreenshot.path : null))
   ipcMain.handle('drop:data', (_e, name: unknown, data: unknown) => {
     try {
       const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null
@@ -6160,7 +6582,22 @@ function registerIpc() {
     if (n) {
       library.add(list.filter((x) => fs.existsSync(x)), 'Shelf')
       libraryChanged()
+      offerVault(list)
     }
+  })
+  // The toolbox's Shelf: "Add files…" picks them with the Mac's own Open panel (references only, as with a drop).
+  ipcMain.handle('shelf:pick', async (_e, what: unknown) => {
+    if (process.env.WATSON_FAKE_OS) return 0
+    const label = typeof what === 'string' && what.trim() ? what.trim().slice(0, 40) : ''
+    const r = await dialog.showOpenDialog({ title: label ? `Add your ${label.toLowerCase()}` : 'Add to the shelf', ...(label ? { message: `Choose your ${label.toLowerCase()} (a scan or PDF). Watson keeps only where it is.` } : {}), properties: ['openFile', 'multiSelections'] })
+    if (r.canceled || !r.filePaths.length) return 0
+    const n = await shelf.add(r.filePaths.slice(0, 12))
+    if (n) {
+      library.add(r.filePaths.filter((x) => fs.existsSync(x)), 'Shelf')
+      libraryChanged()
+      offerVault(r.filePaths, label)
+    }
+    return n
   })
   ipcMain.on('shelf:open', (_e, open: boolean) => store.set({ shelfOpen: Boolean(open) && shelf.list().length > 0, ...(open ? { tucked: false } : {}) }))
   ipcMain.on('shelf:remove', (_e, p: string) => shelf.remove(String(p)))
@@ -6175,6 +6612,16 @@ function registerIpc() {
     if (x !== getSettings().prompterSpeed) updateSettings({ prompterSpeed: x })
   })
   ipcMain.on('prompter:open', (_e, open: unknown) => (open === false ? closePrompter() : void openPrompter()))
+  // The toolbox's Prompter tab: the last script to edit, and Start with whatever is in its box.
+  ipcMain.handle('prompter:last', () => {
+    const last = lastScript()
+    return last ? { text: last.text, title: last.title, speed: clampSpeed(getSettings().prompterSpeed) } : { text: '', title: '', speed: clampSpeed(getSettings().prompterSpeed) }
+  })
+  ipcMain.on('prompter:start', (_e, text: unknown, title: unknown) => {
+    const t = String(text ?? '').slice(0, 100_000)
+    if (t.trim()) openPrompter({ text: t, title: String(title ?? '').slice(0, 120) })
+    else openPrompter()
+  })
   // What you copied (secrets already hidden when kept; private copies are never kept), newest first.
   ipcMain.handle('toolbox:clips', () => {
     const on = Boolean(getSettings().clipboardHistory)
@@ -7159,6 +7606,9 @@ function maybeGreet() {
     if (cheer) {
       savePresence({ ...presence(), streakCheeredOn: new Date(now).toDateString() })
       setTimeout(() => delight('cheer', streakLine(cheer)), 4200)
+      // Sometimes, once the cheer has been read, a little thank-you (in its own words each time, never every streak).
+      const thanks = streakThanks(s.address, s.userName ?? '', Math.random(), Math.random())
+      if (thanks) setTimeout(() => flashPill('delight', thanks, 3200), 4200 + 3600)
     }
   }
   setTimeout(() => {

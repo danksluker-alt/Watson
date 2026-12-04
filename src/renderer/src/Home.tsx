@@ -16,13 +16,14 @@ import { Mascot } from './components/Mascot'
 import { notchBase, notchWidths } from '@shared/notchSize'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
-import { Blocks } from './widgets/Blocks'
+import { Blocks, CardCopy } from './widgets/Blocks'
 import { BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
 import { FilesPage } from './Files'
 import { LibraryPage, type LibraryPick } from './Library'
 import { AgentsPage } from './Agents'
 import { TodayPage } from './Today'
+import { AttachChips, askText, useAttach } from './Attach'
 import { FileChip } from './components/FileChip'
 
 type Tab = TabKey
@@ -478,10 +479,13 @@ export function HomePage() {
   // Today's "For you" asks: shown above the Ask box only while it's clicked into and empty.
   const [todayAsks, setTodayAsks] = useState<{ id: string; label: string; ask: string }[]>([])
   const [askFocused, setAskFocused] = useState(false)
+  const attach = useAttach()
   const send = () => {
-    const t = text.trim()
+    const t = askText(text, attach.files)
     if (!t) return
-    window.watson.ask(t, picked ?? undefined)
+    if (attach.files.length) window.watson.askFiles(t, attach.files.map((f) => f.path), picked ?? undefined)
+    else window.watson.ask(t, picked ?? undefined)
+    attach.clear()
     setText('')
     setPicked(null)
     setTab('chat')
@@ -514,6 +518,7 @@ export function HomePage() {
                     {t.watson && !replyRepeatsPanel(t.watson, t.blocks) && (
                       <div className={t.watson.startsWith('⚠︎') ? 'bubble watson err' : 'bubble watson'}>
                         <Markdown text={t.watson} />
+                        {!t.watson.startsWith('⚠︎') && <CardCopy text={t.watson} min={140} />}
                       </div>
                     )}
                     {pastBlocks(t.blocks, s?.panel?.blocks).length > 0 && (
@@ -598,7 +603,8 @@ export function HomePage() {
         </div>
       </aside>
 
-      <main className="home-main" data-tab={tab} data-dir={tabDir}>
+      {/* Files or pictures dropped anywhere on the page go with the next question (chips in the Ask box). */}
+      <main className="home-main" data-tab={tab} data-dir={tabDir} {...attach.dropProps}>
         {s?.confirm && (
           <div className="needs-you">
             <div className="needs-title">
@@ -730,7 +736,7 @@ export function HomePage() {
         )}
 
         <form
-          className="home-ask"
+          className={attach.over ? 'home-ask drop-over' : 'home-ask'}
           onSubmit={(e) => {
             e.preventDefault()
             send()
@@ -769,10 +775,12 @@ export function HomePage() {
             onChange={(e) => setText(e.target.value)}
             onFocus={() => setAskFocused(true)}
             onBlur={() => setAskFocused(false)}
-            placeholder={picked ? `Ask about ${picked.title}…` : 'Ask Watson'}
+            onPaste={attach.onPaste}
+            placeholder={picked ? `Ask about ${picked.title}…` : attach.files.length ? 'Ask about this…' : 'Ask Watson'}
             spellCheck={false}
           />
-          <button type="submit" className="send" disabled={!text.trim()} aria-label="Send">
+          <AttachChips files={attach.files} onRemove={attach.remove} />
+          <button type="submit" className="send" disabled={!text.trim() && !attach.files.length} aria-label="Send">
             <ArrowUp size={15} />
           </button>
         </form>

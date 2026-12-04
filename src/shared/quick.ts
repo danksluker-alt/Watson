@@ -192,9 +192,14 @@ export type PlayRequest = { query: string; kind: 'track' | 'album' | 'playlist' 
  */
 export function matchPlay(text: string): PlayRequest | null {
   let t = plain(text).replace(/[.!?]+$/, '')
-  const m = /^(?:play|put on|start playing|listen to)\s+(.+)$/.exec(t)
+  const m = /^(play|put on|start playing|listen to)\s+(.+)$/.exec(t)
   if (!m) return null
-  t = m[1]
+  const verb = m[1]
+  t = m[2]
+  // "Listen to me", "play along", "play nice": not music.
+  if (/^(?:me|him|her|them|us|you|this|that|it|what\b.*|along|nice|fair|dead|games?)$/.test(t)) return null
+  // "Put on my jacket", "put on the kettle": only music-sounding requests ("put on some jazz", "put on the album …").
+  if (verb === 'put on' && !/\b(?:some|song|songs|music|album|playlist|track|by|radio)\b|\s(?:on|from) (?:spotify|apple music)$/.test(t)) return null
   let app: PlayRequest['app']
   const on = /\s+(?:on|in|from|with)\s+(spotify|apple music|music app|the music app|music)$/.exec(t)
   if (on) {

@@ -122,7 +122,7 @@ export function reconcileInstalled(agents: AgentTarget[], installed: string[] | 
   let changed = false
   const out = agents.map((a) => {
     const x = assistantOf(a)
-    if (!x || a.kind !== 'app' || (a.bundleId && installed.includes(a.bundleId))) return a
+    if (!x || a.account || a.kind !== 'app' || (a.bundleId && installed.includes(a.bundleId))) return a
     changed = true
     return { ...chooseAssistant(a, installed), enabled: a.enabled }
   })
@@ -138,7 +138,8 @@ export function foldAgents(agents: AgentTarget[], defaultAgent: string): { agent
   const out: AgentTarget[] = []
   let def = defaultAgent
   for (const x of ASSISTANTS) {
-    const group = agents.filter((a) => assistantOf(a) === x)
+    // A second account ("ChatGPT (work)") is its own agent, never merged into the main one.
+    const group = agents.filter((a) => assistantOf(a) === x && !a.account)
     if (!group.length) {
       out.push(assistantAgent(x))
       continue
@@ -151,7 +152,7 @@ export function foldAgents(agents: AgentTarget[], defaultAgent: string): { agent
     out.push(merged)
     if (group.some((a) => a.id === defaultAgent)) def = x.id
   }
-  for (const a of agents) if (!assistantOf(a)) out.push(a)
+  for (const a of agents) if (!assistantOf(a) || a.account) out.push(a)
   return { agents: out, defaultAgent: def }
 }
 
@@ -201,6 +202,37 @@ export function withModes(agents: AgentTarget[]): AgentTarget[] {
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 /** An agent by id, name or another name people say ("Claude Do It" → Claude Duet). */
+/**
+ * "My work ChatGPT is train.missionary.org": a second account of an AI website as its own agent ("ChatGPT (work)",
+ * id chatgpt-work), or that agent updated. Null when the AI isn't one with a website.
+ */
+export function accountAgent(agents: AgentTarget[], ai: string, label: string, account: string): { agents: AgentTarget[]; agent: AgentTarget } | null {
+  const base = matchAgent(agents.filter((a) => !a.account), ai)
+  const x = base ? assistantOf(base) : ASSISTANTS.find((a) => plain(a.name) === plain(ai))
+  if (!x) return null
+  const tag = plain(label).replace(/\s+account$/, '').trim() || 'work'
+  const id = `${x.id}-${tag.replace(/[^a-z0-9]+/g, '-')}`
+  const acct = account.trim().toLowerCase().replace(/^@/, '')
+  const agent: AgentTarget = {
+    id,
+    name: `${x.name} (${tag})`,
+    kind: 'web',
+    url: x.url,
+    enabled: true,
+    account: acct,
+    aliases: [`${tag} ${x.name}`, `my ${tag} ${x.name}`, `${x.name} ${tag}`, `${x.name} ${tag} account`, `${x.name} for ${tag}`],
+  }
+  const i = agents.findIndex((a) => a.id === id)
+  const next = i >= 0 ? agents.map((a, k) => (k === i ? { ...a, ...agent } : a)) : [...agents, agent]
+  return { agents: next, agent }
+}
+
+/** The agent with an account that words point to ("train.missionary.org", "my work email"), if any. */
+export function agentForAccount(agents: AgentTarget[], text: string): AgentTarget | undefined {
+  const t = text.toLowerCase()
+  return agents.find((a) => a.enabled && a.account && (t.includes(a.account) || t.includes(a.account.split('@').pop()!) || (a.aliases ?? []).some((x) => t.includes(plain(x)))))
+}
+
 export function matchAgent(agents: AgentTarget[], idOrName: string): AgentTarget | undefined {
   const q = plain(idOrName)
   if (!q) return undefined

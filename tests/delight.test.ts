@@ -22,7 +22,7 @@ test('only milestone streaks are cheered, once a day', () => {
   assert.equal(streakCheer(8, undefined, now), null)
   assert.equal(streakCheer(7, new Date(now).toDateString(), now), null)
   assert.equal(streakCheer(7, 'Thu Dec 03 2026', now), 7)
-  assert.match(streakLine(7), /7 days in a row/)
+  assert.match(streakLine(7), /7 days in a row with Watson/)
   assert.match(streakLine(365), /year/)
 })
 
@@ -41,4 +41,24 @@ test('late night and focus lines', () => {
   assert.ok(!lateNight(new Date(2026, 11, 4, 22, 59)))
   assert.match(focusLine(25), /25 min done/)
   assert.equal(focusLine(25), focusLine(25))
+})
+
+test('surprises are rare and only when Watson is idle and you are around', async () => {
+  const { surpriseOk, pickSurprise } = await import('../src/shared/delight.ts')
+  const base = { idle: true, hidden: false, focus: false, recording: false, lastAt: 0, now: 10 * 3_600_000, roll: 0.1 }
+  assert.equal(surpriseOk(base), true)
+  assert.equal(surpriseOk({ ...base, roll: 0.5 }), false)
+  assert.equal(surpriseOk({ ...base, idle: false }), false)
+  assert.equal(surpriseOk({ ...base, focus: true }), false)
+  assert.equal(surpriseOk({ ...base, lastAt: base.now - 30 * 60_000 }), false)
+  assert.equal(pickSurprise(0.1), 'wink')
+  assert.equal(pickSurprise(0.95), 'dance')
+})
+
+test('a streak is sometimes followed by a thank-you, with the user’s form of address', async () => {
+  const { streakThanks } = await import('../src/shared/delight.ts')
+  assert.equal(streakThanks('sir', '', 0.1, 0), 'Thanks for working with me, sir!')
+  assert.equal(streakThanks('name', 'Daniel Araujo', 0.1, 0.2), 'A pleasure working with you, Daniel!')
+  assert.equal(streakThanks('none', '', 0.1, 0.99), 'Here whenever you need me!')
+  assert.equal(streakThanks('sir', '', 0.9, 0), null)
 })

@@ -117,6 +117,7 @@ const api: WatsonAPI = {
   shelfDrag: (p) => ipcRenderer.send('shelf:drag', p),
   shelfRemove: (p) => ipcRenderer.send('shelf:remove', p),
   shelfClear: () => ipcRenderer.send('shelf:clear'),
+  shelfPick: (what?: string) => ipcRenderer.invoke('shelf:pick', what ?? ''),
   shelfAsk: () => ipcRenderer.send('shelf:ask'),
   albumArt: () => ipcRenderer.invoke('music:art'),
   toolbox: {
@@ -132,6 +133,8 @@ const api: WatsonAPI = {
     setSpeed: (speed: number) => ipcRenderer.send('prompter:speed', Number(speed)),
     open: () => ipcRenderer.send('prompter:open', true),
     close: () => ipcRenderer.send('prompter:open', false),
+    last: () => ipcRenderer.invoke('prompter:last'),
+    start: (text: string, title?: string) => ipcRenderer.send('prompter:start', text, title ?? ''),
   },
   library: () => ipcRenderer.invoke('library:get'),
   shareSkill: (id, to) => ipcRenderer.send('skills:share', id, to),
@@ -146,6 +149,20 @@ const api: WatsonAPI = {
   resumeRecording: () => ipcRenderer.send('recording:resume'),
   openVoiceSettings: () => ipcRenderer.send('ui:openVoiceSettings'),
   ask: (text, about) => ipcRenderer.send('ui:ask', text, about),
+  askFiles: (text, paths, about) => ipcRenderer.send('ui:askFiles', text, paths, about),
+  captureAnswer: (id: string, yes: boolean) => ipcRenderer.send('capture:answer', id, yes),
+  dictateSend: () => ipcRenderer.send('ui:dictateSend'),
+  vault: {
+    list: () => ipcRenderer.invoke('vault:list'),
+    remove: (key: string) => ipcRenderer.send('vault:remove', key),
+    reveal: (key: string) => ipcRenderer.invoke('vault:reveal', key),
+    onChanged: (cb: () => void) => {
+      const h = () => cb()
+      ipcRenderer.on('vault:changed', h)
+      return () => ipcRenderer.removeListener('vault:changed', h)
+    },
+  },
+  lastScreenshot: () => ipcRenderer.invoke('drop:lastShot'),
   cancel: () => ipcRenderer.send('ui:cancel'),
   dismiss: () => ipcRenderer.send('ui:dismiss'),
   answerConfirm: (id, ok, hash, edited?: string) => ipcRenderer.send('ui:confirm', id, ok, hash, edited),

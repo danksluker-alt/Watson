@@ -366,9 +366,27 @@ export function startMockApi(port) {
       const rules = u.includes('Tailwind') ? ' Use Tailwind CSS, one hero with a clear call to action, and short copy.' : ''
       return { text: `I want a landing page for my bakery, Crumb & Co in Provo, with warm colours and an Order button.${rules}`, tools: [] }
     }
+    // A capture routine's write-up by Watson's own model: a shift report in bullets.
+    if (typeof body.system === 'string' && body.system.startsWith('You turn dictated notes')) {
+      return { text: 'Shift report\n- Tutored three elders in grammar\n- Reviewed lesson 4\nFollow-ups\n- Send practice sheet', tools: [] }
+    }
     const messages = body.messages ?? []
     const text = lastUserText(messages)
     const results = toolResults(messages)
+    // A second ChatGPT account, then a request for it in a remembered chat; "wrong one" calls off what waits.
+    if (!results.length && /^fill my passport number/i.test(text)) return { tools: [{ name: 'fill_form', input: { action: 'fill', values: [] } }] }
+    if (results.length && /^fill my passport number/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join(' ')
+      return { text: /Filled from the user's vault/.test(r) ? 'Done: your passport number is in.' : r.slice(0, 120), tools: [] }
+    }
+    if (!results.length && /^my work chatgpt is/i.test(text)) return { tools: [{ name: 'ai_account', input: { ai: 'ChatGPT', label: 'work', account: 'train.missionary.org' } }] }
+    if (!results.length && /^ask my work chatgpt/i.test(text)) return { tools: [{ name: 'delegate', input: { agent: 'chatgpt-work', request: 'Format today\'s tutoring report from my notes.', sensitive: false, chat: 'new', chat_title: 'format tutoring report' } }] }
+    if (!results.length && /^ask chatgpt to email my boss/i.test(text)) return { tools: [{ name: 'delegate', input: { agent: 'chatgpt', request: 'Email my boss that I am running late.', sensitive: true, chat: 'new' } }] }
+    if (!results.length && /^that's the wrong chatgpt/i.test(text)) return { tools: [{ name: 'cancel_pending', input: {} }] }
+    if (results.length && /^(my work chatgpt is|ask my work chatgpt|that's the wrong chatgpt)/i.test(text)) {
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join(' ')
+      return { text: r.slice(0, 160), tools: [] }
+    }
     const toolNames = new Set((body.tools ?? []).map((t) => t.name))
     // Connections (mock-connect.mjs): triage, Mail drafts, use_tool_server.
     const connected = connectReply(body, text, results)

@@ -25,6 +25,7 @@ import CoreLocation
 import EventKit
 import Foundation
 import NaturalLanguage
+import PDFKit
 import ImageIO
 import ScreenCaptureKit
 import Speech
@@ -702,7 +703,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Recognition
 
-    func startListening(silence: Double?, wake: Bool = false, punctuation: Bool = true) throws {
+    func startListening(silence: Double?, wake: Bool = false, punctuation: Bool = true, echo: Bool = true) throws {
         if !wake { disarmGate() }
         endRecognition(cancel: true)
         try checkPermissions()
@@ -737,7 +738,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         // mic then (only while Watson is idle, never in the middle of a conversation).
         // ("Hey Watson" itself never uses echo cancellation: see ensureEngine.)
         if vpFailedAt != nil && !wake { vpRetryArmed = true }
-        try ensureEngine(idle: wake)
+        // Echo cancellation only when Watson may talk while you do (live talk): a plain request starts on the mic that's
+        // already running (for "Hey Watson"), with no ~1.5 s rebuild that lost your first words.
+        try ensureEngine(idle: wake || !echo)
         session += 1
         let sid = session
         lastText = ""
@@ -3333,10 +3336,12 @@ enum Forms {
 enum TextReader {
     /// `accurate`: a screenshot or photo the user wants the words of (slower, with language correction); fast is plenty
     /// for a widget's large, clear text and keeps a read of many widgets quick.
-    static func lines(_ img: CGImage, accurate: Bool = false) -> [String] {
+    /// `codes`: ID numbers and dates (a passport, a green card): accurate, but no language correction, which is slower and
+    /// "corrects" A-numbers and card codes into words.
+    static func lines(_ img: CGImage, accurate: Bool = false, codes: Bool = false) -> [String] {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = accurate ? .accurate : .fast
-        request.usesLanguageCorrection = accurate
+        request.recognitionLevel = accurate || codes ? .accurate : .fast
+        request.usesLanguageCorrection = accurate && !codes
         do {
             try VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
         } catch {
@@ -3896,6 +3901,85 @@ enum HoldKey {
     }
 }
 
+/// Option + Command pressed together and let go with nothing else (`combo.watch`): opens Watson's toolbox. A listen-only
+/// event tap (Input Monitoring, like hold to talk); any other key, a click or a third modifier in between cancels it, so
+/// ⌥⌘-shortcuts in other apps never open it.
+enum ComboKey {
+    static var tap: CFMachPort?
+    static var source: CFRunLoopSource?
+    static var armedAt: Date?
+    static var spoiled = false
+    static var retry: Timer?
+    static var told = false
+
+    static func want(_ on: Bool) {
+        if on == (tap != nil || retry != nil) { return }
+        stop()
+        guard on else { return }
+        if !start() {
+            retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { t in
+                if start() { t.invalidate(); retry = nil }
+            }
+        }
+    }
+
+    static func start() -> Bool {
+        let mask = CGEventMask((1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.rightMouseDown.rawValue))
+        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: comboTap, userInfo: nil) else {
+            if !told {
+                told = true
+                _ = CGRequestListenEventAccess()
+                log("option+command: no event tap (Input Monitoring is off)")
+                emit(["ev": "combo.unavailable", "reason": "inputMonitoring"])
+            }
+            return false
+        }
+        tap = t
+        source = CFMachPortCreateRunLoopSource(nil, t, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+        return true
+    }
+
+    static func stop() {
+        retry?.invalidate()
+        retry = nil
+        if let t = tap {
+            CGEvent.tapEnable(tap: t, enable: false)
+            if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
+            CFMachPortInvalidate(t)
+        }
+        tap = nil
+        source = nil
+        armedAt = nil
+    }
+
+    static func handle(_ type: CGEventType, _ event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+            return
+        }
+        if type != .flagsChanged {
+            if armedAt != nil { spoiled = true }
+            return
+        }
+        let mods = event.flags.intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl, .maskSecondaryFn])
+        if mods == [.maskCommand, .maskAlternate] {
+            if armedAt == nil { armedAt = Date(); spoiled = false }
+        } else if mods.isEmpty {
+            if let at = armedAt, !spoiled, Date().timeIntervalSince(at) < 0.8 { emit(["ev": "combo", "name": "optcmd"]) }
+            armedAt = nil
+        } else if mods.contains(.maskShift) || mods.contains(.maskControl) || mods.contains(.maskSecondaryFn) {
+            if armedAt != nil { spoiled = true }
+        }
+    }
+}
+
+let comboTap: CGEventTapCallBack = { _, type, event, _ in
+    ComboKey.handle(type, event)
+    return Unmanaged.passUnretained(event)
+}
+
 let holdKeyTap: CGEventTapCallBack = { _, type, event, _ in
     HoldKey.handle(type, event)
     return Unmanaged.passUnretained(event)
@@ -4242,7 +4326,7 @@ func handle(_ msg: [String: Any]) {
         if let g = msg["voiceGender"] as? String { voice.gender = g }
         reply(id)
     case "listen.start":
-        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id, data: ["session": voice.session, "echo": voice.echoOn]) }
+        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true, echo: msg["echo"] as? Bool ?? true); reply(id, data: ["session": voice.session, "echo": voice.echoOn]) }
         catch { reply(id, ok: false, error: error.localizedDescription); emit(["ev": "error", "message": error.localizedDescription]) }
     case "listen.stop":
         voice.stopGracefully()
@@ -4284,13 +4368,16 @@ func handle(_ msg: [String: Any]) {
         let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 15)
         let front = NSWorkspace.shared.frontmostApplication
         let target = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
-        let wasHidden = target.map { $0.isHidden || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bid } ?? true
+        // Hidden or not open = it goes back out of sight; a Spotify window you had open behind your app stays.
+        let wasHidden = target?.isHidden ?? true
         let until = Date().addingTimeInterval(secs)
         func tick() {
             let now = NSWorkspace.shared.frontmostApplication
             if now?.bundleIdentifier == bid, let f = front, f.bundleIdentifier != bid {
                 f.activate()
                 if wasHidden { NSRunningApplication.runningApplications(withBundleIdentifier: bid).first?.hide() }
+                // Once is enough: if you click Spotify yourself afterwards, it stays.
+                return
             }
             if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: tick) }
         }
@@ -4652,6 +4739,36 @@ func handle(_ msg: [String: Any]) {
                 "url": AX.contentArea(window).flatMap { AX.url($0) } ?? "",
             ] as [String: Any])
         }
+    case "doc.text":
+        // Read-only: the whole document behind an app's front window (Preview's PDF, Pages/Word/TextEdit's file), every
+        // page, straight from the file (the window only shows a page or two). The file is opened for reading, never changed.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let limit = min(max(msg["limit"] as? Int ?? 120_000, 1000), 400_000)
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Watson needs Accessibility permission to read your screen."); return }
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            let wins = AX.windows(pair.1)
+            let doc = wins.lazy.compactMap { AX.string($0, kAXDocumentAttribute as String) }.first { !$0.isEmpty }
+            guard let raw = doc, let url = URL(string: raw), url.isFileURL else { reply(id, ok: false, error: "no document"); return }
+            var text = ""
+            var pages = 0
+            let ext = url.pathExtension.lowercased()
+            if ext == "pdf", let pdf = PDFDocument(url: url) {
+                pages = pdf.pageCount
+                var parts: [String] = []
+                for i in 0..<pdf.pageCount {
+                    if let t = pdf.page(at: i)?.string, !t.isEmpty { parts.append("[Page \(i + 1)]\n" + t) }
+                    if parts.reduce(0, { $0 + $1.count }) > limit { break }
+                }
+                text = parts.joined(separator: "\n\n")
+            } else if ["txt", "md", "markdown", "csv", "json", "html", "htm"].contains(ext) {
+                text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            } else if let a = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) {
+                text = a.string
+            }
+            if text.isEmpty { reply(id, ok: false, error: ext == "pdf" ? "That PDF has no text in it (a scan?)." : "I couldn't read that file."); return }
+            reply(id, data: ["path": url.path, "name": url.lastPathComponent, "pages": pages, "text": String(text.prefix(limit)), "cut": text.count > limit])
+        }
     case "screen.read":
         // Read-only: the visible text of an app's window (the one whose title matches, if asked).
         let bundleId = msg["bundleId"] as? String ?? ""
@@ -4714,14 +4831,52 @@ func handle(_ msg: [String: Any]) {
     case "ocr.file":
         // The words in an image file (a screenshot the user dropped, or their latest one), read on this Mac by Vision.
         // Read only: the file isn't changed or kept.
+        // A photo of an ID (`codes`) is read at most 2,600 px on its long side (a phone photo is 4,000+), with no
+        // language correction; it's oriented as the camera saw it.
+        let codes = msg["codes"] as? Bool ?? false
+        let thumbOpts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 2600, kCGImageSourceCreateThumbnailWithTransform: true]
         guard let p = msg["path"] as? String,
               let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+              let img = codes ? CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) : CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             reply(id, ok: false, error: "That image couldn’t be opened.")
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let text = TextReader.lines(img, accurate: true).joined(separator: "\n")
+            let text = TextReader.lines(img, accurate: true, codes: codes).joined(separator: "\n")
+            DispatchQueue.main.async { reply(id, data: ["text": text]) }
+        }
+    case "pdf.text":
+        // The words in a PDF file (a W-2, a scanned passport): its text layer, and for pages with none (a scan) the
+        // page drawn as a picture and read by Vision, on this Mac. Read only: the file isn't changed or kept.
+        guard let p = msg["path"] as? String, let pdf = PDFDocument(url: URL(fileURLWithPath: p)) else {
+            reply(id, ok: false, error: "That PDF couldn’t be opened.")
+            return
+        }
+        // ID documents (`codes`): at most 4 pages, each drawn no bigger than 2,200 px on its long side (a phone scan's page
+        // can be thousands of points: drawn at 2.5× it was a 7,000 px image that took minutes), read without language correction.
+        let codes = msg["codes"] as? Bool ?? false
+        let maxPages = codes ? 4 : 12
+        DispatchQueue.global(qos: .userInitiated).async {
+            var parts: [String] = []
+            for i in 0..<min(pdf.pageCount, maxPages) {
+                guard let page = pdf.page(at: i) else { continue }
+                let t = page.string ?? ""
+                if t.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 { parts.append(t); continue }
+                let box = page.bounds(for: .mediaBox)
+                let longSide = max(box.width, box.height, 1)
+                let scale = min(2.5, 2200 / longSide)
+                // Drawn straight into a bitmap with Core Graphics (PDFKit's thumbnail took ~30 s for one scanned page).
+                let w = Int(box.width * scale), h = Int(box.height * scale)
+                guard let ref = page.pageRef, w > 0, h > 0,
+                      let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { continue }
+                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                ctx.scaleBy(x: scale, y: scale)
+                ctx.translateBy(x: -box.minX, y: -box.minY)
+                ctx.drawPDFPage(ref)
+                if let cg = ctx.makeImage() { parts.append(TextReader.lines(cg, accurate: true, codes: codes).joined(separator: "\n")) }
+            }
+            let text = parts.joined(separator: "\n\n")
             DispatchQueue.main.async { reply(id, data: ["text": text]) }
         }
     case "widgets.capture":
@@ -4818,6 +4973,9 @@ func handle(_ msg: [String: Any]) {
     case "keys.watch":
         HoldKey.want(msg["key"] as? String ?? "")
         reply(id)
+    case "combo.watch":
+        ComboKey.want(msg["on"] as? Bool ?? false)
+        reply(id)
     case "keys.unwatch":
         HoldKey.want("")
         reply(id)
@@ -4890,6 +5048,18 @@ func handle(_ msg: [String: Any]) {
             MenuBarWatch.shown = false
         }
         reply(id, data: ["on": MenuBarWatch.enabled])
+    case "ax.selection":
+        // Read-only: the text selected in an app's focused field or document ("make this more professional").
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted(), let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            AXUIElementSetMessagingTimeout(pair.1, 1.0)
+            var focused: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(pair.1, kAXFocusedUIElementAttribute as CFString, &focused) == .success, let f = focused else { reply(id, data: ["text": ""]); return }
+            let el = f as! AXUIElement
+            let sel = AX.string(el, kAXSelectedTextAttribute as String) ?? ""
+            reply(id, data: ["text": String(sel.prefix(20_000))])
+        }
     case "ax.caret":
         // Where the text cursor is in the focused app (screen points, top-left origin), read only:
         // the selection's bounds, else the focused field's lower-left corner.

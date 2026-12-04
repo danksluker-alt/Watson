@@ -1,7 +1,7 @@
 // Settings, kept simple: a few plain groups, everything technical folded into Advanced.
 import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
 import { play } from './sounds'
-import { SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
+import { SPOTIFY_CHANGED, SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
@@ -161,7 +161,10 @@ function Group({ title, icon, tone = 'gray', children }: { title?: string; icon?
 function SpotifyRow() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    void window.watson.spotifyStatus().then((st) => setReady(st.ready))
+    const load = () => void window.watson.spotifyStatus().then((st) => setReady(st.ready))
+    load()
+    window.addEventListener(SPOTIFY_CHANGED, load)
+    return () => window.removeEventListener(SPOTIFY_CHANGED, load)
   }, [])
   if (!ready) return null
   return (
@@ -187,6 +190,52 @@ function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode;
 }
 
 /** Delete all history: a second click within a few seconds confirms (no native dialog, nothing at one click). */
+/** Your vault: each number masked, Show for a few seconds (only here, on your screen), Remove with a second click. */
+function VaultList() {
+  const [items, setItems] = useState<{ key: string; label: string; masked: string; source: string }[] | null>(null)
+  const [shown, setShown] = useState<{ key: string; value: string } | null>(null)
+  const [sure, setSure] = useState<string | null>(null)
+  useEffect(() => {
+    const load = () => void window.watson.vault.list().then(setItems).catch(() => setItems([]))
+    load()
+    return window.watson.vault.onChanged(load)
+  }, [])
+  useEffect(() => {
+    if (!shown) return
+    const t = setTimeout(() => setShown(null), 6000)
+    return () => clearTimeout(t)
+  }, [shown])
+  if (!items) return null
+  if (!items.length) return <p className="muted small vault-empty" title="Put your passport, Social Security card or tax forms on the shelf and Watson offers to read them.">Empty</p>
+  return (
+    <ul className="vault-list">
+      {items.map((i) => (
+        <li key={i.key} className="vault-row">
+          <span className="vault-label">
+            <b>{i.label}</b>
+            <span className="muted small">from {i.source}</span>
+          </span>
+          <code className="vault-value">{shown?.key === i.key ? shown.value : i.masked}</code>
+          <button className="link subtle" onClick={async () => (shown?.key === i.key ? setShown(null) : setShown({ key: i.key, value: (await window.watson.vault.reveal(i.key)) ?? '' }))}>
+            {shown?.key === i.key ? 'Hide' : 'Show'}
+          </button>
+          <button
+            className={sure === i.key ? 'link danger' : 'link subtle'}
+            onClick={() => {
+              if (sure !== i.key) return setSure(i.key)
+              setSure(null)
+              window.watson.vault.remove(i.key)
+            }}
+            onBlur={() => setSure(null)}
+          >
+            {sure === i.key ? 'Remove it?' : 'Remove'}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function ClearHistoryButton() {
   const [armed, setArmed] = useState(false)
   const [done, setDone] = useState(false)
@@ -609,7 +658,25 @@ export function SettingsPage() {
         </Collapse>
       </Group>
 
+      <Group title="Your vault" icon={<Lock size={11} />} tone="gray">
+        <VaultList />
+      </Group>
+
       <Group title="On the pill" icon={<Grid size={11} />} tone="gray">
+        <Row label="A click on Watson" hint="The hotkeys always start talking right away.">
+          <div className="segmented light">
+            {(
+              [
+                ['type', 'Opens the typing box'],
+                ['talk', 'Starts talking'],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} className={(s.clickOpens ?? 'type') === v ? 'on' : ''} onClick={() => void save({ clickOpens: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
         {/* Three separate switches (a segmented control read as one choice among three). */}
         {(
           [
@@ -714,7 +781,7 @@ export function SettingsPage() {
           <span className="range-ends">Faster</span>
         </Row>
         <Row label="Language">
-          <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value })}>
+          <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value, ...(s.speechLocale2 === e.target.value ? { speechLocale2: '' } : {}) })}>
             {SPEECH_LOCALES.map((l) => (
               <option key={l} value={l}>
                 {localeName(l)}

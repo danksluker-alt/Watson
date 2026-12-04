@@ -390,14 +390,32 @@ export function Orb({ phase, size = 28, area, level: fixedLevel, hold = false, r
 
 /** Seven bars that follow the voice: each one a frequency band from the helper (low to high), scaled by the
  *  mic level; they rise fast and fall slowly. Without bands (an older helper) they wobble with the level. */
+/**
+ * Listening: three soft waves made of dots (particles), calm and nearly flat in silence, rising where your voice is
+ * strongest as you speak. The voice's shape comes from the helper's seven bands (low → high across the width), its
+ * height from the level; fast to rise, slow to settle. Drawn on a small canvas only while it's on screen.
+ */
 export function Bars() {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const W = 60
+    const H = 22
+    const dpr = Math.min(3, window.devicePixelRatio || 1)
+    canvas.width = W * dpr
+    canvas.height = H * dpr
+    ctx.scale(dpr, dpr)
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim() || '100, 210, 255'
     let level = 0
     let raf = 0
     let bands: number[] = []
     let bandsAt = 0
-    const shown = new Array(7).fill(0.18)
+    const N = 7
+    const shown = new Array(N).fill(0)
+    let energy = 0
     const offLevel = window.watson.onLevel((v) => {
       level = Math.max(level, v)
     })
@@ -405,35 +423,58 @@ export function Bars() {
       bands = b
       bandsAt = performance.now()
     })
-    const tick = (t: number) => {
+    const DOTS = 21
+    // Three waves: different speeds, phases and colours (accent → violet → white), the front one brightest.
+    const WAVES = [
+      { k: 2.1, speed: 2.4, phase: 0, rgb: accent, alpha: 0.95, size: 1.3 },
+      { k: 1.6, speed: -1.7, phase: 2.1, rgb: '191, 90, 242', alpha: 0.6, size: 1.05 },
+      { k: 2.8, speed: 3.1, phase: 4.2, rgb: '255, 255, 255', alpha: 0.35, size: 0.75 },
+    ]
+    // The voice's height at x (0…1), smoothly between the bands.
+    const at = (x: number) => {
+      const f = x * (N - 1)
+      const i = Math.floor(f)
+      const r = f - i
+      return (shown[i] ?? 0) * (1 - r) + (shown[Math.min(N - 1, i + 1)] ?? 0) * r
+    }
+    const draw = (t: number) => {
       level *= 0.9
-      const bars = ref.current?.children
-      if (bars) {
-        const fresh = t - bandsAt < 300 && bands.length > 0
-        const top = fresh ? Math.max(0.05, ...bands) : 1
-        for (let i = 0; i < bars.length; i++) {
-          // The voice's shape (a band against the loudest one), lifted by how loud it is overall.
-          const shape = fresh ? Math.pow((bands[Math.round((i * (bands.length - 1)) / Math.max(1, bars.length - 1))] ?? 0) / top, 3) : 0.35 + 0.65 * Math.abs(Math.sin(t / 180 + i * 1.3))
-          const target = Math.max(0.18, Math.min(1, level * 1.6 * (fresh ? 0.3 + 0.7 * shape : shape)))
-          // Fast attack, slow release.
-          shown[i] = target > shown[i] ? shown[i] + (target - shown[i]) * 0.6 : shown[i] + (target - shown[i]) * 0.12
-          ;(bars[i] as HTMLElement).style.transform = `scaleY(${shown[i].toFixed(3)})`
+      const fresh = t - bandsAt < 300 && bands.length > 0
+      const top = fresh ? Math.max(0.05, ...bands) : 1
+      for (let i = 0; i < N; i++) {
+        const shape = fresh ? Math.pow((bands[Math.round((i * (bands.length - 1)) / (N - 1))] ?? 0) / top, 2) : 0.55 + 0.45 * Math.sin(t / 260 + i * 1.1)
+        const target = Math.min(1, level * 1.7 * (0.35 + 0.65 * shape))
+        // Fast attack, slow release.
+        shown[i] += (target - shown[i]) * (target > shown[i] ? 0.55 : 0.1)
+      }
+      energy += (Math.min(1, level * 1.6) - energy) * 0.12
+      ctx.clearRect(0, 0, W, H)
+      const s = reduce ? 0 : t / 1000
+      for (const w of WAVES) {
+        for (let d = 0; d < DOTS; d++) {
+          const x = d / (DOTS - 1)
+          // Tapered at both ends, so the wave fades into the island.
+          const env = Math.sin(Math.PI * x)
+          const amp = (0.9 + at(x) * 8.5) * env
+          const y = H / 2 + Math.sin(x * Math.PI * w.k + s * w.speed + w.phase) * amp
+          const lift = Math.min(1, at(x) * 1.4)
+          const r = w.size * (0.55 + 0.45 * env) * (0.85 + lift * 0.5)
+          ctx.globalAlpha = w.alpha * (0.35 + 0.65 * env) * (0.55 + 0.45 * Math.max(lift, energy))
+          ctx.fillStyle = `rgb(${w.rgb})`
+          ctx.beginPath()
+          ctx.arc(2 + x * (W - 4), y, r, 0, Math.PI * 2)
+          ctx.fill()
         }
       }
-      raf = requestAnimationFrame(tick)
+      ctx.globalAlpha = 1
+      raf = requestAnimationFrame(draw)
     }
-    raf = requestAnimationFrame(tick)
+    raf = requestAnimationFrame(draw)
     return () => {
       offLevel()
       offBands()
       cancelAnimationFrame(raf)
     }
   }, [])
-  return (
-    <div ref={ref} className="bars" aria-hidden>
-      {Array.from({ length: 7 }).map((_, i) => (
-        <span key={i} />
-      ))}
-    </div>
-  )
+  return <canvas ref={ref} className="bars" aria-hidden />
 }

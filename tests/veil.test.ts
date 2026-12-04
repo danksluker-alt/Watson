@@ -42,3 +42,9 @@ test('at rest only when nothing needs the user', () => {
   assert.equal(atRest({ ...(idle as object), confirm: { id: '1' } } as never), false)
   assert.equal(atRest({ ...(idle as object), ringing: { id: 't' } } as never), false)
 })
+
+test('a hidden Watson comes down for the toolbox and the teleprompter', () => {
+  const idle = { phase: 'idle', panel: null, confirm: null, error: null, notice: null, ringing: null, draft: null, expanded: false, reply: '', arranging: false }
+  assert.equal(atRest({ ...idle, toolbox: true } as never), false)
+  assert.equal(atRest({ ...idle, prompter: { v: 1, title: '' } } as never), false)
+})

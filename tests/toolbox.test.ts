@@ -26,17 +26,19 @@ const T = Date.parse('2026-12-03T12:00:00Z')
 
 test('tab counts: zero or missing shows no badge; Home and Notes never have one', () => {
   const c = tabCounts({ ai: 2, alerts: 6, clips: 0, shelf: 3, reminders: 4 })
-  assert.deepEqual(c, { home: null, ai: 2, alerts: 6, clipboard: null, shelf: 3, reminders: 4, calendar: null, timer: null })
+  assert.deepEqual(c, { home: null, ai: 2, alerts: 6, clipboard: null, shelf: 3, reminders: 4, calendar: null, timer: null, prompter: null })
 })
 
 test('keys: arrows wrap round, 1–8 pick a tab, other keys do nothing', () => {
-  assert.equal(TOOLBOX_TABS.length, 8)
+  assert.equal(TOOLBOX_TABS.length, 9)
   assert.equal(tabForKey('ArrowRight', 'home'), 'ai')
-  assert.equal(tabForKey('ArrowLeft', 'home'), 'timer')
-  assert.equal(tabForKey('ArrowRight', 'timer'), 'home')
+  assert.equal(tabForKey('ArrowLeft', 'home'), 'prompter')
+  assert.equal(tabForKey('ArrowRight', 'timer'), 'prompter')
+  assert.equal(tabForKey('ArrowRight', 'prompter'), 'home')
   assert.equal(tabForKey('5', 'home'), 'shelf')
   assert.equal(tabForKey('8', 'home'), 'timer')
-  assert.equal(tabForKey('9', 'home'), null)
+  assert.equal(tabForKey('9', 'home'), 'prompter')
+  assert.equal(tabForKey('0', 'home'), null)
   assert.equal(tabForKey('a', 'home'), null)
 })
 
@@ -145,4 +147,20 @@ test('home cards keep a whole order and move by drag', async () => {
   assert.deepEqual(moveCard(['music', 'ai', 'weather', 'clock'], 'music', 2), ['ai', 'weather', 'music', 'clock'])
   assert.equal(nearestSlot([80, 240, 400, 560], 300), 1)
   assert.equal(nearestSlot([80, 240, 400, 560], 9999), 3)
+})
+
+test('finished AI work shows when nothing runs, newest first', async () => {
+  const { recentAi } = await import('../src/shared/toolbox.ts')
+  const r = recentAi(
+    [
+      { jobId: 'a', agent: 'Claude', prompt: 'Fix the bug', status: 'done', reply: 'Fixed it.\nAll tests pass.', endedAt: 2000 },
+      { jobId: 'b', agent: 'Grok', prompt: 'News', status: 'failed', endedAt: 3000 },
+      { jobId: 'c', agent: 'Gemini', prompt: 'x', status: 'failed', endedAt: 4000, error: 'Cancelled' },
+      { jobId: 'd', agent: 'Claude', prompt: 'y', status: 'waiting' },
+    ],
+    [{ kind: 'claude-code', name: 'Claude Code', id: 's1', project: 'Watson', task: 'Polish', working: false, lastAt: 1000 }],
+  )
+  assert.deepEqual(r.map((x) => x.key), ['job-b', 'job-a', 'coding-s1'])
+  assert.equal(r[1].line, 'All tests pass.')
+  assert.equal(r[0].ok, false)
 })

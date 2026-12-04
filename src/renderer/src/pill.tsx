@@ -125,7 +125,8 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const busy = Boolean(s && (s.recording || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
   // A coding agent's note shows its minutes: they move too.
-  const tick = busy ? 1000 : s?.glance.nextEvent || s?.awake || (s?.nowPlaying && !s.nowPlaying.playing) || s?.coding?.sessions.some((x) => x.working) ? 15_000 : 0
+  // Just added to the shelf: tick so its note leaves on time.
+  const tick = busy || (s?.shelfAt && Date.now() - s.shelfAt < SHELF_NOTE_MS + 1000) ? 1000 : s?.glance.nextEvent || s?.awake || (s?.nowPlaying && !s.nowPlaying.playing) || s?.coding?.sessions.some((x) => x.working) ? 15_000 : 0
   useEffect(() => {
     if (!tick) return
     setNow(Date.now()) // after a quiet spell, start from the real time
@@ -216,7 +217,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     ...timerItems(s.timers, now),
     ...awake,
     // Files kept on the shelf: last in line, there until they're dragged out or cleared.
-    ...(s.shelf?.length ? [{ key: 'shelf', text: `${s.shelf.length} on the shelf`, tone: 'shelf' as const }] : []),
+    ...(s.shelf?.length && s.shelfAt && now - s.shelfAt < SHELF_NOTE_MS ? [{ key: `shelf-${s.shelfAt}`, text: `${s.shelf.length} on the shelf`, tone: 'shelf' as const }] : []),
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
   // Notes you put away with × are gone from the line-up, so they never keep the song (below) from coming back: dismissing
@@ -233,6 +234,8 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   return (list as LiveItem[]).map((i) => (/https?:\/\/|\]\(|\*\*|`/.test(i.text + (i.sub ?? '')) ? { ...i, text: readable(i.text), ...(i.sub ? { sub: readable(i.sub) } : {}) } : i))
 }
 const PAUSED_MS = 120_000
+/** "4 on the shelf" shows this long after something is added (the shelf is in the toolbox the rest of the time). */
+const SHELF_NOTE_MS = 5000
 
 /** Coding agents the user runs themselves: one note while any works ("Claude Code · Watson"), with how long. */
 function codingItems(s: UIState, now: number): LiveItem[] {

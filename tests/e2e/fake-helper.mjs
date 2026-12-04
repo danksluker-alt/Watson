@@ -887,6 +887,9 @@ async function handle(msg) {
       // The model gets a JPEG (a tiny stand-in); the dashboard gets each widget's PNG.
       return reply(id, { allowed: true, widgets: shown.map((w) => ({ ...w, format: msg.format === 'png' ? 'png' : 'jpeg', image: msg.format === 'png' ? WIDGET_PNGS[w.id] : TINY_JPEG })) })
     }
+    case 'pdf.text':
+      log.pdfReads = [...(log.pdfReads ?? []), msg.path]
+      return reply(id, { text: /passport/i.test(msg.path) ? 'PASSPORT\nUNITED STATES OF AMERICA\nP<USASMITH<<DANA<<<<<<<<<<<<<<<<<<<<<<<<<<<<<\nX123456781USA9504123F3107159<<<<<<<<<<<<<<04' : '' })
     case 'ocr.file':
       log.ocr = [...(log.ocr ?? []), msg.path]
       return reply(id, { text: 'Spotify connection\nRedirect URI: http://127.0.0.1:43821/callback' })
@@ -1025,6 +1028,12 @@ http
     res.setHeader('Content-Type', 'application/json')
     if (req.url === '/spotifyResults') {
       spotifyResults = Array.isArray(body.labels) ? body.labels.map(String) : null
+      return res.end(JSON.stringify({ ok: true }))
+    }
+    if (req.url === '/formField') {
+      // A field added to the sample form (a passport number for the vault), or the extra ones taken away.
+      if (body.remove) form.fields = form.fields.filter((f) => !f.extra)
+      else form.fields.push({ kind: body.kind ?? 'text', label: body.label, value: '', extra: true })
       return res.end(JSON.stringify({ ok: true }))
     }
     if (req.url === '/partial') {

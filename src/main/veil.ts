@@ -17,7 +17,8 @@ export function veilBounds(display: Rect, win: Rect, layout: { centerX: number; 
 
 /** Nothing on screen for the user: no listening, answer, card, draft or alert. */
 export function atRest(s: UIState): boolean {
-  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging
+  // The toolbox and the teleprompter are on screen too: a hidden Watson comes down for them and stays down while they're open.
+  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter
 }
 
 /** Going up: smooth in and out. Coming down: a gentle spring with a little settle. */
