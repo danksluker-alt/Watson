@@ -483,7 +483,7 @@ export function HomePage() {
   const send = () => {
     const t = askText(text, attach.files)
     if (!t) return
-    if (attach.files.length) window.watson.askFiles(t, attach.files.map((f) => f.path))
+    if (attach.files.length) window.watson.askFiles(t, attach.files.map((f) => f.path), picked ?? undefined)
     else window.watson.ask(t, picked ?? undefined)
     attach.clear()
     setText('')

@@ -29,8 +29,9 @@ export function useAttach(max = 5) {
     return got.length
   }
   const dropProps = {
+    // A drop target inside the page (the Files page's own drop area) handled it already: never a second copy here.
     onDragOver: (e: DragEvent) => {
-      if (!e.dataTransfer.types.includes('Files')) return
+      if (e.defaultPrevented || !e.dataTransfer.types.includes('Files')) return
       e.preventDefault()
       e.dataTransfer.dropEffect = 'copy'
       if (!over) setOver(true)
@@ -39,7 +40,7 @@ export function useAttach(max = 5) {
       if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false)
     },
     onDrop: (e: DragEvent) => {
-      if (!e.dataTransfer.types.includes('Files')) return
+      if (e.defaultPrevented || !e.dataTransfer.types.includes('Files')) return
       e.preventDefault()
       setOver(false)
       const list = Array.from(e.dataTransfer.files)

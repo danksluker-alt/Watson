@@ -1,7 +1,7 @@
 // Settings, kept simple: a few plain groups, everything technical folded into Advanced.
 import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
 import { play } from './sounds'
-import { SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
+import { SPOTIFY_CHANGED, SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
@@ -160,7 +160,10 @@ function Group({ title, icon, tone = 'gray', children }: { title?: string; icon?
 function SpotifyRow() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    void window.watson.spotifyStatus().then((st) => setReady(st.ready))
+    const load = () => void window.watson.spotifyStatus().then((st) => setReady(st.ready))
+    load()
+    window.addEventListener(SPOTIFY_CHANGED, load)
+    return () => window.removeEventListener(SPOTIFY_CHANGED, load)
   }, [])
   if (!ready) return null
   return (
@@ -713,7 +716,7 @@ export function SettingsPage() {
           <span className="range-ends">Faster</span>
         </Row>
         <Row label="Language">
-          <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value })}>
+          <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value, ...(s.speechLocale2 === e.target.value ? { speechLocale2: '' } : {}) })}>
             {SPEECH_LOCALES.map((l) => (
               <option key={l} value={l}>
                 {localeName(l)}

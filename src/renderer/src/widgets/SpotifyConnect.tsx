@@ -6,12 +6,19 @@ import { MusicMark } from '../components/MusicMark'
 
 type Status = { connected: boolean; ready: boolean; override: string }
 
+/** Sent on the page when the Spotify Client ID changes, so every Spotify piece reads its state again. */
+export const SPOTIFY_CHANGED = 'watson:spotify-changed'
+
 export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean; onSkip?: () => void }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    void window.watson.spotifyStatus().then(setStatus)
+    const load = () => void window.watson.spotifyStatus().then(setStatus)
+    load()
+    // A Client ID saved under Advanced changes whether Connect is offered and signs out: read it again.
+    window.addEventListener(SPOTIFY_CHANGED, load)
+    return () => window.removeEventListener(SPOTIFY_CHANGED, load)
   }, [])
   const connect = async () => {
     setBusy(true)
@@ -79,6 +86,7 @@ export function SpotifyOverride() {
     if (id && !isClientId(id)) return setError('A Client ID is 32 letters and numbers.')
     const r = await window.watson.spotifyOverride(id)
     setError(r.error ?? '')
+    window.dispatchEvent(new Event(SPOTIFY_CHANGED))
   }
   return (
     <div className="spotify-override">
@@ -104,7 +112,12 @@ export function SpotifyOverride() {
 /** The card: shown once, the first time Watson plays something on Spotify without the connection. */
 export function SpotifyCard() {
   const [skipped, setSkipped] = useState(false)
-  if (skipped) return null
+  const [ready, setReady] = useState<boolean | null>(null)
+  useEffect(() => {
+    void window.watson.spotifyStatus().then((st) => setReady(st.ready)).catch(() => setReady(false))
+  }, [])
+  // No client ID to connect with: no card (a title with no button helps nobody).
+  if (skipped || !ready) return null
   return (
     <div className="card spotify-card">
       <header className="connect-head">

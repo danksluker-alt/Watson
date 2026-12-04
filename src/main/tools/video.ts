@@ -21,11 +21,14 @@ function appleScript(b: (typeof BROWSERS)[number], js: string): string {
   return `if application "${b.name}" is not running then return "none"
 tell application "${b.name}"
   set found to missing value
-  repeat with w in windows
+  set inFront to false
+  repeat with i from 1 to count of windows
     try
+      set w to window i
       set t to ${current}
       if ${YT} then
         set found to t
+        if i is 1 then set inFront to true
         exit repeat
       end if
     end try
@@ -45,7 +48,8 @@ tell application "${b.name}"
   try
     return "ok|" & (${run})
   on error
-    return "nojs"
+    if inFront then return "nojs|front"
+    return "nojs|back"
   end try
 end tell`
 }
@@ -64,11 +68,18 @@ export async function controlVideo(c: VideoCommand, helper: Helper | null): Prom
       if (state === 'novideo') return { said: 'That YouTube page has no video playing.', ok: false }
       return { said: videoSaid(c, { paused: state === 'paused', at: Number(at) || 0, rate: Number(rate) || 1 }), ok: true }
     }
-    // The browser doesn't let Watson run JavaScript on pages: YouTube's own keys, sent to that browser only.
-    const keys = videoKeys(c)
-    if (!keys.length || !helper?.ready) return { said: `I can't do that in ${b.name} yet: turn on "Allow JavaScript from Apple Events" (${b.chromium ? 'View → Developer' : 'Safari Settings → Advanced → Show features for web developers, then Develop'}) and ask again.`, ok: false }
+    // The browser doesn't let Watson run JavaScript on pages: YouTube's own keys, sent to that browser only, and only
+    // when the YouTube tab is the one in front (keys go to the tab you see: a Gmail tab would get them). Pause and play
+    // are one toggling key whose state can't be read, so they're never guessed.
+    const keys = c.kind === 'pause' || c.kind === 'play' ? [] : videoKeys(c)
+    const howTo = `turn on "Allow JavaScript from Apple Events" in ${b.name} (${b.chromium ? 'View → Developer' : 'Safari Settings → Advanced → Show features for web developers, then Develop'})`
+    if (!keys.length || !helper?.ready) return { said: `I can't do that in ${b.name} yet: ${howTo} and ask again.`, ok: false }
+    if (!r.endsWith('|front')) return { said: `The YouTube tab isn't the one in front in ${b.name}. Bring it forward, or ${howTo}.`, ok: false }
     const sent = await helper.request('keys.send', { bundleId: b.id, keys }, 4000).then(() => true, () => false)
-    return sent ? { said: videoSaid(c), ok: true } : { said: `${b.name} didn't take the keys.`, ok: false }
+    if (!sent) return { said: `${b.name} didn't take the keys.`, ok: false }
+    // The keys move 10 s or 5 s a press (at most 10 presses): say what really happened.
+    const moved = c.kind === 'seek' ? keys.reduce((n, k) => n + (k.code === 37 || k.code === 38 ? 10 : 5), 0) * Math.sign(c.seconds) : 0
+    return { said: videoSaid(c.kind === 'seek' ? { kind: 'seek', seconds: moved } : c), ok: true }
   }
   return { said: 'No YouTube video is open in Chrome or Safari.', ok: false }
 }

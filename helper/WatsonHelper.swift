@@ -4363,13 +4363,16 @@ func handle(_ msg: [String: Any]) {
         let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 15)
         let front = NSWorkspace.shared.frontmostApplication
         let target = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
-        let wasHidden = target.map { $0.isHidden || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bid } ?? true
+        // Hidden or not open = it goes back out of sight; a Spotify window you had open behind your app stays.
+        let wasHidden = target?.isHidden ?? true
         let until = Date().addingTimeInterval(secs)
         func tick() {
             let now = NSWorkspace.shared.frontmostApplication
             if now?.bundleIdentifier == bid, let f = front, f.bundleIdentifier != bid {
                 f.activate()
                 if wasHidden { NSRunningApplication.runningApplications(withBundleIdentifier: bid).first?.hide() }
+                // Once is enough: if you click Spotify yourself afterwards, it stays.
+                return
             }
             if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: tick) }
         }

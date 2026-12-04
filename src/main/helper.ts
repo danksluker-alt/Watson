@@ -11,7 +11,7 @@ export type HelperEvent =
   /** `speaking`: heard while Watson talks (the app decides whether it's the user or Watson's own
    *  voice); `voice`: a voice louder than the playback was heard; `echo`: echo cancellation is on. */
   | { ev: 'partial'; text: string; session: number; speaking?: boolean; voice?: boolean; echo?: boolean }
-  | { ev: 'final'; text: string; session: number }
+  | { ev: 'final'; text: string; session: number; lang?: string }
   | { ev: 'nospeech'; session: number }
   | { ev: 'level'; value: number; bands?: number[] }
   | { ev: 'bargein' }

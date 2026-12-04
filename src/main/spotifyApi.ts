@@ -3,6 +3,7 @@
 // logs tokens or what was searched.
 import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
+import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import { shell } from 'electron'
 import { authorizeUrl, spotifyClientId, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
@@ -148,9 +149,12 @@ const macNow = () =>
  */
 async function playOnMac(uri: string, label: string, context: boolean): Promise<string | null> {
   if (!(await macSpotifyRunning())) {
+    // Not on this Mac at all (connected for the phone only): straight to the Web API, no waiting.
+    const home = process.env.HOME ?? ''
+    if (!['/Applications/Spotify.app', `${home}/Applications/Spotify.app`].some((p) => fs.existsSync(p))) return null
     execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], () => undefined)
     let up = false
-    for (let i = 0; i < 30 && !up; i++) {
+    for (let i = 0; i < 20 && !up; i++) {
       await sleepMs(400)
       // Ready once it answers at all (a fresh start has no current track yet, so only the player state is asked).
       up = await osascript('tell application "Spotify" to player state as string', 3000).then(() => true, () => false)
@@ -216,7 +220,7 @@ export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<str
     if (i >= 2 && nudged < 2) {
       nudged++
       if (nudged === 1 && device.type === 'Computer' && !process.env.WATSON_FAKE_OS) {
-        execFile('/usr/bin/osascript', ['-e', ours ? 'tell application "Spotify" to play' : `tell application "Spotify" to play track "${hit.uri}"`], () => undefined)
+        execFile('/usr/bin/osascript', ['-e', ours ? 'tell application "Spotify" to play' : `tell application "Spotify" to play track "${hit.uri.replace(/[^\w:.-]/g, '')}"`], () => undefined)
       } else if (ours) await api(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, { method: 'PUT' }).catch(() => null)
       else await play().catch(() => null)
     }

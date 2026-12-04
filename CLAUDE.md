@@ -1508,3 +1508,12 @@
   Option + Command tapped alone opens it (helper `ComboKey`, `combo.watch`, Input Monitoring; setting `toolboxOptCmd`).
 - Surprises: every 10 min, when idle with nothing on screen (not hidden, no Focus, not recording), at most one per 75 min
   and by an 18 % chance (`surpriseOk`), the face plays `pickSurprise`: wink, peekaboo, spin or (with a soft chirp) a dance.
+- Audit fixes (Dec 4): video keys only when the YouTube tab is the front window's tab (`nojs|front`), never a guessed
+  pause/play toggle, and the reply says the seconds really moved; a bare "rewind 30" with no YouTube goes to the model
+  (`skipVideoFor`); `matchPlay` ignores "listen to me", "play along", "put on my jacket"; a final heard in the second
+  language (`e.lang`) isn't merged with the main recognizer's partials; quick paths clear `droppedForTurn`;
+  `playOnMac` returns at once when Spotify isn't installed; `front.guard` bounces back once and leaves a visible Spotify
+  window alone; Attach ignores drops another target handled (`defaultPrevented`); the overlay's window drop side uses
+  page pixels (`/ layout.scale`); the Prompter tab keeps its draft (`prompterDraft`) and Esc in it doesn't close the
+  toolbox; the shelf's Clear asks first; the big notch shadow is only for panel/toolbox/prompter; a second language equal
+  to the new main one is cleared; Spotify status refreshes after a Client ID change (`SPOTIFY_CHANGED`).

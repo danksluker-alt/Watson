@@ -25269,7 +25269,7 @@ button.tb-row:hover,
 }
 /* A notch never has a light line along its top (it's part of the screen's edge): views whose own style adds the floating
    pill's top highlight (the toolbox, the prompter…) drop it in a notch. */
-.island.notch:not([data-mode='pill']) {
+.island.notch:is([data-mode='panel'], [data-mode='toolbox'], [data-mode='prompter']):not(.over-home) {
   box-shadow:
     0 30px 80px rgba(0, 0, 0, 0.45),
     0 4px 16px rgba(0, 0, 0, 0.25);
@@ -25354,4 +25354,8 @@ button.tb-row:hover,
 .tb-tab.on .tb-count {
   background: rgba(var(--accent-rgb), 0.3);
   color: #fff;
+}
+.tb-shelf-clear.sure {
+  color: #ff8a80;
+  background: rgba(255, 90, 80, 0.12);
 }

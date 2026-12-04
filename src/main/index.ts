@@ -597,8 +597,13 @@ function stopAwake(quiet = false) {
 }
 
 /** Arithmetic, focus sessions and keeping awake, recognised and done on this Mac. True when handled. */
+/** A video command that found no video: its words go to the model once, without matching it again. */
+let skipVideoFor = ''
+
 function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   const done = (said: string, panel: Panel | null) => {
+    // Files attached to this request don't wait around for a later, unrelated one.
+    droppedForTurn = []
     supersedeTurn()
     if (store.state.phase !== 'idle') goIdle()
     if (panel) {
@@ -712,8 +717,22 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     )
   }
   // A YouTube video in the browser: "skip 20 seconds", "go back 10 seconds", "pause the video" (no model call).
-  const vid = matchVideo(text)
-  if (vid) return later(controlVideo(vid, helper).then((r) => ({ said: r.said, panel: null })), done)
+  const vid = skipVideoFor === text ? null : matchVideo(text)
+  skipVideoFor = ''
+  if (vid) {
+    // "Rewind 30", "skip ahead" without the word video: with no YouTube to control, Watson's model takes it (a podcast,
+    // another app), instead of answering "No YouTube video is open".
+    const soft = !/\b(video|youtube|clip)\b/i.test(text)
+    return later(
+      controlVideo(vid, helper).then((r) => {
+        if (r.ok || !soft) return { said: r.said, panel: null }
+        skipVideoFor = text
+        void handleUtterance(text, mode)
+        return { said: '', panel: null }
+      }),
+      done,
+    )
+  }
   const tune = matchMusic(text)
   // A bare "pause" / "resume" with no song playing (or paused) is for the video you're watching.
   if ((tune === 'pause' && !store.state.nowPlaying?.playing) || (tune === 'resume' && !store.state.nowPlaying)) {
@@ -2718,7 +2737,11 @@ function onHelperEvent(e: HelperEvent) {
       // are words from an earlier session that arrive after a new listen started.
       if (!listening || !fromThisListen(e.session)) break
       // The whole request, not only the part after the recognizer's last fresh start (see heardText.ts).
-      {
+      // Heard in your second language: those words stand alone (the main recognizer's partials were in another language
+      // and would be glued in front of them).
+      const otherLang = Boolean(e.lang && e.lang !== getSettings().speechLocale)
+      if (otherLang) heardSoFar = emptyHeard()
+      if (!otherLang) {
         const whole = mergeHeard(heardSoFar, adoptedWake ? withoutWake(e.text) : e.text).full
         if (whole.length > e.text.length) console.log(`[watson] kept the earlier part of a long request (${whole.split(/\s+/).length} words in all)`)
         e = { ...e, text: whole }
@@ -5810,7 +5833,7 @@ function registerIpc() {
   })
   ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
   // Typed in the Conversation or the side panel with files or pictures: they go with this request, like a drop on the notch.
-  ipcMain.on('ui:askFiles', (_e, text: unknown, paths: unknown) => {
+  ipcMain.on('ui:askFiles', (_e, text: unknown, paths: unknown, about?: unknown) => {
     const files = (Array.isArray(paths) ? paths : [])
       .slice(0, 5)
       .map((p) => attachedFile(String(p)))
@@ -5820,7 +5843,7 @@ function registerIpc() {
     const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
     if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
     console.log(`[watson] ${files.length} file(s) with a typed request`)
-    askTyped(String(text ?? ''))
+    askTyped(String(text ?? ''), about)
   })
   // The menu bar popover.
   ipcMain.on('tray:ask', (_e, text: string) => {

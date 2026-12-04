@@ -931,7 +931,7 @@ export type WatsonAPI = {
   /** about: what the user selected (a Library recording…), so "summarize it" knows. */
   ask: (text: string, about?: { kind: string; id: string; title: string }) => void
   /** A typed question with files or pictures (dropped or pasted in the Conversation or the side panel). */
-  askFiles: (text: string, paths: string[]) => void
+  askFiles: (text: string, paths: string[], about?: { kind: string; id: string; title: string }) => void
   /** The screenshot saved in the last 3 minutes (a drag from its floating thumbnail carries no file yet). */
   lastScreenshot: () => Promise<string | null>
   cancel: () => void

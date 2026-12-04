@@ -634,7 +634,9 @@ export function Overlay() {
   // counts (the side is the half of the screen around the island's centre), so you never have to hit it exactly.
   useEffect(() => {
     if (!s?.dropTarget) return
-    const side = (x: number) => (x > (s.layout?.centerX ?? window.innerWidth / 2) ? 'shelf' : 'ask')
+    // The island's centre in page pixels (main gives window points; a big display zooms the page by layout.scale).
+    const mid = (s.layout?.centerX ?? window.innerWidth / 2) / (s.layout?.scale ?? 1)
+    const side = (x: number) => (x > mid ? 'shelf' : 'ask')
     const over = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files')) return
       e.preventDefault()
@@ -654,8 +656,10 @@ export function Overlay() {
     return () => {
       window.removeEventListener('dragover', over)
       window.removeEventListener('drop', drop)
+      // The zone closed (a drop, or the file taken away): it never opens next time already lit.
+      setDropOver(false)
     }
-  }, [s?.dropTarget, s?.layout?.centerX])
+  }, [s?.dropTarget, s?.layout?.centerX, s?.layout?.scale])
   const [hoverLong, setHoverLong] = useState(false)
   const near = useApproach()
   // Late at night the face yawns once when the pointer comes by (at most once an hour; a little surprise).

@@ -673,6 +673,12 @@ function ShelfTab({ s }: { s: UIState }) {
   const [filter, setFilter] = useState<FileFilter>('all')
   const files = s.shelf ?? []
   const [over, setOver] = useState(false)
+  const [sure, setSure] = useState(false)
+  useEffect(() => {
+    if (!sure) return
+    const t = setTimeout(() => setSure(false), 3000)
+    return () => clearTimeout(t)
+  }, [sure])
   // Files dropped right here (from Finder, a screenshot's thumbnail) join the shelf.
   const dropProps = {
     onDragOver: (e: DragEvent) => {
@@ -681,7 +687,9 @@ function ShelfTab({ s }: { s: UIState }) {
       e.stopPropagation()
       setOver(true)
     },
-    onDragLeave: () => setOver(false),
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false)
+    },
     onDrop: (e: DragEvent) => {
       e.preventDefault()
       e.stopPropagation()
@@ -725,8 +733,17 @@ function ShelfTab({ s }: { s: UIState }) {
             +
           </button>
         </div>
-        <button className="tb-btn quiet tb-shelf-clear" onClick={() => window.watson.shelfClear()} title="Clear the shelf">
-          Clear
+        <button
+          className={sure ? 'tb-btn quiet tb-shelf-clear sure' : 'tb-btn quiet tb-shelf-clear'}
+          onClick={() => {
+            // Two steps: the first click asks (it names how many), a second within 3 s clears.
+            if (!sure) return setSure(true)
+            setSure(false)
+            window.watson.shelfClear()
+          }}
+          onBlur={() => setSure(false)}
+        >
+          {sure ? `Clear all ${files.length}?` : 'Clear'}
         </button>
       </div>
       <div className={over ? 'tb-side over' : 'tb-side'} {...dropProps}>
@@ -803,7 +820,10 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
   const tick = (r: Reminder) => {
     setDone((d) => new Set(d).add(r.id))
     setError('')
-    void window.watson.completeReminder(r.title, r.id).then((res) => {
+    void window.watson
+      .completeReminder(r.title, r.id)
+      .catch(() => ({ ok: false, error: 'Couldn’t check it off.' }))
+      .then((res) => {
       // It comes back with the reason, never silently.
       if (!res.ok) {
         setDone((d) => new Set([...d].filter((x) => x !== r.id)))
@@ -1134,24 +1154,43 @@ let lastMinutes = 10
 
 // ---------- Prompter: paste a script, then Start (it opens wide under the notch; Space plays, Esc closes) ----------
 
+/** What you typed in the Prompter tab, kept while the toolbox lives (switching tabs never loses it). */
+let prompterDraft: { text: string; title: string } | null = null
+
 function PrompterTab() {
-  const [text, setText] = useState<string | null>(null)
-  const [title, setTitle] = useState('')
+  const [text, setTextState] = useState<string | null>(prompterDraft?.text ?? null)
+  const [title, setTitleState] = useState(prompterDraft?.title ?? '')
+  const setText = (t: string) => {
+    prompterDraft = { text: t, title: prompterDraft?.title ?? title }
+    setTextState(t)
+  }
+  const setTitle = (t: string) => {
+    prompterDraft = { text: prompterDraft?.text ?? text ?? '', title: t }
+    setTitleState(t)
+  }
   useEffect(() => {
+    if (prompterDraft) return
     void window.watson.prompter
       .last()
       .then((l) => {
-        setText(l.text)
-        setTitle(l.title)
+        setTextState(l.text)
+        setTitleState(l.title)
       })
-      .catch(() => setText(''))
+      .catch(() => setTextState(''))
   }, [])
+  // Esc in a box with words in it only leaves the box (it never closes the toolbox and its script with it).
+  const keepEsc = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape' && (e.currentTarget as HTMLInputElement).value) {
+      e.stopPropagation()
+      ;(e.currentTarget as HTMLElement).blur()
+    }
+  }
   if (text === null) return null
   const words = text.split(/\s+/).filter(Boolean).length
   return (
     <div className="tb-prompter">
-      <input className="tb-prompter-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" spellCheck={false} onFocus={() => window.watson.focus()} />
-      <textarea className="tb-prompter-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste or type your script" onFocus={() => window.watson.focus()} />
+      <input className="tb-prompter-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" spellCheck={false} onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
+      <textarea className="tb-prompter-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste or type your script" onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
       <div className="tb-foot">
         <span className="tb-sub">{words ? `${words.toLocaleString()} words · about ${Math.max(1, Math.round(words / 140))} min` : ' '}</span>
         <button className="tb-btn wide primary" disabled={!text.trim()} onClick={() => window.watson.prompter.start(text, title)}>
