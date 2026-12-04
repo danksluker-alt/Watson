@@ -1045,6 +1045,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
+    'Answer in the language the user spoke or wrote (Portuguese to Portuguese, Spanish to Spanish), whatever language the rest of this prompt is in.',
     'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
     'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',

@@ -631,6 +631,9 @@ async function handle(msg) {
       lastPartial = ''
       session++
       return reply(id)
+    case 'wake.music':
+    case 'front.guard':
+      return reply(id)
     case 'mic.hold':
       log.micHold = [...(log.micHold ?? []), Boolean(msg.on)]
       return reply(id)

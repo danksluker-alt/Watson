@@ -1461,3 +1461,18 @@
   that's clearly addressed (`ADDRESSED`) gets "One sec." after `LIVE_FILLER_MS` (1.8 s) with no words yet, and the tool
   filler too. "Thanks"/"bye" end a call with "Anytime."/"Bye for now." (`BYE_WARM`); "no"/"nothing"/"thanks" after a
   real question go to the model. `goIdle` logs "live talk ended (<caller>)".
+- "Play X" said on its own (`matchPlay` in shared/quick.ts: songs, "the album …", "my … playlist", "songs by …"; not
+  videos, games or "on YouTube") goes straight to `playSpotifyNow` (index.ts) with no model call when the music app is
+  Spotify. `playSpotifyNow` first sends helper `front.guard {bundleId, seconds}`: for those seconds, if Spotify comes to the
+  front, the app you were in is activated again and Spotify hidden if it was out of sight.
+- Music is turned down to a third (`duckMusic`), never silenced, whenever Watson listens/thinks/talks or the typing box is
+  open (`syncMusicDuck`); `syncMacMute` mutes the Mac for dictation only when no song is playing.
+- "Hey Watson" over music: `syncWakeMusic` sends helper `wake.music {on}` while a song plays; the gate then opens wake
+  recognition straight away and keeps it open (`gateBypass`), since a voice is never 5× louder than a song.
+- Second language (`speechLocale2`, Settings → Voice → Also understand): helper runs a second recognizer (`startAlt`) on the
+  same audio; at the end both finals are awaited ≤0.8 s (`settling`) and the one with the higher average segment confidence
+  wins (+0.08 margin); the final carries `lang`. Spoken sentences in another language (`looksForeign` in shared/language.ts)
+  skip the English-only natural voice; the helper's `voiceFor` picks that language's most natural Mac voice
+  (NLLanguageRecognizer). The system prompt says to answer in the user's language.
+- Island closing uses `CLOSE` (spring 0.5 s, bounce 0.14); leaving views shrink to 0.94 and blur over 0.24 s; a notch
+  hiding into the edge has bounce 0.08.

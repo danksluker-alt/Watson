@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calculate, formatNumber, matchAwake, matchFocus } from '../src/shared/quick.ts'
+import { calculate, formatNumber, matchAwake, matchFocus, matchPlay } from '../src/shared/quick.ts'
 
 test('arithmetic said or typed', () => {
   assert.equal(calculate("What's 18% of 64?")?.value, 11.52)
@@ -83,4 +83,14 @@ test('names, dates and ranges written with / or - are not sums unless asked to c
   assert.equal(calculate('calculate 9/11')?.value, 9 / 11)
   assert.equal(calculate('100-37')?.value, 63)
   assert.equal(calculate("what's 12 / 4")?.value, 3)
+})
+
+test('"play X" goes straight to the music app; videos, games and other apps do not', () => {
+  assert.deepEqual(matchPlay('Play Clair de Lune on Spotify'), { query: 'Clair de Lune', kind: 'track', app: 'spotify' })
+  assert.deepEqual(matchPlay('play the album Abbey Road'), { query: 'Abbey Road', kind: 'album' })
+  assert.deepEqual(matchPlay('play my workout playlist'), { query: 'workout', kind: 'playlist' })
+  assert.deepEqual(matchPlay('play songs by Coldplay'), { query: 'Coldplay', kind: 'artist' })
+  assert.equal(matchPlay('Can you play Bohemian Rhapsody please')?.query, 'Bohemian Rhapsody')
+  for (const t of ['play', 'play next', 'pause the music', 'play a video about cats', 'play Clair de Lune on YouTube', 'play it again', 'play chess with me'])
+    assert.equal(matchPlay(t), null, t)
 })

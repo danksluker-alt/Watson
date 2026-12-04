@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   homeCity: '',
   units: unitsFromLocale(),
   speechLocale: 'en-US',
+  speechLocale2: '',
   voiceId: '',
   speechRate: 0.52,
   // The natural voice is used as soon as it's downloaded (once, about 90 MB); the Apple voice until then.

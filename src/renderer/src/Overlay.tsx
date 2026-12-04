@@ -43,6 +43,9 @@ const OPEN = { type: 'spring' as const, visualDuration: 0.42, bounce: 0 }
 // screen's edge are CSS (--notch-sh from --sh-rest / --sh-open). All of them come from `notchCorners`: in proportion to
 // the Mac's own notch depth (or its menu bar's), the way Apple draws the camera notch.
 const HOVER = { type: 'spring' as const, visualDuration: 0.34, bounce: 0.28 }
+// Putting the island away: a touch slower than opening, with a soft settle at the end (bounce 0.14), so a panel full of
+// cards folds into the notch or pill like it's being tucked in rather than snapping shut.
+const CLOSE = { type: 'spring' as const, visualDuration: 0.5, bounce: 0.14 }
 const QUIET = { duration: 0.15, ease: [0.4, 0, 0.2, 1] as const }
 type IslandMove = 'open' | 'hover' | 'reduced'
 const islandTransition = (growing: boolean, move: IslandMove) => {
@@ -50,7 +53,7 @@ const islandTransition = (growing: boolean, move: IslandMove) => {
   if (move === 'hover') return { default: HOVER, scale: SPRING }
   return growing
     ? { default: OPEN, left: OPEN, width: OPEN, height: { ...OPEN, delay: 0.05 }, borderRadius: OPEN, scale: SPRING }
-    : { default: OPEN, left: { ...OPEN, delay: 0.07 }, width: { ...OPEN, delay: 0.07 }, height: OPEN, borderRadius: OPEN, scale: SPRING }
+    : { default: CLOSE, left: { ...CLOSE, delay: 0.06 }, width: { ...CLOSE, delay: 0.06 }, height: CLOSE, borderRadius: CLOSE, scale: SPRING }
 }
 // What's inside cross-fades: the old view leaves quickly, the new one arrives once the shape is on its way.
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
@@ -59,7 +62,9 @@ const contentMotion = {
   // pointerEvents comes back at once: a view that re-enters while still fading out (Esc, then a click
   // within 140 ms) would otherwise keep the exit's "none", and clicks would fall through to the island.
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', pointerEvents: 'auto' as const, transition: { duration: 0.34, delay: 0.07, ease: EASE_OUT, pointerEvents: { duration: 0, delay: 0 } } },
-  exit: { opacity: 0, scale: 0.98, filter: 'blur(4px)', pointerEvents: 'none' as const, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } }
+  // Leaving, the old view shrinks a little and blurs as it fades, travelling with the shape instead of blinking out while
+  // an empty box closes behind it.
+  exit: { opacity: 0, scale: 0.94, filter: 'blur(6px)', pointerEvents: 'none' as const, transition: { duration: 0.24, ease: [0.32, 0, 0.67, 0] as const, opacity: { duration: 0.2, ease: [0.4, 0, 1, 1] as const } } }
 }
 /** Room the two hover shortcuts (dashboard, live talk) take at the ends: a 28 px button, 9 px in, a clear gap. */
 const QUICK_ROOM = 76
@@ -986,11 +991,11 @@ export function Overlay() {
         transition={
           veiled
             ? notch
-              ? { type: 'spring', visualDuration: 0.5, bounce: 0 }
+              ? { type: 'spring', visualDuration: 0.55, bounce: 0.08 }
               : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
             : notch && !growing && moveKind.current === 'open'
-              ? // A notch closes in one smooth motion (width and depth together), no folding in two steps.
-                { ...OPEN, opacity: { duration: handing ? 0 : 0.18 } }
+              ? // A notch closes in one smooth motion (width and depth together), no folding in two steps, settling softly.
+                { ...CLOSE, opacity: { duration: handing ? 0 : 0.18 } }
               : {
                   ...islandTransition(growing, moveKind.current),
                   opacity: { duration: handing ? 0 : 0.18 },
