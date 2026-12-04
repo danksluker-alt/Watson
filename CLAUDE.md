@@ -1406,3 +1406,15 @@
 - OK cards (`ConfirmCard`): one answer per card (`answered`; reset when a new hash arrives), Cancel and the action are equal
   34 px buttons on the right, Edit on the left. The side window (`Companion`) grows from and folds into the resting notch's
   real size (`notchWidths(housing).rest` × `notchDepth(bar).rest`, via `pillAnchorOnScreen`).
+- Bug audit (Dec): past turns drop cards that only made sense live (`pastBlocks` in shared/waiting.ts: open asks, choices,
+  setup; kept while still the live panel) in Home and the side window. A quick path or a `later()` result supersedes a turn
+  still answering (`supersedeTurn`; `quickSeq` stops a stale `later()` from landing over a newer turn); quick paths are
+  skipped while a mode is on (the mode decides). Outcomes: `ACTING` covers message/send_later/save_to/music/type_text/
+  fill_form/spreadsheet/menu_command, minus reads (`onlyReads`); tool errors are masked with `withoutSecrets`. Notes appends
+  (`appendLines`) re-read the note after a timeout and never add twice. `UIState.onPlan` hides the API cost on the plan.
+  Hand-offs: a stopped job never finishes or gets watched (`called`); `carriesResult` keeps "Looking at it, you're free
+  Tuesday" from counting as progress; `AND_IF_ACT` ("…and if it passes, merge it") and a later imperative sentence after a
+  question need the Send card; `findReply` also finds the prompt by its first line (`shortFirst`). Reminder words: "tonight
+  at 7" / "this evening at 8" = PM, "tomorrow morning at 9" = AM; short weekdays only after on/by/this/next ("sat" in "SAT
+  prep" is no date). `calculate` leaves "3/4", "2024-25" and 1-800 numbers alone. Today/Toolbox boxes keep the words until
+  the add succeeds, ignore a double Enter and IME Enter.
