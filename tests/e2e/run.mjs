@@ -4479,6 +4479,10 @@ await scenario('File shelf: files kept on the pill show as tiles, Ask moves them
   await until(async () => (await state()).shelf?.length === 2, 3000)
   await overlay.waitForSelector('.pill-text:has-text("2 on the shelf"), .island:has-text("2 on the shelf")', { timeout: 3000 })
   assert(JSON.parse(fs.readFileSync(path.join(userData, 'shelf.json'), 'utf8')).items.length === 2, 'shelf.json not saved')
+  // The note is a moment's confirmation, not a fixture: it goes by itself (the shelf stays in the toolbox).
+  await until(async () => !(await overlay.$('.island:has-text("2 on the shelf")')), 9000).catch(() => {
+    throw new Error('"2 on the shelf" stayed on the pill')
+  })
   await overlay.evaluate(() => window.watson.shelfOpen(true))
   await overlay.waitForSelector('.shelf .shelf-tile:has-text("shelf-essay.txt")', { timeout: 3000 })
   await overlay.waitForSelector('.shelf .shelf-tile:has-text("shelf-chart.png")', { timeout: 3000 })

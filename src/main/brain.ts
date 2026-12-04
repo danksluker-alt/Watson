@@ -976,8 +976,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'vault',
       description:
-        'The user\'s vault of ID numbers (passport, Social Security, driver\'s license, date of birth, EIN/ITIN), read from their documents and confirmed by them, kept encrypted. You never see the numbers, only labels and last digits. list: what is kept. remove: one (key). read_shelf: offer to read the ID documents on their shelf into it. Forms: fill_form fills these fields from the vault itself after the user\'s OK, so never ask the user to say these numbers aloud.',
-      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'remove', 'read_shelf'] }, key: { type: 'string', enum: ['ssn', 'passport_number', 'passport_expiry', 'drivers_license', 'license_expiry', 'dob', 'ein', 'itin'] } }, required: ['action'] },
+        'The user\'s vault of ID numbers (passport, Social Security, driver\'s license, green card / USCIS number, date of birth, EIN/ITIN), read from their documents and confirmed by them, kept encrypted. You never see the numbers, only labels and last digits. list: what is kept. remove: one (key). read_shelf: offer to read the ID documents on their shelf into it. Forms: fill_form fills these fields from the vault itself after the user\'s OK, so never ask the user to say these numbers aloud.',
+      input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'remove', 'read_shelf'] }, key: { type: 'string', enum: ['ssn', 'passport_number', 'passport_expiry', 'drivers_license', 'license_expiry', 'dob', 'ein', 'itin', 'a_number', 'green_card_number', 'green_card_expiry'] } }, required: ['action'] },
     },
     {
       name: 'cancel_pending',
@@ -1114,6 +1114,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
     'Answer in the language the user spoke or wrote (Portuguese to Portuguese, Spanish to Spanish), whatever language the rest of this prompt is in.',
     'When a request is unclear in a way that would change the result (which account or chat, which of several matches, tone, length, format, who it is for), ask one short question with ask_choices instead of guessing; when there\'s a sensible default, just do it.',
+    'Aloud, say a file by its plain name ("your Green Card"), never its extension, path or a technical error; numbers and codes only when the user asked for them.',
     'Never stop at "I can\'t". When something isn\'t possible, say why in a few words and offer the closest thing you can do now, or the one step that would make it possible (a setting, a connection, a sign-in), as a question the user can answer with yes.',
     'When the user has more than one account for an AI (the AI list shows them, e.g. "ChatGPT (work)"), use the one the request, the remembered chat or the account (an email or its domain) points to; if it\'s unclear, or a named chat isn\'t found, ask which account before sending anything.',
     'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',

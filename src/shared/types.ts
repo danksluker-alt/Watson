@@ -524,6 +524,8 @@ export type UIState = {
   dropTarget?: boolean
   /** Files kept on the pill's shelf, and whether the shelf is open. */
   shelf?: ShelfItem[]
+  /** When something was last added to the shelf: the pill's note shows for a few seconds after it. */
+  shelfAt?: number
   shelfOpen?: boolean
   /** The toolbox is open (its own shortcut, the menu): the island shows the tabbed panel of live tools. */
   toolbox?: boolean

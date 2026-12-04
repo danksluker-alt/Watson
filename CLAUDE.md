@@ -1563,3 +1563,11 @@
 - The toolbox stays open when the overlay loses focus (only Esc, its ×, the shortcut again, the talk shortcut or a dismiss
   close it), and `atRest` (veil.ts) counts the toolbox and the teleprompter, so a hidden Watson comes down for them and
   hides again when they close. e2e "Toolbox when hidden…".
+- ID documents read fast: helper `pdf.text {codes}` draws scanned pages with Core Graphics (`drawPDFPage`, ≤2,200 px,
+  ≤4 pages; PDFKit's `thumbnail` took ~30 s a page) and `ocr.file {codes}` reads a photo at ≤2,600 px; `codes` = Vision
+  accurate without language correction (it "corrected" codes into words). Vault keys include green cards (`a_number`
+  "USCIS number (A-number)", `green_card_number`, `green_card_expiry`). Errors are said in plain words (`docName` drops
+  the extension) and `spokenUnits` never says a file extension, a path ("that file") or a command name before
+  "timed out/failed".
+- The pill's "N on the shelf" shows for 5 s after something is added (`shelfAt`, counted apart since the shelf changes
+  its list in place), then goes; the shelf lives in the toolbox.

@@ -3,7 +3,7 @@
 // a card that shows which value goes where. The model never sees a value, only labels. Pure rules here
 // (tests/vault.test.ts): what to look for in a document's text, and which form field takes which value.
 
-export type VaultKey = 'ssn' | 'passport_number' | 'passport_expiry' | 'drivers_license' | 'license_expiry' | 'dob' | 'ein' | 'itin'
+export type VaultKey = 'ssn' | 'passport_number' | 'passport_expiry' | 'drivers_license' | 'license_expiry' | 'dob' | 'ein' | 'itin' | 'a_number' | 'green_card_number' | 'green_card_expiry'
 
 export const VAULT_LABEL: Record<VaultKey, string> = {
   ssn: 'Social Security number',
@@ -14,6 +14,9 @@ export const VAULT_LABEL: Record<VaultKey, string> = {
   dob: 'Date of birth',
   ein: 'Employer ID number (EIN)',
   itin: 'Taxpayer ID (ITIN)',
+  a_number: 'USCIS number (A-number)',
+  green_card_number: 'Green card number',
+  green_card_expiry: 'Green card expiration date',
 }
 
 export const VAULT_KEYS = Object.keys(VAULT_LABEL) as VaultKey[]
@@ -54,6 +57,16 @@ export function findIds(text: string, now = new Date()): Found[] {
     add('dob', mrzDate(mrz[3], false, now))
     add('passport_expiry', mrzDate(mrz[4], true, now))
   }
+  // A green card (Permanent Resident Card): USCIS# / A-number, its card number (3 letters + 10 digits), "Card Expires".
+  const greenCard = /permanent resident|resident card|green card|uscis/i.test(t)
+  const anum = /(?:USCIS\s*#|USCIS\s*(?:No\.?|Number)|A[- ]?Number|Alien\s+(?:Registration\s+)?(?:No\.?|Number|#))\s*[:#.]?\s*A?[- ]?(\d{3})[- ]?(\d{3})[- ]?(\d{3})\b/i.exec(t)
+  if (anum) add('a_number', `A${anum[1]}${anum[2]}${anum[3]}`)
+  const card = /\b((?:EAC|WAC|LIN|SRC|IOE|MSC|NBC|YSC|ZLA|NCR|NSC|TSC|VSC|CSC)\d{10})\b/.exec(t) ?? (greenCard ? /Card\s*(?:#|No\.?|Number)\s*[:#.]?\s*([A-Z]{3}\d{10})\b/i.exec(t) : null)
+  if (card) add('green_card_number', card[1].toUpperCase())
+  if (greenCard) {
+    const cexp = new RegExp(String.raw`card expires\s*[:.]?\s*` + DATE, 'i').exec(t)
+    if (cexp) add('green_card_expiry', cexp[1])
+  }
   const ssn = /\b(?!000|666|9\d\d)(\d{3})[- ](?!00)(\d{2})[- ](?!0000)(\d{4})\b/.exec(t)
   if (ssn && /social security|\bssn\b|SOCIAL|employee'?s social/i.test(t)) add('ssn', `${ssn[1]}-${ssn[2]}-${ssn[3]}`)
   const pass = /passport\s*(?:no\.?|number|#|n[º°o])\s*[:.]?\s*([A-Z0-9]{6,9})\b/i.exec(t)
@@ -63,7 +76,7 @@ export function findIds(text: string, now = new Date()): Found[] {
   const dob = new RegExp(String.raw`(?:\bDOB\b|date of birth|birth ?date)\s*[:.]?\s*` + DATE, 'i').exec(t)
   if (dob) add('dob', dob[1])
   const exp = new RegExp(String.raw`(?:\bEXP\b|expir(?:es|ation)(?: date)?|date of expiration)\s*[:.]?\s*` + DATE, 'i').exec(t)
-  if (exp) add(/passport/i.test(t) ? 'passport_expiry' : 'license_expiry', exp[1])
+  if (exp && !greenCard) add(/passport/i.test(t) ? 'passport_expiry' : 'license_expiry', exp[1])
   const ein = /(?:\bEIN\b|employer identification number|employer'?s? (?:federal )?ID number)[^0-9]{0,40}(\d{2}-\d{7})\b/i.exec(t)
   if (ein) add('ein', ein[1])
   const itin = /\b(9\d{2})[- ]((?:5[0-9]|6[0-5]|7\d|8[0-8]|9[0-2]|9[4-9]))[- ](\d{4})\b/.exec(t)
@@ -75,6 +88,8 @@ export function findIds(text: string, now = new Date()): Found[] {
 export function vaultKeyFor(label: string): VaultKey | null {
   const l = label.toLowerCase()
   if (/\bssn\b|social security/.test(l)) return 'ssn'
+  if (/\ba[- ]?(number|no\b|#)|alien (registration )?(number|no|#)|uscis (number|no|#)|uscis online account/.test(l)) return 'a_number'
+  if (/green card|permanent resident card|resident card|form i-551/.test(l)) return /exp|valid until/.test(l) ? 'green_card_expiry' : /number|no\b|#|receipt/.test(l) ? 'green_card_number' : null
   if (/passport/.test(l)) return /exp|valid until/.test(l) ? 'passport_expiry' : /number|no\b|#|^passport$/.test(l.trim()) || l.trim() === 'passport' ? 'passport_number' : null
   if (/driver'?s?\s*licen[cs]e|\bdl\b|licen[cs]e (number|no|#)/.test(l)) return /exp/.test(l) ? 'license_expiry' : 'drivers_license'
   if (/date of birth|birth ?date|\bdob\b/.test(l)) return 'dob'

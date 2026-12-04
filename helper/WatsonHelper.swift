@@ -3336,10 +3336,12 @@ enum Forms {
 enum TextReader {
     /// `accurate`: a screenshot or photo the user wants the words of (slower, with language correction); fast is plenty
     /// for a widget's large, clear text and keeps a read of many widgets quick.
-    static func lines(_ img: CGImage, accurate: Bool = false) -> [String] {
+    /// `codes`: ID numbers and dates (a passport, a green card): accurate, but no language correction, which is slower and
+    /// "corrects" A-numbers and card codes into words.
+    static func lines(_ img: CGImage, accurate: Bool = false, codes: Bool = false) -> [String] {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = accurate ? .accurate : .fast
-        request.usesLanguageCorrection = accurate
+        request.recognitionLevel = accurate || codes ? .accurate : .fast
+        request.usesLanguageCorrection = accurate && !codes
         do {
             try VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
         } catch {
@@ -4829,14 +4831,18 @@ func handle(_ msg: [String: Any]) {
     case "ocr.file":
         // The words in an image file (a screenshot the user dropped, or their latest one), read on this Mac by Vision.
         // Read only: the file isn't changed or kept.
+        // A photo of an ID (`codes`) is read at most 2,600 px on its long side (a phone photo is 4,000+), with no
+        // language correction; it's oriented as the camera saw it.
+        let codes = msg["codes"] as? Bool ?? false
+        let thumbOpts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 2600, kCGImageSourceCreateThumbnailWithTransform: true]
         guard let p = msg["path"] as? String,
               let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+              let img = codes ? CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) : CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             reply(id, ok: false, error: "That image couldn’t be opened.")
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let text = TextReader.lines(img, accurate: true).joined(separator: "\n")
+            let text = TextReader.lines(img, accurate: true, codes: codes).joined(separator: "\n")
             DispatchQueue.main.async { reply(id, data: ["text": text]) }
         }
     case "pdf.text":
@@ -4846,16 +4852,29 @@ func handle(_ msg: [String: Any]) {
             reply(id, ok: false, error: "That PDF couldn’t be opened.")
             return
         }
+        // ID documents (`codes`): at most 4 pages, each drawn no bigger than 2,200 px on its long side (a phone scan's page
+        // can be thousands of points: drawn at 2.5× it was a 7,000 px image that took minutes), read without language correction.
+        let codes = msg["codes"] as? Bool ?? false
+        let maxPages = codes ? 4 : 12
         DispatchQueue.global(qos: .userInitiated).async {
             var parts: [String] = []
-            for i in 0..<min(pdf.pageCount, 12) {
+            for i in 0..<min(pdf.pageCount, maxPages) {
                 guard let page = pdf.page(at: i) else { continue }
                 let t = page.string ?? ""
                 if t.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 { parts.append(t); continue }
                 let box = page.bounds(for: .mediaBox)
-                let scale: CGFloat = 2.5
-                let img = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
-                if let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) { parts.append(TextReader.lines(cg, accurate: true).joined(separator: "\n")) }
+                let longSide = max(box.width, box.height, 1)
+                let scale = min(2.5, 2200 / longSide)
+                // Drawn straight into a bitmap with Core Graphics (PDFKit's thumbnail took ~30 s for one scanned page).
+                let w = Int(box.width * scale), h = Int(box.height * scale)
+                guard let ref = page.pageRef, w > 0, h > 0,
+                      let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { continue }
+                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                ctx.scaleBy(x: scale, y: scale)
+                ctx.translateBy(x: -box.minX, y: -box.minY)
+                ctx.drawPDFPage(ref)
+                if let cg = ctx.makeImage() { parts.append(TextReader.lines(cg, accurate: true, codes: codes).joined(separator: "\n")) }
             }
             let text = parts.joined(separator: "\n\n")
             DispatchQueue.main.async { reply(id, data: ["text": text]) }

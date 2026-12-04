@@ -1599,7 +1599,16 @@ const creations = new Creations()
 /** The skills library: every app's SKILL.md skills on this Mac, plus Watson's own (skills.ts). */
 const skills = new Skills()
 /** Files kept on the pill to drag out later. */
-const shelf = new Shelf((items) => store.set({ shelf: items, ...(items.length ? {} : { shelfOpen: false }) }))
+// The pill says "4 on the shelf" for a few seconds when something was just added (shelfAt), then lets it go: the
+// shelf itself is always in the toolbox.
+// (The count is kept apart: the shelf changes its list in place, so the store's copy already has the new length.)
+let shelfCount = -1
+const shelf = new Shelf((items) => {
+  const grew = shelfCount >= 0 && items.length > shelfCount
+  shelfCount = items.length
+  store.set({ shelf: [...items], ...(grew ? { shelfAt: Date.now() } : {}), ...(items.length ? {} : { shelfOpen: false }) })
+})
+shelfCount = shelf.list().length
 /** The glow at the text cursor while dictating into another app. */
 const caretGlow = new CaretGlow(() => (helper.ready ? helper : null))
 if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonCaret?: () => unknown }).__watsonCaret = () => caretGlow.at
@@ -4676,7 +4685,7 @@ function offerVault(paths: string[], hint = '') {
     if (!ID_DOC.test(`${name} ${hint}`) || !/\.(pdf|png|jpe?g|heic|tiff?|webp)$/i.test(name)) continue
     const id = `vault-${Date.now()}-${vaultOffers.size}`
     vaultOffers.set(id, { path: p, name })
-    const q = `Want me to read the numbers in ${name} and keep them in your vault?`
+    const q = `Want me to read the numbers in your ${docName(name)} and keep them in your vault?`
     announce(q, { title: 'Your vault', blocks: [{ type: 'captureOffer', id, question: q, detail: 'Read on this Mac, shown to you to check, kept encrypted. Then I can fill them into forms after your OK.', yes: 'Yes, read it', no: 'Not now' }] }, 'background')
     console.log('[watson] vault: offered to read a document')
     return
@@ -4689,17 +4698,21 @@ async function readIntoVault(file: { path: string; name: string }) {
   store.set({ expanded: true, tucked: false })
   let text = ''
   try {
-    if (/\.pdf$/i.test(file.path)) text = (await helper.request<{ text: string }>('pdf.text', { path: file.path }, 60_000)).text ?? ''
-    else text = (await helper.request<{ text: string }>('ocr.file', { path: file.path }, 30_000)).text ?? ''
+    if (/\.pdf$/i.test(file.path)) text = (await helper.request<{ text: string }>('pdf.text', { path: file.path, codes: true }, 45_000)).text ?? ''
+    else text = (await helper.request<{ text: string }>('ocr.file', { path: file.path, codes: true }, 30_000)).text ?? ''
   } catch (e) {
     store.finishActivity(act, 'error')
-    return announce(`I couldn't read ${file.name}: ${e instanceof Error ? e.message : String(e)}`, null, 'answer')
+    // In plain words (never a command name like "pdf.text timed out").
+    const m = e instanceof Error ? e.message : String(e)
+    const why = /timed out/i.test(m) ? 'it took too long' : /couldn.t be opened|no such file/i.test(m) ? "the file couldn't be opened (was it moved?)" : 'something went wrong reading it'
+    console.warn(`[watson] vault: reading a document failed (${m.slice(0, 60)})`)
+    return announce(`I couldn't read ${docName(file.name)}: ${why}. Try again, or add a clear photo of it instead.`, null, 'answer')
   }
   const found = findIds(text)
   store.finishActivity(act, found.length ? 'done' : 'error')
-  if (!found.length) return announce(`I couldn't find an ID number in ${file.name}. If it's a photo, a sharper, straight-on one helps.`, null, 'answer')
+  if (!found.length) return announce(`I couldn't find an ID number in ${docName(file.name)}. If it's a photo, a sharper, straight-on one helps.`, null, 'answer')
   // Every value shown in full, to check and correct with Edit; only what's on the card when Save is pressed is kept.
-  const ok = await approve(`Keep these from ${file.name}?`, toLines(found), 'Save to vault', { text: toLines(found) })
+  const ok = await approve(`Keep these from your ${docName(file.name)}?`, toLines(found), 'Save to vault', { text: toLines(found) })
   if (!ok) return
   const keep = fromLines(ok.text)
   try {
@@ -4712,6 +4725,11 @@ async function readIntoVault(file: { path: string; name: string }) {
   const said = keep.length ? `Kept in your vault: ${keep.map((f) => VAULT_LABEL[f.key].toLowerCase()).join(', ')}. I'll fill them into forms only after you OK it.` : 'Nothing was kept.'
   store.set({ reply: said, expanded: true })
   speakText(said)
+}
+
+/** A file as people say it: "Green Card.pdf" → "Green Card" (no extension, no underscores). */
+function docName(name: string): string {
+  return name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').trim() || name
 }
 
 function vaultChanged() {
