@@ -62,7 +62,7 @@ import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
-import { PartnerPanel } from './partnerPanel'
+import { PartnerPanel, type PartnerNote } from './partnerPanel'
 import { chosenPartners, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
@@ -1683,15 +1683,53 @@ const partnerPanel = new PartnerPanel(
   // Tests load a local page instead of the agent's site.
   (p) => process.env.WATSON_PARTNER_URL || p.url,
 )
+partnerPanel.onNote(agentNoted)
 
 function syncPartnerState(open = partnerPanel.isOpen) {
   const s = getSettings()
   const active = activeNow()
   const next = partnersNow().map((id) => {
     const p = PARTNERS[id]
-    return { id, name: p.name, mark: p.mark, open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}) }
+    return { id, name: p.name, mark: p.mark, open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
   })
   if (JSON.stringify(store.state.partners ?? []) !== JSON.stringify(next)) store.set({ partners: next })
+}
+
+/** Notes from each agent since you last opened it (the dot on its door). */
+const unreadOf: Record<string, number> = {}
+/** What each agent last told you (memory only; shown on its dashboard card). */
+const lastOf: Record<string, { text: string; at: number }> = {}
+const AGENT_NOTE_MS = 9000
+let agentNoteTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * A personal agent told you something while you weren't looking at it: an answer finished, the page's own
+ * notification, unread messages in its title. Its logo and a few words show on the island (a click opens it) and its
+ * door keeps a dot until you open it. Nothing is spoken; the words are only shown, never logged or sent to a model.
+ */
+function agentNoted(id: string, note: PartnerNote) {
+  const p = partnerOf(id)
+  if (!p || !partnersNow().includes(id as PartnerId)) return
+  unreadOf[id] = (unreadOf[id] ?? 0) + 1
+  const words = (t?: string) => readable(withoutSecrets(String(t ?? ''))).replace(/\s+/g, ' ').trim()
+  const text = note.kind === 'answered' ? `${p.name} answered` : note.kind === 'unread' ? `${p.name} · ${words(note.title)}` : words(note.title) || `${p.name} · new message`
+  const sub = note.kind === 'note' ? words(note.body).slice(0, 80) || undefined : undefined
+  const at = Date.now()
+  lastOf[id] = { text: (sub ? `${text} · ${sub}` : text).slice(0, 140), at }
+  store.set({ agentNote: { id, name: p.name, mark: p.mark, text: text.slice(0, 60), ...(sub ? { sub } : {}), at, until: at + AGENT_NOTE_MS } })
+  syncPartnerState()
+  if (agentNoteTimer) clearTimeout(agentNoteTimer)
+  agentNoteTimer = setTimeout(() => {
+    agentNoteTimer = null
+    if (store.state.agentNote?.at === at) store.set({ agentNote: null })
+  }, AGENT_NOTE_MS + 400)
+  // Away from the Mac's screen (another app in front, Watson not focused): a quiet system notification too.
+  if (!BrowserWindow.getFocusedWindow() && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
+    const n = new Notification({ title: note.kind === 'note' ? p.name : text, body: note.kind === 'note' ? text + (sub ? ` · ${sub}` : '') : 'Click to open', silent: true })
+    n.on('click', () => togglePartner(id))
+    n.show()
+  }
+  console.log(`[watson] personal agent note (${note.kind})`)
 }
 
 /** Where the open panels hang right now (one centred, two side by side). */
@@ -1729,14 +1767,22 @@ function togglePartner(id?: string) {
   const switching = partnerPanel.isOpen
   activePartner = want
   if (switching) {
+    seen(want)
     partnerPanel.switched()
     syncPartnerState()
     return
   }
+  seen(want)
   const r = doorRects({ watson: companion.isHung, partner: true })
   if (r.partner) partnerPanel.open(r.partner)
   if (companion.isHung && r.watson) companion.rehang(r.watson)
   console.log('[watson] personal agent open')
+}
+
+/** Opening an agent: its dot goes, and its note on the island with it. */
+function seen(id: string) {
+  delete unreadOf[id]
+  if (store.state.agentNote?.id === id) store.set({ agentNote: null })
 }
 
 /** The + beside the agents: a picker in the island itself (tap an agent to add or take it away). */
@@ -1845,13 +1891,17 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
   const chosen = chosenPartners(s)
   items.push({
     label: 'Personal agents',
-    submenu: Object.values(PARTNERS).map((p) => ({
-      label: `${p.name} · ${p.maker}`,
-      type: 'checkbox' as const,
-      checked: chosen.includes(p.id),
-      enabled: chosen.includes(p.id) || chosen.length < 3,
-      click: () => setSettings({ partnerAgents: toggledList(chosen, p.id) }),
-    })),
+    submenu: [
+      ...Object.values(PARTNERS).map((p) => ({
+        label: `${p.name} · ${p.maker}`,
+        type: 'checkbox' as const,
+        checked: chosen.includes(p.id),
+        enabled: chosen.includes(p.id) || chosen.length < 3,
+        click: () => setSettings({ partnerAgents: toggledList(chosen, p.id) }),
+      })),
+      { type: 'separator' as const },
+      { label: 'Open in Dashboard…', click: () => openWindow({ focus: { tab: 'partners' } }) },
+    ],
   })
   if (where === 'tray' && pinned.list().length) items.push({ label: 'Remove pinned widgets', click: () => { pinned.removeKind('all'); buildTrayMenu() } })
   items.push({ type: 'separator' }, { label: 'Settings…', accelerator: 'Command+,', registerAccelerator: false, click: () => openSettings() })
@@ -2081,6 +2131,9 @@ function setSettings(patch: Partial<Settings>): Settings {
   if (chosenPartners(next).join() !== agentsBefore) {
     // The one showing was taken away: the panel moves to the next one, or folds back when none is left.
     if (activePartner && !chosenPartners(next).includes(activePartner)) activePartner = null
+    partnerPanel.keepOnly(chosenPartners(next))
+    for (const id of Object.keys(unreadOf)) if (!chosenPartners(next).includes(id as PartnerId)) delete unreadOf[id]
+    if (store.state.agentNote && !chosenPartners(next).includes(store.state.agentNote.id as PartnerId)) store.set({ agentNote: null })
     if (partnerPanel.isOpen) partnerPanel.switched()
     syncPartnerState()
   } else if (JSON.stringify(next.partnerLooks ?? {}) !== JSON.stringify(prev.partnerLooks ?? {})) syncPartnerState()
@@ -4021,7 +4074,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return `Kept “${item.title}” in the Library (dashboard → Library).`
     },
     self: (action, tab) => {
-      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
+      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', personal: 'partners', partners: 'partners', personal_agents: 'partners', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
       // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
       const later = (fn: () => void) => setTimeout(fn, 600)
       switch (action) {
@@ -6299,6 +6352,8 @@ function registerIpc() {
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
+    // A personal agent's note on the island: a click opens that agent.
+    if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void togglePartner(store.state.agentNote.id)
     // A notification on the pill: a click opens it.
     if (store.state.alert && store.state.phase === 'idle' && !store.state.draft && !listening) return void openAlert(alertShown?.key ?? null, alertShown?.source ?? null)
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
@@ -7822,6 +7877,9 @@ if (process.env.WATSON_FAKE_OS) {
       box: () => partnerPanel.contents?.executeJavaScript('document.querySelector("textarea")?.value ?? null', true) ?? null,
       select: () => partnerPanel.contents?.executeJavaScript('(() => { const p = document.querySelector("#answer"); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true })()', true),
       open: () => ({ partner: partnerPanel.isOpen, watson: companion.isOpen, hung: companion.isHung }),
+      // Run a line in one agent's own page (the page's world: its Notification is Watson's shim).
+      run: (id: string, js: string) => partnerPanel.contentsOf(id)?.executeJavaScript(js, true) ?? null,
+      alive: () => partnerPanel.alive,
       close: () => {
         if (partnerPanel.isOpen) partnerPanel.close()
         if (companion.isOpen) companion.back()

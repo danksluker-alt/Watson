@@ -996,7 +996,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
-          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
+          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'personal_agents', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
       },

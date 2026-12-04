@@ -198,6 +198,9 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const chat = c
     ? [{ key: `alert-${c.id}`, ...chatLine(c), tone: 'chat' as const, agents: [c.label === 'Google Chat' ? 'Google Chat' : `src:${c.source}|${c.label}`], peek: c.from.split(' ')[0].slice(0, 9) }]
     : []
+  // A personal agent spoke up while its panel was closed: its logo and its words; a click opens that agent.
+  const an = s.agentNote && now < s.agentNote.until + 300 ? s.agentNote : null
+  const agentNote = an ? [{ key: `agentnote-${an.at}`, text: an.text, ...(an.sub ? { sub: an.sub } : {}), tone: 'chat' as const, agents: [an.mark], peek: an.name.split(' ')[0].slice(0, 9) }] : []
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
@@ -206,6 +209,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     ...acc,
     ...flash,
     ...chat,
+    ...agentNote,
     ...rec,
     ...ask,
     ...mode,

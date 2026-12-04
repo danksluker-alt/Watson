@@ -11,6 +11,8 @@ export default defineConfig({
   },
   preload: {
     resolve: { alias: { '@shared': resolve('src/shared') } },
+    // partner.js runs in a personal agent's web page (main/partnerPanel.ts): only its notifications come to Watson.
+    build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), partner: resolve('src/preload/partner.ts') } } },
   },
   renderer: {
     root: 'src/renderer',

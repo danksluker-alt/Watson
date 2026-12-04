@@ -4,7 +4,8 @@
 // Watson never reads its cookies, passwords or pages, except two things the user asks for with a button: putting text
 // into the agent's message box (never pressing Send) and reading the text the user selected there.
 // Loaded only while used: hidden for IDLE_MS = the page is dropped (the sign-in stays in the partition).
-import { BrowserWindow, WebContentsView, session, shell, systemPreferences, type Rectangle } from 'electron'
+import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
+import path from 'node:path'
 import { partnerOf, staysInPanel, type Partner } from '../shared/partner'
 
 type MakeWindow = (hash: string, opts: Electron.BrowserWindowConstructorOptions) => BrowserWindow
@@ -21,8 +22,9 @@ function partition(p: Partner): string {
   if (ready.has(name)) return name
   const s = session.fromPartition(name)
   // Nothing beyond a web page: no camera, mic, location, notifications or downloads (the agent's phone app has its own).
-  s.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'))
-  s.setPermissionCheckHandler((_wc, perm) => perm === 'clipboard-sanitized-write')
+  // Notifications are allowed only because the page's preload (preload/partner.ts) turns them into Watson's island notes.
+  s.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write' || perm === 'notifications'))
+  s.setPermissionCheckHandler((_wc, perm) => perm === 'clipboard-sanitized-write' || perm === 'notifications')
   s.on('will-download', (e) => e.preventDefault())
   ready.add(name)
   return name
@@ -39,11 +41,22 @@ const FOCUS_BOX = `(() => {
   return true
 })()`
 
+/** An agent still at work: its own Stop button shows (claude.ai, chatgpt.com, grok.com all show one while answering). */
+const BUSY = `!!document.querySelector('button[aria-label*="stop" i], button[data-testid*="stop" i], [aria-label="Stop generating" i]')`
+
+/** What an agent told you while its panel was closed. */
+export type PartnerNote = { kind: 'answered' | 'note' | 'unread'; title?: string; body?: string }
+
+type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number }
+
 export class PartnerPanel {
   private win: BrowserWindow | null = null
-  private view: WebContentsView | null = null
-  private loadedFor: string | null = null
-  private idleTimer: ReturnType<typeof setTimeout> | null = null
+  /** One page per agent (up to three), each kept a while after its panel closes so its answers can still come in. */
+  private pages = new Map<string, Page>()
+  private shownId: string | null = null
+  /** Open (or opening) as far as the user is concerned: set on open, cleared the moment it starts folding away. */
+  private opened = false
+  private noteHandler: ((id: string, note: PartnerNote) => void) | null = null
   private glideTimer: ReturnType<typeof setInterval> | null = null
   private closing = false
 
@@ -62,8 +75,41 @@ export class PartnerPanel {
     return Boolean(this.win && !this.win.isDestroyed() && this.win.isVisible() && !this.closing)
   }
 
+  private get view(): WebContentsView | null {
+    return (this.shownId && this.pages.get(this.shownId)?.view) || null
+  }
+
   get contents(): Electron.WebContents | null {
     return this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null
+  }
+
+  /** One agent's page, shown or kept in the background (test seam). */
+  contentsOf(id: string): Electron.WebContents | null {
+    const wc = this.pages.get(id)?.view.webContents
+    return wc && !wc.isDestroyed() ? wc : null
+  }
+
+  /** Which agent's page shows in the panel now. */
+  get shown(): string | null {
+    return this.shownId
+  }
+
+  /** Agents whose page is alive (shown or kept in the background). */
+  get alive(): string[] {
+    return [...this.pages.keys()]
+  }
+
+  /** Notes from agents whose panel is closed: an answer finished, the page's own notification, unread messages. */
+  onNote(fn: (id: string, note: PartnerNote) => void): void {
+    this.noteHandler = fn
+    ipcMain.removeAllListeners('partner:note')
+    ipcMain.on('partner:note', (e, title: unknown, body: unknown) => {
+      const id = [...this.pages].find(([, pg]) => !pg.view.webContents.isDestroyed() && pg.view.webContents.id === e.sender.id)?.[0]
+      if (!id) return
+      // While you're looking at that agent, its own page already shows it.
+      if (this.looking(id) && this.win?.isFocused()) return
+      this.noteHandler?.(id, { kind: 'note', title: String(title ?? '').slice(0, 140), body: String(body ?? '').slice(0, 280) })
+    })
   }
 
   send(channel: string, data: unknown): void {
@@ -78,8 +124,7 @@ export class PartnerPanel {
   open(to: Rectangle): void {
     const p = this.current()
     if (!p) return
-    if (this.idleTimer) clearTimeout(this.idleTimer)
-    this.idleTimer = null
+    this.opened = true
     const wasClosing = this.closing
     this.closing = false
     if (!this.win || this.win.isDestroyed()) {
@@ -106,8 +151,8 @@ export class PartnerPanel {
       win.on('closed', () => {
         if (this.win === win) {
           this.win = null
-          this.view = null
-          this.loadedFor = null
+          for (const id of [...this.pages.keys()]) this.drop(id, false)
+          this.shownId = null
         }
         this.onChange(false)
       })
@@ -125,17 +170,31 @@ export class PartnerPanel {
   private ensureView(p: Partner) {
     const win = this.win
     if (!win || win.isDestroyed()) return
-    if (this.view && this.loadedFor === p.id) return
-    if (this.view) {
-      win.contentView.removeChildView(this.view)
-      this.view.webContents.close()
+    // Its page is already alive (kept from earlier): bring it to the front, the others step back.
+    const had = this.pages.get(p.id)
+    this.shownId = p.id
+    for (const [id, pg] of this.pages) {
+      pg.view.setVisible(id === p.id)
+      this.watch(id)
     }
-    const view = new WebContentsView({ webPreferences: { partition: partition(p), sandbox: true, contextIsolation: true } })
+    if (had) {
+      had.unread = 0
+      this.fit()
+      return
+    }
+    const view = new WebContentsView({ webPreferences: { partition: partition(p), sandbox: true, contextIsolation: true, preload: path.join(__dirname, '../preload/partner.js') } })
     view.setBorderRadius?.(14)
-    this.view = view
-    this.loadedFor = p.id
+    this.pages.set(p.id, { view, idle: null, watch: null, busy: false, unread: 0 })
     win.contentView.addChildView(view)
     const wc = view.webContents
+    // Unread messages some sites count in their title ("(2) Grok"): a rise while you're elsewhere is a note.
+    wc.on('page-title-updated', (_e, title) => {
+      const pg = this.pages.get(p.id)
+      const n = Number(/^\((\d+)\)/.exec(title)?.[1] ?? 0)
+      if (!pg) return
+      if (n > pg.unread && !this.looking(p.id)) this.noteHandler?.(p.id, { kind: 'unread', title: `${n} new` })
+      pg.unread = n
+    })
     // Its own sites and sign-in pages open inside; anything else (a link in an answer) opens in your browser.
     wc.setWindowOpenHandler(({ url }) => {
       if (staysInPanel(p, url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 480, height: 680, alwaysOnTop: true, webPreferences: { partition: partition(p), sandbox: true } } }
@@ -147,15 +206,15 @@ export class PartnerPanel {
       e.preventDefault()
       if (/^https?:/.test(url)) void shell.openExternal(url)
     })
-    const state = (loading: boolean) => this.send('partner:page', { loading, canBack: wc.navigationHistory.canGoBack() })
+    const state = (loading: boolean) => this.shownId === p.id && this.send('partner:page', { loading, canBack: wc.navigationHistory.canGoBack() })
     wc.on('did-start-loading', () => {
-      view.setVisible(true)
+      if (this.shownId === p.id) view.setVisible(true)
       state(true)
     })
     wc.on('did-stop-loading', () => state(false))
     // A page that didn't load: the bar's own "Try again" shows instead of a blank web page.
     wc.on('did-fail-load', (_e, code, _desc, _url, main) => {
-      if (!main || code === -3) return
+      if (!main || code === -3 || this.shownId !== p.id) return
       view.setVisible(false)
       this.send('partner:page', { loading: false, failed: true })
     })
@@ -165,9 +224,70 @@ export class PartnerPanel {
 
   private fit() {
     const win = this.win
-    if (!win || win.isDestroyed() || !this.view) return
+    if (!win || win.isDestroyed()) return
     const [w, h] = win.getContentSize()
-    this.view.setBounds({ x: 0, y: HEAD, width: w, height: Math.max(0, h - HEAD) })
+    for (const pg of this.pages.values()) pg.view.setBounds({ x: 0, y: HEAD, width: w, height: Math.max(0, h - HEAD) })
+  }
+
+  /** You're looking at this agent's page right now (its panel open and in front). */
+  private looking(id: string): boolean {
+    return this.opened && this.shownId === id
+  }
+
+  /**
+   * A page you're not looking at is watched lightly (every 2 s, only whether its Stop button shows): an answer that
+   * finishes while the panel is closed or another agent shows becomes a note on the island. A page you're looking at
+   * isn't watched, and a hidden one is dropped after IDLE_MS.
+   */
+  private watch(id: string) {
+    const pg = this.pages.get(id)
+    if (!pg) return
+    const looking = this.looking(id)
+    if (looking) {
+      if (pg.watch) clearInterval(pg.watch)
+      if (pg.idle) clearTimeout(pg.idle)
+      pg.watch = null
+      pg.idle = null
+      return
+    }
+    if (!pg.idle) pg.idle = setTimeout(() => this.drop(id), IDLE_MS)
+    if (pg.watch) return
+    pg.watch = setInterval(() => {
+      const wc = pg.view.webContents
+      if (wc.isDestroyed()) return
+      void wc.executeJavaScript(BUSY, true).then((busy: unknown) => {
+        const was = pg.busy
+        pg.busy = busy === true
+        // It finished: the idle clock starts over so the answer is still there when you open it.
+        if (was && !pg.busy && !this.looking(id)) {
+          if (pg.idle) clearTimeout(pg.idle)
+          pg.idle = setTimeout(() => this.drop(id), IDLE_MS)
+          this.noteHandler?.(id, { kind: 'answered' })
+        }
+      }, () => {})
+    }, 2000)
+  }
+
+  /** Frees one agent's page (the sign-in stays in its partition). */
+  private drop(id: string, removeFromWindow = true) {
+    const pg = this.pages.get(id)
+    if (!pg) return
+    if (pg.watch) clearInterval(pg.watch)
+    if (pg.idle) clearTimeout(pg.idle)
+    this.pages.delete(id)
+    if (removeFromWindow && this.win && !this.win.isDestroyed()) this.win.contentView.removeChildView(pg.view)
+    if (!pg.view.webContents.isDestroyed()) pg.view.webContents.close()
+    if (this.shownId === id) this.shownId = null
+    // Nothing left and nothing showing: the window goes too (an 8 GB Mac).
+    if (!this.pages.size && !this.isOpen && this.win && !this.win.isDestroyed()) {
+      this.win.destroy()
+      this.win = null
+    }
+  }
+
+  /** Agents that are no longer chosen lose their page at once. */
+  keepOnly(ids: string[]): void {
+    for (const id of [...this.pages.keys()]) if (!ids.includes(id)) this.drop(id)
   }
 
   private glide(to: Rectangle, ms: number, ease: (t: number) => number, done?: () => void) {
@@ -218,9 +338,13 @@ export class PartnerPanel {
   /** Folds back into the notch and hides; the page is dropped after a while unused. */
   close(): void {
     const win = this.win
-    if (!win || win.isDestroyed() || !win.isVisible()) return this.onChange(false)
+    if (!win || win.isDestroyed() || !win.isVisible()) {
+      this.opened = false
+      return this.onChange(false)
+    }
     if (this.closing) return
     this.closing = true
+    this.opened = false
     this.send('partner:motion', 'leave')
     // Closed as far as the notch is concerned at once (its ring goes, Watson's chat moves back to the centre).
     this.onChange(false)
@@ -228,7 +352,8 @@ export class PartnerPanel {
       this.glide(this.from(), 360, easeBack, () => {
         if (!win.isDestroyed()) win.hide()
         this.closing = false
-        this.idleTimer = setTimeout(() => this.unload(), IDLE_MS)
+        // Every page now runs on its own idle clock, watched for answers that finish meanwhile.
+        for (const id of this.pages.keys()) this.watch(id)
       })
     }, 80)
   }
@@ -236,11 +361,9 @@ export class PartnerPanel {
   /** Frees the page's memory (an 8 GB Mac): the window goes; the sign-in stays in the agent's partition. */
   unload(): void {
     if (this.isOpen) return
-    this.view?.webContents.close()
+    for (const id of [...this.pages.keys()]) this.drop(id)
     this.win?.destroy()
     this.win = null
-    this.view = null
-    this.loadedFor = null
   }
 
   /** The agent changed in Settings: an open panel switches to it, a hidden one is dropped. */
@@ -250,7 +373,7 @@ export class PartnerPanel {
     if (this.isOpen) {
       this.ensureView(p)
       this.send('partner:agent', p.id)
-    } else this.unload()
+    }
   }
 
   reload(): void {
@@ -301,7 +424,7 @@ export class PartnerPanel {
   }
 
   destroy(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer)
+    for (const id of [...this.pages.keys()]) this.drop(id, false)
     this.win?.destroy()
     this.win = null
   }

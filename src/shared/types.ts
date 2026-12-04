@@ -337,7 +337,7 @@ export type SheetItem = { id: string; at: number; title: string; provider: strin
 /** The side sheet: its last few answers, which one shows, and whether it is open or peeking from the edge. */
 export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean; docked: boolean }
 
-export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number }
+export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number; /** Notes from it since you last opened it (a dot on its door). */ unread?: number; /** What it last told you (shown on its dashboard card). */ last?: { text: string; at: number } }
 
 /** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
 export type SetupStep = {
@@ -349,6 +349,8 @@ export type SetupStep = {
   /** sub: a short second line; preview: a ▶ that plays it (voice characters). */
   options: { value: string; label: string; on?: boolean; hint?: 'app'; sub?: string; preview?: boolean; /** Shown but not yet usable. */ off?: boolean; /** An AI's logo (AgentMark name) before the label. */ mark?: string }[]
   multiple?: boolean
+  /** With `multiple`: at most this many. */
+  max?: number
   /** A text box (name, API key) instead of, or with, the options. */
   input?: { placeholder: string; secret?: boolean }
   /** Small pictures under the question. */
@@ -378,7 +380,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
+export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -471,6 +473,8 @@ export type UIState = {
   /** The personal agent beside Watson in the notch (Settings → AI apps), and whether its panel is open. */
   /** The personal agents beside Watson (up to 3, in order); `open` = its panel shows now (one at a time). */
   partners?: PartnerDoorState[]
+  /** A personal agent told you something while its panel was closed: its logo and words on the island; a click opens it. */
+  agentNote?: { id: string; name: string; mark: string; text: string; sub?: string; at: number; until: number } | null
   /** The island's "add an agent" picker is open (the + beside the agents). */
   agentPicker?: boolean
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
