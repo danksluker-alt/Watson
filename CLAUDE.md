@@ -1560,3 +1560,6 @@
   types them itself; the model only ever gets labels ("Filled from the user's vault"). Tool `vault` (deferred): list
   (masked) / remove / read_shelf. Settings → Your vault: masked rows, Show (6 s, the user's own screen), Remove (asks).
   Passwords and card numbers stay the user's. e2e: `__watsonVault(paths)`, fake `pdf.text`, POST `/formField`.
+- The toolbox stays open when the overlay loses focus (only Esc, its ×, the shortcut again, the talk shortcut or a dismiss
+  close it), and `atRest` (veil.ts) counts the toolbox and the teleprompter, so a hidden Watson comes down for them and
+  hides again when they close. e2e "Toolbox when hidden…".

@@ -1447,7 +1447,8 @@ function createOverlay() {
       if (overlay && !overlay.isDestroyed() && !overlay.isFocused() && !hovered) {
         parkDraft()
         if (store.state.shelfOpen) store.set({ shelfOpen: false })
-        if (store.state.toolbox) store.set({ toolbox: false })
+        // The toolbox stays open when you click elsewhere (to copy something, to look): Esc, its ×, or the shortcut
+        // again closes it.
       }
     }, 800),
   )
@@ -1990,7 +1991,8 @@ function registerHotkeys() {
 /**
  * The toolbox (its shortcut, the menus): the island opens into a tabbed panel of live tools (src/renderer/src/Toolbox.tsx,
  * rules in shared/toolbox.ts). Local reads only, never a model call. No argument = toggle. It takes keyboard focus so
- * ←/→, 1–8 and Esc work at once; clicking away, Esc, the talk shortcut or a dismiss close it.
+ * ←/→, 1–9 and Esc work at once; it stays open when you click elsewhere, and Esc, its ×, the shortcut again, the talk
+ * shortcut or a dismiss close it. A hidden Watson comes down for it (veil.ts atRest).
  */
 function toggleToolbox(open = !store.state.toolbox) {
   if (!open) {

@@ -1844,6 +1844,29 @@ await scenario('Vault: a passport on the shelf is read on the Mac, checked by th
   return 'the passport PDF was read on the Mac, shown in full to check, kept (shown as •••• 5678), and filled into the form after "Fill them" without the number ever reaching the model'
 })
 
+await scenario('Toolbox when hidden: the shortcut brings Watson down with it, and it stays open when you click elsewhere until Esc', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ hidden: true }))
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).veiled, 5000)
+  await app.evaluate(() => globalThis.__watsonToolbox(true))
+  await until(async () => {
+    const st = await overlay.evaluate(() => window.watson.getState())
+    return st.toolbox && !st.veiled
+  }, 5000)
+  // Focus goes elsewhere (the dashboard, another app): it stays.
+  await app.evaluate(({ BrowserWindow }) => {
+    const o = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
+    o?.emit('blur')
+  })
+  await sleep(600)
+  assert((await overlay.evaluate(() => window.watson.getState())).toolbox, 'clicking elsewhere closed the toolbox')
+  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).toolbox, 3000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).veiled, 5000)
+  await overlay.evaluate(() => window.watson.setSettings({ hidden: false }))
+  return 'hidden Watson came down with the toolbox, it stayed through a blur, Esc closed it and Watson hid again'
+})
+
 await scenario('Secrets are hidden before they reach the model', async () => {
   const key = 'sk-ant-api03-' + 'Zx9'.repeat(10)
   const before = (await apiRequests()).length
