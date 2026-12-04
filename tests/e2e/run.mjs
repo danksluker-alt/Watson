@@ -6338,8 +6338,12 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   // Press and hold the clock, drag it to the first place: the others make room, the order is saved and kept.
   const homeOrder = () => overlay.$$eval('.tb-home > .tb-card', (els) => els.map((e) => e.getAttribute('data-card')).join(','))
   assert((await homeOrder()) === 'music,ai,weather,clock', `home order ${await homeOrder()}`)
+  // A press goes to the card under the point; in a hidden test window the island's grow spring can stall short and clip
+  // it (hit-testing then finds the page), so fall back to the card whose box holds the point.
   const ptr = (type, x, y) => overlay.evaluate(([t, px, py]) => {
-    const el = t === 'pointerdown' ? document.elementFromPoint(px, py) : window
+    const inBox = () => [...document.querySelectorAll('.tb-home > .tb-card')].find((c) => { const r = c.getBoundingClientRect(); return px >= r.left && px <= r.right && py >= r.top && py <= r.bottom })
+    const hit = document.elementFromPoint(px, py)
+    const el = t === 'pointerdown' ? (hit?.closest('.tb-home') ? hit : inBox() ?? hit) : window
     el.dispatchEvent(new PointerEvent(t, { clientX: px, clientY: py, pointerId: 7, button: 0, buttons: t === 'pointerup' ? 0 : 1, bubbles: true }))
   }, [type, x, y])
   const box = async (k) => overlay.evaluate((kk) => { const r = document.querySelector(`.tb-home > .tb-card[data-card="${kk}"]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 30 } }, k)
@@ -6367,7 +6371,15 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   assert((await homeOrder()) === 'clock,music,ai,weather', `Esc moved it: ${await homeOrder()}`)
   assert(!(await overlay.$('.toolbox')) || (await state()).toolbox, 'Esc mid-drag closed the toolbox')
   await overlay.evaluate(() => window.watson.setSettings({ toolboxCards: undefined }))
-  const islandH = await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().height))
+  // Measured once the island has finished opening (its spring runs slowly in a hidden test window).
+  const islandNow = () => overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().height))
+  let islandH = 0
+  await until(async () => {
+    const h = await islandNow()
+    const settled = h > 100 && h === islandH
+    islandH = h
+    return settled
+  }, 6000, 250).catch(() => {})
 
   const key = (k) => overlay.evaluate((kk) => window.dispatchEvent(new KeyboardEvent('keydown', { key: kk, bubbles: true })), k)
   const onTab = () => overlay.evaluate(() => document.querySelector('.toolbox')?.getAttribute('data-tab'))
@@ -6439,10 +6451,12 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   await until(async () => (await onTab()) === 'timer', 2000)
   await overlay.click('.tb-quick button:has-text("5 min")')
   await until(async () => (await state()).timers.length === 1, 3000)
-  assert((await badge('timer')) === '1', 'timer badge')
+  // The state is pushed to the page a moment after it changes.
+  await until(async () => (await badge('timer')) === '1', 2000).catch(async () => { throw new Error(`timer badge ${await badge('timer')}`) })
   await shot('147-toolbox-timer')
   // Switching tabs never changed the island's size.
-  const h2 = await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().height))
+  let h2 = 0
+  await until(async () => Math.abs((h2 = await islandNow()) - islandH) <= 1, 3000, 200).catch(() => {})
   assert(Math.abs(h2 - islandH) <= 1, `island height changed: ${islandH} → ${h2}`)
   // Esc closes it; the shortcut again opens it on the same tab; pressed again, it closes.
   await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
@@ -6460,12 +6474,14 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   await shot('148-toolbox-notch')
   // Under a real camera notch (a MacBook's): the tabs start below the camera, nothing hides behind it, it stays on screen.
   await app.evaluate(() => globalThis.__watsonHousing(32, 185))
-  await sleep(700)
-  const fit = await overlay.evaluate(() => {
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).layout.housing === 185, 4000)
+  const fitNow = () => overlay.evaluate(() => {
     const t = document.querySelector('.tb-tabs').getBoundingClientRect()
     const i = document.querySelector('.island').getBoundingClientRect()
     return { tabsTop: Math.round(t.top - i.top), left: Math.round(i.left), right: Math.round(window.innerWidth - i.right) }
   })
+  await until(async () => (await fitNow()).tabsTop >= 32, 4000).catch(() => {})
+  const fit = await fitNow()
   assert(fit.tabsTop >= 32 && fit.left >= 0 && fit.right >= 0, `under the camera: ${JSON.stringify(fit)}`)
   await shot('148b-toolbox-camera-notch')
   await app.evaluate(() => globalThis.__watsonHousing(0, 0))
