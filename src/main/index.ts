@@ -62,6 +62,8 @@ import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
+import { PartnerPanel } from './partnerPanel'
+import { handText, hangRects, PARTNERS, partnerOf, type PartnerId } from '@shared/partner'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
@@ -1407,6 +1409,7 @@ function createOverlay() {
   )
   overlay.once('ready-to-show', () => {
     store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceShell: getSettings().faceShell, faceHat: getSettings().faceHat, faceExtras: getSettings().faceExtras, faceStill: INVISIBLE, delight: getSettings().delight })
+    syncPartnerState(false)
     syncVeil()
     overlay?.showInactive()
     // Again now that it's on screen: before its first showing the window has no number, so it can't join its own Space.
@@ -1578,22 +1581,100 @@ webclips.onAutoAdded = (_id, name) => {
 /** Long, rich answers (step-by-step math, tables, code, charts) slide in on the right edge of the pill's screen. */
 const sheet = new SideSheet(makeWindow, () => pillAnchor().display)
 /** Watson's panel on the side: grows out of the notch / pill and flies back into it. */
+/** The resting notch's (or pill's) own rectangle on screen: panels grow out of it and fold back into it exactly. */
+function notchRect(): Electron.Rectangle | null {
+  const p = pillAnchorOnScreen()
+  if (!p) return null
+  const w = p.notch ? notchWidths(store.state.layout.housing, notchBase(store.state.layout)).rest : 160
+  return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: w, height: Math.max(30, Math.round(p.bottom - p.top)) }
+}
 const companion = new Companion(
   makeWindow,
-  () => {
-    const p = pillAnchorOnScreen()
-    if (!p) return null
-    // The resting notch's own size, so the side window grows out of it and folds back into it exactly.
-    const w = p.notch ? notchWidths(store.state.layout.housing, notchBase(store.state.layout)).rest : 160
-    return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: w, height: Math.max(30, Math.round(p.bottom - p.top)) }
-  },
+  notchRect,
   (open) => {
     if (Boolean(store.state.companion) === open) return
     console.log(`[watson] Watson ${open ? 'on the side' : 'back in the notch'}`)
     // Back in the notch: what was on the side opens there again.
-    store.set({ companion: open, ...(!open && (store.state.panel || store.state.reply) ? { expanded: true } : {}) })
+    store.set({ companion: open, ...(!open && (store.state.panel || store.state.reply) && !partnerPanel.isOpen ? { expanded: true } : {}) })
+    // Watson's chat closed: the agent's panel (if open) moves back under the notch's centre.
+    if (!open) setTimeout(placeDoors, 0)
   },
+  () => setTimeout(placeDoors, 0),
 )
+
+// ---------------- Two doors in the notch: Watson's face and the personal agent's logo ----------------
+
+/** The personal agent's web app in a phone-sized panel (src/main/partnerPanel.ts). */
+const partnerPanel = new PartnerPanel(
+  makeWindow,
+  () => partnerOf(getSettings().partnerAgent),
+  notchRect,
+  (open) => {
+    syncPartnerState(open)
+    if (!open) setTimeout(placeDoors, 0)
+  },
+  // Tests load a local page instead of the agent's site.
+  (p) => process.env.WATSON_PARTNER_URL || p.url,
+)
+
+function syncPartnerState(open = partnerPanel.isOpen) {
+  const p = partnerOf(getSettings().partnerAgent)
+  const next = p ? { id: p.id, name: p.name, mark: p.mark, open } : null
+  const cur = store.state.partner
+  if (JSON.stringify(cur ?? null) !== JSON.stringify(next)) store.set({ partner: next })
+}
+
+/** Where the open panels hang right now (one centred, two side by side). */
+function doorRects(open: { watson: boolean; partner: boolean }) {
+  const n = notchRect() ?? { x: screen.getPrimaryDisplay().workArea.x + screen.getPrimaryDisplay().workArea.width / 2 - 80, y: 0, width: 160, height: 32 }
+  return hangRects(n, screen.getDisplayMatching(n).workArea, open)
+}
+
+/** Re-places both panels after one opens or closes. Watson's chat moves only while it hangs (not once you moved it). */
+function placeDoors() {
+  const watson = companion.isHung
+  const partner = partnerPanel.isOpen
+  const r = doorRects({ watson, partner })
+  if (watson && r.watson) companion.rehang(r.watson)
+  if (partner && r.partner) partnerPanel.open(r.partner)
+}
+
+/** Watson's face: Watson's own chat hangs from the notch (again = it folds back). */
+function toggleWatsonPanel() {
+  if (companion.isOpen) return companion.back()
+  const r = doorRects({ watson: true, partner: partnerPanel.isOpen })
+  companion.open(undefined, r.watson)
+  if (partnerPanel.isOpen && r.partner) partnerPanel.open(r.partner)
+}
+
+/** The agent's logo: its web app hangs from the notch (again = it folds back). */
+function togglePartner() {
+  if (!partnerOf(getSettings().partnerAgent)) return openSettings()
+  if (partnerPanel.isOpen) return partnerPanel.close()
+  const r = doorRects({ watson: companion.isHung, partner: true })
+  if (r.partner) partnerPanel.open(r.partner)
+  if (companion.isHung && r.watson) companion.rehang(r.watson)
+  console.log('[watson] personal agent open')
+}
+
+/** "Hand to <agent>": the typed words (else Watson's last answer) go into the agent's message box. Never sent by us. */
+async function handToPartner(typed: string): Promise<boolean> {
+  if (!partnerOf(getSettings().partnerAgent)) return false
+  const last = [...history.get().turns].reverse().find((t) => t.watson?.trim())?.watson
+  const text = withoutSecrets(handText(typed, store.state.reply?.trim() || last))
+  if (!text) return false
+  if (!partnerPanel.isOpen) togglePartner()
+  const ok = await partnerPanel.fill(text)
+  console.log(`[watson] handed to the personal agent: ${ok ? 'in its box' : 'no box found'}`)
+  return ok
+}
+
+/** "Ask Watson": the words selected in the agent's page go into Watson's box (the user sends them). */
+async function askWatsonAboutSelection() {
+  const text = withoutSecrets(await partnerPanel.selection())
+  if (!companion.isOpen) toggleWatsonPanel()
+  if (text) setTimeout(() => companion.send('companion:draft', text), companion.isOpen ? 0 : 500)
+}
 
 /** The menu bar icon's popover (left click). Tests draw its background in the page (no material). */
 const trayPopover = new TrayPopover(makeWindow, INVISIBLE || process.platform !== 'darwin', () => {
@@ -1664,6 +1745,15 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
     { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
   ]
   if (where === 'pill') items.push({ label: 'Move or reshape', click: () => store.set({ arranging: true }) })
+  // The personal agent beside Watson in the notch: pick one (or none) right here.
+  items.push({
+    label: 'Personal agent',
+    submenu: [
+      ...Object.values(PARTNERS).map((p) => ({ label: `${p.name} · ${p.maker}`, type: 'radio' as const, checked: s.partnerAgent === p.id, click: () => setSettings({ partnerAgent: p.id as PartnerId }) })),
+      { type: 'separator' as const },
+      { label: 'None', type: 'radio' as const, checked: s.partnerAgent === 'none', click: () => setSettings({ partnerAgent: 'none' }) },
+    ],
+  })
   if (where === 'tray' && pinned.list().length) items.push({ label: 'Remove pinned widgets', click: () => { pinned.removeKind('all'); buildTrayMenu() } })
   items.push({ type: 'separator' }, { label: 'Settings…', accelerator: 'Command+,', registerAccelerator: false, click: () => openSettings() })
   if (where === 'tray') items.push({ label: 'Quit Watson', accelerator: 'Command+Q', registerAccelerator: false, click: () => app.quit() })
@@ -1703,6 +1793,9 @@ function pushState(s: UIState) {
   liveOverlay()?.webContents.send('state', st)
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('state', st)
   if (trayPopover.isOpen()) trayPopover.send('state', st)
+  // Watson's chat window and the agent's bar follow too (they used to read the state only once, when they loaded).
+  companion.send('state', st)
+  partnerPanel.send('state', st)
   // Hand-offs go to history as they progress.
   for (const j of s.jobs) history.upsertJob(j)
 }
@@ -1873,6 +1966,10 @@ function setSettings(patch: Partial<Settings>): Settings {
   if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish || next.faceShell !== store.state.faceShell || next.faceHat !== store.state.faceHat || (next.faceExtras ?? []).join() !== (store.state.faceExtras ?? []).join())
     store.set({ face: next.mascot, faceFinish: next.faceFinish, faceShell: next.faceShell, faceHat: next.faceHat, faceExtras: next.faceExtras ?? [] })
   if (next.delight !== store.state.delight) store.set({ delight: next.delight })
+  if (next.partnerAgent !== prev.partnerAgent) {
+    partnerPanel.switched()
+    syncPartnerState()
+  }
   syncNeural(next)
   buildTrayMenu()
   return next
@@ -5823,6 +5920,19 @@ function registerIpc() {
     if (rect && homeWin && !homeWin.isDestroyed() && BrowserWindow.fromWebContents(e.sender) === homeWin) homeWin.close()
   })
   ipcMain.on('companion:back', () => companion.back())
+  ipcMain.on('watson:panel', () => toggleWatsonPanel())
+  ipcMain.on('partner:toggle', () => togglePartner())
+  ipcMain.on('partner:action', (_e, what: string) => {
+    if (what === 'reload') partnerPanel.reload()
+    else if (what === 'back') partnerPanel.back()
+    else if (what === 'close') partnerPanel.close()
+    else if (what === 'browser') {
+      const url = partnerPanel.pageUrl()
+      if (url) void shell.openExternal(url)
+    }
+  })
+  ipcMain.handle('partner:hand', (_e, text: unknown) => handToPartner(String(text ?? '').slice(0, 8000)))
+  ipcMain.on('partner:askWatson', () => void askWatsonAboutSelection())
   ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
   ipcMain.on('setup:start', () => void setup.start())
   ipcMain.on('ui:setHidden', (_e, hidden: boolean) => setHidden(Boolean(hidden)))
@@ -7197,6 +7307,16 @@ if (process.env.WATSON_FAKE_OS) {
       scaleSeam = k
       placeOverlay()
     },
+    // The personal agent's panel: its page's message box and both panels' places (test page only).
+    __watsonPartner: {
+      box: () => partnerPanel.contents?.executeJavaScript('document.querySelector("textarea")?.value ?? null', true) ?? null,
+      select: () => partnerPanel.contents?.executeJavaScript('(() => { const p = document.querySelector("#answer"); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true })()', true),
+      open: () => ({ partner: partnerPanel.isOpen, watson: companion.isOpen, hung: companion.isHung }),
+      close: () => {
+        if (partnerPanel.isOpen) partnerPanel.close()
+        if (companion.isOpen) companion.back()
+      },
+    },
     __watsonHousing: (top: number, width: number) => {
       for (const d of screen.getAllDisplays()) {
         notchInsets.set(d.id, top)
@@ -7403,6 +7523,7 @@ app.on('before-quit', (e) => {
   stopAwake(true)
   stopPlanWarm()
   companion.destroy()
+  partnerPanel.destroy()
   // Before the windows close: pinned widgets closing on quit stay pinned for the next launch.
   pinned.stop()
   // Website widgets stay signed in after the restart: their session cookies are kept and written to disk before the

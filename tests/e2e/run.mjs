@@ -50,6 +50,7 @@ const app = await _electron.launch({
     WATSON_SPOTIFY_ACCOUNTS: `http://127.0.0.1:${API_PORT}/spotify-accounts`,
     WATSON_SPOTIFY_API: `http://127.0.0.1:${API_PORT}/spotify/v1`,
     WATSON_SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef',
+    WATSON_PARTNER_URL: `http://127.0.0.1:${API_PORT}/partner`,
     WATSON_HELPER_CMD: `node ${path.join(here, 'fake-helper.mjs')}`,
     FAKE_HELPER_PORT: String(HELPER_PORT),
     WATSON_FAKE_OS: '1',
@@ -153,7 +154,9 @@ async function reset(keep = false) {
 }
 
 async function talk(text, { review = false } = {}) {
-  if (await overlay.$('.pill')) await overlay.click('.pill')
+  // A notch's face is Watson's door (it opens Watson's chat): talking is a click on the notch beside it.
+  if (await overlay.$('.island.notch .pill')) await overlay.click('.pill', { position: { x: 6, y: 6 } })
+  else if (await overlay.$('.pill')) await overlay.click('.pill')
   else await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => (await helper('/state')).listening, 4000)
   if (review) await overlay.evaluate(() => window.watson.setCapture('review'))
@@ -1904,6 +1907,60 @@ await scenario('Math: the working in proper notation and a graph with its roots 
   await overlay.evaluate(() => window.watson.dismiss())
   return `typeset working + graph of x² − 3x + 2 with ${pts.length} marked points; popped out to the side (asked there too) and back to the notch; the dashboard's Conversation pulled to the side and back`
 })
+
+await scenario('Personal agent: two doors in the notch, side by side, text handed both ways', async () => {
+  try {
+    return await partnerDoors()
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgent: 'none' })).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
+  }
+})
+async function partnerDoors() {
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgent: 'dots' }))
+  await overlay.waitForSelector('.island.notch .partner-door', { timeout: 5000 })
+  await overlay.waitForSelector('.island.notch .face-door', { timeout: 3000 })
+  await shot('160-partner-notch')
+  const open = () => app.evaluate(() => globalThis.__watsonPartner.open())
+  // The agent's logo: its web app hangs from the notch.
+  // The bar's page (the agent's web page inside it is a page of its own: picked by address, not by which came first).
+  await overlay.click('.partner-door')
+  const pb = await until(async () => app.windows().find((w) => w.url().endsWith('#partner')) ?? null, 10_000)
+  await pb.waitForSelector('.pb-head .pb-name', { timeout: 8000 })
+  await until(async () => ((await open()).partner ? true : null), 4000)
+  assert((await overlay.evaluate(() => window.watson.getState())).partner?.open, 'the state does not say the agent is open')
+  await until(async () => ((await app.evaluate(() => globalThis.__watsonPartner.box())) === '' ? true : null), 8000)
+  // Watson's face: Watson's chat hangs beside it, the two side by side under the notch.
+  // Watson's chat window (it may already exist, hidden, from an earlier scenario).
+  await overlay.click('.face-door')
+  const cp = await until(async () => app.windows().find((w) => w.url().endsWith('#companion')) ?? null, 10_000)
+  await cp.waitForSelector('.cp-ask .cp-hand', { timeout: 8000 })
+  await until(async () => ((await open()).hung ? true : null), 4000)
+  const places = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible() && /companion|partner/.test(w.webContents.getURL())).map((w) => ({ url: w.webContents.getURL(), b: w.getBounds() })))
+  await sleep(700)
+  const now = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible() && /companion|partner/.test(w.webContents.getURL())).map((w) => ({ url: w.webContents.getURL(), b: w.getBounds() })))
+  const w = now.find((x) => x.url.endsWith('#companion'))?.b
+  const p = now.find((x) => x.url.endsWith('#partner'))?.b
+  assert(w && p, `windows: ${JSON.stringify(places)}`)
+  assert(w.x + w.width <= p.x && w.width === p.width, `not side by side: ${JSON.stringify(now)}`)
+  // Watson → agent: the words go into its box, never sent.
+  await cp.fill('.cp-ask input', 'Find me a cheaper flight')
+  await cp.click('.cp-hand')
+  await until(async () => ((await app.evaluate(() => globalThis.__watsonPartner.box())) === 'Find me a cheaper flight' ? true : null), 8000)
+  // Agent → Watson: what you selected there goes into Watson's box.
+  await app.evaluate(() => globalThis.__watsonPartner.select())
+  await pb.click('.pb-btn[aria-label^="Ask Watson"]')
+  await until(async () => ((await cp.inputValue('.cp-ask input')) === 'Your flight to Lisbon leaves Friday at 9:40.' ? true : null), 4000)
+  // Esc on the agent's bar folds it back; Watson's chat moves back under the notch's centre.
+  await pb.press('.pb-head', 'Escape')
+  await until(async () => (!(await open()).partner ? true : null), 4000)
+  assert(!(await overlay.evaluate(() => window.watson.getState())).partner?.open, 'the state still says open')
+  await cp.press('.cp-ask input', 'Escape')
+  await until(async () => (!(await open()).watson ? true : null), 4000)
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgent: 'none' }))
+  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).partner == null ? true : null), 3000)
+  return 'logo opened the agent, face opened Watson beside it; handed words both ways; Esc folded both back'
+}
 
 await scenario('Calendar: today, then add an event', async () => {
   await talk("What's on my calendar today?")

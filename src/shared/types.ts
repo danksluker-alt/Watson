@@ -463,6 +463,8 @@ export type UIState = {
   phase: Phase
   /** Watson's panel is popped out on the side (its own window): the notch stays small; answers show there. */
   companion?: boolean
+  /** The personal agent beside Watson in the notch (Settings → AI apps), and whether its panel is open. */
+  partner?: { id: string; name: string; mark: string; open: boolean } | null
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
   turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
@@ -637,6 +639,8 @@ export type Settings = {
   mascot: boolean
   /** The face's screen (Settings → Look). */
   faceFinish: 'phosphor' | 'amber' | 'classic'
+  /** A personal agent beside Watson in the notch (its web app opens from its logo): none, or a `PartnerId`. */
+  partnerAgent: 'none' | 'duet' | 'dots' | 'grok' | 'muse'
   /** The face's head colour and its hat (Today → tap the face → the pen). */
   faceShell: FaceShell
   faceHat: FaceHat
@@ -1041,6 +1045,19 @@ export type WatsonAPI = {
   /** `from`: where on screen the chat starts (the dashboard's Conversation lifts off into the side window). */
   companionOpen: (from?: { x: number; y: number; width: number; height: number }) => void
   companionBack: () => void
+  /** Watson's chat hanging from the notch (a click on the face); again = closes it. */
+  watsonPanel: () => void
+  /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
+  partnerToggle: () => void
+  partnerAction: (what: 'reload' | 'back' | 'browser' | 'close') => void
+  /** Puts text (or Watson's last answer when empty) into the agent's message box; never sends it. */
+  handToPartner: (text: string) => Promise<boolean>
+  /** The text selected in the agent's page goes into Watson's box. */
+  askWatsonAboutSelection: () => void
+  onPartnerPage: (cb: (p: { loading: boolean; canBack?: boolean; failed?: boolean }) => void) => () => void
+  onPartnerMotion: (cb: (phase: 'grow' | 'leave') => void) => () => void
+  /** Text handed from the agent's page into Watson's box. */
+  onCompanionDraft: (cb: (text: string) => void) => () => void
   /** How the side window is moving: lifted off the dashboard, grown out of the notch, or leaving into it. */
   onCompanionMotion: (cb: (phase: 'lift' | 'grow' | 'leave') => void) => () => void
   /** Forget the short conversation memory ("New conversation"). */

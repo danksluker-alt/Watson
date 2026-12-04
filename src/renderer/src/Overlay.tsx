@@ -605,6 +605,24 @@ function useApproach(): boolean {
 
 let lastYawn = 0
 
+/** The personal agent's door in the notch: its logo; a click hangs its web app from the notch (again = folds back). */
+function PartnerDoor({ partner, size }: { partner: NonNullable<UIState['partner']>; size: number }) {
+  return (
+    <button
+      className={`partner-door${partner.open ? ' open' : ''}`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        window.watson.partnerToggle()
+      }}
+      aria-label={`Open ${partner.name}`}
+      title={partner.name}
+    >
+      <AgentMark name={partner.mark} size={size} />
+    </button>
+  )
+}
+
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
   const [hover, setHover] = useState(false)
@@ -825,9 +843,27 @@ export function Overlay() {
   const faceMood = hi && mood === 'rest' ? 'hello' : mood
   // A real notch hovered: no extra buttons at the ends. The orb's place becomes the dashboard button and Watson's
   // face becomes the live talk button, so both corners mirror each other.
-  const pairQuick = quick && realNotch && circle && !peek
+  // Two doors in a resting notch: Watson's face opens Watson's own chat under the notch, the personal agent's logo (when one
+  // is chosen) opens its web app beside it. Hovering keeps them as they are (no dashboard/live swap on a real notch).
+  const doors = notch && mode === 'pill' && circle && !peek && !s.veiled
+  const partner = doors && s.partner ? s.partner : null
+  const pairQuick = quick && realNotch && circle && !peek && !partner
   // With words in the pill, Watson's mark (the orb or the face) is also a way to the dashboard; at rest a click
   // on the circle still talks (the dashboard button shows on hover).
+  // Watson's face is Watson's door: a click hangs Watson's chat from the notch or pill (again = it folds back). Not the
+  // plain resting circle, where the face is the whole button and a click talks.
+  const faceDoor = mode === 'pill' && (notch || !circle)
+    ? {
+        title: 'Watson',
+        role: 'button',
+        'aria-label': 'Open Watson',
+        onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
+        onClick: (e: { stopPropagation(): void }) => {
+          e.stopPropagation()
+          window.watson.watsonPanel()
+        },
+      }
+    : null
   const toDash = !circle && mode === 'pill'
     ? {
         className: 'to-dash',
@@ -1119,7 +1155,8 @@ export function Overlay() {
                   {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
                     <motion.span
                       {...(toDash ?? {})}
-                      className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}`}
+                      {...(faceDoor ?? {})}
+                      className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}${faceDoor ? ' face-door' : ''}`}
                       // Words coming or going move the face between its place before them and the centre: it glides
                       // there with the island's own spring instead of jumping (not around a song: CSS moves it then).
                       layout={glideFace ? 'position' : false}
@@ -1128,6 +1165,11 @@ export function Overlay() {
                     >
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? (circle ? notchFace(nd.rest) : 24) : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
                     </motion.span>
+                  ) : partner && realNotch && face ? (
+                    // Beside a camera: Watson's face in the left wing, the agent in the right one.
+                    <span {...(faceDoor ?? {})} className="pill-face-slot face-door">
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={22} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
+                    </span>
                   ) : pairQuick ? (
                     <button
                       className="pair-btn pair-dash"
@@ -1231,9 +1273,13 @@ export function Overlay() {
                     )}
                   </AnimatePresence>
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
-                  {face && !faceOnly && (notch || !circle) && !(notch && peek) && !faceAside && (
+                  {partner && (
+                    <PartnerDoor partner={partner} size={realNotch ? 20 : 17} />
+                  )}
+                  {face && !faceOnly && !(partner && realNotch) && (notch || !circle) && !(notch && peek) && !faceAside && (
                     <span
                       {...(toDash ?? {})}
+                      {...(!pairQuick && faceDoor ? faceDoor : {})}
                       className={`pill-face-slot${toDash ? ' to-dash' : ''}${pairQuick ? ' pair-btn pair-live' : ''}`}
                       {...(pairQuick
                         ? {

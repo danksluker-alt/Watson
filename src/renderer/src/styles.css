@@ -24931,3 +24931,157 @@ button.tb-row:hover,
   pointer-events: none;
 }
 
+
+/* Two doors in the notch (shared/partner.ts): Watson's face opens Watson's chat, the personal agent's logo its web app.
+   Both lift a touch on hover; the one whose panel is open keeps a soft ring. */
+.face-door,
+.partner-door {
+  cursor: pointer;
+  border-radius: 50%;
+  transition: transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1), filter 0.2s, box-shadow 0.3s;
+}
+.face-door:hover,
+.partner-door:hover {
+  transform: scale(1.1);
+  filter: brightness(1.15);
+}
+.face-door:active,
+.partner-door:active {
+  transform: scale(0.93);
+}
+.partner-door {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  margin-left: 8px;
+}
+.partner-door::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+.partner-door.open {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 0 10px rgba(255, 255, 255, 0.25);
+}
+.pill-core.pair > .partner-door {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+
+/* The personal agent's panel bar (PartnerBar.tsx): the agent's web app fills everything below its 46 px. */
+.pb {
+  height: 100vh;
+  background: #0d0d10;
+  color: var(--label);
+  display: flex;
+  flex-direction: column;
+}
+.pb-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 8px;
+  border-bottom: 0.5px solid var(--hairline);
+  -webkit-app-region: drag;
+  user-select: none;
+  flex: none;
+}
+.pb-head button {
+  -webkit-app-region: no-drag;
+}
+.pb-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+}
+.pb-name {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pb-name small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--label-3);
+}
+.pb-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--label-2);
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.pb-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.pb-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.pb-failed {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--label-2);
+}
+.pb[data-motion='grow'] .pb-head > * {
+  animation: pb-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pb[data-motion='leave'] .pb-head > * {
+  opacity: 0;
+  filter: blur(6px);
+  transition: opacity 0.12s, filter 0.12s;
+}
+@keyframes pb-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+/* "Hand to <agent>" in Watson's chat: the agent's logo on a quiet round button beside the mic. */
+.cp-hand {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  transition: background 0.18s, transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.cp-hand:hover {
+  background: rgba(255, 255, 255, 0.15);
+  transform: scale(1.06);
+}
+.cp-hand.sent {
+  box-shadow: 0 0 0 1.5px rgba(120, 220, 160, 0.8);
+}

@@ -32,6 +32,8 @@ export class Companion {
     private anchor: () => Rectangle | null,
     /** Tells the app whether Watson is on the side (UIState.companion). */
     private onChange: (open: boolean) => void,
+    /** Hung from the notch or not (the agent's panel beside it re-centres). */
+    private onHung: (hung: boolean) => void = () => {},
   ) {
     try {
       this.saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Saved
@@ -72,7 +74,9 @@ export class Companion {
    * `lift`: where on screen the chat already is (the dashboard's Conversation): the window starts there, over it, and
    * glides to the side while the dashboard folds back into the notch. Without it, it grows out of the notch.
    */
-  open(lift?: Rectangle): void {
+  open(lift?: Rectangle, hang?: Rectangle): void {
+    // Hung from the notch (a click on Watson's face): a phone-sized panel right under it, not remembered as its spot.
+    this.hung = hang ?? null
     // Popped out again while flying back: the pending hide is called off and it grows out again.
     const wasClosing = this.closing
     if (this.hideTimer) clearTimeout(this.hideTimer)
@@ -81,7 +85,7 @@ export class Companion {
     this.moving = false
     this.hideTimer = null
     this.closing = false
-    const to = this.target()
+    const to = hang ?? this.target()
     if (this.win && !this.win.isDestroyed()) {
       if (!this.win.isVisible() || wasClosing) this.grow(to, lift)
       this.win.focus()
@@ -114,6 +118,11 @@ export class Companion {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     const remember = () => {
       if (this.closing || this.moving || win.isDestroyed() || !win.isVisible()) return
+      // Moved or resized by hand: it's yours now (a side window), remembered there.
+      if (this.hung) {
+        this.hung = null
+        this.onHung(false)
+      }
       const b = win.getBounds()
       this.saved[String(screen.getDisplayMatching(b).id)] = b
       try {
@@ -134,6 +143,19 @@ export class Companion {
 
   private glideTimer: ReturnType<typeof setInterval> | null = null
   private moving = false
+  private hung: Rectangle | null = null
+
+  /** True while it hangs from the notch (opened from Watson's face and not moved by hand since). */
+  get isHung(): boolean {
+    return this.isOpen && Boolean(this.hung)
+  }
+
+  /** A hung panel glides to a new spot under the notch (the agent's panel opened or closed beside it). */
+  rehang(to: Rectangle): void {
+    if (!this.isHung) return
+    this.hung = to
+    this.glide(to, 300, easeGrow)
+  }
 
   /** The window's frame from where it is to `to`, eased, ~120 steps a second (both size and place). */
   private glide(to: Rectangle, ms: number, ease: (t: number) => number, done?: () => void) {

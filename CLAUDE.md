@@ -1489,3 +1489,16 @@
   YouTube's keys go to that browser's process only (helper `keys.send`, a fixed list of key codes, `postToPid`). A bare
   "pause"/"resume" with no song goes to the video. `matchPlay` leaves "the TED one"/"the second one" to the model.
   e2e records commands in `__watsonVideo`.
+- Personal agent (setting `partnerAgent`: none/duet/dots/grok/muse; `src/shared/partner.ts` pure + tests/partner.test.ts):
+  two doors in the notch. Watson's face (`faceDoor` in Overlay.tsx, notch or a pill with words; the plain resting circle
+  still talks) → `watson:panel` → `toggleWatsonPanel` = the companion window hung under the notch (`Companion.open(_,
+  hang)`, `isHung`, `rehang`; moving it by hand makes it a normal side window). The agent's logo (`PartnerDoor`) →
+  `partner:toggle` → `PartnerPanel` (src/main/partnerPanel.ts): a frameless window with `#partner` (`PartnerBar.tsx`, 46 px)
+  over a `WebContentsView` of the agent's site in `persist:partner-<id>` (no permissions/downloads; links outside
+  `staysInPanel` open in the browser; no UA tricks; dropped after 10 min hidden). `hangRects` places one centred or both
+  side by side (`placeDoors`). Text crosses only on a button: `handToPartner` (typed words, else the last answer,
+  `withoutSecrets`) → `fill` focuses the page's message box and `insertText`s, never Enter; `askWatsonAboutSelection`
+  reads only `getSelection()` → `companion:draft`. `partnerLine` (settings-only) in the system prompt: the agent for
+  email/research/bookings/its accounts, Watson for the Mac. `UIState.partner`. e2e "Personal agent: …" (mock `/partner`,
+  `WATSON_PARTNER_URL`, seam `__watsonPartner`). Dots lives in ChatGPT (chatgpt.com), Muse at muse.ai: check the exact
+  pages on the real Mac.

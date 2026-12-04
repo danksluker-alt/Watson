@@ -747,6 +747,11 @@ export function startMockApi(port) {
       res.setHeader('content-type', 'image/svg+xml')
       return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,45%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},70%,25%)"/></linearGradient></defs><rect width="480" height="270" fill="url(#g)"/><circle cx="380" cy="80" r="60" fill="rgba(255,255,255,.18)"/><text x="30" y="230" font-family="Helvetica" font-size="34" font-weight="700" fill="#fff">${thumb[1].slice(0, 5)}</text></svg>`)
     }
+    // A personal agent's web app, shaped like a chat (a message list and a box at the bottom).
+    if (url.pathname === '/partner') {
+      res.setHeader('content-type', 'text/html')
+      return res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></main><form style="padding:12px"><textarea aria-label="Message" style="width:100%;height:44px"></textarea></form></body></html>`)
+    }
     if (url.pathname === '/youtube/results') {
       dataRequests.push({ path: url.pathname, q: url.searchParams.get('search_query') })
       res.setHeader('content-type', 'text/html')

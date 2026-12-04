@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   musicApp: 'spotify',
   mascot: true,
   faceFinish: 'phosphor',
+  partnerAgent: 'none',
   faceShell: 'cream',
   faceHat: 'none',
   faceExtras: [],

@@ -265,6 +265,26 @@ const api: WatsonAPI = {
     return () => ipcRenderer.removeListener('companion:motion', h)
   },
   companionBack: () => ipcRenderer.send('companion:back'),
+  watsonPanel: () => ipcRenderer.send('watson:panel'),
+  partnerToggle: () => ipcRenderer.send('partner:toggle'),
+  partnerAction: (what) => ipcRenderer.send('partner:action', what),
+  handToPartner: (text) => ipcRenderer.invoke('partner:hand', text),
+  askWatsonAboutSelection: () => ipcRenderer.send('partner:askWatson'),
+  onPartnerPage: (cb) => {
+    const h = (_e: unknown, v: { loading: boolean; canBack?: boolean; failed?: boolean }) => cb(v)
+    ipcRenderer.on('partner:page', h)
+    return () => ipcRenderer.removeListener('partner:page', h)
+  },
+  onPartnerMotion: (cb) => {
+    const h = (_e: unknown, v: 'grow' | 'leave') => cb(v)
+    ipcRenderer.on('partner:motion', h)
+    return () => ipcRenderer.removeListener('partner:motion', h)
+  },
+  onCompanionDraft: (cb) => {
+    const h = (_e: unknown, v: string) => cb(v)
+    ipcRenderer.on('companion:draft', h)
+    return () => ipcRenderer.removeListener('companion:draft', h)
+  },
   answerSetup: (stepId, values, text) => ipcRenderer.send('setup:answer', stepId, values, text),
   startSetup: () => ipcRenderer.send('setup:start'),
   setHidden: (hidden) => ipcRenderer.send('ui:setHidden', hidden),

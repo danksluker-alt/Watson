@@ -21,6 +21,7 @@ import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
 import { describePersonality, personalityLine, personalityPatch } from './personality'
+import { partnerLine } from '@shared/partner'
 import { parseComparison } from './handoffText'
 import { withModes } from '@shared/aiApps'
 import { costOf, record, spentToday } from './usage'
@@ -1046,6 +1047,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
   return [
     "You are Watson, the user's personal assistant on their Mac. You orchestrate their AI apps and show visual answers.",
     personalityLine(settings),
+    partnerLine(settings.partnerAgent),
     spoken
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',

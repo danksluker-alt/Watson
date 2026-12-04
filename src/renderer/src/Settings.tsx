@@ -5,6 +5,7 @@ import { SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
+import { PARTNER_DOES, PARTNER_IDS, PARTNERS, WATSON_DOES } from '@shared/partner'
 import { LightPreview } from './light/LightPreview'
 import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
@@ -734,6 +735,18 @@ export function SettingsPage() {
       </Group>
 
       <Group title="AI apps" icon={<Sparkle size={11} />} tone="purple">
+        <Row
+          label="Personal agent"
+          hint={`Sits beside Watson in the notch. Its logo opens its own app; Watson's face opens Watson. It's best at ${PARTNER_DOES.slice(0, 3).join(', ')}; Watson stays best at ${WATSON_DOES.slice(0, 2).join(' and ')}.`}
+        >
+          <div className="segmented light">
+            {(['none', ...PARTNER_IDS] as const).map((v) => (
+              <button key={v} className={(s.partnerAgent ?? 'none') === v ? 'on' : ''} onClick={() => save({ partnerAgent: v })}>
+                {v === 'none' ? 'None' : PARTNERS[v].name}
+              </button>
+            ))}
+          </div>
+        </Row>
         {agentRows.map((a) => (
           <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : modesOf(a).length ? `Mac app · also ${modesOf(a).map((m) => m.name).join(', ')}` : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
             {s.defaultAgent === a.id ? (

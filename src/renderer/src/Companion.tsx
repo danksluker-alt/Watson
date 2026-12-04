@@ -9,6 +9,7 @@ import { Blocks } from './widgets/Blocks'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
 import { Mic } from './components/Icons'
+import { AgentMark } from './widgets/Delegation'
 
 const status = (s: UIState) =>
   s.phase === 'listening' ? 'Listening…' : s.phase === 'thinking' ? 'Thinking…' : s.phase === 'speaking' ? 'Speaking…' : 'Watson'
@@ -33,6 +34,9 @@ export function CompanionView() {
   const [text, setText] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
+  // "Hand to <agent>": a quick check mark when the words landed in the agent's box.
+  const [handed, setHanded] = useState(false)
+  useEffect(() => window.watson.onCompanionDraft((t) => setText(t)), [])
   // The window's own motion (main/companion.ts): the page fades its words in after a grow, keeps them while lifted off
   // the dashboard, and blurs them away into the notch's black before it shrinks.
   const [motionPhase, setMotionPhase] = useState<'lift' | 'grow' | 'leave' | 'still'>('still')
@@ -134,6 +138,24 @@ export function CompanionView() {
         }}
       >
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask Watson…" aria-label="Ask Watson" spellCheck={false} />
+        {s.partner && (
+          <button
+            type="button"
+            className={`cp-hand${handed ? ' sent' : ''}`}
+            onClick={() => {
+              void window.watson.handToPartner(text).then((ok) => {
+                if (!ok) return
+                setText('')
+                setHanded(true)
+                setTimeout(() => setHanded(false), 1400)
+              })
+            }}
+            aria-label={`Hand to ${s.partner.name}`}
+            title={text.trim() ? `Put this in ${s.partner.name}’s box` : `Put Watson’s last answer in ${s.partner.name}’s box`}
+          >
+            <AgentMark name={s.partner.mark} size={16} />
+          </button>
+        )}
         <button type="button" className={`cp-mic${s.phase === 'listening' ? ' on' : ''}`} onClick={() => window.watson.toggleListen()} aria-label="Talk" title="Talk">
           <Mic size={14} />
         </button>
