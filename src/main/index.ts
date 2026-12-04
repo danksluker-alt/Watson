@@ -98,6 +98,7 @@ import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
 import { isClientId } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
+import { pillScale } from '@shared/pillScale'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -286,9 +287,9 @@ function pillAnchorOnScreen(): { x: number; top: number; bottom: number; notch: 
   // Hidden (or gliding there): where the pill belongs, not the sleeping spot at the top.
   const b = store.state.veiled ? overlayPlacement().bounds : win.getBounds()
   const notch = getSettings().pillShape === 'notch' && Boolean(layout.notch)
-  const top = b.y + (notch ? 0 : EDGE)
+  const top = b.y + (notch ? 0 : EDGE * scaleNow())
   // A notch without a camera housing rests as deep as the menu bar (notchDepth); with one, its content starts below it.
-  const h = notch ? (layout.cap ? 32 + layout.cap : notchDepth(layout.bar).rest) : PILL_H
+  const h = notch ? (layout.cap ? 32 + layout.cap : notchDepth(layout.bar).rest) : PILL_H * scaleNow()
   return { x: b.x + layout.centerX, top, bottom: top + h, notch, neck: 100 }
 }
 
@@ -323,8 +324,9 @@ function followHome(win: BrowserWindow, save: boolean) {
   } else {
     const ov = liveOverlay()
     if (ov && !ov.isDestroyed()) {
-      const wx = Math.round(clamp(x - OVERLAY_W / 2, wa.x, wa.x + wa.width - OVERLAY_W))
-      ov.setPosition(wx, Math.round(y - EDGE))
+      const W = ov.getBounds().width
+      const wx = Math.round(clamp(x - W / 2, wa.x, wa.x + wa.width - W))
+      ov.setPosition(wx, Math.round(y - EDGE * scaleNow()))
       const centerX = Math.round(x - wx)
       if (store.state.layout.centerX !== centerX) store.set({ layout: { ...store.state.layout, centerX } })
     }
@@ -1048,7 +1050,7 @@ function pointerNearPill(): boolean {
   if (!win) return false
   const b = win.getBounds()
   const cx = b.x + store.state.layout.centerX
-  const islandBottom = b.y + 4 + PILL_H + menubarDown + 24
+  const islandBottom = b.y + (4 + PILL_H) * scaleNow() + menubarDown + 24
   return Math.abs(p.x - cx) < 170 && p.y <= Math.max(islandBottom, screen.getDisplayNearestPoint(p).bounds.y + 6)
 }
 
@@ -1120,11 +1122,28 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
   const dir: 'down' | 'up' = y > wa.y + wa.height / 2 ? 'up' : 'down'
-  const wx = Math.round(clamp(x - OVERLAY_W / 2, wa.x, wa.x + wa.width - OVERLAY_W))
-  const wy = Math.round(dir === 'down' ? clamp(y - EDGE, wa.y, wa.y + wa.height - OVERLAY_H) : clamp(y + PILL_H + EDGE - OVERLAY_H, wa.y, wa.y + wa.height - OVERLAY_H))
+  // A big display draws the pill (and everything that opens from it) a little bigger: the page is zoomed by `scale`
+  // and the window grows with it, so in the page's own pixels nothing changes.
+  const scale = overlayScale(display)
+  const W = Math.round(OVERLAY_W * scale)
+  const H = Math.round(OVERLAY_H * scale)
+  const edge = EDGE * scale
+  const wx = Math.round(clamp(x - W / 2, wa.x, wa.x + wa.width - W))
+  const wy = Math.round(dir === 'down' ? clamp(y - edge, wa.y, wa.y + wa.height - H) : clamp(y + PILL_H * scale + edge - H, wa.y, wa.y + wa.height - H))
   // A full-screen app's menu bar that came down over it: below the bar for now.
-  return { bounds: { x: wx, y: wy + (dir === 'down' ? menubarDown : 0), width: OVERLAY_W, height: Math.min(OVERLAY_H, wa.height) }, layout: { centerX: Math.round(x - wx), dir } }
+  return { bounds: { x: wx, y: wy + (dir === 'down' ? menubarDown : 0), width: W, height: Math.min(H, wa.height) }, layout: { centerX: Math.round(x - wx), dir, ...(scale !== 1 ? { scale } : {}) } }
 }
+
+/** Test seam: a pretend big display (WATSON_FAKE_OS only). */
+let scaleSeam: number | null = null
+/** The pill's size factor on this display: 1 for a notch (it follows the Mac's own) and in tests unless the seam says. */
+function overlayScale(display: Electron.Display): number {
+  if (getSettings().pillShape === 'notch') return 1
+  if (process.env.WATSON_FAKE_OS) return scaleSeam ?? 1
+  return pillScale(display.workArea.width)
+}
+/** The overlay's current size factor (from the layout the page draws with). */
+const scaleNow = () => store.state.layout.scale ?? 1
 
 function overlayBounds() {
   return overlayPlacement().bounds
@@ -1135,9 +1154,11 @@ function placeOverlay() {
   const win = liveOverlay()
   if (!win || dragging) return
   const { bounds, layout } = overlayPlacement()
-  if (!glide) win.setBounds(store.state.veiled ? veiledBounds() : bounds)
+  if (!glide) setOverlayBounds(win, store.state.veiled ? veiledBounds() : bounds)
+  const zoom = layout.scale ?? 1
+  if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom)
   const cur = store.state.layout
-  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing || cur.housingDepth !== layout.housingDepth || cur.bar !== layout.bar) store.set({ layout })
+  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing || cur.housingDepth !== layout.housingDepth || cur.bar !== layout.bar || cur.scale !== layout.scale) store.set({ layout })
 }
 
 // ---------------- Hide Watson ----------------
@@ -1147,10 +1168,19 @@ function veiledBounds(): Rect {
   const { bounds, layout } = overlayPlacement()
   // A notch already touches the edge: it folds up in place, the window doesn't move.
   if (layout.notch) return bounds
-  return veilBounds(pillAnchor().display.bounds, bounds, layout, EDGE, PILL_H)
+  return veilBounds(pillAnchor().display.bounds, bounds, layout, EDGE * (layout.scale ?? 1), PILL_H * (layout.scale ?? 1))
 }
 
 let glide: NodeJS.Timeout | null = null
+
+/** setBounds that also takes a new size: a fixed-size window ignores one on some systems, so it may resize just for this. */
+function setOverlayBounds(win: BrowserWindow, to: Rect) {
+  const cur = win.getBounds()
+  if (cur.width === to.width && cur.height === to.height) return win.setBounds(to)
+  win.setResizable(true)
+  win.setBounds(to)
+  win.setResizable(false)
+}
 
 /**
  * Moves the overlay window smoothly (or at once with Reduce Motion on). The position comes from the
@@ -1165,8 +1195,8 @@ function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
   glide = null
   const reduce = process.platform === 'darwin' && systemPreferences.getAnimationSettings().prefersReducedMotion
   const from = win.getBounds()
-  if (reduce || ms <= 0) return win.setBounds(to)
-  if (from.width !== to.width || from.height !== to.height) win.setBounds({ ...from, width: to.width, height: to.height })
+  if (reduce || ms <= 0) return setOverlayBounds(win, to)
+  if (from.width !== to.width || from.height !== to.height) setOverlayBounds(win, { ...from, width: to.width, height: to.height })
   const t0 = performance.now()
   let at = { x: from.x, y: from.y }
   glide = setInterval(() => {
@@ -1180,7 +1210,7 @@ function glideOverlay(to: Rect, ms: number, ease: (t: number) => number) {
     if (t >= 1 && glide) {
       clearInterval(glide)
       glide = null
-      if (!win.isDestroyed()) win.setBounds(to) // exactly there at the end
+      if (!win.isDestroyed()) setOverlayBounds(win, to) // exactly there at the end
     }
   }, 4)
 }
@@ -1256,7 +1286,7 @@ function endPillDrag() {
     const display = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
     const wa = display.workArea
     const cx = clamp(x, wa.x + 24, wa.x + wa.width - 24)
-    const cy = clamp(y, wa.y + EDGE, wa.y + wa.height - PILL_H - EDGE)
+    const cy = clamp(y, wa.y + EDGE, wa.y + wa.height - PILL_H * scaleNow() - EDGE)
     // Dropped near the top centre: snap back to the default spot.
     const nearHome = Math.abs(cx - (wa.x + wa.width / 2)) < 60 && cy - wa.y < 48
     updateSettings({ pillPlace: nearHome ? null : { displayId: display.id, label: display.label, fx: (cx - wa.x) / wa.width, fy: (cy - wa.y) / wa.height } })
@@ -7035,6 +7065,10 @@ if (process.env.WATSON_FAKE_OS) {
     __watsonClickNote: (i: number) => (globalThis as NoteSeam).__watsonNoteClicks?.[i]?.(),
     __watsonPower: (what: 'suspend' | 'resume') => (what === 'suspend' ? onSuspend() : onResume()),
     // As if every screen had a camera housing (top inset, width in points); 0, 0 = none again.
+    __watsonPillScale: (k: number | null) => {
+      scaleSeam = k
+      placeOverlay()
+    },
     __watsonHousing: (top: number, width: number) => {
       for (const d of screen.getAllDisplays()) {
         notchInsets.set(d.id, top)

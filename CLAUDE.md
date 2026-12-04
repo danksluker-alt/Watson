@@ -1430,3 +1430,8 @@
 - Never style `::-webkit-scrollbar` globally: on macOS it turns the thin overlay scrollbars into permanent ones that take
   room in every scroll area (the bright default track only shows on Linux). Editing Today hides the Schedule's calendar
   dots (the card's edit bar sits there).
+- Pill size on big displays (`pillScale` in src/shared/pillScale.ts: 1 up to 1600 pt wide, 1.15 at 2560+): the overlay's
+  page is zoomed (`setZoomFactor`) and its window grows by the same factor (`layout.scale`; the renderer divides
+  `centerX` by it); EDGE/PILL_H math in main multiplies by `scaleNow()`. A notch stays 1 (it follows the Mac's own).
+  Size changes go through `setOverlayBounds` (a fixed-size window ignores a new size on Linux otherwise). Tests stay at
+  1 unless `__watsonPillScale(k)` says.

@@ -540,6 +540,8 @@ export function HomePage() {
       {/* The pill itself, as this window's tab: click to talk, like the pill. */}
       <button
         className={tabRound ? 'home-tab round' : 'home-tab'}
+        // A big display draws the pill bigger (the overlay page is zoomed by layout.scale): the tab matches it.
+        style={!tabNotch && st?.layout.scale ? { scale: String(st.layout.scale), transformOrigin: '50% 0' } : undefined}
         onClick={() => window.watson.toggleListen()}
         onContextMenu={(e) => {
           // The same short menu as the pill's right-click.

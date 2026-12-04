@@ -772,6 +772,8 @@ export function Overlay() {
   // Notch: hangs from the screen's top edge; at rest a wide dark tab with the orb, like a camera notch.
   const notch = s.pillShape === 'notch' && Boolean(s.layout.notch)
   const cap = notch ? (s.layout.cap ?? 0) : 0
+  // The island's centre in this page's pixels (main gives window points; a big display zooms the page by layout.scale).
+  const cx = s.layout.centerX / (s.layout.scale ?? 1)
   // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
   // the camera, the time right of it. Hovering it opens the full note.
   // Not while hidden or handed over to the dashboard (its song bars would keep ticking unseen).
@@ -830,7 +832,7 @@ export function Overlay() {
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
   const restWidth = width - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
-  const left = Math.max(8, Math.min(window.innerWidth - width - 8, s.layout.centerX - width / 2))
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, cx - width / 2))
   const up = s.layout.dir === 'up'
   // A real notch at rest (or peeking) is exactly as deep as the camera housing, its marks in the wings beside it; it
   // grows 4 pt on hover. Without a housing the notch is as deep as the menu bar.
@@ -912,7 +914,7 @@ export function Overlay() {
     : notch
       ? // The whole notch (its curves, light and orb with it) slides up into the edge in one piece.
         { left, width, height, ...corners, y: -(height + 12), scale: 1, opacity: 1 }
-      : { left: s.layout.centerX - 14, width: 28, height: 5, borderRadius: 3, y: 0, scale: 1, opacity: 0 }
+      : { left: cx - 14, width: 28, height: 5, borderRadius: 3, y: 0, scale: 1, opacity: 0 }
 
   return (
     <div className="stage">
@@ -1665,7 +1667,7 @@ export function Overlay() {
             key="hover-line"
             className="hover-line"
             aria-hidden
-            style={{ left: s.layout.centerX, ...(up ? { bottom: height + 12 } : { top: (notch ? 0 : 4) + height + 8 }) }}
+            style={{ left: cx, ...(up ? { bottom: height + 12 } : { top: (notch ? 0 : 4) + height + 8 }) }}
             initial={{ opacity: 0, y: up ? 4 : -4, x: '-50%', filter: 'blur(3px)' }}
             animate={{ opacity: 1, y: 0, x: '-50%', filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.08, ease: EASE_OUT } }}
             exit={{ opacity: 0, x: '-50%', filter: 'blur(3px)', transition: { duration: 0.14 } }}
@@ -1678,7 +1680,7 @@ export function Overlay() {
         {s.arranging && !hold.holding && (
           <motion.div
             className="arrange-bar"
-            style={{ left: Math.max(8, Math.min(window.innerWidth - 300 - 8, s.layout.centerX - 150)), ...(up ? { bottom: 52 } : { top: 52 }) }}
+            style={{ left: Math.max(8, Math.min(window.innerWidth - 300 - 8, cx - 150)), ...(up ? { bottom: 52 } : { top: 52 }) }}
             initial={{ opacity: 0, y: up ? 6 : -6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}

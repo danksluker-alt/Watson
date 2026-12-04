@@ -2741,6 +2741,42 @@ await scenario('Pill: corner position and circle shape stay on screen', async ()
   return 'bottom-right corner: panel opened upward, fully on screen; circle 38 px'
 })
 
+await scenario('Pill on a big display: drawn bigger, window grows with it, a click still talks', async () => {
+  const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))?.getBounds())
+  await app.evaluate(() => globalThis.__watsonPillScale(1.15))
+  try {
+    await until(async () => (await overlay.evaluate(() => window.watson.getState())).layout.scale === 1.15, 4000)
+    const read = () => app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#'))
+      return { b: w?.getBounds(), zoom: w?.webContents.getZoomFactor() }
+    })
+    // A shape glide from an earlier scenario may still be finishing: the size lands when it ends.
+    await until(async () => (await read()).b.width === Math.round(before.width * 1.15), 4000).catch(() => {})
+    const after = await read()
+    assert(Math.abs(after.zoom - 1.15) < 0.01, `zoom ${after.zoom}`)
+    assert(after.b.width === Math.round(before.width * 1.15), `window ${before.width} → ${after.b.width}`)
+    // In the page's own pixels the island is where it always was: centred on the (scaled back) centre.
+    await until(async () => (await overlay.evaluate(() => innerWidth)) === 760, 5000).catch(() => {})
+    await until(async () => {
+      const st0 = await overlay.evaluate(() => window.watson.getState())
+      const c0 = await overlay.evaluate(() => { const r = document.querySelector('.island').getBoundingClientRect(); return r.left + r.width / 2 })
+      return Math.abs(c0 - st0.layout.centerX / 1.15) < 3
+    }, 6000).catch(() => {})
+    const fit = await overlay.evaluate(() => {
+      const r = document.querySelector('.island').getBoundingClientRect()
+      return { c: r.left + r.width / 2, vw: innerWidth }
+    })
+    const st = await overlay.evaluate(() => window.watson.getState())
+    assert(Math.abs(fit.c - st.layout.centerX / 1.15) < 3 && fit.vw === 760, `island ${JSON.stringify(fit)} centre ${st.layout.centerX}`)
+    await talk('Compare the three plans')
+    await overlay.waitForSelector('table', { timeout: 10_000 })
+  } finally {
+    await app.evaluate(() => globalThis.__watsonPillScale(null))
+    await until(async () => !(await overlay.evaluate(() => window.watson.getState())).layout.scale, 4000)
+  }
+  return 'on a 27-inch-wide display: zoom 1.15, window grew to match, island centred, a request still opened its panel'
+})
+
 await scenario('Follow-up: a real question is answered, side talk is ignored', async () => {
   await talk('What time is it in Tokyo and London?')
   await until(async () => (await spokenText()).includes('Tokyo'), 10_000)
