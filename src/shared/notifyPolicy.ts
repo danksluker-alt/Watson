@@ -91,6 +91,8 @@ export function sourceOf(n: BannerNote): Source {
 const PROMO = /\b(sale|% ?off|deal of|deals?\b|offer|discount|coupon|promo|subscribe|limited time|free trial|upgrade (now|to)|don'?t miss|last chance|new arrivals|shop now|earn \d+ points)\b/i
 const BULK_SENDER = /\b(no-?reply|newsletter|notifications?|marketing|news|digest|updates?|team)\b|@/i
 const QUIET_FOCUS = /^(do not disturb|sleep|sleep mode|reduce interruptions|driving)$/i
+/** A Focus that means "nothing pops up" (Do Not Disturb, Sleep, Driving…). */
+export const quietFocus = (focus: string | null | undefined) => Boolean(focus && QUIET_FOCUS.test(focus))
 
 export type Context = {
   mode: AlertMode

@@ -279,7 +279,7 @@ const NAV: Tab[] = ['today', 'chat', 'handoffs', 'automations', 'library']
 const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'connections'], library: ['library', 'files', 'brain'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
-const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Agents', partners: 'Personal' }
+const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Hand-offs', partners: 'Personal' }
 /** The sidebar place a section lives in (old tab names from voice or links still open the right one). */
 const placeOf = (t: Tab): Tab => OPENED_FROM[t] ?? (Object.entries(SECTIONS).find(([, list]) => list!.includes(t))?.[0] as Tab | undefined) ?? t
 /** Order for the slide direction: the place first, then the section inside it. */

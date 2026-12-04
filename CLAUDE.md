@@ -1623,3 +1623,9 @@
   `BUDDY_EYE_COLORS` ('auto' = `eyeInk`), shapes from the owner's examples (ball, triangle, capsule, pebble, blob) plus the
   old ones; review page `#buddies`. Muse's mark is its own blue "M" (`MUSE_DRAW`), not Meta's.
 - e2e: the "another run" guard ignores the run's own parent processes (xvfb-run, wrappers).
+- Personal agents follow the notification rules (`agentNoteWhere` in shared/partner.ts): notifications off or a quiet
+  Focus (`quietFocus` in notifyPolicy) = only the door's dot and the card's line; Watson hidden = one Mac notification;
+  busy (talking, listening, a card) = the newest note is held and shown from `goIdle` (`flushAgentNote`, ≤2 min old);
+  else the island. A page whose agent is still working is never dropped for being idle (`dropLater`). `partnerLine`
+  says a named personal agent goes through hand_to_agent, never delegate. The AI agents sub-tabs read Hand-offs /
+  Personal / Connections.

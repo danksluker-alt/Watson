@@ -63,7 +63,7 @@ import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel, type PartnerNote } from './partnerPanel'
-import { chosenPartners, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
+import { agentNoteWhere, chosenPartners, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -91,7 +91,7 @@ import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, t
 import { addNote, noteLines, NOTE_KEEP_MS, parseBanner, type Note } from '@shared/notifications'
 import { atWork, workChatOf } from '@shared/workChat'
 import { batteryOf } from '@shared/accessory'
-import { BURST_MS, burstLine, decide, sourceOf, type Source } from '@shared/notifyPolicy'
+import { BURST_MS, burstLine, decide, quietFocus, sourceOf, type Source } from '@shared/notifyPolicy'
 import { addClip, clipLines, freshClips, pickClip, type Clip } from '@shared/clipHistory'
 import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
@@ -1716,20 +1716,41 @@ function agentNoted(id: string, note: PartnerNote) {
   const sub = note.kind === 'note' ? words(note.body).slice(0, 80) || undefined : undefined
   const at = Date.now()
   lastOf[id] = { text: (sub ? `${text} · ${sub}` : text).slice(0, 140), at }
-  store.set({ agentNote: { id, name: p.name, mark: p.mark, text: text.slice(0, 60), ...(sub ? { sub } : {}), at, until: at + AGENT_NOTE_MS } })
   syncPartnerState()
-  if (agentNoteTimer) clearTimeout(agentNoteTimer)
-  agentNoteTimer = setTimeout(() => {
-    agentNoteTimer = null
-    if (store.state.agentNote?.at === at) store.set({ agentNote: null })
-  }, AGENT_NOTE_MS + 400)
-  // Away from the Mac's screen (another app in front, Watson not focused): a quiet system notification too.
-  if (!BrowserWindow.getFocusedWindow() && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
+  const st = getSettings()
+  const where = agentNoteWhere({ alerts: st.alertMode, quiet: quietFocus(store.state.focus?.name), hidden: Boolean(st.hidden), busy: watsonBusy() })
+  const shown = { id, name: p.name, mark: p.mark, text: text.slice(0, 60), ...(sub ? { sub } : {}), at, until: at + AGENT_NOTE_MS }
+  if (where === 'island') showAgentNote(shown)
+  // Busy: the newest one waits for Watson to be free (goIdle), and is dropped if it's gone stale by then.
+  else if (where === 'hold') heldAgentNote = shown
+  // Hidden: the island can't show it, so the Mac does (once; a click opens the agent).
+  else if (where === 'mac' && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
     const n = new Notification({ title: note.kind === 'note' ? p.name : text, body: note.kind === 'note' ? text + (sub ? ` · ${sub}` : '') : 'Click to open', silent: true })
     n.on('click', () => togglePartner(id))
     n.show()
   }
-  console.log(`[watson] personal agent note (${note.kind})`)
+  console.log(`[watson] personal agent note (${note.kind}, ${where})`)
+}
+
+type AgentNoteShown = NonNullable<typeof store.state.agentNote>
+let heldAgentNote: AgentNoteShown | null = null
+/** Talking, listening, thinking or a card waiting: same test as other notifications. */
+const watsonBusy = () => store.state.phase !== 'idle' || listening || Boolean(store.state.confirm || store.state.held || store.state.draft)
+function showAgentNote(n: AgentNoteShown) {
+  const at = Date.now()
+  const note = { ...n, until: at + AGENT_NOTE_MS }
+  store.set({ agentNote: note })
+  if (agentNoteTimer) clearTimeout(agentNoteTimer)
+  agentNoteTimer = setTimeout(() => {
+    agentNoteTimer = null
+    if (store.state.agentNote?.at === note.at) store.set({ agentNote: null })
+  }, AGENT_NOTE_MS + 400)
+}
+/** Watson is free again: a held agent note shows if it's under two minutes old (the dot stays either way). */
+function flushAgentNote() {
+  const n = heldAgentNote
+  heldAgentNote = null
+  if (n && Date.now() - n.at < 120_000 && !watsonBusy()) showAgentNote(n)
 }
 
 /** Where the open panels hang right now (one centred, two side by side). */
@@ -2589,6 +2610,7 @@ function goIdle() {
   // Something that waited for the conversation to end (an answer, a routine) is read when its time comes.
   if (deliverWaiting()) return
   syncWake()
+  flushAgentNote()
 }
 
 /** What Watson is doing, for the arbiter (attention.ts). */

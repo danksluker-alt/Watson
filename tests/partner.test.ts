@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chosenPartners, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
+import { agentNoteWhere, chosenPartners, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
 
 const notch = { x: 645, y: 0, width: 150, height: 24 }
 const work = { x: 0, y: 24, width: 1440, height: 876 }
@@ -67,4 +67,13 @@ test('up to three agents, in order; the old single setting is read as one', () =
   assert.deepEqual(togglePartner(['grok'], 'dots'), ['grok', 'dots'])
   assert.deepEqual(togglePartner(['grok', 'dots'], 'grok'), ['dots'])
   assert.deepEqual(togglePartner(['grok', 'dots', 'duet'], 'muse'), ['grok', 'dots', 'duet'])
+})
+
+test("an agent's news follows the notification rules: off/quiet = dot only, hidden = Mac, busy = held", () => {
+  const base = { alerts: 'on' as const, quiet: false, hidden: false, busy: false }
+  assert.equal(agentNoteWhere(base), 'island')
+  assert.equal(agentNoteWhere({ ...base, alerts: 'off' }), 'dot')
+  assert.equal(agentNoteWhere({ ...base, quiet: true, hidden: true }), 'dot')
+  assert.equal(agentNoteWhere({ ...base, hidden: true, busy: true }), 'mac')
+  assert.equal(agentNoteWhere({ ...base, busy: true }), 'hold')
 })

@@ -114,12 +114,24 @@ export const WATSON_DOES = [
 export const PARTNER_DOES = ['reading and sorting your email', 'research on the web', 'bookings and shopping (with your OK)', 'your online accounts it connects to', 'long jobs while you’re away']
 
 /** One line for Watson's system prompt (built only from settings, so the prompt cache holds). */
+/**
+ * Where a personal agent's news goes, by the same rules as other notifications (the door's dot always updates):
+ * notifications off or a quiet Focus = only the dot; Watson hidden = one Mac notification (the island can't show it);
+ * Watson busy talking, listening or waiting on a card = held until it's free; else the island.
+ */
+export type AgentNoteWhere = 'island' | 'mac' | 'hold' | 'dot'
+export function agentNoteWhere(c: { alerts: 'on' | 'off'; quiet: boolean; hidden: boolean; busy: boolean }): AgentNoteWhere {
+  if (c.alerts === 'off' || c.quiet) return 'dot'
+  if (c.hidden) return 'mac'
+  return c.busy ? 'hold' : 'island'
+}
+
 export function partnerLine(ids: string | string[] | null | undefined): string {
   const list = (Array.isArray(ids) ? ids : [ids]).map(partnerOf).filter((p): p is Partner => Boolean(p))
   if (!list.length) return ''
   const names = list.map((p) => `${p.name} (${p.maker}, id ${p.id})`).join(', ')
   const who = list.length === 1 ? `The user's personal agent is ${names}` : `The user's personal agents are ${names}`
-  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (it opens beside the notch with the request typed in; the user presses Send there) and say so in one short line, instead of doing them yourself. You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
+  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (it opens beside the notch with the request typed in; the user presses Send there) and say so in one short line, instead of doing them yourself. When the user names one of them, use hand_to_agent, never delegate (delegate is for the AI apps on the Mac). You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
 }
 
 /** The text that goes into the agent's message box: the user's words, else Watson's latest answer, trimmed. */

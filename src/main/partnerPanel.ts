@@ -250,7 +250,7 @@ export class PartnerPanel {
       pg.idle = null
       return
     }
-    if (!pg.idle) pg.idle = setTimeout(() => this.drop(id), IDLE_MS)
+    if (!pg.idle) this.dropLater(id)
     if (pg.watch) return
     pg.watch = setInterval(() => {
       const wc = pg.view.webContents
@@ -260,12 +260,23 @@ export class PartnerPanel {
         pg.busy = busy === true
         // It finished: the idle clock starts over so the answer is still there when you open it.
         if (was && !pg.busy && !this.looking(id)) {
-          if (pg.idle) clearTimeout(pg.idle)
-          pg.idle = setTimeout(() => this.drop(id), IDLE_MS)
+          this.dropLater(id)
           this.noteHandler?.(id, { kind: 'answered' })
         }
       }, () => {})
     }, 2000)
+  }
+
+  /** The idle clock: a page whose agent is still working (Duet can browse for half an hour) is never dropped. */
+  private dropLater(id: string) {
+    const pg = this.pages.get(id)
+    if (!pg) return
+    if (pg.idle) clearTimeout(pg.idle)
+    pg.idle = setTimeout(() => {
+      pg.idle = null
+      if (pg.busy && this.pages.get(id) === pg) this.dropLater(id)
+      else this.drop(id)
+    }, IDLE_MS)
   }
 
   /** Frees one agent's page (the sign-in stays in its partition). */

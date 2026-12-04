@@ -288,12 +288,14 @@ or meeting name from your calendar, and the time.
   your words (or Watson's last answer) into the agent's message box; the face button on the agent's bar puts what you
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
-  itself after 10 minutes unused to save memory; you stay signed in.
+  itself after 10 minutes unused to save memory (never while the agent is still working); you stay signed in.
   - **Their news on the island:** while an agent's page is open in the background (you closed its panel or switched to
     another agent), what it tells you shows on Watson's island with its logo for a few seconds, like Watson's own notes:
     the page's own notifications ("Trip plan ready"), an answer that finished (its Stop button went away), or new messages
-    in its title. Its door gets a small dot until you look. A click on the note opens that agent's chat. If no Watson window
-    is in front, a quiet Mac notification comes too. Only the note's title and words are used; nothing else on the page is
+    in its title. Its door gets a small dot until you look. A click on the note opens that agent's chat. It follows the
+    notification bell: with notifications off or during Do Not Disturb, Sleep or Driving, only the dot changes; while
+    Watson is talking or waiting for your OK, the note waits until Watson is free; while Watson is hidden, a quiet Mac
+    notification comes instead. Only the note's title and words are used; nothing else on the page is
     read. A page that was closed after 10 minutes can't send news (open the agent again).
   - **Their home in the dashboard:** AI agents → **Personal**. A card per agent, in the order they sit beside Watson: what
     it last told you, a box that types a message into its own chat (you press Send there), Open chat, move closer or
