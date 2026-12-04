@@ -32,8 +32,10 @@ import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, deleteEvent, eventSaved, findEvents, getCalendar, getReminders, parseLocal, remindersForModel, updateEvent } from './tools/calendar'
-import { bookOfMormonVerse } from './tools/scripture'
+import { scriptureVerse } from './tools/scripture'
 import { searchYouTube } from './tools/youtube'
+import { controlVideo } from './tools/video'
+import type { VideoCommand } from '@shared/video'
 import { pickVideo, type Video } from '@shared/youtube'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
@@ -296,7 +298,7 @@ const ClockInput = z.object({ cities: z.array(z.string()).max(5) })
 const ScriptureInput = z.object({ reference: z.string().optional() })
 const TeleprompterInput = z.object({ text: z.string().max(60_000).optional(), note: z.string().max(200).optional() })
 const SaveToInput = z.object({ place: z.string(), text: z.string().optional(), items: z.array(z.string()).optional(), kind: z.enum(['note', 'list', 'any']).optional(), style: z.string().optional() })
-const YouTubeInput = z.object({ action: z.enum(['suggest', 'play']), query: z.string().optional(), which: z.string().optional() })
+const YouTubeInput = z.object({ action: z.enum(['suggest', 'play', 'control']), query: z.string().optional(), which: z.string().optional(), control: z.enum(['seek', 'pause', 'play', 'restart', 'speed', 'mute', 'unmute', 'next', 'fullscreen']).optional(), seconds: z.number().optional(), rate: z.number().optional() })
 /** The videos shown last (memory only), so "play the second one" picks from what's on screen. */
 let lastVideos: { query: string; items: Video[] } | null = null
 const MacInput = z.object({
@@ -761,11 +763,14 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'youtube',
       description:
-        'YouTube videos. suggest: a few videos on a topic, shown as covers with titles the user swipes through and clicks (say one short sentence, never read the list or any link). play: opens one in the browser and it starts playing; use it when the user says open/play/watch/put on, with query (picks YouTube\'s best match) or, after suggest, which ("the second one", "the TED one").',
+        'YouTube videos. suggest: a few videos on a topic, shown as covers with titles the user swipes through and clicks (say one short sentence, never read the list or any link). play: opens one in the browser and it starts playing; use it when the user says open/play/watch/put on, with query (picks YouTube\'s best match) or, after suggest, which ("the second one", "the TED one"). control: the video already playing in Chrome or Safari (seek by seconds, + ahead / − back; pause; play; restart; speed with rate; mute/unmute; next; fullscreen); say only the short result.',
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['suggest', 'play'] },
+          action: { type: 'string', enum: ['suggest', 'play', 'control'] },
+          control: { type: 'string', enum: ['seek', 'pause', 'play', 'restart', 'speed', 'mute', 'unmute', 'next', 'fullscreen'] },
+          seconds: { type: 'number', description: 'control seek: + ahead, − back (e.g. 20, -10)' },
+          rate: { type: 'number', description: 'control speed: 0.25 to 3 (1 = normal)' },
           query: { type: 'string', description: 'What to search for, in a few words' },
           which: { type: 'string', description: 'play after suggest: which of the shown videos' },
         },
@@ -787,8 +792,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'scripture',
       description:
-        'A verse from the Book of Mormon, word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s verse (a new one each day). Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
-      input_schema: { type: 'object', properties: { reference: { type: 'string', description: 'e.g. "Alma 32:21" or "Moroni 10"; omit for today\'s verse' } } },
+        'A verse from the scriptures (Book of Mormon, Old and New Testament, Doctrine and Covenants, Pearl of Great Price), word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s Book of Mormon verse (a new one each day). Several verses: call it once per verse. Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
+      input_schema: { type: 'object', properties: { reference: { type: 'string', description: 'e.g. "Alma 32:21", "John 3:16", "D&C 4:2", "Isaiah 55:8", "Moses 1:39"; omit for today\'s verse' } } },
     },
     {
       name: 'mac',
@@ -1045,6 +1050,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
+    'Answer in the language the user spoke or wrote (Portuguese to Portuguese, Spanish to Spanish), whatever language the rest of this prompt is in.',
     'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
     'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
@@ -1953,7 +1959,13 @@ export class Brain {
         }
       }
       case 'youtube': {
-        const { action, query, which } = YouTubeInput.parse(input)
+        const { action, query, which, control, seconds, rate } = YouTubeInput.parse(input)
+        if (action === 'control') {
+          const cmd: VideoCommand =
+            control === 'seek' ? { kind: 'seek', seconds: Math.round(seconds ?? 10) } : control === 'speed' ? { kind: 'speed', rate: rate ?? 1 } : control === 'mute' || control === 'unmute' ? { kind: 'mute', on: control === 'mute' } : { kind: (control ?? 'pause') as 'pause' }
+          const r = await controlVideo(cmd, host.helper)
+          return outcome({ tool: name, status: r.ok ? 'done' : 'failed', what: 'the video', ...(r.ok ? {} : { why: r.said }) }, r.said)
+        }
         const shown = lastVideos
         const reuse = action === 'play' && which && shown?.items.length && (!query || query.trim().toLowerCase() === shown.query.toLowerCase())
         const a = host.activity(action === 'play' ? 'Finding the video on YouTube' : `Looking on YouTube for ${query ?? ''}`.trim())
@@ -2039,7 +2051,7 @@ export class Brain {
         const { reference } = ScriptureInput.parse(input)
         const a = host.activity(reference ? `Opening ${reference}` : 'Finding today’s scripture')
         try {
-          const v = await bookOfMormonVerse(reference)
+          const v = await scriptureVerse(reference)
           host.addBlocks([{ type: 'text', markdown: `> ${v.text}\n\n**${v.reference}** · [Open in Gospel Library](${v.url})` }])
           host.finishActivity(a, true)
           return JSON.stringify({ reference: v.reference, text: v.text, note: 'Shown on a card with a link. Read the verse aloud word for word with its reference; at most one short sentence of your own.' })

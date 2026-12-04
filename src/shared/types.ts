@@ -654,6 +654,8 @@ export type Settings = {
   homeCity: string
   units: 'C' | 'F'
   speechLocale: string
+  /** A second language you speak ('' = none): both are listened for and the surer one wins. */
+  speechLocale2: string
   voiceId: string
   speechRate: number
   /** "neural": the natural voice (Kokoro, runs on this Mac, downloaded once); "apple": the Mac's own voices. */

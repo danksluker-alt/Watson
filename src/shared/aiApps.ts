@@ -113,6 +113,23 @@ export function chooseAssistant(a: AgentTarget, installed: string[] | null): Age
 }
 
 /**
+ * Agents that point at an assistant's Mac app that isn't on this Mac (deleted, or set up on another Mac) go to its
+ * other installed app, else its website, so a hand-off never fails on "Couldn't open ChatGPT". Websites the user chose
+ * stay websites. Returns null when nothing changes. `installed` null = couldn't be checked: nothing changes.
+ */
+export function reconcileInstalled(agents: AgentTarget[], installed: string[] | null): AgentTarget[] | null {
+  if (!installed) return null
+  let changed = false
+  const out = agents.map((a) => {
+    const x = assistantOf(a)
+    if (!x || a.kind !== 'app' || (a.bundleId && installed.includes(a.bundleId))) return a
+    changed = true
+    return { ...chooseAssistant(a, installed), enabled: a.enabled }
+  })
+  return changed ? out : null
+}
+
+/**
  * One agent per assistant. Older settings had both "Claude" (app) and "Claude (web)": they fold into
  * one, keeping the one that was switched on (the app when both or neither were), and on if either was.
  * Other agents (Codex, a website the user added) stay as they are. Every assistant gets a row.

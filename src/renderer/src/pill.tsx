@@ -132,7 +132,7 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
     const t = setInterval(() => setNow(Date.now()), tick)
     return () => clearInterval(t)
   }, [tick])
-  const items = (s ? liveItems(s, now) : []).filter((i) => !hidden.has(i.key))
+  const items = s ? liveItems(s, now, hidden) : []
   // The most important note stays put (shared/livePriority.ts); only equals take turns, every 5 s.
   const rotate = takesTurns(items)
   useEffect(() => {
@@ -147,7 +147,7 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   return { item, dismiss }
 }
 
-function liveItems(s: UIState, now: number): LiveItem[] {
+function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Set()): LiveItem[] {
   const nf = s.parked?.files?.length ?? 0
   const draft =
     s.parked && !s.parked.quiet && !s.draft
@@ -200,7 +200,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
-  const list = [
+  const all = [
     ...greet,
     ...acc,
     ...flash,
@@ -219,11 +219,16 @@ function liveItems(s: UIState, now: number): LiveItem[] {
     ...(s.shelf?.length ? [{ key: 'shelf', text: `${s.shelf.length} on the shelf`, tone: 'shelf' as const }] : []),
     ...(s.glance.nextEvent ? [eventItem(s.glance.nextEvent, now)].filter((x): x is LiveItem => Boolean(x)) : []),
   ]
+  // Notes you put away with × are gone from the line-up, so they never keep the song (below) from coming back: dismissing
+  // "Claude is working" while music plays brings the song and its play/pause/next straight back.
+  const list = (all as LiveItem[]).filter((i) => !hidden.has(i.key))
   // Music fills the pill only when nothing else is going on; a paused song stays for two minutes (to resume it),
   // unless it's put away with × (its key ends in :paused, so playing again brings it back).
   const np = s.nowPlaying
-  if (!list.length && np && np.title && (np.playing || now - np.at < PAUSED_MS))
-    list.push({ key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing, title: np.title }, peek: 'music' })
+  if (!list.length && np && np.title && (np.playing || now - np.at < PAUSED_MS)) {
+    const song: LiveItem = { key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing, title: np.title }, peek: 'music' }
+    if (!hidden.has(song.key)) list.push(song)
+  }
   // No raw addresses in the pill: a link shows as its title or the site's name.
   return (list as LiveItem[]).map((i) => (/https?:\/\/|\]\(|\*\*|`/.test(i.text + (i.sub ?? '')) ? { ...i, text: readable(i.text), ...(i.sub ? { sub: readable(i.sub) } : {}) } : i))
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BOOK_OF_MORMON, TOTAL_CHAPTERS, dailyChapter, dailyVerse, parseReference, parseVerses, verseUrl } from '../src/shared/scripture.ts'
+import { BOOK_OF_MORMON, TOTAL_CHAPTERS, chapterPath, dailyChapter, dailyVerse, parseReference, parseVerses, verseUrl } from '../src/shared/scripture.ts'
 
 test('the Book of Mormon has 239 chapters and every one comes round', () => {
   assert.equal(TOTAL_CHAPTERS, 239)
@@ -38,7 +38,21 @@ test('references and links', () => {
   assert.equal(parseReference('1 Nephi 3:7')?.book.name, '1 Nephi')
   assert.equal(parseReference('moroni 10')?.verse, undefined)
   assert.equal(parseReference('Alma 99'), null)
-  assert.equal(parseReference('John 3:16'), null)
-  assert.equal(verseUrl('alma', 32, 21), 'https://www.churchofjesuschrist.org/study/scriptures/bofm/alma/32?lang=eng&id=p21#p21')
+  assert.equal(parseReference('Alma 99'), null)
+  const dc = parseReference('D&C 5:16')!
+  assert.equal(chapterPath(dc.book, dc.chapter), 'dc-testament/dc/5')
+  assert.equal(dc.verse, 16)
+  assert.equal(parseReference('Doctrine and Covenants 4:2')?.book.slug, 'dc')
+  assert.equal(chapterPath(parseReference('Isaiah 55:8 Bible')!.book, 55), 'ot/isa/55')
+  assert.equal(parseReference('John 3:16')?.book.vol, 'nt')
+  assert.equal(parseReference('First Corinthians 13:4')?.book.slug, '1-cor')
+  assert.equal(parseReference('1st Nephi 3:7')?.book.slug, '1-ne')
+  assert.equal(parseReference('Psalm 23')?.book.slug, 'ps')
+  assert.equal(parseReference('Moses 1:39')?.book.vol, 'pgp')
+  assert.equal(parseReference('Joseph Smith—History 1:17')?.book.slug, 'js-h')
+  assert.equal(parseReference('John 3:16-17')?.verse, 16)
+  assert.equal(parseReference('D&C 139'), null)
+  assert.equal(parseReference('hello there'), null)
+  assert.equal(verseUrl(r.book, 32, 21), 'https://www.churchofjesuschrist.org/study/scriptures/bofm/alma/32?lang=eng&id=p21#p21')
   assert.equal(BOOK_OF_MORMON.length, 15)
 })

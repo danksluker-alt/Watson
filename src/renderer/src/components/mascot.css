@@ -140,8 +140,36 @@
 .mascot[data-mood='error'] .m-head {
   animation: m-shake 0.5s ease-in-out 2;
 }
-.mascot[data-poke] .m-head {
+.mascot[data-poke='1'] .m-head {
   animation: m-poke 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
+}
+.mascot[data-poke='2'] .m-head {
+  animation: m-boing 0.7s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
+}
+.mascot[data-poke='3'] .m-head {
+  animation: m-dizzy 1.3s cubic-bezier(0.45, 0, 0.3, 1) 1;
+}
+.mascot[data-poke='3'] .m-eyes {
+  animation: m-swirl 0.32s ease-in-out 4;
+}
+/* Signs of life (a timer sets these for a moment): a slow breath, a little tilt, a bob to the music. */
+.mascot .m-life {
+  transform-origin: 50px 94px;
+  transform-box: view-box;
+  transition: transform 0.6s cubic-bezier(0.45, 0, 0.55, 1);
+}
+.mascot[data-life='breath'] .m-life {
+  transform: translateY(-1px) scale(1.022, 1.014);
+  transition-duration: 1.2s;
+}
+.mascot[data-life='tilt-l'] .m-life {
+  transform: rotate(-3.5deg);
+}
+.mascot[data-life='tilt-r'] .m-life {
+  transform: rotate(3.5deg);
+}
+.mascot[data-mood='music'][data-life] .m-life {
+  transition-duration: 0.45s;
 }
 /* Between moods: the head eases back to round and the old screen flickers once, like a tube changing picture. */
 .mascot[data-settle] .m-head,
@@ -231,6 +259,50 @@
   }
   75% {
     transform: skewX(-5deg) translateX(1.5px) scale(1.02, 0.98);
+  }
+}
+@keyframes m-boing {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  20% {
+    transform: translateY(1px) scale(1.14, 0.84);
+  }
+  45% {
+    transform: translateY(-7px) scale(0.92, 1.1);
+  }
+  70% {
+    transform: translateY(0) scale(1.05, 0.95);
+  }
+}
+@keyframes m-dizzy {
+  0% {
+    transform: rotate(0) scale(1);
+  }
+  15% {
+    transform: rotate(-12deg) scale(1.08, 0.92);
+  }
+  60% {
+    transform: rotate(372deg) scale(0.96, 1.04);
+  }
+  80% {
+    transform: rotate(355deg) scale(1.02, 0.98);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+@keyframes m-swirl {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translate(-2.5px, -1px);
+  }
+  75% {
+    transform: translate(2.5px, 1px);
   }
 }
 @keyframes m-poke {

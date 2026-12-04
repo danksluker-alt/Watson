@@ -52,7 +52,7 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, withModes } from '@shared/aiApps'
+import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
@@ -96,7 +96,10 @@ import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type 
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
-import { isClientId } from '@shared/spotify'
+import { matchVideo } from '@shared/video'
+import { controlVideo } from './tools/video'
+import { looksForeign } from '@shared/language'
+import { isClientId, type SpotifyKind } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
 import { pillScale } from '@shared/pillScale'
 import { ALL_DONE_LINE, focusLine, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
@@ -134,7 +137,7 @@ import { listItems, noteText, optionLabel, placeKey, placeOptions, type Place, t
 import { homeDir as recordHome } from './tuneup'
 import { copiedMatches } from './freeLimits'
 import { battery } from './tools/battery'
-import { calculate, copyableText, findAppName, isRetry, formatNumber, matchCopy, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchPrompter, matchTimer } from '@shared/quick'
+import { calculate, copyableText, findAppName, isRetry, formatNumber, matchCopy, siteFor, type MusicCommand, matchAwake, matchFocus, matchMusic, matchOpen, matchPlay, matchPrompter, matchTimer } from '@shared/quick'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { autoPeople, openChat, openHandle, resetPeople } from './topPeople'
 import { contactPhoto, groupChats, myRelatedNames, pickPhone, sendIMessage, sendIMessageFiles, sendToChat, sendWhatsApp } from './tools/messaging'
@@ -704,8 +707,32 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
       done,
     )
   }
+  // A YouTube video in the browser: "skip 20 seconds", "go back 10 seconds", "pause the video" (no model call).
+  const vid = matchVideo(text)
+  if (vid) return later(controlVideo(vid, helper).then((r) => ({ said: r.said, panel: null })), done)
   const tune = matchMusic(text)
+  // A bare "pause" / "resume" with no song playing (or paused) is for the video you're watching.
+  if ((tune === 'pause' && !store.state.nowPlaying?.playing) || (tune === 'resume' && !store.state.nowPlaying)) {
+    return later(
+      controlVideo({ kind: tune === 'pause' ? 'pause' : 'play' }, helper).then(async (r) => (r.ok ? { said: r.said, panel: null } : musicNow(tune))),
+      done,
+    )
+  }
   if (tune) return later(musicNow(tune), done)
+  // "Play Clair de Lune": straight to the music app, no model call (the answer used to wait ~4 s for the model).
+  const wish = matchPlay(text)
+  const playApp = wish ? (wish.app ?? getSettings().musicApp) : null
+  if (wish && playApp === 'spotify') {
+    const blocks: Block[] = []
+    return later(
+      playSpotifyNow(wish.query, wish.kind, (b) => blocks.push(...b)).then((r) => ({
+        // The tool's notes for the model ("Tell the user…") never reach the user.
+        said: r.split(/ Tell the user/)[0].trim(),
+        panel: blocks.length ? { title: 'Spotify', blocks } : null,
+      })),
+      done,
+    )
+  }
   const said = matchOpen(text)
   const appName = said ? findAppName(said, appFolderNames()) : null
   if (appName) return later(openAppNow(appName), done)
@@ -718,6 +745,39 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     return done(`Opening ${site.name}.`, null)
   }
   return false
+}
+
+/** Plays on Spotify: through the connection (found by the Web API, played by the hidden Mac app), else the app's own
+ * search. Used by the model's music tool and by "play X" said on its own (no model call). */
+async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void): Promise<string> {
+  // Spotify never takes your screen: if it jumps to the front while it starts the song, your app goes back in front.
+  if (helper.ready && !process.env.WATSON_FAKE_OS) void helper.request('front.guard', { bundleId: 'com.spotify.client', seconds: 10 }, 3000).catch(() => null)
+  let note = ''
+  if (spotifyConnected()) {
+    try {
+      return await spotifyPlay(query, kind)
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e)
+      console.log(`[watson] Spotify API play failed (${why}); using the app`)
+      // Said once (per reason): after that the app quietly takes over.
+      const said = getSettings().spotifyNoted ?? []
+      const line = why === 'premium' ? ' (Spotify lets Watson pick songs directly only with Premium, so I used the Spotify app.)' : why === 'not allowed' ? ' (Spotify didn’t let Watson’s connection play for this account yet, so I used the Spotify app.)' : why === 'signed out' ? ' (Spotify signed Watson out: Connect Spotify again in Settings → Music.)' : ''
+      if (line && !said.includes(why)) {
+        note = line
+        updateSettings({ spotifyNoted: [...said, why] })
+      }
+    }
+  }
+  const r = await music.play('spotify', query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
+  // The first time without the connection: offer it (the song still plays through the app meanwhile). Offered
+  // again whenever the app couldn't start what was asked, since the connection is what fixes that.
+  const appFailed = /couldn['’]t start|didn['’]t start|not found|couldn['’]t find/i.test(r)
+  if (spotifyReady() && !spotifyConnected() && (!getSettings().spotifyOffered || appFailed)) {
+    updateSettings({ spotifyOffered: true })
+    addBlocks([{ type: 'spotifyConnect' }])
+    return `${r}${note} Tell the user in one short sentence: Connect Spotify (one button, then allow it in Spotify) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
+  }
+  return r + note
 }
 
 /**
@@ -1245,6 +1305,7 @@ function syncVeil() {
 }
 // After the change has reached every listener (setting state inside one would let a stale copy win).
 store.on('change', () => setImmediate(syncVeil))
+
 // A card put away in the pill that got answered (by voice, or it went away): nothing waits any more.
 store.on('change', () =>
   setImmediate(() => {
@@ -1669,7 +1730,10 @@ store.on('change', syncEscape)
 let musicDucked: Promise<string> | null = null
 let unduckTimer: NodeJS.Timeout | null = null
 function syncMusicDuck(s: UIState) {
-  const want = (getSettings().muteWhileDictating ?? true) && helper.ready && s.phase !== 'idle' && liveTalk && !macMuted
+  // Music keeps playing, quieter, whenever Watson is listening, thinking or talking (live talk, a dictation, a click on
+  // the notch to type) and while the typing box is open; full volume again 1.5 s after.
+  const composing = Boolean(s.draft) && s.expanded && s.phase === 'idle'
+  const want = (getSettings().muteWhileDictating ?? true) && helper.ready && (s.phase !== 'idle' || composing) && !macMuted
   if (want) {
     if (unduckTimer) clearTimeout(unduckTimer)
     unduckTimer = null
@@ -1693,6 +1757,8 @@ let macMuted = false
 function syncMacMute(s: UIState) {
   const want =
     (getSettings().muteWhileDictating ?? true) && helper.ready && s.phase === 'listening' && !liveTalk && !recordings.active &&
+    // A song playing is turned down instead (syncMusicDuck), never silenced: muting the Mac made it seem to stop.
+    !s.nowPlaying?.playing &&
     (Boolean(s.dictating) || (s.capture === 'review' && listenKind === 'fresh'))
   if (want === macMuted) return
   macMuted = want
@@ -1933,6 +1999,26 @@ let listening = false
 let inputMode: 'voice' | 'text' = 'voice'
 /** A live voice conversation is going on (follow-up listening, talking over Watson). Off for dictation. */
 let liveTalk = false
+// A live call keeps the helper's mic (with echo cancellation) up between turns: the next listen starts at once and the
+// first words said right after Watson finishes aren't lost to a ~1 s engine rebuild. Checked after every change.
+let micHeld = false
+function syncMicHold() {
+  const want = liveTalk && helper.ready
+  if (want === micHeld) return
+  micHeld = want
+  helper.send('mic.hold', { on: want })
+}
+store.on('change', () => setImmediate(syncMicHold))
+// "Hey Watson" over a song: the helper keeps wake recognition open while music plays (its loudness gate can't hear a voice
+// over it). Sent when a song starts or stops.
+let wakeMusic = false
+function syncWakeMusic() {
+  const want = Boolean(store.state.nowPlaying?.playing) && helper.ready
+  if (want === wakeMusic) return
+  wakeMusic = want
+  helper.send('wake.music', { on: want })
+}
+store.on('change', () => setImmediate(syncWakeMusic))
 let speakSeq = 0
 let draftSeq = 0
 let turnPanel: Panel | null = null
@@ -2013,7 +2099,8 @@ function speakSentence(said: string) {
   const sentence = spokenUnits(said)
   spokenLog.push({ text: sentence, at: Date.now() })
   recentSpoken()
-  const voice = neuralVoiceNow()
+  // The natural voice speaks English only: a sentence in another language goes to the Mac's voice for that language.
+  const voice = looksForeign(sentence) ? null : neuralVoiceNow()
   const pace = (voice ? getSettings().neuralSpeed : 1) * characterPace(getSettings().voiceCharacter) * (modes.active()?.pace ?? 1)
   const id = `s${++speakSeq}`
   sentenceShown.set(id, { text: readable(said), pace })
@@ -2217,6 +2304,8 @@ function stopListening(cancel: boolean) {
 }
 
 function goIdle() {
+  // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
+  if (liveTalk) console.log(`[watson] live talk ended (${(new Error().stack ?? '').split('\n')[2]?.trim().split(' ')[1] ?? '?'})`)
   clearTimer('noSpeech')
   clearTimer('followUp')
   store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null, saying: null })
@@ -2742,6 +2831,16 @@ const YES_ONLY = /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|send it
 const isYes = (t: string) => YES_ONLY.test(t.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim())
 const NO = /^(no|nope|cancel|stop|don'?t|never ?mind|wait)\b/i
 const BYE = /^(stop|stop listening|cancel|never ?mind|nothing|no|that'?s (all|it)|thanks?|thank you|goodbye|bye|be quiet|quiet|shut up|go away|not (you|now)|i'?m not talking to you)[.!]?$/i
+/** A goodbye that gets a short spoken reply before a live call ends ("Anytime."); the others end it quietly. */
+const BYE_WARM = /^(thanks?|thank you|that'?s (all|it)|goodbye|bye)[.!]?$/i
+/** "No", "nothing", "thanks" right after Watson asked something are an answer, not a goodbye. */
+const ANSWER_WORDS = /^(no|nothing|nope|thanks?|thank you)[.!]?$/i
+/** Words that show a live-talk follow-up is meant for Watson (a question or a request). */
+const ADDRESSED = /^(what|what's|whats|how|why|when|where|who|which|can|could|would|will|should|is|are|do|does|did|tell|give|show|play|set|add|remind|open|find|search|look|check|make|write|read|send|text|call|start|turn|put|help|explain|watson)\b/i
+const THINKING_FILLERS = ['One sec.', 'Let me think.', 'Okay, one moment.']
+let fillerTurn = 0
+/** How long a live-talk answer may take before Watson says "One sec." (the plan's answers start in 3-6 s). */
+const LIVE_FILLER_MS = 1800
 
 async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted = false) {
   const text = raw.trim()
@@ -2820,7 +2919,17 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return mode === 'voice' ? speakText(said) : goIdle()
     }
   }
-  if (mode === 'voice' && BYE.test(text)) {
+  // Ending the conversation: "thanks", "bye", "stop". After a real question from Watson, "no" / "nothing" / "thanks" is
+  // the answer and goes on to the model ("Want me to add it?" "No thanks."); a courtesy "Anything else?" still ends it.
+  const askedReal = /\?["”']?\s*$/.test(store.state.reply.trim()) && !/anything else\??["”']?\s*$/i.test(store.state.reply.trim())
+  if (mode === 'voice' && BYE.test(text) && !(askedReal && ANSWER_WORDS.test(text))) {
+    console.log('[watson] live talk ended: goodbye')
+    if (liveTalk && BYE_WARM.test(text) && voiceOn()) {
+      const bye = /^bye|goodbye/i.test(text) ? 'Bye for now.' : 'Anytime.'
+      liveTalk = false
+      store.set({ phase: 'thinking', reply: bye })
+      return speakText(bye)
+    }
     store.set({ reply: '' })
     return goIdle()
   }
@@ -3045,6 +3154,16 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   // An unprompted turn may come back as SILENT: hold its text until that's ruled out.
   let held = unprompted
   let fillerSaid = false
+  // In live talk a follow-up counts as unprompted (it may be side talk), but one that's clearly a question or a request
+  // to Watson gets the same quick "one sec" as a prompted one, so a call never sits in silence while the answer comes.
+  const addressed = !unprompted || (liveTalk && ADDRESSED.test(text))
+  if (mode === 'voice' && liveTalk && addressed) {
+    setTimeout(() => {
+      if (fillerSaid || ac.signal.aborted || reply.trim() || turnAbort !== ac || !voiceOn()) return
+      fillerSaid = true
+      say(THINKING_FILLERS[fillerTurn++ % THINKING_FILLERS.length])
+    }, LIVE_FILLER_MS)
+  }
   const speaker = new Speaker((s) => {
     if (mode === 'voice' && !ac.signal.aborted) say(s)
   })
@@ -3074,7 +3193,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     activity: (t) => {
       // A spoken turn that has to do something first (read the calendar, search, open an app) says a short "Let me
       // check." if nothing has been said 0.7 s into that work, so a voice conversation never sits in silence.
-      if (mode === 'voice' && voiceOn() && !unprompted && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
+      if (mode === 'voice' && voiceOn() && addressed && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
         fillerSaid = true
         const words = /^(Adding|Sending|Creating|Changing|Deleting|Opening|Moving|Playing|Setting|Saving|Starting|Turning|Making|Writing|Filling|Arranging)/.test(t) ? 'On it.' : 'Let me check.'
         setTimeout(() => {
@@ -3157,34 +3276,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     pinMacWidget: (app, where) => pinMacWidget(app, where),
     confirm: (title, body, actionLabel, extra) => confirm(title, body, actionLabel, extra),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
-    spotifyPlay: async (query, kind) => {
-      let note = ''
-      if (spotifyConnected()) {
-        try {
-          return await spotifyPlay(query, kind)
-        } catch (e) {
-          const why = e instanceof Error ? e.message : String(e)
-          console.log(`[watson] Spotify API play failed (${why}); using the app`)
-          // Said once (per reason): after that the app quietly takes over.
-          const said = getSettings().spotifyNoted ?? []
-          const line = why === 'premium' ? ' (Spotify lets Watson pick songs directly only with Premium, so I used the Spotify app.)' : why === 'not allowed' ? ' (Spotify didn’t let Watson’s connection play for this account yet, so I used the Spotify app.)' : why === 'signed out' ? ' (Spotify signed Watson out: Connect Spotify again in Settings → Music.)' : ''
-          if (line && !said.includes(why)) {
-            note = line
-            updateSettings({ spotifyNoted: [...said, why] })
-          }
-        }
-      }
-      const r = await music.play('spotify', query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
-      // The first time without the connection: offer it (the song still plays through the app meanwhile). Offered
-      // again whenever the app couldn't start what was asked, since the connection is what fixes that.
-      const appFailed = /couldn['’]t start|didn['’]t start|not found|couldn['’]t find/i.test(r)
-      if (spotifyReady() && !spotifyConnected() && (!getSettings().spotifyOffered || appFailed)) {
-        updateSettings({ spotifyOffered: true })
-        host.addBlocks([{ type: 'spotifyConnect' }])
-        return `${r}${note} Tell the user in one short sentence: Connect Spotify (one button, then allow it in Spotify) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
-      }
-      return r + note
-    },
+    spotifyPlay: (query, kind) => playSpotifyNow(query, kind, (b) => host.addBlocks(b)),
     viaConnector: async (serviceId, request, wanted) => {
       const service = serviceOf(serviceId)
       if (!service) return `Not sent: I don't know “${serviceId}”. Say which app it is.`
@@ -5565,7 +5657,7 @@ function configureHelper(s: Settings) {
   vocabulary.push(...wordbookVocabulary(s.wordbook))
   // Your people (Today) are names the recognizer otherwise spells wrong ("Text Siobhan…").
   vocabulary.push(...(s.today?.people ?? []).filter((n) => typeof n === 'string' && n.length < 40).slice(0, 20))
-  helper.send('configure', { locale: s.speechLocale, voiceId: s.voiceId, rate: s.speechRate * characterPace(s.voiceCharacter) * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
+  helper.send('configure', { locale: s.speechLocale, altLocale: s.speechLocale2 ?? '', voiceId: s.voiceId, rate: s.speechRate * characterPace(s.voiceCharacter) * (modes.active()?.pace ?? 1), echoCancellation: s.echoCancellation, vocabulary, voiceGender: s.voiceGender === 'any' ? '' : s.voiceGender })
   helper.send('notifications.watch', { on: s.watchNotifications })
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
   if (s.holdKey === 'off') helper.send('keys.unwatch')
@@ -7270,6 +7362,15 @@ app.whenReady().then(() => {
   // that takes (a slow first launch, a restart of the helper), and never resent.
   if (helper.ready) restorePendingHandoffs()
   else helper.once('ready', () => restorePendingHandoffs())
+  // An AI whose Mac app is gone (or was never on this Mac) is reached through its website instead.
+  const fixAgents = async () => {
+    const next = reconcileInstalled(getSettings().agents, await installedAssistants())
+    if (!next) return
+    console.log('[watson] AI apps: a missing app now goes through its website')
+    updateSettings({ agents: next })
+  }
+  if (helper.ready) void fixAgents()
+  else helper.once('ready', () => void fixAgents())
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))

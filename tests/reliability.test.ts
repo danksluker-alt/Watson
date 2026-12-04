@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Approvals, payloadHash, stableJson } from '../src/main/approval.ts'
-import { gateReply, handoffOutcome, HEDGE, oneQuestion, outcomeNote, PENDING, type Outcome } from '../src/shared/outcomes.ts'
+import { gateReply, handoffOutcome, HEDGE, oneQuestion, outcomeNote, PENDING, type Outcome, userWhy } from '../src/shared/outcomes.ts'
 import { DOUBLE_MS, HOLD_MS, pttIdle, pttStep, type PttAction, type PttEvent } from '../src/shared/holdToTalk.ts'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -174,4 +174,11 @@ test('while streaming, only the first question is let through', async () => {
   const q = new QuestionLimiter()
   const said = ['Sure. Whi', 'ch day? I can do 3.5 hours. And wh', 'at time? Thanks.'].map((d) => q.push(d)).join('') + q.flush()
   assert.equal(said, 'Sure. Which day? I can do 3.5 hours. Thanks.')
+})
+
+test('a failure reason shown to the user is its first sentence, never the notes meant for the model', () => {
+  const why = 'I couldn\'t start "Clair de Lune" in Spotify. Tell the user in one short sentence: Connect Spotify lets Watson play it.'
+  const said = gateReply('Playing Clair de Lune now.', [{ tool: 'music', status: 'failed', what: 'Clair de Lune', why }])
+  assert.equal(said, 'That didn\'t go through: I couldn\'t start "Clair de Lune" in Spotify.')
+  assert.equal(userWhy('No list called Groceries. Already added (never add these again): milk.'), 'No list called Groceries')
 })

@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process'
 import { shell } from 'electron'
 import { authorizeUrl, spotifyClientId, pickDevice, pickResult, playError, SPOTIFY_PORT, SPOTIFY_REDIRECT, type Device, type SpotifyKind } from '@shared/spotify'
 import { getSecret, getSettings, setSecret } from './settings'
+import { osascript } from './tools/os'
 
 let access: { token: string; until: number } | null = null
 
@@ -127,6 +128,47 @@ async function devices(): Promise<Device[]> {
  * Plays exactly what was asked: search, then the Mac's Spotify (opened in the background when it isn't running),
  * then checked against what's playing. Throws 'premium' / 'no device' / 'signed out' for the caller to fall back.
  */
+const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** The Mac's Spotify: running? (Never launches it.) */
+const macSpotifyRunning = () => osascript('application id "com.spotify.client" is running', 3000).then((r) => r.trim() === 'true', () => false)
+/** State, the playing item's URI and title, read from the Mac app (only when it's running). */
+const macNow = () =>
+  osascript('tell application "Spotify" to (player state as string) & "|" & (spotify url of current track) & "|" & (name of current track)', 4000)
+    .then((r) => {
+      const [state, uri, name] = r.trim().split('|')
+      return { state, uri, name }
+    })
+    .catch(() => null)
+
+/**
+ * Plays a Spotify URI in the Mac app without showing it: started hidden (`open -j -g`) when it wasn't running, then
+ * `play track` (it takes songs, albums and playlists). Read back: a song must be the one asked for; an album or playlist
+ * just has to be playing something new. Null = it didn't take (the caller falls back to the Web API).
+ */
+async function playOnMac(uri: string, label: string, context: boolean): Promise<string | null> {
+  if (!(await macSpotifyRunning())) {
+    execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], () => undefined)
+    let up = false
+    for (let i = 0; i < 30 && !up; i++) {
+      await sleepMs(400)
+      // Ready once it answers at all (a fresh start has no current track yet, so only the player state is asked).
+      up = await osascript('tell application "Spotify" to player state as string', 3000).then(() => true, () => false)
+    }
+    if (!up) return null
+    await sleepMs(600)
+  }
+  const before = await macNow()
+  await osascript(`tell application "Spotify" to play track "${uri.replace(/[^\w:.-]/g, '')}"`, 6000)
+  for (let i = 0; i < 10; i++) {
+    await sleepMs(i < 3 ? 300 : 500)
+    const now = await macNow()
+    if (now?.state !== 'playing') continue
+    if (now.uri === uri || (context && (now.uri !== before?.uri || before?.state !== 'playing'))) return `Playing ${label}.`
+  }
+  return null
+}
+
 export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<string> {
   const types = kind === 'track' ? 'track,episode' : kind === 'episode' ? 'episode,track' : kind
   const s = await api(`/search?${new URLSearchParams({ q: query, type: types, limit: '5' })}`)
@@ -134,9 +176,16 @@ export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<str
   const hit = pickResult(await s.json(), kind, query)
   if (!hit) return `Spotify has nothing called “${query}”.`
   let list = await devices()
+  // Playing on this Mac (nothing else is playing elsewhere): the Spotify app plays the found song itself, launched hidden
+  // if it wasn't open. No window, no search page, and no Premium needed (the Web API's play command needs Premium).
+  const elsewhere = list.find((d) => d.is_active && d.type !== 'Computer')
+  if (!elsewhere && !process.env.WATSON_FAKE_OS) {
+    const said = await playOnMac(hit.uri, hit.label, Boolean(hit.context)).catch(() => null)
+    if (said) return said
+  }
   if (!pickDevice(list)) {
     // Spotify isn't open anywhere: start it on this Mac, quietly, and wait for it to show up (a cold start can take ~10 s).
-    if (!process.env.WATSON_FAKE_OS) execFile('/usr/bin/open', ['-g', '-a', 'Spotify'], () => undefined)
+    if (!process.env.WATSON_FAKE_OS) execFile('/usr/bin/open', ['-j', '-g', '-b', 'com.spotify.client'], () => undefined)
     for (let i = 0; i < 30 && !pickDevice(list); i++) {
       await sleep(500)
       list = await devices()

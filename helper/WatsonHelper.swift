@@ -24,6 +24,7 @@ import CoreAudio
 import CoreLocation
 import EventKit
 import Foundation
+import NaturalLanguage
 import ImageIO
 import ScreenCaptureKit
 import Speech
@@ -166,7 +167,28 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     var recognizer: SFSpeechRecognizer?
     let request = Locked<SFSpeechAudioBufferRecognitionRequest?>(nil)
     var task: SFSpeechRecognitionTask?
+    /// A second language you speak (`configure` altLocale, e.g. "pt-BR"): a second recognizer hears the same audio and,
+    /// when the request ends, the one more sure of its words wins (each result's average segment confidence).
+    var altLocale = ""
+    var altRecognizer: SFSpeechRecognizer?
+    let altRequest = Locked<SFSpeechAudioBufferRecognitionRequest?>(nil)
+    var altTask: SFSpeechRecognitionTask?
+    var altText = ""
+    var altFinal: String?
+    var altConfidence: Float = 0
+    var mainFinal: String?
+    var mainConfidence: Float = 0
+    /// Waiting (≤0.8 s) for both recognizers' final words before choosing.
+    var settling = false
+
+    static func confidence(_ r: SFSpeechRecognitionResult?) -> Float {
+        guard let segs = r?.bestTranscription.segments, !segs.isEmpty else { return 0 }
+        return segs.map(\.confidence).reduce(0, +) / Float(segs.count)
+    }
     var listening = false
+    /// A live conversation is on (`mic.hold`): the mic with echo cancellation stays up between turns, so the next
+    /// listen starts at once instead of rebuilding the engine (~1 s, and the first words said were lost).
+    var micHeld = false
     var session = 0
     var lastText = ""
     /// A long request: the recognizer starts its text over after a pause (on device especially), without
@@ -498,7 +520,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func scheduleEngineStop() {
         stopEngineWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.listening, self.engineRunning else { return }
+            guard let self, !self.listening, !self.micHeld, self.engineRunning else { return }
             if self.gate.state != .off {
                 // "Hey Watson" carries on with the mic: a plain one, so other apps play at full volume again.
                 if self.engine.inputNode.isVoiceProcessingEnabled {
@@ -549,7 +571,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             }
         }
         guard let req = request.get(), let out = convert(buffer) else { return }
-        if out.frameLength > 0 { req.append(out) }
+        if out.frameLength > 0 {
+            req.append(out)
+            altRequest.get()?.append(out)
+        }
     }
 
     /// One input buffer in the recognizer's format (16 kHz mono). Audio thread.
@@ -590,6 +615,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         var calibrated = 0
     }
     let gate = Gate()
+    /// A song is playing (`wake.music`): the music would hide a voice from the gate (it learns the music as the room's
+    /// floor, and a voice is never 5× louder than a song), so "Hey Watson" recognition stays open the whole time instead.
+    var gateBypass = false
 
     /// Audio thread: keep the last ~0.6 s, and open recognition when a voice starts.
     func gateInput(_ raw: AVAudioPCMBuffer, _ out: AVAudioPCMBuffer) {
@@ -604,6 +632,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         gate.frames += out.frameLength
         while gate.frames > 9_600, gate.ring.count > 1 { gate.frames -= gate.ring.removeFirst().frameLength }
         guard gate.state == .armed else { return }
+        if gateBypass {
+            gate.state = .collecting
+            DispatchQueue.main.async { [weak self] in self?.openFromGate() }
+            return
+        }
         // About half a second to learn the room before anything counts.
         if gate.calibrated < 20 {
             gate.calibrated += 1
@@ -663,7 +696,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         gateQuiet = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
             guard sid == self.session, self.wakeMode else { self.gateQuiet?.invalidate(); self.gateQuiet = nil; return }
-            if Date().timeIntervalSince1970 - self.voicedAt.get() > 2.0 { self.restartWake(sid) }
+            if !self.gateBypass && Date().timeIntervalSince1970 - self.voicedAt.get() > 2.0 { self.restartWake(sid) }
         }
     }
 
@@ -715,12 +748,23 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         stopping = false
         voicedAt.set(0)
         request.set(req)
+        altText = ""
+        altFinal = nil
+        altConfidence = 0
+        mainFinal = nil
+        mainConfidence = 0
+        settling = false
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
             let message = error?.localizedDescription
-            DispatchQueue.main.async { self?.onResult(sid, text: text, isFinal: isFinal, error: message) }
+            let conf = Voice.confidence(result)
+            DispatchQueue.main.async {
+                if isFinal, let self, sid == self.session { self.mainConfidence = conf }
+                self?.onResult(sid, text: text, isFinal: isFinal, error: message)
+            }
         }
+        if !wake, !altLocale.isEmpty, altLocale != locale { startAlt(sid, punctuation: punctuation) }
         listening = true
         isListening.set(true)
         lastBufferAt.set(Date().timeIntervalSince1970)
@@ -765,7 +809,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    static let wakePhrase = try! NSRegularExpression(pattern: "\\b(hey|hi|okay|ok|hello)[ ,]+watson\\b", options: [.caseInsensitive])
+    static let wakePhrase = try! NSRegularExpression(pattern: "\\b(hey|hi|okay|ok|hello)[ ,]+(watson|wattson|watsen|watts on)\\b", options: [.caseInsensitive])
 
     func onWakeResult(_ sid: Int, text: String?, isFinal: Bool, error: String?) {
         // Watson's own voice saying its name must not wake it.
@@ -837,6 +881,16 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     func onResult(_ sid: Int, text raw: String?, isFinal: Bool, error: String?) {
         guard sid == session, listening else { return }
+        if settling {
+            if isFinal || error != nil {
+                mainFinal = raw ?? lastText
+                // An error instead of a final (no score): treat the main language as fairly sure, so a stray second
+                // result doesn't win by default.
+                if !isFinal { mainConfidence = max(mainConfidence, 0.5) }
+                settleIfReady(sid)
+            }
+            return
+        }
         if wakeMode { return onWakeResult(sid, text: raw, isFinal: isFinal, error: error) }
         // A request that started with "Hey Watson": only the words after it.
         let segment = raw.map { wakePrefix.isEmpty ? $0 : Voice.afterWake($0, prefix: wakePrefix) }
@@ -966,7 +1020,62 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         return base
     }
 
+    /// The second-language recognizer for this listen (on device when it can be). Nothing happens if it isn't available.
+    func startAlt(_ sid: Int, punctuation: Bool) {
+        if altRecognizer?.locale.identifier != altLocale { altRecognizer = SFSpeechRecognizer(locale: Locale(identifier: altLocale)) }
+        guard let ar = altRecognizer, ar.isAvailable else { return }
+        let areq = SFSpeechAudioBufferRecognitionRequest()
+        areq.shouldReportPartialResults = true
+        if ar.supportsOnDeviceRecognition { areq.requiresOnDeviceRecognition = true }
+        if #available(macOS 13.0, *) { areq.addsPunctuation = punctuation }
+        altRequest.set(areq)
+        altTask = ar.recognitionTask(with: areq) { [weak self] result, _ in
+            let t = result?.bestTranscription.formattedString
+            let fin = result?.isFinal ?? false
+            let conf = Voice.confidence(result)
+            DispatchQueue.main.async {
+                guard let self, sid == self.session else { return }
+                if let t, !t.isEmpty { self.altText = t }
+                if fin {
+                    self.altFinal = t ?? self.altText
+                    self.altConfidence = conf
+                    self.settleIfReady(sid)
+                }
+            }
+        }
+    }
+
+    func settleIfReady(_ sid: Int) {
+        if settling, mainFinal != nil, altFinal != nil { settle(sid) }
+    }
+
+    /// Both recognizers are done (or 0.8 s passed): the words of the one more sure of itself are the request.
+    func settle(_ sid: Int) {
+        guard sid == session, listening, settling else { return }
+        settling = false
+        let alt = altFinal ?? altText
+        let main = lastText
+        // The second language wins only when clearly surer (and, without the main final, quite sure on its own).
+        let useAlt = !alt.isEmpty && (mainFinal != nil ? altConfidence > mainConfidence + 0.08 : altConfidence > 0.6)
+        endRecognition(cancel: true)
+        if useAlt { log("heard in \(altLocale)") }
+        emit(["ev": "final", "text": useAlt ? alt : main, "session": sid, "lang": useAlt ? altLocale : locale])
+    }
+
     func finish(_ sid: Int) {
+        if settling { return }
+        if altTask != nil {
+            // Two languages: end both recognizers' audio and wait for their final words to compare.
+            settling = true
+            endpointTimer?.invalidate()
+            endpointTimer = nil
+            request.get()?.endAudio()
+            altRequest.get()?.endAudio()
+            request.set(nil)
+            altRequest.set(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.settle(sid) }
+            return
+        }
         let text = lastText
         endRecognition(cancel: true)
         emit(["ev": "final", "text": text, "session": sid])
@@ -986,6 +1095,11 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         request.set(nil)
         if cancel { task?.cancel() } else { task?.finish() }
         task = nil
+        altRequest.get()?.endAudio()
+        altRequest.set(nil)
+        altTask?.cancel()
+        altTask = nil
+        settling = false
         listening = false
         isListening.set(false)
         scheduleEngineStop()
@@ -1029,6 +1143,21 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             if let v = best(here) ?? best(anywhere) { return v }
         }
         return best(pool)
+    }
+
+    /// The voice for a sentence: Watson's own, unless the sentence is clearly in another language (an answer in
+    /// Portuguese), then the most natural installed voice of that language, the chosen gender when it has one.
+    func voiceFor(_ text: String) -> AVSpeechSynthesisVoice? {
+        let mine = selectedVoice()
+        let r = NLLanguageRecognizer()
+        r.processString(text)
+        guard text.split(separator: " ").count >= 3, let (lang, p) = r.languageHypotheses(withMaximum: 1).first, p > 0.75 else { return mine }
+        let code = lang.rawValue.prefix(2)
+        if let mine, mine.language.hasPrefix(String(code)) { return mine }
+        let pool = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(String(code)) && Voice.naturalness($0) > 0 }
+        let wanted: AVSpeechSynthesisVoiceGender? = gender == "male" ? .male : gender == "female" ? .female : nil
+        let best = { (vs: [AVSpeechSynthesisVoice]) in vs.max { Voice.naturalness($0) < Voice.naturalness($1) } }
+        return best(pool.filter { wanted == nil || $0.gender == wanted }) ?? best(pool) ?? mine
     }
 
     func speak(id: String, text: String) {
@@ -1145,7 +1274,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         speakingNow.set(true)
         spokenText += " " + item.text
         let utterance = AVSpeechUtterance(string: item.text)
-        utterance.voice = selectedVoice()
+        utterance.voice = voiceFor(item.text)
         utterance.rate = rate
         utterance.prefersAssistiveTechnologySettings = false
         writingUtterance = utterance
@@ -1928,7 +2057,10 @@ enum AX {
         try requireTrust()
         let bundleId = "com.spotify.client"
         let front = NSWorkspace.shared.frontmostApplication
-        let wasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first
+        let wasRunning = running != nil
+        // Spotify was out of sight (not open, or hidden): it goes back out of sight once the song is playing.
+        let wasHidden = running.map { $0.isHidden } ?? true
         let before = Set(wasRunning ? spotifyPlayButtons(bundleId).map { $0.1 } : [])
         let q = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? query
         run("/usr/bin/open", ["-g", "spotify:search:\(q)"])
@@ -1957,6 +2089,9 @@ enum AX {
         guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing Play in Spotify didn't work.") }
         usleep(300_000)
         putBack()
+        if wasHidden, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bundleId {
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first?.hide()
+        }
         return ["pressed": label]
     }
 
@@ -4099,6 +4234,7 @@ func handle(_ msg: [String: Any]) {
     switch cmd {
     case "configure":
         if let l = msg["locale"] as? String { voice.locale = l }
+        if let a = msg["altLocale"] as? String { voice.altLocale = a }
         if let v = msg["voiceId"] as? String { voice.voiceId = v.isEmpty ? nil : v }
         if let r = msg["rate"] as? Double { voice.rate = Float(r) }
         if let e = msg["echoCancellation"] as? Bool { voice.echoCancellation = e }
@@ -4117,6 +4253,53 @@ func handle(_ msg: [String: Any]) {
         reply(id)
     case "listen.cancel":
         voice.endRecognition(cancel: true)
+        reply(id)
+    case "keys.send":
+        // Video keys (YouTube's J/K/L, arrows) for a browser tab: sent to that app only (its process), never typed into
+        // whatever is in front. Only key codes from the list below; no text.
+        let bid = msg["bundleId"] as? String ?? ""
+        let codes = (msg["keys"] as? [[String: Any]]) ?? []
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first else {
+            reply(id, ok: false, error: "That browser isn't open."); break
+        }
+        let allowed: Set<Int> = [3, 37, 38, 40, 43, 45, 46, 47, 123, 124]
+        let src = CGEventSource(stateID: .hidSystemState)
+        for k in codes.prefix(12) {
+            guard let c = k["code"] as? Int, allowed.contains(c) else { continue }
+            let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(c), keyDown: true)
+            let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(c), keyDown: false)
+            if k["shift"] as? Bool == true { down?.flags = .maskShift; up?.flags = .maskShift }
+            down?.postToPid(app.processIdentifier)
+            up?.postToPid(app.processIdentifier)
+            usleep(60_000)
+        }
+        reply(id)
+    case "wake.music":
+        voice.gateBypass = msg["on"] as? Bool ?? false
+        reply(id)
+    case "front.guard":
+        // For the next few seconds, if the app (Spotify, starting a song) comes to the front, the app you were in goes
+        // back in front and the other is hidden again if it was out of sight before. Answers at once; never types.
+        let bid = msg["bundleId"] as? String ?? "com.spotify.client"
+        let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 15)
+        let front = NSWorkspace.shared.frontmostApplication
+        let target = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
+        let wasHidden = target.map { $0.isHidden || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bid } ?? true
+        let until = Date().addingTimeInterval(secs)
+        func tick() {
+            let now = NSWorkspace.shared.frontmostApplication
+            if now?.bundleIdentifier == bid, let f = front, f.bundleIdentifier != bid {
+                f.activate()
+                if wasHidden { NSRunningApplication.runningApplications(withBundleIdentifier: bid).first?.hide() }
+            }
+            if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: tick) }
+        }
+        tick()
+        reply(id)
+    case "mic.hold":
+        // On for a live conversation, off when it ends (then the mic is let go as usual).
+        voice.micHeld = msg["on"] as? Bool ?? false
+        if !voice.micHeld && !voice.listening { voice.scheduleEngineStop() }
         reply(id)
     case "wake.start":
         voice.startWake()

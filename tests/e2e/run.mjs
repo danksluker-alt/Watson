@@ -1712,6 +1712,25 @@ await scenario('Timers, music and opening apps need no model call', async () => 
   return 'a labelled timer, next song, open Safari and cancel the timer: no API call'
 })
 
+await scenario('YouTube by voice: skip 20 seconds, go back 10, pause the video, with no model call', async () => {
+  await reset()
+  const before = (await apiRequests()).length
+  const sent = () => app.evaluate(() => globalThis.__watsonVideo ?? [])
+  const start = (await sent()).length
+  await talk('Skip 20 seconds')
+  await until(async () => (await spokenText()).includes('Skipped ahead 20 seconds'), 5000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 8000)
+  await talk('go back 10 seconds')
+  await until(async () => (await spokenText()).includes('Went back 10 seconds'), 5000)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).phase === 'idle', 8000)
+  await talk('pause the video')
+  await until(async () => (await sent()).length >= start + 3, 5000)
+  const got = (await sent()).slice(start)
+  assert(got[0].seconds === 20 && got[1].seconds === -10 && got[2].kind === 'pause', `video ${JSON.stringify(got)}`)
+  assert((await apiRequests()).length === before, `${(await apiRequests()).length - before} API calls`)
+  return 'seek +20, seek −10 and pause went to the video, no API call'
+})
+
 await scenario('Secrets are hidden before they reach the model', async () => {
   const key = 'sk-ant-api03-' + 'Zx9'.repeat(10)
   const before = (await apiRequests()).length

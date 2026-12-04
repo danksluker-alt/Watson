@@ -183,6 +183,43 @@ export function matchMusic(text: string): MusicCommand | null {
   return null
 }
 
+export type PlayRequest = { query: string; kind: 'track' | 'album' | 'playlist' | 'artist'; app?: 'spotify' | 'music' }
+
+/**
+ * "Play Clair de Lune", "play the album Abbey Road on Spotify", "put on some Taylor Swift", "play my workout playlist":
+ * what to play, with no model call. Not videos, games, podcasts or anything for another app ("play X on YouTube"), and
+ * not the bare controls ("play", "play next": matchMusic).
+ */
+export function matchPlay(text: string): PlayRequest | null {
+  let t = plain(text).replace(/[.!?]+$/, '')
+  const m = /^(?:play|put on|start playing|listen to)\s+(.+)$/.exec(t)
+  if (!m) return null
+  t = m[1]
+  let app: PlayRequest['app']
+  const on = /\s+(?:on|in|from|with)\s+(spotify|apple music|music app|the music app|music)$/.exec(t)
+  if (on) {
+    app = on[1] === 'spotify' ? 'spotify' : 'music'
+    t = t.slice(0, on.index)
+  } else if (/\s(?:on|in)\s+\S+$/.test(t) && !/\s(?:on|in)\s+(?:repeat|shuffle)$/.test(t)) return null
+  if (/\b(video|videos|youtube|game|games|chess|podcast|episode|movie|show|trailer)\b|\bwith (?:me|you|us)\b/.test(t)) return null
+  // Picking from something shown ("the TED one", "the second one", "the last one") is for the model, which knows what's on screen.
+  if (/\bone$|^(?:the )?(?:first|second|third|fourth|fifth|last|other)\b/.test(t)) return null
+  t = t.replace(/^(?:some|a little|a bit of)\s+/, '').replace(/\s+(?:on repeat|on shuffle)$/, '').trim()
+  if (!t || matchMusic(`play ${t}`) || /^(?:it|that|this|something|anything|music|a song|songs|the music|again|it again)$/.test(t)) return null
+  let kind: PlayRequest['kind'] = 'track'
+  const album = /^(?:the\s+)?album\s+(.+)$/.exec(t) ?? /^(.+?)\s+album$/.exec(t)
+  const list = /^(?:my\s+|the\s+)?(.+?)\s+playlist$/.exec(t) ?? /^(?:the\s+)?playlist\s+(.+)$/.exec(t)
+  const artist = /^(?:songs|music)\s+by\s+(.+)$/.exec(t) ?? /^(?:the\s+)?artist\s+(.+)$/.exec(t)
+  if (album) [kind, t] = ['album', album[1]]
+  else if (list) [kind, t] = ['playlist', list[1]]
+  else if (artist) [kind, t] = ['artist', artist[1]]
+  t = t.replace(/^(?:the\s+)?song\s+/, '').trim()
+  // The words as they were said or typed ("Clair de Lune", not "clair de lune"), when they can be found again.
+  const at = text.toLowerCase().indexOf(t)
+  const query = at >= 0 ? text.slice(at, at + t.length) : t
+  return t.length >= 2 ? { query, kind, ...(app ? { app } : {}) } : null
+}
+
 const UNIT: [RegExp, number][] = [
   [/^(?:seconds?|secs?)$/, 1],
   [/^(?:minutes?|mins?)$/, 60],

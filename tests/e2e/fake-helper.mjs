@@ -631,6 +631,12 @@ async function handle(msg) {
       lastPartial = ''
       session++
       return reply(id)
+    case 'wake.music':
+    case 'front.guard':
+      return reply(id)
+    case 'mic.hold':
+      log.micHold = [...(log.micHold ?? []), Boolean(msg.on)]
+      return reply(id)
     case 'keys.watch':
     case 'keys.unwatch':
       log.keyWatches.push(cmd === 'keys.watch' ? msg.key : 'off')

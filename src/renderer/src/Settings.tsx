@@ -14,6 +14,17 @@ import { HOLD_KEYS } from '@shared/holdToTalk'
 import { AboutGroup, ConnectGroup, ToolServersGroup } from './ConnectSettings'
 import { WordbookEditor } from './WordbookSettings'
 import { Collapse } from './components/Collapse'
+
+/** Languages Watson can listen in (macOS's own recognizers). */
+const SPEECH_LOCALES = ['en-US', 'en-GB', 'en-AU', 'pt-BR', 'pt-PT', 'es-MX', 'es-ES', 'fr-FR', 'de-DE', 'it-IT', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW', 'nl-NL', 'ru-RU', 'hi-IN', 'ar-SA']
+/** "pt-BR" → "Portuguese (Brazil)", in English. */
+const localeName = (l: string) => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(l) ?? l
+  } catch {
+    return l
+  }
+}
 import { LookPreview } from './LookPreview'
 
 function AddWebsite({ onAdd }: { onAdd: (name: string, url: string) => void }) {
@@ -703,8 +714,20 @@ export function SettingsPage() {
         </Row>
         <Row label="Language">
           <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value })}>
-            {['en-US', 'en-GB', 'en-AU', 'es-MX', 'es-ES', 'pt-BR', 'fr-FR', 'de-DE', 'it-IT', 'zh-CN'].map((l) => (
-              <option key={l}>{l}</option>
+            {SPEECH_LOCALES.map((l) => (
+              <option key={l} value={l}>
+                {localeName(l)}
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row label="Also understand" hint="A second language Watson listens for at the same time">
+          <select value={s.speechLocale2 ?? ''} onChange={(e) => save({ speechLocale2: e.target.value })}>
+            <option value="">None</option>
+            {SPEECH_LOCALES.filter((l) => l !== s.speechLocale).map((l) => (
+              <option key={l} value={l}>
+                {localeName(l)}
+              </option>
             ))}
           </select>
         </Row>

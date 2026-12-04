@@ -32,7 +32,7 @@ export const RARE_TOOL_HINTS: Record<string, RegExp> = {
   save_link: /\b(link|bookmark|save (this|that) (page|site|article)|url)\b/i,
   skills: /\bskills?\b/i,
   build_prompt: /\b(prompt|landing page|website|web ?site|app|build (me|a|an))\b/i,
-  scripture: /\b(scriptures?|verse|book of mormon|nephi|alma|mosiah|ether|moroni|bible|gospel)\b/i,
+  scripture: /\b(scriptures?|verses?|book of mormon|nephi|alma|mosiah|ether|moroni|bible|gospel|psalms?|isaiah|proverbs|genesis|corinthians|d&c|doctrine and covenants)\b/i,
   spreadsheet: /\b(spreadsheet|excel|sheets?|csv|cells?|columns?|rows?|xlsx)\b/i,
   fill_form: /\b(form|fill (in|out)|application|apply)\b/i,
   teleprompter: /\b(tele ?prompter|prompter|autocue|cue cards?)\b/i,

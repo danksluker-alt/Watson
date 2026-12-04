@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp, matchAgent, modesOf, withModes } from '../src/shared/aiApps.ts'
+import { addAppAgent, agentName, ASSISTANTS, assistantOf, chooseAssistant, foldAgents, isAiApp, matchAgent, modesOf, reconcileInstalled, withModes } from '../src/shared/aiApps.ts'
 import type { AgentTarget } from '../src/shared/types.ts'
 
 const presets: AgentTarget[] = [
@@ -111,4 +111,23 @@ test('Claude Duet: a mode of the Claude app is an agent of its own, by its name 
   // Claude's website, or Claude switched off: no Duet.
   assert.ok(!withModes([{ ...claudeApp, kind: 'web', bundleId: undefined }]).some((a) => a.id === 'claude-duet'))
   assert.ok(!withModes([{ ...claudeApp, enabled: false }]).some((a) => a.id === 'claude-duet'))
+})
+
+test('an AI whose Mac app is missing goes to its other app or its website; chosen websites stay', () => {
+  const agents = [
+    { id: 'chatgpt', name: 'ChatGPT', kind: 'app' as const, bundleId: 'com.openai.chat', enabled: true },
+    { id: 'grok', name: 'Grok', kind: 'app' as const, bundleId: 'ai.x.grok', enabled: false },
+    { id: 'claude', name: 'Claude', kind: 'app' as const, bundleId: 'com.anthropic.claudefordesktop', enabled: true },
+    { id: 'gemini', name: 'Gemini', kind: 'web' as const, url: 'https://gemini.google.com/app', enabled: true },
+  ]
+  const next = reconcileInstalled(agents, ['com.anthropic.claudefordesktop', 'com.anysphere.sand'])!
+  assert.equal(next[0].kind, 'web')
+  assert.equal(next[0].enabled, true)
+  assert.ok(next[0].url?.includes('chatgpt'))
+  assert.equal(next[1].bundleId, 'com.anysphere.sand')
+  assert.equal(next[1].enabled, false)
+  assert.equal(next[2], agents[2])
+  assert.equal(next[3], agents[3])
+  assert.equal(reconcileInstalled(agents.slice(2), ['com.anthropic.claudefordesktop']), null)
+  assert.equal(reconcileInstalled(agents, null), null)
 })

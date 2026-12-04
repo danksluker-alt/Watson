@@ -94,28 +94,61 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
     return () => clearTimeout(t)
   }, [mood, shown])
 
-  // A blink every few seconds while the face is still (not while it sleeps, smiles or looks down).
+  // Signs of life in every quiet mood (rest, music, waiting, done…): now and then a blink, a double blink, a slow breath,
+  // a glance or a little tilt, picked at random every few seconds, and with a song a small bob to the music. Each is a
+  // short CSS transition set by a timer, so nothing runs in between (an endless animation keeps the Mac's GPU drawing).
   const [blink, setBlink] = useState(false)
+  const [life, setLife] = useState<Life | null>(null)
+  const [peek, setPeek] = useState(0)
   useEffect(() => {
-    if (still || !['rest', 'mode', 'wait', 'listen'].includes(shown)) return
+    if (still || MOVING_MOODS.has(shown) || shown === 'sleep' || shown === 'error') return
     let t: ReturnType<typeof setTimeout>
-    const next = () => {
-      t = setTimeout(
-        () => {
-          if (document.hidden) return next()
-          setBlink(true)
-          t = setTimeout(() => {
-            setBlink(false)
-            next()
-          }, 130)
-        },
-        3500 + Math.random() * 3500,
-      )
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const later = (f: () => void, ms: number) => timers.push(setTimeout(f, ms))
+    const doBlink = (at = 0) => {
+      later(() => setBlink(true), at)
+      later(() => setBlink(false), at + 130)
     }
-    next()
+    const act = () => {
+      const r = Math.random()
+      if (shown === 'music' && r < 0.55) {
+        // A little bob with the song: four beats, side to side.
+        ;['tilt-l', 'tilt-r', 'tilt-l', 'tilt-r'].forEach((l, i) => later(() => setLife(l as Life), i * 520))
+        later(() => setLife(null), 4 * 520)
+        return 2600
+      }
+      if (r < 0.38) doBlink()
+      else if (r < 0.48) {
+        doBlink()
+        doBlink(260)
+      } else if (r < 0.72) {
+        setLife('breath')
+        later(() => setLife(null), 1300)
+        return 2600
+      } else if (r < 0.88) {
+        const side = Math.random() < 0.5 ? -0.8 : 0.8
+        setPeek(side)
+        later(() => setPeek(0), 900 + Math.random() * 500)
+        if (Math.random() < 0.5) doBlink(1500)
+      } else {
+        setLife(Math.random() < 0.5 ? 'tilt-l' : 'tilt-r')
+        later(() => setLife(null), 1100)
+      }
+      return 1200
+    }
+    const next = (min: number) => {
+      t = setTimeout(() => {
+        if (document.hidden) return next(2000)
+        next(act())
+      }, min + 2200 + Math.random() * 4300)
+    }
+    next(800)
     return () => {
       clearTimeout(t)
+      timers.forEach(clearTimeout)
       setBlink(false) // a mood change mid-blink must not leave the eyes shut
+      setLife(null)
+      setPeek(0)
     }
   }, [shown, still])
 
@@ -172,18 +205,26 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
     return () => clearTimeout(t)
   }, [trick?.at, trick?.kind])
 
-  // A tap: a small squash and spring back.
+  // A tap: a squash and spring back. Taps in quick succession get livelier: a bigger boing with wide eyes, then a dizzy
+  // spin with the eyes swirling (and a laugh-squint afterwards).
   const [poke, setPoke] = useState(0)
+  const taps = useRef<number[]>([])
+  const tap = () => {
+    if (still) return
+    const now = Date.now()
+    taps.current = [...taps.current.filter((x) => now - x < 1600), now]
+    setPoke(Math.min(3, taps.current.length))
+  }
   useEffect(() => {
     if (!poke) return
-    const t = setTimeout(() => setPoke(0), 520)
+    const t = setTimeout(() => setPoke(0), POKE_MS[poke])
     return () => clearTimeout(t)
-  }, [poke])
+  }, [poke, taps.current.length])
 
   const lamp = shown === 'mode' && modeColor ? modeColor : LAMP[shown]
   // The expression: eyes (size, lift, sideways look) and the eyelids that cut into them.
-  const ex = playing ? TRICK_FACE[playing] : EXPRESSIONS[shown]
-  const gx = lookAt ? lookAt.x * 4 : glance ? 4.5 : wander && !look.x ? wander * 4 : (ex.dx ?? 0) + (shown === 'rest' || shown === 'listen' || shown === 'eager' ? look.x * 3 : 0)
+  const ex = playing ? TRICK_FACE[playing] : poke >= 2 ? POKE_FACE[poke] : EXPRESSIONS[shown]
+  const gx = lookAt ? lookAt.x * 4 : glance ? 4.5 : wander && !look.x ? wander * 4 : peek && !look.x ? peek * 4 : (ex.dx ?? 0) + (shown === 'rest' || shown === 'listen' || shown === 'eager' || shown === 'music' || shown === 'done' ? look.x * 3 : 0)
   const gy = lookAt ? lookAt.y * 2.2 : shown === 'rest' || shown === 'listen' ? look.y * 2.2 : 0
   const fine = size >= 40 // scanlines and grain only where there are enough pixels to see them
   const visor = 'M24 31 H76 Q87 31 87 42 V54 Q87 73 50 75 Q13 73 13 54 V42 Q13 31 24 31 Z'
@@ -201,7 +242,8 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
       data-finish={finish}
       data-settle={settling ? '' : undefined}
       data-blink={blink ? '' : undefined}
-      data-poke={poke ? '' : undefined}
+      data-poke={poke ? poke : undefined}
+      data-life={life ?? undefined}
       data-trick={playing ?? undefined}
       data-near={look.x || look.y ? '' : undefined}
       data-shell={shell}
@@ -213,7 +255,7 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
         // A head colour other than the finish's own cream.
         ...(shell !== 'cream' ? { ['--m-shell1' as string]: SHELL_COLOURS[shell][0], ['--m-shell2' as string]: SHELL_COLOURS[shell][1] } : {}),
       }}
-      onPointerDown={() => setPoke(Date.now())}
+      onPointerDown={tap}
       aria-hidden
     >
       <svg viewBox="0 0 100 100">
@@ -259,6 +301,7 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
             <rect className="m-lid" x="50" y="60" width="24" height="16" fill="#000" style={lidLow(1)} />
           </mask>
         </defs>
+        <g className="m-life">
         <g className="m-head">
           <ellipse className="m-shell" cx="50" cy="50" rx="45" ry="45" fill={`url(#${id}s)`} />
           <ShellTexture id={id} shell={shell} rich={rich} />
@@ -314,6 +357,7 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
         <Hat id={id} hat={hat} />
         {extras.includes('bow') && <Bow id={id} onHat={hat !== 'none' && hat !== 'headphones'} />}
         </g>
+        </g>
       </svg>
       {playing === 'cheer' && (
         <span className="m-sparkles">
@@ -354,6 +398,11 @@ function StatusBadge({ kind, size }: { kind: Badge; size: number }) {
   )
 }
 
+type Life = 'breath' | 'tilt-l' | 'tilt-r'
+/** Moods that already move on their own (listening, thinking, speaking): no extra fidgets. */
+const MOVING_MOODS: ReadonlySet<Mood> = new Set(['listen', 'think', 'speak'])
+/** How long each tap level plays: a squash, a boing, a dizzy spin. */
+const POKE_MS: Record<number, number> = { 1: 520, 2: 700, 3: 1300 }
 type Expression = { eyes: [number, number]; lift: [number, number]; lid: [number, number]; low: [number, number]; tilt?: [number, number]; dx?: number }
 /** Each mood's eyes and lids (from the retro study the owner picked): lids slide and tilt; eyes grow, shrink and look. */
 const EXPRESSIONS: Record<Mood, Expression> = {
@@ -370,6 +419,12 @@ const EXPRESSIONS: Record<Mood, Expression> = {
   error: { eyes: [0.95, 0.95], lift: [2, 2], lid: [7, 7], low: [0, 0], tilt: [-16, 16] },
   sleep: { eyes: [1, 1], lift: [0, 0], lid: [14, 14], low: [0, 0] },
   eager: { eyes: [1.25, 1.25], lift: [-2, -2], lid: [0, 0], low: [0, 0] },
+}
+
+/** The eyes for the livelier taps: wide for a boing, small and swirling (CSS) for the dizzy spin. */
+const POKE_FACE: Record<number, Expression> = {
+  2: { eyes: [1.25, 1.25], lift: [-2, -2], lid: [0, 0], low: [0, 0] },
+  3: { eyes: [0.8, 0.8], lift: [0, 0], lid: [2, 2], low: [2, 2] },
 }
 
 /** The eyes during a surprise: a happy squint for a cheer and a blush, slow heavy lids for a yawn. */

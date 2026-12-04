@@ -15868,8 +15868,45 @@ html[data-appearance='glass'] .card {
 .spotify-row {
   align-items: center;
 }
+.spotify-connect.compact .spotify-row,
+.spotify-connect.done.compact {
+  margin-top: 2px;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.045);
+}
+.spotify-connect.done.compact {
+  background: rgba(48, 209, 88, 0.08);
+}
+.spotify-connect.compact {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+}
 .spotify-connect.compact .spotify-row {
-  margin-top: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.spotify-ic {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #121212;
+}
+.spotify-ic svg {
+  fill: currentColor;
+}
+.spotify-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--label);
 }
 .spotify-override {
   display: flex;
@@ -16087,6 +16124,7 @@ html[data-appearance='glass'] .card {
 .intro-note {
   margin: 0;
   max-width: 34ch;
+  text-wrap: balance;
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--label-2);
