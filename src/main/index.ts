@@ -64,6 +64,7 @@ import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel } from './partnerPanel'
 import { handText, hangRects, PARTNERS, partnerOf, type PartnerId } from '@shared/partner'
+import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
@@ -1673,9 +1674,9 @@ const partnerPanel = new PartnerPanel(
   (p) => process.env.WATSON_PARTNER_URL || p.url,
 )
 
-function syncPartnerState(open = partnerPanel.isOpen) {
+function syncPartnerState(open = partnerPanel.isOpen, handedAt = store.state.partner?.handedAt) {
   const p = partnerOf(getSettings().partnerAgent)
-  const next = p ? { id: p.id, name: p.name, mark: p.mark, open } : null
+  const next = p ? { id: p.id, name: p.name, mark: p.mark, open, look: cleanLook(getSettings().partnerLooks?.[p.id], p.id), ...(handedAt ? { handedAt } : {}) } : null
   const cur = store.state.partner
   if (JSON.stringify(cur ?? null) !== JSON.stringify(next)) store.set({ partner: next })
 }
@@ -1721,6 +1722,9 @@ async function handToPartner(typed: string): Promise<boolean> {
   if (!text) return false
   if (!partnerPanel.isOpen) togglePartner()
   const ok = await partnerPanel.fill(text)
+  // No box (signed out, a page still loading): the words wait on the clipboard so nothing is lost.
+  if (!ok) clipboard.writeText((ownClip = text))
+  else syncPartnerState(partnerPanel.isOpen, Date.now())
   console.log(`[watson] handed to the personal agent: ${ok ? 'in its box' : 'no box found'}`)
   return ok
 }
@@ -2037,7 +2041,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   if (next.partnerAgent !== prev.partnerAgent) {
     partnerPanel.switched()
     syncPartnerState()
-  }
+  } else if (JSON.stringify(next.partnerLooks ?? {}) !== JSON.stringify(prev.partnerLooks ?? {})) syncPartnerState()
   syncNeural(next)
   buildTrayMenu()
   return next
@@ -3498,6 +3502,14 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (!docs.length) return 'There are no ID documents on the shelf. They can drop their passport, Social Security card or tax forms on the notch (Shelf side), then ask again.'
       offerVault(docs)
       return 'Offered to read it: the card waits for their Yes.'
+    },
+    handToAgent: async (text) => {
+      const p = partnerOf(getSettings().partnerAgent)
+      if (!p) return 'No personal agent is set up (Settings → AI apps → Personal agent).'
+      const ok = await handToPartner(text)
+      return ok
+        ? `${p.name} is open beside the notch with the request typed in its box. Nothing is sent: tell the user it's ready for them to press Send there.`
+        : `${p.name} is open beside the notch, but its message box wasn't found (it may need them to sign in). Tell the user, and that the request is on the clipboard.`
     },
     cancelPending: () => {
       // Everything waiting for an OK, and hand-offs not typed yet: called off at once (nothing is sent).

@@ -77,3 +77,9 @@ test('only the permissions the chosen purposes need get a row', () => {
   assert.ok(wantedRows({ ...base, purposes: [], agentsPicked: true }).includes('perm-accessibility'))
   assert.ok(wantedRows({ ...base, purposes: ['local'] }).includes('perm-location'))
 })
+
+test('the personal agent step only when Watson lives in the notch (its door is there), after the AI apps', () => {
+  assert.ok(!planSetup(base).includes('agent'))
+  const plan = planSetup({ ...base, notch: true })
+  assert.equal(plan[plan.indexOf('apps') + 1], 'agent')
+})

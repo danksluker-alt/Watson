@@ -283,6 +283,8 @@ export class PartnerPanel {
         this.win?.focus()
         wc.focus()
         await wc.insertText(text)
+        // The bar says where it went: typed in, waiting for the user's Send.
+        this.send('partner:motion', 'typed')
         return true
       }
       await new Promise((r) => setTimeout(r, 500))

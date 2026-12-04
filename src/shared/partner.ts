@@ -13,6 +13,10 @@ export interface Partner {
   maker: string
   /** Its web app: at a phone's width the site lays itself out like the phone app. */
   url: string
+  /** One line on what it's like (setup, Settings). */
+  pitch: string
+  /** Its brand colour: the door's ring and glow, the panel bar's tint. */
+  tint: string
   /** The name `AgentMark` draws (the maker's logo). */
   mark: string
   /** Sites its sign-in may pass through (those open inside the panel; any other link opens in the browser). */
@@ -20,10 +24,10 @@ export interface Partner {
 }
 
 export const PARTNERS: Record<PartnerId, Partner> = {
-  duet: { id: 'duet', name: 'Claude Duet', maker: 'Anthropic', url: 'https://claude.ai/messages', mark: 'Claude', signIn: ['claude.ai', 'anthropic.com', 'accounts.google.com', 'appleid.apple.com'] },
-  dots: { id: 'dots', name: 'Dots', maker: 'OpenAI', url: 'https://chatgpt.com/', mark: 'ChatGPT', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
-  grok: { id: 'grok', name: 'Grok', maker: 'xAI', url: 'https://grok.com/', mark: 'Grok', signIn: ['grok.com', 'x.ai', 'accounts.x.ai', 'x.com', 'accounts.google.com', 'appleid.apple.com'] },
-  muse: { id: 'muse', name: 'Muse', maker: 'Meta', url: 'https://muse.ai/', mark: 'Meta', signIn: ['muse.ai', 'meta.com', 'meta.ai', 'facebook.com', 'instagram.com', 'accounts.google.com'] },
+  duet: { id: 'duet', name: 'Claude Duet', maker: 'Anthropic', url: 'https://claude.ai/messages', pitch: 'Anthropic’s agent: careful, great with writing and email', tint: '#D97757', mark: 'Claude Duet', signIn: ['claude.ai', 'anthropic.com', 'accounts.google.com', 'appleid.apple.com'] },
+  dots: { id: 'dots', name: 'Dots', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'OpenAI’s agent inside ChatGPT: research, plans, bookings', tint: '#E8E8E8', mark: 'OpenAI', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
+  grok: { id: 'grok', name: 'Grok Bot', maker: 'xAI', url: 'https://grok.com/', pitch: 'xAI’s agent: fast, up to the minute on the news', tint: '#C9D1D9', mark: 'Grok Bot', signIn: ['grok.com', 'x.ai', 'accounts.x.ai', 'x.com', 'accounts.google.com', 'appleid.apple.com'] },
+  muse: { id: 'muse', name: 'Muse', maker: 'Meta', url: 'https://muse.ai/', pitch: 'Meta’s agent: friendly, good with plans and people', tint: '#9844FF', mark: 'Meta AI', signIn: ['muse.ai', 'meta.com', 'meta.ai', 'facebook.com', 'instagram.com', 'accounts.google.com'] },
 }
 
 export const PARTNER_IDS = Object.keys(PARTNERS) as PartnerId[]
@@ -93,7 +97,7 @@ export const PARTNER_DOES = ['reading and sorting your email', 'research on the 
 export function partnerLine(id: string | null | undefined): string {
   const p = partnerOf(id)
   if (!p) return ''
-  return `The user's personal agent is ${p.name} (${p.maker}), one click away beside you in the notch. It is better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: for those, say so in one short line and offer to hand it over (the user can also press "Hand to ${p.name}"). You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
+  return `The user's personal agent is ${p.name} (${p.maker}), one click away beside you in the notch. It is better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to it with hand_to_agent (it opens beside the notch with the request typed in; the user presses Send there) and say so in one short line, instead of doing them yourself. You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
 }
 
 /** The text that goes into the agent's message box: the user's words, else Watson's latest answer, trimmed. */

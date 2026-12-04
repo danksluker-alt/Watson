@@ -345,7 +345,7 @@ export type SetupStep = {
   total: number
   question: string
   /** sub: a short second line; preview: a ▶ that plays it (voice characters). */
-  options: { value: string; label: string; on?: boolean; hint?: 'app'; sub?: string; preview?: boolean; /** Shown but not yet usable. */ off?: boolean }[]
+  options: { value: string; label: string; on?: boolean; hint?: 'app'; sub?: string; preview?: boolean; /** Shown but not yet usable. */ off?: boolean; /** An AI's logo (AgentMark name) before the label. */ mark?: string }[]
   multiple?: boolean
   /** A text box (name, API key) instead of, or with, the options. */
   input?: { placeholder: string; secret?: boolean }
@@ -467,7 +467,7 @@ export type UIState = {
   /** Watson's panel is popped out on the side (its own window): the notch stays small; answers show there. */
   companion?: boolean
   /** The personal agent beside Watson in the notch (Settings → AI apps), and whether its panel is open. */
-  partner?: { id: string; name: string; mark: string; open: boolean } | null
+  partner?: { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number } | null
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
   turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
@@ -656,6 +656,8 @@ export type Settings = {
   faceFinish: 'phosphor' | 'amber' | 'classic'
   /** A personal agent beside Watson in the notch (its web app opens from its logo): none, or a `PartnerId`. */
   partnerAgent: 'none' | 'duet' | 'dots' | 'grok' | 'muse'
+  /** How each agent looks in the notch: its logo, or a buddy the user dressed up (shared/buddy.ts), by agent id. */
+  partnerLooks?: Record<string, import('./buddy').BuddyLook>
   /** The face's head colour and its hat (Today → tap the face → the pen). */
   faceShell: FaceShell
   faceHat: FaceHat
@@ -1089,7 +1091,7 @@ export type WatsonAPI = {
   /** The text selected in the agent's page goes into Watson's box. */
   askWatsonAboutSelection: () => void
   onPartnerPage: (cb: (p: { loading: boolean; canBack?: boolean; failed?: boolean }) => void) => () => void
-  onPartnerMotion: (cb: (phase: 'grow' | 'leave') => void) => () => void
+  onPartnerMotion: (cb: (phase: 'grow' | 'leave' | 'typed') => void) => () => void
   /** Text handed from the agent's page into Watson's box. */
   onCompanionDraft: (cb: (text: string) => void) => () => void
   /** How the side window is moving: lifted off the dashboard, grown out of the notch, or leaving into it. */

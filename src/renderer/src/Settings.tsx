@@ -2,10 +2,12 @@
 import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
 import { play } from './sounds'
 import { SPOTIFY_CHANGED, SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
 import { PARTNER_DOES, PARTNER_IDS, PARTNERS, WATSON_DOES } from '@shared/partner'
+import { AgentMark } from './components/AgentMark'
+import { BuddyEditor } from './BuddyEditor'
 import { LightPreview } from './light/LightPreview'
 import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
@@ -806,14 +808,31 @@ export function SettingsPage() {
           label="Personal agent"
           hint={`Sits beside Watson in the notch. Its logo opens its own app; Watson's face opens Watson. It's best at ${PARTNER_DOES.slice(0, 3).join(', ')}; Watson stays best at ${WATSON_DOES.slice(0, 2).join(' and ')}.`}
         >
-          <div className="segmented light">
-            {(['none', ...PARTNER_IDS] as const).map((v) => (
-              <button key={v} className={(s.partnerAgent ?? 'none') === v ? 'on' : ''} onClick={() => save({ partnerAgent: v })}>
-                {v === 'none' ? 'None' : PARTNERS[v].name}
-              </button>
-            ))}
+          <div className="partner-pick" role="radiogroup" aria-label="Personal agent">
+            {(['none', ...PARTNER_IDS] as const).map((v) => {
+              const on = (s.partnerAgent ?? 'none') === v
+              return (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={on}
+                  className={on ? 'on' : ''}
+                  style={v === 'none' ? undefined : ({ '--tint': PARTNERS[v].tint } as CSSProperties)}
+                  title={v === 'none' ? 'Just Watson' : PARTNERS[v].pitch}
+                  onClick={() => save({ partnerAgent: v })}
+                >
+                  <span className="pp-mark">{v === 'none' ? <span className="pp-none" aria-hidden /> : <AgentMark name={PARTNERS[v].mark} size={30} />}</span>
+                  <span className="pp-name">{v === 'none' ? 'None' : PARTNERS[v].name}</span>
+                </button>
+              )
+            })}
           </div>
         </Row>
+        {s.partnerAgent && s.partnerAgent !== 'none' && (
+          <Row label="">
+            <BuddyEditor agent={s.partnerAgent} looks={s.partnerLooks} onChange={(partnerLooks) => save({ partnerLooks })} />
+          </Row>
+        )}
         {agentRows.map((a) => (
           <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : modesOf(a).length ? `Mac app · also ${modesOf(a).map((m) => m.name).join(', ')}` : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
             {s.defaultAgent === a.id ? (

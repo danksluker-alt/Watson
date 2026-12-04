@@ -5,6 +5,7 @@ import type { NeuralStatus, SetupStep } from '@shared/types'
 import { Bubble, Calendar, Check, Hand, Location, Mic, Monitor, Play } from '../components/Icons'
 import { SpotifyConnect } from './SpotifyConnect'
 import { Mascot } from '../components/Mascot'
+import { AgentMark } from '../components/AgentMark'
 import { play } from '../sounds'
 import type { Mood } from '@shared/mascot'
 
@@ -256,6 +257,7 @@ export function SetupCard({ data }: { data: SetupStep }) {
               <div key={o.value} className="setup-choice rich-wrap">
                 <button className="setup-choice rich" data-value={o.value} disabled={sent} onClick={() => send([o.value])}>
                   {data.id === 'look' && <span className={`shape-ic ${o.value}`} aria-hidden />}
+                  {data.id === 'agent' && (o.mark ? <AgentMark name={o.mark} size={30} /> : <span className="setup-just-watson" aria-hidden><Mascot mood="rest" size={30} still /></span>)}
                   <span className="rich-text">
                     <b>{o.label}</b>
                     <span>{o.sub}</span>

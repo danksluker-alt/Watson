@@ -40,7 +40,7 @@ test('the prompt line names the agent and what it does best; none = nothing', ()
   assert.match(partnerLine('muse'), /Muse \(Meta\)/)
   assert.match(partnerLine('duet'), /email/)
   assert.equal(partnerLine('duet'), partnerLine('duet'))
-  assert.equal(partnerOf('grok')?.name, 'Grok')
+  assert.equal(partnerOf('grok')?.name, 'Grok Bot')
   assert.equal(partnerOf('nope'), null)
 })
 
@@ -48,4 +48,11 @@ test('hand-over text: what was typed, else Watson’s last answer', () => {
   assert.equal(handText('  plan my trip ', 'old'), 'plan my trip')
   assert.equal(handText('', 'Here are three flights'), 'Here are three flights')
   assert.equal(handText(' ', undefined), '')
+})
+
+test('every agent has a pitch and a brand tint for the door', () => {
+  for (const p of Object.values(PARTNERS)) {
+    assert.ok(p.pitch.length > 10 && p.pitch.length < 70, p.id)
+    assert.match(p.tint, /^#[0-9A-F]{6}$/i)
+  }
 })

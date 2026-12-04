@@ -9,7 +9,7 @@ export type PermStepId = 'perm-voice' | 'perm-accessibility' | 'perm-calendar' |
 export const ROWS: PermStepId[] = ['perm-voice', 'perm-accessibility', 'perm-calendar', 'perm-location', 'perm-screen']
 
 /** Every step there can be, in the order they are asked. */
-export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'purpose', 'key', 'talk', 'wake', 'apps', 'music', 'permissions'] as const
+export const ORDER = ['intro', 'address', 'name', 'voice', 'look', 'purpose', 'key', 'talk', 'wake', 'apps', 'agent', 'music', 'permissions'] as const
 export type StepId = (typeof ORDER)[number]
 
 type Field = keyof PermissionStatus
@@ -60,6 +60,8 @@ export type PlanInput = {
   purposes?: Purpose[] | null
   /** Music apps on this Mac (the music step only when there is a choice). */
   musicApps?: number
+  /** Watson lives in the notch: the personal agent's door sits beside his face there, so setup offers one. */
+  notch?: boolean
 }
 
 /** "What will you use me for?": each purpose names the permissions it needs, so only those are asked. */
@@ -111,6 +113,7 @@ export function planSetup(i: PlanInput): StepId[] {
     wake: true,
     apps: i.hasAppChoices,
     purpose: true,
+    agent: Boolean(i.notch),
     music: (i.musicApps ?? 0) > 1,
     permissions: rowsToAsk(i).length > 0,
   }

@@ -2083,6 +2083,10 @@ async function partnerDoors() {
   await cp.fill('.cp-ask input', 'Find me a cheaper flight')
   await cp.click('.cp-hand')
   await until(async () => ((await app.evaluate(() => globalThis.__watsonPartner.box())) === 'Find me a cheaper flight' ? true : null), 8000)
+  // The bar says where it went (typed in, waiting for Send), and the door in the notch hops once.
+  await pb.waitForSelector('.pb-name small.typed', { timeout: 3000 })
+  assert((await overlay.evaluate(() => window.watson.getState())).partner?.handedAt, 'the door was not told it was handed something')
+  await winShot(pb, '161-partner-bar-typed').catch(() => {})
   // Agent → Watson: what you selected there goes into Watson's box.
   await app.evaluate(() => globalThis.__watsonPartner.select())
   await pb.click('.pb-btn[aria-label^="Ask Watson"]')
@@ -2093,7 +2097,11 @@ async function partnerDoors() {
   assert(!(await overlay.evaluate(() => window.watson.getState())).partner?.open, 'the state still says open')
   await cp.press('.cp-ask input', 'Escape')
   await until(async () => (!(await open()).watson ? true : null), 4000)
-  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgent: 'none' }))
+  // Dressed up: the agent as a buddy (a green frog with glasses and a beret) instead of its logo.
+  await overlay.evaluate(() => window.watson.setSettings({ partnerLooks: { dots: { style: 'buddy', shape: 'frog', color: '#93DB3A', eyes: 'specs', extra: 'beret' } } }))
+  await overlay.waitForSelector('.island.notch .partner-door .buddy', { timeout: 3000 })
+  await shot('162-partner-buddy')
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgent: 'none', partnerLooks: {} }))
   await until(async () => ((await overlay.evaluate(() => window.watson.getState())).partner == null ? true : null), 3000)
   return 'logo opened the agent, face opened Watson beside it; handed words both ways; Esc folded both back'
 }

@@ -276,14 +276,21 @@ or meeting name from your calendar, and the time.
   reminders on Today, blushes when you just say "thanks", celebrates days in a row (3, 7, 14, 30…), wears a Santa
   hat in Christmas week and a top hat at New Year (if you haven't picked a hat), and yawns if you come by late at
   night. Each plays once, nothing is spoken and no AI is used. Off in Settings → On the pill → Little surprises.
-- **A personal agent beside Watson:** pick Claude Duet, Dots (OpenAI), Grok or Muse (Meta) in Settings → AI apps →
-  Personal agent (or right-click the notch → Personal agent). Its logo sits next to Watson's face in the notch. The logo
+- **A personal agent beside Watson:** pick Claude Duet, Dots (OpenAI), Grok Bot or Muse (Meta) during setup (when Watson lives in
+  the notch) or in Settings → AI apps → Personal agent (or right-click the notch → Personal agent). Its logo sits next to Watson's face in the notch. The logo
   opens the agent's own web app at phone width, so it looks like its phone app; you sign in there once. Watson's face
   opens Watson's chat. With both open they hang side by side under the notch. The agent's logo in Watson's ask box puts
   your words (or Watson's last answer) into the agent's message box; the face button on the agent's bar puts what you
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
   itself after 10 minutes unused to save memory; you stay signed in.
+  - **No double work:** with an agent chosen, Watson no longer sorts or drafts email or reaches online accounts itself.
+    Ask Watson "triage my inbox" or "find me a cheaper flight" and it opens the agent with the request typed in; you
+    press Send there. Watson keeps what it does best: your screen and this Mac's apps.
+  - **Its look:** its real app icon, or a buddy you dress up (Settings → AI apps, under Personal agent → Buddy): a plush
+    cloud, frog, gumdrop, heart or bean, eight colours, five kinds of eyes (dots, googly, sleepy, glasses, shades) and an
+    extra (beret, beanie, antenna, bow, space helmet). It pops awake when its panel opens and hops when Watson types
+    something in for you.
 - On a big external display (wider than a laptop's), the pill and circle are drawn a little bigger, up to 15%.
 
 ## Quick messages

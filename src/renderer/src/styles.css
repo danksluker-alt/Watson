@@ -25465,16 +25465,15 @@ button.tb-row:hover,
 .partner-door {
   cursor: pointer;
   border-radius: 50%;
-  transition: transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1), filter 0.2s, box-shadow 0.3s;
+  transition: transform 0.24s cubic-bezier(0.3, 1.5, 0.5, 1), filter 0.2s;
 }
-.face-door:hover,
-.partner-door:hover {
+.face-door:hover {
   transform: scale(1.1);
   filter: brightness(1.15);
 }
 .face-door:active,
 .partner-door:active {
-  transform: scale(0.93);
+  transform: scale(0.92);
 }
 .partner-door {
   position: relative;
@@ -25486,14 +25485,67 @@ button.tb-row:hover,
   background: none;
   margin-left: 8px;
 }
+/* A bigger target than the logo, and the ring the open panel keeps (the agent's own colour). */
 .partner-door::after {
   content: '';
   position: absolute;
-  inset: -5px;
+  inset: -3px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tint) 0%, transparent);
+  transition: box-shadow 0.3s ease, opacity 0.3s;
+  pointer-events: none;
+}
+.partner-door:hover {
+  transform: translateY(1px) scale(1.12) rotate(-6deg);
+}
+.partner-door:hover::after {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tint) 45%, transparent), 0 0 12px color-mix(in srgb, var(--tint) 35%, transparent);
+}
+.partner-door.open::after {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tint) 85%, transparent), 0 0 10px color-mix(in srgb, var(--tint) 40%, transparent);
+}
+.door-mark {
+  display: grid;
+  place-items: center;
   border-radius: 50%;
 }
-.partner-door.open {
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 0 10px rgba(255, 255, 255, 0.25);
+.door-mark .agent-mark {
+  border-radius: 50% !important;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+/* Opening: the logo pops and turns once, like it's waking up. */
+.door-mark.opening {
+  animation: door-wake 0.62s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+@keyframes door-wake {
+  0% {
+    transform: scale(0.7) rotate(-90deg);
+  }
+  60% {
+    transform: scale(1.14) rotate(12deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+/* Watson typed something into it: a happy double hop. */
+.door-mark.handed {
+  animation: door-hop 0.7s cubic-bezier(0.3, 1.2, 0.5, 1) both;
+}
+@keyframes door-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateY(-3px) scale(1.08, 0.94);
+  }
+  45% {
+    transform: translateY(0) scale(0.96, 1.04);
+  }
+  65% {
+    transform: translateY(-1.5px);
+  }
 }
 .pill-core.pair > .partner-door {
   width: 28px;
@@ -25510,12 +25562,15 @@ button.tb-row:hover,
   flex-direction: column;
 }
 .pb-head {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   height: 46px;
   padding: 0 8px;
-  border-bottom: 0.5px solid var(--hairline);
+  /* A faint wash of the agent's colour behind its logo. */
+  background: radial-gradient(120px 60px at 70px 0, color-mix(in srgb, var(--tint) 16%, transparent), transparent 70%), #111114;
+  box-shadow: inset 0 -0.5px 0 rgba(255, 255, 255, 0.08);
   -webkit-app-region: drag;
   user-select: none;
   flex: none;
@@ -25528,14 +25583,22 @@ button.tb-row:hover,
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   padding-left: 4px;
+}
+.pb-logo {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--tint) 30%, transparent);
 }
 .pb-name {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
@@ -25545,6 +25608,24 @@ button.tb-row:hover,
   font-size: 10.5px;
   font-weight: 500;
   color: var(--label-3);
+  animation: pb-word 0.3s ease both;
+}
+.pb-name small.typed {
+  color: color-mix(in srgb, var(--tint) 70%, #fff);
+}
+@keyframes pb-word {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+    filter: blur(3px);
+  }
+}
+.pb-sep {
+  width: 0.5px;
+  height: 16px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.12);
+  flex: none;
 }
 .pb-btn {
   position: relative;
@@ -25558,15 +25639,44 @@ button.tb-row:hover,
   background: transparent;
   color: var(--label-2);
   cursor: pointer;
-  transition: background 0.18s, color 0.18s;
+  transition: background 0.18s, color 0.18s, transform 0.18s;
 }
 .pb-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.09);
   color: #fff;
 }
+.pb-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
 .pb-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.28;
   cursor: default;
+}
+/* While the page loads: a thin line of the agent's colour sweeping under the bar (only then). */
+.pb-loading {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pb-loading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tint) 90%, #fff), transparent);
+  animation: pb-sweep 1.1s ease-in-out infinite;
+}
+@keyframes pb-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
 }
 .pb-failed {
   flex: 1;
@@ -25574,12 +25684,34 @@ button.tb-row:hover,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
   font-size: 13px;
   color: var(--label-2);
 }
+.pb-failed b {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--label);
+}
+.pb-failed p {
+  margin: 0 0 8px;
+}
+.pb-failed-mark {
+  display: grid;
+  border-radius: 14px;
+  filter: grayscale(0.4);
+  opacity: 0.85;
+}
 .pb[data-motion='grow'] .pb-head > * {
   animation: pb-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pb[data-motion='grow'] .pb-head > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+.pb[data-motion='grow'] .pb-logo {
+  animation: door-wake 0.7s 0.08s cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 .pb[data-motion='leave'] .pb-head > * {
   opacity: 0;
@@ -25591,6 +25723,28 @@ button.tb-row:hover,
     opacity: 0;
     filter: blur(6px);
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  .door-mark.opening,
+  .door-mark.handed,
+  .pb[data-motion='grow'] .pb-logo,
+  .pb-loading::before {
+    animation: none;
+  }
+  .partner-door:hover {
+    transform: none;
+  }
+}
+/* Setup's "Just you, Watson" answer: his face where the others have a logo. */
+.setup-just-watson {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.setup-choice.rich .agent-mark {
+  flex: none;
 }
 /* "Hand to <agent>" in Watson's chat: the agent's logo on a quiet round button beside the mic. */
 .cp-hand {
@@ -25611,4 +25765,176 @@ button.tb-row:hover,
 }
 .cp-hand.sent {
   box-shadow: 0 0 0 1.5px rgba(120, 220, 160, 0.8);
+}
+
+/* Settings → AI apps → Personal agent: the agents as their app icons; the chosen one gets a ring of its colour. */
+.partner-pick {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.partner-pick button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: 62px;
+  padding: 6px 2px 5px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--label-2);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.partner-pick button:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--label);
+}
+.pp-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  transition: box-shadow 0.25s, transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pp-mark .agent-mark {
+  border-radius: 50% !important;
+}
+.partner-pick button:hover .pp-mark {
+  transform: scale(1.06);
+}
+.partner-pick button.on {
+  color: var(--label);
+}
+.partner-pick button.on .pp-mark {
+  box-shadow: 0 0 0 2px #1c1c1f, 0 0 0 3.5px var(--tint, rgba(255, 255, 255, 0.7));
+  animation: door-wake 0.55s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.pp-none {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 255, 255, 0.25);
+}
+.pp-name {
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .partner-pick button.on .pp-mark {
+    animation: none;
+  }
+}
+
+/* The agent's buddy (components/Buddy.tsx): eyes glance up when you point at it; a hat tips. Transitions only. */
+.buddy {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.buddy svg {
+  overflow: visible;
+}
+.buddy .b-eyes,
+.buddy .b-hat {
+  transition: transform 0.28s cubic-bezier(0.3, 1.5, 0.5, 1);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.partner-door:hover .buddy .b-eyes,
+.pp-tile:hover .buddy .b-eyes {
+  transform: translateY(-1.5px);
+}
+.partner-door:hover .buddy .b-hat {
+  transform: rotate(-8deg);
+}
+.buddy-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  display: grid;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #111;
+}
+.buddy-badge .agent-mark {
+  border-radius: 50% !important;
+}
+.pb-logo:has(.buddy) {
+  box-shadow: none;
+}
+
+/* Settings: the agent's look (BuddyEditor.tsx). Tiles of the buddy wearing each choice; the chosen one is ringed. */
+.buddy-editor {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.be-pick {
+  display: flex;
+  gap: 8px;
+}
+.be-parts {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  animation: pb-word 0.3s ease both;
+}
+.be-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pp-tile {
+  display: grid;
+  place-items: end center;
+  width: 52px;
+  height: 50px;
+  padding: 0 0 4px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  overflow: hidden;
+  transition: background 0.18s, box-shadow 0.2s;
+}
+.pp-tile:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.pp-tile.on {
+  background: color-mix(in srgb, var(--tint) 12%, rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 75%, transparent);
+}
+.pp-tile.big {
+  width: 92px;
+  height: 78px;
+  place-items: center;
+  gap: 4px;
+  padding: 8px 0 6px;
+  overflow: visible;
+  font-size: 11px;
+  color: var(--label-2);
+}
+.pp-tile.big.on {
+  color: var(--label);
+}
+.be-swatch {
+  width: 24px;
+  height: 24px;
+  margin: 3px;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2);
+  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.2s;
+}
+.be-swatch:hover {
+  transform: scale(1.1);
+}
+.be-swatch.on {
+  box-shadow: 0 0 0 2px #1c1c1f, 0 0 0 3.5px rgba(255, 255, 255, 0.85);
 }

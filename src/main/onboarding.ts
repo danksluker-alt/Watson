@@ -14,6 +14,7 @@ import { PURPOSES, USED_FOR, type Purpose } from './setupPlan'
 import { CHARACTERS, characterOf } from '../shared/voiceCharacters.ts'
 import type { AgentTarget, PermissionStatus, SetupStep, Settings } from '@shared/types'
 import { assistantOf, chooseAssistant } from '@shared/aiApps'
+import { PARTNER_IDS, PARTNERS, partnerOf, type PartnerId } from '@shared/partner'
 import { granted, isPermRow, missingFor, PERM_STEPS, planSetup, rowsToAsk, stepAfter, stepFrom, type PermKey, type PermStepId, type StepId } from './setupPlan'
 
 export type { PermKey }
@@ -162,7 +163,7 @@ export class Setup {
   }
 
   private planInput() {
-    return { hasApiKey: this.deps.hasApiKey(), perms: this.perms, hasAppChoices: this.appOptions.length > 0, wantsName: this.wantsName, agentsPicked: this.agentsPicked, purposes: this.purposes, musicApps: this.musicApps.length }
+    return { hasApiKey: this.deps.hasApiKey(), perms: this.perms, hasAppChoices: this.appOptions.length > 0, wantsName: this.wantsName, agentsPicked: this.agentsPicked, purposes: this.purposes, musicApps: this.musicApps.length, notch: this.deps.settings().pillShape === 'notch' }
   }
 
   private go(id: StepId) {
@@ -180,6 +181,15 @@ export class Setup {
     switch (id) {
       case 'intro':
         return { question: 'Hi, I’m Watson.', note: 'A few quick questions and I’m ready: about a minute.', features: FEATURES, options: [{ value: 'go', label: 'Let’s go' }] }
+      case 'agent':
+        return {
+          question: 'Would you like a personal agent beside me in the notch?',
+          note: 'It handles email, research and bookings on the web; I take care of your Mac.',
+          options: [
+            ...PARTNER_IDS.map((id) => ({ value: id, label: PARTNERS[id].name, sub: PARTNERS[id].pitch, mark: PARTNERS[id].mark })),
+            { value: 'none', label: 'Just you, Watson', sub: 'You can add one later in Settings' },
+          ],
+        }
       case 'music':
         if (this.musicConnect)
           return { question: 'Connect Spotify so I play exactly what you ask for?', spotify: true, options: [{ value: 'done', label: 'Continue' }] }
@@ -306,6 +316,9 @@ export class Setup {
           d.show(this.view())
           return true
         }
+        return false
+      case 'agent':
+        d.save({ partnerAgent: partnerOf(v) ? (v as PartnerId) : 'none' })
         return false
       case 'permissions':
         return true

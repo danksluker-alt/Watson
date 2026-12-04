@@ -11,6 +11,8 @@ import { notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@sh
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { partnerOf } from '@shared/partner'
+import { Buddy } from './components/Buddy'
 import type { UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
@@ -609,18 +611,25 @@ let lastYawn = 0
 
 /** The personal agent's door in the notch: its logo; a click hangs its web app from the notch (again = folds back). */
 function PartnerDoor({ partner, size }: { partner: NonNullable<UIState['partner']>; size: number }) {
+  // One-shot moments: a pop and spin as its panel opens, a little hop when Watson types something in for you.
+  // Keyed by the moment so each plays once; nothing moves at rest.
+  const tint = partnerOf(partner.id)?.tint ?? '#ffffff'
+  const fresh = partner.handedAt && Date.now() - partner.handedAt < 1500 ? partner.handedAt : 0
   return (
     <button
       className={`partner-door${partner.open ? ' open' : ''}`}
+      style={{ '--tint': tint } as CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation()
         window.watson.partnerToggle()
       }}
-      aria-label={`Open ${partner.name}`}
+      aria-label={partner.open ? `Close ${partner.name}` : `Open ${partner.name}`}
       title={partner.name}
     >
-      <AgentMark name={partner.mark} size={size} />
+      <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>
+        {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={size + 8} /> : <AgentMark name={partner.mark} size={size} />}
+      </span>
     </button>
   )
 }

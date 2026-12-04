@@ -1584,3 +1584,13 @@
   email/research/bookings/its accounts, Watson for the Mac. `UIState.partner`. e2e "Personal agent: …" (mock `/partner`,
   `WATSON_PARTNER_URL`, seam `__watsonPartner`). Dots lives in ChatGPT (chatgpt.com), Muse at muse.ai: check the exact
   pages on the real Mac.
+- Personal agent, round 2: real logos in `AgentMark` (OpenAI's mark drawn from its outline for ChatGPT/Dots; Meta AI =
+  `siMetaai`; Claude Duet and Grok Bot = their app icons drawn in `DUET_DRAW`/`GROKBOT_DRAW`; Grok = grok.com's icon, drawn
+  `GROK` fallback offline). `Partner.tint`/`pitch`; grok is named "Grok Bot". No double work: with a partner,
+  `PARTNER_DOES_TOOLS` (mail_triage, mail_draft, via_connected_ai) leave the tools and `hand_to_agent` (→ `host.handToAgent`
+  → `handToPartner`: fill, never Send; no box = clipboard) takes over; the prompt routes email/research/bookings/online
+  accounts there. Setup step `agent` (only when `notch`, after `apps`; options carry `mark`). Door/bar motion: `door-wake`
+  on open, `door-hop` on `partner.handedAt`, bar "Typed in · press Send" on `partner:motion` 'typed', a loading sweep only
+  while loading. Buddy (`src/shared/buddy.ts`, `components/Buddy.tsx`, setting `partnerLooks` by agent, `cleanLook` on
+  read, `UIState.partner.look`): plush shapes, fuzzy edge only ≥28 px, a logo badge; `BuddyEditor.tsx` in Settings;
+  review page `#buddies`. Deliberately unlike Watson's retro face.
