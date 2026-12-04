@@ -63,7 +63,7 @@ import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel } from './partnerPanel'
-import { handText, hangRects, PARTNERS, partnerOf, type PartnerId } from '@shared/partner'
+import { chosenPartners, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -1661,10 +1661,20 @@ const companion = new Companion(
 
 // ---------------- Two doors in the notch: Watson's face and the personal agent's logo ----------------
 
+/** Which agent's page the panel shows (one at a time; its door has the ring). Null = the first one. */
+let activePartner: PartnerId | null = null
+/** When Watson last typed into each agent's box (its door hops once). */
+const handedAt: Record<string, number> = {}
+const partnersNow = () => chosenPartners(getSettings())
+const activeNow = () => {
+  const list = partnersNow()
+  return activePartner && list.includes(activePartner) ? activePartner : list[0] ?? null
+}
+
 /** The personal agent's web app in a phone-sized panel (src/main/partnerPanel.ts). */
 const partnerPanel = new PartnerPanel(
   makeWindow,
-  () => partnerOf(getSettings().partnerAgent),
+  () => partnerOf(activeNow()),
   notchRect,
   (open) => {
     syncPartnerState(open)
@@ -1674,11 +1684,14 @@ const partnerPanel = new PartnerPanel(
   (p) => process.env.WATSON_PARTNER_URL || p.url,
 )
 
-function syncPartnerState(open = partnerPanel.isOpen, handedAt = store.state.partner?.handedAt) {
-  const p = partnerOf(getSettings().partnerAgent)
-  const next = p ? { id: p.id, name: p.name, mark: p.mark, open, look: cleanLook(getSettings().partnerLooks?.[p.id], p.id), ...(handedAt ? { handedAt } : {}) } : null
-  const cur = store.state.partner
-  if (JSON.stringify(cur ?? null) !== JSON.stringify(next)) store.set({ partner: next })
+function syncPartnerState(open = partnerPanel.isOpen) {
+  const s = getSettings()
+  const active = activeNow()
+  const next = partnersNow().map((id) => {
+    const p = PARTNERS[id]
+    return { id, name: p.name, mark: p.mark, open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}) }
+  })
+  if (JSON.stringify(store.state.partners ?? []) !== JSON.stringify(next)) store.set({ partners: next })
 }
 
 /** Where the open panels hang right now (one centred, two side by side). */
@@ -1704,28 +1717,51 @@ function toggleWatsonPanel() {
   if (partnerPanel.isOpen && r.partner) partnerPanel.open(r.partner)
 }
 
-/** The agent's logo: its web app hangs from the notch (again = it folds back). */
-function togglePartner() {
-  if (!partnerOf(getSettings().partnerAgent)) return openSettings()
-  if (partnerPanel.isOpen) return partnerPanel.close()
+/**
+ * An agent's door: its web app hangs from the notch (its door again = it folds back; another agent's door = the panel
+ * switches to that one). No agent chosen yet: the island's "add an agent" picker opens instead.
+ */
+function togglePartner(id?: string) {
+  const list = partnersNow()
+  if (!list.length) return setAgentPicker(true)
+  const want = id && list.includes(id as PartnerId) ? (id as PartnerId) : activeNow()!
+  if (partnerPanel.isOpen && want === activeNow()) return partnerPanel.close()
+  const switching = partnerPanel.isOpen
+  activePartner = want
+  if (switching) {
+    partnerPanel.switched()
+    syncPartnerState()
+    return
+  }
   const r = doorRects({ watson: companion.isHung, partner: true })
   if (r.partner) partnerPanel.open(r.partner)
   if (companion.isHung && r.watson) companion.rehang(r.watson)
   console.log('[watson] personal agent open')
 }
 
-/** "Hand to <agent>": the typed words (else Watson's last answer) go into the agent's message box. Never sent by us. */
-async function handToPartner(typed: string): Promise<boolean> {
-  if (!partnerOf(getSettings().partnerAgent)) return false
+/** The + beside the agents: a picker in the island itself (tap an agent to add or take it away). */
+function setAgentPicker(open: boolean) {
+  if (Boolean(store.state.agentPicker) === open) return
+  store.set({ agentPicker: open, ...(open ? { expanded: false } : {}) })
+}
+
+/** "Hand to <agent>": the typed words (else Watson's last answer) go into that agent's message box. Never sent by us. */
+async function handToPartner(typed: string, id?: string): Promise<boolean> {
+  const list = partnersNow()
+  if (!list.length) return false
+  const want = id && list.includes(id as PartnerId) ? (id as PartnerId) : activeNow()!
   const last = [...history.get().turns].reverse().find((t) => t.watson?.trim())?.watson
   const text = withoutSecrets(handText(typed, store.state.reply?.trim() || last))
   if (!text) return false
-  if (!partnerPanel.isOpen) togglePartner()
+  if (!partnerPanel.isOpen || activeNow() !== want) togglePartner(want)
   const ok = await partnerPanel.fill(text)
   // No box (signed out, a page still loading): the words wait on the clipboard so nothing is lost.
   if (!ok) clipboard.writeText((ownClip = text))
-  else syncPartnerState(partnerPanel.isOpen, Date.now())
-  console.log(`[watson] handed to the personal agent: ${ok ? 'in its box' : 'no box found'}`)
+  else {
+    handedAt[want] = Date.now()
+    syncPartnerState()
+  }
+  console.log(`[watson] handed to a personal agent: ${ok ? 'in its box' : 'no box found'}`)
   return ok
 }
 
@@ -1805,14 +1841,17 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
     { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
   ]
   if (where === 'pill') items.push({ label: 'Move or reshape', click: () => store.set({ arranging: true }) })
-  // The personal agent beside Watson in the notch: pick one (or none) right here.
+  // Personal agents beside Watson in the notch (up to three): tick them on or off right here.
+  const chosen = chosenPartners(s)
   items.push({
-    label: 'Personal agent',
-    submenu: [
-      ...Object.values(PARTNERS).map((p) => ({ label: `${p.name} · ${p.maker}`, type: 'radio' as const, checked: s.partnerAgent === p.id, click: () => setSettings({ partnerAgent: p.id as PartnerId }) })),
-      { type: 'separator' as const },
-      { label: 'None', type: 'radio' as const, checked: s.partnerAgent === 'none', click: () => setSettings({ partnerAgent: 'none' }) },
-    ],
+    label: 'Personal agents',
+    submenu: Object.values(PARTNERS).map((p) => ({
+      label: `${p.name} · ${p.maker}`,
+      type: 'checkbox' as const,
+      checked: chosen.includes(p.id),
+      enabled: chosen.includes(p.id) || chosen.length < 3,
+      click: () => setSettings({ partnerAgents: toggledList(chosen, p.id) }),
+    })),
   })
   if (where === 'tray' && pinned.list().length) items.push({ label: 'Remove pinned widgets', click: () => { pinned.removeKind('all'); buildTrayMenu() } })
   items.push({ type: 'separator' }, { label: 'Settings…', accelerator: 'Command+,', registerAccelerator: false, click: () => openSettings() })
@@ -1868,7 +1907,7 @@ store.on('change', pushState)
  */
 let escHeld = false
 function syncEscape(s: UIState) {
-  const want = (s.phase !== 'idle' || Boolean(s.toolbox)) && app.isReady()
+  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker)) && app.isReady()
   if (want === escHeld) return
   escHeld = want
   if (!want) return globalShortcut.unregister('Escape')
@@ -2038,8 +2077,11 @@ function setSettings(patch: Partial<Settings>): Settings {
   if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish || next.faceShell !== store.state.faceShell || next.faceHat !== store.state.faceHat || (next.faceExtras ?? []).join() !== (store.state.faceExtras ?? []).join())
     store.set({ face: next.mascot, faceFinish: next.faceFinish, faceShell: next.faceShell, faceHat: next.faceHat, faceExtras: next.faceExtras ?? [] })
   if (next.delight !== store.state.delight) store.set({ delight: next.delight })
-  if (next.partnerAgent !== prev.partnerAgent) {
-    partnerPanel.switched()
+  const agentsBefore = chosenPartners(prev).join()
+  if (chosenPartners(next).join() !== agentsBefore) {
+    // The one showing was taken away: the panel moves to the next one, or folds back when none is left.
+    if (activePartner && !chosenPartners(next).includes(activePartner)) activePartner = null
+    if (partnerPanel.isOpen) partnerPanel.switched()
     syncPartnerState()
   } else if (JSON.stringify(next.partnerLooks ?? {}) !== JSON.stringify(prev.partnerLooks ?? {})) syncPartnerState()
   syncNeural(next)
@@ -3503,10 +3545,11 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       offerVault(docs)
       return 'Offered to read it: the card waits for their Yes.'
     },
-    handToAgent: async (text) => {
-      const p = partnerOf(getSettings().partnerAgent)
-      if (!p) return 'No personal agent is set up (Settings → AI apps → Personal agent).'
-      const ok = await handToPartner(text)
+    handToAgent: async (text, agent) => {
+      const list = chosenPartners(getSettings())
+      if (!list.length) return 'No personal agent is set up: tell the user they can add one with the + beside Watson in the notch.'
+      const p = PARTNERS[agent && list.includes(agent as PartnerId) ? (agent as PartnerId) : list[0]]
+      const ok = await handToPartner(text, p.id)
       return ok
         ? `${p.name} is open beside the notch with the request typed in its box. Nothing is sent: tell the user it's ready for them to press Send there.`
         : `${p.name} is open beside the notch, but its message box wasn't found (it may need them to sign in). Tell the user, and that the request is on the clipboard.`
@@ -6342,7 +6385,12 @@ function registerIpc() {
   })
   ipcMain.on('companion:back', () => companion.back())
   ipcMain.on('watson:panel', () => toggleWatsonPanel())
-  ipcMain.on('partner:toggle', () => togglePartner())
+  ipcMain.on('partner:toggle', (_e, id: unknown) => togglePartner(typeof id === 'string' ? id : undefined))
+  ipcMain.on('agents:picker', (_e, open: unknown) => setAgentPicker(Boolean(open)))
+  ipcMain.on('agents:pick', (_e, id: unknown) => {
+    if (typeof id !== 'string' || !partnerOf(id)) return
+    setSettings({ partnerAgents: toggledList(chosenPartners(getSettings()), id as PartnerId) })
+  })
   ipcMain.on('partner:action', (_e, what: string) => {
     if (what === 'reload') partnerPanel.reload()
     else if (what === 'back') partnerPanel.back()
@@ -6352,7 +6400,7 @@ function registerIpc() {
       if (url) void shell.openExternal(url)
     }
   })
-  ipcMain.handle('partner:hand', (_e, text: unknown) => handToPartner(String(text ?? '').slice(0, 8000)))
+  ipcMain.handle('partner:hand', (_e, text: unknown, id: unknown) => handToPartner(String(text ?? '').slice(0, 8000), typeof id === 'string' ? id : undefined))
   ipcMain.on('partner:askWatson', () => void askWatsonAboutSelection())
   ipcMain.on('setup:answer', (_e, stepId: string, values: string[], text?: string) => void setup.answer(String(stepId), Array.isArray(values) ? values.map(String) : [], String(text ?? '').slice(0, 400)))
   ipcMain.on('setup:start', () => void setup.start())

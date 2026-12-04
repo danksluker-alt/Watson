@@ -5,7 +5,7 @@ import { SPOTIFY_CHANGED, SpotifyConnect, SpotifyOverride } from './widgets/Spot
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
-import { PARTNER_DOES, PARTNER_IDS, PARTNERS, WATSON_DOES } from '@shared/partner'
+import { chosenPartners, MAX_PARTNERS, PARTNER_DOES, PARTNER_IDS, PARTNERS, togglePartner, WATSON_DOES, type PartnerId } from '@shared/partner'
 import { AgentMark } from './components/AgentMark'
 import { BuddyEditor } from './BuddyEditor'
 import { LightPreview } from './light/LightPreview'
@@ -173,6 +173,63 @@ function SpotifyRow() {
     <Row label="Spotify connection" hint="Plays exactly the song, album or episode you ask for (Spotify Premium). Without it, Watson uses the Spotify app.">
       <SpotifyConnect />
     </Row>
+  )
+}
+
+/**
+ * Personal agents beside Watson in the notch: tap to add (up to three, in the order tapped) or take away; then how each
+ * one looks (its logo or a buddy), one agent at a time.
+ */
+function AgentsSetting({ s, save }: { s: Settings; save: (patch: Partial<Settings>) => void }) {
+  const chosen = chosenPartners(s)
+  const [lookFor, setLookFor] = useState<string | null>(null)
+  const editing = lookFor && chosen.includes(lookFor as PartnerId) ? lookFor : chosen[0]
+  return (
+    <>
+      <Row label="Personal agents" hint={`Up to three, beside Watson in the notch. Each logo opens its own app; Watson's face opens Watson. They're best at ${PARTNER_DOES.slice(0, 3).join(', ')}; Watson stays best at ${WATSON_DOES.slice(0, 2).join(' and ')}.`}>
+        <div className="partner-pick" role="group" aria-label="Personal agents">
+          {PARTNER_IDS.map((v) => {
+            const on = chosen.includes(v)
+            const full = !on && chosen.length >= MAX_PARTNERS
+            return (
+              <button
+                key={v}
+                role="checkbox"
+                aria-checked={on}
+                disabled={full}
+                className={on ? 'on' : ''}
+                style={{ '--tint': PARTNERS[v].tint } as CSSProperties}
+                title={full ? 'Three is the most: take one away first' : PARTNERS[v].pitch}
+                onClick={() => save({ partnerAgents: togglePartner(chosen, v) })}
+              >
+                <span className="pp-mark">
+                  <AgentMark name={PARTNERS[v].mark} size={30} />
+                  {on && <span className="pp-order">{chosen.indexOf(v) + 1}</span>}
+                </span>
+                <span className="pp-name">{PARTNERS[v].name}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Row>
+      {editing && (
+        <Row label="">
+          <div className="agents-look">
+            {chosen.length > 1 && (
+              <div className="agents-look-tabs" role="tablist">
+                {chosen.map((id) => (
+                  <button key={id} role="tab" aria-selected={id === editing} className={id === editing ? 'on' : ''} onClick={() => setLookFor(id)}>
+                    <AgentMark name={PARTNERS[id].mark} size={16} />
+                    {PARTNERS[id].name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <BuddyEditor agent={editing} looks={s.partnerLooks} onChange={(partnerLooks) => save({ partnerLooks })} />
+          </div>
+        </Row>
+      )}
+    </>
   )
 }
 
@@ -804,35 +861,7 @@ export function SettingsPage() {
       </Group>
 
       <Group title="AI apps" icon={<Sparkle size={11} />} tone="purple">
-        <Row
-          label="Personal agent"
-          hint={`Sits beside Watson in the notch. Its logo opens its own app; Watson's face opens Watson. It's best at ${PARTNER_DOES.slice(0, 3).join(', ')}; Watson stays best at ${WATSON_DOES.slice(0, 2).join(' and ')}.`}
-        >
-          <div className="partner-pick" role="radiogroup" aria-label="Personal agent">
-            {(['none', ...PARTNER_IDS] as const).map((v) => {
-              const on = (s.partnerAgent ?? 'none') === v
-              return (
-                <button
-                  key={v}
-                  role="radio"
-                  aria-checked={on}
-                  className={on ? 'on' : ''}
-                  style={v === 'none' ? undefined : ({ '--tint': PARTNERS[v].tint } as CSSProperties)}
-                  title={v === 'none' ? 'Just Watson' : PARTNERS[v].pitch}
-                  onClick={() => save({ partnerAgent: v })}
-                >
-                  <span className="pp-mark">{v === 'none' ? <span className="pp-none" aria-hidden /> : <AgentMark name={PARTNERS[v].mark} size={30} />}</span>
-                  <span className="pp-name">{v === 'none' ? 'None' : PARTNERS[v].name}</span>
-                </button>
-              )
-            })}
-          </div>
-        </Row>
-        {s.partnerAgent && s.partnerAgent !== 'none' && (
-          <Row label="">
-            <BuddyEditor agent={s.partnerAgent} looks={s.partnerLooks} onChange={(partnerLooks) => save({ partnerLooks })} />
-          </Row>
-        )}
+        <AgentsSetting s={s} save={save} />
         {agentRows.map((a) => (
           <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : modesOf(a).length ? `Mac app · also ${modesOf(a).map((m) => m.name).join(', ')}` : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
             {s.defaultAgent === a.id ? (

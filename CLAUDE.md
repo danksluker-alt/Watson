@@ -1594,3 +1594,13 @@
   while loading. Buddy (`src/shared/buddy.ts`, `components/Buddy.tsx`, setting `partnerLooks` by agent, `cleanLook` on
   read, `UIState.partner.look`): plush shapes, fuzzy edge only ≥28 px, a logo badge; `BuddyEditor.tsx` in Settings;
   review page `#buddies`. Deliberately unlike Watson's retro face.
+- Up to three agents (`MAX_PARTNERS`; setting `partnerAgents` in pick order, `chosenPartners` also reads the old
+  `partnerAgent`; `togglePartner` refuses a fourth). `UIState.partners` (`PartnerDoorState`: id/name/mark/open/look/handedAt)
+  replaced `partner`; `activePartner` in index.ts = whose page the one PartnerPanel shows (a second door switches it).
+  Default = Watson alone. The + (`AddDoor`) shows only on hover with fewer than three → `agents:picker` → island mode
+  `agents` (`AgentPicker.tsx`, 420 wide, Esc/Done close; global Esc held while open). Placement: notch without a camera =
+  `.door-row` after the face (`.solo` with no agent: zero width, the face stays exactly centred); camera notch =
+  `.door-row.wing` in the right wing (both wings grow by `doorExtra`; with no agent the + goes on the inner side so the
+  face keeps its corner); pill/circle = `.satellites` (38 px black islands beside the island, any time it's a pill, + on
+  hover). `hand_to_agent` takes `agent` when several. Settings: `.pp-order` numbers, `.agents-look-tabs`. e2e "Personal
+  agents: …" (163–167 shots).

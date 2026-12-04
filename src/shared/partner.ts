@@ -32,6 +32,26 @@ export const PARTNERS: Record<PartnerId, Partner> = {
 
 export const PARTNER_IDS = Object.keys(PARTNERS) as PartnerId[]
 
+/** Up to three agents can sit beside Watson (more would crowd the notch). */
+export const MAX_PARTNERS = 3
+
+/**
+ * The agents the user chose, in their order (setting `partnerAgents`; the older single `partnerAgent` is read once as a
+ * list of one). Unknown ids and repeats are dropped; at most MAX_PARTNERS.
+ */
+export function chosenPartners(s: { partnerAgents?: unknown; partnerAgent?: unknown }): PartnerId[] {
+  const raw = Array.isArray(s.partnerAgents) ? s.partnerAgents : s.partnerAgent && s.partnerAgent !== 'none' ? [s.partnerAgent] : []
+  const out: PartnerId[] = []
+  for (const id of raw) if (typeof id === 'string' && id in PARTNERS && !out.includes(id as PartnerId)) out.push(id as PartnerId)
+  return out.slice(0, MAX_PARTNERS)
+}
+
+/** Adds an agent at the end, or takes it away if it's there; a fourth is refused (the list stays as it was). */
+export function togglePartner(list: PartnerId[], id: PartnerId): PartnerId[] {
+  if (list.includes(id)) return list.filter((x) => x !== id)
+  return list.length >= MAX_PARTNERS ? list : [...list, id]
+}
+
 export function partnerOf(id: string | null | undefined): Partner | null {
   return id && id in PARTNERS ? PARTNERS[id as PartnerId] : null
 }
@@ -94,10 +114,12 @@ export const WATSON_DOES = [
 export const PARTNER_DOES = ['reading and sorting your email', 'research on the web', 'bookings and shopping (with your OK)', 'your online accounts it connects to', 'long jobs while you’re away']
 
 /** One line for Watson's system prompt (built only from settings, so the prompt cache holds). */
-export function partnerLine(id: string | null | undefined): string {
-  const p = partnerOf(id)
-  if (!p) return ''
-  return `The user's personal agent is ${p.name} (${p.maker}), one click away beside you in the notch. It is better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to it with hand_to_agent (it opens beside the notch with the request typed in; the user presses Send there) and say so in one short line, instead of doing them yourself. You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
+export function partnerLine(ids: string | string[] | null | undefined): string {
+  const list = (Array.isArray(ids) ? ids : [ids]).map(partnerOf).filter((p): p is Partner => Boolean(p))
+  if (!list.length) return ''
+  const names = list.map((p) => `${p.name} (${p.maker}, id ${p.id})`).join(', ')
+  const who = list.length === 1 ? `The user's personal agent is ${names}` : `The user's personal agents are ${names}`
+  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (it opens beside the notch with the request typed in; the user presses Send there) and say so in one short line, instead of doing them yourself. You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
 }
 
 /** The text that goes into the agent's message box: the user's words, else Watson's latest answer, trimmed. */

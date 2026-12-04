@@ -283,9 +283,11 @@ const api: WatsonAPI = {
   },
   companionBack: () => ipcRenderer.send('companion:back'),
   watsonPanel: () => ipcRenderer.send('watson:panel'),
-  partnerToggle: () => ipcRenderer.send('partner:toggle'),
+  partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
+  agentPicker: (open) => ipcRenderer.send('agents:picker', open),
+  pickAgent: (id) => ipcRenderer.send('agents:pick', id),
   partnerAction: (what) => ipcRenderer.send('partner:action', what),
-  handToPartner: (text) => ipcRenderer.invoke('partner:hand', text),
+  handToPartner: (text, id) => ipcRenderer.invoke('partner:hand', text, id),
   askWatsonAboutSelection: () => ipcRenderer.send('partner:askWatson'),
   onPartnerPage: (cb) => {
     const h = (_e: unknown, v: { loading: boolean; canBack?: boolean; failed?: boolean }) => cb(v)

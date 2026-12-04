@@ -11,9 +11,10 @@ import { notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@sh
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { partnerOf } from '@shared/partner'
+import { MAX_PARTNERS, partnerOf } from '@shared/partner'
+import { AgentPicker } from './AgentPicker'
 import { Buddy } from './components/Buddy'
-import type { UIState } from '@shared/types'
+import type { PartnerDoorState, UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
 import { AppMark } from './components/AppMark'
@@ -610,7 +611,7 @@ function useApproach(): boolean {
 let lastYawn = 0
 
 /** The personal agent's door in the notch: its logo; a click hangs its web app from the notch (again = folds back). */
-function PartnerDoor({ partner, size }: { partner: NonNullable<UIState['partner']>; size: number }) {
+function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: number }) {
   // One-shot moments: a pop and spin as its panel opens, a little hop when Watson types something in for you.
   // Keyed by the moment so each plays once; nothing moves at rest.
   const tint = partnerOf(partner.id)?.tint ?? '#ffffff'
@@ -622,7 +623,7 @@ function PartnerDoor({ partner, size }: { partner: NonNullable<UIState['partner'
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation()
-        window.watson.partnerToggle()
+        window.watson.partnerToggle(partner.id)
       }}
       aria-label={partner.open ? `Close ${partner.name}` : `Open ${partner.name}`}
       title={partner.name}
@@ -630,6 +631,24 @@ function PartnerDoor({ partner, size }: { partner: NonNullable<UIState['partner'
       <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>
         {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={size + 8} /> : <AgentMark name={partner.mark} size={size} />}
       </span>
+    </button>
+  )
+}
+
+/** The + beside Watson's marks (on hover, while fewer than three agents sit there): opens the island's agent picker. */
+function AddDoor({ first }: { first: boolean }) {
+  return (
+    <button
+      className="add-door"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        window.watson.agentPicker(true)
+      }}
+      aria-label={first ? 'Add a personal agent' : 'Add another agent'}
+      title={first ? 'Add a personal agent' : 'Add another agent'}
+    >
+      <Plus size={11} />
     </button>
   )
 }
@@ -790,12 +809,15 @@ export function Overlay() {
   // Esc with the toolbox open closes only the toolbox (an answer under it stays).
   const toolboxShown = useRef(false)
   toolboxShown.current = Boolean(s && modeOf(s) === 'toolbox')
+  const pickerShown = useRef(false)
+  pickerShown.current = Boolean(s && modeOf(s) === 'agents')
   // The same for the teleprompter: Esc closes only it.
   const prompterShown = useRef(false)
   prompterShown.current = Boolean(s && modeOf(s) === 'prompter')
   useEffect(() => {
     const escape = () => {
       if (toolboxShown.current) return window.watson.toolbox.open(false)
+      if (pickerShown.current) return window.watson.agentPicker(false)
       if (prompterShown.current) return window.watson.prompter.close()
       flushOpenDraft?.()
       window.watson.setArranging(false)
@@ -916,8 +938,17 @@ export function Overlay() {
   // face becomes the live talk button, so both corners mirror each other.
   // Two doors in a resting notch: Watson's face opens Watson's own chat under the notch, the personal agent's logo (when one
   // is chosen) opens its web app beside it. Hovering keeps them as they are (no dashboard/live swap on a real notch).
-  const doors = notch && mode === 'pill' && circle && !peek && !s.veiled
-  const partner = doors && s.partner ? s.partner : null
+  const resting = mode === 'pill' && circle && !peek && !s.veiled && !s.arranging
+  const doors = notch && resting
+  const agents = s.partners ?? []
+  const doorAgents = doors ? agents : []
+  const partner = doorAgents.length > 0
+  // The + to add an agent shows only when you point at Watson (the default is Watson alone, nothing extra at rest).
+  const canAdd = resting && hover && agents.length < MAX_PARTNERS
+  const addInNotch = notch && canAdd
+  // Beside a pill or circle the agents are islands of their own: they stay whenever Watson's is a pill (words or not).
+  const besidePill = !notch && mode === 'pill' && !s.veiled && !s.arranging
+  const addBeside = besidePill && hover && agents.length < MAX_PARTNERS
   const pairQuick = quick && realNotch && circle && !peek && !partner
   // With words in the pill, Watson's mark (the orb or the face) is also a way to the dashboard; at rest a click
   // on the circle still talks (the dashboard button shows on hover).
@@ -953,9 +984,19 @@ export function Overlay() {
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
   // The words need more room than the widest pill gives (pillWidth stops at 360).
-  const width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
+  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
+  // Agents in the notch take room: beside a camera the right wing holds them (both wings grow alike, so the notch stays
+  // centred on the camera); without one they sit in a row after Watson's face.
+  const DOOR = realNotch ? 26 : 24
+  const doorSlots = doorAgents.length + (addInNotch ? 1 : 0)
+  const doorExtra = !doors || !doorSlots
+    ? 0
+    : realNotch
+      ? 2 * Math.max(0, ((doorAgents.length || 1) + (addInNotch ? 1 : 0)) * DOOR + 12 - (nw.rest - (s.layout.housing ?? 0)) / 2)
+      : Math.max(0, 30 + doorSlots * DOOR + 2 * (NOTCH_RADIUS.rest + 6) - nw.rest)
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
-  const restWidth = width - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
+  width += doorExtra
+  const restWidth = width - doorExtra - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, cx - width / 2))
   const up = s.layout.dir === 'up'
@@ -1020,7 +1061,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' || mode === 'agents' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1329,45 +1370,59 @@ export function Overlay() {
                     )}
                   </AnimatePresence>
                   {/* Watson's face on the other side of the orb: after the words in a pill, at the far end of a notch at rest. */}
-                  {partner && (
-                    <PartnerDoor partner={partner} size={realNotch ? 20 : 17} />
-                  )}
+                  {(() => {
+                    const ends = (
+                      <>
                   {face && !faceOnly && !(partner && realNotch) && (notch || !circle) && !(notch && peek) && !faceAside && (
-                    <span
-                      {...(toDash ?? {})}
-                      {...(!pairQuick && faceDoor ? faceDoor : {})}
-                      className={`pill-face-slot${toDash ? ' to-dash' : ''}${pairQuick ? ' pair-btn pair-live' : ''}`}
-                      {...(pairQuick
-                        ? {
-                            role: 'button',
-                            'aria-label': 'Talk live',
-                            title: 'Talk live',
-                            onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
-                            onClick: (e: { stopPropagation(): void }) => {
-                              e.stopPropagation()
-                              window.watson.talkLive('')
-                            },
-                          }
-                        : {})}
-                    >
-                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
-                    </span>
-                  )}
-                  {/* A real notch with the face turned off: the right corner is still live talk on hover. */}
-                  {!face && pairQuick && (
-                    <button
-                      className="pair-btn pair-dash pair-live-wave"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        window.watson.talkLive('')
-                      }}
-                      aria-label="Talk live"
-                      title="Talk live"
-                    >
-                      <Wave size={13} />
-                    </button>
-                  )}
+                        <span
+                          {...(toDash ?? {})}
+                          {...(!pairQuick && faceDoor ? faceDoor : {})}
+                          className={`pill-face-slot${toDash ? ' to-dash' : ''}${pairQuick ? ' pair-btn pair-live' : ''}`}
+                          {...(pairQuick
+                            ? {
+                                role: 'button',
+                                'aria-label': 'Talk live',
+                                title: 'Talk live',
+                                onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
+                                onClick: (e: { stopPropagation(): void }) => {
+                                  e.stopPropagation()
+                                  window.watson.talkLive('')
+                                },
+                              }
+                            : {})}
+                        >
+                          <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
+                        </span>
+                      )}
+                      {/* A real notch with the face turned off: the right corner is still live talk on hover. */}
+                      {!face && pairQuick && (
+                        <button
+                          className="pair-btn pair-dash pair-live-wave"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            window.watson.talkLive('')
+                          }}
+                          aria-label="Talk live"
+                          title="Talk live"
+                        >
+                          <Wave size={13} />
+                        </button>
+                      )}
+                      </>
+                    )
+                    if (!partner && !addInNotch) return ends
+                    // The agents (and the + while pointing at Watson) in one row: the right wing beside a camera, after
+                    // the face without one. With no agents yet the + joins Watson's own mark.
+                    return (
+                      <span className={`door-row${realNotch ? ' wing' : partner ? '' : ' solo'}`}>
+                        {/* Beside a camera with no agent yet, the + goes on the inner side: the face keeps its corner. */}
+                        {addInNotch && !partner && realNotch && <AddDoor first />}
+                        {partner ? doorAgents.map((p) => <PartnerDoor key={p.id} partner={p} size={realNotch ? 20 : 18} />) : ends}
+                        {addInNotch && (partner || !realNotch) && <AddDoor first={!agents.length} />}
+                      </span>
+                    )
+                  })()}
                 </span>
                 <AnimatePresence initial={false}>
                   {quick && !circle && shown?.tone === 'music' && shown.music && (
@@ -1634,6 +1689,12 @@ export function Overlay() {
               </motion.div>
             )}
 
+            {mode === 'agents' && (
+              <motion.div key="agents" data-layer="agents" ref={contentRef} style={layer(WIDTH.agents)} {...contentMotion}>
+                <AgentPicker s={s} />
+              </motion.div>
+            )}
+
             {mode === 'prompter' && (
               <motion.div key="prompter" data-layer="prompter" ref={contentRef} style={layer(WIDTH.prompter)} {...contentMotion}>
                 <Prompter s={s} />
@@ -1779,6 +1840,41 @@ export function Overlay() {
           </AnimatePresence>
         </div>
       </motion.div>
+      {/* Pill and circle (no notch): the agents float beside Watson as their own little islands, like a split Dynamic
+          Island. Same height, same black, the same spring; the + joins them while you point at Watson. */}
+      <AnimatePresence>
+        {besidePill && !handedOver && (agents.length > 0 || addBeside) && (() => {
+          const items = agents.length + (addBeside ? 1 : 0)
+          const room = items * 38 + (items - 1) * 6
+          const rightSide = left + width + 8 + room <= window.innerWidth - 8
+          return (
+            <motion.div
+              key="satellites"
+              className="satellites"
+              style={up ? { bottom: 4, top: 'auto' } : { top: 4, bottom: 'auto' }}
+              initial={{ opacity: 0, scale: 0.6, left: rightSide ? left + width - 30 : left - room + 30 }}
+              animate={{ opacity: 1, scale: 1, left: rightSide ? left + width + 8 : left - room - 8 }}
+              exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.16 } }}
+              transition={islandTransition(true, 'hover')}
+              onMouseEnter={enter}
+              onMouseLeave={leave}
+            >
+              <AnimatePresence initial={false} mode="popLayout">
+                {agents.map((p) => (
+                  <motion.span key={p.id} layout className="satellite" initial={{ opacity: 0, scale: 0.4 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.4 }} transition={SPRING}>
+                    <PartnerDoor partner={p} size={20} />
+                  </motion.span>
+                ))}
+                {addBeside && (
+                  <motion.span key="add" layout className="satellite add" initial={{ opacity: 0, scale: 0.4 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.4 }} transition={SPRING}>
+                    <AddDoor first={!agents.length} />
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )
+        })()}
+      </AnimatePresence>
       {/* Hovering the resting circle: one quiet line under it (the next event today, else the date). Never under a
           notch: it stays one clean shape at the screen's edge (the date is on the dashboard's Today). */}
       <AnimatePresence>

@@ -25938,3 +25938,365 @@ button.tb-row:hover,
 .be-swatch.on {
   box-shadow: 0 0 0 2px #1c1c1f, 0 0 0 3.5px rgba(255, 255, 255, 0.85);
 }
+
+/* Up to three agents beside Watson (shared/partner.ts MAX_PARTNERS). In the notch they share one row: after the face
+   without a camera, in the right wing beside one (each in a 28 px slot so it sits concentric with the corner). */
+.door-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  margin-left: 6px;
+}
+.door-row > .partner-door {
+  margin: 0;
+}
+.door-row.wing {
+  gap: 0;
+  margin-left: 0;
+}
+.door-row.wing > .partner-door,
+.door-row.wing > .add-door,
+.door-row > .pill-face-slot {
+  width: 26px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+/* The +: a small soft-glass circle that pops in while you point at Watson, and glows like the quick buttons. */
+.add-door {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+  animation: add-in 0.34s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+  transition: background 0.18s, color 0.18s, box-shadow 0.3s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.door-row.wing > .add-door {
+  width: 20px;
+  height: 20px;
+  margin: 0 3px;
+}
+.add-door::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+.add-door:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  transform: rotate(90deg) scale(1.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+    0 0 12px rgba(170, 160, 255, 0.45),
+    0 0 22px rgba(120, 190, 255, 0.2);
+}
+.add-door:active {
+  transform: rotate(90deg) scale(0.9);
+}
+@keyframes add-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-90deg);
+    filter: blur(2px);
+  }
+}
+
+/* Pill and circle: each agent is its own little black island beside Watson's (a split Dynamic Island). */
+.satellites {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  pointer-events: auto;
+  z-index: 2;
+}
+.satellite {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--island, #000);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    0 6px 18px rgba(0, 0, 0, 0.35);
+}
+html[data-appearance='glass'] .satellite {
+  background: rgba(18, 18, 22, 0.72);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.satellite > .partner-door {
+  margin: 0;
+}
+.satellite.add > .add-door {
+  width: 22px;
+  height: 22px;
+  animation: none;
+}
+
+/* The agent picker inside the island (AgentPicker.tsx). */
+.agent-picker {
+  padding: 14px 16px 12px;
+  color: var(--label);
+}
+.ap-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ap-watson {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+}
+.ap-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.ap-title b {
+  font-size: var(--t-card, 14px);
+  font-weight: 600;
+}
+.ap-title small {
+  font-size: 11.5px;
+  color: var(--label-2);
+}
+.ap-done {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, box-shadow 0.3s;
+}
+.ap-done:hover {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 14px rgba(170, 160, 255, 0.35);
+}
+.ap-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+}
+.ap-tile {
+  --tint: #fff;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 10px 4px 9px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--label-2);
+  font: inherit;
+  cursor: pointer;
+  animation: ap-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+  transition: background 0.2s, box-shadow 0.25s, color 0.2s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.ap-tile:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  transform: translateY(-1px);
+}
+.ap-tile:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.ap-tile.on {
+  color: var(--label);
+  background: color-mix(in srgb, var(--tint) 10%, rgba(255, 255, 255, 0.04));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 70%, transparent),
+    0 0 16px color-mix(in srgb, var(--tint) 18%, transparent);
+}
+.ap-tile:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.ap-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  transition: transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.ap-mark .agent-mark {
+  border-radius: 50% !important;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+.ap-tile:hover:not(:disabled) .ap-mark {
+  transform: scale(1.06) rotate(-4deg);
+}
+.ap-check {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #34c759;
+  color: #fff;
+  box-shadow: 0 0 0 2px #161618;
+  animation: ap-check 0.36s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.ap-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ap-maker {
+  font-size: 10.5px;
+  color: var(--label-3, rgba(255, 255, 255, 0.45));
+}
+.ap-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+.ap-link {
+  border: 0;
+  background: none;
+  color: var(--label-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ap-link:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.06);
+}
+@keyframes ap-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+    filter: blur(3px);
+  }
+}
+@keyframes ap-check {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* Settings: the order each agent sits in beside Watson, and which agent's look is being edited. */
+.pp-mark {
+  position: relative;
+}
+.pp-order {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--tint, #fff);
+  color: #111;
+  font-size: 9.5px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px #1c1c1f;
+}
+.partner-pick button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.agents-look {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.agents-look-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  width: max-content;
+}
+.agents-look-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--label-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.agents-look-tabs button:hover {
+  color: var(--label);
+}
+.agents-look-tabs button.on {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--label);
+}
+.agents-look-tabs .agent-mark {
+  border-radius: 50% !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .add-door,
+  .ap-tile,
+  .ap-check {
+    animation: none;
+  }
+  .add-door:hover,
+  .ap-tile:hover:not(:disabled) .ap-mark {
+    transform: none;
+  }
+}
+/* No agent yet: the + floats just after Watson's face, so the face stays centred in the notch. */
+.door-row.solo {
+  position: relative;
+  width: 0;
+  /* Cancels the row's 9 px gap, so the face keeps the exact centre. */
+  margin-left: -9px;
+}
+.door-row.solo > .add-door {
+  margin-left: 9px;
+}
+.door-row.solo > .add-door {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  margin-top: -10px;
+}

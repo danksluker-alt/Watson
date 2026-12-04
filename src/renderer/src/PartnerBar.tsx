@@ -45,7 +45,9 @@ export function PartnerBar() {
       window.removeEventListener('keydown', onKey)
     }
   }, [])
-  const p = partnerOf(s?.partner?.id)
+  // The agent this panel shows (the open one; else the first).
+  const me = s?.partners?.find((x) => x.open) ?? s?.partners?.[0]
+  const p = partnerOf(me?.id)
   if (!s || !p) return <div className="pb" />
   return (
     <div className="pb" data-motion={motion} style={{ '--tint': p.tint } as CSSProperties}>
@@ -55,7 +57,7 @@ export function PartnerBar() {
         </button>
         <span className="pb-who">
           <span className="pb-logo">
-            {s.partner?.look?.style === 'buddy' ? <Buddy look={s.partner.look} size={30} agentMark={p.mark} /> : <AgentMark name={p.mark} size={22} />}
+            {me?.look?.style === 'buddy' ? <Buddy look={me.look} size={30} agentMark={p.mark} /> : <AgentMark name={p.mark} size={22} />}
           </span>
           <span className="pb-name">
             {p.name}

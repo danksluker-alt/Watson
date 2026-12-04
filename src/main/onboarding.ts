@@ -318,7 +318,7 @@ export class Setup {
         }
         return false
       case 'agent':
-        d.save({ partnerAgent: partnerOf(v) ? (v as PartnerId) : 'none' })
+        d.save({ partnerAgents: partnerOf(v) ? [v as PartnerId] : [] })
         return false
       case 'permissions':
         return true

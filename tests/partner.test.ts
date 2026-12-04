@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
+import { chosenPartners, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
 
 const notch = { x: 645, y: 0, width: 150, height: 24 }
 const work = { x: 0, y: 24, width: 1440, height: 876 }
@@ -37,7 +37,9 @@ test('links stay in the panel only on the agent’s own sites and sign-in pages'
 test('the prompt line names the agent and what it does best; none = nothing', () => {
   assert.equal(partnerLine('none'), '')
   assert.equal(partnerLine(undefined), '')
-  assert.match(partnerLine('muse'), /Muse \(Meta\)/)
+  assert.match(partnerLine('muse'), /Muse \(Meta/)
+  assert.match(partnerLine(['duet', 'grok']), /agents are Claude Duet.*Grok Bot/)
+  assert.equal(partnerLine([]), '')
   assert.match(partnerLine('duet'), /email/)
   assert.equal(partnerLine('duet'), partnerLine('duet'))
   assert.equal(partnerOf('grok')?.name, 'Grok Bot')
@@ -55,4 +57,14 @@ test('every agent has a pitch and a brand tint for the door', () => {
     assert.ok(p.pitch.length > 10 && p.pitch.length < 70, p.id)
     assert.match(p.tint, /^#[0-9A-F]{6}$/i)
   }
+})
+
+test('up to three agents, in order; the old single setting is read as one', () => {
+  assert.deepEqual(chosenPartners({ partnerAgent: 'muse' }), ['muse'])
+  assert.deepEqual(chosenPartners({ partnerAgent: 'none' }), [])
+  assert.deepEqual(chosenPartners({ partnerAgents: [], partnerAgent: 'muse' }), [])
+  assert.deepEqual(chosenPartners({ partnerAgents: ['grok', 'x', 'grok', 'dots', 'duet', 'muse'] }), ['grok', 'dots', 'duet'])
+  assert.deepEqual(togglePartner(['grok'], 'dots'), ['grok', 'dots'])
+  assert.deepEqual(togglePartner(['grok', 'dots'], 'grok'), ['dots'])
+  assert.deepEqual(togglePartner(['grok', 'dots', 'duet'], 'muse'), ['grok', 'dots', 'duet'])
 })

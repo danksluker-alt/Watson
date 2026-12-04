@@ -276,8 +276,12 @@ or meeting name from your calendar, and the time.
   reminders on Today, blushes when you just say "thanks", celebrates days in a row (3, 7, 14, 30…), wears a Santa
   hat in Christmas week and a top hat at New Year (if you haven't picked a hat), and yawns if you come by late at
   night. Each plays once, nothing is spoken and no AI is used. Off in Settings → On the pill → Little surprises.
-- **A personal agent beside Watson:** pick Claude Duet, Dots (OpenAI), Grok Bot or Muse (Meta) during setup (when Watson lives in
-  the notch) or in Settings → AI apps → Personal agent (or right-click the notch → Personal agent). Its logo sits next to Watson's face in the notch. The logo
+- **Personal agents beside Watson (up to three):** by default it's just Watson. Point at Watson and a small **+** appears
+  beside the face; click it to pick Claude Duet, Dots (OpenAI), Grok Bot or Muse (Meta), in the order you want them,
+  then Done. Also in setup (when Watson lives in the notch), Settings → AI apps → Personal agents, or right-click Watson.
+  Where they sit: in a notch without a camera, after Watson's face; on a Mac with a camera notch, in the wing to the
+  right of the camera (Watson's face keeps the left); with the pill or circle, each agent is its own little black island
+  beside Watson's, like a split Dynamic Island. Each logo opens its own agent; clicking another switches the panel. The logo
   opens the agent's own web app at phone width, so it looks like its phone app; you sign in there once. Watson's face
   opens Watson's chat. With both open they hang side by side under the notch. The agent's logo in Watson's ask box puts
   your words (or Watson's last answer) into the agent's message box; the face button on the agent's bar puts what you
@@ -287,7 +291,8 @@ or meeting name from your calendar, and the time.
   - **No double work:** with an agent chosen, Watson no longer sorts or drafts email or reaches online accounts itself.
     Ask Watson "triage my inbox" or "find me a cheaper flight" and it opens the agent with the request typed in; you
     press Send there. Watson keeps what it does best: your screen and this Mac's apps.
-  - **Its look:** its real app icon, or a buddy you dress up (Settings → AI apps, under Personal agent → Buddy): a plush
+  - **Their look:** each its real app icon, or a buddy you dress up (Settings → AI apps, under Personal agents → Buddy; with
+    several, a tab per agent): a plush
     cloud, frog, gumdrop, heart or bean, eight colours, five kinds of eyes (dots, googly, sleepy, glasses, shades) and an
     extra (beret, beanie, antenna, bow, space helmet). It pops awake when its panel opens and hops when Watson types
     something in for you.

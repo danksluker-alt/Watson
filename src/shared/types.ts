@@ -337,6 +337,8 @@ export type SheetItem = { id: string; at: number; title: string; provider: strin
 /** The side sheet: its last few answers, which one shows, and whether it is open or peeking from the edge. */
 export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean; docked: boolean }
 
+export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number }
+
 /** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
 export type SetupStep = {
   id: string
@@ -467,7 +469,10 @@ export type UIState = {
   /** Watson's panel is popped out on the side (its own window): the notch stays small; answers show there. */
   companion?: boolean
   /** The personal agent beside Watson in the notch (Settings → AI apps), and whether its panel is open. */
-  partner?: { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number } | null
+  /** The personal agents beside Watson (up to 3, in order); `open` = its panel shows now (one at a time). */
+  partners?: PartnerDoorState[]
+  /** The island's "add an agent" picker is open (the + beside the agents). */
+  agentPicker?: boolean
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
   turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
@@ -655,7 +660,10 @@ export type Settings = {
   /** The face's screen (Settings → Look). */
   faceFinish: 'phosphor' | 'amber' | 'classic'
   /** A personal agent beside Watson in the notch (its web app opens from its logo): none, or a `PartnerId`. */
+  /** Older single choice; read once as `partnerAgents` (shared/partner.ts `chosenPartners`). */
   partnerAgent: 'none' | 'duet' | 'dots' | 'grok' | 'muse'
+  /** The personal agents beside Watson in the notch, in order (up to 3). */
+  partnerAgents?: ('duet' | 'dots' | 'grok' | 'muse')[]
   /** How each agent looks in the notch: its logo, or a buddy the user dressed up (shared/buddy.ts), by agent id. */
   partnerLooks?: Record<string, import('./buddy').BuddyLook>
   /** The face's head colour and its hat (Today → tap the face → the pen). */
@@ -1084,10 +1092,14 @@ export type WatsonAPI = {
   /** Watson's chat hanging from the notch (a click on the face); again = closes it. */
   watsonPanel: () => void
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
-  partnerToggle: () => void
+  /** Opens (or closes) that agent's panel; no id = the first one. */
+  partnerToggle: (id?: string) => void
+  /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
+  agentPicker: (open: boolean) => void
+  pickAgent: (id: string) => void
   partnerAction: (what: 'reload' | 'back' | 'browser' | 'close') => void
   /** Puts text (or Watson's last answer when empty) into the agent's message box; never sends it. */
-  handToPartner: (text: string) => Promise<boolean>
+  handToPartner: (text: string, id?: string) => Promise<boolean>
   /** The text selected in the agent's page goes into Watson's box. */
   askWatsonAboutSelection: () => void
   onPartnerPage: (cb: (p: { loading: boolean; canBack?: boolean; failed?: boolean }) => void) => () => void

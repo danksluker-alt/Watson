@@ -2048,12 +2048,12 @@ await scenario('Personal agent: two doors in the notch, side by side, text hande
   try {
     return await partnerDoors()
   } finally {
-    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgent: 'none' })).catch(() => {})
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
     await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
   }
 })
 async function partnerDoors() {
-  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgent: 'dots' }))
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['dots'] }))
   await overlay.waitForSelector('.island.notch .partner-door', { timeout: 5000 })
   await overlay.waitForSelector('.island.notch .face-door', { timeout: 3000 })
   await shot('160-partner-notch')
@@ -2064,7 +2064,7 @@ async function partnerDoors() {
   const pb = await until(async () => app.windows().find((w) => w.url().endsWith('#partner')) ?? null, 10_000)
   await pb.waitForSelector('.pb-head .pb-name', { timeout: 8000 })
   await until(async () => ((await open()).partner ? true : null), 4000)
-  assert((await overlay.evaluate(() => window.watson.getState())).partner?.open, 'the state does not say the agent is open')
+  assert((await overlay.evaluate(() => window.watson.getState())).partners?.[0]?.open, 'the state does not say the agent is open')
   await until(async () => ((await app.evaluate(() => globalThis.__watsonPartner.box())) === '' ? true : null), 8000)
   // Watson's face: Watson's chat hangs beside it, the two side by side under the notch.
   // Watson's chat window (it may already exist, hidden, from an earlier scenario).
@@ -2085,7 +2085,7 @@ async function partnerDoors() {
   await until(async () => ((await app.evaluate(() => globalThis.__watsonPartner.box())) === 'Find me a cheaper flight' ? true : null), 8000)
   // The bar says where it went (typed in, waiting for Send), and the door in the notch hops once.
   await pb.waitForSelector('.pb-name small.typed', { timeout: 3000 })
-  assert((await overlay.evaluate(() => window.watson.getState())).partner?.handedAt, 'the door was not told it was handed something')
+  assert((await overlay.evaluate(() => window.watson.getState())).partners?.[0]?.handedAt, 'the door was not told it was handed something')
   await winShot(pb, '161-partner-bar-typed').catch(() => {})
   // Agent → Watson: what you selected there goes into Watson's box.
   await app.evaluate(() => globalThis.__watsonPartner.select())
@@ -2094,16 +2094,125 @@ async function partnerDoors() {
   // Esc on the agent's bar folds it back; Watson's chat moves back under the notch's centre.
   await pb.press('.pb-head', 'Escape')
   await until(async () => (!(await open()).partner ? true : null), 4000)
-  assert(!(await overlay.evaluate(() => window.watson.getState())).partner?.open, 'the state still says open')
+  assert(!(await overlay.evaluate(() => window.watson.getState())).partners?.[0]?.open, 'the state still says open')
   await cp.press('.cp-ask input', 'Escape')
   await until(async () => (!(await open()).watson ? true : null), 4000)
   // Dressed up: the agent as a buddy (a green frog with glasses and a beret) instead of its logo.
   await overlay.evaluate(() => window.watson.setSettings({ partnerLooks: { dots: { style: 'buddy', shape: 'frog', color: '#93DB3A', eyes: 'specs', extra: 'beret' } } }))
   await overlay.waitForSelector('.island.notch .partner-door .buddy', { timeout: 3000 })
   await shot('162-partner-buddy')
-  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgent: 'none', partnerLooks: {} }))
-  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).partner == null ? true : null), 3000)
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [], partnerLooks: {} }))
+  await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).partners?.length ? true : null), 3000)
   return 'logo opened the agent, face opened Watson beside it; handed words both ways; Esc folded both back'
+}
+
+await scenario('Personal agents: the + beside Watson, up to three, in every shape', async () => {
+  try {
+    return await threeAgents()
+  } finally {
+    await overlay.evaluate(() => window.watson.agentPicker(false)).catch(() => {})
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonHousing(0, 0)).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
+  }
+})
+async function threeAgents() {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  // Pointing at Watson (the test window ignores the real mouse: the hover is sent to the page), sent again if dropped.
+  const hoverFor = (sel) =>
+    until(
+      async () =>
+        overlay.evaluate((sel) => {
+          if (!document.querySelector(sel)) document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+          return document.querySelector(sel) ? true : null
+        }, sel),
+      5000,
+      150,
+    )
+  const unhover = () => overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+  // By default only Watson: no doors anywhere.
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: [] }))
+  await overlay.waitForSelector('.island.notch', { timeout: 4000 })
+  await sleep(600)
+  assert(!(await overlay.$('.partner-door, .satellite')), 'an agent shows before any was added')
+  // Pointing at Watson shows the +; it opens the picker inside the island.
+  await hoverFor('.island .add-door')
+  await shot('163-agents-plus-notch')
+  await overlay.evaluate(() => document.querySelector('.island .add-door').click())
+  await overlay.waitForSelector('.agent-picker .ap-tile', { timeout: 4000 })
+  assert((await overlay.$$('.agent-picker .ap-tile')).length === 4, 'the picker does not list the four agents')
+  // Three picks in order; a fourth is refused.
+  for (const name of ['Claude Duet', 'Dots', 'Grok Bot']) await overlay.click(`.ap-tile:has(.ap-name:text-is("${name}"))`)
+  await until(async () => ((await state()).partners?.length === 3 ? true : null), 4000)
+  assert(await until(async () => ((await overlay.$eval('.ap-tile:has(.ap-name:text-is("Muse"))', (el) => el.disabled)) ? true : null), 3000).catch(() => false), 'a fourth agent could still be picked')
+  await sleep(500)
+  await shot('164-agents-picker')
+  assert(JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet","dots","grok"]', 'the agents are not in the order picked')
+  await overlay.click('.ap-done')
+  await until(async () => (!(await state()).agentPicker ? true : null), 3000)
+  // Notch without a camera: the face, then the three doors; no + while three are there.
+  await overlay.waitForSelector('.island.notch .door-row .partner-door', { timeout: 4000 })
+  assert((await overlay.$$('.island .door-row .partner-door')).length === 3, 'not three doors in the notch')
+  await sleep(700)
+  await shot('165-agents-notch')
+  await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+  await sleep(400)
+  assert(!(await overlay.$('.island .add-door')), 'a + shows with three agents')
+  await unhover()
+  // Each door opens its own agent; a second door switches the panel to that agent.
+  await overlay.click('.island .partner-door[aria-label="Open Dots"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.open ? true : null), 6000)
+  await overlay.click('.island .partner-door[aria-label="Open Grok Bot"]')
+  await until(async () => {
+    const ps = (await state()).partners
+    return ps.find((p) => p.id === 'grok')?.open && !ps.find((p) => p.id === 'dots')?.open ? true : null
+  }, 6000)
+  await overlay.click('.island .partner-door[aria-label="Close Grok Bot"]')
+  await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
+  // A Mac with a camera notch: the doors sit in the right wing beside the camera.
+  await app.evaluate(() => globalThis.__watsonHousing(32, 185))
+  await until(async () => ((await overlay.$$('.island .door-row.wing .partner-door')).length === 3 ? true : null), 4000)
+  await sleep(700)
+  await shot('166-agents-camera-notch')
+  const wing = await overlay.evaluate(() => {
+    const isl = document.querySelector('.island').getBoundingClientRect()
+    const row = document.querySelector('.door-row.wing').getBoundingClientRect()
+    return { inside: row.left >= isl.left && row.right <= isl.right + 0.5, rightOfCentre: row.left > isl.left + isl.width / 2, isl: isl.width, row: row.width }
+  })
+  assert(wing.inside && wing.rightOfCentre, `doors not in the right wing: ${JSON.stringify(wing)}`)
+  // The picker under a camera starts below it.
+  await overlay.evaluate(() => window.watson.agentPicker(true))
+  await overlay.waitForSelector('.agent-picker .ap-head', { timeout: 4000 })
+  await sleep(700)
+  const capTop = await overlay.evaluate(() => document.querySelector('.ap-head').getBoundingClientRect().top)
+  assert(capTop >= 32, `the picker starts under the camera (top ${capTop})`)
+  await shot('166b-agents-picker-camera')
+  await overlay.evaluate(() => window.watson.agentPicker(false))
+  await until(async () => (!(await state()).agentPicker ? true : null), 3000)
+  await app.evaluate(() => globalThis.__watsonHousing(0, 0))
+  // Pill and circle: each agent its own little island beside Watson's.
+  for (const shape of ['circle', 'pill']) {
+    await overlay.evaluate((pillShape) => window.watson.setSettings({ pillShape, partnerAgents: ['duet', 'dots'] }), shape)
+    await until(async () => ((await overlay.$$('.satellites .satellite .partner-door')).length === 2 ? true : null), 4000)
+    await hoverFor('.satellites .add-door')
+    await sleep(700)
+    await shot(`167-agents-${shape}`)
+    const gap = await overlay.evaluate(() => {
+      const isl = document.querySelector('.island').getBoundingClientRect()
+      const sat = document.querySelector('.satellites').getBoundingClientRect()
+      return { apart: sat.left >= isl.right || sat.right <= isl.left, sameLine: Math.abs(sat.top + sat.height / 2 - (isl.top + isl.height / 2)) < 8, isl: [isl.left, isl.top, isl.width, isl.height], sat: [sat.left, sat.top, sat.width, sat.height] }
+    })
+    assert(gap.apart && gap.sameLine, `${shape}: the agents do not sit beside Watson: ${JSON.stringify(gap)}`)
+    await unhover()
+  }
+  // Taking one away in the picker.
+  await overlay.evaluate(() => window.watson.agentPicker(true))
+  await overlay.waitForSelector('.agent-picker', { timeout: 4000 })
+  await overlay.click('.ap-tile:has(.ap-name:text-is("Dots"))')
+  await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet"]' ? true : null), 4000)
+  await overlay.press('body', 'Escape')
+  await until(async () => (!(await state()).agentPicker ? true : null), 3000)
+  return "none by default; + opened the picker; three picked in order, a fourth refused; doors in a plain notch, a camera notch's wing, and beside the pill and circle; doors switch the panel; one taken away"
 }
 
 await scenario('Calendar: today, then add an event', async () => {

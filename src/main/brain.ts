@@ -21,7 +21,7 @@ import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
 import { describePersonality, personalityLine, personalityPatch } from './personality'
-import { PARTNER_DOES, partnerLine, partnerOf } from '@shared/partner'
+import { chosenPartners, PARTNER_DOES, PARTNERS, partnerLine } from '@shared/partner'
 import { parseComparison } from './handoffText'
 import { withModes } from '@shared/aiApps'
 import { costOf, record, spentToday } from './usage'
@@ -141,7 +141,7 @@ export type ToolHost = {
   /** Calls off everything waiting for the user's OK (Send cards, chat picks) and hand-offs not typed yet. */
   cancelPending?: () => string
   /** The user's personal agent (Settings → AI apps): its panel opens beside the notch with this typed in, never sent. */
-  handToAgent?: (text: string) => Promise<string>
+  handToAgent?: (text: string, agent?: string) => Promise<string>
   /** A change in an online account (Google Calendar, Gmail…) done by the user's Claude or ChatGPT through its connector. */
   viaConnector?: (service: string, request: string, agent?: string) => Promise<string>
   /** An Excel or CSV file: read a sheet, or fill cells / add rows after the user's OK (a backup is kept). */
@@ -1077,15 +1077,19 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
   tools.push(...CHORE_TOOLS)
   // Inbox triage, Mail drafts, the user's local MCP servers (src/main/connect.ts).
   tools.push(...connectTools())
-  const partner = partnerOf(settings.partnerAgent)
-  if (!partner) return withToolSearch(tools)
+  const mine = chosenPartners(settings)
+  if (!mine.length) return withToolSearch(tools)
   // A personal agent reads and answers email, researches and reaches online accounts better than Watson can from the Mac:
   // Watson's own versions of those leave (no double work) and one tool hands the job over instead.
   const kept = tools.filter((t) => !PARTNER_DOES_TOOLS.has(toolName(t) ?? ''))
   kept.push({
     name: 'hand_to_agent',
-    description: `Give a job to the user's personal agent, ${partner.name} (${partner.maker}): ${PARTNER_DOES.join(', ')}. Its panel opens beside the notch with request typed into its box; the user reads it and presses Send there (nothing is sent by Watson). Write request as the user would ask it, complete, in first person. Use it for email (triage, replies, "what came in"), web research, bookings and shopping, and online accounts (Gmail, Google Calendar, Drive, Notion, Slack…). Never for this Mac's own apps (Apple Calendar, Reminders, Notes, Messages, files, the screen): those are yours.`,
-    input_schema: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] },
+    description: `Give a job to one of the user's personal agents (${mine.map((id) => `${id} = ${PARTNERS[id].name} by ${PARTNERS[id].maker}`).join('; ')}): ${PARTNER_DOES.join(', ')}. Its panel opens beside the notch with request typed into its box; the user reads it and presses Send there (nothing is sent by Watson). Write request as the user would ask it, complete, in first person. Use it for email (triage, replies, "what came in"), web research, bookings and shopping, and online accounts (Gmail, Google Calendar, Drive, Notion, Slack…). Never for this Mac's own apps (Apple Calendar, Reminders, Notes, Messages, files, the screen): those are yours.`,
+    input_schema: {
+      type: 'object',
+      properties: { request: { type: 'string' }, ...(mine.length > 1 ? { agent: { type: 'string', enum: mine, description: 'The one the user named; else leave it out (the first)' } } : {}) },
+      required: ['request'],
+    },
   })
   return withToolSearch(kept)
 }
@@ -1124,7 +1128,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
   return [
     "You are Watson, the user's personal assistant on their Mac. You orchestrate their AI apps and show visual answers.",
     personalityLine(settings),
-    partnerLine(settings.partnerAgent),
+    partnerLine(chosenPartners(settings)),
     spoken
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',
@@ -1144,7 +1148,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'When the user wants something kept on screen ("pin", "keep it up", "put it on my other screen"), use pin_widget. "Add a weather/stock/clock… widget to my dashboard/widgets" and "remove the X widget from my dashboard" are pin_widget (pin/unpin) with screen "dashboard"; a website or web app ("add my Canvas widget", "a widget for GitHub notifications", "add tesla.com to my widgets") is pin_widget website; "add/pin my X widget" for another app\'s desktop widget is pin_widget desktop_widget.',
     'Calendar events and reminders you add take effect right away: repeat back what you added.',
     'Apple Calendar, Reminders, Notes, Mail, Messages, Contacts and music always use your own tools first; never hand those to an agent. Use delegate for coding, website changes, documents, and email or calendars in online accounts your tools can\'t reach (Gmail, Google Calendar, Outlook on the web). Then say in a few words that you handed it off.',
-    partnerOf(settings.partnerAgent)
+    chosenPartners(settings).length
       ? 'Email (triage, replies, drafts), web research, bookings and online accounts go to the personal agent with hand_to_agent; the mail tool only reads Apple Mail on this Mac.'
       : '"Triage my inbox" uses mail_triage and "draft a reply/email to X" uses mail_draft (Apple Mail, yourself, never delegate; it is only a draft).',
     'When the user answers something one of their AIs asked (a number, an option, yes or no, a pick), pass it to that same agent with delegate and chat "current", spelling out the chosen option(s) in words.',
@@ -1159,7 +1163,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Never claim you did something you did not do. If you are unsure, say so. A tool result that starts with UNVERIFIED means it may not have happened: say you\'ve prepared it but couldn\'t confirm it went through, never "done", "added" or "sent".',
     'If something essential is missing, ask one short question at most; otherwise make a sensible assumption and say it. When a setup needs a value typed (a city, a symbol, an address), use ask_input.',
     'Find a way. When you can\'t do something exactly as asked, never stop at "I can\'t": in one sentence say what you need (e.g. "Which app is the company group chat in: Messages, Slack or Teams?") and offer the closest thing you can do now: draft it and put it on the clipboard or type it where they are (type_text), open the app, hand it to one of their AIs that can reach it (delegate), or connect it as a tool server.',
-    partnerOf(settings.partnerAgent) ? '' : 'Online accounts (Google Calendar, Gmail, Drive, Notion, Slack…): Watson can\'t reach them itself, but the user\'s Claude or ChatGPT can through its connector: ask what you need first, then use via_connected_ai.',
+    chosenPartners(settings).length ? '' : 'Online accounts (Google Calendar, Gmail, Drive, Notion, Slack…): Watson can\'t reach them itself, but the user\'s Claude or ChatGPT can through its connector: ask what you need first, then use via_connected_ai.',
     'You can act on this Mac, not just read it: fill_form fills the form in front of the user (from what you know about them; ask_input or one question for the rest; it never touches passwords or card numbers and never submits until the user approves), spreadsheet reads and fills Excel or CSV files (changes shown for an OK first), and type_text types or pastes text into the app they were in, or puts it on the clipboard.',
     '"Can you…" questions about what Watson itself can do on this Mac use capabilities first.',
     'Answer only the newest request and call only the tools it needs. Your earlier replies in this conversation were based on real tool results (only their text is kept to save space): trust them, and never re-check, retract or "correct" them unless the user says something is wrong.',
@@ -2332,8 +2336,8 @@ export class Brain {
         return host.vault ? host.vault(a.action, a.key) : 'Not available here.'
       }
       case 'hand_to_agent': {
-        const { request } = z.object({ request: z.string().min(1) }).parse(input)
-        return host.handToAgent ? host.handToAgent(request) : 'No personal agent is set up.'
+        const { request, agent } = z.object({ request: z.string().min(1), agent: z.string().optional() }).parse(input)
+        return host.handToAgent ? host.handToAgent(request, agent) : 'No personal agent is set up.'
       }
       case 'cancel_pending': {
         const said = host.cancelPending ? host.cancelPending() : 'Nothing was waiting to be sent.'
