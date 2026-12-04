@@ -3896,6 +3896,85 @@ enum HoldKey {
     }
 }
 
+/// Option + Command pressed together and let go with nothing else (`combo.watch`): opens Watson's toolbox. A listen-only
+/// event tap (Input Monitoring, like hold to talk); any other key, a click or a third modifier in between cancels it, so
+/// ⌥⌘-shortcuts in other apps never open it.
+enum ComboKey {
+    static var tap: CFMachPort?
+    static var source: CFRunLoopSource?
+    static var armedAt: Date?
+    static var spoiled = false
+    static var retry: Timer?
+    static var told = false
+
+    static func want(_ on: Bool) {
+        if on == (tap != nil || retry != nil) { return }
+        stop()
+        guard on else { return }
+        if !start() {
+            retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { t in
+                if start() { t.invalidate(); retry = nil }
+            }
+        }
+    }
+
+    static func start() -> Bool {
+        let mask = CGEventMask((1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.rightMouseDown.rawValue))
+        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: comboTap, userInfo: nil) else {
+            if !told {
+                told = true
+                _ = CGRequestListenEventAccess()
+                log("option+command: no event tap (Input Monitoring is off)")
+                emit(["ev": "combo.unavailable", "reason": "inputMonitoring"])
+            }
+            return false
+        }
+        tap = t
+        source = CFMachPortCreateRunLoopSource(nil, t, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+        return true
+    }
+
+    static func stop() {
+        retry?.invalidate()
+        retry = nil
+        if let t = tap {
+            CGEvent.tapEnable(tap: t, enable: false)
+            if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
+            CFMachPortInvalidate(t)
+        }
+        tap = nil
+        source = nil
+        armedAt = nil
+    }
+
+    static func handle(_ type: CGEventType, _ event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+            return
+        }
+        if type != .flagsChanged {
+            if armedAt != nil { spoiled = true }
+            return
+        }
+        let mods = event.flags.intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl, .maskSecondaryFn])
+        if mods == [.maskCommand, .maskAlternate] {
+            if armedAt == nil { armedAt = Date(); spoiled = false }
+        } else if mods.isEmpty {
+            if let at = armedAt, !spoiled, Date().timeIntervalSince(at) < 0.8 { emit(["ev": "combo", "name": "optcmd"]) }
+            armedAt = nil
+        } else if mods.contains(.maskShift) || mods.contains(.maskControl) || mods.contains(.maskSecondaryFn) {
+            if armedAt != nil { spoiled = true }
+        }
+    }
+}
+
+let comboTap: CGEventTapCallBack = { _, type, event, _ in
+    ComboKey.handle(type, event)
+    return Unmanaged.passUnretained(event)
+}
+
 let holdKeyTap: CGEventTapCallBack = { _, type, event, _ in
     HoldKey.handle(type, event)
     return Unmanaged.passUnretained(event)
@@ -4817,6 +4896,9 @@ func handle(_ msg: [String: Any]) {
         axQueue.async { AX.wakeAccessibility(bundleId); reply(id) }
     case "keys.watch":
         HoldKey.want(msg["key"] as? String ?? "")
+        reply(id)
+    case "combo.watch":
+        ComboKey.want(msg["on"] as? Bool ?? false)
         reply(id)
     case "keys.unwatch":
         HoldKey.want("")

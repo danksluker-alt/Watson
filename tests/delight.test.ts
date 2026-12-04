@@ -42,3 +42,15 @@ test('late night and focus lines', () => {
   assert.match(focusLine(25), /25 min done/)
   assert.equal(focusLine(25), focusLine(25))
 })
+
+test('surprises are rare and only when Watson is idle and you are around', async () => {
+  const { surpriseOk, pickSurprise } = await import('../src/shared/delight.ts')
+  const base = { idle: true, hidden: false, focus: false, recording: false, lastAt: 0, now: 10 * 3_600_000, roll: 0.1 }
+  assert.equal(surpriseOk(base), true)
+  assert.equal(surpriseOk({ ...base, roll: 0.5 }), false)
+  assert.equal(surpriseOk({ ...base, idle: false }), false)
+  assert.equal(surpriseOk({ ...base, focus: true }), false)
+  assert.equal(surpriseOk({ ...base, lastAt: base.now - 30 * 60_000 }), false)
+  assert.equal(pickSurprise(0.1), 'wink')
+  assert.equal(pickSurprise(0.95), 'dance')
+})

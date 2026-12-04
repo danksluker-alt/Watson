@@ -2,7 +2,7 @@
 // groupings each tab shows. Pure, so it can be unit-tested (tests/toolbox.test.ts). Never calls the model.
 import type { FileKind } from './files.ts'
 
-export const TOOLBOX_TABS = ['home', 'ai', 'alerts', 'clipboard', 'shelf', 'reminders', 'calendar', 'timer'] as const
+export const TOOLBOX_TABS = ['home', 'ai', 'alerts', 'clipboard', 'shelf', 'reminders', 'calendar', 'timer', 'prompter'] as const
 export type ToolboxTab = (typeof TOOLBOX_TABS)[number]
 
 export const TAB_LABEL: Record<ToolboxTab, string> = {
@@ -14,6 +14,7 @@ export const TAB_LABEL: Record<ToolboxTab, string> = {
   reminders: 'Reminders',
   calendar: 'Calendar',
   timer: 'Timer',
+  prompter: 'Prompter',
 }
 
 /** What the counts are made from (whatever the toolbox has read so far; a missing part counts 0). */
@@ -31,15 +32,15 @@ export type CountInput = {
 /** The small number on each tab; null = no badge (Home has none, and a zero shows nothing). */
 export function tabCounts(i: CountInput): Record<ToolboxTab, number | null> {
   const n = (v?: number) => (v && v > 0 ? v : null)
-  return { home: null, ai: n(i.ai), alerts: n(i.alerts), clipboard: n(i.clips), shelf: n(i.shelf), reminders: n(i.reminders), calendar: n(i.events), timer: n(i.timers) }
+  return { home: null, ai: n(i.ai), alerts: n(i.alerts), clipboard: n(i.clips), shelf: n(i.shelf), reminders: n(i.reminders), calendar: n(i.events), timer: n(i.timers), prompter: null }
 }
 
-/** ←/→ walk the tabs (wrapping round); 1–8 pick one. Null: not a tab key. */
+/** ←/→ walk the tabs (wrapping round); 1–9 pick one. Null: not a tab key. */
 export function tabForKey(key: string, current: ToolboxTab): ToolboxTab | null {
   const i = TOOLBOX_TABS.indexOf(current)
   if (key === 'ArrowRight') return TOOLBOX_TABS[(i + 1) % TOOLBOX_TABS.length]
   if (key === 'ArrowLeft') return TOOLBOX_TABS[(i - 1 + TOOLBOX_TABS.length) % TOOLBOX_TABS.length]
-  if (/^[1-8]$/.test(key)) return TOOLBOX_TABS[Number(key) - 1]
+  if (/^[1-9]$/.test(key)) return TOOLBOX_TABS[Number(key) - 1]
   return null
 }
 
@@ -192,6 +193,24 @@ export function aiItems(jobs: JobIn[], sessions: SessionIn[]): AiItem[] {
   return out
 }
 
+/** Finished AI work for when nothing is running: the last few hand-offs and coding sessions, newest first. */
+export type DoneItem = { key: string; agent: string; mark: string; task: string; ok: boolean; at: number; line?: string; project?: string }
+export function recentAi(jobs: (JobIn & { endedAt?: number; error?: string })[], sessions: (SessionIn & { lastAt: number })[], n = 4): DoneItem[] {
+  const out: DoneItem[] = []
+  for (const j of jobs) {
+    if (!['done', 'failed'].includes(j.status) || !j.endedAt) continue
+    // Called off before anything was typed: nothing to show.
+    if (/^(Cancelled|Not sent)/.test(j.error ?? '')) continue
+    const line = lastLine(j.reply)
+    out.push({ key: `job-${j.jobId}`, agent: j.agent, mark: j.agent, task: oneLine(j.prompt, 140), ok: j.status === 'done', at: j.endedAt, ...(line ? { line } : {}), ...(j.chat ? { project: j.chat } : {}) })
+  }
+  for (const x of sessions) {
+    if (x.working || !x.lastAt) continue
+    out.push({ key: `coding-${x.id}`, agent: x.name, mark: x.kind === 'codex' ? 'ChatGPT' : x.name, task: oneLine(x.task ?? 'Coding session', 140), ok: true, at: x.lastAt, ...(x.said ? { line: oneLine(x.said, 120) } : {}), ...(x.project ? { project: x.project } : {}) })
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, n)
+}
+
 // ---------- Words ----------
 
 /** "now", "4 min", "2 h", "3 d" (short, for rows). */
@@ -220,6 +239,11 @@ export function tempAt(low: number, high: number, now: number): number {
 
 /** The quick timers the Timer tab offers (minutes). */
 export const QUICK_TIMERS = [5, 10, 25] as const
+/** Documents forms often ask for: the empty shelf offers to keep them within reach (references only, never read). */
+export const KEEP_HANDY = ['Resume', 'Passport', "Driver's license", 'Social Security card', 'Insurance card'] as const
+
+/** The timer page's one-tap lengths, in minutes. */
+export const TIMER_PRESETS = [1, 3, 5, 10, 15, 25, 45, 60] as const
 
 /**
  * A month as calendar cells, weeks starting on Sunday: `null` for the blanks before the 1st, then each day's number.

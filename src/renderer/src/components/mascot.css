@@ -504,3 +504,81 @@
     opacity: 0.7;
   }
 }
+
+/* Surprises out of the blue (shared/delight.ts RANDOM_TRICKS): each plays once. */
+.mascot[data-trick='dance'] .m-head {
+  animation: m-dance 2.6s cubic-bezier(0.45, 0, 0.3, 1) 1;
+}
+.mascot[data-trick='spin'] .m-head {
+  animation: m-twirl 1.4s cubic-bezier(0.5, 0, 0.25, 1) 1;
+}
+.mascot[data-trick='wink'] .m-head {
+  animation: m-wink 0.9s ease-out 1;
+}
+.mascot[data-trick='peekaboo'] .m-eyes {
+  animation: m-peek 1.7s ease-in-out 1;
+}
+@keyframes m-dance {
+  0%,
+  100% {
+    transform: none;
+  }
+  10% {
+    transform: translateY(-3px) rotate(-9deg);
+  }
+  22% {
+    transform: translateY(0) rotate(0) scale(1.05, 0.95);
+  }
+  34% {
+    transform: translateY(-3px) rotate(9deg);
+  }
+  46% {
+    transform: translateY(0) rotate(0) scale(1.05, 0.95);
+  }
+  58% {
+    transform: translateY(-3px) rotate(-9deg);
+  }
+  70% {
+    transform: translateY(0) rotate(0) scale(1.05, 0.95);
+  }
+  84% {
+    transform: translateY(-6px) rotate(0) scale(0.96, 1.06);
+  }
+}
+@keyframes m-twirl {
+  0% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(-14deg) scale(1.04, 0.96);
+  }
+  75% {
+    transform: rotate(368deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+@keyframes m-wink {
+  0%,
+  100% {
+    transform: none;
+  }
+  35% {
+    transform: rotate(-5deg) translateY(-1px);
+  }
+}
+@keyframes m-peek {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  20%,
+  55% {
+    opacity: 0;
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}

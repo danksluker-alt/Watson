@@ -432,4 +432,8 @@ const TRICK_FACE: Record<Trick, Expression> = {
   cheer: { eyes: [1.08, 1.08], lift: [-2, -2], lid: [0, 0], low: [9, 9] },
   blush: { eyes: [1, 1], lift: [-1, -1], lid: [2, 2], low: [8, 8] },
   yawn: { eyes: [0.95, 0.95], lift: [1, 1], lid: [11, 11], low: [0, 0], tilt: [6, -6] },
+  dance: { eyes: [1.05, 1.05], lift: [-2, -2], lid: [0, 0], low: [9, 9] },
+  spin: { eyes: [1.15, 1.15], lift: [-1, -1], lid: [0, 0], low: [0, 0] },
+  wink: { eyes: [1, 1.05], lift: [0, -1], lid: [14, 0], low: [0, 6] },
+  peekaboo: { eyes: [1.25, 1.25], lift: [-2, -2], lid: [0, 0], low: [0, 0] },
 }

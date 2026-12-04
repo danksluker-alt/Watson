@@ -616,6 +616,8 @@ export type Settings = {
   reviewHotkey: string
   /** Opens and closes the toolbox (the tabbed panel of live tools under the pill). '' = none. */
   toolboxHotkey: string
+  /** Option + Command pressed and let go on their own opens the toolbox (helper `combo.watch`, Input Monitoring). */
+  toolboxOptCmd?: boolean
   /** The toolbox's Home cards in the order you put them (long-press and drag). */
   toolboxCards?: string[]
   /** The teleprompter's reading speed (1.0× ≈ 140 words a minute; 0.5–3). */
@@ -920,6 +922,8 @@ export type WatsonAPI = {
   shelfDrag: (path: string) => void
   shelfRemove: (path: string) => void
   shelfClear: () => void
+  /** The Mac's Open panel for the shelf; how many files were added. */
+  shelfPick: (what?: string) => Promise<number>
   shelfAsk: () => void
   resumeRecording: () => void
   /** Opens System Settings where natural voices are downloaded. */
@@ -1151,6 +1155,10 @@ export type WatsonAPI = {
     setSpeed: (speed: number) => void
     open: () => void
     close: () => void
+    /** The last script (empty when there's none), for the toolbox's Prompter tab. */
+    last: () => Promise<{ text: string; title: string; speed: number }>
+    /** Opens the teleprompter with this script (empty = the last one). */
+    start: (text: string, title?: string) => void
   }
 }
 

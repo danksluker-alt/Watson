@@ -143,6 +143,8 @@ function useSounds(s: UIState | null) {
     if (!p.confirm && s.confirm) say('ask')
     if (!p.greeting && s.greeting) say('hello')
     if (!p.veiled && s.veiled) say('sleep')
+    // A little dance out of the blue comes with a soft chirp (never while muted: s.sounds already covers it).
+    if (s.trick?.kind === 'dance' && p.trick?.at !== s.trick.at && !s.muted) say('hello')
     const was = (id: string) => p.jobs.find((x) => x.jobId === id)?.status
     if (s.jobs.some((j) => j.status === 'waiting' && was(j.jobId) === 'sending')) say('sent')
     if (s.jobs.some((j) => j.status === 'done' && was(j.jobId) !== 'done')) say('arrived')

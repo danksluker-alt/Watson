@@ -1498,3 +1498,13 @@
 - Files and pictures in the Conversation box and Watson on the side (`useAttach`/`AttachChips` in renderer/Attach.tsx):
   drop anywhere on the page or paste (⌘V) a picture; chips with ×; sent with `askFiles(text, paths)` → `droppedForTurn`
   like a drop on the notch. A thumbnail drag with no file uses `lastScreenshot()` (saved in the last 3 min).
+- Clicks: every Watson window has `acceptFirstMouse` (the first click on a window that isn't in front does what it was
+  aimed at), and anything clickable inside `.home-frame/.home/.cp/.settings` is `-webkit-app-region: no-drag`.
+- Toolbox: tabs home/ai/alerts/clipboard/shelf/reminders/calendar/timer/prompter (1–9). AI work shows `recentAi` (finished
+  hand-offs and coding sessions) when nothing runs, and the last two under live work. Shelf: empty = a drop target, Add
+  files… (`shelf:pick`, the Mac's Open panel) and `KEEP_HANDY` chips (Resume, Passport…); files have × and the card a
+  Clear. Timer: a dial (soonest timer, or the length to start with − / +), `TIMER_PRESETS`, Focus/Break. Prompter: edit
+  the last script (`prompter:last`) and Start (`prompter:start`). A notch never draws the pill's top highlight (no line).
+  Option + Command tapped alone opens it (helper `ComboKey`, `combo.watch`, Input Monitoring; setting `toolboxOptCmd`).
+- Surprises: every 10 min, when idle with nothing on screen (not hidden, no Focus, not recording), at most one per 75 min
+  and by an 18 % chance (`surpriseOk`), the face plays `pickSurprise`: wink, peekaboo, spin or (with a soft chirp) a dance.

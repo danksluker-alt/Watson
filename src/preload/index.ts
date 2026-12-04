@@ -117,6 +117,7 @@ const api: WatsonAPI = {
   shelfDrag: (p) => ipcRenderer.send('shelf:drag', p),
   shelfRemove: (p) => ipcRenderer.send('shelf:remove', p),
   shelfClear: () => ipcRenderer.send('shelf:clear'),
+  shelfPick: (what?: string) => ipcRenderer.invoke('shelf:pick', what ?? ''),
   shelfAsk: () => ipcRenderer.send('shelf:ask'),
   albumArt: () => ipcRenderer.invoke('music:art'),
   toolbox: {
@@ -132,6 +133,8 @@ const api: WatsonAPI = {
     setSpeed: (speed: number) => ipcRenderer.send('prompter:speed', Number(speed)),
     open: () => ipcRenderer.send('prompter:open', true),
     close: () => ipcRenderer.send('prompter:open', false),
+    last: () => ipcRenderer.invoke('prompter:last'),
+    start: (text: string, title?: string) => ipcRenderer.send('prompter:start', text, title ?? ''),
   },
   library: () => ipcRenderer.invoke('library:get'),
   shareSkill: (id, to) => ipcRenderer.send('skills:share', id, to),

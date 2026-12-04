@@ -22,6 +22,8 @@ export type HelperEvent =
   | { ev: 'wake'; continued?: boolean; session?: number }
   /** The hold-to-talk key went down or up, or another key was pressed while it was held. */
   | { ev: 'ptt'; state: 'down' | 'up' | 'other' }
+  | { ev: 'combo'; name: string }
+  | { ev: 'combo.unavailable'; reason: string }
   /** The hold-to-talk key can't be watched (Input Monitoring is off). */
   | { ev: 'ptt.unavailable'; reason?: string }
   /** Location Services were turned on or off for Watson. */

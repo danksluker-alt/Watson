@@ -24969,3 +24969,389 @@ button.tb-row:hover,
   flex-wrap: wrap;
   padding: 0 14px 6px;
 }
+
+/* Everything you can click in Watson's windows is never part of a "drag the window" area (headers, heroes and title bars
+   drag the window; a button inside one, or under its fade, used to need several tries). */
+:is(.home-frame, .home, .cp, .settings, .sheet-root) :is(button, a, input, select, textarea, label, summary, [role='tab'], [role='button'], [role='checkbox'], [role='switch'], [contenteditable='true']) {
+  -webkit-app-region: no-drag;
+}
+.home-head::after {
+  -webkit-app-region: no-drag;
+}
+/* Small pills (Library filters, section tabs) take clicks a few points around their edge too. */
+.lib-filters button,
+.sub-tabs button {
+  position: relative;
+}
+.lib-filters button::after,
+.sub-tabs button::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
+/* ---- Toolbox polish: finished AI work, the shelf's empty state, the timer dial, the prompter ---- */
+.tb-recent-head {
+  padding: 0 2px 2px;
+  font: var(--t-caps);
+  letter-spacing: 0.02em;
+  color: var(--label-3);
+}
+.tb-ai-row.done .tb-task {
+  color: var(--label-2);
+}
+.tb-done-line {
+  font-size: 11.5px;
+  color: var(--label-3);
+}
+.tb-done-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #ff8a80;
+  background: rgba(255, 90, 80, 0.14);
+}
+.tb-done-mark.ok {
+  color: #7ee0a0;
+  background: rgba(48, 209, 88, 0.14);
+}
+.tb-shelf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  border-radius: var(--r-md);
+  border: 1.5px dashed rgba(255, 255, 255, 0.12);
+  text-align: center;
+  transition: border-color 0.2s, background 0.2s;
+}
+.tb-shelf-empty.over,
+.tb-side.over {
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(var(--accent-rgb), 0.08);
+  border-radius: var(--r-md);
+}
+.tb-shelf-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: rgba(var(--accent-rgb), 1);
+  background: rgba(var(--accent-rgb), 0.14);
+}
+.tb-shelf-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.tb-shelf-empty .tb-sub {
+  max-width: 30ch;
+  margin-bottom: 4px;
+}
+.tb-file {
+  position: relative;
+}
+.tb-file-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--label);
+  background: rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transition: opacity 0.15s;
+  cursor: pointer;
+}
+.tb-file:hover .tb-file-x,
+.tb-file-x:focus-visible {
+  opacity: 1;
+}
+.tb-btn.quiet {
+  width: auto;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  background: transparent;
+  color: var(--label-3);
+}
+.tb-btn.quiet:hover {
+  color: var(--label);
+}
+.tb-btn.primary {
+  color: #fff;
+  background: rgba(var(--accent-rgb), 0.85);
+}
+.tb-btn.primary:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 1);
+}
+.tb-timer2 {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 8px;
+}
+.tb-dial-card {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+}
+.tb-dial {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 124px;
+  height: 124px;
+  transform: translateX(-50%);
+}
+.tb-dial-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 5;
+}
+.tb-dial-fill {
+  fill: none;
+  stroke: rgba(var(--accent-rgb), 0.95);
+  stroke-width: 5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s cubic-bezier(0.3, 0.7, 0.4, 1);
+  filter: drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.45));
+}
+.tb-dial-mid {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 124px;
+  height: 124px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+.tb-dial-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 26px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+}
+.tb-dial-step {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+.tb-dial-step:hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.14);
+}
+.tb-dial-go {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.tb-dial-go:active:not(:disabled) {
+  transform: translateX(-50%) scale(0.94);
+}
+.tb-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.tb-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  transition: background 0.16s, box-shadow 0.16s;
+}
+.tb-preset b {
+  font: 600 15px/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.tb-preset span {
+  font-size: 10.5px;
+  color: var(--label-3);
+}
+.tb-preset:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.tb-preset.on {
+  background: rgba(var(--accent-rgb), 0.18);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.6);
+}
+.tb-focus-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+.tb-focus {
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 2px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.16s;
+}
+.tb-focus b {
+  font-size: 13px;
+}
+.tb-focus span {
+  font-size: 11px;
+  color: var(--label-3);
+}
+.tb-focus:first-child {
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.22), rgba(255, 255, 255, 0.04));
+}
+.tb-focus:last-child {
+  background: linear-gradient(160deg, rgba(48, 209, 88, 0.18), rgba(255, 255, 255, 0.04));
+}
+.tb-focus:hover {
+  filter: brightness(1.15);
+}
+.tb-prompter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tb-prompter-title,
+.tb-prompter-text {
+  border: 0;
+  outline: none;
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  border-radius: var(--r-sm);
+  font: inherit;
+}
+.tb-prompter-title {
+  height: 28px;
+  padding: 0 10px;
+  font-weight: 600;
+}
+.tb-prompter-text {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 10px;
+  resize: none;
+  line-height: 1.45;
+}
+.tb-prompter-title:focus,
+.tb-prompter-text:focus {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.6);
+}
+.tb-prompter .tb-foot {
+  justify-content: space-between;
+}
+/* A notch never has a light line along its top (it's part of the screen's edge): views whose own style adds the floating
+   pill's top highlight (the toolbox, the prompter…) drop it in a notch. */
+.island.notch:not([data-mode='pill']) {
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.45),
+    0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.tb-shelf-clear {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  height: 24px;
+}
+.tb-foot .tb-btn.wide {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.tb-handy {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  max-width: 92%;
+  margin-top: 4px;
+}
+.tb-handy-chip {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.09);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.tb-handy-chip:hover {
+  color: var(--label);
+  background: rgba(var(--accent-rgb), 0.16);
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.6), 0 0 12px rgba(var(--accent-rgb), 0.25);
+}
+
+/* ---- Toolbox light: a soft bloom of the accent under the tabs, a lit active tab, cards with a fine top sheen that
+   glow a little on hover. All still (no endless animation: the overlay must not keep the GPU drawing). ---- */
+.toolbox {
+  position: relative;
+  isolation: isolate;
+}
+.toolbox::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 15%;
+  right: 15%;
+  top: -10px;
+  height: 120px;
+  background: radial-gradient(60% 70% at 50% 0%, rgba(var(--accent-rgb), 0.13), rgba(var(--accent-rgb), 0) 70%);
+  pointer-events: none;
+}
+.tb-tab.on {
+  box-shadow:
+    var(--glass-rim),
+    0 0 16px rgba(var(--accent-rgb), 0.22);
+}
+.tb-tab.on svg {
+  filter: drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.55));
+}
+.toolbox .tb-card {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: box-shadow 0.25s ease, background 0.25s ease;
+}
+.toolbox .tb-card:hover {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 22px rgba(var(--accent-rgb), 0.08);
+}
+.tb-count {
+  text-shadow: none;
+}
+.tb-tab.on .tb-count {
+  background: rgba(var(--accent-rgb), 0.3);
+  color: #fff;
+}

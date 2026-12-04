@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // ⌥T ("T for toolbox"): two keys, not taken by macOS, clear of the talk keys and ⌃⌘V. Held by Watson, so it no longer
   // types "†" in other apps.
   toolboxHotkey: 'Alt+T',
+  toolboxOptCmd: true,
   prompterSpeed: 1,
   // Click or ⌥Space opens dictation: nothing is sent until you press Send.
   inputMode: 'review',

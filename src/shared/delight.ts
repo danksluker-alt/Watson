@@ -4,10 +4,29 @@
 import type { FaceHat } from './types'
 
 /** A one-shot move of the face: a big happy hop with sparkles, a blush, or a sleepy yawn. */
-export type Trick = 'cheer' | 'blush' | 'yawn'
+export type Trick = 'cheer' | 'blush' | 'yawn' | 'dance' | 'spin' | 'wink' | 'peekaboo'
 
 /** How long each trick plays (ms); the face is back to its mood after. */
-export const TRICK_MS: Record<Trick, number> = { cheer: 1600, blush: 2200, yawn: 2000 }
+export const TRICK_MS: Record<Trick, number> = { cheer: 1600, blush: 2200, yawn: 2000, dance: 2600, spin: 1400, wink: 900, peekaboo: 1700 }
+
+/** The ones that may happen out of the blue, now and then (a little dance plays a soft chirp too). */
+export const RANDOM_TRICKS: Trick[] = ['wink', 'dance', 'spin', 'peekaboo']
+
+/**
+ * Whether a surprise may happen right now: Watson is idle with nothing on screen, you're around (not hidden, no Focus
+ * like Do Not Disturb, not recording), and the last one was at least `gapMin` minutes ago. Then a small chance each check,
+ * so they stay rare and unexpected (about one every hour or two of use).
+ */
+export function surpriseOk(i: { idle: boolean; hidden: boolean; focus: boolean; recording: boolean; lastAt: number; now: number; roll: number; gapMin?: number }): boolean {
+  if (!i.idle || i.hidden || i.focus || i.recording) return false
+  if (i.now - i.lastAt < (i.gapMin ?? 75) * 60_000) return false
+  return i.roll < 0.18
+}
+
+/** Which surprise: winks most often, a dance now and then. */
+export function pickSurprise(roll: number): Trick {
+  return roll < 0.4 ? 'wink' : roll < 0.65 ? 'peekaboo' : roll < 0.85 ? 'spin' : 'dance'
+}
 
 const norm = (s: string) =>
   s

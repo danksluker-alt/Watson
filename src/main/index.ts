@@ -102,7 +102,7 @@ import { looksForeign } from '@shared/language'
 import { isClientId, type SpotifyKind } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
 import { pillScale } from '@shared/pillScale'
-import { ALL_DONE_LINE, focusLine, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
+import { ALL_DONE_LINE, focusLine, pickSurprise, surpriseOk, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -238,6 +238,10 @@ if (TEST_MOTION) {
 
 function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions): BrowserWindow {
   const win = new BrowserWindow({
+    // The first click on a Watson window that isn't in front does what it was aimed at (a tab, a button) instead of only
+    // bringing the window forward: the dashboard opened from the notch is often not the key window, and its first click
+    // was being swallowed, so buttons felt hard to click.
+    acceptFirstMouse: true,
     ...opts,
     ...(INVISIBLE ? { focusable: false } : {}),
     webPreferences: { preload: PRELOAD(), sandbox: true, contextIsolation: true, backgroundThrottling: !INVISIBLE },
@@ -967,6 +971,21 @@ function delight(trick: Trick, line?: string) {
   if (line) flashPill('delight', line, 3200)
   console.log(`[watson] little moment: ${trick}`)
 }
+
+/**
+ * Now and then, out of the blue, Watson does a little something (a wink, a peekaboo, a twirl, rarely a dance with a soft
+ * chirp): checked every 10 minutes, only while idle with nothing on screen, never hidden, in a Focus or while recording,
+ * at most one every 75 minutes and only by a small chance, so it stays a surprise and never a habit.
+ */
+let lastSurprise = Date.now()
+setInterval(() => {
+  const s = store.state
+  const now = Date.now()
+  const idle = s.phase === 'idle' && !s.panel && !s.draft && !s.confirm && !s.toolbox && !s.prompter && !s.trick && !responding
+  if (!surpriseOk({ idle, hidden: Boolean(s.veiled || getSettings().hidden), focus: Boolean(s.focus?.name), recording: Boolean(s.recording), lastAt: lastSurprise, now, roll: Math.random() })) return
+  lastSurprise = now
+  delight(pickSurprise(Math.random()))
+}, 10 * 60_000).unref?.()
 
 /** Where macOS saves screenshots (the Screenshot app's setting, else the Desktop). */
 async function screenshotFolder(): Promise<string> {
@@ -2806,6 +2825,12 @@ function onHelperEvent(e: HelperEvent) {
       if (e.stopped && Date.now() - speechCutAt > 1500) neuralSpeech.cancel()
       if (!e.stopped) afterSpeech()
       else if (store.state.phase === 'idle') syncWake()
+      break
+    case 'combo':
+      if (e.name === 'optcmd') toggleToolbox()
+      break
+    case 'combo.unavailable':
+      console.log('[watson] Option+Command needs Input Monitoring')
       break
     case 'ptt':
       onPtt(e.state === 'down' ? 'down' : e.state === 'up' ? 'up' : 'other')
@@ -5665,6 +5690,8 @@ function configureHelper(s: Settings) {
   // Hold to talk: the helper watches only the chosen key (off: nothing is watched).
   if (s.holdKey === 'off') helper.send('keys.unwatch')
   else helper.send('keys.watch', { key: s.holdKey })
+  // Option + Command on their own: the toolbox.
+  helper.send('combo.watch', { on: s.toolboxOptCmd !== false && !INVISIBLE })
 }
 
 /** Microphone and speech never answered (e.g. reset in System Settings): asked again. Before setup, setup asks. */
@@ -6069,6 +6096,19 @@ function registerIpc() {
       libraryChanged()
     }
   })
+  // The toolbox's Shelf: "Add files…" picks them with the Mac's own Open panel (references only, as with a drop).
+  ipcMain.handle('shelf:pick', async (_e, what: unknown) => {
+    if (process.env.WATSON_FAKE_OS) return 0
+    const label = typeof what === 'string' && what.trim() ? what.trim().slice(0, 40) : ''
+    const r = await dialog.showOpenDialog({ title: label ? `Add your ${label.toLowerCase()}` : 'Add to the shelf', ...(label ? { message: `Choose your ${label.toLowerCase()} (a scan or PDF). Watson keeps only where it is.` } : {}), properties: ['openFile', 'multiSelections'] })
+    if (r.canceled || !r.filePaths.length) return 0
+    const n = await shelf.add(r.filePaths.slice(0, 12))
+    if (n) {
+      library.add(r.filePaths.filter((x) => fs.existsSync(x)), 'Shelf')
+      libraryChanged()
+    }
+    return n
+  })
   ipcMain.on('shelf:open', (_e, open: boolean) => store.set({ shelfOpen: Boolean(open) && shelf.list().length > 0, ...(open ? { tucked: false } : {}) }))
   ipcMain.on('shelf:remove', (_e, p: string) => shelf.remove(String(p)))
   ipcMain.on('toolbox:open', (_e, open: unknown) => toggleToolbox(typeof open === 'boolean' ? open : undefined))
@@ -6082,6 +6122,16 @@ function registerIpc() {
     if (x !== getSettings().prompterSpeed) updateSettings({ prompterSpeed: x })
   })
   ipcMain.on('prompter:open', (_e, open: unknown) => (open === false ? closePrompter() : void openPrompter()))
+  // The toolbox's Prompter tab: the last script to edit, and Start with whatever is in its box.
+  ipcMain.handle('prompter:last', () => {
+    const last = lastScript()
+    return last ? { text: last.text, title: last.title, speed: clampSpeed(getSettings().prompterSpeed) } : { text: '', title: '', speed: clampSpeed(getSettings().prompterSpeed) }
+  })
+  ipcMain.on('prompter:start', (_e, text: unknown, title: unknown) => {
+    const t = String(text ?? '').slice(0, 100_000)
+    if (t.trim()) openPrompter({ text: t, title: String(title ?? '').slice(0, 120) })
+    else openPrompter()
+  })
   // What you copied (secrets already hidden when kept; private copies are never kept), newest first.
   ipcMain.handle('toolbox:clips', () => {
     const on = Boolean(getSettings().clipboardHistory)

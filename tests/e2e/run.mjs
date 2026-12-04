@@ -6594,7 +6594,9 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   // ← from Home wraps round to Timer; a quick 5 minutes starts one.
   await key('8')
   await until(async () => (await onTab()) === 'timer', 2000)
-  await overlay.click('.tb-quick button:has-text("5 min")')
+  // The dial: pick 5 minutes, then Start.
+  await overlay.click('.tb-preset:has(b:text-is("5"))')
+  await overlay.click('.tb-dial-go')
   await until(async () => (await state()).timers.length === 1, 3000)
   // The state is pushed to the page a moment after it changes.
   await until(async () => (await badge('timer')) === '1', 2000).catch(async () => { throw new Error(`timer badge ${await badge('timer')}`) })
