@@ -51,7 +51,21 @@ const DUET_DRAW = (
   </>
 )
 
+/** Muse's app icon (the owner's picture): a thick blue scribble "M" on white, darker at the start, brighter at the tail. */
+const MUSE_DRAW = (
+  <>
+    <defs>
+      <linearGradient id="am-muse-ink" x1="3" y1="5" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stopColor="#0A4FE6" />
+        <stop offset="1" stopColor="#1E8BFF" />
+      </linearGradient>
+    </defs>
+    <path d="M3.9 11.2C5.3 8.6 6.5 6.4 7.4 6.6 8.6 6.9 7.6 16.2 8.4 17.2 9.3 18.3 11.4 7.6 12.9 7.6 14.4 7.6 12.9 16.9 14.4 17.5 15.6 18 18.1 14 20.2 12.6" fill="none" stroke="url(#am-muse-ink)" strokeWidth="3.3" strokeLinecap="round" strokeLinejoin="round" />
+  </>
+)
+
 const MARKS: Record<string, Mark> = {
+  muse: { icon: siClaude, bg: '#FFFFFF', fg: '#1E6BF5', scale: 1, draw: MUSE_DRAW },
   claude: { icon: siClaude, bg: '#D97757', fg: '#FFFFFF' },
   grokbot: { icon: siClaude, bg: '#141414', fg: '#FFFFFF', scale: 1, draw: GROKBOT_DRAW },
   duet: { icon: siClaude, bg: '#F9F8F6', fg: '#DB7859', scale: 0.9, draw: DUET_DRAW },
@@ -80,7 +94,8 @@ const SITES: Record<string, string> = {
 
 const keyOf = (name: string) => {
   if (/^google chat\b/i.test(name.trim())) return 'googlechat'
-  if (/^(meta ai|muse)\b/i.test(name.trim())) return 'metaai'
+  if (/^muse\b/i.test(name.trim())) return 'muse'
+  if (/^meta ai\b/i.test(name.trim())) return 'metaai'
   if (/^claude[\s-]duet\b/i.test(name.trim())) return 'duet'
   if (/^grok[\s-]?bot\b/i.test(name.trim())) return 'grokbot'
   if (/^dots\b/i.test(name.trim())) return 'openai'

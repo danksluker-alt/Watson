@@ -27,7 +27,7 @@ export const PARTNERS: Record<PartnerId, Partner> = {
   duet: { id: 'duet', name: 'Claude Duet', maker: 'Anthropic', url: 'https://claude.ai/messages', pitch: 'Anthropic’s agent: careful, great with writing and email', tint: '#D97757', mark: 'Claude Duet', signIn: ['claude.ai', 'anthropic.com', 'accounts.google.com', 'appleid.apple.com'] },
   dots: { id: 'dots', name: 'Dots', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'OpenAI’s agent inside ChatGPT: research, plans, bookings', tint: '#E8E8E8', mark: 'OpenAI', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
   grok: { id: 'grok', name: 'Grok Bot', maker: 'xAI', url: 'https://grok.com/', pitch: 'xAI’s agent: fast, up to the minute on the news', tint: '#C9D1D9', mark: 'Grok Bot', signIn: ['grok.com', 'x.ai', 'accounts.x.ai', 'x.com', 'accounts.google.com', 'appleid.apple.com'] },
-  muse: { id: 'muse', name: 'Muse', maker: 'Meta', url: 'https://muse.ai/', pitch: 'Meta’s agent: friendly, good with plans and people', tint: '#9844FF', mark: 'Meta AI', signIn: ['muse.ai', 'meta.com', 'meta.ai', 'facebook.com', 'instagram.com', 'accounts.google.com'] },
+  muse: { id: 'muse', name: 'Muse', maker: 'Meta', url: 'https://muse.ai/', pitch: 'Meta’s agent: friendly, good with plans and people', tint: '#1E7BFF', mark: 'Muse', signIn: ['muse.ai', 'meta.com', 'meta.ai', 'facebook.com', 'instagram.com', 'accounts.google.com'] },
 }
 
 export const PARTNER_IDS = Object.keys(PARTNERS) as PartnerId[]
