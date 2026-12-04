@@ -1489,3 +1489,6 @@
   YouTube's keys go to that browser's process only (helper `keys.send`, a fixed list of key codes, `postToPid`). A bare
   "pause"/"resume" with no song goes to the video. `matchPlay` leaves "the TED one"/"the second one" to the model.
   e2e records commands in `__watsonVideo`.
+- Listening wave (`Bars` in components/Orb.tsx, class `.bars`): a 60×22 canvas of three dotted sine waves (accent, violet,
+  white), tapered at the ends, nearly flat in silence; each x takes its height from the helper's seven bands (low → high
+  across the width) times the level, fast attack, slow release. Drawn by requestAnimationFrame only while mounted.

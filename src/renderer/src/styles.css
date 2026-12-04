@@ -204,19 +204,12 @@ html[data-view='overlay'] body {
 }
 
 .bars {
-  display: flex;
-  align-items: center;
-  gap: 2.5px;
+  display: block;
+  width: 60px;
   height: 22px;
   flex: none;
-}
-
-.bars span {
-  width: 2.5px;
-  height: 100%;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #64d2ff, #bf5af2);
-  transform: scaleY(0.2);
+  /* A soft glow under the dots, like light on glass. */
+  filter: drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.35));
 }
 
 /* ---- panel ---- */
