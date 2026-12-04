@@ -1877,6 +1877,18 @@ function parkDraftNow() {
   store.set({ draft: null, ...(text || files.length ? { parked: { text: store.state.parked && text ? `${store.state.parked.text}\n\n${text}` : text || store.state.parked?.text || '', at: Date.now(), ...(files.length ? { files } : {}) } } : {}) })
 }
 
+/** Enter pressed while the typing box's mic was on: send as soon as the last words arrive. */
+let sendAfterFinal = false
+
+/** An empty typing box, focused, with the app you were in remembered (for "type it there"). */
+function openComposer() {
+  void rememberInsertTarget()
+  store.set({ draft: { id: ++draftSeq, text: '' }, expanded: true, tucked: false, held: false, toolbox: false, capture: 'review', panel: null, reply: '' })
+  if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
+  liveOverlay()?.focus()
+  console.log('[watson] typing box opened')
+}
+
 function openDraft() {
   const p = store.state.parked
   if (!p || store.state.draft) return
@@ -2302,7 +2314,10 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
   adoptedWake = opts.adopt !== undefined
-  if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
+  // Echo cancellation only when Watson may be talking while you do (live talk, a listen during its voice): a plain request
+  // starts on the running mic at once instead of waiting ~1.5 s for it to be rebuilt.
+  const echo = liveTalk || speakingActive || kind === 'watch'
+  if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, echo, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
     if (typeof (r as { echo?: unknown } | undefined)?.echo === 'boolean') echoCancel = (r as { echo: boolean }).echo
     if (seq !== listenSeq) return
     if (typeof r?.session === 'number') listenSession = Math.max(r.session, typeof listenSession === 'number' ? listenSession : 0)
@@ -2350,6 +2365,7 @@ function stopListening(cancel: boolean) {
 
 function goIdle() {
   captureNow = null
+  sendAfterFinal = false
   // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
   if (liveTalk) console.log(`[watson] live talk ended (${(new Error().stack ?? '').split('\n')[2]?.trim().split(' ')[1] ?? '?'})`)
   clearTimer('noSpeech')
@@ -2807,7 +2823,15 @@ function onHelperEvent(e: HelperEvent) {
         void processCapture(spec, e.text)
         break
       }
-      if (store.state.capture === 'review') appendDraft(e.text)
+      if (store.state.capture === 'review') {
+        appendDraft(e.text)
+        // Enter was pressed while the mic was on: the words go now, together with what was typed.
+        if (sendAfterFinal) {
+          sendAfterFinal = false
+          const d = store.state.draft
+          if (d?.text.trim()) void submitDraft(d.text, 'watson')
+        }
+      }
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
       // Heard without the key: the model may answer <silent> when it clearly wasn't for Watson. In live talk that never
       // ends the conversation (see afterSpeech and the SILENT branch): it's a call, Watson just stays quiet.
@@ -3501,6 +3525,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       console.log('[watson] submitted a form after the user OK\'d it')
       return `Submitted (pressed “${button}” in ${target.name}).`
     },
+    selection: async () => {
+      const to = store.state.insertTarget
+      if (!to || !helper.ready) return ''
+      const r = await helper.request<{ text: string }>('ax.selection', { bundleId: to }, 4000).catch(() => null)
+      console.log(`[watson] read the selected text: ${r?.text?.length ?? 0} characters`)
+      return r?.text ?? ''
+    },
     typeText: async (text, into) => {
       if (into === 'clipboard') {
         ownClip = text
@@ -3944,6 +3975,18 @@ async function lookAt(name: string | undefined, shotAsked: boolean, wholeScreen 
   if (!target) throw new Error("I don't know which app you're looking at. Click into it, then ask again.")
   const act = store.activity(fullPage ? `Reading all of ${target.name}` : `Looking at ${target.name}`)
   try {
+    // A document open in a document app (a PDF contract in Preview, a Word file): every page, straight from the file.
+    // Tried first for a whole read, and for documents asked about at all (the window shows only a page or two).
+    if (!target.match && !shotAsked && !wholeScreen && helper.ready) {
+      const doc = await helper.request<{ path: string; name: string; pages: number; text: string; cut: boolean }>('doc.text', { bundleId: target.bundleId, limit: 120_000 }, 20_000).catch(() => null)
+      if (doc?.text?.trim()) {
+        store.finishActivity(act, 'done', `Read ${doc.name}`)
+        console.log(`[watson] read a whole document: ${doc.pages ? `${doc.pages} pages, ` : ''}${doc.text.length} characters`)
+        return {
+          text: `App: ${target.name} · Document: ${doc.name}${doc.pages ? ` (${doc.pages} pages)` : ''}\n<document_text>\n${doc.text}${doc.cut ? '\n[…cut: it is longer; say so]' : ''}\n</document_text>\nThis is the whole document, every page, read from the file. For a summary or review, show it on a panel: the main points as short bullets, then what to watch out for (deadlines, money, obligations, renewals, penalties, anything unusual) with the page it is on; say one or two sentences aloud. ${nowLine(new Date())}\nRead only: Watson cannot change this document.`,
+        }
+      }
+    }
     // `full`: the helper walks the whole page for longer (scrolled-out parts are in the page's accessibility tree too).
     const r = await helper.request<{ app: string; title: string; url: string; lines: string[]; matched: boolean }>('screen.read', { bundleId: target.bundleId, match: target.match, ...(fullPage ? { full: true } : {}) }, fullPage ? 26_000 : 12_000)
     if (target.match && !r.matched) {
@@ -5976,6 +6019,9 @@ function registerIpc() {
     // Something one of your AIs is waiting on: a click on the pill shows its card (its mic answers by voice).
     const waiting = agentAsks.target()
     if (waiting && store.state.phase === 'idle' && !store.state.confirm && !store.state.panel?.blocks.some((b) => b.type === 'agentAsk' && b.data.id === waiting.id)) return agentAsks.showAsk(waiting.id)
+    // A click on the resting notch or pill opens the typing box ("Ask me anything…"); its mic is one tap away. The
+    // hotkeys still start talking at once. (Setting clickOpens: 'talk' brings back a click that listens.)
+    if (store.state.phase === 'idle' && !activeDraft() && !listening && getSettings().clickOpens !== 'talk') return openComposer()
     onHotkey(activeDraft() ? 'review' : getSettings().inputMode)
   })
   ipcMain.on('ui:openDraft', () => openDraft())
@@ -6235,7 +6281,19 @@ function registerIpc() {
     store.set({ draft: { ...(store.state.draft ?? {}), id: store.state.draft?.id ?? ++draftSeq, text: String(text ?? '') }, capture: 'review' })
     // "Done" with no new words: stop listening now (no words are coming back from the mic).
     if (store.state.phase === 'listening') return stopListening(!store.state.transcript)
-    startListening('fresh')
+    // The box's mic stays on through pauses until you press Enter or tap it again (a 30 s silence is the only limit).
+    startListening('fresh', { hold: true })
+  })
+  // Enter while the box's mic is on: what was heard joins the words, and it all goes (no second Enter).
+  ipcMain.on('ui:dictateSend', () => {
+    console.log(`[watson] Enter in the typing box (${listening ? 'mic on' : 'mic off'})`)
+    if (store.state.phase !== 'listening' || !listening) {
+      const d = store.state.draft
+      if (d?.text.trim()) void submitDraft(d.text, 'watson')
+      return
+    }
+    sendAfterFinal = true
+    stopListening(false)
   })
   ipcMain.on('ui:submitDraft', (_e, text: string, target: string) => {
     if (listening) helper.send('listen.cancel')

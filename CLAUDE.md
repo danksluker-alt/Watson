@@ -1535,3 +1535,18 @@
   the text (editable, button Copy), Copy → clipboard. `maybeOfferRoutine` after a model turn: a write-up request (`REPORT`)
   on 2+ days in 3 weeks → offer once (`captureOffered`) at the median time, weekdays when all were. The automation tool
   creates one by voice (`do: 'capture'`, ai, chat, instruction). e2e seam `__watsonCapture(spec)`.
+- A click on the resting notch/pill opens the typing box ("Ask me anything…", `openComposer`; setting `clickOpens`
+  'type' default | 'talk'); the hotkeys still talk at once. The box's mic (`ui:dictate`) listens with `hold` (30 s
+  silence) and Enter while it's on (`ui:dictateSend`) stops it and sends typed + heard words together
+  (`sendAfterFinal`). e2e scenarios talk by clicking the pill, so `reset()` sets clickOpens 'talk' once.
+- Instant listening: `listen.start` carries `echo` (live talk, Watson speaking, or a watch listen); a plain request
+  starts on the already-running plain mic (`ensureEngine(idle: true)`) instead of a ~1.5 s rebuild with echo
+  cancellation that lost the first words.
+- `ask_choices` tool: one short question said aloud, 2–4 answers on a `choices` card (each `say` = its title, sent back
+  as the user's next words; in live talk they can just say it). `read_selection` (deferred): helper `ax.selection`
+  (read-only AXSelectedText of the app the user was in) → reword/fix/translate → `type_text` replaces it.
+- Whole documents: helper `doc.text {bundleId, limit}` (read-only) reads the file behind the front window's AXDocument
+  (PDF via PDFKit, every page tagged [Page n]; txt/md/html; rtf/docx via NSAttributedString), ≤120k chars; `lookAt`
+  tries it first (no screenshot asked, not a named web page) and asks for a presentable summary with what to watch for.
+- Copy: `CardCopy` (widgets/Blocks.tsx) in the corner of text cards (≥60 chars) and on hover of long Conversation
+  replies (≥140), copying `copyableText` (no Markdown marks).

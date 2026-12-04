@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { copyableText } from '@shared/quick'
+import { Check, Clipboard } from '../components/Icons'
 import { ElicitCard } from './Elicit'
 import { AgentAskCard } from './AgentAsk'
 import { RecordAskCard, RecordingCard } from './Recording'
@@ -33,6 +35,7 @@ export function BlockView({ block }: { block: Block }) {
     case 'text':
       return (
         <div className="card text-card">
+          <CardCopy text={block.markdown} />
           <Markdown text={block.markdown} />
         </div>
       )
@@ -239,5 +242,30 @@ function CaptureOfferCard({ id, question, detail, yes, no }: { id: string; quest
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * Copy for a whole written answer (notes, a draft, a summary): a small button in the card's corner. What's copied reads
+ * well when pasted: no Markdown marks, links as their titles (copyableText, the same as "copy it").
+ */
+export function CardCopy({ text, min = 60 }: { text: string; min?: number }) {
+  const [done, setDone] = useState(false)
+  if (text.trim().length < min) return null
+  return (
+    <button
+      type="button"
+      className={done ? 'card-copy done' : 'card-copy'}
+      aria-label={done ? 'Copied' : 'Copy all of it'}
+      title={done ? 'Copied' : 'Copy'}
+      onClick={() => {
+        window.watson.copyText(copyableText(text))
+        setDone(true)
+        setTimeout(() => setDone(false), 1500)
+      }}
+    >
+      {done ? <Check size={12} /> : <Clipboard size={12} />}
+      <span>{done ? 'Copied' : 'Copy'}</span>
+    </button>
   )
 }

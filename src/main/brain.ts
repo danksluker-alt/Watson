@@ -143,6 +143,8 @@ export type ToolHost = {
   spreadsheet?: (action: 'read' | 'write', a: { file: string; sheet?: string; cells?: { cell: string; value: string }[]; append_rows?: string[][] }) => Promise<string>
   /** Types or pastes text at the cursor of the app the user was in (never presses Return), or puts it on the clipboard. */
   typeText?: (text: string, into: 'app' | 'clipboard') => Promise<string>
+  /** The text selected in the app the user was in (for "reword this", "make this shorter"). */
+  selection?: () => Promise<string>
   /** A message Watson sends by itself later (an AI chat, a person, an email): approved on a card now. */
   sendLater?: (p: { to_kind: 'ai' | 'person' | 'email'; to: string; text: string; at?: string; in_minutes?: number; via?: 'messages' | 'whatsapp'; chat?: string; subject?: string }) => Promise<string>
   /** What Watson can and can't do on this Mac right now (permissions, keys, agents). */
@@ -636,6 +638,12 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'read_selection',
+      description:
+        'The text the user has selected in the app they were in (a paragraph in an email, a message, a document). Use it for "make this more professional", "fix the grammar", "shorten this", "translate this", "make this a better prompt": read it, write the new version (keep their meaning and voice), show it with show_panel, then type_text it into the app, which replaces the selection.',
+      input_schema: { type: 'object', properties: {} },
+    },
+    {
       name: 'type_text',
       description:
         'Put text where the user needs it: into = "app" pastes it at the cursor of the app they were in before calling Watson (a field, a document, a chat box; Return is never pressed, nothing is sent), "clipboard" puts it on the clipboard for them to paste ("copy that", "copy this address"; with Handoff on it pastes on their iPhone too). When they ask you to write something AND copy it ("write a Christmas post for my profile and copy it"), write it, show it with show_panel, then type_text it to the clipboard in the same turn, as plain text (no Markdown marks). For copying something from one place to another: read it (look, read_clipboard), then type_text it.',
@@ -941,6 +949,19 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       },
     },
     {
+      name: 'ask_choices',
+      description:
+        'Ask the user one short question with 2-4 answers to tap (they can also just say one, e.g. in live talk), when the request is unclear in a way that changes the result: which account or chat, which of several matches, what tone/length/format, who it is for. Say the question aloud in one short sentence (the card shows only the answers). Never for things with a sensible default, never more than one question at a time. The tapped answer comes back as the user\'s next message.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          question: { type: 'string' },
+          options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' } }, required: ['title'] } },
+        },
+        required: ['question', 'options'],
+      },
+    },
+    {
       name: 'ai_account',
       description:
         'Remember a second account of an AI website ("my work ChatGPT is my train.missionary.org account", "use my other ChatGPT"): it becomes its own AI, e.g. "ChatGPT (work)", used in the background (in Chrome, never typed into a window in front of the user). label: what the user calls it (work, school, personal). account: the email or its domain. After it, hand-offs that are for that account use that AI (delegate agent "ChatGPT (work)"); a remembered chat in it is passed as chat_title.',
@@ -1056,7 +1077,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
 export const DEFERRED_TOOLS = new Set([
   'routine', 'automation', 'plan_week', 'tidy_desktop', 'mac_tuneup', 'mail_triage', 'mail_draft', 'use_tool_server',
   'files_library', 'find_files', 'set_personality', 'ask_input', 'capabilities', 'read_clipboard', 'world_clock',
-  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter',
+  'battery', 'coding_agents', 'menu_command', 'arrange_windows', 'clipboard_history', 'notifications', 'contacts', 'notes', 'shortcuts', 'pin_widget', 'save_link', 'skills', 'build_prompt', 'scripture', 'spreadsheet', 'fill_form', 'via_connected_ai', 'teleprompter', 'ai_account', 'read_selection',
 ])
 export const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' } as const
 
@@ -1084,6 +1105,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
     'Answer in the language the user spoke or wrote (Portuguese to Portuguese, Spanish to Spanish), whatever language the rest of this prompt is in.',
+    'When a request is unclear in a way that would change the result (which account or chat, which of several matches, tone, length, format, who it is for), ask one short question with ask_choices instead of guessing; when there\'s a sensible default, just do it.',
     'Never stop at "I can\'t". When something isn\'t possible, say why in a few words and offer the closest thing you can do now, or the one step that would make it possible (a setting, a connection, a sign-in), as a question the user can answer with yes.',
     'When the user has more than one account for an AI (the AI list shows them, e.g. "ChatGPT (work)"), use the one the request, the remembered chat or the account (an email or its domain) points to; if it\'s unclear, or a named chat isn\'t found, ask which account before sending anything.',
     'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',
@@ -2262,6 +2284,16 @@ export class Brain {
         if (kind === 'nowPlaying') params.app = settings.musicApp
         await host.pin(kind, params, p.screen ?? 'this')
         return `Pinned the ${name} widget to the ${typeof p.screen === 'number' ? `screen ${p.screen}` : p.screen === 'other' ? 'other screen' : p.screen === 'main' ? 'main screen' : 'screen'}. It refreshes on its own and can be dragged anywhere.`
+      }
+      case 'read_selection': {
+        const t = host.selection ? await host.selection() : ''
+        return t.trim() ? `Selected text:\n<selection>\n${withoutSecrets(t)}\n</selection>` : 'Nothing is selected in their app. Ask them to select the text first (or to paste it).'
+      }
+      case 'ask_choices': {
+        const a = z.object({ question: z.string(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2).max(4) }).parse(input)
+        // The question is said (and shown as the reply); the card holds the answers, each sent back as the user's words.
+        host.addBlocks([{ type: 'choices', data: { options: a.options.map((o) => ({ title: o.title.slice(0, 80), ...(o.detail ? { detail: o.detail.slice(0, 120) } : {}), say: o.title.slice(0, 200) })) } }], { title: a.question.slice(0, 80) })
+        return 'Shown: the answers are on a card the user can tap or say. Ask the question aloud in one short sentence and stop there; their answer is their next message.'
       }
       case 'ai_account': {
         const a = z.object({ ai: z.string(), label: z.string(), account: z.string() }).parse(input)

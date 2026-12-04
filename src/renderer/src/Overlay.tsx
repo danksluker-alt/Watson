@@ -452,7 +452,7 @@ function DraftEditor({ s }: { s: UIState }) {
               send()
             }
           }}
-          placeholder="Ask anything…"
+          placeholder="Ask me anything…"
           spellCheck
         />
         {slash.items.length > 0 && (
@@ -747,6 +747,18 @@ export function Overlay() {
     return off
   }, [])
   useSounds(s)
+  // Talking into the typing box (its mic on): Enter sends what was typed and heard, in one go.
+  const boxMic = Boolean(s && s.phase === 'listening' && s.capture === 'review' && s.draft)
+  useEffect(() => {
+    if (!boxMic) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+      e.preventDefault()
+      window.watson.dictateSend()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [boxMic])
   const { item: live, dismiss: dismissLive } = useLive(s)
   // Esc with the toolbox open closes only the toolbox (an answer under it stays).
   const toolboxShown = useRef(false)

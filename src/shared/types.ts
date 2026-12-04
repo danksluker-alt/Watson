@@ -627,6 +627,8 @@ export type Settings = {
   toolboxHotkey: string
   /** Option + Command pressed and let go on their own opens the toolbox (helper `combo.watch`, Input Monitoring). */
   toolboxOptCmd?: boolean
+  /** What a click on the resting notch or pill does: open the typing box (default) or start talking. */
+  clickOpens?: 'type' | 'talk'
   /** The toolbox's Home cards in the order you put them (long-press and drag). */
   toolboxCards?: string[]
   /** The teleprompter's reading speed (1.0× ≈ 140 words a minute; 0.5–3). */
@@ -945,6 +947,8 @@ export type WatsonAPI = {
   askFiles: (text: string, paths: string[], about?: { kind: string; id: string; title: string }) => void
   /** Yes / No on a capture routine's question ("Shift report today?") or Watson's offer to make one. */
   captureAnswer: (id: string, yes: boolean) => void
+  /** Enter while the typing box's mic is on: stop and send everything. */
+  dictateSend: () => void
   /** The screenshot saved in the last 3 minutes (a drag from its floating thumbnail carries no file yet). */
   lastScreenshot: () => Promise<string | null>
   cancel: () => void

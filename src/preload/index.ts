@@ -151,6 +151,7 @@ const api: WatsonAPI = {
   ask: (text, about) => ipcRenderer.send('ui:ask', text, about),
   askFiles: (text, paths, about) => ipcRenderer.send('ui:askFiles', text, paths, about),
   captureAnswer: (id: string, yes: boolean) => ipcRenderer.send('capture:answer', id, yes),
+  dictateSend: () => ipcRenderer.send('ui:dictateSend'),
   lastScreenshot: () => ipcRenderer.invoke('drop:lastShot'),
   cancel: () => ipcRenderer.send('ui:cancel'),
   dismiss: () => ipcRenderer.send('ui:dismiss'),

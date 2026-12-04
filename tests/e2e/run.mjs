@@ -135,11 +135,17 @@ await app.evaluate(({ screen }) => {
 // hand-offs (nothing more is typed or announced), drops queued answers and unsent words, puts the
 // talking mode back to the setting and, unless the scenario builds on the one before (`keep`),
 // forgets the remembered chats and the short conversation.
+let clickTalks = false
 async function reset(keep = false) {
   await overlay.evaluate(() => {
     window.watson.cancelDraft()
     window.watson.dismiss()
   })
+  // Scenarios talk by clicking the pill (the default click opens the typing box; one scenario checks that).
+  if (!clickTalks) {
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+    clickTalks = true
+  }
   await app.evaluate((_electron, k) => globalThis.__watsonTestReset?.(k), keep)
   await until(async () => (await overlay.$('.pill')) !== null, 5000)
   // Words a failed scenario left in the pill would open as a draft on the next click.
@@ -153,6 +159,12 @@ async function reset(keep = false) {
 }
 
 async function talk(text, { review = false } = {}) {
+  // The scenarios talk by clicking the pill: a click opens the typing box by default now (clickOpens 'type'), so they
+  // use the "starts talking" setting; "A click opens the typing box…" checks the default.
+  if (!clickTalks) {
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+    clickTalks = true
+  }
   if (await overlay.$('.pill')) await overlay.click('.pill')
   else await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => (await helper('/state')).listening, 4000)
@@ -1771,6 +1783,29 @@ await scenario('Work ChatGPT and routines: a second account runs in the backgrou
   }, 6000)
   assert(clip.includes('- '), 'not bullet points')
   return 'ChatGPT (work) answered in the background in its named chat; "wrong ChatGPT" called off the waiting send; the shift report went question → dictation → review → clipboard'
+})
+
+await scenario('A click opens the typing box; its mic stays on through pauses and Enter sends what was typed and said', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'type' }))
+  await sleep(300)
+  await overlay.click('.pill')
+  await overlay.waitForSelector('.composer textarea[placeholder="Ask me anything…"]', { timeout: 5000 })
+  assert(!(await helper('/state')).listening, 'a click started listening')
+  await overlay.fill('.composer textarea', 'What is')
+  await overlay.click('.composer .tool[aria-label="Keep talking"]')
+  await until(async () => (await helper('/state')).listening, 4000)
+  const l = (await helper('/state')).listens.at(-1)
+  assert((l?.silence ?? 0) >= 20, `the box's mic would stop at a pause: ${JSON.stringify(l)}`)
+  const before = (await apiRequests()).length
+  await helper('/partial', { text: 'the capital of France' })
+  await sleep(400)
+  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })))
+  const sent = await until(async () => (await apiRequests()).slice(before).find((r) => /What is/.test(r.text) && /capital of France/.test(r.text)), 12_000)
+  assert(sent, 'typed and spoken words were not sent together')
+  await overlay.evaluate(() => window.watson.dismiss())
+  await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+  return 'a click opened "Ask me anything…" (no mic); the mic held through pauses; Enter sent "What is the capital of France"'
 })
 
 await scenario('Secrets are hidden before they reach the model', async () => {

@@ -25,6 +25,7 @@ import CoreLocation
 import EventKit
 import Foundation
 import NaturalLanguage
+import PDFKit
 import ImageIO
 import ScreenCaptureKit
 import Speech
@@ -702,7 +703,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Recognition
 
-    func startListening(silence: Double?, wake: Bool = false, punctuation: Bool = true) throws {
+    func startListening(silence: Double?, wake: Bool = false, punctuation: Bool = true, echo: Bool = true) throws {
         if !wake { disarmGate() }
         endRecognition(cancel: true)
         try checkPermissions()
@@ -737,7 +738,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         // mic then (only while Watson is idle, never in the middle of a conversation).
         // ("Hey Watson" itself never uses echo cancellation: see ensureEngine.)
         if vpFailedAt != nil && !wake { vpRetryArmed = true }
-        try ensureEngine(idle: wake)
+        // Echo cancellation only when Watson may talk while you do (live talk): a plain request starts on the mic that's
+        // already running (for "Hey Watson"), with no ~1.5 s rebuild that lost your first words.
+        try ensureEngine(idle: wake || !echo)
         session += 1
         let sid = session
         lastText = ""
@@ -4321,7 +4324,7 @@ func handle(_ msg: [String: Any]) {
         if let g = msg["voiceGender"] as? String { voice.gender = g }
         reply(id)
     case "listen.start":
-        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true); reply(id, data: ["session": voice.session, "echo": voice.echoOn]) }
+        do { try voice.startListening(silence: msg["silence"] as? Double, punctuation: msg["punctuation"] as? Bool ?? true, echo: msg["echo"] as? Bool ?? true); reply(id, data: ["session": voice.session, "echo": voice.echoOn]) }
         catch { reply(id, ok: false, error: error.localizedDescription); emit(["ev": "error", "message": error.localizedDescription]) }
     case "listen.stop":
         voice.stopGracefully()
@@ -4734,6 +4737,36 @@ func handle(_ msg: [String: Any]) {
                 "url": AX.contentArea(window).flatMap { AX.url($0) } ?? "",
             ] as [String: Any])
         }
+    case "doc.text":
+        // Read-only: the whole document behind an app's front window (Preview's PDF, Pages/Word/TextEdit's file), every
+        // page, straight from the file (the window only shows a page or two). The file is opened for reading, never changed.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let limit = min(max(msg["limit"] as? Int ?? 120_000, 1000), 400_000)
+        axQueue.async {
+            guard AXIsProcessTrusted() else { reply(id, ok: false, error: "Watson needs Accessibility permission to read your screen."); return }
+            guard let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            let wins = AX.windows(pair.1)
+            let doc = wins.lazy.compactMap { AX.string($0, kAXDocumentAttribute as String) }.first { !$0.isEmpty }
+            guard let raw = doc, let url = URL(string: raw), url.isFileURL else { reply(id, ok: false, error: "no document"); return }
+            var text = ""
+            var pages = 0
+            let ext = url.pathExtension.lowercased()
+            if ext == "pdf", let pdf = PDFDocument(url: url) {
+                pages = pdf.pageCount
+                var parts: [String] = []
+                for i in 0..<pdf.pageCount {
+                    if let t = pdf.page(at: i)?.string, !t.isEmpty { parts.append("[Page \(i + 1)]\n" + t) }
+                    if parts.reduce(0, { $0 + $1.count }) > limit { break }
+                }
+                text = parts.joined(separator: "\n\n")
+            } else if ["txt", "md", "markdown", "csv", "json", "html", "htm"].contains(ext) {
+                text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            } else if let a = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) {
+                text = a.string
+            }
+            if text.isEmpty { reply(id, ok: false, error: ext == "pdf" ? "That PDF has no text in it (a scan?)." : "I couldn't read that file."); return }
+            reply(id, data: ["path": url.path, "name": url.lastPathComponent, "pages": pages, "text": String(text.prefix(limit)), "cut": text.count > limit])
+        }
     case "screen.read":
         // Read-only: the visible text of an app's window (the one whose title matches, if asked).
         let bundleId = msg["bundleId"] as? String ?? ""
@@ -4975,6 +5008,18 @@ func handle(_ msg: [String: Any]) {
             MenuBarWatch.shown = false
         }
         reply(id, data: ["on": MenuBarWatch.enabled])
+    case "ax.selection":
+        // Read-only: the text selected in an app's focused field or document ("make this more professional").
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            guard AXIsProcessTrusted(), let pair = AX.appElement(bundleId) else { reply(id, ok: false, error: "That app isn't open."); return }
+            AXUIElementSetMessagingTimeout(pair.1, 1.0)
+            var focused: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(pair.1, kAXFocusedUIElementAttribute as CFString, &focused) == .success, let f = focused else { reply(id, data: ["text": ""]); return }
+            let el = f as! AXUIElement
+            let sel = AX.string(el, kAXSelectedTextAttribute as String) ?? ""
+            reply(id, data: ["text": String(sel.prefix(20_000))])
+        }
     case "ax.caret":
         // Where the text cursor is in the focused app (screen points, top-left origin), read only:
         // the selection's bounds, else the focused field's lower-left corner.

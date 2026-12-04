@@ -612,6 +612,20 @@ export function SettingsPage() {
       </Group>
 
       <Group title="On the pill" icon={<Grid size={11} />} tone="gray">
+        <Row label="A click on Watson" hint="The hotkeys always start talking right away.">
+          <div className="segmented light">
+            {(
+              [
+                ['type', 'Opens the typing box'],
+                ['talk', 'Starts talking'],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} className={(s.clickOpens ?? 'type') === v ? 'on' : ''} onClick={() => void save({ clickOpens: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
         {/* Three separate switches (a segmented control read as one choice among three). */}
         {(
           [

@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // types "†" in other apps.
   toolboxHotkey: 'Alt+T',
   toolboxOptCmd: true,
+  clickOpens: 'type',
   prompterSpeed: 1,
   // Click or ⌥Space opens dictation: nothing is sent until you press Send.
   inputMode: 'review',

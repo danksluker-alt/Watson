@@ -16,7 +16,7 @@ import { Mascot } from './components/Mascot'
 import { notchBase, notchWidths } from '@shared/notchSize'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
-import { Blocks } from './widgets/Blocks'
+import { Blocks, CardCopy } from './widgets/Blocks'
 import { BrainPage } from './BrainPage'
 import { ModesPage } from './Modes'
 import { FilesPage } from './Files'
@@ -518,6 +518,7 @@ export function HomePage() {
                     {t.watson && !replyRepeatsPanel(t.watson, t.blocks) && (
                       <div className={t.watson.startsWith('⚠︎') ? 'bubble watson err' : 'bubble watson'}>
                         <Markdown text={t.watson} />
+                        {!t.watson.startsWith('⚠︎') && <CardCopy text={t.watson} min={140} />}
                       </div>
                     )}
                     {pastBlocks(t.blocks, s?.panel?.blocks).length > 0 && (
