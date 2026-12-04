@@ -2,6 +2,7 @@
 // and Watson plays exactly what you ask for. The same piece on the first-play card and in Settings → Music.
 import { useEffect, useState } from 'react'
 import { SPOTIFY_REDIRECT, isClientId } from '@shared/spotify'
+import { MusicMark } from '../components/MusicMark'
 
 type Status = { connected: boolean; ready: boolean; override: string }
 
@@ -23,7 +24,13 @@ export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean;
   if (!status?.ready) return null
   if (status.connected)
     return (
-      <div className="spotify-connect done">
+      <div className={compact ? 'spotify-connect done compact' : 'spotify-connect done'}>
+        {compact && (
+          <span className="spotify-ic" aria-hidden>
+            <MusicMark app="spotify" size={20} />
+          </span>
+        )}
+        {compact && <span className="spotify-name">Spotify</span>}
         <span className="spotify-ok">Connected</span>
         <button
           className="btn small"
@@ -39,8 +46,14 @@ export function SpotifyConnect({ compact = false, onSkip }: { compact?: boolean;
   return (
     <div className={compact ? 'spotify-connect compact' : 'spotify-connect'}>
       <div className="spotify-row">
+        {compact && (
+          <span className="spotify-ic" aria-hidden>
+            <MusicMark app="spotify" size={20} />
+          </span>
+        )}
+        {compact && <span className="spotify-name">Spotify</span>}
         <button className="btn primary spotify-go" disabled={busy} onClick={() => void connect()} title="Opens Spotify’s sign-in in your browser">
-          {busy ? 'Waiting for Spotify…' : 'Connect Spotify'}
+          {busy ? 'Waiting for Spotify…' : compact ? 'Connect' : 'Connect Spotify'}
         </button>
         {onSkip && (
           <button className="link-btn quiet" onClick={onSkip}>

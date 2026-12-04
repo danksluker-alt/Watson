@@ -113,8 +113,10 @@ export class CalendarFeeds {
       const text = await res.text()
       this.cache.set(s.id, { text, at: now, tried: now })
       return text
-    } catch {
-      console.warn('[watson] a linked calendar could not be read')
+    } catch (e) {
+      // The reason only (an HTTP status or "network"), never the address: it holds the calendar's private key.
+      const why = e instanceof Error && /^\d{3}$/.test(e.message) ? `HTTP ${e.message}` : 'network'
+      console.warn(`[watson] a linked calendar could not be read (${why})`)
       if (c) c.tried = now
       else this.cache.set(s.id, { text: '', at: 0, tried: now })
       return c && now - c.at < STALE_MS ? c.text : null

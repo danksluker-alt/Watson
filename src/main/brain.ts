@@ -32,7 +32,7 @@ import * as music from './tools/music'
 import { openApp, openFile, openUrl } from './tools/system'
 import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, deleteEvent, eventSaved, findEvents, getCalendar, getReminders, parseLocal, remindersForModel, updateEvent } from './tools/calendar'
-import { bookOfMormonVerse } from './tools/scripture'
+import { scriptureVerse } from './tools/scripture'
 import { searchYouTube } from './tools/youtube'
 import { pickVideo, type Video } from '@shared/youtube'
 import { macControl, type MacAction } from './tools/mac'
@@ -787,8 +787,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'scripture',
       description:
-        'A verse from the Book of Mormon, word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s verse (a new one each day). Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
-      input_schema: { type: 'object', properties: { reference: { type: 'string', description: 'e.g. "Alma 32:21" or "Moroni 10"; omit for today\'s verse' } } },
+        'A verse from the scriptures (Book of Mormon, Old and New Testament, Doctrine and Covenants, Pearl of Great Price), word for word from the Church\'s site (the text Gospel Library shows), on a card with a link to open it. No reference = today\'s Book of Mormon verse (a new one each day). Several verses: call it once per verse. Never quote scripture from memory: always use this. Then read the verse aloud with its reference, plus at most one short sentence.',
+      input_schema: { type: 'object', properties: { reference: { type: 'string', description: 'e.g. "Alma 32:21", "John 3:16", "D&C 4:2", "Isaiah 55:8", "Moses 1:39"; omit for today\'s verse' } } },
     },
     {
       name: 'mac',
@@ -2039,7 +2039,7 @@ export class Brain {
         const { reference } = ScriptureInput.parse(input)
         const a = host.activity(reference ? `Opening ${reference}` : 'Finding today’s scripture')
         try {
-          const v = await bookOfMormonVerse(reference)
+          const v = await scriptureVerse(reference)
           host.addBlocks([{ type: 'text', markdown: `> ${v.text}\n\n**${v.reference}** · [Open in Gospel Library](${v.url})` }])
           host.finishActivity(a, true)
           return JSON.stringify({ reference: v.reference, text: v.text, note: 'Shown on a card with a link. Read the verse aloud word for word with its reference; at most one short sentence of your own.' })

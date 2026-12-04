@@ -13,7 +13,7 @@ export const PENDING = "It’s ready; nothing is sent until you OK it."
 
 
 /** Words that say an action happened. */
-const CLAIM = /\b(done|added|sent|created|scheduled|booked|saved|set( it)? up|checked (it )?off|completed|ran|typed|moved|organi[sz]ed|deleted|removed|all set|it'?s in|you'?re all set|handed\b|passed (it|that|this) (on|along))\b/i
+const CLAIM = /\b(done|added|sent|created|scheduled|booked|saved|set( it)? up|checked (it )?off|completed|ran|typed|moved|organi[sz]ed|deleted|removed|playing|started|all set|it'?s in|you'?re all set|handed\b|passed (it|that|this) (on|along))\b/i
 /** Words that already say it may not have happened. */
 const HEDGED = /\b(couldn'?t|could not|can'?t|cannot|didn'?t|did not|not sure|unable|wasn'?t|failed|may not|might not|unconfirmed|not (yet )?confirmed)\b/i
 
@@ -36,6 +36,15 @@ export function outcomeNote(o: Outcome, text: string): string {
 }
 
 /**
+ * A failure's reason as the user may hear it: its first sentence only. Tool results often go on with notes meant for
+ * the model ("Tell the user…", "never add these again"), which must never be shown or spoken.
+ */
+export function userWhy(why: string): string {
+  const first = why.trim().split(/(?<=[.!?])["'”’)]*\s+/)[0] ?? ''
+  return first.replace(/[.\s]+$/, '')
+}
+
+/**
  * The reply as it may be said, given this turn's outcomes. With an unverified or failed action,
  * sentences claiming success are dropped and the honest line is said instead.
  */
@@ -49,7 +58,7 @@ export function gateReply(reply: string, outcomes: Outcome[]): string {
   const lead = bad.every((o) => o.status === 'pending')
     ? PENDING
     : failed && !bad.some((o) => o.status === 'unverified')
-      ? `That didn't go through${failed.why ? `: ${failed.why.replace(/[.\s]+$/, '')}` : ''}.`
+      ? `That didn't go through${failed.why ? `: ${userWhy(failed.why)}` : ''}.`
       : HEDGE
   const already = kept.some((s) => HEDGED.test(s))
   return [already ? '' : lead, ...kept].filter(Boolean).join(' ')

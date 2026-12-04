@@ -1444,3 +1444,11 @@
   week / New Year, only with no hat chosen, in main.tsx `applyLook`) and a late-night yawn when the pointer comes by
   (`lateNight`, once an hour, Overlay). Mascot `trick` prop: one-shot CSS (`data-trick`, `.m-sparkles`, `.m-blush`,
   `.m-zz`); Reduce Motion drops the movement. No model call; nothing moves after it plays. e2e "Little surprises: …".
+- Scripture covers every standard work: `OTHER_BOOKS` (ot/nt/dc-testament/pgp slugs) next to `BOOK_OF_MORMON` in
+  src/shared/scripture.ts; `chapterPath(book, ch)` builds the site path ("dc-testament/dc/5"); "D&C", "First Corinthians",
+  "Psalm" and a trailing "Bible" are read. Today's pick stays in the Book of Mormon. Tool `scripture` → `scriptureVerse`.
+- AIs whose Mac app is missing (`reconcileInstalled` in shared/aiApps.ts, run on helper ready) go to their other installed
+  app or their website; a website the user chose stays.
+- A failure shown to the user uses only the first sentence of its reason (`userWhy` in shared/outcomes.ts): tool results
+  carry notes for the model ("Tell the user…", "never add these again"). "playing"/"started" count as success claims.
+- Linked calendar failures log `HTTP <status>` or `network`, never the address (it holds the private key).

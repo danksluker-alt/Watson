@@ -753,8 +753,8 @@ export function startMockApi(port) {
       return res.end(fs.readFileSync(new URL('../fixtures/youtube-results.html', import.meta.url), 'utf8'))
     }
     // A Book of Mormon chapter page, shaped like the Church's site (verse paragraphs with footnote letters).
-    if (url.pathname.startsWith('/scriptures/bofm/')) {
-      const [, , , slug, ch] = url.pathname.split('/')
+    if (url.pathname.startsWith('/scriptures/')) {
+      const [slug, ch] = url.pathname.split('/').slice(-2)
       res.setHeader('content-type', 'text/html')
       return res.end(`<html><body><h1>${slug} ${ch}</h1>
         <p class="verse" id="p1"><span class="verse-number">1 </span>And it came to pass that I, Nephi, said unto my <sup class="marker">a</sup>father: I will go and do the things which the Lord hath commanded.</p>

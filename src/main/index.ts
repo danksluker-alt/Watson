@@ -52,7 +52,7 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, withModes } from '@shared/aiApps'
+import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
@@ -7270,6 +7270,15 @@ app.whenReady().then(() => {
   // that takes (a slow first launch, a restart of the helper), and never resent.
   if (helper.ready) restorePendingHandoffs()
   else helper.once('ready', () => restorePendingHandoffs())
+  // An AI whose Mac app is gone (or was never on this Mac) is reached through its website instead.
+  const fixAgents = async () => {
+    const next = reconcileInstalled(getSettings().agents, await installedAssistants())
+    if (!next) return
+    console.log('[watson] AI apps: a missing app now goes through its website')
+    updateSettings({ agents: next })
+  }
+  if (helper.ready) void fixAgents()
+  else helper.once('ready', () => void fixAgents())
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))
