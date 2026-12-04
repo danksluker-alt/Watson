@@ -75,6 +75,27 @@ export function streakLine(days: number): string {
   return `${days} days in a row with Watson 🎉`
 }
 
+/** What a streak's thank-you may say (the form of address is added at the end). */
+export const STREAK_THANKS = [
+  'Thanks for working with me',
+  'A pleasure working with you',
+  'Glad to be on your team',
+  'Always happy to help',
+  'Thanks for keeping me busy',
+  'Here whenever you need me',
+] as const
+
+/**
+ * A short thank-you after a streak's cheer, only some of the time (so it never feels like a script): `roll` < 0.55
+ * picks one of `STREAK_THANKS` by `pick`, ended with how the user likes to be addressed. Null = say nothing more.
+ */
+export function streakThanks(address: 'sir' | 'maam' | 'name' | 'none', name: string, roll: number, pick: number): string | null {
+  if (roll >= 0.55) return null
+  const line = STREAK_THANKS[Math.floor(pick * STREAK_THANKS.length) % STREAK_THANKS.length]
+  const who = address === 'sir' ? ', sir' : address === 'maam' ? ", ma'am" : address === 'name' && name.trim() ? `, ${name.trim().split(/\s+/)[0]}` : ''
+  return `${line}${who}!`
+}
+
 /** Late at night (11 pm to 4 am): the face yawns once when the pointer comes by. */
 export function lateNight(date: Date): boolean {
   const h = date.getHours()

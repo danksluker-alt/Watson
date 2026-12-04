@@ -102,7 +102,7 @@ import { looksForeign } from '@shared/language'
 import { isClientId, type SpotifyKind } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
 import { pillScale } from '@shared/pillScale'
-import { ALL_DONE_LINE, focusLine, pickSurprise, surpriseOk, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
+import { ALL_DONE_LINE, focusLine, pickSurprise, streakThanks, surpriseOk, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -7139,6 +7139,9 @@ function maybeGreet() {
     if (cheer) {
       savePresence({ ...presence(), streakCheeredOn: new Date(now).toDateString() })
       setTimeout(() => delight('cheer', streakLine(cheer)), 4200)
+      // Sometimes, once the cheer has been read, a little thank-you (in its own words each time, never every streak).
+      const thanks = streakThanks(s.address, s.userName ?? '', Math.random(), Math.random())
+      if (thanks) setTimeout(() => flashPill('delight', thanks, 3200), 4200 + 3600)
     }
   }
   setTimeout(() => {

@@ -54,3 +54,11 @@ test('surprises are rare and only when Watson is idle and you are around', async
   assert.equal(pickSurprise(0.1), 'wink')
   assert.equal(pickSurprise(0.95), 'dance')
 })
+
+test('a streak is sometimes followed by a thank-you, with the user’s form of address', async () => {
+  const { streakThanks } = await import('../src/shared/delight.ts')
+  assert.equal(streakThanks('sir', '', 0.1, 0), 'Thanks for working with me, sir!')
+  assert.equal(streakThanks('name', 'Daniel Araujo', 0.1, 0.2), 'A pleasure working with you, Daniel!')
+  assert.equal(streakThanks('none', '', 0.1, 0.99), 'Here whenever you need me!')
+  assert.equal(streakThanks('sir', '', 0.9, 0), null)
+})
