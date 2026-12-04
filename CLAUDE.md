@@ -1492,3 +1492,9 @@
 - Listening wave (`Bars` in components/Orb.tsx, class `.bars`): a 60×22 canvas of three dotted sine waves (accent, violet,
   white), tapered at the ends, nearly flat in silence; each x takes its height from the helper's seven bands (low → high
   across the width) times the level, fast attack, slow release. Drawn by requestAnimationFrame only while mounted.
+- Files without aiming: the drop watch (`startDropWatch`) opens the zone within 260 px of the top (±260 px around the
+  island; 330/340 once open), well before the screen edge where macOS slides menu bars and tabs down; the zone is 112 px
+  tall, and while it's open the whole overlay window catches the drop (`dropIn`, side = which half of the island).
+- Files and pictures in the Conversation box and Watson on the side (`useAttach`/`AttachChips` in renderer/Attach.tsx):
+  drop anywhere on the page or paste (⌘V) a picture; chips with ×; sent with `askFiles(text, paths)` → `droppedForTurn`
+  like a drop on the notch. A thumbnail drag with no file uses `lastScreenshot()` (saved in the last 3 min).

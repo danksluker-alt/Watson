@@ -610,6 +610,50 @@ export function Overlay() {
   const [hover, setHover] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
+  // Files dropped (on the island or anywhere around it while the drop zone is open): asked about, or kept on the shelf.
+  const dropIn = (files: File[], side: 'ask' | 'shelf') => {
+    void (async () => {
+      const paths: string[] = []
+      for (const f of files) {
+        const p = window.watson.files.pathFor(f)
+        // No path behind it (a promised file or an image out of an app): its bytes are saved by Watson instead.
+        if (p) paths.push(p)
+        else if (f.size > 0) {
+          const saved = await window.watson.dropData(f.name || 'Dropped image.png', await f.arrayBuffer()).catch(() => null)
+          if (saved) paths.push(saved)
+        }
+      }
+      // Always tells main, even with nothing: it clears the drop zone and says what happened (never silently gone).
+      if (side === 'shelf' && paths.length) window.watson.shelfAdd(paths)
+      else window.watson.dropFiles(paths)
+    })()
+  }
+  // While the drop zone is open, the whole window catches the file: letting go a little below or beside the zone still
+  // counts (the side is the half of the screen around the island's centre), so you never have to hit it exactly.
+  useEffect(() => {
+    if (!s?.dropTarget) return
+    const side = (x: number) => (x > (s.layout?.centerX ?? window.innerWidth / 2) ? 'shelf' : 'ask')
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+      setDropOver(true)
+      const sd = side(e.clientX)
+      setDropSide((cur) => (cur === sd ? cur : sd))
+    }
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      setDropOver(false)
+      dropIn(Array.from(e.dataTransfer.files), side(e.clientX))
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+    }
+  }, [s?.dropTarget, s?.layout?.centerX])
   const [hoverLong, setHoverLong] = useState(false)
   const near = useApproach()
   // Late at night the face yawns once when the pointer comes by (at most once an hour; a little surprise).
@@ -963,24 +1007,9 @@ export function Overlay() {
         onDragLeave={() => setDropOver(false)}
         onDrop={(e) => {
           e.preventDefault()
+          e.stopPropagation()
           setDropOver(false)
-          const side = dropSide
-          const files = Array.from(e.dataTransfer.files)
-          void (async () => {
-            const paths: string[] = []
-            for (const f of files) {
-              const p = window.watson.files.pathFor(f)
-              // No path behind it (a promised file or an image out of an app): its bytes are saved by Watson instead.
-              if (p) paths.push(p)
-              else if (f.size > 0) {
-                const saved = await window.watson.dropData(f.name || 'Dropped image.png', await f.arrayBuffer()).catch(() => null)
-                if (saved) paths.push(saved)
-              }
-            }
-            // Always tells main, even with nothing: it clears the drop zone and says what happened (never silently gone).
-            if (side === 'shelf' && paths.length) window.watson.shelfAdd(paths)
-            else window.watson.dropFiles(paths)
-          })()
+          dropIn(Array.from(e.dataTransfer.files), dropSide)
         }}
         initial={false}
         style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined, ...(notch ? { '--sh-rest': `${NOTCH_RADIUS.shoulder}px`, '--sh-open': `${NOTCH_RADIUS.shoulderOpen}px`, '--pair-pad': `${Math.max(2, NOTCH_RADIUS.rest - 14)}px`, '--pair-pad-hover': `${Math.max(3, NOTCH_RADIUS.hover - 14)}px` } : {}) } as CSSProperties}

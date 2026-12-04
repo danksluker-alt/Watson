@@ -4258,6 +4258,30 @@ await scenario('Drop a file on the pill: it opens for the drop, the text box car
   return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
 })
 
+await scenario('Files without aiming: the drop zone opens 220 px below the top; a question typed in the Conversation or side panel carries a file', async () => {
+  await reset()
+  // A file brought toward Watson opens the zone well before the screen's top edge.
+  const low = await app.evaluate(({ BrowserWindow }) => {
+    const b = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds()
+    return { x: b.x + 380, y: b.y + 220 }
+  })
+  await pointer(low)
+  await helper('/drag', { state: 'start' })
+  await overlay.waitForSelector('.drop-zone', { timeout: 3000 })
+  await helper('/drag', { state: 'end' })
+  await pointer('away')
+  await overlay.evaluate(() => window.watson.dismiss())
+  // Typed with a file (the Conversation's or the side panel's box): the path goes with the request to the model.
+  const file = path.join(userData, 'Docs', 'lab-results.txt')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'Creatinine 0.9 mg/dL')
+  const before = (await apiRequests()).length
+  await overlay.evaluate((p) => window.watson.askFiles('What does this say?', [p]), file)
+  const sent = await until(async () => (await apiRequests()).slice(before).find((r) => `${r.text} ${r.note ?? ''}`.includes('lab-results.txt')), 15_000)
+  assert(`${sent.text} ${sent.note ?? ''}`.includes(file), 'the file path did not reach the model')
+  return 'the zone opened 220 px down; a typed question carried lab-results.txt to Watson'
+})
+
 await scenario('Drop a screenshot on Watson and say “send it to my wife”: her card from Contacts, the picture on the Send card, sent with Messages', async () => {
   await reset()
   const shotFile = path.join(userData, 'Desktop', 'Screenshot 2026-12-02 at 11.04.png')

@@ -1072,7 +1072,10 @@ function startDropWatch() {
     const b = win.getBounds()
     const cx = b.x + store.state.layout.centerX
     const top = b.y + 4
-    const near = Math.abs(p.x - cx) < 190 && p.y >= top - 30 && p.y <= top + 150
+    // Opens well before the very top (where macOS slides menu bars and tabs down), and once open stays open over a wider
+    // area around the zone, so a file can be brought in and let go without aiming at the screen's edge.
+    const open = Boolean(store.state.dropTarget)
+    const near = Math.abs(p.x - cx) < (open ? 340 : 260) && p.y >= top - 30 && p.y <= top + (open ? 330 : 260)
     if (near !== Boolean(store.state.dropTarget)) {
       store.set({ dropTarget: near })
       win.setIgnoreMouseEvents(!near && !hovered, { forward: true })
@@ -5779,6 +5782,19 @@ function registerIpc() {
     if (d) store.set({ draft: { ...d, text: String(text ?? '').slice(0, 8000) } })
   })
   ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
+  // Typed in the Conversation or the side panel with files or pictures: they go with this request, like a drop on the notch.
+  ipcMain.on('ui:askFiles', (_e, text: unknown, paths: unknown) => {
+    const files = (Array.isArray(paths) ? paths : [])
+      .slice(0, 5)
+      .map((p) => attachedFile(String(p)))
+      .filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir))
+      .map(({ isDir: _d, ...f }) => f)
+    droppedForTurn = files
+    const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
+    if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
+    console.log(`[watson] ${files.length} file(s) with a typed request`)
+    askTyped(String(text ?? ''))
+  })
   // The menu bar popover.
   ipcMain.on('tray:ask', (_e, text: string) => {
     const t = String(text ?? '').trim()
@@ -6026,6 +6042,7 @@ function registerIpc() {
   ipcMain.on('drop:files', (_e, paths: unknown) => dropFiles(Array.isArray(paths) ? paths.map(String).slice(0, 10) : []))
   // Something dropped with no file behind it (an image dragged out of an app or a screenshot's thumbnail): kept in
   // userData/drops so it can be asked about, shelved and attached like a file.
+  ipcMain.handle('drop:lastShot', () => (lastScreenshot && Date.now() - lastScreenshot.at < 3 * 60_000 && fs.existsSync(lastScreenshot.path) ? lastScreenshot.path : null))
   ipcMain.handle('drop:data', (_e, name: unknown, data: unknown) => {
     try {
       const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null
