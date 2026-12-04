@@ -1,20 +1,15 @@
 /* Watson — Dynamic Island–style overlay + System Settings–style preferences. */
 
 :root {
+  /* --accent-rgb, --island, --label, --card, --card-strong, --hairline: design.css (npm run design). */
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
   --display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, monospace;
-  --accent-rgb: 10, 132, 255;
   --blue: rgb(var(--accent-rgb));
   --green: #30d158;
   --red: #ff453a;
   --orange: #ff9f0a;
-  --island: #000;
   --panel: rgba(16, 16, 18, 0.94);
-  --hairline: rgba(255, 255, 255, 0.09);
-  --card: rgba(255, 255, 255, 0.06);
-  --card-strong: rgba(255, 255, 255, 0.1);
-  --label: #f5f5f7;
   --label-2: rgba(235, 235, 245, 0.62);
   --label-3: rgba(235, 235, 245, 0.32);
   /* One radius scale and one type scale for every surface (tiny marks under 5 px keep their own). */
@@ -12574,12 +12569,7 @@ html[data-view='home'] body {
   box-shadow: 0 0 6px rgba(255, 179, 64, 0.5);
 }
 
-/* ---- Accent colour (Settings → Look): buttons, selections and highlights ---- */
-html[data-accent='purple'] { --accent-rgb: 175, 82, 222; }
-html[data-accent='pink'] { --accent-rgb: 255, 55, 95; }
-html[data-accent='orange'] { --accent-rgb: 255, 149, 0; }
-html[data-accent='green'] { --accent-rgb: 48, 209, 88; }
-html[data-accent='graphite'] { --accent-rgb: 142, 142, 147; }
+/* ---- Accent colour (Settings → Look): set in design.css, generated from design/watson-design.json ---- */
 
 /* ---- Glass look: frosted, see-through dark with a lit edge (pill, circle and panels; a notch stays black) ---- */
 html[data-appearance='glass'] .island:not(.notch) {

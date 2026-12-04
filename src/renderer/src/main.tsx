@@ -1,6 +1,7 @@
 import { MotionConfig } from 'motion/react'
 import type { ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import './design.css'
 import './styles.css'
 import { setFaceLook } from './faceLook'
 import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'

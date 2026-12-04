@@ -713,7 +713,7 @@
   ORB_COLORS/dotCount, Orb.tsx timings/spin) and `ios/Shared/WatsonDesign.swift` (iPhone). Never edit the generated files;
   tests/design.test.ts fails when they're stale. iPhone matches the Mac: `WatsonOrb` = the Mac's particle orb in a
   SwiftUI Canvas (`OrbDrawing`, `LiveOrb` for motion), `Island` (black capsule + `IslandLight`: bleed/halo/rim/edge from
-  `WatsonDesign.LightModes`), `TalkCircle`, `PanelShape` bubbles. CSS colours in styles.css aren't generated yet.
+  `WatsonDesign.LightModes`), `TalkCircle`, `PanelShape` bubbles. The accent (and its Look choices) and the plain surfaces (`--island`, `--label`, `--card`, `--card-strong`, `--hairline`) are generated too: `src/renderer/src/design.css`, imported before styles.css.
 - Skills library: pure rules in `src/shared/skills.ts` (`parseSkillMd`, `mergeSkills` by lower-case name,
   `matchSkills`, `promptTier` plain/haiku/sonnet, `skillHint`, `inlineSkill`, `skillMd`; tests/skills.test.ts).
   `src/main/skills.ts` (`Skills`) scans SKILL.md under `homeDir()`: ~/.claude/skills, ~/.claude/plugins (built-in),
