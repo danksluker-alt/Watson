@@ -27055,3 +27055,294 @@ html[data-appearance='glass'] .satellite {
     animation: none;
   }
 }
+
+/* AI agents room: a personal agent's buddy keeps its AI company at the desk; its key on the plate. */
+.desk-buddy {
+  position: absolute;
+  right: 1%;
+  bottom: -1%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  /* A soft rim light, so a dark buddy still reads against the desk. */
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.35)) drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.25)) drop-shadow(0 3px 3px rgba(0, 0, 0, 0.5));
+  transform-origin: 50% 100%;
+}
+.desk-buddy-shadow {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  width: 30px;
+  height: 6px;
+  margin-left: -15px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: -1;
+}
+.room-awake .desk.pose-idle .desk-buddy {
+  animation: desk-buddy-sway 3.2s ease-in-out infinite;
+}
+.desk.live .desk-buddy {
+  animation: desk-buddy-hop 1.6s cubic-bezier(0.3, 0, 0.3, 1) infinite;
+}
+.desk.pose-cheer .desk-buddy {
+  animation: desk-buddy-hop 0.5s cubic-bezier(0.3, 0, 0.3, 1) 2;
+}
+@keyframes desk-buddy-sway {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg) translateY(-1px);
+  }
+}
+@keyframes desk-buddy-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  15% {
+    transform: translateY(0) scale(1.08, 0.9);
+  }
+  32% {
+    transform: translateY(-7px) scale(0.95, 1.06);
+  }
+  48% {
+    transform: translateY(0) scale(1.06, 0.94);
+  }
+}
+.desk-name .desk-key {
+  margin-left: 5px;
+  font-size: 9.5px;
+  line-height: 14px;
+  padding: 0 4px;
+}
+
+/* The computer: the AI's own website on its screen, or what it did through Watson (Activity). */
+.ag-buddy {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px 1px 2px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+}
+.ag-buddy .buddy {
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.3));
+}
+.ag-buddy .pa-key {
+  margin-left: 2px;
+}
+.ag-titlebar .ag-title {
+  flex: 0 1 auto;
+}
+.ag-views {
+  display: inline-flex;
+  margin-left: 6px;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+}
+.ag-views button {
+  position: relative;
+  height: 24px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--label-2);
+  font: 600 11.5px/24px -apple-system, system-ui, sans-serif;
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    color 0.18s;
+}
+.ag-views button:hover {
+  color: var(--label);
+}
+.ag-views button.on {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--label);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+}
+.ag-views-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffb84c;
+}
+.ag-titlebar .ag-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-left: 6px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--glass-dark, rgba(255, 255, 255, 0.07));
+  box-shadow: var(--glass-rim, inset 0 0 0 0.5px rgba(255, 255, 255, 0.14));
+  color: var(--label);
+  font: 600 11.5px/26px -apple-system, system-ui, sans-serif;
+  cursor: pointer;
+  transition: box-shadow 0.18s;
+}
+.ag-titlebar .ag-open:hover {
+  box-shadow:
+    var(--glass-rim, inset 0 0 0 0.5px rgba(255, 255, 255, 0.14)),
+    0 0 14px rgba(var(--accent-rgb), 0.3);
+}
+.ag-browser {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  background: #14161e;
+}
+.ag-nav {
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--label-2);
+  font-size: 15px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.ag-nav:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+}
+.ag-nav:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.ag-address {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  justify-content: center;
+  height: 24px;
+  margin: 0 30px 0 6px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label-2);
+  font: 500 11.5px/24px -apple-system, system-ui, sans-serif;
+}
+.ag-address-load {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 30%;
+  border-radius: 2px;
+  background: rgb(var(--accent-rgb));
+  animation: ag-load 1.1s ease-in-out infinite;
+}
+@keyframes ag-load {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.ag-site {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 10px 10px;
+  border-radius: 10px;
+  background:
+    radial-gradient(60% 50% at 50% 40%, rgba(var(--accent-rgb), 0.08), transparent 70%),
+    #0c0d12;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.ag-site-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: var(--label-2);
+  font-size: 12.5px;
+  animation: ag-fade 0.3s ease 0.15s both;
+}
+.ag-site-wait p {
+  margin: 0;
+}
+.ag-site-wait b {
+  color: var(--label);
+}
+.ag-site-mark {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  animation: ag-site-breathe 1.8s ease-in-out infinite;
+}
+.ag-site-mark.off {
+  animation: none;
+  opacity: 0.6;
+}
+@keyframes ag-site-breathe {
+  50% {
+    transform: scale(1.05);
+    box-shadow:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+      0 0 22px rgba(var(--accent-rgb), 0.22);
+  }
+}
+.ag-site-progress {
+  position: relative;
+  width: 96px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ag-site-progress i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 3px;
+  background: rgb(var(--accent-rgb));
+  animation: ag-load 1.1s ease-in-out infinite;
+}
+.ag-site.shown .ag-site-wait {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-buddy,
+  .ag-site-mark,
+  .ag-site-progress i,
+  .ag-address-load {
+    animation: none !important;
+  }
+}
+
+/* Showing the AI's own website: the computer grows (so the site has its desktop layout) and its screen is the site. */
+.ag-computer:has(.ag-monitor.on-site) {
+  padding: 18px 20px;
+}
+.ag-monitor.on-site {
+  width: min(1080px, 100%);
+  height: min(780px, 100%);
+  transition:
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}

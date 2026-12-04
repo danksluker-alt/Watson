@@ -181,6 +181,23 @@ async function talk(text, { review = false } = {}) {
   await helper('/say', { text })
 }
 
+// Screenshots see only the dashboard's page: the AI's website on a computer is a native view over it. Draw that view
+// into the page (for the picture only) so the shot shows what the screen shows.
+async function withDeskSite(win) {
+  const pic = await app.evaluate(() => globalThis.__watsonDesk?.picture())
+  if (pic)
+    await win.evaluate((src) => {
+      const el = document.querySelector('.ag-site')
+      if (!el) return
+      const img = document.createElement('img')
+      img.className = 'e2e-desk-pic'
+      img.src = src
+      img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border-radius:10px;z-index:5'
+      el.append(img)
+    }, pic)
+  await sleep(150)
+}
+
 async function winShot(win, name) {
   if (process.env.E2E_SHOTS === 'off') return
   await sleep(350)
@@ -2320,7 +2337,7 @@ await scenario('Personal agents: “Hey Claude, …” in the notch, the answer 
     await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [], wakeWord: false })).catch(() => {})
     await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
   }
-})
+}, { limit: 150_000 })
 async function agentTalkFlow() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'], wakeWord: true }))
@@ -3664,7 +3681,21 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   assert(!(await win.$('.agent-room.room-awake')), 'the room stayed awake after blur')
   // Its computer: the chats (Watson's and the app's own), each request as a conversation, tokens, one box.
   await win.click('.desk[data-agent="claude"]')
-  // It opens on an overview: what it did today and this week, what you use it for, its recent chats.
+  // It opens on Claude's own website on its screen (a page laid over the computer, signed in once), with a small
+  // browser bar; Activity is one tab away.
+  await win.waitForSelector('.ag-monitor .ag-site[data-host="claude.ai"]', { timeout: 5000 })
+  const siteOn = await until(async () => app.evaluate(() => (globalThis.__watsonDesk?.shown() === 'claude' && /\/partner/.test(globalThis.__watsonDesk.url() ?? '') ? true : null)), 8000).catch(() => false)
+  assert(siteOn, `the site didn't open on the computer: ${await app.evaluate(() => JSON.stringify([globalThis.__watsonDesk?.shown(), globalThis.__watsonDesk?.url()]))}`)
+  await win.waitForSelector('.ag-site.shown', { timeout: 8000 })
+  assert((await win.textContent('.ag-address')).includes('claude.ai'), 'no address')
+  if (process.env.E2E_SHOTS !== 'off') {
+    await withDeskSite(win)
+    await win.screenshot({ path: path.join(shots, '28a-agent-site.png') })
+  }
+  await win.click('.ag-views button:has-text("Activity")')
+  // The site steps back at once (a native page would cover the activity).
+  await until(async () => app.evaluate(() => (globalThis.__watsonDesk?.shown() === null ? true : null)), 3000)
+  // Activity opens on an overview: what it did today and this week, what you use it for, its recent chats.
   await win.waitForSelector('.ag-monitor .ag-overview .ag-stats', { timeout: 5000 })
   assert((await win.textContent('.ag-stats')).includes('tokens'), 'no token count')
   // Nothing under it catches the mouse (the window's drag strips once ate clicks on half of each row).
@@ -3714,6 +3745,36 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28e-agent-role.png') })
   await win.mouse.move(5, 5)
   return `${room.length} desks (${room.join(', ')}), idle ones ${[...new Set(acts)].join('/')} (${playing ? 'moving while looked at, ' : ''}still on blur); Claude's computer listed its app chats, sent into “Quarterly budget review” by name and filed it there`
+}, { keep: true })
+
+await scenario('AI agents room: a personal agent’s buddy at its desk, and its own website on the computer', async () => {
+  const existing = app.windows().find((w) => w.url().includes('#home'))
+  const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.evaluate(() => window.watson.openWindow())
+  const win = existing ?? (await opened)
+  await win.waitForSelector('.home', { timeout: 10_000 })
+  await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
+  await win.click('nav button:has-text("AI agents")')
+  await win.waitForSelector('.agent-room .desk', { timeout: 5000 })
+  // A personal agent's buddy sits at its AI's desk, with its key; its computer shows both.
+  await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['grok'] }))
+  await win.waitForSelector('.desk[data-agent="grok"] .desk-buddy .buddy, .desk[data-agent="grok"] .desk-buddy svg', { timeout: 5000 })
+  assert((await win.textContent('.desk[data-agent="grok"] .desk-key')).includes('⌥1'), 'no key on the desk')
+  await win.$eval('.desk[data-agent="grok"]', (el) => el.scrollIntoView({ block: 'center' }))
+  await sleep(300)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28f-agent-buddy.png') })
+  await win.click('.desk[data-agent="grok"]')
+  await win.waitForSelector('.ag-monitor .ag-buddy .pa-key', { timeout: 5000 })
+  await win.waitForSelector('.ag-site[data-host="grok.com"].shown', { timeout: 8000 })
+  if (process.env.E2E_SHOTS !== 'off') {
+    await withDeskSite(win)
+    await win.screenshot({ path: path.join(shots, '28g-agent-buddy-site.png') })
+  }
+  await win.click('.ag-close')
+  await until(async () => !(await win.$('.ag-computer')), 3000)
+  assert(await app.evaluate(() => globalThis.__watsonDesk?.shown() === null), 'the site stayed over the dashboard')
+  await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: [] }))
+  return 'Grok Bot’s buddy at the Grok desk with ⌥1; its computer opened grok.com with the buddy in the title bar, and closing put the page away'
 }, { keep: true })
 
 await scenario('Watson window: chat history and hand-offs', async () => {

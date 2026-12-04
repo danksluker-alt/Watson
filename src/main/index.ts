@@ -64,6 +64,8 @@ import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel, type PartnerNote } from './partnerPanel'
+import { DeskSites } from './deskSites'
+import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
@@ -1560,6 +1562,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     e.preventDefault()
     folding = true
     const win = homeWin
+    deskSites.hide()
     win.webContents.send('home:fold')
     reshadow(win, 440)
     // Folded into the pill (0.42 s): the floating pill takes over on that spot, then the window goes.
@@ -1594,6 +1597,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
     if (homeWin) sendAttached(homeWin)
   })
   homeWin.on('closed', () => {
+    deskSites.dropAll()
     homeWin = null
     homeOffSpace = false
     store.set({ tucked: false, homeAttached: false })
@@ -1686,6 +1690,12 @@ const partnerPanel = new PartnerPanel(
   (p) => process.env.WATSON_PARTNER_URL || p.url,
 )
 partnerPanel.onNote(agentNoted)
+
+/** An AI's real website inside its computer on the AI agents page (src/main/deskSites.ts). */
+const deskSites = new DeskSites(
+  (channel, data) => homeWin && !homeWin.isDestroyed() && homeWin.webContents.send(channel, data),
+  (site) => process.env.WATSON_PARTNER_URL || site.url,
+)
 
 function syncPartnerState(open = partnerPanel.isOpen) {
   const s = getSettings()
@@ -7587,6 +7597,36 @@ function registerIpc() {
     if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`connect:${u}`)
     void shell.openExternal(u)
   })
+  // The computer on the AI agents page shows the AI's real website where the page draws its screen.
+  const deskRect = (r: unknown): Electron.Rectangle | null => {
+    const o = r as Record<string, unknown> | null
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : NaN)
+    const rect = o && { x: n(o.x), y: n(o.y), width: n(o.width), height: n(o.height) }
+    return rect && Object.values(rect).every((v) => !Number.isNaN(v)) && rect.width > 40 && rect.height > 40 ? rect : null
+  }
+  ipcMain.on('desk:show', (e, deskId: unknown, r: unknown) => {
+    const rect = deskRect(r)
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!rect || !win || win !== homeWin || typeof deskId !== 'string') return
+    const agents = withModes(getSettings().agents)
+    const agent = agents.find((a) => a.id === deskId)
+    const site = deskSite({ id: deskId, url: agent?.url }, partnersNow(), agents.map((a) => a.id))
+    if (site) deskSites.show(win, deskId, site, rect)
+  })
+  ipcMain.handle('desk:site', (_e, deskId: unknown) => {
+    if (typeof deskId !== 'string') return null
+    const agents = withModes(getSettings().agents)
+    const site = deskSite({ id: deskId, url: agents.find((a) => a.id === deskId)?.url }, partnersNow(), agents.map((a) => a.id))
+    return site ? { host: site.host, partner: site.partner } : null
+  })
+  ipcMain.on('desk:place', (_e, r: unknown) => {
+    const rect = deskRect(r)
+    if (rect) deskSites.place(rect)
+  })
+  ipcMain.on('desk:hide', () => deskSites.hide())
+  ipcMain.on('desk:back', () => deskSites.back())
+  ipcMain.on('desk:reload', () => deskSites.reload())
+  if (process.env.WATSON_FAKE_OS) (globalThis as Record<string, unknown>).__watsonDesk = { shown: () => deskSites.shownDesk, url: () => deskSites.current()?.getURL() ?? null, picture: async () => (await deskSites.current()?.capturePage())?.toDataURL() ?? null }
   ipcMain.on('agent:open', (_e, agentId: unknown) => {
     const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
     const target = a?.kind === 'app' ? a.bundleId : a?.url

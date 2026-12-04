@@ -1651,3 +1651,13 @@
   reading (a notch-sized hidden view found no message box = 'signin'). Connections opens with "Your team" (`WatsonCard`: Mac
   apps from `BUILT_IN` with green dots, `WATSON_BEST`; `PartnerCard` per agent: `PARTNER_BEST`, key, links of its home AI app
   via `PARTNER_HOME`); `partnerLinksLine` tells the model which agent reaches which accounts (hand_to_agent description).
+- The AI's real website on its computer (AI agents → Hand-offs, a desk click): `src/main/deskSites.ts` lays a
+  `WebContentsView` over `.ag-site` (the page reports the rect: `desk:show/place/hide`, shown 380 ms after the computer
+  rises, hidden on close/fold and when the Activity tab is picked). Pure rules `src/shared/deskSite.ts`: `deskSite` (a
+  personal agent's page at its desk, else the AI's url; partition = the personal agent's own when the site matches, so one
+  sign-in serves the notch and the desk, else `persist:desk-<site>`), `staysOnDesk` (site + `AUTH_HOSTS`, https),
+  `partnerDesk`/`partnerAtDesk`, `zoomFor` (sites draw at their desktop width, ≥0.78). Desk pages have no preload and
+  their notifications are denied (`deskContents` in `sitePartition`); Esc inside closes the computer (`desk:escape`); pages
+  kept 5 min. Personal agents' buddies sit at their desk (`.desk-buddy`) with the key on the plate and in the title bar.
+  Screenshots can't see native views: e2e `withDeskSite` draws `__watsonDesk.picture()` into the page first. The e2e
+  runner (`$S/e2e.sh`) does not build: always `npm run build` in the test copy first.

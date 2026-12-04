@@ -871,6 +871,15 @@ export type WatsonAPI = {
   agentChats: (agentId: string) => Promise<{ chats: { title: string; current?: boolean }[]; note?: string }>
   /** Brings the AI's Mac app (or its website) forward. */
   openAgent: (agentId: string) => void
+  /** The AI's real website in its computer (AI agents page): which site, and the page over the computer's screen. */
+  deskSite: (deskId: string) => Promise<{ host: string; partner: string | null } | null>
+  deskShow: (deskId: string, rect: { x: number; y: number; width: number; height: number }) => void
+  deskPlace: (rect: { x: number; y: number; width: number; height: number }) => void
+  deskHide: () => void
+  deskBack: () => void
+  deskReload: () => void
+  onDeskPage: (fn: (s: { desk: string; loading: boolean; failed?: boolean; canBack?: boolean; shown: boolean }) => void) => () => void
+  onDeskEscape: (fn: () => void) => () => void
   /** The panel's ×: puts a waiting card away in the pill, else closes. */
   close: () => void
   /** An AI's Connectors page (only the known ones open). */

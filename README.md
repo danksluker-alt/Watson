@@ -562,6 +562,11 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   wait for your OK on Watson's card. The entry (`out/main/mcp.js`, run by Watson's own binary with
   `ELECTRON_RUN_AS_NODE=1`) talks to the running Watson over an owner-only socket in its data folder
   with a random token rotated each launch. Off by default; local only.
+- **Each AI's own website on its computer (dashboard → AI agents → Hand-offs).** Click a desk and its computer shows the
+  real site (claude.ai, chatgpt.com, grok.com…) signed in as you, drawn at its desktop layout to fit; ‹ and ↻ to go back or
+  reload; **Activity** shows what Watson asked it; **Open app** opens the real Mac app (or the site in your browser). Sign in
+  once: a personal agent's site shares its sign-in with its notch door. A personal agent's buddy sits at its AI's desk,
+  with its key (⌥1…). Watson never reads these pages.
 - **Connections (dashboard → AI agents → Connections).** One place for everything Watson can reach:
   - *Your team*, at the top: Watson's card (this Mac: your screen, Reminders, Calendar, Messages, files, and each Mac
     app with a green dot when it's allowed) and one card per personal agent (what it's best at, its key ⌥1/⌥2/⌥3, and

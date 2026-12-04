@@ -20,18 +20,22 @@ const easeGrow = (t: number) => 1 - Math.pow(1 - t, 4)
 const easeBack = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
 const ready = new Set<string>()
-function partition(p: Partner): string {
-  const name = `persist:partner-${p.id}`
+/** Pages shown inside the dashboard's AI computers: no preload there, so the page's own notifications stay off. */
+export const deskContents = new Set<number>()
+/** A private partition for an AI's site (the personal agent's panel, or a desk's computer), set up once. */
+export function sitePartition(name: string): string {
   if (ready.has(name)) return name
   const s = session.fromPartition(name)
   // Nothing beyond a web page: no camera, mic, location, notifications or downloads (the agent's phone app has its own).
-  // Notifications are allowed only because the page's preload (preload/partner.ts) turns them into Watson's island notes.
-  s.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write' || perm === 'notifications'))
-  s.setPermissionCheckHandler((_wc, perm) => perm === 'clipboard-sanitized-write' || perm === 'notifications')
+  // Notifications are allowed only in the panel, whose preload (preload/partner.ts) turns them into Watson's island notes.
+  const ok = (wc: Electron.WebContents | null, perm: string) => perm === 'clipboard-sanitized-write' || (perm === 'notifications' && !(wc && deskContents.has(wc.id)))
+  s.setPermissionRequestHandler((wc, perm, cb) => cb(ok(wc, perm)))
+  s.setPermissionCheckHandler((wc, perm) => ok(wc, perm))
   s.on('will-download', (e) => e.preventDefault())
   ready.add(name)
   return name
 }
+const partition = (p: Partner): string => sitePartition(`persist:partner-${p.id}`)
 
 /** Finds the agent's message box (the biggest visible text area or editable box, lowest on the page) and focuses it. */
 const FOCUS_BOX = `(() => {
@@ -483,13 +487,19 @@ export class PartnerPanel {
   async ask(p: Partner, text: string, onStep: (s: AskStep) => void, signal?: AbortSignal): Promise<AskResult> {
     const win = this.ensureWin(p)
     // A panel that was opened and folded away is left notch-sized and hidden: give the hidden page its phone size back,
-    // or it has no room for its message box (it read as "sign in first").
-    if (!win.isVisible() && !this.closing) {
+    // or it has no room for its message box (it read as "sign in first"). Checked again before each try: a panel still
+    // folding away when the ask starts shrinks after it.
+    const roomy = () => {
+      if (win.isDestroyed() || win.isVisible()) return
+      const [w, h] = win.getContentSize()
+      if (w >= 360 && h >= 500) return
       const from = this.from()
       win.setResizable(true)
       win.setBounds({ x: Math.round(from.x), y: Math.round(from.y), width: 400, height: 720 })
       win.setResizable(false)
+      this.fit()
     }
+    roomy()
     this.ensureView(p, false)
     this.fit()
     const pg = this.pages.get(p.id)
@@ -507,6 +517,7 @@ export class PartnerPanel {
       let sent: unknown = 'nobox'
       // A page that just loaded may draw its box a moment later.
       for (let i = 0; i < 8 && alive(); i++) {
+        roomy()
         sent = await wc.executeJavaScript(SUBMIT(text), true).catch(() => 'nobox')
         if (sent !== 'nobox') break
         await wait(600)

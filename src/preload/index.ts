@@ -38,6 +38,22 @@ const api: WatsonAPI = {
   replyToAgent: (agentId: string, text: string, newChat?: boolean, chatTitle?: string) => ipcRenderer.send('agent:reply', agentId, text, newChat === true, chatTitle),
   agentChats: (agentId: string) => ipcRenderer.invoke('agent:chats', agentId),
   openAgent: (agentId: string) => ipcRenderer.send('agent:open', agentId),
+  deskSite: (deskId: string) => ipcRenderer.invoke('desk:site', deskId),
+  deskShow: (deskId: string, rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.send('desk:show', deskId, rect),
+  deskPlace: (rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.send('desk:place', rect),
+  deskHide: () => ipcRenderer.send('desk:hide'),
+  deskBack: () => ipcRenderer.send('desk:back'),
+  deskReload: () => ipcRenderer.send('desk:reload'),
+  onDeskPage: (fn: (s: { desk: string; loading: boolean; failed?: boolean; canBack?: boolean; shown: boolean }) => void) => {
+    const h = (_e: unknown, s: { desk: string; loading: boolean; failed?: boolean; canBack?: boolean; shown: boolean }) => fn(s)
+    ipcRenderer.on('desk:page', h)
+    return () => ipcRenderer.removeListener('desk:page', h)
+  },
+  onDeskEscape: (fn: () => void) => {
+    const h = () => fn()
+    ipcRenderer.on('desk:escape', h)
+    return () => ipcRenderer.removeListener('desk:escape', h)
+  },
   /** The panel's ×: puts a waiting card away in the pill, else closes. */
   close: () => ipcRenderer.send('ui:close'),
   /** An AI's Connectors page (only the known ones open). */

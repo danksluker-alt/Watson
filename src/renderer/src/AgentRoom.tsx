@@ -13,7 +13,10 @@ import { AgentMark } from './components/AgentMark'
 import { Markdown } from './components/Markdown'
 import { FileChip } from './components/FileChip'
 import { Worker } from './components/Worker'
-import { Close } from './components/Icons'
+import { ArrowOut, Close } from './components/Icons'
+import { Buddy } from './components/Buddy'
+import { partnerAtDesk } from '@shared/deskSite'
+import type { PartnerDoorState } from '@shared/types'
 import { Pie, PieLegend, RoleBadge, SourcesBar } from './components/RolePie'
 import type { AgentRole } from '@shared/agentRole'
 import { AgentAskCard } from './widgets/AgentAsk'
@@ -104,7 +107,10 @@ function codingState(c: CodingWork, now: number): string {
   return c.working ? `Working${c.startedAt ? ` · ${minutes(now - c.startedAt)}` : ''}` : `Done ${ago(c.lastAt, now)}`
 }
 
-function DeskCard({ d, now, onOpen, links, flash, role }: { d: Desk; now: number; onOpen: () => void; links?: AgentLink[]; flash?: boolean; role?: AgentRole }) {
+/** A personal agent's buddy, sitting at its AI's desk (and its talk key). */
+type Mine = PartnerDoorState
+
+function DeskCard({ d, now, onOpen, links, flash, role, mine }: { d: Desk; now: number; onOpen: () => void; links?: AgentLink[]; flash?: boolean; role?: AgentRole; mine?: Mine }) {
   const live = LIVE_POSES.has(d.pose)
   const total = d.tokens.sent + d.tokens.received
   const code = d.fromCoding ? d.coding?.[0] : undefined
@@ -134,6 +140,12 @@ function DeskCard({ d, now, onOpen, links, flash, role }: { d: Desk; now: number
           </span>
         )}
         <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={live} now={now} done={d.today} />
+        {mine?.look && (
+          <span className="desk-buddy" title={`${mine.name}, your personal agent${mine.key ? ` · ${mine.key} to talk` : ''}`}>
+            <Buddy look={mine.look} size={54} />
+            <i className="desk-buddy-shadow" aria-hidden />
+          </span>
+        )}
         {d.pose === 'cheer' && <span className="desk-screen-mark done">✓</span>}
         {d.pose === 'idle' && d.activity && LOGO_ON_SCREEN.has(d.activity) && (
           <span className="desk-screen-mark">
@@ -150,7 +162,14 @@ function DeskCard({ d, now, onOpen, links, flash, role }: { d: Desk; now: number
         )}
         <AgentMark name={d.name} small />
         <div className="desk-text">
-          <span className="desk-name">{d.name}</span>
+          <span className="desk-name">
+            {d.name}
+            {mine?.key && (
+              <kbd className="pa-key desk-key" title={`Press ${mine.key} anywhere to talk to ${mine.name}`}>
+                {mine.key}
+              </kbd>
+            )}
+          </span>
           <span className="desk-status" title={status}>
             {step ? <span className="desk-step">{step}</span> : status}
           </span>
@@ -255,15 +274,7 @@ function Exchange({ j, name }: { j: RoomJob; name: string }) {
             </div>
           ) : (
             <div className="ag-answer empty">
-              {live
-                ? j.status === 'confirming'
-                  ? 'Waiting for your OK before Watson types it'
-                  : j.status === 'choosing'
-                    ? 'Waiting for you to pick a chat'
-                    : `${name} is on it…`
-                : j.error
-                  ? ''
-                  : 'No answer was read.'}
+              {live ? (j.status === 'confirming' ? 'Waiting for your OK before Watson types it' : j.status === 'choosing' ? 'Waiting for you to pick a chat' : `${name} is on it…`) : j.error ? '' : 'No answer was read.'}
             </div>
           )}
           {!all && (
@@ -381,7 +392,99 @@ function Overview({
   )
 }
 
-function Computer({ d, agent, jobs, s, onClose, closing, now, role }: { d: Desk; agent: Agent | undefined; jobs: RoomJob[]; s: UIState | null; onClose: () => void; closing: boolean; now: number; role?: AgentRole }) {
+type DeskPage = {
+  loading: boolean
+  failed?: boolean
+  canBack?: boolean
+  shown: boolean
+}
+
+/**
+ * The AI's real website on the computer's screen. The page here is only its frame and what shows while it loads; the
+ * site itself is a native view laid exactly over `.ag-site` by the main process (src/main/deskSites.ts).
+ */
+function SiteScreen({ desk, name, host, page, closing }: { desk: string; name: string; host: string; page: DeskPage; closing: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let placed = false
+    const rect = () => {
+      const r = el.getBoundingClientRect()
+      return { x: r.left, y: r.top, width: r.width, height: r.height }
+    }
+    // After the computer has risen into place (its animation moves the screen until then).
+    const t = setTimeout(() => {
+      placed = true
+      window.watson.deskShow(desk, rect())
+    }, 380)
+    const again = () => placed && window.watson.deskPlace(rect())
+    const ro = new ResizeObserver(again)
+    ro.observe(el)
+    window.addEventListener('resize', again)
+    return () => {
+      clearTimeout(t)
+      ro.disconnect()
+      window.removeEventListener('resize', again)
+      window.watson.deskHide()
+    }
+  }, [desk])
+  // Folding away: the page goes first (a native view can't fade with the computer).
+  useEffect(() => {
+    if (closing) window.watson.deskHide()
+  }, [closing])
+  return (
+    <div className={`ag-site${page.shown ? ' shown' : ''}`} ref={ref} data-host={host}>
+      <div className="ag-site-wait" aria-live="polite">
+        {page.failed ? (
+          <>
+            <span className="ag-site-mark off">
+              <AgentMark name={name} size={30} />
+            </span>
+            <p>
+              <b>{host}</b> didn’t load
+            </p>
+            <button className="btn small" onClick={() => window.watson.deskReload()}>
+              Try again
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="ag-site-mark">
+              <AgentMark name={name} size={30} />
+            </span>
+            <p>Opening {host}…</p>
+            <span className="ag-site-progress" aria-hidden>
+              <i />
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Computer({
+  d,
+  agent,
+  jobs,
+  s,
+  onClose,
+  closing,
+  now,
+  role,
+  mine,
+}: {
+  d: Desk
+  agent: Agent | undefined
+  jobs: RoomJob[]
+  s: UIState | null
+  onClose: () => void
+  closing: boolean
+  now: number
+  role?: AgentRole
+  mine?: Mine
+}) {
   const list = deskJobs(d.id, jobs)
   const groups = chatGroups(list)
   const coding = d.coding ?? []
@@ -399,6 +502,24 @@ function Computer({ d, agent, jobs, s, onClose, closing, now, role }: { d: Desk;
   const thread = useRef<HTMLDivElement>(null)
   const asks = (s?.asks ?? []).filter((a) => a.agentId === d.id && (a.state === 'open' || a.state === 'sending'))
   const app = agent?.kind === 'app' && !agent.mode
+  // Its real website first; its activity through Watson when something there needs you (an open question, your own
+  // coding session at work).
+  const [site, setSite] = useState<{ host: string; partner: string | null } | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    void window.watson
+      .deskSite(d.id)
+      .then((x) => live && setSite(x))
+      .catch(() => live && setSite(null))
+    return () => {
+      live = false
+    }
+  }, [d.id])
+  const [view, setView] = useState<'site' | 'activity'>(() => (asks.length || (d.fromCoding && coding[0]?.working) ? 'activity' : 'site'))
+  const onSite = view === 'site' && site !== null
+  const [page, setPage] = useState<DeskPage>({ loading: true, shown: false })
+  useEffect(() => window.watson.onDeskPage((p) => p.desk === d.id && setPage(p)), [d.id])
+  useEffect(() => window.watson.onDeskEscape(onClose), [onClose])
   // Watson's hand-offs (estimated) plus your own coding sessions here (as their logs count them).
   const today = d.tokens.sent + d.tokens.received + (d.coding ?? []).reduce((n, c) => n + c.tokens, 0)
   const where = agent?.kind === 'web' ? 'the website' : agent?.mode ? d.name : `the ${d.name} app`
@@ -424,10 +545,10 @@ function Computer({ d, agent, jobs, s, onClose, closing, now, role }: { d: Desk;
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   useEffect(() => {
-    box.current?.focus()
+    if (!onSite) box.current?.focus()
     // A note about the last message belongs to the chat it went to.
     setSent(null)
-  }, [pick])
+  }, [pick, onSite])
 
   // The conversation shown: everything, or one chat's requests (oldest first, like a chat).
   const shown = (pick.kind === 'chat' ? list.filter((j) => j.chat === pick.title) : pick.kind === 'all' ? list : []).slice(0, 30).reverse()
@@ -477,11 +598,29 @@ function Computer({ d, agent, jobs, s, onClose, closing, now, role }: { d: Desk;
         <header className="ag-titlebar">
           <AgentMark name={d.name} size={22} />
           <span className="ag-title">{d.name}</span>
-          {role && <RoleBadge p={role} name={d.name} />}
+          {mine?.look ? (
+            <span className="ag-buddy" title={`${mine.name}, your personal agent${mine.key ? ` · ${mine.key} to talk` : ''}`}>
+              <Buddy look={mine.look} size={24} />
+              {mine.key && <kbd className="pa-key">{mine.key}</kbd>}
+            </span>
+          ) : (
+            !onSite && role && <RoleBadge p={role} name={d.name} />
+          )}
           <span className={`ag-pill pose-${d.pose}`}>{d.say || (d.enabled ? 'Ready' : 'Turned off')}</span>
+          {site && (
+            <div className="ag-views" role="tablist" aria-label="What to show">
+              <button role="tab" aria-selected={view === 'site'} className={view === 'site' ? 'on' : ''} onClick={() => setView('site')} title={`${d.name} itself, signed in as you`}>
+                {d.name}
+              </button>
+              <button role="tab" aria-selected={view === 'activity'} className={view === 'activity' ? 'on' : ''} onClick={() => setView('activity')} title="What Watson asked it, and how you use it">
+                Activity{asks.length ? <i className="ag-views-dot" /> : null}
+              </button>
+            </div>
+          )}
           {d.enabled && (
-            <button className="btn small ag-open" onClick={() => window.watson.openAgent(d.id)} title={`Bring ${where} forward`}>
-              Open {d.name}
+            <button className="ag-open" onClick={() => window.watson.openAgent(d.id)} title={app || agent?.mode ? `Open the ${d.name} app` : `Open ${d.name} in your browser`}>
+              {app || agent?.mode ? 'Open app' : 'Open in browser'}
+              <ArrowOut size={11} />
             </button>
           )}
           <button className="ag-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
@@ -489,140 +628,175 @@ function Computer({ d, agent, jobs, s, onClose, closing, now, role }: { d: Desk;
           </button>
         </header>
 
-        <div className="ag-body">
-          <aside className="ag-side">
-            <div className="ag-chats" role="list" aria-label="Chats">
-              {chatButton('overview', 'Overview', pick.kind === 'overview', () => setPick({ kind: 'overview' }), undefined, 'overview')}
-              {coding.length > 0 && <h4 className="ag-h">Your coding sessions</h4>}
-              {coding.map((c) =>
-                chatButton(
-                  `c-${c.id}`,
-                  `${c.name} · ${c.project}`,
-                  pick.kind === 'coding' && pick.id === c.id,
-                  () => setPick({ kind: 'coding', id: c.id }),
-                  c.working ? <i className="ag-chat-live" /> : undefined,
-                  'code',
-                ),
-              )}
-              {coding.length > 0 && d.enabled && <h4 className="ag-h">Through Watson</h4>}
-              {d.enabled && chatButton('new', '+ New chat', pick.kind === 'new', () => setPick({ kind: 'new' }), undefined, 'new')}
-              {chatButton('all', 'All requests', pick.kind === 'all', () => setPick({ kind: 'all' }), list.length ? <span className="ag-chat-n">{list.length}</span> : undefined)}
-              {groups.length > 0 && <h4 className="ag-h">Chats Watson used</h4>}
-              {groups.map((g) =>
-                chatButton(
-                  `g-${g.title}`,
-                  g.title,
-                  pick.kind === 'chat' && pick.title === g.title,
-                  () => setPick({ kind: 'chat', title: g.title }),
-                  g.live ? <i className="ag-chat-live" /> : <span className="ag-chat-n">{g.count}</span>,
-                ),
-              )}
-              <h4 className="ag-h ag-h-row">
-                In {agent?.kind === 'web' ? 'the website' : d.name}
-                {!agent?.mode && (
-                  <button className="ag-refresh" onClick={loadChats} aria-label="Read its chats again" title="Read its chats again" disabled={loading}>
-                    {loading ? '…' : '↻'}
-                  </button>
-                )}
-              </h4>
-              {appOnly.map((c) =>
-                chatButton(
-                  `a-${c.title}`,
-                  c.title,
-                  pick.kind === 'chat' && pick.title === c.title,
-                  () => setPick({ kind: 'chat', title: c.title }),
-                  c.current ? <span className="ag-chat-open">open</span> : undefined,
-                  'app',
-                ),
-              )}
-              {appChats && !appOnly.length && <p className="ag-empty">{appChats.note ?? (groups.length ? 'No other chats in its sidebar.' : 'Its sidebar has no chats yet.')}</p>}
-            </div>
-          </aside>
-
-          <section className="ag-main">
-            <div className="ag-main-head">
-              <b>{codingPick ? `${codingPick.name} in ${codingPick.project}` : pick.kind === 'overview' ? `How you use ${d.name}` : pick.kind === 'new' ? 'New chat' : pick.kind === 'chat' ? pick.title : 'All requests'}</b>
-              <span>
-                {pick.kind === 'overview'
-                  ? role
-                    ? `Mostly as your ${role.role.toLowerCase()}, from what you’ve asked it`
-                    : `What it does for you, through Watson and on its own`
-                  : codingPick
-                  ? 'Your own session, followed from its log as it works. Watson only watches it.'
-                  : pick.kind === 'new'
-                    ? `Your message starts a new conversation in ${where}.`
-                    : pick.kind === 'chat'
-                      ? shown.length
-                        ? `${shown.length} from Watson in this chat`
-                        : app
-                          ? `Watson hasn't used this chat yet. What you write goes into it in ${d.name}.`
-                          : `Open it in ${where} to continue there.`
-                      : `Everything Watson asked ${d.name}, newest at the bottom`}
-              </span>
-            </div>
-            <div className="ag-thread" ref={thread}>
-              {pick.kind === 'overview' && (
-                <Overview
-                  d={d}
-                  role={role}
-                  list={list}
-                  tokens={today}
-                  now={now}
-                  coding={coding}
-                  chats={[...groups.map((g) => g.title), ...appOnly.map((c) => c.title), ...(role?.recent ?? [])]}
-                  onChat={(title) => setPick({ kind: 'chat', title })}
-                  onCoding={(id) => setPick({ kind: 'coding', id })}
-                  onAll={() => setPick({ kind: 'all' })}
-                />
-              )}
-              {codingPick && <CodingTab c={codingPick} name={d.name} now={now} />}
-              {pick.kind === 'coding' && !codingPick && <p className="ag-empty">That session isn’t running anymore.</p>}
-              {!codingPick && asks.map((a) => <AgentAskCard key={a.id} data={a} />)}
-              {shown.map((j) => (
-                <Exchange key={j.jobId} j={j} name={d.name} />
-              ))}
-              {!shown.length && !asks.length && pick.kind !== 'coding' && pick.kind !== 'overview' && (
-                <div className="ag-blank">
-                  <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={false} />
-                  <p>{pick.kind === 'all' ? `${d.name} hasn’t had a request yet. Say hi below.` : pick.kind === 'new' ? `What should ${d.name} work on?` : 'Nothing from Watson here yet.'}</p>
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-
-        {codingPick ? (
-          <footer className="ag-compose ag-compose-note">
-            <span>
-              Reply to {codingPick.name} where it runs (its terminal or app). {d.enabled ? `To ask ${d.name} something through Watson, pick a chat on the left.` : ''}
-            </span>
-          </footer>
-        ) : (
-          <footer className="ag-compose">
-            <textarea
-              ref={box}
-              rows={2}
-              value={text}
-              placeholder={d.enabled ? `Message ${d.name}…` : `${d.name} is turned off in Settings → AI apps`}
-              disabled={!d.enabled}
-              aria-label={`Message ${d.name}`}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  send()
-                }
-              }}
-            />
-            <div className="ag-compose-row">
-              <span className="ag-sent-note" aria-live="polite">
-                {sent ?? (d.enabled ? `Goes to ${d.name} in ${target.label} · Enter to send` : '')}
-              </span>
-              <button className="btn small primary" disabled={!d.enabled || !text.trim()} onClick={send}>
-                Send
+        {onSite && site && (
+          <>
+            <nav className="ag-browser" aria-label={`${site.host} controls`}>
+              <button className="ag-nav" onClick={() => window.watson.deskBack()} disabled={!page.canBack} aria-label="Back" title="Back">
+                ‹
               </button>
+              <button className="ag-nav" onClick={() => window.watson.deskReload()} aria-label="Reload" title="Reload">
+                ↻
+              </button>
+              <span className="ag-address">
+                <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden>
+                  <path d="M3.5 5.2V4a2.5 2.5 0 0 1 5 0v1.2M2.8 5.2h6.4v4.6H2.8z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                </svg>
+                {site.host}
+                {page.loading && <i className="ag-address-load" aria-hidden />}
+              </span>
+            </nav>
+            <SiteScreen desk={d.id} name={d.name} host={site.host} page={page} closing={closing} />
+          </>
+        )}
+
+        {!onSite && site !== undefined && (
+          <>
+            <div className="ag-body">
+              <aside className="ag-side">
+                <div className="ag-chats" role="list" aria-label="Chats">
+                  {chatButton('overview', 'Overview', pick.kind === 'overview', () => setPick({ kind: 'overview' }), undefined, 'overview')}
+                  {coding.length > 0 && <h4 className="ag-h">Your coding sessions</h4>}
+                  {coding.map((c) =>
+                    chatButton(
+                      `c-${c.id}`,
+                      `${c.name} · ${c.project}`,
+                      pick.kind === 'coding' && pick.id === c.id,
+                      () => setPick({ kind: 'coding', id: c.id }),
+                      c.working ? <i className="ag-chat-live" /> : undefined,
+                      'code',
+                    ),
+                  )}
+                  {coding.length > 0 && d.enabled && <h4 className="ag-h">Through Watson</h4>}
+                  {d.enabled && chatButton('new', '+ New chat', pick.kind === 'new', () => setPick({ kind: 'new' }), undefined, 'new')}
+                  {chatButton('all', 'All requests', pick.kind === 'all', () => setPick({ kind: 'all' }), list.length ? <span className="ag-chat-n">{list.length}</span> : undefined)}
+                  {groups.length > 0 && <h4 className="ag-h">Chats Watson used</h4>}
+                  {groups.map((g) =>
+                    chatButton(
+                      `g-${g.title}`,
+                      g.title,
+                      pick.kind === 'chat' && pick.title === g.title,
+                      () => setPick({ kind: 'chat', title: g.title }),
+                      g.live ? <i className="ag-chat-live" /> : <span className="ag-chat-n">{g.count}</span>,
+                    ),
+                  )}
+                  <h4 className="ag-h ag-h-row">
+                    In {agent?.kind === 'web' ? 'the website' : d.name}
+                    {!agent?.mode && (
+                      <button className="ag-refresh" onClick={loadChats} aria-label="Read its chats again" title="Read its chats again" disabled={loading}>
+                        {loading ? '…' : '↻'}
+                      </button>
+                    )}
+                  </h4>
+                  {appOnly.map((c) =>
+                    chatButton(
+                      `a-${c.title}`,
+                      c.title,
+                      pick.kind === 'chat' && pick.title === c.title,
+                      () => setPick({ kind: 'chat', title: c.title }),
+                      c.current ? <span className="ag-chat-open">open</span> : undefined,
+                      'app',
+                    ),
+                  )}
+                  {appChats && !appOnly.length && <p className="ag-empty">{appChats.note ?? (groups.length ? 'No other chats in its sidebar.' : 'Its sidebar has no chats yet.')}</p>}
+                </div>
+              </aside>
+
+              <section className="ag-main">
+                <div className="ag-main-head">
+                  <b>
+                    {codingPick
+                      ? `${codingPick.name} in ${codingPick.project}`
+                      : pick.kind === 'overview'
+                        ? `How you use ${d.name}`
+                        : pick.kind === 'new'
+                          ? 'New chat'
+                          : pick.kind === 'chat'
+                            ? pick.title
+                            : 'All requests'}
+                  </b>
+                  <span>
+                    {pick.kind === 'overview'
+                      ? role
+                        ? `Mostly as your ${role.role.toLowerCase()}, from what you’ve asked it`
+                        : `What it does for you, through Watson and on its own`
+                      : codingPick
+                        ? 'Your own session, followed from its log as it works. Watson only watches it.'
+                        : pick.kind === 'new'
+                          ? `Your message starts a new conversation in ${where}.`
+                          : pick.kind === 'chat'
+                            ? shown.length
+                              ? `${shown.length} from Watson in this chat`
+                              : app
+                                ? `Watson hasn't used this chat yet. What you write goes into it in ${d.name}.`
+                                : `Open it in ${where} to continue there.`
+                            : `Everything Watson asked ${d.name}, newest at the bottom`}
+                  </span>
+                </div>
+                <div className="ag-thread" ref={thread}>
+                  {pick.kind === 'overview' && (
+                    <Overview
+                      d={d}
+                      role={role}
+                      list={list}
+                      tokens={today}
+                      now={now}
+                      coding={coding}
+                      chats={[...groups.map((g) => g.title), ...appOnly.map((c) => c.title), ...(role?.recent ?? [])]}
+                      onChat={(title) => setPick({ kind: 'chat', title })}
+                      onCoding={(id) => setPick({ kind: 'coding', id })}
+                      onAll={() => setPick({ kind: 'all' })}
+                    />
+                  )}
+                  {codingPick && <CodingTab c={codingPick} name={d.name} now={now} />}
+                  {pick.kind === 'coding' && !codingPick && <p className="ag-empty">That session isn’t running anymore.</p>}
+                  {!codingPick && asks.map((a) => <AgentAskCard key={a.id} data={a} />)}
+                  {shown.map((j) => (
+                    <Exchange key={j.jobId} j={j} name={d.name} />
+                  ))}
+                  {!shown.length && !asks.length && pick.kind !== 'coding' && pick.kind !== 'overview' && (
+                    <div className="ag-blank">
+                      <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={false} />
+                      <p>{pick.kind === 'all' ? `${d.name} hasn’t had a request yet. Say hi below.` : pick.kind === 'new' ? `What should ${d.name} work on?` : 'Nothing from Watson here yet.'}</p>
+                    </div>
+                  )}
+                </div>
+              </section>
             </div>
-          </footer>
+
+            {codingPick ? (
+              <footer className="ag-compose ag-compose-note">
+                <span>
+                  Reply to {codingPick.name} where it runs (its terminal or app). {d.enabled ? `To ask ${d.name} something through Watson, pick a chat on the left.` : ''}
+                </span>
+              </footer>
+            ) : (
+              <footer className="ag-compose">
+                <textarea
+                  ref={box}
+                  rows={2}
+                  value={text}
+                  placeholder={d.enabled ? `Message ${d.name}…` : `${d.name} is turned off in Settings → AI apps`}
+                  disabled={!d.enabled}
+                  aria-label={`Message ${d.name}`}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      send()
+                    }
+                  }}
+                />
+                <div className="ag-compose-row">
+                  <span className="ag-sent-note" aria-live="polite">
+                    {sent ?? (d.enabled ? `Goes to ${d.name} in ${target.label} · Enter to send` : '')}
+                  </span>
+                  <button className="btn small primary" disabled={!d.enabled || !text.trim()} onClick={send}>
+                    Send
+                  </button>
+                </div>
+              </footer>
+            )}
+          </>
         )}
       </div>
     </div>,
@@ -641,7 +815,14 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   const now = useNow(anyLive)
   const agents = s?.handTo?.length ? s.handTo : (s?.agents ?? [])
   const musicPlaying = Boolean(s?.nowPlaying?.playing)
-  const room = useMemo(() => desks(agents, h.jobs, now, asking, s?.jobs ?? [], { musicPlaying, coding }), [agents, h.jobs, now, asking, s?.jobs, musicPlaying, coding])
+  const room = useMemo(
+    () =>
+      desks(agents, h.jobs, now, asking, s?.jobs ?? [], {
+        musicPlaying,
+        coding,
+      }),
+    [agents, h.jobs, now, asking, s?.jobs, musicPlaying, coding],
+  )
   const working = room.filter((d) => LIVE_POSES.has(d.pose) && d.pose !== 'waitingOnYou')
   const needs = room.filter((d) => d.pose === 'asking' || d.pose === 'waitingOnYou')
   const doneToday = room.reduce((n, d) => n + d.today, 0)
@@ -674,8 +855,17 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   // What each AI is to you (its role and themes), read again when its requests change.
   const [roles, setRoles] = useState<Record<string, AgentRole>>({})
   useEffect(() => {
-    void window.watson.agentRoles().then(setRoles).catch(() => {})
+    void window.watson
+      .agentRoles()
+      .then(setRoles)
+      .catch(() => {})
   }, [h.jobs.length, open, coding?.length])
+  const partnerIds = (s?.partners ?? []).map((p) => p.id)
+  const deskIds = room.map((d) => d.id)
+  const mineAt = (id: string) => {
+    const pid = partnerAtDesk(id, partnerIds, deskIds)
+    return pid ? s?.partners?.find((p) => p.id === pid) : undefined
+  }
   const linksOf = (id: string) => cx?.agents.find((a) => a.id === id || a.id === id.replace(/-duet$/, ''))?.links
   const allJobs = useMemo(() => {
     const m = new Map<string, RoomJob>()
@@ -709,10 +899,10 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       )}
       <div className="room-floor">
         {room.map((d) => (
-          <DeskCard key={d.id} d={d} now={now} onOpen={() => openDesk(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} />
+          <DeskCard key={d.id} d={d} now={now} onOpen={() => openDesk(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} mine={mineAt(d.id)} />
         ))}
       </div>
-      {desk && <Computer key={desk.id} d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} closing={closing} now={now} role={roles[desk.id]} />}
+      {desk && <Computer key={desk.id} d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} closing={closing} now={now} role={roles[desk.id]} mine={mineAt(desk.id)} />}
     </section>
   )
 }
