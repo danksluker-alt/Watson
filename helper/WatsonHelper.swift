@@ -167,6 +167,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     let request = Locked<SFSpeechAudioBufferRecognitionRequest?>(nil)
     var task: SFSpeechRecognitionTask?
     var listening = false
+    /// A live conversation is on (`mic.hold`): the mic with echo cancellation stays up between turns, so the next
+    /// listen starts at once instead of rebuilding the engine (~1 s, and the first words said were lost).
+    var micHeld = false
     var session = 0
     var lastText = ""
     /// A long request: the recognizer starts its text over after a pause (on device especially), without
@@ -498,7 +501,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     func scheduleEngineStop() {
         stopEngineWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.listening, self.engineRunning else { return }
+            guard let self, !self.listening, !self.micHeld, self.engineRunning else { return }
             if self.gate.state != .off {
                 // "Hey Watson" carries on with the mic: a plain one, so other apps play at full volume again.
                 if self.engine.inputNode.isVoiceProcessingEnabled {
@@ -1928,7 +1931,10 @@ enum AX {
         try requireTrust()
         let bundleId = "com.spotify.client"
         let front = NSWorkspace.shared.frontmostApplication
-        let wasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first
+        let wasRunning = running != nil
+        // Spotify was out of sight (not open, or hidden): it goes back out of sight once the song is playing.
+        let wasHidden = running.map { $0.isHidden } ?? true
         let before = Set(wasRunning ? spotifyPlayButtons(bundleId).map { $0.1 } : [])
         let q = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? query
         run("/usr/bin/open", ["-g", "spotify:search:\(q)"])
@@ -1957,6 +1963,9 @@ enum AX {
         guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else { throw fail(32, "Pressing Play in Spotify didn't work.") }
         usleep(300_000)
         putBack()
+        if wasHidden, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bundleId {
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first?.hide()
+        }
         return ["pressed": label]
     }
 
@@ -4117,6 +4126,11 @@ func handle(_ msg: [String: Any]) {
         reply(id)
     case "listen.cancel":
         voice.endRecognition(cancel: true)
+        reply(id)
+    case "mic.hold":
+        // On for a live conversation, off when it ends (then the mic is let go as usual).
+        voice.micHeld = msg["on"] as? Bool ?? false
+        if !voice.micHeld && !voice.listening { voice.scheduleEngineStop() }
         reply(id)
     case "wake.start":
         voice.startWake()

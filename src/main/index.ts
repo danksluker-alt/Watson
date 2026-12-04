@@ -1245,6 +1245,7 @@ function syncVeil() {
 }
 // After the change has reached every listener (setting state inside one would let a stale copy win).
 store.on('change', () => setImmediate(syncVeil))
+
 // A card put away in the pill that got answered (by voice, or it went away): nothing waits any more.
 store.on('change', () =>
   setImmediate(() => {
@@ -1933,6 +1934,16 @@ let listening = false
 let inputMode: 'voice' | 'text' = 'voice'
 /** A live voice conversation is going on (follow-up listening, talking over Watson). Off for dictation. */
 let liveTalk = false
+// A live call keeps the helper's mic (with echo cancellation) up between turns: the next listen starts at once and the
+// first words said right after Watson finishes aren't lost to a ~1 s engine rebuild. Checked after every change.
+let micHeld = false
+function syncMicHold() {
+  const want = liveTalk && helper.ready
+  if (want === micHeld) return
+  micHeld = want
+  helper.send('mic.hold', { on: want })
+}
+store.on('change', () => setImmediate(syncMicHold))
 let speakSeq = 0
 let draftSeq = 0
 let turnPanel: Panel | null = null
@@ -2217,6 +2228,8 @@ function stopListening(cancel: boolean) {
 }
 
 function goIdle() {
+  // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
+  if (liveTalk) console.log(`[watson] live talk ended (${(new Error().stack ?? '').split('\n')[2]?.trim().split(' ')[1] ?? '?'})`)
   clearTimer('noSpeech')
   clearTimer('followUp')
   store.set({ phase: 'idle', transcript: '', capture: activeDraft() ? 'review' : getSettings().inputMode, turnArea: null, saying: null })
@@ -2742,6 +2755,16 @@ const YES_ONLY = /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|send it
 const isYes = (t: string) => YES_ONLY.test(t.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim())
 const NO = /^(no|nope|cancel|stop|don'?t|never ?mind|wait)\b/i
 const BYE = /^(stop|stop listening|cancel|never ?mind|nothing|no|that'?s (all|it)|thanks?|thank you|goodbye|bye|be quiet|quiet|shut up|go away|not (you|now)|i'?m not talking to you)[.!]?$/i
+/** A goodbye that gets a short spoken reply before a live call ends ("Anytime."); the others end it quietly. */
+const BYE_WARM = /^(thanks?|thank you|that'?s (all|it)|goodbye|bye)[.!]?$/i
+/** "No", "nothing", "thanks" right after Watson asked something are an answer, not a goodbye. */
+const ANSWER_WORDS = /^(no|nothing|nope|thanks?|thank you)[.!]?$/i
+/** Words that show a live-talk follow-up is meant for Watson (a question or a request). */
+const ADDRESSED = /^(what|what's|whats|how|why|when|where|who|which|can|could|would|will|should|is|are|do|does|did|tell|give|show|play|set|add|remind|open|find|search|look|check|make|write|read|send|text|call|start|turn|put|help|explain|watson)\b/i
+const THINKING_FILLERS = ['One sec.', 'Let me think.', 'Okay, one moment.']
+let fillerTurn = 0
+/** How long a live-talk answer may take before Watson says "One sec." (the plan's answers start in 3-6 s). */
+const LIVE_FILLER_MS = 1800
 
 async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted = false) {
   const text = raw.trim()
@@ -2820,7 +2843,17 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return mode === 'voice' ? speakText(said) : goIdle()
     }
   }
-  if (mode === 'voice' && BYE.test(text)) {
+  // Ending the conversation: "thanks", "bye", "stop". After a real question from Watson, "no" / "nothing" / "thanks" is
+  // the answer and goes on to the model ("Want me to add it?" "No thanks."); a courtesy "Anything else?" still ends it.
+  const askedReal = /\?["”']?\s*$/.test(store.state.reply.trim()) && !/anything else\??["”']?\s*$/i.test(store.state.reply.trim())
+  if (mode === 'voice' && BYE.test(text) && !(askedReal && ANSWER_WORDS.test(text))) {
+    console.log('[watson] live talk ended: goodbye')
+    if (liveTalk && BYE_WARM.test(text) && voiceOn()) {
+      const bye = /^bye|goodbye/i.test(text) ? 'Bye for now.' : 'Anytime.'
+      liveTalk = false
+      store.set({ phase: 'thinking', reply: bye })
+      return speakText(bye)
+    }
     store.set({ reply: '' })
     return goIdle()
   }
@@ -3045,6 +3078,16 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   // An unprompted turn may come back as SILENT: hold its text until that's ruled out.
   let held = unprompted
   let fillerSaid = false
+  // In live talk a follow-up counts as unprompted (it may be side talk), but one that's clearly a question or a request
+  // to Watson gets the same quick "one sec" as a prompted one, so a call never sits in silence while the answer comes.
+  const addressed = !unprompted || (liveTalk && ADDRESSED.test(text))
+  if (mode === 'voice' && liveTalk && addressed) {
+    setTimeout(() => {
+      if (fillerSaid || ac.signal.aborted || reply.trim() || turnAbort !== ac || !voiceOn()) return
+      fillerSaid = true
+      say(THINKING_FILLERS[fillerTurn++ % THINKING_FILLERS.length])
+    }, LIVE_FILLER_MS)
+  }
   const speaker = new Speaker((s) => {
     if (mode === 'voice' && !ac.signal.aborted) say(s)
   })
@@ -3074,7 +3117,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     activity: (t) => {
       // A spoken turn that has to do something first (read the calendar, search, open an app) says a short "Let me
       // check." if nothing has been said 0.7 s into that work, so a voice conversation never sits in silence.
-      if (mode === 'voice' && voiceOn() && !unprompted && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
+      if (mode === 'voice' && voiceOn() && addressed && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
         fillerSaid = true
         const words = /^(Adding|Sending|Creating|Changing|Deleting|Opening|Moving|Playing|Setting|Saving|Starting|Turning|Making|Writing|Filling|Arranging)/.test(t) ? 'On it.' : 'Let me check.'
         setTimeout(() => {

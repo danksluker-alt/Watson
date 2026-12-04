@@ -1452,3 +1452,12 @@
 - A failure shown to the user uses only the first sentence of its reason (`userWhy` in shared/outcomes.ts): tool results
   carry notes for the model ("Tell the user…", "never add these again"). "playing"/"started" count as success claims.
 - Linked calendar failures log `HTTP <status>` or `network`, never the address (it holds the private key).
+- Spotify with the connection: Web API search, then the Mac app plays the URI itself (`playOnMac` in spotifyApi.ts:
+  `open -j -g -b com.spotify.client` when it isn't running, `play track`, read back by URI). No window, no Premium. The
+  Web API play command is used only when another device is the active one. The no-connection path (`spotify.searchPlay`)
+  hides Spotify again after pressing Play if it was hidden or not open.
+- Live talk flow: `mic.hold {on}` (sent by `syncMicHold` whenever `liveTalk` changes) keeps the helper's mic with echo
+  cancellation up between turns, so a reply right after Watson finishes isn't cut by a ~1 s engine rebuild. A follow-up
+  that's clearly addressed (`ADDRESSED`) gets "One sec." after `LIVE_FILLER_MS` (1.8 s) with no words yet, and the tool
+  filler too. "Thanks"/"bye" end a call with "Anytime."/"Bye for now." (`BYE_WARM`); "no"/"nothing"/"thanks" after a
+  real question go to the model. `goIdle` logs "live talk ended (<caller>)".
