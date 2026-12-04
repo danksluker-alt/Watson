@@ -1476,3 +1476,9 @@
   (NLLanguageRecognizer). The system prompt says to answer in the user's language.
 - Island closing uses `CLOSE` (spring 0.5 s, bounce 0.14); leaving views shrink to 0.94 and blur over 0.24 s; a notch
   hiding into the edge has bounce 0.08.
+- Watson's face stays alive (Mascot.tsx): in every quiet mood (not listen/think/speak/sleep/error) a timer picks, every
+  ~2–6 s, a blink, a double blink, a slow breath (`data-life='breath'` on the outer `.m-life` group), a glance (`peek`) or
+  a small tilt; with music a four-beat side-to-side bob. Short CSS transitions only, nothing endless. Taps escalate within
+  1.6 s: squash (`data-poke='1'`), boing with wide eyes (2), dizzy spin with swirling eyes (3). Off when `still`.
+- Pill notes dismissed with × are dropped before the music check (`liveItems(s, now, hidden)`), so putting away
+  "Claude working" brings the song and its controls back.
