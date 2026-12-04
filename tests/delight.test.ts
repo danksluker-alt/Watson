@@ -22,7 +22,7 @@ test('only milestone streaks are cheered, once a day', () => {
   assert.equal(streakCheer(8, undefined, now), null)
   assert.equal(streakCheer(7, new Date(now).toDateString(), now), null)
   assert.equal(streakCheer(7, 'Thu Dec 03 2026', now), 7)
-  assert.match(streakLine(7), /7 days in a row/)
+  assert.match(streakLine(7), /7 days in a row with Watson/)
   assert.match(streakLine(365), /year/)
 })
 

@@ -70,9 +70,9 @@ export function streakCheer(days: number, cheeredOn: string | undefined, now: nu
 
 export function streakLine(days: number): string {
   if (days >= 365) return 'A whole year together 🎉'
-  if (days >= 100) return `${days} days in a row · legendary`
-  if (days >= 30) return `${days} days in a row · a habit now`
-  return `${days} days in a row 🎉`
+  if (days >= 100) return `${days} days in a row with Watson · legendary`
+  if (days >= 30) return `${days} days in a row with Watson · a habit now`
+  return `${days} days in a row with Watson 🎉`
 }
 
 /** Late at night (11 pm to 4 am): the face yawns once when the pointer comes by. */
