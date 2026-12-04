@@ -45,6 +45,10 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
   let s = ` ${text.trim()} `
   let date: Date | null = null
   let time: { h: number; m: number } | null = null
+  // The part of the day named ("tonight", "in the morning"), and whether the clock time had no am/pm: "tonight at 9"
+  // is 9 PM, "tomorrow morning at 6" is 6 AM.
+  let part: 'morning' | 'later' | null = null
+  let bare = false
   const take = (re: RegExp, f: (m: RegExpExecArray) => boolean | void) => {
     const m = re.exec(s)
     if (!m) return
@@ -52,11 +56,13 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
     s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)
   }
   // In N minutes / hours / days / weeks: both the day and the time.
-  take(/\s(?:in|within)\s+(an?|\d{1,3})\s+(minute|min|hour|hr|day|week)s?\b/i, (m) => {
+  // "in 1 hour and 30 minutes" / "in an hour and a half" count both parts.
+  take(/\s(?:in|within)\s+(an?|\d{1,3})\s+(minute|min|hour|hr|day|week)s?(?:\s+and\s+(?:(a\s+half)|(\d{1,3})\s+(?:minute|min)s?))?\b/i, (m) => {
     const n = /^an?$/i.test(m[1]) ? 1 : Number(m[1])
     const unit = m[2].toLowerCase()
     if (unit.startsWith('min') || unit.startsWith('h')) {
-      const d = new Date(now.getTime() + n * (unit.startsWith('min') ? 60_000 : 3_600_000))
+      const extra = unit.startsWith('h') ? (m[3] ? 30 : Number(m[4] ?? 0)) : m[3] ? 0.5 : 0
+      const d = new Date(now.getTime() + n * (unit.startsWith('min') ? 60_000 : 3_600_000) + extra * 60_000)
       date = d
       time = { h: d.getHours(), m: d.getMinutes() }
     } else date = addDays(now, n * (unit === 'week' ? 7 : 1))
@@ -79,18 +85,25 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
       const min = Number(m[2] ?? 0)
       if (h > 23 || min > 59) return false
       if (h >= 1 && h <= 7) h += 12 // "at 5" is five in the afternoon
+      bare = Number(m[1]) <= 12
       time = { h, m: min }
     })
   // Parts of the day.
   take(/\s(?:this\s+|in\s+the\s+)?(morning|afternoon|evening)\b/i, (m) => {
-    if (time) return
     const p = m[1].toLowerCase()
+    part = p === 'morning' ? 'morning' : 'later'
+    if (time) return
     time = { h: p === 'morning' ? 9 : p === 'afternoon' ? 15 : 18, m: 0 }
   })
   take(/\s(tonight|tonite)\b/i, () => {
     date = date ?? now
+    part = 'later'
     if (!time) time = { h: 20, m: 0 }
   })
+  // A bare hour takes its half of the day from the words around it.
+  const clock = time as { h: number; m: number } | null
+  if (clock && bare && part === 'later' && clock.h < 12) time = { h: clock.h + 12, m: clock.m }
+  if (clock && bare && part === 'morning' && clock.h >= 12) time = { h: clock.h === 12 ? 0 : clock.h - 12, m: clock.m }
   // The day.
   take(/\s(?:the\s+)?day\s+after\s+tomorrow\b/i, () => {
     date = addDays(now, 2)
@@ -107,8 +120,10 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
       date = addDays(now, ((1 - now.getDay() + 7) % 7) || 7)
     })
   if (!date)
-    take(new RegExp(`\\s(?:by\\s+|on\\s+)?(?:this\\s+|next\\s+|coming\\s+)?${DAY_RE}\\b`, 'i'), (m) => {
-      date = nextWeekday(now, m[1].toLowerCase())
+    // A full weekday anywhere; a short one ("sat", "sun", "wed") only after on/by/this/next or with a dot, so "book the
+    // SAT" and "clean the sun room" stay words.
+    take(new RegExp(`\\s(?:(?:by|on|this|next|coming)\\s+(?:this\\s+|next\\s+|coming\\s+)?${DAY_RE}\\.?|(sunday|monday|tuesday|wednesday|thursday|friday|saturday|(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\\.))(?=\\s|[,!?]|$)`, 'i'), (m) => {
+      date = nextWeekday(now, (m[1] ?? m[2]).toLowerCase())
     })
   if (!date)
     take(/\s(?:by\s+|on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i, (m) => {

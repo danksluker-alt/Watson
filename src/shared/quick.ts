@@ -30,6 +30,8 @@ export function calculate(text: string): { expression: string; value: number } |
     .replace(/,(?=\d{3}\b)/g, '')
     .trim()
   if (!/\d/.test(t) || t.length > 120) return null
+  // "9/11", "24/7", "1-800", "2020-2021" are names, dates and ranges, not sums, unless asked to calculate them.
+  if ((/^\d+\/\d+$/.test(t) || /^(?:\d{4}-\d{2,4}|1-\d{3}(?:-\d+)*)$/.test(t)) && !/^\s*(?:(?:hey |ok |okay )?watson,?\s*)?(calculate|compute|work out)\b/i.test(text)) return null
   for (const [re, op] of WORDS) t = t.replace(re, op)
   t = t.replace(/[×x](?=\s*[\d(])/g, '*').replace(/÷/g, '/').replace(/\s+/g, ' ').trim()
   // "18% of 64" → (18/100)*64; a lone "15%" → 0.15

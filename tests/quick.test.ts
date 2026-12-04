@@ -77,3 +77,10 @@ test('a hyphenated "10-minute timer" starts right away', async () => {
   assert.deepEqual(matchTimer('Start a 10-minute timer please'), { action: 'start', seconds: 600 })
   assert.deepEqual(matchTimer('Set a 1-hour timer'), { action: 'start', seconds: 3600 })
 })
+
+test('names, dates and ranges written with / or - are not sums unless asked to calculate', () => {
+  for (const t of ["What's 9/11?", 'what is 24/7', 'what is 1-800', 'what is 2020-2021']) assert.equal(calculate(t), null, t)
+  assert.equal(calculate('calculate 9/11')?.value, 9 / 11)
+  assert.equal(calculate('100-37')?.value, 63)
+  assert.equal(calculate("what's 12 / 4")?.value, 3)
+})

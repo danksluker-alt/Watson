@@ -53,3 +53,22 @@ test('"remind me…" with a clear time needs no model; lists, places and repeats
   assert.equal(matchRemind('Add eggs to my shopping list tomorrow', now), null)
   assert.equal(matchRemind('What reminders do I have tomorrow?', now), null)
 })
+
+test('tonight / this evening put a bare hour in the evening; morning keeps it in the morning', () => {
+  assert.deepEqual(parseDueText('call mom tonight at 9', now).due, { date: '2026-12-03', time: '21:00' })
+  assert.deepEqual(parseDueText('take out the trash at 8 tonight', now).due, { date: '2026-12-03', time: '20:00' })
+  assert.deepEqual(parseDueText('call dad tomorrow evening at 8', now).due, { date: '2026-12-04', time: '20:00' })
+  assert.deepEqual(parseDueText('run tomorrow morning at 6', now).due, { date: '2026-12-04', time: '06:00' })
+})
+
+test('short weekday words inside ordinary words stay words', () => {
+  assert.deepEqual(parseDueText('book the SAT at 6pm', now), { title: 'Book the SAT', due: { date: '2026-12-03', time: '18:00' } })
+  assert.equal(parseDueText('clean the sun room at 4pm', now).title, 'Clean the sun room')
+  assert.deepEqual(parseDueText('pay rent on sat', now).due, { date: '2026-12-05' })
+  assert.deepEqual(parseDueText('email Sam wednesday', now).due, { date: '2026-12-09' })
+})
+
+test('in 1 hour and 30 minutes counts both parts', () => {
+  assert.deepEqual(parseDueText('stretch in 1 hour and 30 minutes', now), { title: 'Stretch', due: { date: '2026-12-03', time: '15:50' } })
+  assert.deepEqual(parseDueText('stretch in an hour and a half', now).due, { date: '2026-12-03', time: '15:50' })
+})
