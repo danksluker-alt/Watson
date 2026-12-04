@@ -83,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hoverDelay: 'normal',
   feedbackScreenshots: true,
   feedbackCharging: true,
+  delight: true,
   muteWhileDictating: true,
   openWindowOnConfirm: true,
   pillPlace: null,

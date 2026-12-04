@@ -272,6 +272,11 @@ or meeting name from your calendar, and the time.
   Watson doesn't interrupt. Only that tool's logo appears on the pill or notch for 15 seconds; click it and Watson
   tells you in a sentence. Things you asked Watson to hand off are still reported as before.
 - Changing the voice in Settings plays one sample of exactly that voice (a quick run of changes plays only the last).
+- **Little surprises:** Watson's face cheers when a focus session ends or you tick off the last of today's
+  reminders on Today, blushes when you just say "thanks", celebrates days in a row (3, 7, 14, 30…), wears a Santa
+  hat in Christmas week and a top hat at New Year (if you haven't picked a hat), and yawns if you come by late at
+  night. Each plays once, nothing is spoken and no AI is used. Off in Settings → On the pill → Little surprises.
+- On a big external display (wider than a laptop's), the pill and circle are drawn a little bigger, up to 15%.
 
 ## Quick messages
 

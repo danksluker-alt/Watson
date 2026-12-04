@@ -75,6 +75,8 @@ const api: WatsonAPI = {
   openPerson: (who: { id?: string; name?: string }) => ipcRenderer.invoke('today:openPerson', who),
   todayOpen: (which: 'google' | 'outlook' | 'icloud' | 'accounts' | 'fullDisk' | 'focus') => ipcRenderer.send('today:open', which),
   completeReminder: (title: string, id?: string) => ipcRenderer.invoke('today:complete', title, id),
+  /** The last reminder due today was ticked off on Today: a little cheer (if surprises are on). */
+  allDone: () => ipcRenderer.send('delight:allDone'),
   addTodayReminder: (title: string, list?: string, due?: string) => ipcRenderer.invoke('today:addReminder', title, list, due),
   setReminderDue: (id: string, due: string | null) => ipcRenderer.invoke('today:setReminderDue', id, due),
   refreshFocus: () => ipcRenderer.send('focus:refresh'),

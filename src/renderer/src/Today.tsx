@@ -443,6 +443,7 @@ export function TodayPage({
               size={54}
               modeColor={s?.mode?.color ?? s?.turnArea?.color}
               still={Boolean(s?.faceStill)}
+              trick={s?.trick}
             />
             {s?.mode && <i className="today-face-mode" style={{ ['--mode' as string]: s.mode.color }} title={`${s.mode.name} mode`} aria-hidden />}
           </span>

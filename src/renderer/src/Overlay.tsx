@@ -6,6 +6,7 @@ import type { MenuEntry } from '@shared/menus'
 import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
 import { moodOf } from '@shared/mascot'
+import { lateNight } from '@shared/delight'
 import { notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -597,6 +598,8 @@ function useApproach(): boolean {
   return near
 }
 
+let lastYawn = 0
+
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
   const [hover, setHover] = useState(false)
@@ -604,6 +607,14 @@ export function Overlay() {
   const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
   const [hoverLong, setHoverLong] = useState(false)
   const near = useApproach()
+  // Late at night the face yawns once when the pointer comes by (at most once an hour; a little surprise).
+  const [yawn, setYawn] = useState<{ kind: 'yawn'; at: number } | null>(null)
+  useEffect(() => {
+    if (!hover || !s || s.delight === false || s.faceStill || s.phase !== 'idle' || !lateNight(new Date())) return
+    if (Date.now() - lastYawn < 3600_000) return
+    lastYawn = Date.now()
+    setYawn({ kind: 'yawn', at: lastYawn })
+  }, [hover, s?.delight, s?.faceStill, s?.phase])
   useEffect(() => {
     if (!hover) return setHoverLong(false)
     // Heading for the pill: the shortcuts are ready almost at once.
@@ -798,6 +809,8 @@ export function Overlay() {
   // leading any words. A real notch keeps the orb at rest, and only when nothing else shows.
   const faceOnly = face && notch && !realNotch
   const faceStill = Boolean(s.faceStill || reduceMotion)
+  // A surprise from main (cheer, blush) wins over the late-night yawn.
+  const faceTrick = s.trick ?? yawn
   // The face glides between the centre and its place before the words, except next to a song (CSS moves it then).
   const glideFace = faceOnly && !reduceMotion && shown?.tone !== 'music' && lastTone.current !== 'music'
   toneNow.current = shown?.tone
@@ -1108,7 +1121,7 @@ export function Overlay() {
                       layoutDependency={glideKey}
                       transition={{ layout: { type: 'spring', visualDuration: 0.46, bounce: 0 } }}
                     >
-                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? (circle ? notchFace(nd.rest) : 24) : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge />
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? (circle ? notchFace(nd.rest) : 24) : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
                     </motion.span>
                   ) : pairQuick ? (
                     <button
@@ -1193,7 +1206,7 @@ export function Overlay() {
                           </span>
                         )}
                         {shown?.tone === 'flash' && (
-                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'headphones' ? <BudsGlyph /> : shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : shown.icon === 'note' ? <Bell size={11} /> : <Check size={11} />}</span>
+                          <span className={`pill-flash-icon ${shown.icon}`}>{shown.icon === 'headphones' ? <BudsGlyph /> : shown.icon === 'charging' ? <Bolt size={11} /> : shown.icon === 'screenshot' ? <Crop size={11} /> : shown.icon === 'note' ? <Bell size={11} /> : shown.icon === 'delight' ? <Sparkle size={11} /> : <Check size={11} />}</span>
                         )}
                         {shown?.tone === 'music' && shown.music && <SongCover app={shown.music.app} title={shown.music.title} last={s.lastSong} size={16} />}
                         {shown?.tone === 'timer' && <span className="pill-timer-dot" />}
@@ -1230,7 +1243,7 @@ export function Overlay() {
                           }
                         : {})}
                     >
-                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge />
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={notch && circle ? 22 : 24} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
                     </span>
                   )}
                   {/* A real notch with the face turned off: the right corner is still live talk on hover. */}
@@ -1437,7 +1450,7 @@ export function Overlay() {
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
-                {face && <Mascot finish={s.faceFinish ?? 'phosphor'} className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} />}
+                {face && <Mascot finish={s.faceFinish ?? 'phosphor'} className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} trick={faceTrick} />}
               </motion.div>
             )}
 

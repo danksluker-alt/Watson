@@ -610,6 +610,9 @@ export function SettingsPage() {
             <Toggle on={s[k]} onChange={(v) => void save({ [k]: v })} />
           </Row>
         ))}
+        <Row label="Little surprises" hint="Watson cheers when a focus session ends or today’s reminders are done, blushes when you say thanks, celebrates streaks, wears a hat on holidays and yawns late at night. Nothing spoken, no AI used.">
+          <Toggle on={s.delight !== false} onChange={(v) => void save({ delight: v })} />
+        </Row>
         <Row label="Pill shortcuts appear" hint="How long the pointer rests on the pill before its shortcuts show. Two fingers on the trackpad: pull down for the dashboard, push up to put an answer away, sideways over a song to skip.">
           <div className="segmented light">
             {(['quick', 'normal', 'relaxed'] as const).map((k) => (

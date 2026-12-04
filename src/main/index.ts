@@ -99,6 +99,7 @@ import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spoti
 import { isClientId } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
 import { pillScale } from '@shared/pillScale'
+import { ALL_DONE_LINE, focusLine, holidayLine, isThanks, streakCheer, streakDays, streakLine, TRICK_MS, type Trick } from '@shared/delight'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -882,7 +883,7 @@ async function openAppNow(name: string): Promise<{ said: string; panel: Panel | 
 // ---------------- Little moments on the pill ----------------
 
 /** A short note on the pill (2.4 s), only when Watson isn't showing anything else. */
-function flashPill(kind: 'copy' | 'screenshot' | 'charging' | 'note', text: string, ms = 2400) {
+function flashPill(kind: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight', text: string, ms = 2400) {
   const st = store.state
   if (st.phase !== 'idle' || st.panel || st.confirm || st.draft || st.veiled) return
   const until = Date.now() + ms
@@ -890,6 +891,21 @@ function flashPill(kind: 'copy' | 'screenshot' | 'charging' | 'note', text: stri
   setTimeout(() => {
     if (store.state.flash?.until === until) store.set({ flash: null })
   }, ms + 100)
+}
+
+/**
+ * A little surprise (shared/delight.ts): the face plays a one-shot trick and, with a line, the pill shows it for a
+ * moment. Only when the setting is on; the note only when nothing else is showing (`flashPill`).
+ */
+function delight(trick: Trick, line?: string) {
+  if (!getSettings().delight) return
+  const at = Date.now()
+  store.set({ trick: { kind: trick, at } })
+  setTimeout(() => {
+    if (store.state.trick?.at === at) store.set({ trick: null })
+  }, TRICK_MS[trick] + 200)
+  if (line) flashPill('delight', line, 3200)
+  console.log(`[watson] little moment: ${trick}`)
 }
 
 /** Where macOS saves screenshots (the Screenshot app's setting, else the Desktop). */
@@ -1329,7 +1345,7 @@ function createOverlay() {
     }, 800),
   )
   overlay.once('ready-to-show', () => {
-    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceShell: getSettings().faceShell, faceHat: getSettings().faceHat, faceExtras: getSettings().faceExtras, faceStill: INVISIBLE })
+    store.set({ layout: overlayPlacement().layout, pillShape: getSettings().pillShape, lightIntensity: getSettings().lightIntensity, appearance: getSettings().appearance, accent: getSettings().accent, shelf: shelf.list(), face: getSettings().mascot, faceFinish: getSettings().faceFinish, faceShell: getSettings().faceShell, faceHat: getSettings().faceHat, faceExtras: getSettings().faceExtras, faceStill: INVISIBLE, delight: getSettings().delight })
     syncVeil()
     overlay?.showInactive()
     // Again now that it's on screen: before its first showing the window has no number, so it can't join its own Space.
@@ -1790,6 +1806,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   if (next.appearance !== store.state.appearance || next.accent !== store.state.accent) store.set({ appearance: next.appearance, accent: next.accent })
   if (next.mascot !== store.state.face || next.faceFinish !== store.state.faceFinish || next.faceShell !== store.state.faceShell || next.faceHat !== store.state.faceHat || (next.faceExtras ?? []).join() !== (store.state.faceExtras ?? []).join())
     store.set({ face: next.mascot, faceFinish: next.faceFinish, faceShell: next.faceShell, faceHat: next.faceHat, faceExtras: next.faceExtras ?? [] })
+  if (next.delight !== store.state.delight) store.set({ delight: next.delight })
   syncNeural(next)
   buildTrayMenu()
   return next
@@ -2733,6 +2750,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   unpromptedRun = unprompted ? unpromptedRun + 1 : 0
   inputMode = mode
   store.set({ transcript: text, error: null })
+  // A thank-you on its own: the face blushes (the answer still comes as usual).
+  if (!unprompted && isThanks(text)) delight('blush')
 
   const pending = voiceCard()
   if (pending) {
@@ -4824,9 +4843,12 @@ function onTimerFire(t: TimerItem) {
     }
   }
   const name = timerName(t)
+  const focus = t.kind === 'timer' && /^focus$/i.test(t.label)
   console.log(`[watson] ${t.kind} went off`)
   store.set({ ringing: t, expanded: true })
-  if (Notification.isSupported()) new Notification({ title: t.kind === 'alarm' ? 'Alarm' : 'Timer done', body: name.charAt(0).toUpperCase() + name.slice(1), silent: true }).show()
+  // A finished focus session earns a little cheer.
+  if (focus) delight('cheer')
+  if (Notification.isSupported()) new Notification({ title: t.kind === 'alarm' ? 'Alarm' : 'Timer done', body: focus && getSettings().delight ? focusLine(t.durationSec / 60) : name.charAt(0).toUpperCase() + name.slice(1), silent: true }).show()
   announce(t.kind === 'alarm' ? `It's time${t.label ? ` for ${t.label}` : ''}. Your alarm is going off.` : `Your ${name} is done.`, null, 'urgent')
   // The chime repeats in the pill until it's dismissed, for up to a minute.
   if (ringTimeout) clearTimeout(ringTimeout)
@@ -6251,6 +6273,8 @@ function registerIpc() {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   })
+  // Today's reminders card: the last one due today was just ticked off.
+  ipcMain.on('delight:allDone', () => delight('cheer', ALL_DONE_LINE))
   ipcMain.handle('today:complete', async (_e, title: unknown, id: unknown) => {
     try {
       await completeReminder(helper, String(title ?? '').slice(0, 300), typeof id === 'string' ? id.slice(0, 200) : undefined)
@@ -6892,14 +6916,15 @@ function restorePendingHandoffs() {
 // ---------------- A hello after a while away ----------------
 
 const presenceFile = () => path.join(app.getPath('userData'), 'presence.json')
-function presence(): { greetedAt: number; awayAt: number } {
+type Presence = { greetedAt: number; awayAt: number; streakCheeredOn?: string }
+function presence(): Presence {
   try {
     return { greetedAt: 0, awayAt: 0, ...JSON.parse(fs.readFileSync(presenceFile(), 'utf8')) }
   } catch {
     return { greetedAt: 0, awayAt: 0 }
   }
 }
-function savePresence(p: { greetedAt: number; awayAt: number }) {
+function savePresence(p: Presence) {
   try {
     fs.writeFileSync(presenceFile(), JSON.stringify(p))
   } catch {
@@ -6922,7 +6947,18 @@ function maybeGreet() {
   const h = new Date(now).getHours()
   const hello = newDay ? (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') : 'Welcome back'
   const until = now + 3800
-  store.set({ greeting: { text: name ? `${hello}, ${name}` : hello, until } })
+  const holiday = newDay && s.delight ? holidayLine(new Date(now)) : null
+  store.set({ greeting: { text: holiday ?? (name ? `${hello}, ${name}` : hello), until } })
+  if (holiday) delight('cheer')
+  // Days in a row with Watson: a cheer at 3, 7, 14, 30… once that day, after the hello.
+  if (newDay && s.delight) {
+    const days = streakDays(history.get().turns.filter((t) => t.you.trim()).map((t) => t.at), now)
+    const cheer = streakCheer(days, p.streakCheeredOn, now)
+    if (cheer) {
+      savePresence({ ...presence(), streakCheeredOn: new Date(now).toDateString() })
+      setTimeout(() => delight('cheer', streakLine(cheer)), 4200)
+    }
+  }
   setTimeout(() => {
     if (store.state.greeting?.until === until) store.set({ greeting: null })
   }, 3900)

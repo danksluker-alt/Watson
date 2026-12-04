@@ -2777,6 +2777,32 @@ await scenario('Pill on a big display: drawn bigger, window grows with it, a cli
   return 'on a 27-inch-wide display: zoom 1.15, window grew to match, island centred, a request still opened its panel'
 })
 
+await scenario('Little surprises: a cheer when today is done, a blush for thanks, off when switched off', async () => {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  // Today's last reminder ticked off: the face cheers and the pill says so for a moment.
+  await overlay.evaluate(() => window.watson.allDone())
+  await until(async () => (await state()).trick?.kind === 'cheer', 3000)
+  await until(async () => /All done for today/.test((await state()).flash?.text ?? ''), 3000)
+  await until(async () => (await overlay.evaluate(() => document.querySelector('.mascot[data-trick="cheer"]') !== null)), 3000)
+  // It plays once, then the face is back to its mood (nothing keeps moving at rest).
+  await until(async () => !(await state()).trick && !(await overlay.evaluate(() => document.querySelector('.mascot[data-trick]'))), 5000)
+  // A thank-you on its own: a blush (the answer still comes).
+  await talk('Thanks Watson')
+  await until(async () => (await state()).trick?.kind === 'blush', 4000)
+  await reset()
+  await until(async () => !(await state()).trick, 5000)
+  // Switched off: nothing plays.
+  await overlay.evaluate(() => window.watson.setSettings({ delight: false }))
+  try {
+    await overlay.evaluate(() => window.watson.allDone())
+    await sleep(800)
+    assert(!(await state()).trick, 'a surprise played while switched off')
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ delight: true }))
+  }
+  return 'cheer + "All done for today" once, a blush for "Thanks Watson", nothing when switched off'
+})
+
 await scenario('Follow-up: a real question is answered, side talk is ignored', async () => {
   await talk('What time is it in Tokyo and London?')
   await until(async () => (await spokenText()).includes('Tokyo'), 10_000)

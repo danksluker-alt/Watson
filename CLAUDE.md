@@ -1435,3 +1435,12 @@
   `centerX` by it); EDGE/PILL_H math in main multiplies by `scaleNow()`. A notch stays 1 (it follows the Mac's own).
   Size changes go through `setOverlayBounds` (a fixed-size window ignores a new size on Linux otherwise). Tests stay at
   1 unless `__watsonPillScale(k)` says.
+- Little surprises (setting `delight`, on; Settings → On the pill; rules in src/shared/delight.ts, tested): `delight(trick,
+  line?)` in index.ts sets `UIState.trick {kind, at}` (cheer/blush/yawn, cleared after `TRICK_MS`) and maybe a pill note
+  (`flashPill('delight')`, Sparkle icon). Triggers: a Focus timer ends (cheer; notification `focusLine`), Today's last
+  reminder due today ticked off (`window.watson.allDone()` → `delight:allDone`, "All done for today ✨"), a thank-you on
+  its own (`isThanks` in handleUtterance → blush), the day's first hello on a holiday (`holidayLine`) or a streak milestone
+  (`streakDays`/`streakCheer`, once a day via presence.json `streakCheeredOn`). The page alone: `holidayHat` (Christmas
+  week / New Year, only with no hat chosen, in main.tsx `applyLook`) and a late-night yawn when the pointer comes by
+  (`lateNight`, once an hour, Overlay). Mascot `trick` prop: one-shot CSS (`data-trick`, `.m-sparkles`, `.m-blush`,
+  `.m-zz`); Reduce Motion drops the movement. No model call; nothing moves after it plays. e2e "Little surprises: …".

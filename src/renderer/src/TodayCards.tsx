@@ -297,6 +297,11 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
     if (res.ok) {
       setErr('')
       void window.watson.getSettings().then((st) => st.sounds && play('check', st.soundStyle ?? 'chirps')).catch(() => {})
+      // That was the last one due today (or overdue): Watson cheers.
+      const end = new Date(now)
+      end.setHours(23, 59, 59, 999)
+      const today = (x: Rem) => x.due !== undefined && x.due <= end.getTime()
+      if (today(r) && !items?.some((x) => x.id !== r.id && today(x) && !ticking.has(x.id))) window.watson.allDone()
     }
     if (!res.ok) {
       celebrating.current.delete(r.id)

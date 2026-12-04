@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './design.css'
 import './styles.css'
 import { setFaceLook } from './faceLook'
+import { holidayHat } from '@shared/delight'
 import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'
 
 const hash = location.hash.replace('#', '')
@@ -12,7 +13,7 @@ const view = hash === 'workers' ? 'workers' : hash.startsWith('lights') ? 'light
 document.documentElement.dataset.view = view
 
 // The look chosen in Settings (accent colour, glass or dark) applies to every Watson window.
-const applyLook = (st: { accent?: string; appearance?: string; faceShell?: string; faceHat?: string; faceExtras?: string[] } | null) => {
+const applyLook = (st: { accent?: string; appearance?: string; faceShell?: string; faceHat?: string; faceExtras?: string[]; delight?: boolean; faceStill?: boolean } | null) => {
   if (!st) return
   const de = document.documentElement
   if (st.accent) de.dataset.accent = st.accent
@@ -21,7 +22,10 @@ const applyLook = (st: { accent?: string; appearance?: string; faceShell?: strin
   if (st.faceShell) de.dataset.faceShell = st.faceShell
   if (st.faceHat) de.dataset.faceHat = st.faceHat
   if (st.faceExtras) de.dataset.faceExtras = st.faceExtras.join(' ')
-  setFaceLook({ ...(st.faceShell ? { shell: st.faceShell as FaceShell } : {}), ...(st.faceHat ? { hat: st.faceHat as FaceHat } : {}), ...(st.faceExtras ? { extras: st.faceExtras as FaceExtra[] } : {}) })
+  // A seasonal hat (Christmas week, New Year) when none is chosen and little surprises are on.
+  const hat = (st.faceHat ?? 'none') as FaceHat
+  const seasonal = st.delight !== false && !st.faceStill ? holidayHat(new Date(), hat) : null
+  setFaceLook({ ...(st.faceShell ? { shell: st.faceShell as FaceShell } : {}), hat: seasonal ?? hat, ...(st.faceExtras ? { extras: st.faceExtras as FaceExtra[] } : {}) })
 }
 void window.watson?.getState?.().then(applyLook).catch(() => {})
 window.watson?.onState?.(applyLook)

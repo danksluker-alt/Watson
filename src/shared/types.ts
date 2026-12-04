@@ -529,7 +529,11 @@ export type UIState = {
   /** Keeping the Mac awake (caffeinate) until this time; 0 = until told otherwise. */
   awake?: { until: number; since: number } | null
   /** A short moment on the pill: "Copied", "Screenshot saved", "Charging · 76%". */
-  flash?: { kind: 'copy' | 'screenshot' | 'charging' | 'note'; text: string; until: number } | null
+  flash?: { kind: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight'; text: string; until: number } | null
+  /** A one-shot move of the face (shared/delight.ts): cheer, blush or yawn; `at` keys it so a repeat plays again. */
+  trick?: { kind: import('./delight').Trick; at: number } | null
+  /** Little surprises are on (setting `delight`): seasonal hats and the late-night yawn are drawn by the page. */
+  delight?: boolean
   /** A short hello on the pill (the first unlock of the day, or after 8 hours away). */
   greeting?: { text: string; until: number } | null
   /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
@@ -697,6 +701,9 @@ export type Settings = {
   setupPurposes?: ('calendar' | 'apps' | 'screen' | 'local')[]
   feedbackScreenshots: boolean
   feedbackCharging: boolean
+  /** Little surprises: a cheer when a focus session ends or today's reminders are done, a blush for a thank-you,
+   *  streak cheers, seasonal hats, a yawn late at night. Local and one-shot. */
+  delight: boolean
   /** Silence the Mac's own sound (music, a video) while the user dictates; it comes back after. */
   muteWhileDictating: boolean
   /** Bring the Watson window forward when something needs the user's OK. */
@@ -862,6 +869,8 @@ export type WatsonAPI = {
   todayOpen: (which: 'google' | 'outlook' | 'icloud' | 'accounts' | 'fullDisk' | 'focus') => void
   /** Ticks a reminder off (by its title, as the helper finds it). */
   completeReminder: (title: string, id?: string) => Promise<{ ok: boolean; error?: string }>
+  /** The last reminder due today was ticked off on Today: a little cheer (if surprises are on). */
+  allDone: () => void
   /** Adds one reminder from a Today card. */
   /** `due`: local YYYY-MM-DD or YYYY-MM-DDTHH:mm. */
   addTodayReminder: (title: string, list?: string, due?: string) => Promise<{ ok: boolean; error?: string }>

@@ -5,6 +5,7 @@
 // The eyes follow the pointer when it comes near; a tap gives a small squash.
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { BADGE, gaze, LAMP, type Badge, type Mood } from '@shared/mascot'
+import { TRICK_MS, type Trick } from '@shared/delight'
 import './mascot.css'
 import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'
 import { useFaceLook } from '../faceLook'
@@ -27,6 +28,8 @@ type Props = {
   extras?: FaceExtra[]
   /** A status badge on the face's corner (working / needs you / done / went wrong), from the mood. */
   badge?: boolean
+  /** A little surprise (shared/delight.ts): plays once when `at` changes, then the face is back to its mood. */
+  trick?: { kind: Trick; at: number } | null
   className?: string
 }
 
@@ -68,7 +71,7 @@ function watchPointer(s: PointerSub): () => void {
   }
 }
 
-export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null, finish = 'phosphor', shell: shellProp, hat: hatProp, extras: extrasProp, badge = false }: Props) {
+export function Mascot({ mood, size, modeColor, still = false, className = '', lookAt = null, finish = 'phosphor', shell: shellProp, hat: hatProp, extras: extrasProp, badge = false, trick = null }: Props) {
   const id = useId().replace(/:/g, '')
   const chosen = useFaceLook()
   const shell = shellProp ?? chosen.shell
@@ -160,6 +163,15 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
     })
   }, [size, still])
 
+  // A little surprise: cheer (a big hop and sparkles), blush (pink cheeks, happy eyes) or yawn (slow sleepy eyes). Once.
+  const [playing, setPlaying] = useState<Trick | null>(null)
+  useEffect(() => {
+    if (!trick || Date.now() - trick.at > TRICK_MS[trick.kind]) return
+    setPlaying(trick.kind)
+    const t = setTimeout(() => setPlaying(null), TRICK_MS[trick.kind])
+    return () => clearTimeout(t)
+  }, [trick?.at, trick?.kind])
+
   // A tap: a small squash and spring back.
   const [poke, setPoke] = useState(0)
   useEffect(() => {
@@ -170,7 +182,7 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
 
   const lamp = shown === 'mode' && modeColor ? modeColor : LAMP[shown]
   // The expression: eyes (size, lift, sideways look) and the eyelids that cut into them.
-  const ex = EXPRESSIONS[shown]
+  const ex = playing ? TRICK_FACE[playing] : EXPRESSIONS[shown]
   const gx = lookAt ? lookAt.x * 4 : glance ? 4.5 : wander && !look.x ? wander * 4 : (ex.dx ?? 0) + (shown === 'rest' || shown === 'listen' || shown === 'eager' ? look.x * 3 : 0)
   const gy = lookAt ? lookAt.y * 2.2 : shown === 'rest' || shown === 'listen' ? look.y * 2.2 : 0
   const fine = size >= 40 // scanlines and grain only where there are enough pixels to see them
@@ -190,6 +202,7 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
       data-settle={settling ? '' : undefined}
       data-blink={blink ? '' : undefined}
       data-poke={poke ? '' : undefined}
+      data-trick={playing ?? undefined}
       data-near={look.x || look.y ? '' : undefined}
       data-shell={shell}
       data-hat={hat !== 'none' ? hat : undefined}
@@ -259,6 +272,12 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
           <path d={visor} fill={`url(#${id}g)`} />
           <g clipPath={`url(#${id}c)`}>
             <rect className="m-screen" x="13" y="31" width="74" height="44" />
+            {playing === 'blush' && !extras.includes('cheeks') && (
+            <g className="m-blush">
+              <ellipse cx="27" cy="63.5" rx="6.2" ry="3.4" fill="#ff8fb4" />
+              <ellipse cx="73" cy="63.5" rx="6.2" ry="3.4" fill="#ff8fb4" />
+            </g>
+            )}
             {extras.includes('cheeks') && (
             <g>
               <ellipse cx="27" cy="63.5" rx="5.6" ry="3.1" fill="#ff8fb4" opacity="0.62" />
@@ -296,6 +315,14 @@ export function Mascot({ mood, size, modeColor, still = false, className = '', l
         {extras.includes('bow') && <Bow id={id} onHat={hat !== 'none' && hat !== 'headphones'} />}
         </g>
       </svg>
+      {playing === 'cheer' && (
+        <span className="m-sparkles">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <i key={i} style={{ ['--i' as string]: i }} />
+          ))}
+        </span>
+      )}
+      {playing === 'yawn' && <span className="m-zz">z</span>}
       {badge && BADGE[shown] && <StatusBadge key={BADGE[shown]} kind={BADGE[shown]!} size={size} />}
     </span>
   )
@@ -343,4 +370,11 @@ const EXPRESSIONS: Record<Mood, Expression> = {
   error: { eyes: [0.95, 0.95], lift: [2, 2], lid: [7, 7], low: [0, 0], tilt: [-16, 16] },
   sleep: { eyes: [1, 1], lift: [0, 0], lid: [14, 14], low: [0, 0] },
   eager: { eyes: [1.25, 1.25], lift: [-2, -2], lid: [0, 0], low: [0, 0] },
+}
+
+/** The eyes during a surprise: a happy squint for a cheer and a blush, slow heavy lids for a yawn. */
+const TRICK_FACE: Record<Trick, Expression> = {
+  cheer: { eyes: [1.08, 1.08], lift: [-2, -2], lid: [0, 0], low: [9, 9] },
+  blush: { eyes: [1, 1], lift: [-1, -1], lid: [2, 2], low: [8, 8] },
+  yawn: { eyes: [0.95, 0.95], lift: [1, 1], lid: [11, 11], low: [0, 0], tilt: [6, -6] },
 }
