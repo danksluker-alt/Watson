@@ -3,7 +3,8 @@
 // the bottom (or the mic); "Back to the notch" flies it back where it came from.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import type { HistoryData, HistoryTurn, UIState } from '@shared/types'
+import type { Block, HistoryData, HistoryTurn, UIState } from '@shared/types'
+import { pastBlocks } from '@shared/waiting'
 import { Blocks } from './widgets/Blocks'
 import { Markdown } from './components/Markdown'
 import { Orb } from './components/Orb'
@@ -12,7 +13,7 @@ import { Mic } from './components/Icons'
 const status = (s: UIState) =>
   s.phase === 'listening' ? 'Listening…' : s.phase === 'thinking' ? 'Thinking…' : s.phase === 'speaking' ? 'Speaking…' : 'Watson'
 
-function Turn({ t }: { t: HistoryTurn }) {
+function Turn({ t, live }: { t: HistoryTurn; live?: Block[] }) {
   return (
     <div className="cp-turn">
       {t.you.trim() && <div className="cp-you">{t.you}</div>}
@@ -21,7 +22,7 @@ function Turn({ t }: { t: HistoryTurn }) {
           <Markdown text={t.watson} />
         </div>
       )}
-      {t.blocks?.length ? <Blocks blocks={t.blocks} /> : null}
+      {pastBlocks(t.blocks, live).length ? <Blocks blocks={pastBlocks(t.blocks, live)} /> : null}
     </div>
   )
 }
@@ -67,15 +68,27 @@ export function CompanionView() {
   const turns = (h?.turns ?? []).filter((t) => t.you.trim() || t.watson.trim()).slice(-8)
   // While a turn is live its words show below; once it's saved, the history has it (never twice).
   const shownTurns = live && s?.reply && turns.at(-1)?.watson === s.reply ? turns.slice(0, -1) : turns
+  // It follows only while you're at the bottom (scrolled up to reread = left alone), and only when the conversation
+  // itself changes: a state push (a song, a "Copied" flash) is a fresh object every time.
+  const pinned = useRef(true)
+  const panelKey = (s?.panel?.blocks ?? []).map((b) => b.type).join(',')
   useEffect(() => {
     const el = scroll.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
-  }, [turns.length, s?.reply, s?.panel, s?.transcript, reduce])
+    if (!el) return
+    const onScroll = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [s === null])
+  useEffect(() => {
+    const el = scroll.current
+    if (el && pinned.current) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+  }, [turns.length, s?.reply, panelKey, s?.transcript, reduce])
 
   if (!s) return null
   const send = () => {
     const v = text.trim()
     if (!v) return
+    pinned.current = true // your own question always brings the answer into view
     window.watson.ask(v)
     setText('')
   }
@@ -95,9 +108,9 @@ export function CompanionView() {
         </button>
       </header>
       <div className="cp-scroll" ref={scroll}>
-        {!shownTurns.length && !live && <p className="cp-empty">Ask anything. Answers, graphs and formulas stay here beside what you’re reading.</p>}
+        {!shownTurns.length && !live && <p className="cp-empty" title="Answers, graphs and formulas stay here beside what you’re reading.">Ask anything</p>}
         {shownTurns.map((t) => (
-          <Turn key={t.id} t={t} />
+          <Turn key={t.id} t={t} live={s.panel?.blocks} />
         ))}
         <AnimatePresence initial={false}>
           {live && (

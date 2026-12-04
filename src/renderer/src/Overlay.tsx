@@ -437,7 +437,8 @@ function DraftEditor({ s }: { s: UIState }) {
               slash.move(e.key === 'ArrowDown' ? 1 : -1)
               return
             }
-            if (e.key === 'Enter' && !e.shiftKey) {
+            // Enter that confirms a Chinese/Japanese/Korean conversion isn't a send.
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               if (slash.items.length) return slash.run()
               send()
@@ -645,7 +646,9 @@ export function Overlay() {
   // A card that waits for a pick (choices, an AI's question) is scrolled fully into view when it appears:
   // its options and Send button must never sit under the fade at the bottom.
   const scrollRef = useRef<HTMLDivElement>(null)
-  const panelBlocks = s?.panel?.blocks
+  // Every state push is a fresh object, so the effect keys on what the blocks are (not their identity): a song changing
+  // or a "Copied" flash never yanks the panel back while you're reading further up.
+  const panelBlocks = (s?.panel?.blocks ?? []).map((b) => b.type).join(',')
   useEffect(() => {
     const area = scrollRef.current
     if (!area) return
@@ -1000,7 +1003,8 @@ export function Overlay() {
                 tabIndex={0}
                 aria-label="Talk to Watson"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') window.watson.toggleListen()
+                  // Only the pill itself: Enter on one of its own buttons (dashboard, live, ×) must not also start the mic.
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) window.watson.toggleListen()
                 }}
                 className={`pill${notch && circle && !wings ? ' rest-layer' : ''}${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
                 {...hold.handlers}
@@ -1643,7 +1647,8 @@ export function Overlay() {
                     <Keyboard size={14} />
                     <span>Reply…</span>
                   </button>
-                  <span className="cost" title="Spent on the Claude API today">${s.usageTodayUsd.toFixed(3)}</span>
+                  {/* On the Claude plan there's no API spend: "$0.000" there read as if nothing were counted. */}
+                  {!s.onPlan && <span className="cost" title="Spent on the Claude API today">${s.usageTodayUsd.toFixed(3)}</span>}
                 </footer>
               </motion.div>
             )}

@@ -9,6 +9,7 @@ import { ConnectionsPage } from './Connections'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
+import { pastBlocks } from '@shared/waiting'
 import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
 import { Mascot } from './components/Mascot'
@@ -514,10 +515,10 @@ export function HomePage() {
                         <Markdown text={t.watson} />
                       </div>
                     )}
-                    {t.blocks && t.blocks.length > 0 && (
+                    {pastBlocks(t.blocks, s?.panel?.blocks).length > 0 && (
                       <div className="turn-blocks">
                         {t.title && <div className="turn-title">{t.title}</div>}
-                        <Blocks blocks={live(t.blocks)} />
+                        <Blocks blocks={live(pastBlocks(t.blocks, s?.panel?.blocks))} />
                       </div>
                     )}
                   </div>

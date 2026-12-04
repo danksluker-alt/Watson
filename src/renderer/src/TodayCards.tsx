@@ -190,13 +190,18 @@ function AfterCard({ m, onDismiss }: { m: Moment; onDismiss: () => void }) {
   const [added, setAdded] = useState<string[]>([])
   const [err, setErr] = useState('')
   const list = m.kind === 'class' ? 'School' : 'Work'
+  const busy = useRef(false)
   const add = async () => {
     const t = text.trim()
-    if (!t) return
-    setText('')
-    const r = await window.watson.addTodayReminder(t, list)
-    if (r.ok) setAdded((a) => [...a, t])
-    else setErr(r.error ?? 'Couldn’t add it.')
+    if (!t || busy.current) return
+    busy.current = true
+    setErr('')
+    const r = await window.watson.addTodayReminder(t, list).finally(() => (busy.current = false))
+    // Words stay in the box until the reminder is really saved, so a refusal never loses them.
+    if (r.ok) {
+      setText((now) => (now.trim() === t ? '' : now))
+      setAdded((a) => [...a, t])
+    } else setErr(r.error ?? 'Couldn’t add it.')
   }
   return (
     <section className={`moment-card after ${m.kind}`} aria-label={`${m.event.title} just ended`}>
@@ -310,17 +315,23 @@ export function RemindersCard({ list, now, editing, onOverdue }: { list?: string
       load()
     }, 1150)
   }
+  const adding = useRef(false)
   const add = async () => {
-    if (!text.trim()) return
+    if (!text.trim() || adding.current) return
+    adding.current = true
     // A date picked by hand keeps the words as typed; a date read from the words leaves them out of the title.
     const t = due ? text.trim() : typed.title
     const when = due ?? typed.due
-    setText('')
-    setDue(null)
+    const typedNow = text
     setPicking(null)
-    const res = await window.watson.addTodayReminder(t, list, when ? dueString(when) : undefined)
+    const res = await window.watson.addTodayReminder(t, list, when ? dueString(when) : undefined).finally(() => (adding.current = false))
+    // The words and the date stay until it's really saved, so a refusal never loses them.
     if (!res.ok) setErr(res.error ?? 'Couldn’t add it.')
-    else setAdded((a) => [t.toLowerCase(), ...a].slice(0, 5))
+    else {
+      setText((now) => (now === typedNow ? '' : now))
+      setDue(null)
+      setAdded((a) => [t.toLowerCase(), ...a].slice(0, 5))
+    }
     load()
   }
   const reschedule = async (r: Rem, d: Due | null) => {

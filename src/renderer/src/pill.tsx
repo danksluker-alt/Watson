@@ -188,7 +188,7 @@ function liveItems(s: UIState, now: number): LiveItem[] {
   const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : r.state === 'paused' ? `Paused · ${recClock((r.pausedAt ?? now) - r.startedAt - (r.pausedMs ?? 0))}` : `${short(r.title, 20)} · ${recClock(now - r.startedAt - (r.pausedMs ?? 0))}`, tone: 'recording' as const }] : []
   // Keeping the Mac awake: how long is left, in minutes.
   const left = s.awake?.until ? Math.max(0, s.awake.until - now) : 0
-  const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(left / 3600_000)} h ${Math.round((left % 3600_000) / 60_000)} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
+  const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(Math.round(left / 60_000) / 60)} h ${Math.round(left / 60_000) % 60} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
   // An AI tool reported something you didn't ask Watson for: just its logo for 15 s; a click has Watson say it.
   const news = s.news && now < s.news.until + 300 ? [{ key: `news-${s.news.id}`, text: `${s.news.from} · tap to hear`, tone: 'news' as const, agents: [s.news.from === 'Codex' ? 'ChatGPT' : s.news.from], peek: 'New' }] : []
@@ -301,6 +301,8 @@ export function useHoldToMove(onClick: () => void, active: boolean, movable = tr
       if (!movable) {
         // Stays put against the screen's edge: just offer the shapes; the release isn't a click.
         pressed.current = false
+        if (windowUp.current) window.removeEventListener('pointerup', windowUp.current)
+        windowUp.current = null
         window.watson.setArranging(true)
         return
       }

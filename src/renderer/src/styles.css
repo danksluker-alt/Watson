@@ -4302,9 +4302,10 @@ html[data-view='home'] body {
   white-space: nowrap;
 }
 
-.chat-pick .choices-send .choices-hint {
-  flex: 1;
-  margin: 0;
+/* A pick card's lone "Don't send / Don't save" sits on the right. */
+.chat-pick .choices-send,
+.place-pick .choices-send {
+  justify-content: flex-end;
 }
 
 .delegation-chat {

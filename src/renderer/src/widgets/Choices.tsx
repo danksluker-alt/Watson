@@ -14,7 +14,7 @@ function ChatPickCard({ data, jobId }: { data: ChoicesData; jobId: string }) {
     window.watson.pickChat(jobId, i)
   }
   return (
-    <div className="card choices chat-pick">
+    <div className="card choices chat-pick" title="Tap a chat or say its number. Nothing is sent until you pick.">
       {data.question && <div className="choices-q">{data.question}</div>}
       <div className="choices-list" role="radiogroup">
         {data.options.map((o, i) => (
@@ -29,7 +29,6 @@ function ChatPickCard({ data, jobId }: { data: ChoicesData; jobId: string }) {
       </div>
       {picked === null && (
         <div className="choices-send">
-          <span className="choices-hint">Tap a chat or say its number. Nothing is sent until you pick.</span>
           <button className="btn" onClick={() => pick(-1)}>
             Don’t send
           </button>
@@ -50,7 +49,7 @@ function PlacePickCard({ data, id }: { data: ChoicesData; id: string }) {
     window.watson.pickPlace(id, i)
   }
   return (
-    <div className="card choices place-pick">
+    <div className="card choices place-pick" title="Tap one or say it. Watson remembers it for next time.">
       {data.preview && <blockquote className="place-preview">{data.preview}</blockquote>}
       {data.question && <div className="choices-q">{data.question}</div>}
       <div className="choices-list" role="radiogroup">
@@ -73,7 +72,6 @@ function PlacePickCard({ data, id }: { data: ChoicesData; id: string }) {
       </div>
       {picked === null && (
         <div className="choices-send">
-          <span className="choices-hint">Tap one or say it. Watson remembers it for next time.</span>
           <button className="btn" onClick={() => pick(-1)}>
             Don’t save
           </button>
@@ -165,7 +163,7 @@ function AgentChoicesCard({ data }: { data: ChoicesData }) {
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && send()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()}
             onFocus={() => window.watson.focus()}
             placeholder="Add a note"
             spellCheck

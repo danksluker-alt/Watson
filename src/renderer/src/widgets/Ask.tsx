@@ -63,7 +63,7 @@ export function AskCard({ data }: { data: AskData }) {
             setProblem('')
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') submit()
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
             if (e.key === 'Escape') {
               // Only this card: the rest of the panel stays.
               e.stopPropagation()

@@ -627,7 +627,7 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
 function ShelfTab({ s }: { s: UIState }) {
   const [filter, setFilter] = useState<FileFilter>('all')
   const files = s.shelf ?? []
-  if (!files.length) return <Empty>Nothing on the shelf. Drop files on the pill to keep them here.</Empty>
+  if (!files.length) return <div title="Drop files on the pill to keep them here"><Empty>Nothing on the shelf</Empty></div>
   const c = fileCounts(files)
   const shown = filterFiles(files, filter)
   return (
@@ -712,8 +712,13 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
   const items = data.items.filter((r) => !done.has(r.id)).sort((a, b) => rank(a) - rank(b))
   const tick = (r: Reminder) => {
     setDone((d) => new Set(d).add(r.id))
+    setError('')
     void window.watson.completeReminder(r.title, r.id).then((res) => {
-      if (!res.ok) setDone((d) => new Set([...d].filter((x) => x !== r.id)))
+      // It comes back with the reason, never silently.
+      if (!res.ok) {
+        setDone((d) => new Set([...d].filter((x) => x !== r.id)))
+        setError(res.error ?? 'Couldn’t check it off.')
+      }
       reload()
     })
   }
@@ -753,10 +758,12 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
                 setError('')
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') add()
-                if (e.key === 'Escape' && !text) {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) add()
+                // Esc with words clears them first (they'd be lost with the toolbox); a second Esc closes the box.
+                if (e.key === 'Escape') {
                   e.stopPropagation()
-                  setAdding(false)
+                  if (text) setText('')
+                  else setAdding(false)
                 }
               }}
             />
@@ -774,6 +781,7 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
           </button>
         )}
       </div>
+      {error && !adding && <span className="tb-add-error">{error}</span>}
       {!items.length ? (
         <Empty>{data.note ?? 'No open reminders'}</Empty>
       ) : (
@@ -931,6 +939,13 @@ function CalendarTab() {
 
 function TimerTab({ s }: { s: UIState }) {
   const now = useNow(s.timers.length > 0, 1000)
+  // A double click never starts the same timer twice.
+  const lastStart = useRef(0)
+  const start = (m: number) => {
+    if (Date.now() - lastStart.current < 1000) return
+    lastStart.current = Date.now()
+    window.watson.toolbox.startTimer(m)
+  }
   const left = (end: number) => {
     const sec = Math.max(0, Math.ceil((end - now) / 1000))
     const h = Math.floor(sec / 3600)
@@ -942,7 +957,7 @@ function TimerTab({ s }: { s: UIState }) {
       <div className="tb-quick">
         <span className="tb-sub">Start a timer</span>
         {QUICK_TIMERS.map((m) => (
-          <button key={m} className="tb-btn wide" onClick={() => window.watson.toolbox.startTimer(m)}>
+          <button key={m} className="tb-btn wide" onClick={() => start(m)}>
             {m} min
           </button>
         ))}

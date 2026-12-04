@@ -10,3 +10,12 @@ export function blockWaits(b: Block): boolean {
   if (b.type === 'form') return b.data.step === 'review'
   return false
 }
+
+/** A saved turn's blocks as history shows them: a card that waited for an answer (a pick, an ask box, a form, a setup
+ * step) only while that same card is still waiting on screen. Once it's gone, its buttons would look live and do
+ * nothing, so the turn's words tell the story instead. */
+export function pastBlocks(blocks: Block[] | undefined, live: Block[] | undefined): Block[] {
+  if (!blocks?.length) return []
+  const open = new Set((live ?? []).map((b) => JSON.stringify(b)))
+  return blocks.filter((b) => !(blockWaits(b) || b.type === 'setup') || open.has(JSON.stringify(b)))
+}
