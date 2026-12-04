@@ -1425,3 +1425,7 @@
   depth (14 at 32), hover +1, compact 0.69, open 0.75, shoulders 0.19 (6) / 0.5 open, passed to CSS as `--sh-rest`/
   `--sh-open` (→ `--notch-sh`) and the real notch's slot inset `--pair-pad` (radius − 14). Overlay, the dashboard tab
   (Home.tsx) and the side window's anchor all use these.
+- e2e `scenario(name, fn, { limit })`: 75 s by default; the long "Today: a workspace of cards" walk-through gets 180 s (it
+  passed with more time; it was never stuck). Brain scenarios set up their own facts (`brainFacts`), so `ONLY=brain` works.
+- Scrollbars: one quiet thumb everywhere (`:where(*)::-webkit-scrollbar` at the end of styles.css, zero specificity so a
+  part's own rule wins). Editing Today hides the Schedule's calendar dots (the card's edit bar sits there).

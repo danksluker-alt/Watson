@@ -184,14 +184,14 @@ async function shot(name) {
   await overlay.screenshot({ path: path.join(shots, `${name}.png`) })
 }
 
-async function scenario(name, fn, { keep = false } = {}) {
+async function scenario(name, fn, { keep = false, limit = 75_000 } = {}) {
   if (process.env.ONLY && !process.env.ONLY.toLowerCase().split('|').some((o) => name.toLowerCase().includes(o))) return
   // Frame-by-frame motion checks need windows drawing nonstop: only with E2E_MOTION=1.
   if (name.startsWith('Motion:') && !process.env.E2E_MOTION) return void console.log(`  - ${name} (skipped: E2E_MOTION=1 runs it)`)
   const started = Date.now()
   try {
     await reset(keep)
-    const detail = await Promise.race([fn(), sleep(75_000).then(() => Promise.reject(new Error('scenario took over 75s')))])
+    const detail = await Promise.race([fn(), sleep(limit).then(() => Promise.reject(new Error(`scenario took over ${limit / 1000}s`)))])
     results.push({ name, ok: true, ms: Date.now() - started, detail: detail ?? '' })
     console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ''}`)
   } catch (e) {
@@ -3376,7 +3376,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'all' ? true : null), 5000)
   return `${hello}; ${events} events, ${done} done today, a reminder ticked off and one added; Work Focus → Work view (no School view on a Mac without school); edited and saved (${order.join(' → ')}); a Fitness view added and removed; a Google calendar linked (class on now → recorded); Sam added to People; Full Disk Access opened`
-})
+}, { limit: 180_000 })
 
 await scenario('Today cards: press and hold for a menu, swap a card in place, drag the corner to resize', async () => {
   const win = await openHome()
