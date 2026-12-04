@@ -286,6 +286,7 @@ const api: WatsonAPI = {
   partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
   agentPicker: (open) => ipcRenderer.send('agents:picker', open),
   pickAgent: (id) => ipcRenderer.send('agents:pick', id),
+  agentTalk: (what, arg) => ipcRenderer.send('agentTalk', what, arg),
   partnerAction: (what) => ipcRenderer.send('partner:action', what),
   handToPartner: (text, id) => ipcRenderer.invoke('partner:hand', text, id),
   askWatsonAboutSelection: () => ipcRenderer.send('partner:askWatson'),

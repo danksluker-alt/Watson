@@ -2312,6 +2312,78 @@ async function agentNews() {
   return 'a notification and a finished answer became island notes (logo, door dot); a tap opened that agent; the title count counted; the dashboard card typed into its chat, reordered and opened its look'
 }
 
+await scenario('Personal agents: “Hey Claude, …” in the notch, the answer read and answered there', async () => {
+  try {
+    return await agentTalkFlow()
+  } finally {
+    await overlay.evaluate(() => window.watson.cancel()).catch(() => {})
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [], wakeWord: false })).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
+  }
+})
+async function agentTalkFlow() {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'], wakeWord: true }))
+  await until(async () => (await helper('/state')).waking, 6000)
+  // "Hey Claude, …" in one breath: the notch comes down for Claude with your words as you say them.
+  assert((await helper('/wake', { continued: true, name: 'claude' })).ok, 'agent wake not accepted')
+  await helper('/levels', { ms: 2500 })
+  await helper('/partial', { text: "hey Claude what's on my calendar" })
+  await overlay.waitForSelector('.island .agent-talk.at-listening .at-heard:not(.empty)', { timeout: 6000 })
+  assert(!/claude/i.test(await overlay.textContent('.agent-talk .at-heard')), 'the wake name shown as words')
+  await sleep(450)
+  await shot('171-agent-talk-listening')
+  await helper('/say', { text: "hey Claude what's on my calendar this morning" })
+  // Sent in Claude's own chat in the background (no window comes up); the island goes back to a note while it works.
+  const working = await until(async () => {
+    const t = (await state()).agentTalk
+    return t && (t.step === 'working' || t.step === 'answered') ? t : null
+  }, 10_000)
+  assert(!/claude/i.test(working.asked) && /calendar this morning/i.test(working.asked), `asked ${JSON.stringify(working.asked)}`)
+  assert(!(await state()).partners.some((p) => p.open), 'the agent panel opened')
+  if (working.step === 'working') {
+    await overlay.waitForSelector('.island .pill-agents', { timeout: 4000 }).catch(() => {})
+    await sleep(300)
+    await shot('172-agent-talk-working')
+  }
+  // Its answer comes back as a note on the island: who answered and the first words.
+  const answered = await until(async () => ((await state()).agentTalk?.step === 'answered' ? (await state()).agentTalk : null), 15_000)
+  assert(/Standup/.test(answered.reply) && /Dentist/.test(answered.reply), `reply ${JSON.stringify(answered.reply)}`)
+  assert(!/^Copy$/m.test(answered.reply) && !/calendar this morning/.test(answered.reply), 'page chrome or the prompt in the reply')
+  await sleep(700)
+  await shot('173-agent-talk-answered-note')
+  // Hovered, the note opens to who answered and its first words.
+  await overlay.hover('.island')
+  await sleep(700)
+  await shot('173b-agent-talk-answered-hover')
+  await overlay.mouse.move(5, 700)
+  // A tap opens it to read in the notch.
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await overlay.waitForSelector('.island .agent-talk.at-answered .at-reply', { timeout: 4000 })
+  await sleep(500)
+  await shot('174-agent-talk-read')
+  // Answer back right there: it stays open, its dots, then the new answer in place.
+  await overlay.click('.agent-talk .at-box')
+  await overlay.fill('.agent-talk .at-box', 'Which of those is farthest away?')
+  await overlay.press('.agent-talk .at-box', 'Enter')
+  await until(async () => ((await state()).agentTalk?.asked?.startsWith('Which of those') ? true : null), 4000)
+  await overlay.waitForSelector('.island .agent-talk .at-busy', { timeout: 4000 })
+  await sleep(300)
+  await shot('175-agent-talk-reply-working')
+  await until(async () => {
+    const t = (await state()).agentTalk
+    return t?.step === 'answered' && t.asked.startsWith('Which of those') && t.open ? true : null
+  }, 15_000)
+  await overlay.waitForSelector('.island .agent-talk.at-answered .at-reply', { timeout: 4000 })
+  // The logo opens the whole app beside the notch; the note goes.
+  await overlay.click('.agent-talk .at-mark')
+  await until(async () => {
+    const s = await state()
+    return s.partners.find((p) => p.id === 'duet')?.open && !s.agentTalk ? true : null
+  }, 6000)
+  return 'Hey Claude opened a listen for Claude in the notch; the words went to its chat in the background; the answer came back as a note, opened to read, a typed reply answered in place, the logo opened the app'
+}
+
 await scenario('Calendar: today, then add an event', async () => {
   await talk("What's on my calendar today?")
   await overlay.waitForSelector('.calendar-w .cal-event', { timeout: 10_000 })

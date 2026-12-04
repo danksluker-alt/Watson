@@ -26620,3 +26620,275 @@ html[data-appearance='glass'] .satellite {
   opacity: 0.4;
   cursor: default;
 }
+
+/* Talking to a personal agent in the notch (AgentTalk.tsx, "Hey Claude, …"). Quiet and compact: the agent's logo in a
+   ring of its own colour, your words, its answer to read, one line to answer back. Only the busy dots and the
+   shimmer move, and only while it works. */
+.agent-talk {
+  --tint: #fff;
+  padding: 12px 14px 12px;
+  color: var(--label);
+}
+.at-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.at-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 14%, rgba(255, 255, 255, 0.04));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tint) 55%, transparent),
+    0 0 14px color-mix(in srgb, var(--tint) 16%, transparent);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.25s;
+}
+.at-mark .agent-mark {
+  border-radius: 50% !important;
+}
+.at-mark:hover {
+  transform: scale(1.07);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 80%, transparent),
+    0 0 18px color-mix(in srgb, var(--tint) 30%, transparent);
+}
+.at-mark:active {
+  transform: scale(0.95);
+}
+.at-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+}
+.at-title b {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.at-title small {
+  font-size: 11px;
+  color: var(--label-2);
+}
+.at-answered .at-title small {
+  color: color-mix(in srgb, #34c759 75%, var(--label));
+}
+.at-failed .at-title small {
+  color: #ff9f6b;
+}
+.at-shimmer {
+  background: linear-gradient(90deg, var(--label-2) 0%, var(--label-2) 40%, #fff 50%, var(--label-2) 60%, var(--label-2) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: at-shimmer 1.8s linear infinite;
+}
+@keyframes at-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+.at-wave {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.at-tools {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.at-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label-2);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background 0.18s, color 0.18s, box-shadow 0.3s;
+}
+.at-icon:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(170, 160, 255, 0.3);
+}
+.at-heard,
+.at-asked {
+  margin: 10px 2px 0;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.at-heard.empty {
+  color: var(--label-3, rgba(255, 255, 255, 0.4));
+  font-weight: 400;
+}
+.at-asked {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--label-2);
+  margin-top: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.at-asked::before {
+  content: '“';
+}
+.at-asked::after {
+  content: '”';
+}
+.at-busy {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  margin: 6px 2px 0;
+}
+.at-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+.at-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 70%, #fff);
+  opacity: 0.35;
+  animation: at-dot 1.1s ease-in-out infinite;
+}
+.at-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.at-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+@keyframes at-dot {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+.at-reply {
+  max-height: 260px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  animation: at-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.at-reply > :first-child {
+  margin-top: 0;
+}
+.at-reply > :last-child {
+  margin-bottom: 0;
+}
+.at-why {
+  margin: 10px 2px 0;
+  font-size: 13px;
+  color: var(--label-2);
+}
+@keyframes at-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(3px);
+  }
+}
+.at-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.at-box {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 17px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+  -webkit-app-region: no-drag;
+  transition: box-shadow 0.2s, background 0.2s;
+}
+.at-box::placeholder {
+  color: var(--label-3, rgba(255, 255, 255, 0.4));
+}
+.at-box:focus {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 55%, transparent);
+}
+.at-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 85%, #fff);
+  color: #111;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.25s, background 0.2s;
+}
+.at-send.mic {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label);
+}
+.at-send:hover {
+  transform: scale(1.06);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tint) 35%, transparent);
+}
+.at-send:active {
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+  .at-shimmer,
+  .at-dots i,
+  .at-reply {
+    animation: none !important;
+  }
+  .at-dots i {
+    opacity: 0.7;
+  }
+}

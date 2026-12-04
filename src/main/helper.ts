@@ -19,7 +19,7 @@ export type HelperEvent =
   | { ev: 'mic'; echo: boolean }
   /** Watson's voice goes to headphones: the mic can't hear it, so talking over Watson works without echo cancellation. */
   | { ev: 'output'; headphones: boolean }
-  | { ev: 'wake'; continued?: boolean; session?: number }
+  | { ev: 'wake'; continued?: boolean; session?: number; name?: string }
   /** The hold-to-talk key went down or up, or another key was pressed while it was held. */
   | { ev: 'ptt'; state: 'down' | 'up' | 'other' }
   | { ev: 'combo'; name: string }

@@ -140,3 +140,90 @@ export function handText(typed: string, lastAnswer: string | undefined): string 
   if (t) return t.slice(0, 8000)
   return (lastAnswer ?? '').trim().slice(0, 8000)
 }
+
+/**
+ * Talking to an agent by name ("Hey Claude", "Hey Duet"): the words after "hey" that wake each one. Lower-case; the helper
+ * adds them to its "Hey Watson" phrase and says which one it heard.
+ */
+export const WAKE_NAMES: Record<PartnerId, string[]> = {
+  duet: ['claude duet', 'claude', 'duet', 'do it', 'claude do it'],
+  dots: ['dots', 'dot'],
+  grok: ['grok bot', 'grok', 'grock'],
+  muse: ['muse'],
+}
+
+/** The wake names of the agents the user chose (sent with `wake.start`). */
+export function wakeNamesFor(ids: readonly string[]): string[] {
+  return ids.flatMap((id) => WAKE_NAMES[id as PartnerId] ?? [])
+}
+
+/** Which chosen agent a heard wake name belongs to ('' or Watson's own name = none). */
+export function partnerForWake(name: string | undefined, ids: readonly string[]): PartnerId | null {
+  const said = (name ?? '').toLowerCase().replace(/[,\s]+/g, ' ').trim()
+  if (!said) return null
+  for (const id of ids) if (WAKE_NAMES[id as PartnerId]?.includes(said)) return id as PartnerId
+  return null
+}
+
+// "Hey Claude, what's…" carried on into the request: the agent's name (or how the recognizer revised it a moment later:
+// "Hey cloud", "Hey clawed", "Hey do it") is never part of what's sent to the agent.
+const AGENT_WAKE =
+  /^\s*(?:(?:um|uh|so|oh|and)[ ,]+)?(?:hey|hi|okay|ok|hello|he|hay|a)[ ,.]+(?:claude(?:[ ,]+(?:duet|do it))?|claud|cloud|clawed|clod|duet|do it|due it|dots?|grok(?:[ ,]+bot)?|grock|grog|muse|mews)\b[\s,.!?]*/i
+
+/** The words after an agent's wake phrase at the start ('' when that was all). */
+export function withoutAgentWake(text: string): string {
+  const rest = text.replace(AGENT_WAKE, '')
+  if (rest === text) return text
+  return rest.charAt(0).toUpperCase() + rest.slice(1)
+}
+
+/** Lines of the agent's page that are its own buttons and notes, never part of an answer. */
+const CHROME = /^(copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago)$/i
+/** Where the page's message box starts: nothing after it is the answer. */
+const BOX = /^(message .*|ask anything.*|ask grok.*|reply to .*|reply…|reply\.\.\.|write a message.*|type a message.*)$/i
+
+const squash = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * The agent's answer on its page: the text after the last place the user's words appear, without the page's buttons,
+ * labels and message box. '' = no answer yet (or the words weren't found: never a guess at another message).
+ */
+export function replyAfterPrompt(pageText: string, prompt: string): string {
+  const lines = pageText.split('\n').map((l) => l.replace(/\s+/g, ' ').trim())
+  const want = squash(prompt)
+  if (!want) return ''
+  const head = want.slice(0, 48)
+  let at = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = squash(lines[i])
+    if (l && (l.includes(head) || (l.length >= 12 && want.startsWith(l)))) {
+      at = i
+      break
+    }
+  }
+  if (at < 0) return ''
+  // The rest of a long request shown over several lines is still the request.
+  let i = at + 1
+  while (i < lines.length && (!lines[i] || (squash(lines[i]).length >= 4 && want.includes(squash(lines[i]))))) i++
+  const out: string[] = []
+  for (; i < lines.length; i++) {
+    const l = lines[i]
+    if (BOX.test(l)) break
+    if (!l) {
+      if (out.length && out[out.length - 1] !== '') out.push('')
+      continue
+    }
+    if (CHROME.test(l) || l.length <= 1) continue
+    out.push(l)
+  }
+  while (out.length && out[out.length - 1] === '') out.pop()
+  return out.join('\n').slice(0, 8000).trim()
+}
+
+/** The first words of an answer for the notch's note (one line). */
+export function replyGist(reply: string, max = 90): string {
+  const one = reply.replace(/[#*_`>]+/g, '').replace(/\s+/g, ' ').trim()
+  if (one.length <= max) return one
+  const cut = one.slice(0, max)
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 12)).replace(/[,;:.\s]+$/, '')}…`
+}

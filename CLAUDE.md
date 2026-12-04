@@ -1629,3 +1629,15 @@
   else the island. A page whose agent is still working is never dropped for being idle (`dropLater`). `partnerLine`
   says a named personal agent goes through hand_to_agent, never delegate. The AI agents sub-tabs read Hand-offs /
   Personal / Connections.
+- Talking to a personal agent by voice ("Hey Claude", "Hey Duet"; needs `wakeWord`): `wake.start {names}` (`wakeNamesFor`,
+  `WAKE_NAMES` in shared/partner.ts) adds each chosen agent's names to the helper's wake phrase (`Voice.setAgentNames`,
+  `buildWake`); `{ev:"wake", name}` → `partnerForWake` → `startAgentListen` (index.ts: capture live, never live talk,
+  `agentListen`). Its final (wake words dropped by `withoutAgentWake`) → `askPartner`: `handoffLooksRisky` = `confirm()`
+  first, then `PartnerPanel.ask` types it into the agent's own page in the background (`ensureView(p, false)`, a hidden
+  window; `SUBMIT` presses the page's Send, else Enter) and reads the answer when no Stop button shows and the text holds
+  still (`replyAfterPrompt`: text after your words, page buttons dropped, ≤15 min). `UIState.agentTalk` {step listening/
+  sending/working/answered/failed, open}: island mode `agentTalk` (`AgentTalk.tsx`, 440 wide) while listening/sending or
+  opened; otherwise pill notes in pill.tsx ("Claude · working", "Claude answered" + `replyGist`, peek "Answered"). A tap
+  (`ui:toggleListen`) opens it; reply typed = `send` (stays open), mic = `reply`, ↗/logo = `full` (`togglePartner`).
+  Answers clear after 30 min. e2e "Hey Claude" (fake helper `/wake {name}`, mock `/partner` page answers after Send;
+  171–175 shots).

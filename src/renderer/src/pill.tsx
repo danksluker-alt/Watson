@@ -2,6 +2,7 @@
 import { accessoryLine } from '@shared/accessory'
 import { readable } from '@shared/linkText'
 import { chatLine } from '@shared/workChat'
+import { replyGist } from '@shared/partner'
 import { pickLive, takesTurns, type Tone } from '@shared/livePriority'
 import { useEffect, useRef, useState } from 'react'
 import type { DelegationData, Glance, TimerItem, UIState } from '@shared/types'
@@ -201,6 +202,17 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   // A personal agent spoke up while its panel was closed: its logo and its words; a click opens that agent.
   const an = s.agentNote && now < s.agentNote.until + 300 ? s.agentNote : null
   const agentNote = an ? [{ key: `agentnote-${an.at}`, text: an.text, ...(an.sub ? { sub: an.sub } : {}), tone: 'chat' as const, agents: [an.mark], peek: an.name.split(' ')[0].slice(0, 9) }] : []
+  // Talking to a personal agent ("Hey Claude, …") with its view put away: working, its answer (tap to read and reply),
+  // or that it didn't go through. Answered notes stay until read; the main process clears them after 30 min.
+  const at = s.agentTalk && !s.agentTalk.open && s.agentTalk.step !== 'listening' ? s.agentTalk : null
+  const first = at ? at.name.split(' ')[0].slice(0, 9) : ''
+  const agentTalk = !at
+    ? []
+    : at.step === 'answered'
+      ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, agents: [at.mark], peek: 'Answered' }]
+      : at.step === 'failed'
+        ? [{ key: `agenttalk-${at.at}-f`, text: `${first} · didn’t go through`, tone: 'attention' as const, agents: [at.mark], peek: first }]
+        : [{ key: `agenttalk-${at.at}-w`, text: `${first} · working`, tone: 'job' as const, agents: [at.mark], peek: first }]
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
@@ -210,6 +222,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     ...flash,
     ...chat,
     ...agentNote,
+    ...agentTalk,
     ...rec,
     ...ask,
     ...mode,

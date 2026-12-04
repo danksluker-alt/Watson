@@ -1,12 +1,15 @@
 // The personal agent's panel (setting `partnerAgent`): the agent's real web app (claude.ai, chatgpt.com, grok.com,
 // muse.ai) in a phone-sized window hanging from the notch. At that width the sites use their phone layout, so it looks
 // like the agent's phone app because it is the same product. Its own private partition per agent (stays signed in);
-// Watson never reads its cookies, passwords or pages, except two things the user asks for with a button: putting text
-// into the agent's message box (never pressing Send) and reading the text the user selected there.
+// Watson never reads its cookies, passwords or pages, except what the user asks for: putting text into the agent's
+// message box (a button: never pressing Send), reading the text the user selected there, and talking to the agent by
+// name ("Hey Claude"): then those words are sent and only the answer after them is read, for the notch.
 // Loaded only while used: hidden for IDLE_MS = the page is dropped (the sign-in stays in the partition).
 import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
 import path from 'node:path'
-import { partnerOf, staysInPanel, type Partner } from '../shared/partner'
+import { partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+
+const squashed = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
 
 type MakeWindow = (hash: string, opts: Electron.BrowserWindowConstructorOptions) => BrowserWindow
 
@@ -47,7 +50,39 @@ const BUSY = `!!document.querySelector('button[aria-label*="stop" i], button[dat
 /** What an agent told you while its panel was closed. */
 export type PartnerNote = { kind: 'answered' | 'note' | 'unread'; title?: string; body?: string }
 
-type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number }
+type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: boolean }
+
+/** Puts the words in the message box and presses the page's own Send. 'sent' | 'nobox' (signed out?) | 'nosend'. */
+const SUBMIT = (text: string) => `(async () => {
+  const text = ${JSON.stringify(text)}
+  const all = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
+  const seen = all.filter((el) => { const r = el.getBoundingClientRect(); return r.width > 120 && r.height > 14 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[aria-hidden="true"]') && !/search|email|password|name/i.test(el.getAttribute('aria-label') || el.getAttribute('placeholder') || '') })
+  seen.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)
+  const box = seen[0]
+  if (!box) return 'nobox'
+  box.focus()
+  if (box instanceof HTMLTextAreaElement) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  } else {
+    document.execCommand('selectAll', false)
+    document.execCommand('insertText', false, text)
+  }
+  await new Promise((r) => setTimeout(r, 350))
+  const near = (box.closest('form') || box.parentElement?.parentElement?.parentElement || document)
+  const pick = (root) => [...root.querySelectorAll('button[aria-label*="send" i], button[data-testid*="send" i], button[type="submit"]')].filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true')
+  const send = pick(near)[0] || pick(document)[0]
+  if (!send) return 'nosend'
+  send.click()
+  return 'sent'
+})()`
+
+/** The page's words for reading the answer (its main area when it has one). */
+const PAGE_TEXT = `(document.querySelector('main') || document.body).innerText`
+
+export type AskStep = 'sending' | 'working'
+export type AskResult = { ok: true; reply: string } | { ok: false; why: 'signin' | 'nosend' | 'noanswer' | 'gone' }
+const ASK_MS = 15 * 60_000
 
 export class PartnerPanel {
   private win: BrowserWindow | null = null
@@ -120,6 +155,42 @@ export class PartnerPanel {
     return this.anchor() ?? { x: 640, y: 0, width: 160, height: 32 }
   }
 
+  /** The panel's window, made hidden the first time (an agent can be asked by voice without it ever showing). */
+  private ensureWin(p: Partner): BrowserWindow {
+    if (this.win && !this.win.isDestroyed()) return this.win
+    const from = this.from()
+    const win = this.make('partner', {
+      // Phone-sized from the start, so a page asked in the background lays itself out as it would in the panel.
+      x: from.x, y: from.y, width: 400, height: 720,
+      frame: false,
+      roundedCorners: true,
+      transparent: false,
+      backgroundColor: '#0d0d10',
+      hasShadow: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      show: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      title: p.name,
+    })
+    this.win = win
+    win.setAlwaysOnTop(true, 'floating')
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    win.on('resize', () => this.fit())
+    win.on('closed', () => {
+      if (this.win === win) {
+        this.win = null
+        for (const id of [...this.pages.keys()]) this.drop(id, false)
+        this.shownId = null
+      }
+      this.onChange(false)
+    })
+    return win
+  }
+
   /** Opens (or re-places) the panel at `to`, growing out of the notch the first time. */
   open(to: Rectangle): void {
     const p = this.current()
@@ -127,54 +198,28 @@ export class PartnerPanel {
     this.opened = true
     const wasClosing = this.closing
     this.closing = false
-    if (!this.win || this.win.isDestroyed()) {
-      const win = this.make('partner', {
-        ...this.from(),
-        frame: false,
-        roundedCorners: true,
-        transparent: false,
-        backgroundColor: '#0d0d10',
-        hasShadow: true,
-        resizable: false,
-        minimizable: false,
-        maximizable: false,
-        fullscreenable: false,
-        show: false,
-        alwaysOnTop: true,
-        skipTaskbar: true,
-        title: p.name,
-      })
-      this.win = win
-      win.setAlwaysOnTop(true, 'floating')
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-      win.on('resize', () => this.fit())
-      win.on('closed', () => {
-        if (this.win === win) {
-          this.win = null
-          for (const id of [...this.pages.keys()]) this.drop(id, false)
-          this.shownId = null
-        }
-        this.onChange(false)
-      })
-      win.once('ready-to-show', () => this.grow(to))
-    } else if (!this.win.isVisible() || wasClosing) {
-      this.grow(to)
-    } else {
-      this.glide(to, 300, easeGrow)
-    }
+    const fresh = !this.win || this.win.isDestroyed()
+    const win = this.ensureWin(p)
+    if (fresh) win.once('ready-to-show', () => this.grow(to))
+    else if (!win.isVisible() || wasClosing) this.grow(to)
+    else this.glide(to, 300, easeGrow)
     this.ensureView(p)
     this.onChange(true)
   }
 
   /** The web app, made once per agent (switching agents = a new page in that agent's own partition). */
-  private ensureView(p: Partner) {
+  private ensureView(p: Partner, show = true) {
     const win = this.win
     if (!win || win.isDestroyed()) return
     // Its page is already alive (kept from earlier): bring it to the front, the others step back.
     const had = this.pages.get(p.id)
-    this.shownId = p.id
+    if (!show) {
+      // Asked by voice in the background: the page is made (or kept) without changing what the panel shows.
+      if (had) return
+      if (!this.shownId || !this.pages.has(this.shownId)) this.shownId = null
+    } else this.shownId = p.id
     for (const [id, pg] of this.pages) {
-      pg.view.setVisible(id === p.id)
+      if (show) pg.view.setVisible(id === p.id)
       this.watch(id)
     }
     if (had) {
@@ -184,8 +229,12 @@ export class PartnerPanel {
     }
     const view = new WebContentsView({ webPreferences: { partition: partition(p), sandbox: true, contextIsolation: true, preload: path.join(__dirname, '../preload/partner.js') } })
     view.setBorderRadius?.(14)
-    this.pages.set(p.id, { view, idle: null, watch: null, busy: false, unread: 0 })
+    this.pages.set(p.id, { view, idle: null, watch: null, busy: false, unread: 0, asking: false })
     win.contentView.addChildView(view)
+    if (!show) {
+      view.setVisible(this.shownId === null && !this.isOpen)
+      this.watch(p.id)
+    }
     const wc = view.webContents
     // Unread messages some sites count in their title ("(2) Grok"): a rise while you're elsewhere is a note.
     wc.on('page-title-updated', (_e, title) => {
@@ -208,7 +257,7 @@ export class PartnerPanel {
     })
     const state = (loading: boolean) => this.shownId === p.id && this.send('partner:page', { loading, canBack: wc.navigationHistory.canGoBack() })
     wc.on('did-start-loading', () => {
-      if (this.shownId === p.id) view.setVisible(true)
+      if (this.shownId === p.id && this.isOpen) view.setVisible(true)
       state(true)
     })
     wc.on('did-stop-loading', () => state(false))
@@ -259,7 +308,7 @@ export class PartnerPanel {
         const was = pg.busy
         pg.busy = busy === true
         // It finished: the idle clock starts over so the answer is still there when you open it.
-        if (was && !pg.busy && !this.looking(id)) {
+        if (was && !pg.busy && !this.looking(id) && !pg.asking) {
           this.dropLater(id)
           this.noteHandler?.(id, { kind: 'answered' })
         }
@@ -424,6 +473,70 @@ export class PartnerPanel {
       await new Promise((r) => setTimeout(r, 500))
     }
     return false
+  }
+
+  /**
+   * Talking to the agent by voice ("Hey Claude, …"): the words go into its own chat in the background (the panel stays
+   * as it is) and Send is pressed; then the page is read until the answer after those words stops changing and its Stop
+   * button is gone. Only that answer is returned; nothing else on the page is kept.
+   */
+  async ask(p: Partner, text: string, onStep: (s: AskStep) => void, signal?: AbortSignal): Promise<AskResult> {
+    this.ensureWin(p)
+    this.ensureView(p, false)
+    const pg = this.pages.get(p.id)
+    const wc = pg?.view.webContents
+    if (!pg || !wc || wc.isDestroyed()) return { ok: false, why: 'gone' }
+    pg.asking = true
+    if (pg.idle) clearTimeout(pg.idle)
+    pg.idle = null
+    wc.setBackgroundThrottling(false)
+    const alive = () => !wc.isDestroyed() && this.pages.get(p.id) === pg && !signal?.aborted
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    try {
+      onStep('sending')
+      if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
+      let sent: unknown = 'nobox'
+      // A page that just loaded may draw its box a moment later.
+      for (let i = 0; i < 8 && alive(); i++) {
+        sent = await wc.executeJavaScript(SUBMIT(text), true).catch(() => 'nobox')
+        if (sent !== 'nobox') break
+        await wait(600)
+      }
+      if (!alive()) return { ok: false, why: 'gone' }
+      if (sent === 'nobox') return { ok: false, why: 'signin' }
+      if (sent === 'nosend') {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
+        wc.sendInputEvent({ type: 'char', keyCode: '\r' })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
+      }
+      onStep('working')
+      const t0 = Date.now()
+      let sawBusy = false
+      let last = ''
+      let changed = Date.now()
+      while (alive() && Date.now() - t0 < ASK_MS) {
+        await wait(1000)
+        if (!alive()) break
+        const busy = (await wc.executeJavaScript(BUSY, true).catch(() => false)) === true
+        const page = await wc.executeJavaScript(PAGE_TEXT, true).catch(() => '')
+        const reply = replyAfterPrompt(typeof page === 'string' ? page : '', text)
+        if (busy) sawBusy = true
+        if (busy || reply !== last) changed = Date.now()
+        last = reply
+        // Done: the Stop button went away (or never showed) and the answer sat still for a moment.
+        if (reply && !busy && Date.now() - changed > (sawBusy ? 1500 : 5000)) return { ok: true, reply }
+        // The words never showed up and nothing is working on them: the send didn't take.
+        if (!sawBusy && !reply && Date.now() - t0 > 45_000) {
+          const shown = squashed(typeof page === 'string' ? page : '').includes(squashed(text).slice(0, 40))
+          if (!shown) return { ok: false, why: 'nosend' }
+        }
+      }
+      return last && alive() ? { ok: true, reply: last } : { ok: false, why: alive() ? 'noanswer' : 'gone' }
+    } finally {
+      pg.asking = false
+      if (!wc.isDestroyed()) wc.setBackgroundThrottling(true)
+      if (this.pages.get(p.id) === pg && !this.looking(p.id)) this.dropLater(p.id)
+    }
   }
 
   /** The text the user selected in the agent's page (for "Ask Watson about this"); nothing else is read. */

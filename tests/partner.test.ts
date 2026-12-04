@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentNoteWhere, chosenPartners, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
+import { agentNoteWhere, chosenPartners, partnerForWake, replyAfterPrompt, replyGist, wakeNamesFor, withoutAgentWake, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
 
 const notch = { x: 645, y: 0, width: 150, height: 24 }
 const work = { x: 0, y: 24, width: 1440, height: 876 }
@@ -76,4 +76,31 @@ test("an agent's news follows the notification rules: off/quiet = dot only, hidd
   assert.equal(agentNoteWhere({ ...base, quiet: true, hidden: true }), 'dot')
   assert.equal(agentNoteWhere({ ...base, hidden: true, busy: true }), 'mac')
   assert.equal(agentNoteWhere({ ...base, busy: true }), 'hold')
+})
+
+test('"Hey Claude" or "Hey Duet" wakes Claude Duet; other names only their own agent', () => {
+  assert.ok(wakeNamesFor(['duet']).includes('claude'))
+  assert.ok(wakeNamesFor(['duet']).includes('duet'))
+  assert.equal(partnerForWake('Claude', ['grok', 'duet']), 'duet')
+  assert.equal(partnerForWake('duet', ['duet']), 'duet')
+  assert.equal(partnerForWake('do  it', ['duet']), 'duet')
+  assert.equal(partnerForWake('grok', ['duet']), null)
+  assert.equal(partnerForWake('', ['duet']), null)
+  assert.equal(partnerForWake('watson', ['duet']), null)
+})
+
+test("the agent's answer is read after the user's words, without the page's buttons and box", () => {
+  const page = ['New chat', 'Earlier question', 'Old answer', '', 'What time does the pharmacy close today?', '', 'The CVS on Main St closes at 9 pm today.', 'It reopens at 8 am tomorrow.', 'Copy', 'Retry', 'Claude can make mistakes. Please double-check responses.', 'Message Claude Duet', 'Send'].join('\n')
+  assert.equal(replyAfterPrompt(page, 'what time does the pharmacy close today?'), 'The CVS on Main St closes at 9 pm today.\nIt reopens at 8 am tomorrow.')
+  assert.equal(replyAfterPrompt(page, 'something never asked'), '')
+  assert.equal(replyAfterPrompt(['Question one', 'Copy'].join('\n'), 'Question one'), '')
+  assert.equal(replyGist('**Yes.** It closes at 9 pm and opens again tomorrow morning at eight o’clock sharp, as usual.', 40), 'Yes. It closes at 9 pm and opens again…')
+})
+
+test('the agent name said to wake it is never sent to it', () => {
+  assert.equal(withoutAgentWake("hey Claude what's on my list"), "What's on my list")
+  assert.equal(withoutAgentWake('Hey cloud, book a table'), 'Book a table')
+  assert.equal(withoutAgentWake('ok Grok bot tell me a joke'), 'Tell me a joke')
+  assert.equal(withoutAgentWake('Hey Claude'), '')
+  assert.equal(withoutAgentWake('Clouds are grey today'), 'Clouds are grey today')
 })

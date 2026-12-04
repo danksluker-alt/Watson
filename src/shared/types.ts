@@ -475,6 +475,11 @@ export type UIState = {
   partners?: PartnerDoorState[]
   /** A personal agent told you something while its panel was closed: its logo and words on the island; a click opens it. */
   agentNote?: { id: string; name: string; mark: string; text: string; sub?: string; at: number; until: number } | null
+  /**
+   * Talking to a personal agent in the notch ("Hey Claude, …"): listening for it, sending, the agent at work, its answer
+   * (a note until `open`, then the whole answer with Reply), or why it didn't go.
+   */
+  agentTalk?: AgentTalk | null
   /** The island's "add an agent" picker is open (the + beside the agents). */
   agentPicker?: boolean
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
@@ -1101,6 +1106,8 @@ export type WatsonAPI = {
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void
+  /** Talking to a personal agent in the notch: open / fold / dismiss / reply (voice) / send (typed) / full (its app). */
+  agentTalk: (what: 'open' | 'fold' | 'dismiss' | 'reply' | 'send' | 'full', arg?: string) => void
   partnerAction: (what: 'reload' | 'back' | 'browser' | 'close') => void
   /** Puts text (or Watson's last answer when empty) into the agent's message box; never sends it. */
   handToPartner: (text: string, id?: string) => Promise<boolean>
@@ -1406,3 +1413,19 @@ export type LibraryRecording = {
 export type LibrarySkill = { id: string; name: string; description: string; sources: import('./skills').SkillSource[]; builtIn?: boolean; own: boolean }
 
 export type LibraryData = { recordings: LibraryRecording[]; items: Creation[]; skills: LibrarySkill[] }
+
+export interface AgentTalk {
+  id: string
+  name: string
+  mark: string
+  tint: string
+  step: 'listening' | 'sending' | 'working' | 'answered' | 'failed'
+  /** What you said (or typed) to it. */
+  asked: string
+  reply?: string
+  /** Why it didn't go (plain words). */
+  why?: string
+  /** The answer is open in the notch for reading. */
+  open?: boolean
+  at: number
+}

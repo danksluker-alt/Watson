@@ -1158,12 +1158,12 @@ http
         session++
         listening = true
         lastPartial = ''
-        out({ ev: 'wake', continued: true, session })
+        out({ ev: 'wake', continued: true, session, ...(body.name ? { name: body.name } : {}) })
         out({ ev: 'listening', session })
         if (body.text) await say(body.text)
         return res.end(JSON.stringify({ ok: true }))
       }
-      out({ ev: 'wake' })
+      out({ ev: 'wake', ...(body.name ? { name: body.name } : {}) })
       return res.end(JSON.stringify({ ok: true }))
     }
     if (req.url === '/reset') {

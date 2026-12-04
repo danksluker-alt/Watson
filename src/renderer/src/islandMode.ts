@@ -3,7 +3,7 @@
 import type { UIState } from '@shared/types'
 import { blockWaits } from '@shared/waiting'
 
-export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, toolbox: 640, prompter: 680, agents: 420 }
+export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, toolbox: 640, prompter: 680, agents: 420, agentTalk: 440 }
 export type Mode = keyof typeof WIDTH
 
 export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
@@ -11,6 +11,10 @@ export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'r
 /** pill (resting or live status), compact (listening/thinking/speaking), dictation, or the full panel. */
 export function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'
+  // Talking to a personal agent ("Hey Claude"): its own small view while it listens and sends, and its answer once you
+  // open it. An OK card or a ringing timer comes first; Watson answering (you spoke to Watson) takes the island back.
+  const t = s.agentTalk
+  if (t && !s.confirm && !s.ringing && !s.dropTarget && ((t.step === 'listening' && s.phase === 'listening') || (s.phase === 'idle' && (t.step === 'sending' || t.open)))) return 'agentTalk'
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
   // The toolbox (its shortcut): its tabs, unless a card asks for an OK, a timer rings or Watson is busy talking.
   if (s.toolbox && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'toolbox'

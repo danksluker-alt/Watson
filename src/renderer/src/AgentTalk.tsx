@@ -1,0 +1,118 @@
+// Talking to a personal agent in the notch ("Hey Claude, …", "Hey Duet, …"). Small on purpose: the agent's logo and name,
+// your words as you say them, then its answer to read right here, and one line to answer back (typed, or the mic).
+// The logo (or the ↗ button) opens the agent's whole app beside the notch. Nothing here talks to Watson.
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import type { UIState } from '@shared/types'
+import { AgentMark } from './components/AgentMark'
+import { ArrowOut, ArrowUp, Close, Mic } from './components/Icons'
+import { Markdown } from './components/Markdown'
+import { Bars } from './components/Orb'
+
+const STATUS = { listening: 'Listening', sending: 'Sending', working: 'Working on it', answered: 'Answered', failed: 'Didn’t go through' } as const
+
+export function AgentTalkView({ s }: { s: UIState }) {
+  const t = s.agentTalk
+  const [text, setText] = useState('')
+  const boxRef = useRef<HTMLInputElement>(null)
+  const sentAt = useRef(0)
+  // A new exchange starts with an empty reply box.
+  useEffect(() => setText(''), [t?.at])
+  if (!t) return null
+  const listening = t.step === 'listening'
+  const busy = t.step === 'sending' || t.step === 'working'
+  const done = t.step === 'answered' || t.step === 'failed'
+  const act = window.watson.agentTalk
+  const send = () => {
+    const words = text.trim()
+    // A double Enter (or Enter while an IME is composing) never sends twice.
+    if (!words || Date.now() - sentAt.current < 600) return
+    sentAt.current = Date.now()
+    setText('')
+    act('send', words)
+  }
+  return (
+    <div className={`agent-talk at-${t.step}`} style={{ '--tint': t.tint } as CSSProperties}>
+      <header className="at-head">
+        <button className="at-mark" title={`Open ${t.name}`} aria-label={`Open ${t.name}`} onClick={() => act('full')}>
+          <AgentMark name={t.mark} size={20} />
+        </button>
+        <span className="at-title">
+          <b>{t.name}</b>
+          <small className={busy ? 'at-shimmer' : undefined}>{STATUS[t.step]}</small>
+        </span>
+        {listening ? (
+          <span className="at-wave" aria-hidden>
+            <Bars />
+          </span>
+        ) : (
+          <span className="at-tools">
+            <button className="at-icon" title={`Open in ${t.name}`} aria-label={`Open in ${t.name}`} onClick={() => act('full')}>
+              <ArrowOut size={13} />
+            </button>
+            <button className="at-icon" title={done ? 'Done' : 'Put away'} aria-label="Close" onClick={() => act(done ? 'dismiss' : 'fold')}>
+              <Close size={11} />
+            </button>
+          </span>
+        )}
+      </header>
+
+      {listening ? (
+        <p className={`at-heard${s.transcript ? '' : ' empty'}`}>{s.transcript || `Talk to ${t.name.split(' ')[0]}…`}</p>
+      ) : (
+        <p className="at-asked" title={t.asked}>
+          {t.asked}
+        </p>
+      )}
+
+      {busy && (
+        <div className="at-busy" aria-live="polite">
+          <span className="at-dots" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+        </div>
+      )}
+
+      {t.step === 'answered' && t.reply && (
+        <div className="at-reply">
+          <Markdown text={t.reply} />
+        </div>
+      )}
+      {t.step === 'failed' && <p className="at-why">{t.why}</p>}
+
+      {done && (
+        <footer className="at-foot">
+          <input
+            ref={boxRef}
+            className="at-box"
+            value={text}
+            placeholder={`Reply to ${t.name.split(' ')[0]}`}
+            onPointerDown={() => window.watson.focus()}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                send()
+              }
+              // Esc with words in the box clears them; an empty box lets Esc close the answer.
+              if (e.key === 'Escape' && text) {
+                e.stopPropagation()
+                setText('')
+              }
+            }}
+          />
+          {text.trim() ? (
+            <button className="at-send" title="Send" aria-label="Send" onClick={send}>
+              <ArrowUp size={13} />
+            </button>
+          ) : (
+            <button className="at-send mic" title="Say it" aria-label={`Talk to ${t.name}`} onClick={() => act('reply')}>
+              <Mic size={13} />
+            </button>
+          )}
+        </footer>
+      )}
+    </div>
+  )
+}

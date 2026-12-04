@@ -768,7 +768,28 @@ export function startMockApi(port) {
     // A personal agent's web app, shaped like a chat (a message list and a box at the bottom).
     if (url.pathname === '/partner') {
       res.setHeader('content-type', 'text/html')
-      return res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></main><form style="padding:12px"><textarea aria-label="Message" style="width:100%;height:44px"></textarea></form></body></html>`)
+      // A chat like the agents' own: Send puts your words in the conversation, a Stop button while it "thinks", then the answer.
+      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px;overflow:auto"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></main><form style="padding:12px;display:flex;gap:8px"><textarea aria-label="Message" style="flex:1;height:44px"></textarea><button type="submit" aria-label="Send message">Send</button></form><script>
+        const main = document.querySelector('main')
+        const add = (tag, text) => { const el = document.createElement(tag); el.textContent = text; main.append(el); return el }
+        document.querySelector('form').addEventListener('submit', (e) => {
+          e.preventDefault()
+          const box = document.querySelector('textarea')
+          const words = box.value.trim()
+          if (!words) return
+          box.value = ''
+          add('p', words).className = 'you'
+          const stop = document.createElement('button'); stop.setAttribute('aria-label', 'Stop'); stop.textContent = '■'; document.body.append(stop)
+          setTimeout(() => {
+            stop.remove()
+            add('p', 'Here is your morning:')
+            add('p', '• 9:00 Standup with the design team (Zoom)')
+            add('p', '• 11:30 Lunch with Sam at Café Rio')
+            add('p', '• 3:00 Dentist, Dr. Patel. Leave by 2:35 to be on time.')
+            add('p', 'Copy')
+          }, 1800)
+        })
+      </script></body></html>`)
     }
     if (url.pathname === '/youtube/results') {
       dataRequests.push({ path: url.pathname, q: url.searchParams.get('search_query') })

@@ -289,6 +289,14 @@ or meeting name from your calendar, and the time.
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
   itself after 10 minutes unused to save memory (never while the agent is still working); you stay signed in.
+  - **Talk to them by name:** with "Hey Watson" on (Settings → Voice), say **"Hey Claude, …"** or **"Hey Duet, …"** (or
+    "Hey Dots", "Hey Grok", "Hey Muse" for the others you chose). The notch comes down with that agent's logo and your words
+    as you say them; when you stop, they go into the agent's own chat in the background: no window, no app pages. While it
+    works the island shows "Claude · working"; its answer comes back as a note ("Claude answered" and its first words).
+    Tap it to read the whole answer in the notch, then type a reply (Enter sends; it stays open and the new answer
+    appears in place) or tap the mic to answer by voice. × puts it away; the logo or ↗ opens the agent's full app beside
+    the notch. Words that ask it to act (send, buy, delete…) show an OK card first. Watson hidden: a quiet Mac
+    notification instead. You need to be signed in to the agent once (tap its logo).
   - **Their news on the island:** while an agent's page is open in the background (you closed its panel or switched to
     another agent), what it tells you shows on Watson's island with its logo for a few seconds, like Watson's own notes:
     the page's own notifications ("Trip plan ready"), an answer that finished (its Stop button went away), or new messages

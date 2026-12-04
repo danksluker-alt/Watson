@@ -34,7 +34,8 @@ import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
 import { appScript, osascript, runOs, asString } from './tools/os'
-import type { AgentTarget, AutomationItem, CalEvent } from '@shared/types'
+import type { AgentTalk, AgentTarget, AutomationItem, CalEvent } from '@shared/types'
+import { handoffLooksRisky } from '@shared/handoffRisk'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
@@ -63,7 +64,7 @@ import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel, type PartnerNote } from './partnerPanel'
-import { agentNoteWhere, chosenPartners, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
+import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -1800,6 +1801,128 @@ function togglePartner(id?: string) {
   console.log('[watson] personal agent open')
 }
 
+// ---------------- Talking to a personal agent in the notch ("Hey Claude, …") ----------------
+
+/** The listen that's going on is for this agent (its words go to it, not to Watson). */
+let agentListen: PartnerId | null = null
+/** The agent being asked now (one at a time; a new question replaces it). */
+let agentAsking: AbortController | null = null
+/** An answer stays on the island until you read it or dismiss it, at most this long. */
+const AGENT_ANSWER_MS = 30 * 60_000
+let agentTalkTimer: ReturnType<typeof setTimeout> | null = null
+
+function setAgentTalk(t: AgentTalk | null) {
+  store.set({ agentTalk: t })
+  if (agentTalkTimer) clearTimeout(agentTalkTimer)
+  agentTalkTimer = null
+  if (t && (t.step === 'answered' || t.step === 'failed')) {
+    const at = t.at
+    agentTalkTimer = setTimeout(() => store.state.agentTalk?.at === at && store.set({ agentTalk: null }), AGENT_ANSWER_MS)
+  }
+}
+
+/** The notch comes down for an agent: its logo and name, and your words as you say them. */
+function startAgentListen(id: PartnerId, adopt?: number) {
+  const p = PARTNERS[id]
+  if (store.state.phase !== 'idle' || activeDraft() || store.state.confirm) {
+    if (adopt !== undefined) helper.send('listen.cancel')
+    return
+  }
+  agentListen = id
+  liveTalk = false
+  setAgentTalk({ id, name: p.name, mark: p.mark, tint: p.tint, step: 'listening', asked: '', at: Date.now() })
+  store.set({ tucked: false, capture: 'live', agentNote: store.state.agentNote?.id === id ? null : store.state.agentNote })
+  startListening('fresh', adopt !== undefined ? { adopt, silence: 1.4 } : { silence: 1.4 })
+  console.log('[watson] listening for a personal agent')
+}
+
+const AGENT_WHY: Record<'signin' | 'nosend' | 'noanswer' | 'gone', (n: string) => string> = {
+  signin: (n) => `Sign in to ${n} first: tap its logo.`,
+  nosend: (n) => `${n} didn’t take the message. Open it to check.`,
+  noanswer: (n) => `No answer from ${n} yet. It may still be working.`,
+  gone: (n) => `${n}’s page closed before it answered.`,
+}
+
+/**
+ * Your words to an agent: sent in its own chat in the background (its panel isn't opened), with an OK card first only
+ * when they ask it to act (send, buy, delete…), like any hand-off. The answer comes back to the notch.
+ */
+async function askPartner(id: PartnerId, words: string, keepOpen = false) {
+  const p = PARTNERS[id]
+  const text = withoutSecrets(words.replace(/\s+/g, ' ').trim())
+  agentAsking?.abort()
+  if (!text) {
+    setAgentTalk(null)
+    return
+  }
+  const ctl = new AbortController()
+  agentAsking = ctl
+  // A reply typed in the open answer stays open (its dots, then the new answer, in place); a spoken one folds to the pill.
+  const base = { id, name: p.name, mark: p.mark, tint: p.tint, asked: text, at: Date.now(), ...(keepOpen ? { open: true } : {}) }
+  setAgentTalk({ ...base, step: 'sending' })
+  store.set({ transcript: '' })
+  if (handoffLooksRisky(text)) {
+    const ok = await confirm(`Send to ${p.name}?`, text, 'Send', { payload: { agent: id, text } })
+    if (!ok || ctl.signal.aborted) {
+      if (agentAsking === ctl) {
+        agentAsking = null
+        setAgentTalk(null)
+      }
+      return
+    }
+  }
+  handedAt[id] = Date.now()
+  syncPartnerState()
+  console.log('[watson] asking a personal agent')
+  const r = await partnerPanel.ask(p, text, (step) => {
+    if (agentAsking === ctl && step === 'working' && store.state.agentTalk?.at === base.at) setAgentTalk({ ...store.state.agentTalk, step: 'working' })
+  }, ctl.signal)
+  if (agentAsking !== ctl) return
+  agentAsking = null
+  const open = store.state.agentTalk?.at === base.at && Boolean(store.state.agentTalk.open)
+  if (r.ok) {
+    const reply = withoutSecrets(r.reply)
+    setAgentTalk({ ...base, step: 'answered', reply, open })
+    lastOf[id] = { text: `${p.name} · ${replyGist(reply, 120)}`, at: Date.now() }
+    syncPartnerState()
+    console.log('[watson] personal agent answered')
+    // Watson is hidden: the island can't show it, so the Mac does (a click opens the agent).
+    if (getSettings().hidden && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
+      const n = new Notification({ title: `${p.name} answered`, body: replyGist(reply, 160), silent: true })
+      n.on('click', () => togglePartner(id))
+      n.show()
+    }
+  } else {
+    setAgentTalk({ ...base, step: 'failed', why: AGENT_WHY[r.why](p.name), open: true })
+    console.log(`[watson] personal agent ask failed (${r.why})`)
+  }
+}
+
+/** The answer's buttons in the notch. */
+function agentTalkAction(what: string, arg?: unknown) {
+  const t = store.state.agentTalk
+  if (!t) return
+  const id = t.id as PartnerId
+  if (what === 'open') setAgentTalk({ ...t, open: true })
+  else if (what === 'fold') setAgentTalk({ ...t, open: false })
+  else if (what === 'dismiss') {
+    if (t.step === 'listening') return stopListening(true)
+    agentAsking?.abort()
+    agentAsking = null
+    setAgentTalk(null)
+  } else if (what === 'reply') {
+    if (agentAsking) return
+    setAgentTalk(null)
+    startAgentListen(id)
+  } else if (what === 'send' && typeof arg === 'string' && arg.trim()) void askPartner(id, arg.slice(0, 4000), Boolean(t.open))
+  else if (what === 'full') {
+    // The whole app: its panel hangs from the notch; the note folds away.
+    if (t.step === 'answered' || t.step === 'failed') setAgentTalk(null)
+    else setAgentTalk({ ...t, open: false })
+    if (!(partnerPanel.isOpen && activeNow() === id)) togglePartner(id)
+  }
+}
+
 /** Opening an agent: its dot goes, and its note on the island with it. */
 function seen(id: string) {
   delete unreadOf[id]
@@ -2155,6 +2278,12 @@ function setSettings(patch: Partial<Settings>): Settings {
     partnerPanel.keepOnly(chosenPartners(next))
     for (const id of Object.keys(unreadOf)) if (!chosenPartners(next).includes(id as PartnerId)) delete unreadOf[id]
     if (store.state.agentNote && !chosenPartners(next).includes(store.state.agentNote.id as PartnerId)) store.set({ agentNote: null })
+    // The wake names follow the agents you have ("Hey Claude" only while Claude Duet is beside Watson).
+    if (wakeOn) helper.send('wake.start', { names: wakeNamesFor(chosenPartners(next)) })
+    if (store.state.agentTalk && !chosenPartners(next).includes(store.state.agentTalk.id as PartnerId)) {
+      agentAsking?.abort()
+      setAgentTalk(null)
+    }
     if (partnerPanel.isOpen) partnerPanel.switched()
     syncPartnerState()
   } else if (JSON.stringify(next.partnerLooks ?? {}) !== JSON.stringify(prev.partnerLooks ?? {})) syncPartnerState()
@@ -2596,6 +2725,9 @@ function stopListening(cancel: boolean) {
 
 function goIdle() {
   captureNow = null
+  // A listen for an agent that ended with nothing said: the notch goes back up.
+  agentListen = null
+  if (store.state.agentTalk?.step === 'listening') setAgentTalk(null)
   sendAfterFinal = false
   // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
   if (liveTalk) console.log(`[watson] live talk ended (${(new Error().stack ?? '').split('\n')[2]?.trim().split(' ')[1] ?? '?'})`)
@@ -2726,7 +2858,8 @@ function syncWake() {
   const s = getSettings()
   const want = s.wakeWord && helper.ready && store.state.phase === 'idle' && !listening && !speakingActive && !activeDraft() && !store.state.confirm
   if (want) {
-    helper.send('wake.start')
+    // Your personal agents' names wake too ("Hey Claude", "Hey Duet").
+    helper.send('wake.start', { names: wakeNamesFor(partnersNow()) })
     wakeOn = true
   } else if (!s.wakeWord || (wakeOn && !listening)) {
     // Not wanted now (a draft or a card is up, the setting is off): the wake listener lets go of the mic.
@@ -2916,7 +3049,15 @@ function onHelperEvent(e: HelperEvent) {
       locator.invalidate()
       void locator.refresh()
       break
-    case 'wake':
+    case 'wake': {
+      // "Hey Claude", "Hey Duet": a personal agent's name. Its own listen in the notch; the words go to it.
+      const agent = partnerForWake(e.name, partnersNow())
+      if (agent) {
+        console.log('[watson] heard a personal agent’s name')
+        if (e.continued && typeof e.session === 'number') startAgentListen(agent, e.session)
+        else startAgentListen(agent)
+        break
+      }
       console.log('[watson] heard “Hey Watson”')
       // The helper carried straight on into the request ("Hey Watson, what's the weather"): its session is
       // this listen. Not wanted now (a draft, something on): that session is let go.
@@ -2934,6 +3075,7 @@ function onHelperEvent(e: HelperEvent) {
       }
       if (store.state.phase === 'idle' && !activeDraft()) onHotkey('live')
       break
+    }
     case 'level':
       liveOverlay()?.webContents.send('level', e.value)
       if (e.bands?.length) liveOverlay()?.webContents.send('bands', e.bands)
@@ -2976,7 +3118,7 @@ function onHelperEvent(e: HelperEvent) {
       clearTimer('followUp')
       attention.touch()
       // A long request: the recognizer's text may have started over after a pause; what came before stays.
-      if (adoptedWake) { const t = withoutWake(e.text); if (!t) break; e = { ...e, text: t } }
+      if (adoptedWake) { const t = agentListen ? withoutAgentWake(e.text) : withoutWake(e.text); if (!t) break; e = { ...e, text: t } }
       heardSoFar = mergeHeard(heardSoFar, e.text)
       const all = heardText(heardSoFar)
       const shown = echoWindow ? stripEcho(all, recentSpoken(), echoWords(echoWindow).length) || all : all
@@ -2995,7 +3137,7 @@ function onHelperEvent(e: HelperEvent) {
       const otherLang = Boolean(e.lang && e.lang !== getSettings().speechLocale)
       if (otherLang) heardSoFar = emptyHeard()
       if (!otherLang) {
-        const whole = mergeHeard(heardSoFar, adoptedWake ? withoutWake(e.text) : e.text).full
+        const whole = mergeHeard(heardSoFar, adoptedWake ? (agentListen ? withoutAgentWake(e.text) : withoutWake(e.text)) : e.text).full
         if (whole.length > e.text.length) console.log(`[watson] kept the earlier part of a long request (${whole.split(/\s+/).length} words in all)`)
         e = { ...e, text: whole }
         heardSoFar = emptyHeard()
@@ -3048,6 +3190,14 @@ function onHelperEvent(e: HelperEvent) {
       if (pttListen && ptt.kind !== 'idle') ptt = pttIdle()
       pttListen = false
       e = { ...e, text: applyWordbook(e.text, book, { snippets: store.state.capture === 'review' }) }
+      // Words for a personal agent ("Hey Claude, …"): they go to it, never to Watson.
+      if (agentListen) {
+        const id = agentListen
+        agentListen = null
+        void askPartner(id, e.text)
+        goIdle()
+        break
+      }
       // A capture routine's dictation: written up by the AI, never put in the draft.
       if (captureNow) {
         const spec = captureNow
@@ -4678,6 +4828,12 @@ function holdPanel() {
 
 function dismiss() {
   setup.close()
+  // An agent's answer you were reading: Esc / dismiss means done with it (one still at work folds into the pill).
+  const talk = store.state.agentTalk
+  if (talk && talk.step !== 'listening') {
+    if (talk.step === 'answered' || talk.step === 'failed') setAgentTalk(null)
+    else if (talk.open) setAgentTalk({ ...talk, open: false })
+  }
   ptt = pttIdle()
   pttListen = false
   if (dictateApp) {
@@ -6374,6 +6530,9 @@ function registerIpc() {
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
+    // An agent's answer (or its work) on the island: a click opens it in the notch to read.
+    // (a newer note from an agent goes first: that's what the pill shows)
+    if (store.state.agentTalk && !store.state.agentTalk.open && store.state.agentTalk.step !== 'listening' && !(store.state.agentNote && store.state.agentNote.at > store.state.agentTalk.at) && store.state.phase === 'idle' && !store.state.draft && !listening) return void agentTalkAction('open')
     // A personal agent's note on the island: a click opens that agent.
     if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void togglePartner(store.state.agentNote.id)
     // A notification on the pill: a click opens it.
@@ -6437,6 +6596,7 @@ function registerIpc() {
     stopListening(true)
     if (store.state.phase !== 'idle') goIdle() // a cancelled answer must not leave Watson "thinking"
   })
+  ipcMain.on('agentTalk', (_e, what: unknown, arg?: unknown) => typeof what === 'string' && agentTalkAction(what, arg))
   ipcMain.on('ui:dismiss', () => {
     stopRinging()
     if (store.state.shelfOpen) store.set({ shelfOpen: false })

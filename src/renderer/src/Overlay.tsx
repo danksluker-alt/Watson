@@ -13,6 +13,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { MAX_PARTNERS, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
+import { AgentTalkView } from './AgentTalk'
 import { Buddy } from './components/Buddy'
 import type { PartnerDoorState, UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
@@ -1062,7 +1063,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' || mode === 'agents' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1687,6 +1688,12 @@ export function Overlay() {
             {mode === 'toolbox' && (
               <motion.div key="toolbox" data-layer="toolbox" ref={contentRef} style={layer(WIDTH.toolbox)} {...contentMotion}>
                 <Toolbox s={s} />
+              </motion.div>
+            )}
+
+            {mode === 'agentTalk' && (
+              <motion.div key="agentTalk" data-layer="agentTalk" ref={contentRef} style={layer(WIDTH.agentTalk)} {...contentMotion}>
+                <AgentTalkView s={s} />
               </motion.div>
             )}
 

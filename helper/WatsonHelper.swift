@@ -730,7 +730,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             guard recognizer.supportsOnDeviceRecognition else {
                 throw NSError(domain: "watson", code: 3, userInfo: [NSLocalizedDescriptionKey: "\"Hey Watson\" needs on-device speech recognition for \(locale). Turn on Siri once (System Settings → Siri) so macOS downloads it."])
             }
-            req.contextualStrings = ["Hey Watson", "Hi Watson", "Okay Watson", "Watson"]
+            req.contextualStrings = ["Hey Watson", "Hi Watson", "Okay Watson", "Watson"] + Voice.agentNames.map { "Hey " + $0.capitalized }
             req.addsPunctuation = false
         }
         // A new listen (not one carrying straight on from the last): echo cancellation may be tried again.
@@ -812,7 +812,28 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    static let wakePhrase = try! NSRegularExpression(pattern: "\\b(hey|hi|okay|ok|hello)[ ,]+(watson|wattson|watsen|watts on)\\b", options: [.caseInsensitive])
+    /// Personal agents' names that also wake ("Hey Claude", "Hey Duet"; `wake.start {names}`), lower-case, longest first.
+    static var agentNames: [String] = []
+    static var wakePhrase = buildWake([])
+    static func buildWake(_ names: [String]) -> NSRegularExpression {
+        let words = ["watson", "wattson", "watsen", "watts on"] + names
+        let alts = words.map { NSRegularExpression.escapedPattern(for: $0).replacingOccurrences(of: " ", with: "[ ,]+") }.joined(separator: "|")
+        return try! NSRegularExpression(pattern: "\\b(hey|hi|okay|ok|hello)[ ,]+(\(alts))\\b", options: [.caseInsensitive])
+    }
+    static func setAgentNames(_ names: [String]) {
+        let clean = names.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0.count <= 30 }
+        let sorted = Array(Set(clean)).sorted { $0.count > $1.count }
+        if sorted == agentNames { return }
+        agentNames = sorted
+        wakePhrase = buildWake(sorted)
+    }
+    /// Which agent the last wake phrase named ("claude duet"); empty = Watson.
+    static func wakeName(_ text: String) -> String {
+        guard let last = wakePhrase.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
+              let r = Range(last.range(at: 2), in: text) else { return "" }
+        let said = text[r].lowercased().replacingOccurrences(of: ",", with: " ").split(separator: " ").joined(separator: " ")
+        return agentNames.contains(said) ? said : ""
+    }
 
     func onWakeResult(_ sid: Int, text: String?, isFinal: Bool, error: String?) {
         // Watson's own voice saying its name must not wake it.
@@ -829,14 +850,14 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             lastText = Voice.afterWake(text, prefix: wakePrefix)
             lastChange = Date()
             endpointTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.checkEndpoint() }
-            emit(["ev": "wake", "continued": true, "session": sid])
+            emit(["ev": "wake", "continued": true, "session": sid, "name": Voice.wakeName(text)])
             emit(["ev": "listening", "session": sid])
             if !lastText.isEmpty { emit(["ev": "partial", "text": lastText, "session": sid]) }
             return
         }
         if let text, !isSpeaking, Voice.wakePhrase.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
             endRecognition(cancel: true)
-            emit(["ev": "wake"])
+            emit(["ev": "wake", "name": Voice.wakeName(text)])
             return
         }
         if isFinal || error != nil { restartWake(sid) }
@@ -4389,6 +4410,7 @@ func handle(_ msg: [String: Any]) {
         if !voice.micHeld && !voice.listening { voice.scheduleEngineStop() }
         reply(id)
     case "wake.start":
+        if let names = msg["names"] as? [String] { Voice.setAgentNames(names) }
         voice.startWake()
         reply(id)
     case "wake.stop":
