@@ -4254,6 +4254,26 @@ func handle(_ msg: [String: Any]) {
     case "listen.cancel":
         voice.endRecognition(cancel: true)
         reply(id)
+    case "keys.send":
+        // Video keys (YouTube's J/K/L, arrows) for a browser tab: sent to that app only (its process), never typed into
+        // whatever is in front. Only key codes from the list below; no text.
+        let bid = msg["bundleId"] as? String ?? ""
+        let codes = (msg["keys"] as? [[String: Any]]) ?? []
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first else {
+            reply(id, ok: false, error: "That browser isn't open."); break
+        }
+        let allowed: Set<Int> = [3, 37, 38, 40, 43, 45, 46, 47, 123, 124]
+        let src = CGEventSource(stateID: .hidSystemState)
+        for k in codes.prefix(12) {
+            guard let c = k["code"] as? Int, allowed.contains(c) else { continue }
+            let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(c), keyDown: true)
+            let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(c), keyDown: false)
+            if k["shift"] as? Bool == true { down?.flags = .maskShift; up?.flags = .maskShift }
+            down?.postToPid(app.processIdentifier)
+            up?.postToPid(app.processIdentifier)
+            usleep(60_000)
+        }
+        reply(id)
     case "wake.music":
         voice.gateBypass = msg["on"] as? Bool ?? false
         reply(id)

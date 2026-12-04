@@ -1482,3 +1482,10 @@
   1.6 s: squash (`data-poke='1'`), boing with wide eyes (2), dizzy spin with swirling eyes (3). Off when `still`.
 - Pill notes dismissed with × are dropped before the music check (`liveItems(s, now, hidden)`), so putting away
   "Claude working" brings the song and its controls back.
+- YouTube by voice (`matchVideo` in shared/video.ts, no model call; tool `youtube` action `control` for other wordings):
+  "skip 20 seconds", "go back 10", "pause the video", "next video", "1.5 speed", "restart the video". `controlVideo`
+  (src/main/tools/video.ts) finds a YouTube tab in Chrome then Safari (front tab first) and runs `videoScript` on its
+  <video> via AppleScript (`execute javascript` / `do JavaScript`); if the browser refuses JavaScript from Apple Events,
+  YouTube's keys go to that browser's process only (helper `keys.send`, a fixed list of key codes, `postToPid`). A bare
+  "pause"/"resume" with no song goes to the video. `matchPlay` leaves "the TED one"/"the second one" to the model.
+  e2e records commands in `__watsonVideo`.

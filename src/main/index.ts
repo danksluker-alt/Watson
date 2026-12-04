@@ -96,6 +96,8 @@ import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type 
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
+import { matchVideo } from '@shared/video'
+import { controlVideo } from './tools/video'
 import { looksForeign } from '@shared/language'
 import { isClientId, type SpotifyKind } from '@shared/spotify'
 import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
@@ -705,7 +707,17 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
       done,
     )
   }
+  // A YouTube video in the browser: "skip 20 seconds", "go back 10 seconds", "pause the video" (no model call).
+  const vid = matchVideo(text)
+  if (vid) return later(controlVideo(vid, helper).then((r) => ({ said: r.said, panel: null })), done)
   const tune = matchMusic(text)
+  // A bare "pause" / "resume" with no song playing (or paused) is for the video you're watching.
+  if ((tune === 'pause' && !store.state.nowPlaying?.playing) || (tune === 'resume' && !store.state.nowPlaying)) {
+    return later(
+      controlVideo({ kind: tune === 'pause' ? 'pause' : 'play' }, helper).then(async (r) => (r.ok ? { said: r.said, panel: null } : musicNow(tune))),
+      done,
+    )
+  }
   if (tune) return later(musicNow(tune), done)
   // "Play Clair de Lune": straight to the music app, no model call (the answer used to wait ~4 s for the model).
   const wish = matchPlay(text)

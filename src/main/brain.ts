@@ -34,6 +34,8 @@ import { dedupeEvents } from '@shared/calendarRange'
 import { addEvent, addReminders, calendarForModel, completeReminder, deleteEvent, eventSaved, findEvents, getCalendar, getReminders, parseLocal, remindersForModel, updateEvent } from './tools/calendar'
 import { scriptureVerse } from './tools/scripture'
 import { searchYouTube } from './tools/youtube'
+import { controlVideo } from './tools/video'
+import type { VideoCommand } from '@shared/video'
 import { pickVideo, type Video } from '@shared/youtube'
 import { macControl, type MacAction } from './tools/mac'
 import { findFiles } from './tools/files'
@@ -296,7 +298,7 @@ const ClockInput = z.object({ cities: z.array(z.string()).max(5) })
 const ScriptureInput = z.object({ reference: z.string().optional() })
 const TeleprompterInput = z.object({ text: z.string().max(60_000).optional(), note: z.string().max(200).optional() })
 const SaveToInput = z.object({ place: z.string(), text: z.string().optional(), items: z.array(z.string()).optional(), kind: z.enum(['note', 'list', 'any']).optional(), style: z.string().optional() })
-const YouTubeInput = z.object({ action: z.enum(['suggest', 'play']), query: z.string().optional(), which: z.string().optional() })
+const YouTubeInput = z.object({ action: z.enum(['suggest', 'play', 'control']), query: z.string().optional(), which: z.string().optional(), control: z.enum(['seek', 'pause', 'play', 'restart', 'speed', 'mute', 'unmute', 'next', 'fullscreen']).optional(), seconds: z.number().optional(), rate: z.number().optional() })
 /** The videos shown last (memory only), so "play the second one" picks from what's on screen. */
 let lastVideos: { query: string; items: Video[] } | null = null
 const MacInput = z.object({
@@ -761,11 +763,14 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'youtube',
       description:
-        'YouTube videos. suggest: a few videos on a topic, shown as covers with titles the user swipes through and clicks (say one short sentence, never read the list or any link). play: opens one in the browser and it starts playing; use it when the user says open/play/watch/put on, with query (picks YouTube\'s best match) or, after suggest, which ("the second one", "the TED one").',
+        'YouTube videos. suggest: a few videos on a topic, shown as covers with titles the user swipes through and clicks (say one short sentence, never read the list or any link). play: opens one in the browser and it starts playing; use it when the user says open/play/watch/put on, with query (picks YouTube\'s best match) or, after suggest, which ("the second one", "the TED one"). control: the video already playing in Chrome or Safari (seek by seconds, + ahead / − back; pause; play; restart; speed with rate; mute/unmute; next; fullscreen); say only the short result.',
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['suggest', 'play'] },
+          action: { type: 'string', enum: ['suggest', 'play', 'control'] },
+          control: { type: 'string', enum: ['seek', 'pause', 'play', 'restart', 'speed', 'mute', 'unmute', 'next', 'fullscreen'] },
+          seconds: { type: 'number', description: 'control seek: + ahead, − back (e.g. 20, -10)' },
+          rate: { type: 'number', description: 'control speed: 0.25 to 3 (1 = normal)' },
           query: { type: 'string', description: 'What to search for, in a few words' },
           which: { type: 'string', description: 'play after suggest: which of the shown videos' },
         },
@@ -1954,7 +1959,13 @@ export class Brain {
         }
       }
       case 'youtube': {
-        const { action, query, which } = YouTubeInput.parse(input)
+        const { action, query, which, control, seconds, rate } = YouTubeInput.parse(input)
+        if (action === 'control') {
+          const cmd: VideoCommand =
+            control === 'seek' ? { kind: 'seek', seconds: Math.round(seconds ?? 10) } : control === 'speed' ? { kind: 'speed', rate: rate ?? 1 } : control === 'mute' || control === 'unmute' ? { kind: 'mute', on: control === 'mute' } : { kind: (control ?? 'pause') as 'pause' }
+          const r = await controlVideo(cmd, host.helper)
+          return outcome({ tool: name, status: r.ok ? 'done' : 'failed', what: 'the video', ...(r.ok ? {} : { why: r.said }) }, r.said)
+        }
         const shown = lastVideos
         const reuse = action === 'play' && which && shown?.items.length && (!query || query.trim().toLowerCase() === shown.query.toLowerCase())
         const a = host.activity(action === 'play' ? 'Finding the video on YouTube' : `Looking on YouTube for ${query ?? ''}`.trim())

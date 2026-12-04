@@ -202,6 +202,8 @@ export function matchPlay(text: string): PlayRequest | null {
     t = t.slice(0, on.index)
   } else if (/\s(?:on|in)\s+\S+$/.test(t) && !/\s(?:on|in)\s+(?:repeat|shuffle)$/.test(t)) return null
   if (/\b(video|videos|youtube|game|games|chess|podcast|episode|movie|show|trailer)\b|\bwith (?:me|you|us)\b/.test(t)) return null
+  // Picking from something shown ("the TED one", "the second one", "the last one") is for the model, which knows what's on screen.
+  if (/\bone$|^(?:the )?(?:first|second|third|fourth|fifth|last|other)\b/.test(t)) return null
   t = t.replace(/^(?:some|a little|a bit of)\s+/, '').replace(/\s+(?:on repeat|on shuffle)$/, '').trim()
   if (!t || matchMusic(`play ${t}`) || /^(?:it|that|this|something|anything|music|a song|songs|the music|again|it again)$/.test(t)) return null
   let kind: PlayRequest['kind'] = 'track'
