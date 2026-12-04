@@ -181,7 +181,18 @@ async function shot(name) {
     last = r
     await sleep(120)
   }
-  await overlay.screenshot({ path: path.join(shots, `${name}.png`) })
+  const file = path.join(shots, `${name}.png`)
+  try {
+    await overlay.screenshot({ path: file, timeout: 8000 })
+  } catch {
+    // A slow virtual display can't photograph the big see-through window: the app draws it itself instead.
+    const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#'))
+      return w ? (await w.webContents.capturePage()).toPNG().toString('base64') : ''
+    })
+    if (!b64) throw new Error(`couldn't take ${name}`)
+    fs.writeFileSync(file, Buffer.from(b64, 'base64'))
+  }
 }
 
 async function scenario(name, fn, { keep = false, limit = 75_000 } = {}) {
@@ -2139,6 +2150,7 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
         }
         return { w: i.width, orb: c('.pill-core .porb'), face: c('.pill-core .mascot') }
       })
+      await shot('98k-notch-housing-resting')
       assert(restMarks.orb !== null && restMarks.face !== null && Math.abs(restMarks.orb - (restMarks.w - restMarks.face)) < 2, `orb and face aren't mirrored: ${JSON.stringify(restMarks)}`)
       // Hovered: no extra buttons; the orb's slot is the dashboard button and the face is the live button, mirrored.
       const real = await hoverNotch('98j-notch-housing-hover')
