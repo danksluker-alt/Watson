@@ -4749,6 +4749,24 @@ const lastTurn = async (re) =>
     return t && re.test(t.you) && t.watson ? t : null
   }, 20_000)
 
+// Brain scenarios run alone too (ONLY=brain): each sets up what an earlier scenario would have left.
+async function brainFacts({ learned = false } = {}) {
+  if (!brainTexts().some((t) => /Parked on level 3/.test(t))) {
+    await talk('Remember that I parked on level 3, spot B12')
+    await until(() => brainTexts().some((t) => /Parked on level 3/.test(t)), 10_000)
+    await reset(true)
+  }
+  if ((await overlay.evaluate(() => window.watson.getHistory())).turns.length < 3) {
+    await app.evaluate(() => globalThis.__watsonBrain.addTurns([['What is on my econ quiz Friday?', 'Chapters 3 and 4.'], ['Remind me Professor Hale has office hours', 'Okay.'], ['I study at BYU', 'Noted.']]))
+  }
+  if (!learned || brainTexts().some((t) => /Student at BYU \(Economics major\)/.test(t))) return
+  if (!brainTexts().some((t) => /Student at BYU/.test(t))) await overlay.evaluate(() => window.watson.brainDigest())
+  const p = await overlay.evaluate(() => window.watson.brain())
+  const item = (p.areas ?? []).flatMap((a) => a.items).find((i) => i.text === 'Student at BYU')
+  if (item) await overlay.evaluate((id) => window.watson.brainEdit({ type: 'update', id, text: 'Student at BYU (Economics major)' }), item.id)
+  await until(() => brainTexts().some((t) => /Student at BYU \(Economics major\)/.test(t)), 5000)
+}
+
 async function brainTab() {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 900 }).catch(() => {})
@@ -4758,6 +4776,7 @@ async function brainTab() {
 }
 
 await scenario('Brain: Update now learns areas from the conversations; edit and forget a fact; no secrets kept', async () => {
+  await brainFacts()
   const win = await brainTab()
   const before = (await digestCalls()).length
   await win.click('.brain-update')
@@ -5203,6 +5222,7 @@ await scenario('Motion: island close, Hide glide, side sheet and orb morph move 
 })
 
 await scenario('Brain: a hand-off to Claude gets the context paragraph and its card says so; a free site never does', async () => {
+  await brainFacts({ learned: true })
   await talk('Ask Claude to make a study plan for my econ quiz')
   const shaped = overlay.waitForSelector('.porb[data-shape="icosahedron"]', { timeout: 8000, state: 'attached' }).then(() => true).catch(() => false)
   const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
@@ -5241,6 +5261,11 @@ await scenario('Brain: a hand-off to Claude gets the context paragraph and its c
 await scenario('Brain: the daily digest runs at most once a day (clock seam)', async () => {
   const add = (n, tag) => app.evaluate((_e, [n, tag]) => globalThis.__watsonBrain.addTurns(Array.from({ length: n }, (_, i) => [`${tag} question ${i} about my econ class`, 'An answer.'])), [n, tag])
   const tick = () => app.evaluate(() => globalThis.__watsonBrain.tick())
+  // Run alone, no digest has happened yet today: let the first one run, then count from there.
+  if (!brainFile()?.lastDigestAt) {
+    await add(10, 'First')
+    await tick()
+  }
   const d0 = (await digestCalls()).length
   await add(10, 'Same day')
   const r1 = await tick()
