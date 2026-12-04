@@ -1427,5 +1427,6 @@
   (Home.tsx) and the side window's anchor all use these.
 - e2e `scenario(name, fn, { limit })`: 75 s by default; the long "Today: a workspace of cards" walk-through gets 180 s (it
   passed with more time; it was never stuck). Brain scenarios set up their own facts (`brainFacts`), so `ONLY=brain` works.
-- Scrollbars: one quiet thumb everywhere (`:where(*)::-webkit-scrollbar` at the end of styles.css, zero specificity so a
-  part's own rule wins). Editing Today hides the Schedule's calendar dots (the card's edit bar sits there).
+- Never style `::-webkit-scrollbar` globally: on macOS it turns the thin overlay scrollbars into permanent ones that take
+  room in every scroll area (the bright default track only shows on Linux). Editing Today hides the Schedule's calendar
+  dots (the card's edit bar sits there).

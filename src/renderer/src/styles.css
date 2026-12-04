@@ -24893,25 +24893,3 @@ button.tb-row:hover,
   pointer-events: none;
 }
 
-/* Every other scroll area (the face menu, the gallery's list, sheets…): the same quiet thumb as the dashboard, never the
-   bright default track. Zero specificity, so a part's own scrollbar rule still wins. */
-:where(*)::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-:where(*)::-webkit-scrollbar-track,
-:where(*)::-webkit-scrollbar-corner {
-  background: transparent;
-}
-:where(*)::-webkit-scrollbar-button {
-  display: none;
-}
-:where(*)::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border: 3px solid transparent;
-  border-radius: var(--r-xs);
-  background-clip: padding-box;
-}
-:where(*)::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.24);
-}
