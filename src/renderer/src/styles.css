@@ -26300,3 +26300,323 @@ html[data-appearance='glass'] .satellite {
   top: 50%;
   margin-top: -10px;
 }
+
+/* The buddy editor's rows carry a small name above them (Shape, Colour, Texture, Eyes, Eye colour, Extra). */
+.be-row[data-label]::before {
+  content: attr(data-label);
+  flex-basis: 100%;
+  margin: 4px 2px 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--label-3, rgba(255, 255, 255, 0.45));
+}
+.be-row[data-label]:first-child::before {
+  margin-top: 0;
+}
+.be-swatch.eye {
+  width: 20px;
+  height: 20px;
+  margin: 5px;
+}
+
+/* Something new from an agent while its panel was closed: a small dot in its own colour on the door (pops in once). */
+.door-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 1.5px #000;
+  z-index: 1;
+  pointer-events: none;
+  animation: dot-pop 0.36s cubic-bezier(0.3, 1.7, 0.5, 1) both;
+}
+@keyframes dot-pop {
+  from {
+    transform: scale(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .door-dot {
+    animation: none;
+  }
+}
+
+.nav-icon.partners {
+  --tone: #ff8a3d;
+}
+
+/* Dashboard → AI agents → Personal (Partners.tsx): a card per agent, tiles to add more. */
+.pa-page {
+  display: grid;
+  gap: 18px;
+  padding-bottom: 24px;
+}
+.pa-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 22px 0 6px;
+  text-align: center;
+}
+.pa-empty b {
+  margin-top: 6px;
+  font-size: var(--t-card, 14px);
+}
+.pa-empty small {
+  color: var(--label-2);
+  font-size: 12px;
+}
+.pa-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+/* Changing an agent's look takes the whole row: the editor gets room and the other cards keep their own height. */
+.pa-card.editing {
+  grid-column: 1 / -1;
+}
+.pa-card {
+  --tint: #fff;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-lg, 18px);
+  background: var(--card, rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 0 0 1px var(--hairline, rgba(255, 255, 255, 0.07));
+  transition: box-shadow 0.3s;
+}
+.pa-card.open {
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 55%, transparent),
+    0 0 22px color-mix(in srgb, var(--tint) 12%, transparent);
+}
+.pa-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.pa-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+}
+.pa-face .agent-mark {
+  border-radius: 12px !important;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+.pa-unread {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #ff453a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--card-strong, #1c1c1f);
+  animation: dot-pop 0.36s cubic-bezier(0.3, 1.7, 0.5, 1) both;
+}
+.pa-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+.pa-title b {
+  font-size: var(--t-card, 14px);
+  font-weight: 600;
+}
+.pa-title small {
+  color: var(--label-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pa-tools {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.pa-tools .glass-btn.round {
+  width: 26px;
+  height: 26px;
+}
+.pa-tools .glass-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.pa-last {
+  margin: 0;
+  color: var(--label-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pa-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 4px 0 12px;
+  border-radius: 19px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: box-shadow 0.2s;
+}
+.pa-ask:focus-within {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 55%, transparent);
+}
+.pa-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+}
+.pa-send {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label-2);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pa-send.ready {
+  background: var(--tint);
+  color: #111;
+}
+.pa-send.ready:hover {
+  transform: scale(1.06);
+}
+.pa-send:disabled {
+  cursor: default;
+}
+.pa-sent {
+  margin: -4px 0 0 12px;
+  color: #7be0a4;
+  font-size: 11.5px;
+}
+.pa-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+.pa-open {
+  min-width: 108px;
+}
+.pa-look {
+  overflow: hidden;
+}
+.pa-look .buddy-editor {
+  padding-top: 4px;
+}
+.pa-add h3 {
+  margin: 0 0 8px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+}
+.pa-add-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.pa-add-tile {
+  --tint: #fff;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 14px 8px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  font: inherit;
+  cursor: pointer;
+  animation: ap-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+  transition: background 0.2s, box-shadow 0.25s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pa-add-tile:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 45%, transparent);
+  transform: translateY(-1px);
+}
+.pa-add-tile:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pa-add-tile .agent-mark {
+  border-radius: 10px !important;
+}
+.pa-add-name {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pa-add-maker {
+  font-size: 10.5px;
+  color: var(--label-2);
+}
+.pa-plus {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label-2);
+  font-size: 13px;
+  line-height: 1;
+  transition: background 0.2s, color 0.2s;
+}
+.pa-add-tile:hover:not(:disabled) .pa-plus {
+  background: var(--tint);
+  color: #111;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pa-add-tile,
+  .pa-unread {
+    animation: none;
+  }
+}
+.setup-chip.with-mark {
+  gap: 10px;
+}
+.setup-chip.with-mark .agent-mark {
+  flex: none;
+  border-radius: 8px !important;
+}
+.setup-chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -59,8 +59,14 @@ export function AgentPicker({ s }: { s: UIState }) {
         })}
       </div>
       <footer className="ap-foot">
-        <button className="ap-link" onClick={() => window.watson.openSettings()}>
-          Change how they look
+        <button
+          className="ap-link"
+          onClick={() => {
+            window.watson.agentPicker(false)
+            window.watson.openWindow('partners')
+          }}
+        >
+          Talk to them and change their look
         </button>
       </footer>
     </div>
