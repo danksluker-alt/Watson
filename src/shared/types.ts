@@ -483,6 +483,8 @@ export type UIState = {
   helperReady: boolean
   hasApiKey: boolean
   usageTodayUsd: number
+  /** Thinking through the user's Claude plan: no API spend to show. */
+  onPlan?: boolean
   /** How the current listening session ends: answer right away, or fill the draft. */
   capture: InputMode
   draft: Draft | null

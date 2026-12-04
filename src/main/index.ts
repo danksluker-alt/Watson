@@ -589,6 +589,7 @@ function stopAwake(quiet = false) {
 /** Arithmetic, focus sessions and keeping awake, recognised and done on this Mac. True when handled. */
 function quickAction(text: string, mode: 'voice' | 'text'): boolean {
   const done = (said: string, panel: Panel | null) => {
+    supersedeTurn()
     if (store.state.phase !== 'idle') goIdle()
     if (panel) {
       turnPanel = panel
@@ -721,14 +722,27 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
  * then answers. Dropped if the user stopped things meanwhile (`utterSeq`).
  */
 function later(work: Promise<{ said: string; panel: Panel | null }>, done: (said: string, panel: Panel | null) => boolean): true {
+  supersedeTurn()
   const seq = utterSeq
+  const q = quickSeq
   store.set({ phase: 'thinking', reply: '' })
   void work
     .catch((e) => ({ said: e instanceof Error ? e.message : String(e), panel: null }))
     .then((r) => {
-      if (seq === utterSeq) done(r.said, r.panel)
+      // A newer request (a turn) took over meanwhile: this one's answer is dropped, never laid over it.
+      if (seq === utterSeq && q === quickSeq) done(r.said, r.panel)
     })
   return true
+}
+
+/** A quick command ("pause the music", a timer) said while a turn is still working replaces that turn, as a new
+ * request does: its reply would otherwise stream over the quick answer and both would be saved. */
+function supersedeTurn() {
+  if (!responding) return
+  turnAbort?.abort('superseded')
+  turnAbort = null
+  responding = false
+  if (speakingActive) stopSpeech()
 }
 
 /** Pause/resume/next/previous on the app that's playing (else the one with a paused track, else the default). */
@@ -1578,7 +1592,7 @@ function createTray() {
 }
 
 function pushState(s: UIState) {
-  const st = { ...s, usageTodayUsd: spentToday() }
+  const st = { ...s, usageTodayUsd: spentToday(), onPlan: getSettings().modelSource === 'plan' }
   liveOverlay()?.webContents.send('state', st)
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('state', st)
   if (trayPopover.isOpen()) trayPopover.send('state', st)
@@ -2005,6 +2019,8 @@ const voiceCard = () => (store.state.confirm && !quietCards.has(store.state.conf
 
 /** Bumped when the user stops things, so a request still being prepared (a screen read) is dropped. */
 let utterSeq = 0
+/** Bumped when a turn starts, so a quick command still finishing (`later`) never lands on top of it. */
+let quickSeq = 0
 
 /**
  * Stops the running turn now. `responding` is cleared at once (the aborted turn's own `finally` only
@@ -2195,7 +2211,11 @@ function syncAttention() {
   if ((store.state.queued ?? 0) !== n || (store.state.queuedFrom ?? null) !== from) store.set({ queued: n, queuedFrom: from })
   if (attentionTimer) clearTimeout(attentionTimer)
   attentionTimer = null
-  const wait = attention.nextCheck()
+  // While Watson is busy (a turn, a listen, a held card) a waiting line can't go anyway, and goIdle() delivers it the
+  // moment that ends: check now and then, not four times a second (idle cost).
+  const next = attention.nextCheck()
+  const busy = !((store.state.phase === 'idle' && !listening) || quietLiveListen())
+  const wait = next === null ? null : busy ? Math.max(next, 2000) : next
   if (wait !== null) attentionTimer = setTimeout(() => {
     attentionTimer = null
     if ((store.state.phase === 'idle' && !listening) || quietLiveListen()) deliverWaiting()
@@ -2517,6 +2537,9 @@ function onHelperEvent(e: HelperEvent) {
         if (!bargeIn({ heard: e.text, spoken: recentSpoken(), echoCancel: echo, sinceSentence: now - sentenceAt, voice: e.voice })) break
         interruptedByUser()
       } else if (near && isEcho(e.text, recentSpoken())) break
+      // Still working between sentences (a tool running): side talk or the TV must not flip the island to "Listening…"
+      // and wipe the reply; only a stop word counts here, the same rule the final uses.
+      else if (responding && listenKind === 'watch' && !/^\s*(stop|wait|cancel|never ?mind|hold on|no)\b/i.test(e.text)) break
       // Talking to Watson acknowledges a timer that's ringing.
       if (store.state.ringing) stopRinging()
       clearTimer('noSpeech')
@@ -2725,6 +2748,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     if (a?.type === 'options' && a.picks.length) {
       store.set({ phase: 'thinking', reply: '' })
       await pickPlace(id, a.picks[0])
+      // Back to rest, which also lets the waiting "Saved" line be said (it waits for idle).
+      if (store.state.phase === 'thinking') goIdle()
       return
     }
   }
@@ -2758,8 +2783,9 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     const mc = matchModeCommand(text, modes.list())
     if (mc && (local || mc.action === 'stop')) return mc.action === 'start' ? startMode(mc.mode.id, mode) : stopMode(mode)
   }
-  // Arithmetic, a focus session, keeping the Mac awake: right here, no API call.
-  if (local && !store.state.confirm && (quickAction(text, mode))) return
+  // Arithmetic, a focus session, keeping the Mac awake: right here, no API call. Not while a mode (a tutor, a quiz) is
+  // on: there "Skip", "3/4", "Focus" or "Copy that" are answers for the mode, not commands (the model still has every tool).
+  if (local && !store.state.confirm && !store.state.mode && quickAction(text, mode)) return
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
   if (local && !store.state.confirm) {
     const rc = matchRecordCommand(text)
@@ -2776,6 +2802,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
     const place = card ? placeFrom(text) : null
     if (card && style && place) {
       store.set({ reply: '' })
+      // The notes are made in the background: the island rests meanwhile (else "Listening…" stayed with the mic off).
+      if (store.state.phase !== 'idle') goIdle()
       return summarizeRecording(card.id, style, place, card.agents[0]?.id ?? '')
     }
   }
@@ -2947,6 +2975,7 @@ const free = new FreeAnswers({
 })
 
 async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false, noFree = false) {
+  quickSeq++
   turnAbort?.abort('superseded')
   if (speakingActive) stopSpeech()
   speakingActive = false
@@ -6126,7 +6155,7 @@ function registerIpc() {
   ipcMain.on('ui:takeOver', (_e, text: string) => takeOver(String(text ?? '').slice(0, 8000)))
 
   // The overlay asks once on load, so it never misses the first state push.
-  ipcMain.handle('ui:getState', () => ({ ...store.state, usageTodayUsd: spentToday() }))
+  ipcMain.handle('ui:getState', () => ({ ...store.state, usageTodayUsd: spentToday(), onPlan: getSettings().modelSource === 'plan' }))
   ipcMain.handle('settings:get', () => getSettings())
   ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => setSettings(patch))
   ipcMain.handle('secrets:status', () => secretStatus())

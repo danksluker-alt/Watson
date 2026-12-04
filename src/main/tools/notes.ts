@@ -199,13 +199,30 @@ export async function appendToNote(query: string, text: string): Promise<NotesDa
   const pick = pickNote(query, await candidates(query), true)
   if ('none' in pick) throw new Error(`There's no note called "${query}". Ask whether to create one; nothing was added.`)
   if ('several' in pick) throw new Error(`Several notes match "${query}": ${pick.several.map((n) => `“${n.title}”`).join(', ')}. Ask which one; nothing was added.`)
-  await osascript(`-- watson:append
-    tell application "Notes"
-      set x to note id ${asString(pick.note.id)}
-      set body of x to (body of x) & ${asString(noteLinesHtml(text))}
-    end tell`, 20_000)
+  await appendLines(pick.note.id, text)
   const n = await readById(pick.note.id)
   return { id: pick.note.id, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
+}
+
+/**
+ * Adds the lines. A slow iCloud Notes can time out after it has already added them: then the note is read back, and if
+ * it already ends with these words it counts as done (else "try again" would add them a second time).
+ */
+async function appendLines(id: string, text: string): Promise<void> {
+  try {
+    await osascript(`-- watson:append
+    tell application "Notes"
+      set x to note id ${asString(id)}
+      set body of x to (body of x) & ${asString(noteLinesHtml(text))}
+    end tell`, 20_000)
+  } catch (e) {
+    if (!(e instanceof Error) || !/didn’t answer/.test(e.message)) throw e
+    const last = text.trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? ''
+    const now = await readById(id).catch(() => null)
+    const words = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+    if (last && now && words(now.body).endsWith(words(last))) return
+    throw new Error('Apple Notes didn’t answer, and the note doesn’t show the new lines yet. Check the note before adding them again.')
+  }
 }
 
 /** Notes whose title has these words (a place being picked: "quote" → "Quotes", "Quote book"), newest first. */
@@ -216,11 +233,7 @@ export async function notesTitled(words: string): Promise<NoteCandidate[]> {
 /** Adds lines to the end of one note, by its id (a place Watson remembers), and reads it back. */
 export async function appendById(id: string, text: string): Promise<NotesData & { id: string }> {
   if (!text.trim()) throw new Error('Say what to add to the note.')
-  await osascript(`-- watson:append
-    tell application "Notes"
-      set x to note id ${asString(id)}
-      set body of x to (body of x) & ${asString(noteLinesHtml(text))}
-    end tell`, 20_000)
+  await appendLines(id, text)
   const n = await readById(id)
   return { id, notes: [], open: { title: n.title, body: n.body.slice(0, 6000), modified: n.modified } }
 }

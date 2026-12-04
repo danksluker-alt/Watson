@@ -161,7 +161,17 @@ function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Tools that do something: their result is an outcome (done, unverified, failed). */
-const ACTING = new Set(['add_calendar_event', 'change_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library'])
+const ACTING = new Set(['add_calendar_event', 'change_calendar_event', 'add_reminder', 'complete_reminder', 'notes', 'shortcuts', 'automation', 'mac_tuneup', 'tidy_desktop', 'plan_week', 'delegate', 'ask_several', 'mail_draft', 'files_library', 'message_person', 'send_later', 'save_to', 'music', 'type_text', 'fill_form', 'spreadsheet', 'menu_command'])
+/** Actions of acting tools that only read: a failure there isn't "that didn't go through". */
+const READ_ACTIONS: Record<string, string[]> = { notes: ['read', 'search', 'list'], music: ['now_playing'], spreadsheet: ['read'], fill_form: ['read'] }
+const onlyReads = (name: string, input: unknown): boolean => {
+  const action = (input as { action?: string } | null)?.action
+  // Notes: anything but create/append reads (search, read, list…).
+  if (name === 'notes') return action !== 'create' && action !== 'append'
+  // A menu search (no command to run) only lists.
+  if (name === 'menu_command') return !(input as { command?: string } | null)?.command
+  return Boolean(action && READ_ACTIONS[name]?.includes(action))
+}
 
 export class BudgetError extends Error {}
 
@@ -1285,9 +1295,11 @@ export class Brain {
       } catch (e) {
         console.warn(`[watson] tool ${name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
         // Reading notes isn't an action: a failed search mustn't make the reply say "That didn't go through".
-        const reading = name === 'notes' && (input as { action?: string })?.action !== 'create'
-        if (ACTING.has(name) && !reading) outcomes.push({ tool: name, status: 'failed', what: name, why: e instanceof Error ? e.message.slice(0, 160) : String(e) })
-        return { type: 'tool_result', is_error: true, content: e instanceof Error ? e.message : String(e) }
+        // (An append that failed is a failed action: its "Added" must not go out unchecked.)
+        const message = withoutSecrets(e instanceof Error ? e.message : String(e))
+        if (ACTING.has(name) && !onlyReads(name, input)) outcomes.push({ tool: name, status: 'failed', what: name, why: message.slice(0, 160) })
+        // Error text can echo a token or a signed address (a tool server, a website): hidden before the model sees it.
+        return { type: 'tool_result', is_error: true, content: message }
       } finally {
         if (outcomes.some((o) => o.status !== 'done')) gating = true
         // A widget was read: what's said next is held until its dates can be checked (holdWidgetDates).
@@ -1517,6 +1529,15 @@ export class Brain {
         const a = host.activity(action === 'play' && query ? `Finding ${query} on ${label}` : `Talking to ${label}`)
         try {
           let result = 'Done.'
+          // Pause/next/resume with no track in either app (closed, or nothing loaded): nothing happened, so say that,
+          // as the quick path does, never "Done."
+          if (action !== 'now_playing' && !(action === 'play' && query)) {
+            const any = (await music.nowPlaying(which).catch(() => null)) ?? (await music.nowPlaying(which === 'music' ? 'spotify' : 'music').catch(() => null))
+            if (!any) {
+              host.finishActivity(a, false)
+              return outcome({ tool: name, status: 'failed', what: action, why: 'nothing is playing' }, 'Nothing is playing right now.')
+            }
+          }
           if (action === 'play') {
             if (!query) await music.control(which, 'resume')
             else if (which === 'spotify' && host.spotifyPlay) result = await host.spotifyPlay(query, kind ?? 'track')
@@ -1621,8 +1642,8 @@ export class Brain {
         if (p.all_day !== undefined) change.allDay = p.all_day
         if (p.start) change.start = parseLocal(p.start).getTime()
         if (p.end) change.end = parseLocal(p.end).getTime()
-        // An all-day end date counts (Dec 4 to Dec 6 = three days).
-        if (p.all_day && p.end) {
+        // An all-day end date counts (Dec 4 to Dec 6 = three days), also when changing an event that already is all-day.
+        if ((p.all_day ?? target.allDay) && p.end) {
           const last = parseLocal(p.end.slice(0, 10))
           change.end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime()
         }
@@ -1677,6 +1698,7 @@ export class Brain {
           // The ones that went in were read back, so they count as done; the text names any that didn't.
           const there = missing.length === 0
           host.finishActivity(a, there && msg.failed.length === 0)
+          // Items that failed are named in the text (never re-add them); the ones that went in were read back.
           return outcome({ tool: name, status: there ? 'done' : 'unverified', what: msg.label, ...(there ? {} : { why: `${missing.slice(0, 3).join(', ')} wasn't in the list when read back` }) }, msg.text)
         } catch (e) {
           host.finishActivity(a, false)
@@ -2321,7 +2343,13 @@ export class Brain {
     this.checkBudget(settings)
     // Keep it cheap: each answer is clipped, and the comparison is one short Haiku call.
     const per = Math.floor(16_000 / answers.length)
-    const body = answers.map((a) => `<answer from="${a.agent}">${a.reply.length > per ? `${a.reply.slice(0, per)}\n[…cut]` : a.reply}</answer>`).join('\n')
+    // Secrets hidden first, as summarize() does: an AI's answer can quote a key from the user's own files.
+    const body = answers
+      .map((a) => {
+        const reply = withoutSecrets(a.reply)
+        return `<answer from="${a.agent}">${reply.length > per ? `${reply.slice(0, per)}\n[…cut]` : reply}</answer>`
+      })
+      .join('\n')
     const message = await this.complete({
       model: HAIKU,
       max_tokens: 700,
@@ -2329,7 +2357,7 @@ export class Brain {
       messages: [
         {
           role: 'user',
-          content: `The user asked: <request>${prompt}</request>\n<answers>\n${body}\n</answers>\n\nReply with JSON only, no code fence: {"spoken": "2 short spoken sentences, under 45 words, no markdown: where they agree and the one difference that matters (or which answer is more useful)", "takeaways": [{"agent": "<name>", "text": "one short line: the gist of this answer and what only it adds"}]}`,
+          content: `The user asked: <request>${withoutSecrets(prompt)}</request>\n<answers>\n${body}\n</answers>\n\nReply with JSON only, no code fence: {"spoken": "2 short spoken sentences, under 45 words, no markdown: where they agree and the one difference that matters (or which answer is more useful)", "takeaways": [{"agent": "<name>", "text": "one short line: the gist of this answer and what only it adds"}]}`,
         },
       ],
     })

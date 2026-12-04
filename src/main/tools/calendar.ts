@@ -5,7 +5,6 @@ import { calendarRange, dayTitle, eventMatches } from '@shared/calendarRange'
 import { meetingLink } from '@shared/meeting'
 import { batchLabel, dueTime, existingList, planReminders, type ReminderItem } from '@shared/reminderList'
 
-const DAY = 86_400_000
 
 
 /** "2026-11-28T15:00" → local Date. A bare "2026-11-28" means local midnight, not UTC. */
@@ -75,7 +74,8 @@ export async function addEvent(
   e: { title: string; start: string; end?: string; allDay?: boolean; location?: string; calendar?: string },
 ): Promise<{ date: string; summary: string; id: string; title: string; start: number; already?: boolean }> {
   const start = parseLocal(e.start)
-  let end = e.end ? parseLocal(e.end) : new Date(start.getTime() + (e.allDay ? DAY : 3_600_000))
+  // An all-day event with no end is that one calendar day (the next midnight, not 24 h later: a DST day is 23 or 25 h).
+  let end = e.end ? parseLocal(e.end) : e.allDay ? new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1) : new Date(start.getTime() + 3_600_000)
   // All-day: "Dec 4 to Dec 4" is that whole day, "Dec 4 to Dec 6" three days (the end date counts).
   if (e.allDay && e.end) {
     const last = parseLocal(e.end.slice(0, 10))
