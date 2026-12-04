@@ -57,7 +57,12 @@ function AgentCard({ p, index, count, s, settings, save }: { p: PartnerDoorState
           <b>{p.name}</b>
           <small>
             {info.maker} · {where}
-            {count > 1 ? ` · ${index + 1} of ${count}` : ''}
+            {count > 1 && !p.key ? ` · ${index + 1} of ${count}` : ''}
+            {p.key && (
+              <kbd className="pa-key" title={`Press ${p.key} anywhere to talk to ${p.name.split(' ')[0]}`}>
+                {p.key}
+              </kbd>
+            )}
           </small>
         </span>
         <span className="pa-tools">

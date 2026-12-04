@@ -58,6 +58,7 @@ export type ConnectDeps = {
   widgetsText: (name?: string) => Promise<string>
   /** The user's AIs (enabled agents). */
   agents: () => { id: string; name: string }[]
+  partners: () => { id: string; key?: string }[]
   replaceBlocks: (match: (b: Block) => boolean, next: Block) => void
 }
 
@@ -571,7 +572,7 @@ async function showUpdateWhenIdle(version: string) {
 
 export function startConnect(d: ConnectDeps) {
   deps = d
-  startConnections({ helper: d.helper, agents: d.agents, replaceBlocks: d.replaceBlocks, sharing: () => ({ on: connectData().mcpServer, inClaude: inClaude() }), claudeConfig })
+  startConnections({ helper: d.helper, agents: d.agents, partners: d.partners, replaceBlocks: d.replaceBlocks, sharing: () => ({ on: connectData().mcpServer, inClaude: inClaude() }), claudeConfig })
   if (connectData().mcpServer) bridge.start()
   // No network in tests unless a scenario points the check at its mock.
   const auto = () => !(process.env.WATSON_FAKE_OS && !process.env.WATSON_UPDATES_URL)

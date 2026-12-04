@@ -481,8 +481,17 @@ export class PartnerPanel {
    * button is gone. Only that answer is returned; nothing else on the page is kept.
    */
   async ask(p: Partner, text: string, onStep: (s: AskStep) => void, signal?: AbortSignal): Promise<AskResult> {
-    this.ensureWin(p)
+    const win = this.ensureWin(p)
+    // A panel that was opened and folded away is left notch-sized and hidden: give the hidden page its phone size back,
+    // or it has no room for its message box (it read as "sign in first").
+    if (!win.isVisible() && !this.closing) {
+      const from = this.from()
+      win.setResizable(true)
+      win.setBounds({ x: Math.round(from.x), y: Math.round(from.y), width: 400, height: 720 })
+      win.setResizable(false)
+    }
     this.ensureView(p, false)
+    this.fit()
     const pg = this.pages.get(p.id)
     const wc = pg?.view.webContents
     if (!pg || !wc || wc.isDestroyed()) return { ok: false, why: 'gone' }

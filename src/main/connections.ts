@@ -3,6 +3,7 @@
 // from Claude / Claude Code / Cursor / Windsurf / Codex), and what each AI reaches through its own connectors (learned
 // from hand-offs, read from Claude desktop's config, or added by the user). A connected app's questions mid-task
 // (MCP elicitation) become `elicit` cards. Keys and sign-ins live in the Keychain; the log has states only.
+import { PARTNER_BEST, PARTNER_HOME, partnerOf } from '@shared/partner'
 import { dialog, ipcMain, shell } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -41,6 +42,8 @@ export type ConnectionsDeps = {
   helper: Helper
   /** The user's AIs (enabled agents): id and name. */
   agents: () => { id: string; name: string }[]
+  /** The personal agents beside Watson, in order, with their shortcut label. */
+  partners: () => { id: string; key?: string }[]
   replaceBlocks: (match: (b: Block) => boolean, next: Block) => void
   /** Other AI apps may use Watson; Watson is in Claude's config. */
   sharing: () => { on: boolean; inClaude: boolean }
@@ -267,6 +270,13 @@ function unlink(agentId: string, service: string) {
 }
 
 /** For via_connected_ai's description: who has what. Byte-stable for the same links. */
+/** Which online accounts each personal agent reaches (its AI app's connectors), for hand_to_agent: "duet: Gmail (dana@…)". */
+export function partnerLinksLine(ids: readonly string[]): string {
+  const homes = Object.fromEntries(ids.map((id) => [PARTNER_HOME[id as keyof typeof PARTNER_HOME], id]))
+  const links = connectData().agentLinks.filter((l) => homes[l.agentId]).map((l) => ({ ...l, agentId: homes[l.agentId] }))
+  return linksLine(links, {})
+}
+
 export function agentLinksLine(): string {
   const names = Object.fromEntries((deps?.agents() ?? []).map((a) => [a.id, a.name]))
   return linksLine(connectData().agentLinks, names)
@@ -278,7 +288,7 @@ export async function connectionsView(): Promise<ConnectionsView> {
   const d = connectData()
   const perms = deps?.helper.ready ? await deps.helper.request<PermissionStatus>('permissions', {}, 3000).catch(() => null) : null
   const allowed = (need?: string) =>
-    !need || !perms || (need === 'calendar' ? perms.calendar === 'granted' : need === 'reminders' ? perms.reminders === 'granted' : need === 'accessibility' ? perms.accessibility : true)
+    !need || !perms || (need === 'calendar' ? perms.calendar === 'granted' : need === 'reminders' ? perms.reminders === 'granted' : need === 'accessibility' ? perms.accessibility : need === 'screen' ? perms.screenRecording === 'granted' : true)
   const config = configLinks()
   return {
     builtIn: BUILT_IN.map((b) => ({ id: b.id, name: b.name, about: b.about, ok: allowed(b.needs) })),
@@ -293,6 +303,12 @@ export async function connectionsView(): Promise<ConnectionsView> {
         site: siteOf(s),
         status: serverStatus(s, { error, signedIn, hasToken: Boolean(serverSecret(s.id, TOKEN)), tools: d.toolCounts[s.id] }),
       }
+    }),
+    partners: (deps?.partners() ?? []).flatMap(({ id, key }) => {
+      const p = partnerOf(id)
+      if (!p) return []
+      const home = PARTNER_HOME[p.id]
+      return [{ id: p.id, name: p.name, mark: p.mark, tint: p.tint, ...(key ? { key } : {}), best: PARTNER_BEST[p.id], home, links: linksFor(home, d.agentLinks, config), ...(CONNECT_PAGES[home] ? { connectUrl: CONNECT_PAGES[home].url } : {}) }]
     }),
     agents: (deps?.agents() ?? []).map((a) => ({ id: a.id, name: a.name, links: linksFor(a.id, d.agentLinks, config), ...(CONNECT_PAGES[a.id] ? { connectUrl: CONNECT_PAGES[a.id].url } : {}) })),
     importable: importable(),

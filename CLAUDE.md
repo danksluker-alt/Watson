@@ -1641,3 +1641,13 @@
   (`ui:toggleListen`) opens it; reply typed = `send` (stays open), mic = `reply`, ↗/logo = `full` (`togglePartner`).
   Answers clear after 30 min. e2e "Hey Claude" (fake helper `/wake {name}`, mock `/partner` page answers after Send;
   171–175 shots).
+- Agent keys and one hand-off flow: ⌥1/⌥2/⌥3 (`agentKey(i)` in shared/partner.ts, setting `agentKeys`, default on; Settings →
+  Advanced → Shortcuts) talk to the chosen agents in order: `onAgentKey` (index.ts) starts `startAgentListen`, the same key
+  again sends; re-registered when the agents or the switch change; `PartnerDoorState.key` labels doors/cards. `hand_to_agent`
+  = `approve()` (Send card, editable) → `askPartner(id, text, false, reviewed)`: the same background ask as "Hey Claude", the
+  answer in the notch. Newest wins on the island: `foldAgentTalk()` folds an open agent answer when the user starts anything
+  else (listen, composer, toolbox, picker, a turn), and `agentTalkAction('open')` clears Watson's idle panel; `modeOf` shows an
+  open answer only when Watson has no panel/error/notice/reply up. `PartnerPanel.ask` sizes a hidden window to 400×720 before
+  reading (a notch-sized hidden view found no message box = 'signin'). Connections opens with "Your team" (`WatsonCard`: Mac
+  apps from `BUILT_IN` with green dots, `WATSON_BEST`; `PartnerCard` per agent: `PARTNER_BEST`, key, links of its home AI app
+  via `PARTNER_HOME`); `partnerLinksLine` tells the model which agent reaches which accounts (hand_to_agent description).

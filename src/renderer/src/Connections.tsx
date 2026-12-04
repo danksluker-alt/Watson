@@ -5,7 +5,7 @@
 //   4. Built into your Mac: the apps Watson uses with no connection at all.
 //   5. Let other AI apps use Watson.
 // "Add a connection" opens one sheet: ready-made apps (one click, or a key), "through your AI", or any address/command.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { SERVICES } from '@shared/connectors'
 import type { AgentLink, ConnectionsView, Preset } from '@shared/connections'
@@ -13,6 +13,10 @@ import { AgentMark } from './components/AgentMark'
 import { Check, Close, Plus, Warning } from './components/Icons'
 import { ServiceMark } from './components/ServiceMark'
 import { Collapse } from './components/Collapse'
+import { AppMark } from './components/AppMark'
+import { Mascot } from './components/Mascot'
+import { WATSON_BEST } from '@shared/partner'
+import type { AppMarkName } from '@shared/types'
 
 const plain = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
@@ -81,18 +85,33 @@ export function ConnectionsPage() {
     setBusy('')
   }
   if (!v) return null
+  // An AI app whose account a personal agent already lives in (Claude for Claude Duet) is shown once, on the agent's card.
+  const homes = new Set(v.partners.map((p) => p.home))
+  const apps = v.agents.filter((a) => !homes.has(a.id))
   return (
     <div className="cx-page">
       <section className="cx-section">
         <header className="cx-head">
-          <h3>Your AIs’ connections</h3>
-          <span className="cx-sub">What each AI reaches with its own connectors. Watson hands those jobs to it.</span>
+          <h3>Your team</h3>
+        </header>
+        <div className="team">
+          <WatsonCard v={v} />
+          {v.partners.map((p, i) => (
+            <PartnerCard key={p.id} p={p} index={i} busy={busy} run={run} />
+          ))}
+        </div>
+      </section>
+
+      <section className="cx-section">
+        <header className="cx-head">
+          <h3>Your AI apps</h3>
+          <span className="cx-sub">What each AI app reaches with its own connectors. Watson hands those jobs to it.</span>
         </header>
         <div className="cx-agents">
-          {v.agents.map((a) => (
+          {apps.map((a) => (
             <AgentCard key={a.id} agent={a} busy={busy} run={run} />
           ))}
-          {!v.agents.length && <p className="cx-empty">Pick your AIs in Settings → AI apps.</p>}
+          {!apps.length && <p className="cx-empty">{v.agents.length ? 'All shown in your team above.' : 'Pick your AIs in Settings → AI apps.'}</p>}
         </div>
       </section>
 
@@ -169,22 +188,6 @@ export function ConnectionsPage() {
 
       <section className="cx-section">
         <header className="cx-head">
-          <h3>Built into your Mac</h3>
-          <span className="cx-sub">No connection needed. Watson uses these first.</span>
-        </header>
-        <div className="cx-builtins">
-          {v.builtIn.map((b) => (
-            <div key={b.id} className={`cx-builtin${b.ok ? '' : ' off'}`} title={b.ok ? b.about : `${b.about}. Allow it in System Settings → Privacy & Security.`}>
-              <span className={`cx-dot${b.ok ? ' ok' : ''}`} />
-              <b>{b.name}</b>
-              <span>{b.about}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="cx-section">
-        <header className="cx-head">
           <h3>Let other AI apps use Watson</h3>
           <span className="cx-sub">Claude and other apps can read your calendar, reminders and widgets through Watson. Anything they add asks you first.</span>
         </header>
@@ -230,6 +233,121 @@ export function ConnectionsPage() {
 
       {adding && <AddSheet v={v} onClose={() => setAdding(false)} onDone={(next) => setV(next)} />}
     </div>
+  )
+}
+
+const HOME_NAME: Record<string, string> = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', 'meta-ai': 'Meta AI' }
+
+/** A Mac app's real icon (read from this Mac), else our own drawing. */
+const iconAsks = new Map<string, Promise<string | undefined>>()
+function MacApp({ id, size = 30 }: { id: string; size?: number }) {
+  const [icon, setIcon] = useState<string | undefined>()
+  useEffect(() => {
+    if (!iconAsks.has(id)) iconAsks.set(id, window.watson.appIcon(id as AppMarkName).catch(() => undefined))
+    let live = true
+    void iconAsks.get(id)!.then((u) => live && setIcon(u))
+    return () => {
+      live = false
+    }
+  }, [id])
+  return <AppMark app={id as AppMarkName} icon={icon} size={size} />
+}
+
+/** Watson: the Mac's own apps and widgets (no accounts, no keys), each with a dot for whether macOS lets it in. */
+function WatsonCard({ v }: { v: ConnectionsView }) {
+  return (
+    <article className="team-card watson">
+      <header className="team-head">
+        <span className="team-face">
+          <Mascot finish="phosphor" mood="rest" size={34} still />
+        </span>
+        <span className="team-title">
+          <b>Watson</b>
+          <small>This Mac</small>
+        </span>
+      </header>
+      <div className="team-best" aria-label="Best at">
+        {WATSON_BEST.map((b) => (
+          <span key={b}>{b}</span>
+        ))}
+      </div>
+      <div className="team-apps">
+        {v.builtIn.map((b) => (
+          <span key={b.id} className={`team-app${b.ok ? '' : ' off'}`} title={b.ok ? `${b.name}: ${b.about}` : `${b.name}: allow it in System Settings → Privacy & Security`}>
+            <span className="team-app-icon">
+              <MacApp id={b.id} />
+              <i className={`team-dot${b.ok ? ' ok' : ''}`} aria-hidden />
+            </span>
+            <span className="team-app-name">{b.name.replace(' & Spotify', '').replace('Desktop widgets', 'Widgets')}</span>
+          </span>
+        ))}
+      </div>
+    </article>
+  )
+}
+
+/** A personal agent: what to hand it, its shortcut, and the online accounts it reaches (its AI app's connectors). */
+function PartnerCard({ p, index, busy, run }: { p: ConnectionsView['partners'][number]; index: number; busy: string; run: (key: string, fn: () => Promise<ConnectionsView>) => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const agent = { id: p.home, name: p.name, links: p.links, connectUrl: p.connectUrl }
+  return (
+    <article className="team-card" style={{ '--tint': p.tint, '--i': index + 1 } as CSSProperties}>
+      <header className="team-head">
+        <span className="team-face ring">
+          <AgentMark name={p.mark} size={30} />
+        </span>
+        <span className="team-title">
+          <b>{p.name}</b>
+          <small>Online · in {HOME_NAME[p.home] ?? p.name}</small>
+        </span>
+        {p.key && (
+          <kbd className="pa-key" title={`Press ${p.key} anywhere to talk to ${p.name.split(' ')[0]}`}>
+            {p.key}
+          </kbd>
+        )}
+      </header>
+      <div className="team-best" aria-label="Best at">
+        {p.best.map((b) => (
+          <span key={b}>{b}</span>
+        ))}
+      </div>
+      <div className="cx-chips team-links">
+        {p.links.map((l) => (
+          <span key={l.service} className="cx-chip" tabIndex={0}>
+            <ServiceMark name={l.name} size={18} />
+            <span className="cx-chip-name">{l.name}</span>
+            <span className="cx-chip-tip" role="tooltip">
+              <b>{l.name}</b>
+              <span>
+                {KIND[l.kind]} · {SOURCE[l.source]}
+              </span>
+              <span className="cx-chip-account">{l.account ?? (l.kind === 'local' ? 'Runs inside the app' : 'Account not seen yet')}</span>
+            </span>
+            {l.source === 'you' && (
+              <button className="cx-chip-x" aria-label={`Remove ${l.name}`} disabled={busy === `${p.home}:${l.service}`} onClick={() => run(`${p.home}:${l.service}`, () => window.watson.connections.unlink(p.home, l.service))}>
+                <Close size={7} />
+              </button>
+            )}
+          </span>
+        ))}
+        {!p.links.length && <span className="team-none">No accounts yet</span>}
+        <button className="cx-chip add" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={`Tell Watson which accounts ${p.name.split(' ')[0]} reaches`}>
+          <Plus size={9} /> Add
+        </button>
+      </div>
+      <Collapse open={open}>
+        <LinkForm
+          agent={agent}
+          onSave={(service, account) =>
+            run(`${p.home}:add`, async () => {
+              const next = await window.watson.connections.link(p.home, service, account)
+              setOpen(false)
+              return next
+            })
+          }
+        />
+      </Collapse>
+    </article>
   )
 }
 

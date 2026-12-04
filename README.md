@@ -289,6 +289,9 @@ or meeting name from your calendar, and the time.
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
   itself after 10 minutes unused to save memory (never while the agent is still working); you stay signed in.
+  - **A key for each agent:** **⌥1** talks to the first agent beside Watson, **⌥2** the second, **⌥3** the third (works
+    in any app). Press it, say what you want, press it again to send (or just stop talking). The key shows on each
+    agent's card and in its door's tooltip. Turn them off in Settings → Advanced → Shortcuts → Agent shortcuts.
   - **Talk to them by name:** with "Hey Watson" on (Settings → Voice), say **"Hey Claude, …"** or **"Hey Duet, …"** (or
     "Hey Dots", "Hey Grok", "Hey Muse" for the others you chose). The notch comes down with that agent's logo and your words
     as you say them; when you stop, they go into the agent's own chat in the background: no window, no app pages. While it
@@ -311,8 +314,9 @@ or meeting name from your calendar, and the time.
     to add. Right-click Watson → Personal agents → Open in Dashboard… goes straight there, and so does the picker's "Talk to
     them and change their look".
   - **No double work:** with an agent chosen, Watson no longer sorts or drafts email or reaches online accounts itself.
-    Ask Watson "triage my inbox" or "find me a cheaper flight" and it opens the agent with the request typed in; you
-    press Send there. Watson keeps what it does best: your screen and this Mac's apps.
+    Ask Watson "triage my inbox" or "find me a cheaper flight" and it writes the request for the agent and shows it on a
+    Send card (you can edit it); once you press Send it goes into the agent's own chat in the background and the answer
+    comes back in the notch, like "Hey Claude". Watson picks the agent that has the account the job needs (Connections). Watson keeps what it does best: your screen and this Mac's apps.
   - **Their look:** each its real company logo (Muse has its own blue "M"), or a buddy you dress up (the dashboard card's
     pen, or Settings → AI apps under Personal agents → Buddy): ten shapes (ball, rounded triangle, capsule, pebble, cloud,
     blob, frog, drop, heart, bean), ten colours, four textures (plain, fuzzy, metal, 3D), seven kinds of eyes (pills,
@@ -559,14 +563,17 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   `ELECTRON_RUN_AS_NODE=1`) talks to the running Watson over an owner-only socket in its data folder
   with a random token rotated each launch. Off by default; local only.
 - **Connections (dashboard → AI agents → Connections).** One place for everything Watson can reach:
-  - *Your AIs' connections*: what Claude or ChatGPT reaches with its own connectors (Gmail, Google Calendar…).
+  - *Your team*, at the top: Watson's card (this Mac: your screen, Reminders, Calendar, Messages, files, and each Mac
+    app with a green dot when it's allowed) and one card per personal agent (what it's best at, its key ⌥1/⌥2/⌥3, and
+    the accounts it reaches through its home app, e.g. Claude Duet → Gmail, Google Calendar; + Add). Watson uses this map
+    to pick the agent that has the account a job needs.
+  - *Your AI apps*: the other AIs (not personal agents) and what Claude or ChatGPT reaches with its own connectors (Gmail, Google Calendar…).
     Watson learns them from hand-offs, reads Claude desktop's own servers, or you add them. Each AI's desk shows
     their logos; hover for the list, and hover a row for the account it uses.
   - *Watson's connections*: apps Watson uses itself through MCP. Pick a ready-made one (Notion, Linear, Jira &
     Confluence, Sentry, Hugging Face, GitHub, Figma, a folder, a browser), paste any MCP address or command, or
     copy the servers Claude, Claude Code, Cursor, Windsurf or Codex already use. Web apps sign in through their
     own page in your browser (or take a key); keys and sign-ins live in your Keychain.
-  - *Built into your Mac*: Calendar, Reminders, Notes, Mail, Messages, Contacts, music and Shortcuts, no setup.
   - Anything that sends, changes or deletes shows a card with the app, the action and every value first. When an
     app asks you something mid-task (which team, which project), Watson shows its question as a card.
   - Cost: the model sees one `use_tool_server` tool (loaded only when needed) and each app's tools as one short

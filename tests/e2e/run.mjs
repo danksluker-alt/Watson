@@ -2381,6 +2381,52 @@ async function agentTalkFlow() {
     const s = await state()
     return s.partners.find((p) => p.id === 'duet')?.open && !s.agentTalk ? true : null
   }, 6000)
+  await app.evaluate(() => globalThis.__watsonPartner.close())
+  await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
+  // Option+1 (the first agent's own shortcut): the notch listens for Claude; pressed again, it sends what was said.
+  assert((await state()).partners[0]?.key === '⌥1', 'no shortcut on the first agent')
+  await app.evaluate(() => globalThis.__watsonAgentKey(0))
+  await overlay.waitForSelector('.island .agent-talk.at-listening', { timeout: 4000 })
+  await helper('/partial', { text: 'which of those can I move' })
+  await sleep(200)
+  await app.evaluate(() => globalThis.__watsonAgentKey(0))
+  await until(async () => ((await state()).agentTalk?.asked === 'which of those can I move' ? true : null), 5000)
+  await until(async () => ((await state()).agentTalk?.step === 'answered' ? true : null), 15_000)
+  // Newest first: Claude's answer open, then a question to Watson: Claude's folds back into its note.
+  await overlay.evaluate(() => window.watson.toggleListen())
+  await until(async () => ((await state()).agentTalk?.open ? true : null), 4000)
+  await overlay.evaluate(() => window.watson.ask('What time is it?'))
+  await until(async () => ((await state()).agentTalk && !(await state()).agentTalk.open ? true : null), 5000)
+  await overlay.evaluate(() => window.watson.cancel())
+  // Asking Watson to give Claude a job: Watson writes it, a Send card first, then it goes the same way as "Hey Claude".
+  await overlay.evaluate(() => window.watson.ask('Have Claude find me a cheaper flight to Lisbon'))
+  await overlay.waitForSelector('.confirm-dock .btn.primary, .confirm .btn.primary', { timeout: 10_000 })
+  assert(/Claude Duet/.test((await state()).confirm?.title ?? ''), `card ${JSON.stringify((await state()).confirm?.title)}`)
+  await sleep(400)
+  await shot('177-hand-to-agent-card')
+  await overlay.click('.confirm-dock .btn.primary, .confirm .btn.primary')
+  await until(async () => ((await state()).agentTalk?.asked?.includes('Lisbon in March') && (await state()).agentTalk.step === 'answered' ? true : null), 20_000)
+  assert(!(await state()).partners.some((p) => p.open), 'the agent app opened for a hand-off')
+  await overlay.evaluate(() => window.watson.cancel())
+  // Connections → Your team: Watson with this Mac's apps; each agent with what it's best at, its key and its accounts.
+  await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['duet', 'dots'] }))
+  await overlay.evaluate(() => window.watson.connections.link('claude', 'gmail', 'dana@gmail.com'))
+  await overlay.evaluate(() => window.watson.connections.link('claude', 'google_calendar', 'dana@gmail.com'))
+  await overlay.evaluate(() => window.watson.connections.link('chatgpt', 'google_drive'))
+  try {
+    const home = await openHome()
+    await home.setViewportSize({ width: 980, height: 760 }).catch(() => {})
+    await goTab(home, 'Connections')
+    await home.waitForSelector('.team-card.watson .team-app:has-text("Reminders")', { timeout: 6000 })
+    await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .cx-chip:has-text("Gmail")', { timeout: 6000 })
+    await home.waitForSelector('.team-card:has(b:text-is("Dots")) .pa-key:text-is("⌥2")', { timeout: 6000 })
+    assert(!(await home.$('.cx-agent:has(header b:text-is("Claude"))')), 'Claude shown twice (its card and Claude Duet’s)')
+    await sleep(600)
+    await winShot(home, '176-connections-team')
+    await home.close().catch(() => {})
+  } finally {
+    for (const [a, s] of [['claude', 'gmail'], ['claude', 'google_calendar'], ['chatgpt', 'google_drive']]) await overlay.evaluate(([a, s]) => window.watson.connections.unlink(a, s), [a, s]).catch(() => {})
+  }
   return 'Hey Claude opened a listen for Claude in the notch; the words went to its chat in the background; the answer came back as a note, opened to read, a typed reply answered in place, the logo opened the app'
 }
 
@@ -6448,7 +6494,7 @@ await scenario('Connections: copy from Claude, sign in to a web app, an AI’s c
     const win = await openHome()
     await win.setViewportSize({ width: 980, height: 900 }).catch(() => {})
     await goTab(win, 'Connections')
-    await win.waitForSelector('.cx-page .cx-builtin:has-text("Calendar")', { timeout: 5000 })
+    await win.waitForSelector('.cx-page .team-card.watson .team-app:has-text("Calendar")', { timeout: 5000 })
     // Copy from Claude: pick it, Copy.
     await win.click('.cx-import:has(b:text-is("Claude")) .cx-chip:has-text("github")')
     await win.click('.cx-import:has(b:text-is("Claude")) header .btn.primary')

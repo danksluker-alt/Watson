@@ -11,10 +11,10 @@ export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'r
 /** pill (resting or live status), compact (listening/thinking/speaking), dictation, or the full panel. */
 export function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'
-  // Talking to a personal agent ("Hey Claude"): its own small view while it listens and sends, and its answer once you
-  // open it. An OK card or a ringing timer comes first; Watson answering (you spoke to Watson) takes the island back.
+  // Talking to a personal agent ("Hey Claude"): its own small view while it listens and sends. An OK card or a ringing
+  // timer comes first.
   const t = s.agentTalk
-  if (t && !s.confirm && !s.ringing && !s.dropTarget && ((t.step === 'listening' && s.phase === 'listening') || (s.phase === 'idle' && (t.step === 'sending' || t.open)))) return 'agentTalk'
+  if (t && !s.confirm && !s.ringing && !s.dropTarget && ((t.step === 'listening' && s.phase === 'listening') || (s.phase === 'idle' && t.step === 'sending'))) return 'agentTalk'
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
   // The toolbox (its shortcut): its tabs, unless a card asks for an OK, a timer rings or Watson is busy talking.
   if (s.toolbox && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'toolbox'
@@ -23,6 +23,8 @@ export function modeOf(s: UIState): Mode {
   // The teleprompter stays open while the script is read: only an OK card or a ringing timer (or Watson busy, which the
   // user started) shows instead; answers and notices wait for it to close (main's arbiter).
   if (s.prompter && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'prompter'
+  // The agent's answer, opened to read (or its reply on the way): unless Watson has something newer on the island.
+  if (t?.open && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget && !s.panel && !s.error && !s.notice && !(s.expanded && s.reply)) return 'agentTalk'
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   if (s.held && s.phase === 'idle' && !s.ringing) return 'pill'

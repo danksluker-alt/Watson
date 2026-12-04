@@ -231,7 +231,7 @@ export type FaceHat = 'none' | 'beanie' | 'top' | 'cap' | 'santa' | 'crown' | 'h
 export type FaceExtra = 'mustache' | 'bow' | 'lashes' | 'cheeks'
 
 /** Apps Watson draws a logo for: their real icon from the Mac (`icon`, a data URL) or a drawn stand-in. */
-export type AppMarkName = 'notes' | 'reminders' | 'messages' | 'whatsapp' | 'mail' | 'calendar' | 'outlook'
+export type AppMarkName = 'notes' | 'reminders' | 'messages' | 'whatsapp' | 'mail' | 'calendar' | 'outlook' | 'contacts' | 'music' | 'shortcuts' | 'widgets'
 
 export type ChoicesData = {
   question?: string
@@ -337,7 +337,7 @@ export type SheetItem = { id: string; at: number; title: string; provider: strin
 /** The side sheet: its last few answers, which one shows, and whether it is open or peeking from the edge. */
 export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean; docked: boolean }
 
-export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number; /** Notes from it since you last opened it (a dot on its door). */ unread?: number; /** What it last told you (shown on its dashboard card). */ last?: { text: string; at: number } }
+export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number; /** Notes from it since you last opened it (a dot on its door). */ unread?: number; /** What it last told you (shown on its dashboard card). */ last?: { text: string; at: number }; /** Its talk shortcut as the Mac writes it ("⌥1"), when on. */ key?: string }
 
 /** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
 export type SetupStep = {
@@ -645,6 +645,8 @@ export type Settings = {
   toolboxHotkey: string
   /** Option + Command pressed and let go on their own opens the toolbox (helper `combo.watch`, Input Monitoring). */
   toolboxOptCmd?: boolean
+  /** Option+1/2/3 talk to the agents beside Watson, in their order. */
+  agentKeys?: boolean
   /** What a click on the resting notch or pill does: open the typing box (default) or start talking. */
   clickOpens?: 'type' | 'talk'
   /** The toolbox's Home cards in the order you put them (long-press and drag). */

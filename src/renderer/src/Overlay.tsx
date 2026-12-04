@@ -627,7 +627,7 @@ function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: numbe
         window.watson.partnerToggle(partner.id)
       }}
       aria-label={partner.open ? `Close ${partner.name}` : `Open ${partner.name}`}
-      title={partner.unread ? `${partner.name} · ${partner.unread} new` : partner.name}
+      title={`${partner.name}${partner.unread ? ` · ${partner.unread} new` : ''}${partner.key ? ` · ${partner.key} to talk` : ''}`}
     >
       {Boolean(partner.unread) && !partner.open && <span className="door-dot" key={`dot${partner.unread}`} aria-hidden />}
       <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>

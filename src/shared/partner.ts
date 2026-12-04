@@ -111,6 +111,18 @@ export const WATSON_DOES = [
   'handing a subject to your AI apps and reporting back',
 ]
 
+/** Which AI app's account an agent lives in: it uses that app's connectors (Claude Duet = Claude's Gmail, and so on). */
+export const PARTNER_HOME: Record<PartnerId, string> = { duet: 'claude', dots: 'chatgpt', grok: 'grok', muse: 'meta-ai' }
+
+/** A few words each for the Connections map: what to hand to whom. */
+export const PARTNER_BEST: Record<PartnerId, string[]> = {
+  duet: ['Email', 'Writing', 'Research'],
+  dots: ['Research', 'Plans', 'Bookings'],
+  grok: ['News', 'Quick answers', 'Trends'],
+  muse: ['Plans', 'People', 'Ideas'],
+}
+export const WATSON_BEST = ['Your screen', 'Reminders', 'Calendar', 'Messages', 'Files']
+
 export const PARTNER_DOES = ['reading and sorting your email', 'research on the web', 'bookings and shopping (with your OK)', 'your online accounts it connects to', 'long jobs while you’re away']
 
 /** One line for Watson's system prompt (built only from settings, so the prompt cache holds). */
@@ -131,7 +143,7 @@ export function partnerLine(ids: string | string[] | null | undefined): string {
   if (!list.length) return ''
   const names = list.map((p) => `${p.name} (${p.maker}, id ${p.id})`).join(', ')
   const who = list.length === 1 ? `The user's personal agent is ${names}` : `The user's personal agents are ${names}`
-  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (it opens beside the notch with the request typed in; the user presses Send there) and say so in one short line, instead of doing them yourself. When the user names one of them, use hand_to_agent, never delegate (delegate is for the AI apps on the Mac). You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
+  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (after the user's OK on a Send card it goes into the agent's own chat in the background, and the answer comes back in the notch) and say so in one short line, instead of doing them yourself. When the user names one of them, use hand_to_agent, never delegate (delegate is for the AI apps on the Mac). You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
 }
 
 /** The text that goes into the agent's message box: the user's words, else Watson's latest answer, trimmed. */
@@ -227,3 +239,8 @@ export function replyGist(reply: string, max = 90): string {
   const cut = one.slice(0, max)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 12)).replace(/[,;:.\s]+$/, '')}…`
 }
+
+/** Each agent's own talk shortcut, by its place beside Watson: Option+1, Option+2, Option+3 (Watson keeps Option+Space). */
+export const agentKey = (i: number) => `Alt+${i + 1}`
+/** The same, as the Mac writes it (tooltips). */
+export const agentKeyLabel = (i: number) => `⌥${i + 1}`

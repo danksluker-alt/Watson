@@ -8,7 +8,7 @@
 //     the model only sees a one-line summary of them.
 import { freshHistory } from '../shared/conversation'
 import { planRun, prewarmPlan } from './claudePlan'
-import { agentLinksLine } from './connections'
+import { agentLinksLine, partnerLinksLine } from './connections'
 import type { PlanContent, PlanToolDef } from './planSocket'
 import { hideSecrets, withoutSecrets } from '../shared/secrets'
 import Anthropic from '@anthropic-ai/sdk'
@@ -1084,7 +1084,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
   const kept = tools.filter((t) => !PARTNER_DOES_TOOLS.has(toolName(t) ?? ''))
   kept.push({
     name: 'hand_to_agent',
-    description: `Give a job to one of the user's personal agents (${mine.map((id) => `${id} = ${PARTNERS[id].name} by ${PARTNERS[id].maker}`).join('; ')}): ${PARTNER_DOES.join(', ')}. Its panel opens beside the notch with request typed into its box; the user reads it and presses Send there (nothing is sent by Watson). Write request as the user would ask it, complete, in first person. Use it for email (triage, replies, "what came in"), web research, bookings and shopping, and online accounts (Gmail, Google Calendar, Drive, Notion, Slack…). Never for this Mac's own apps (Apple Calendar, Reminders, Notes, Messages, files, the screen): those are yours.`,
+    description: `Give a job to one of the user's personal agents (${mine.map((id) => `${id} = ${PARTNERS[id].name} by ${PARTNERS[id].maker}`).join('; ')}): ${PARTNER_DOES.join(', ')}. The user sees request on a Send card (they can edit it); once sent it goes into the agent's own chat in the background and its answer comes back in the notch (nothing opens). Write request as the user would ask it, complete, in first person. Use it for email (triage, replies, "what came in"), web research, bookings and shopping, and online accounts (Gmail, Google Calendar, Drive, Notion, Slack…). Never for this Mac's own apps (Apple Calendar, Reminders, Notes, Messages, files, the screen): those are yours.${partnerLinksLine(mine) ? ` Accounts each one reaches: ${partnerLinksLine(mine)}. Pick the one that has the account the request needs.` : ''}`,
     input_schema: {
       type: 'object',
       properties: { request: { type: 'string' }, ...(mine.length > 1 ? { agent: { type: 'string', enum: mine, description: 'The one the user named; else leave it out (the first)' } } : {}) },

@@ -140,6 +140,8 @@ export function startMockApi(port) {
     // Skills: keep the user's landing page rules; build a prompt for a whole landing page; a plain hand-off.
     if (/^save my landing page rules as a skill/.test(t)) return { tools: [{ name: 'skills', input: { action: 'save', name: 'landing-pages', description: 'How I like landing pages built', instructions: '# Landing pages\n- Tailwind CSS\n- One hero with a clear call to action\n- Short copy, no stock photos' } }] }
     if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button' } }] }
+    // A job for a personal agent: Watson writes it; the user sends it on the card; the answer comes back in the notch.
+    if (/^have claude find me /.test(t)) return { tools: [{ name: 'hand_to_agent', input: { request: 'Find me a cheaper flight to Lisbon in March, under $500.' } }] }
     if (/^ask claude to run a bug audit/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Run a bug audit on my Watson project', sensitive: false, chat: 'new' } }] }
     if (/^send my resume to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Use my attached resume to apply for some product design jobs for me.', sensitive: false, chat: 'new', attach_files: ['my resume'] } }] }
     if (/^send my cover letter to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Proofread my attached cover letter.', sensitive: false, chat: 'new', attach_files: ['my cover letter'] } }] }

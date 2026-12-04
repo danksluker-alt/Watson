@@ -988,6 +988,9 @@ export function SettingsPage() {
         <Row label="Toolbox shortcut" hint="Opens the toolbox under the pill: now playing, your AIs, alerts, clipboard, shelf, reminders, calendar and timers. Option+T by default. Empty = no shortcut.">
           <input className="text" defaultValue={s.toolboxHotkey ?? ''} onBlur={(e) => save({ toolboxHotkey: e.target.value.trim() })} />
         </Row>
+        <Row label="Agent shortcuts" hint="Option+1, Option+2 and Option+3 talk to your personal agents, in their order beside Watson. Press again to send.">
+          <Toggle on={s.agentKeys !== false} onChange={(v) => save({ agentKeys: v })} />
+        </Row>
         <Row label="Sounds" hint="Soft chimes when Watson listens and answers">
           <Toggle on={s.sounds} onChange={(v) => save({ sounds: v })} />
         </Row>

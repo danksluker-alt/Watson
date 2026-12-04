@@ -64,6 +64,7 @@ import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel, type PartnerNote } from './partnerPanel'
+import { agentKey, agentKeyLabel } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
@@ -1691,7 +1692,8 @@ function syncPartnerState(open = partnerPanel.isOpen) {
   const active = activeNow()
   const next = partnersNow().map((id) => {
     const p = PARTNERS[id]
-    return { id, name: p.name, mark: p.mark, open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
+    const at = partnersNow().indexOf(id)
+    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false ? { key: agentKeyLabel(at) } : {}), open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
   })
   if (JSON.stringify(store.state.partners ?? []) !== JSON.stringify(next)) store.set({ partners: next })
 }
@@ -1847,7 +1849,7 @@ const AGENT_WHY: Record<'signin' | 'nosend' | 'noanswer' | 'gone', (n: string) =
  * Your words to an agent: sent in its own chat in the background (its panel isn't opened), with an OK card first only
  * when they ask it to act (send, buy, delete…), like any hand-off. The answer comes back to the notch.
  */
-async function askPartner(id: PartnerId, words: string, keepOpen = false) {
+async function askPartner(id: PartnerId, words: string, keepOpen = false, reviewed = false) {
   const p = PARTNERS[id]
   const text = withoutSecrets(words.replace(/\s+/g, ' ').trim())
   agentAsking?.abort()
@@ -1861,7 +1863,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false) {
   const base = { id, name: p.name, mark: p.mark, tint: p.tint, asked: text, at: Date.now(), ...(keepOpen ? { open: true } : {}) }
   setAgentTalk({ ...base, step: 'sending' })
   store.set({ transcript: '' })
-  if (handoffLooksRisky(text)) {
+  if (!reviewed && handoffLooksRisky(text)) {
     const ok = await confirm(`Send to ${p.name}?`, text, 'Send', { payload: { agent: id, text } })
     if (!ok || ctl.signal.aborted) {
       if (agentAsking === ctl) {
@@ -1898,12 +1900,44 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false) {
   }
 }
 
+/**
+ * An agent's own shortcut (Option+1 for the first agent beside Watson…): pressed when nothing's going on, the notch comes
+ * down to listen for it; pressed again while it listens, what you said is sent (nothing said = put away). Watson talking
+ * stops so you can talk to the agent; while Watson is working on something, the key waits for it.
+ */
+function onAgentKey(id: PartnerId) {
+  console.log(`[watson] agent shortcut while ${store.state.phase}`)
+  if (store.state.ringing) return stopRinging()
+  if (agentListen === id && store.state.phase === 'listening') return store.state.transcript ? stopListening(false) : stopListening(true)
+  if (store.state.phase === 'speaking') {
+    turnAbort?.abort('bargein')
+    responding = false
+    stopSpeech()
+    goIdle()
+  }
+  if (store.state.phase !== 'idle') return
+  if (store.state.toolbox) store.set({ toolbox: false })
+  store.set({ held: false })
+  startAgentListen(id)
+}
+
+/** Something else takes the island (you talk to Watson, open the toolbox, the typing box…): an open agent answer folds back
+ * into its note, so the newest thing is what you see. A listen for the agent itself keeps it. */
+function foldAgentTalk() {
+  const t = store.state.agentTalk
+  if (t?.open && !agentListen) setAgentTalk({ ...t, open: false })
+}
+
 /** The answer's buttons in the notch. */
 function agentTalkAction(what: string, arg?: unknown) {
   const t = store.state.agentTalk
   if (!t) return
   const id = t.id as PartnerId
-  if (what === 'open') setAgentTalk({ ...t, open: true })
+  if (what === 'open') {
+    // Opening the agent's answer puts away a finished answer from Watson (never a card that waits for you).
+    if (!waitsForUser() && (store.state.panel || store.state.reply || store.state.error || store.state.notice)) store.set({ panel: null, reply: '', expanded: false, error: null, notice: null })
+    setAgentTalk({ ...t, open: true })
+  }
   else if (what === 'fold') setAgentTalk({ ...t, open: false })
   else if (what === 'dismiss') {
     if (t.step === 'listening') return stopListening(true)
@@ -1932,6 +1966,7 @@ function seen(id: string) {
 /** The + beside the agents: a picker in the island itself (tap an agent to add or take it away). */
 function setAgentPicker(open: boolean) {
   if (Boolean(store.state.agentPicker) === open) return
+  if (open) foldAgentTalk()
   store.set({ agentPicker: open, ...(open ? { expanded: false } : {}) })
 }
 
@@ -2224,6 +2259,7 @@ let sendAfterFinal = false
 
 /** An empty typing box, focused, with the app you were in remembered (for "type it there"). */
 function openComposer() {
+  foldAgentTalk()
   void rememberInsertTarget()
   store.set({ draft: { id: ++draftSeq, text: '' }, expanded: true, tucked: false, held: false, toolbox: false, capture: 'review', panel: null, reply: '' })
   if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
@@ -2257,7 +2293,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   // Whether the dashboard hangs from the pill, measured with the old shape (after saving, it reads against the new one).
   const homeWasAttached = 'pillShape' in patch && patch.pillShape !== prev.pillShape ? homeAttachedNow() : false
   const next = updateSettings(patch)
-  if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey || next.toolboxHotkey !== prev.toolboxHotkey) registerHotkeys()
+  if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey || next.toolboxHotkey !== prev.toolboxHotkey || next.agentKeys !== prev.agentKeys || JSON.stringify(chosenPartners(next)) !== JSON.stringify(chosenPartners(prev))) registerHotkeys()
   configureHelper(next)
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
@@ -2337,7 +2373,20 @@ function registerHotkeys() {
       bad.push(s.toolboxHotkey)
     }
   }
-  console.log(`[watson] hotkeys: ${[s.hotkey, s.reviewHotkey, s.toolboxHotkey].filter(Boolean).map((a) => `${a} ${globalShortcut.isRegistered(a) ? 'ok' : 'FAILED'}`).join(', ')}`)
+  // Each personal agent's own talk shortcut (Option+1, +2, +3, by its place beside Watson).
+  const agentKeys: string[] = []
+  if (s.agentKeys !== false)
+    chosenPartners(s).forEach((id, i) => {
+      const accel = agentKey(i)
+      if ([s.hotkey, s.reviewHotkey, s.toolboxHotkey].includes(accel)) return
+      try {
+        if (globalShortcut.register(accel, () => onAgentKey(id))) agentKeys.push(accel)
+        else bad.push(accel)
+      } catch {
+        bad.push(accel)
+      }
+    })
+  console.log(`[watson] hotkeys: ${[s.hotkey, s.reviewHotkey, s.toolboxHotkey, ...agentKeys].filter(Boolean).map((a) => `${a} ${globalShortcut.isRegistered(a) ? 'ok' : 'FAILED'}`).join(', ')}`)
   if (bad.length) store.set({ error: `${bad.join(' and ')} ${bad.length > 1 ? 'are' : 'is'} taken by another app. Pick another shortcut in Settings.` })
 }
 
@@ -2354,6 +2403,7 @@ function toggleToolbox(open = !store.state.toolbox) {
     if (store.state.toolbox) store.set({ toolbox: false })
     return
   }
+  foldAgentTalk()
   if (store.state.ringing) stopRinging()
   if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
   // Unsent words go to the pill (as when clicking away): the toolbox never covers a draft being written.
@@ -2364,7 +2414,7 @@ function toggleToolbox(open = !store.state.toolbox) {
   console.log('[watson] toolbox opened')
 }
 // The e2e run opens it the way the shortcut does.
-if (INVISIBLE) Object.assign(globalThis, { __watsonToolbox: (open?: boolean) => toggleToolbox(open) })
+if (INVISIBLE) Object.assign(globalThis, { __watsonToolbox: (open?: boolean) => toggleToolbox(open), __watsonAgentKey: (i: number) => { const id = chosenPartners(getSettings())[i]; if (id) onAgentKey(id) } })
 
 // ---------------- Teleprompter ----------------
 
@@ -2650,6 +2700,7 @@ let adoptedWake = false
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
   // On the Claude plan, the next run loads while you talk (about a second off the answer).
   brain.prewarm(voiceOn())
+  foldAgentTalk()
   listenKind = kind
   heardSoFar = emptyHeard()
   listenStartedAt = Date.now()
@@ -3315,6 +3366,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   const text = raw.trim()
   clearTimer('followUp')
   if (!text) return goIdle()
+  foldAgentTalk()
   unpromptedRun = unprompted ? unpromptedRun + 1 : 0
   inputMode = mode
   store.set({ transcript: text, error: null })
@@ -3774,10 +3826,13 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const list = chosenPartners(getSettings())
       if (!list.length) return 'No personal agent is set up: tell the user they can add one with the + beside Watson in the notch.'
       const p = PARTNERS[agent && list.includes(agent as PartnerId) ? (agent as PartnerId) : list[0]]
-      const ok = await handToPartner(text, p.id)
-      return ok
-        ? `${p.name} is open beside the notch with the request typed in its box. Nothing is sent: tell the user it's ready for them to press Send there.`
-        : `${p.name} is open beside the notch, but its message box wasn't found (it may need them to sign in). Tell the user, and that the request is on the clipboard.`
+      // The same way as "Hey Claude": Watson wrote the words, so they show on a Send card first (editable); once sent they
+      // go into the agent's own chat in the background and its answer comes back in the notch. Nothing opens.
+      const words = withoutSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 4000)
+      const sent = await approve(`Send to ${p.name}?`, words, 'Send', { text: words, agent: p.id })
+      if (!sent) return `Not sent: the user didn't send it to ${p.name}. Say so in a few words.`
+      void askPartner(p.id, sent.text, false, true)
+      return `Sent to ${p.name} in its own chat. Its answer will show in the notch when it's ready. Tell the user that in one short line; don't answer the request yourself.`
     },
     cancelPending: () => {
       // Everything waiting for an OK, and hand-offs not typed yet: called off at once (nothing is sent).
@@ -5756,6 +5811,10 @@ const APP_PATHS: Record<AppMarkName, string[]> = {
   whatsapp: ['/Applications/WhatsApp.app'],
   calendar: ['/System/Applications/Calendar.app'],
   outlook: ['/Applications/Microsoft Outlook.app'],
+  contacts: ['/System/Applications/Contacts.app'],
+  music: ['/System/Applications/Music.app'],
+  shortcuts: ['/System/Applications/Shortcuts.app'],
+  widgets: [],
 }
 const appIconCache = new Map<AppMarkName, string | null>()
 /** The app's own icon as a small data URL (cached), or undefined (tests, or the app isn't there: a drawn mark is used). */
@@ -7979,6 +8038,7 @@ function startConnections() {
     widgetsText: widgetsForApps,
     // Agent modes (Claude Duet) share their app's connectors: listed once, under the app.
     agents: () => getSettings().agents.filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.name })),
+    partners: () => partnersNow().map((id, i) => ({ id, ...(getSettings().agentKeys !== false ? { key: agentKeyLabel(i) } : {}) })),
     replaceBlocks: replaceEverywhere,
   })
 }

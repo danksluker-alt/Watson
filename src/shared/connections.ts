@@ -89,7 +89,7 @@ export function checkServerUrl(raw: string): string {
 // ---------------- Built in ----------------
 
 /** The Mac's own apps Watson uses with no connection at all (checked against what macOS allows). */
-export const BUILT_IN: { id: string; name: string; about: string; needs?: 'calendar' | 'reminders' | 'automation' | 'accessibility' }[] = [
+export const BUILT_IN: { id: string; name: string; about: string; needs?: 'calendar' | 'reminders' | 'automation' | 'accessibility' | 'screen' }[] = [
   { id: 'calendar', name: 'Calendar', about: 'Every account on this Mac (iCloud, Google, Exchange)', needs: 'calendar' },
   { id: 'reminders', name: 'Reminders', about: 'Lists and due dates', needs: 'reminders' },
   { id: 'notes', name: 'Notes', about: 'Read, create, add to', needs: 'automation' },
@@ -98,6 +98,7 @@ export const BUILT_IN: { id: string; name: string; about: string; needs?: 'calen
   { id: 'contacts', name: 'Contacts', about: 'Names, numbers, addresses', needs: 'automation' },
   { id: 'music', name: 'Music & Spotify', about: 'Play, pause, skip' },
   { id: 'shortcuts', name: 'Shortcuts', about: 'Run any shortcut after your OK' },
+  { id: 'widgets', name: 'Desktop widgets', about: 'Reads what they show', needs: 'screen' },
 ]
 
 // ---------------- Import from other AI apps ----------------
@@ -393,6 +394,9 @@ export type ConnectionsView = {
   builtIn: { id: string; name: string; about: string; ok: boolean }[]
   /** Watson's own connections. */
   servers: (import('./connect').ToolServerInfo & { site?: string; status: ServerStatus })[]
+  /** The personal agents beside Watson, in their order: what they're best at, their shortcut, and the online services
+   * they reach (their AI app's connectors). */
+  partners: { id: string; name: string; mark: string; tint: string; key?: string; best: string[]; home: string; links: AgentLink[]; connectUrl?: string }[]
   /** Each AI the user has, with what it reaches through its own connectors, and where to connect more. */
   agents: { id: string; name: string; links: AgentLink[]; connectUrl?: string }[]
   /** Servers other apps on this Mac have that Watson doesn't yet. */
