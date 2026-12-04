@@ -44,3 +44,9 @@ test('more ways of asking an AI to act get the Send card', async () => {
   for (const t of ['When was the Eiffel Tower built?', 'Did they merge it?', 'How do I email a big file?', 'Explain how to share a calendar', 'Write an email I can send to my landlord about the heater', 'Email me a summary'])
     assert.equal(handoffLooksRisky(t), false, t)
 })
+
+test('an order in a later sentence, or after "and if", still needs the Send card', () => {
+  for (const t of ['Is the build green? If so, merge PR 12.', 'What changed in the PR? Merge it if the tests pass.', 'How does this look? Send it to Sarah.', 'Should we ship? Deploy to production now.', 'Explain the diff, and if it looks fine push it to main'])
+    assert.equal(handoffLooksRisky(t), true, t)
+  for (const t of ['What is git? Should I commit first?', 'What does deploy mean? Explain it simply.']) assert.equal(handoffLooksRisky(t), false, t)
+})

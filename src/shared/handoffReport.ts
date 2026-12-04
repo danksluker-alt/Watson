@@ -10,6 +10,14 @@ const FILLER = [
   /^(?:one moment|just a (?:moment|sec(?:ond)?)|hang on|hold on)\b.{0,40}$/i,
 ]
 
+/**
+ * A line that opens like a plan or a progress note but carries a result after a comma or colon: "Looking at your
+ * calendar, you're free Tuesday", "Starting tomorrow, the store opens at 9", "I'll be honest: Target is cheaper".
+ */
+const RESULT_AFTER = /[:,;]\s+(?!(?:then|and|so|to|or|which|where|while|i'?ll|i will|i'?m|let me|let's|this (?:may|might|will)|it (?:may|might|will))\b)(?:[\w’'$]+\s+){0,3}?(?:is|are|was|were|has|have|had|you'?re|you are|it'?s|there'?s|there are|isn'?t|aren'?t|wasn'?t|found|costs?|opens?|closes?|starts?|ends?|works?|looks?|seems?|means?)\b/i
+const SAYS_RESULT = /^(?:searching|looking|checking|reading)\s+(?:found|shows?|turned up|returned)\b/i
+export const carriesResult = (line: string): boolean => RESULT_AFTER.test(line) || SAYS_RESULT.test(line.trim())
+
 /** True when a new message in a watched chat is only progress chatter (no result, no question). */
 export function isFiller(text: string): boolean {
   const lines = text
@@ -18,7 +26,10 @@ export function isFiller(text: string): boolean {
     .filter(Boolean)
   if (!lines.length) return true
   if (lines.some((l) => /\?\s*$/.test(l))) return false
-  return lines.every((l) => FILLER.some((re) => re.test(l.replace(/[*_`#>]/g, '').trim())))
+  return lines.every((l) => {
+    const t = l.replace(/[*_`#>]/g, '').trim()
+    return !carriesResult(t) && FILLER.some((re) => re.test(t))
+  })
 }
 
 /** Plain words: no code, markdown marks, links or list bullets. */
@@ -115,7 +126,7 @@ export function looksInterim(text: string): boolean {
   if (/\?\s*["”’)]?$/.test(plain)) return false
   if (/[$€£]\s?\d|\d\s?%|https?:\/\/|^\s*(?:[-*•]|\d+[.)])\s+\S/m.test(text)) return false
   const parts = sentences(plain)
-  return parts.length > 0 && parts.every((x) => PLAN.test(x.trim()) || isFiller(x))
+  return parts.length > 0 && parts.every((x) => !carriesResult(x) && (PLAN.test(x.trim()) || isFiller(x)))
 }
 
 /** The answer talks about something to look at (a chart, a screenshot, a picture): worth showing its window. */

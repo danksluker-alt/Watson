@@ -128,3 +128,9 @@ test("Gemini's account and apps panel is not part of the answer", () => {
   const r = extractReply(['Gemini', 'Hello, Daniel'], lines, 'Explain the derivative of x^2')
   assert.equal(r, 'The derivative of x² is 2x.\nUse the power rule: bring the 2 down and lower the exponent by one.')
 })
+
+test('a short first line with context after it is found as its own line', () => {
+  const prompt = 'Fix the login bug\n\nContext about me: I use TypeScript and Electron for this app.'
+  const r = findReply([], ['Older chat line', 'Fix the login bug', 'Context about me: I use TypeScript and Electron for this app.', 'Sure, here is the fix for the login.'], prompt)
+  assert.deepEqual(r, { found: true, reply: 'Sure, here is the fix for the login.' })
+})

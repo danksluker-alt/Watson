@@ -101,6 +101,10 @@ export function findReply(before: string[], after: string[], prompt: string): { 
   const p = norm(prompt)
   const head = p.slice(0, 60)
   const tail = p.slice(-40)
+  // A short first line followed by more (Brain context, a skill hint: "Fix the login bug\n\nContext about me: …") is its
+  // own line in the chat: matched whole, since `head` then runs into the next line and fits neither test below.
+  const firstLine = norm(prompt.split('\n').find((l) => l.trim()) ?? '')
+  const shortFirst = firstLine.length >= 6 && firstLine.length < head.length ? firstLine : ''
 
   // Look for the last line that contains the start of our prompt.
   let start = -1
@@ -108,7 +112,7 @@ export function findReply(before: string[], after: string[], prompt: string): { 
     const l = norm(lines[i])
     // A short prompt ("2", "yes", an option's title) must be a line of its own: as a substring it
     // would match a line of the earlier answer (or of the new one) and cut the reply short.
-    if (head.length < 20 ? l === head : l.includes(head) || (head.length > 20 && head.includes(l) && l.length > 20)) {
+    if ((head.length < 20 ? l === head : l.includes(head) || (head.length > 20 && head.includes(l) && l.length > 20)) || (shortFirst && l === shortFirst)) {
       start = i
       break
     }

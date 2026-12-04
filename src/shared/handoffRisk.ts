@@ -18,8 +18,17 @@ const INFO = /^\s*(?:what|what's|whats|how|why|which|who|whose|should|is|are|am|
 const INFO_ASKED = /^\s*(?:when|where|does|do|did)\b[^]*\?\s*$/i
 const AND_ACT = new RegExp(`\\b(?:and|then)\\s+(?:${ACT}|e-?mail|text|message)\\b`, 'i')
 
+/** "…, and if it looks fine push it": an action after a short condition. */
+const AND_IF_ACT = new RegExp(`\\b(?:and|then)\\s+(?:if|when|once)\\b[^.?!]{0,40}?\\b(?:${ACT})\\b`, 'i')
+
+const isQuestion = (t: string) => INFO.test(t) || INFO_ASKED.test(t)
+const commands = (t: string) => COMMAND.test(t) || WRITE_TO.test(t)
+
 export function handoffLooksRisky(prompt: string): boolean {
   const text = prompt.trim()
-  if ((INFO.test(text) || INFO_ASKED.test(text)) && !AND_ACT.test(text)) return false
-  return COMMAND.test(text) || WRITE_TO.test(text)
+  if (!isQuestion(text)) return commands(text)
+  if (AND_ACT.test(text) || AND_IF_ACT.test(text)) return commands(text) || AND_IF_ACT.test(text)
+  // Opens with a question, but a later sentence may be an order: "Is the build green? If so, merge PR 12."
+  const later = text.split(/(?<=[.?!])\s+/).slice(1)
+  return later.some((sentence) => !isQuestion(sentence) && commands(sentence))
 }

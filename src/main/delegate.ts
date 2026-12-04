@@ -244,6 +244,11 @@ export class Delegations {
     if (!j || !['sending', 'waiting', 'reading'].includes(j.status) || this.typing.has(jobId)) return false
     this.called.add(jobId)
     this.asking.delete(jobId)
+    // A background CLI (claude -p, codex exec…) or an API call answering it runs on this signal: stop it too, else it
+    // went on for up to 5 minutes after Stop.
+    // (Only its own signal: a group's jobs share one, and the others keep going.)
+    const ac = this.cards.get(jobId)
+    if (ac && ![...this.cards].some(([id, c]) => id !== jobId && c === ac)) ac.abort()
     this.update(jobId, { status: 'failed', error: 'Stopped' })
     this.stopWatching(j.agentId)
     return true
@@ -693,7 +698,8 @@ export class Delegations {
       if (!target || this.stale(gen) || this.called.has(jobId)) return
       const reply = await this.handOff(jobId, agent, prompt, target, {}, gen)
       await this.finish(jobId, agent, prompt, reply, gen)
-      this.watch(jobId, agent, prompt, reply, gen)
+      // Stopped meanwhile: its chat isn't watched either.
+      if (!this.called.has(jobId)) this.watch(jobId, agent, prompt, reply, gen)
     } catch (e) {
       if (this.stale(gen)) return
       const message = e instanceof Error ? e.message : String(e)
@@ -767,12 +773,16 @@ export class Delegations {
   /** The answer is in: summarize it, show it and say it. */
   private async finish(jobId: string, agent: AgentTarget, prompt: string, reply: string, gen: number) {
     const { store } = this.deps
+    // Stopped (the toolbox's Stop, or everything called off) while the answer was being read: nothing is announced and
+    // the job keeps its "Stopped" (a late "done" used to overwrite it and Watson said the answer anyway).
+    const off = () => this.stale(gen) || this.called.has(jobId)
+    if (off()) return
     const taken = this.deps.takeAnswer ? await this.deps.takeAnswer(jobId, agent.name, reply).catch((e) => {
       console.warn('[watson] taking the answer failed:', e instanceof Error ? e.message.slice(0, 160) : e)
       return null
     }) : null
     if (taken) {
-      if (this.stale(gen)) return
+      if (off()) return
       this.update(jobId, { status: 'done', summary: taken.spoken })
       this.deps.answered({ agent: agent.name, prompt, reply, spoken: taken.spoken, panel: taken.panel })
       const job = this.job(jobId)
@@ -789,14 +799,14 @@ export class Delegations {
       const panel = r.panel
       store.finishActivity(read, 'done')
       read = null
-      if (this.stale(gen)) return
+      if (off()) return
       this.update(jobId, { status: 'done', summary: spoken })
       const job = this.job(jobId)
       // Options to tap go back to this agent, in the same conversation.
       const extra = (panel?.blocks ?? []).map((b) => (b.type === 'choices' ? { ...b, data: { ...b.data, agentId: agent.id, agent: agent.name } } : b))
       // A chart, screenshot or picture in the answer: a picture of the AI's window to look at (shown only).
       const picture = agent.kind === 'app' && mentionsVisual(reply) ? await this.windowPicture(agent) : null
-      if (this.stale(gen)) return
+      if (off()) return
       const blocks: Block[] = [...(job ? [{ type: 'delegation' as const, data: job }] : []), ...extra, ...(picture ? [picture] : [])]
       const shown: Panel = { title: panel?.title ?? `From ${agent.name}`, subtitle: panel?.subtitle, blocks }
       this.deps.answered({ agent: agent.name, prompt, reply, spoken, panel: shown })
@@ -809,6 +819,7 @@ export class Delegations {
     } catch (e) {
       if (read) store.finishActivity(read, 'error')
       if (this.stale(gen) || read === null) throw e
+      if (this.called.has(jobId)) return
       // Only the summary failed (the budget, the network): the answer itself is in, so show it as it is.
       console.warn('[watson] summary failed; showing the answer as written:', e instanceof Error ? e.message.slice(0, 160) : e)
       this.update(jobId, { status: 'done' })
@@ -841,6 +852,8 @@ export class Delegations {
       this.handOff(j.jobId, agents[i], prompt, { newChat: true }, {}, gen).then(
         (reply) => ({ agent: agents[i].name, jobId: j.jobId, reply }),
         (e: unknown) => {
+          // Called off (the turn was stopped, or Stop on this one): not a failure to report, and its "Stopped" stays.
+          if (this.called.has(j.jobId)) return { agent: agents[i].name, jobId: j.jobId, reply: '', cancelled: true }
           this.update(j.jobId, { status: 'failed', error: e instanceof Error ? e.message : String(e) })
           return null
         },
@@ -856,9 +869,13 @@ export class Delegations {
         return p
       }),
     )
+    for (const j of jobs) this.called.delete(j.jobId)
     if (this.stale(gen)) return
     const answered = results.filter((r): r is NonNullable<typeof r> => Boolean(r?.reply.trim()))
-    const failed = agents.filter((a) => !answered.some((r) => r.agent === a.name)).map((a) => a.name)
+    const cancelled = new Set(results.filter((r) => r && 'cancelled' in r).map((r) => r!.agent))
+    // Everything was called off: say nothing (never "None of them answered" right after you said stop).
+    if (!answered.length && cancelled.size) return
+    const failed = agents.filter((a) => !answered.some((r) => r.agent === a.name) && !cancelled.has(a.name)).map((a) => a.name)
     const missing = failed.length ? ` ${joinNames(failed)} didn't answer.` : ''
     let read: string | null = null
     try {
