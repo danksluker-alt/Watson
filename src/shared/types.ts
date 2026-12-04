@@ -148,7 +148,8 @@ export type TimersData = { items: TimerItem[]; highlight?: string }
 /** Something Watson does on its own at a set time ("turn off my Mac at 11 pm every night"). */
 /** `ask`: a request Watson runs at that time as if you'd asked it ("Share today's Book of Mormon scripture"). */
 /** `send`: a message approved now and sent by Watson at that time (value = a frozen ScheduledSend, shared/scheduledSend.ts). */
-export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce' | 'ask' | 'send'
+/** `capture`: a question at that time ("Shift report today, sir?"), a long dictation, an AI writes it up, review, copy (value = shared/capture.ts CaptureSpec). */
+export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce' | 'ask' | 'send' | 'capture'
 export type AutomationRepeat = 'once' | 'daily' | 'weekdays' | 'weekends'
 export type AutomationItem = {
   id: string
@@ -284,6 +285,8 @@ export type Block =
   | { type: 'connect'; data: import('./connectors').ConnectCard }
   /** Connect Spotify (Web API) for exact playback: shown once. */
   | { type: 'spotifyConnect' }
+  /** "Shift report today, sir?" (a capture routine), or Watson offering to make one (`learn`). Yes / No buttons. */
+  | { type: 'captureOffer'; id: string; question: string; detail?: string; yes: string; no: string }
   /** YouTube suggestions: covers and titles to swipe through; a click plays one (`playing` = the one opened). */
   | { type: 'videos'; data: { query: string; items: import('./youtube').Video[]; playing?: string } }
   /** A picture for the eyes only (an AI's window when its answer has a chart or image): never sent to the model or saved in history. */
@@ -607,6 +610,12 @@ export type AgentTarget = {
   aliases?: string[]
   /** The agent whose app this is a mode of ("claude"). */
   modeOf?: string
+  /**
+   * A second account of an AI website ("ChatGPT (work)"): the email or domain it's signed in with. Run in the
+   * background in Chrome, in a tab signed in with that account (src/main/chromeChat.ts); never folded into the
+   * assistant's main agent.
+   */
+  account?: string
 }
 
 export type AgentMode = { view?: string; place: string }
@@ -648,6 +657,8 @@ export type Settings = {
   spotifyClientId: string
   /** The connect-Spotify card was offered once (it isn't offered again). */
   spotifyOffered: boolean
+  /** Capture routines Watson already offered to make (titles, lower case), so it asks once. */
+  captureOffered?: string[]
   /** Fallback reasons already said once ('premium', 'not allowed', 'signed out'). */
   spotifyNoted?: string[]
   browserBundleId: string
@@ -932,6 +943,8 @@ export type WatsonAPI = {
   ask: (text: string, about?: { kind: string; id: string; title: string }) => void
   /** A typed question with files or pictures (dropped or pasted in the Conversation or the side panel). */
   askFiles: (text: string, paths: string[], about?: { kind: string; id: string; title: string }) => void
+  /** Yes / No on a capture routine's question ("Shift report today?") or Watson's offer to make one. */
+  captureAnswer: (id: string, yes: boolean) => void
   /** The screenshot saved in the last 3 minutes (a drag from its floating thumbnail carries no file yet). */
   lastScreenshot: () => Promise<string | null>
   cancel: () => void

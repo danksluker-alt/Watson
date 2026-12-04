@@ -26,6 +26,7 @@ export const ACTION_LABEL: Record<AutomationAction, string> = {
   announce: 'Say something',
   ask: 'Ask Watson',
   send: 'Send a message',
+  capture: 'Ask and write it up',
 }
 
 export class Automations extends EventEmitter {
@@ -86,10 +87,10 @@ export class Automations extends EventEmitter {
     if (this.items.length >= MAX) throw new Error(`You already have ${MAX} automations. Delete some in the dashboard first.`)
     const next = nextRun(a.time, a.repeat, Date.now(), a.date)
     if (!next) throw new Error("I couldn't understand that time. Use a time like 23:00, and a date in the future for a one-off.")
-    if (['open_app', 'quit_app', 'announce', 'ask', 'send'].includes(a.action) && !a.value?.trim()) throw new Error(a.action === 'ask' ? 'Say what Watson should do then.' : 'That automation needs an app name or the words to say.')
+    if (['open_app', 'quit_app', 'announce', 'ask', 'send', 'capture'].includes(a.action) && !a.value?.trim()) throw new Error(a.action === 'ask' ? 'Say what Watson should do then.' : 'That automation needs an app name or the words to say.')
     const item: AutomationItem = {
       id: newId(),
-      label: a.label?.trim() || ACTION_LABEL[a.action] + (a.value && a.action !== 'announce' && a.action !== 'ask' && a.action !== 'send' ? ` ${a.value}` : ''),
+      label: a.label?.trim() || ACTION_LABEL[a.action] + (a.value && a.action !== 'announce' && a.action !== 'ask' && a.action !== 'send' && a.action !== 'capture' ? ` ${a.value}` : ''),
       action: a.action,
       value: a.value?.trim() || undefined,
       time: a.time,

@@ -1731,6 +1731,48 @@ await scenario('YouTube by voice: skip 20 seconds, go back 10, pause the video, 
   return 'seek +20, seek −10 and pause went to the video, no API call'
 })
 
+await scenario('Work ChatGPT and routines: a second account runs in the background, "wrong one" calls off the send, a shift report goes from question to clipboard', async () => {
+  await reset()
+  // "My work ChatGPT is train.missionary.org": its own AI, used in the background in Chrome (nothing typed in front).
+  await talk('My work ChatGPT is my train.missionary.org account')
+  await until(async () => (await overlay.evaluate(() => window.watson.getSettings())).agents.some((a) => a.id === 'chatgpt-work' && a.account === 'train.missionary.org'), 10_000)
+  await sleep(600)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await reset({ keep: true })
+  await talk('Ask my work ChatGPT to format today\'s tutoring report')
+  const sent = await until(async () => (await app.evaluate(() => globalThis.__watsonChrome ?? []))[0], 15_000)
+  assert(sent.account === 'train.missionary.org' && sent.chat === 'format tutoring report', `chrome ${JSON.stringify(sent)}`)
+  await until(async () => (await overlay.evaluate(() => window.watson.getState())).jobs.some((j) => j.agentId === 'chatgpt-work' && j.status === 'done'), 15_000)
+  await overlay.evaluate(() => window.watson.dismiss())
+  await reset({ keep: true })
+  // A send waiting for its OK, then "that's the wrong ChatGPT": Watson calls it off itself.
+  await talk('Ask ChatGPT to email my boss that I am running late')
+  await overlay.waitForSelector('.confirm .btn.primary', { timeout: 15_000 })
+  await overlay.evaluate(() => window.watson.ask("That's the wrong ChatGPT"))
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).confirm, 10_000)
+  assert((await overlay.evaluate(() => window.watson.getState())).jobs.some((j) => j.status === 'failed' && /Cancelled/.test(j.error ?? '')), 'the waiting send was not called off')
+  await overlay.evaluate(() => window.watson.dismiss())
+  // A shift report routine: the question, a long dictation, written up, reviewed, copied.
+  await reset({ keep: true })
+  await app.evaluate(() => globalThis.__watsonCapture?.({ title: 'Shift report', question: 'Shift report today, sir?', agent: 'watson', instruction: 'Bullet points please.' }))
+  await overlay.waitForSelector('.capture-offer .btn.primary', { timeout: 8000 })
+  await shot('160-capture-question')
+  await overlay.click('.capture-offer .btn.primary')
+  await until(async () => (await helper('/state')).listening, 6000)
+  const listen = (await helper('/state')).listens.at(-1)
+  assert((listen?.silence ?? 0) >= 10, `the mic would cut you off: ${JSON.stringify(listen)}`)
+  await helper('/say', { text: 'I tutored three elders in grammar and reviewed lesson four, need to send the practice sheet' })
+  await overlay.waitForSelector('.confirm .btn.primary:has-text("Copy")', { timeout: 15_000 })
+  await shot('161-capture-review')
+  await overlay.click('.confirm .btn.primary')
+  const clip = await until(async () => {
+    const t = await app.evaluate(({ clipboard }) => clipboard.readText())
+    return /Tutored three elders/.test(t) ? t : null
+  }, 6000)
+  assert(clip.includes('- '), 'not bullet points')
+  return 'ChatGPT (work) answered in the background in its named chat; "wrong ChatGPT" called off the waiting send; the shift report went question → dictation → review → clipboard'
+})
+
 await scenario('Secrets are hidden before they reach the model', async () => {
   const key = 'sk-ant-api03-' + 'Zx9'.repeat(10)
   const before = (await apiRequests()).length

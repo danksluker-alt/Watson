@@ -25359,3 +25359,18 @@ button.tb-row:hover,
   color: #ff8a80;
   background: rgba(255, 90, 80, 0.12);
 }
+/* A capture routine's question ("Shift report today, sir?") and Watson's offer to make one. */
+.card.capture-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.capture-q {
+  font: 600 15px/1.35 var(--display);
+}
+.capture-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}

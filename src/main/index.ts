@@ -34,7 +34,7 @@ import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
 import { macControl } from './tools/mac'
 import { appScript, osascript, runOs, asString } from './tools/os'
-import type { AutomationItem, CalEvent } from '@shared/types'
+import type { AgentTarget, AutomationItem, CalEvent } from '@shared/types'
 import { spokenDuration, timerName, timers as timerStore } from './timers'
 import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
@@ -52,7 +52,7 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, isAiApp, reconcileInstalled, withModes } from '@shared/aiApps'
+import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
@@ -95,8 +95,11 @@ import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type 
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
-import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
+import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady, spotifyTransfer } from './spotifyApi'
 import { matchVideo } from '@shared/video'
+import { captureQuestion, capturePrompt, captureSuggestion, clock12, defaultInstruction, parseCapture, REPORT, type CaptureOffer, type CaptureSpec } from '@shared/capture'
+import { chromeAsk } from './chromeChat'
+import { askAgentCli } from './backgroundAi'
 import { controlVideo } from './tools/video'
 import { looksForeign } from '@shared/language'
 import { isClientId, type SpotifyKind } from '@shared/spotify'
@@ -2029,6 +2032,7 @@ async function prompterFromNote(name: string): Promise<{ words: number; title: s
   return { words: note.text.split(/\s+/).filter(Boolean).length, title: note.title }
 }
 // The e2e run opens it with a script (false closes it).
+if (INVISIBLE) Object.assign(globalThis, { __watsonCapture: (spec: CaptureSpec) => offerCapture(spec) })
 if (INVISIBLE) Object.assign(globalThis, { __watsonPrompter: (text?: string | false, title?: string) => (text === false ? closePrompter() : void openPrompter(text ? { text, title } : undefined)) })
 
 // ---------------- Voice flow ----------------
@@ -2345,6 +2349,7 @@ function stopListening(cancel: boolean) {
 }
 
 function goIdle() {
+  captureNow = null
   // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
   if (liveTalk) console.log(`[watson] live talk ended (${(new Error().stack ?? '').split('\n')[2]?.trim().split(' ')[1] ?? '?'})`)
   clearTimer('noSpeech')
@@ -2795,6 +2800,13 @@ function onHelperEvent(e: HelperEvent) {
       if (pttListen && ptt.kind !== 'idle') ptt = pttIdle()
       pttListen = false
       e = { ...e, text: applyWordbook(e.text, book, { snippets: store.state.capture === 'review' }) }
+      // A capture routine's dictation: written up by the AI, never put in the draft.
+      if (captureNow) {
+        const spec = captureNow
+        captureNow = null
+        void processCapture(spec, e.text)
+        break
+      }
       if (store.state.capture === 'review') appendDraft(e.text)
       // In a live mode (a quiz, a tutor) what's said after Watson's question is the answer, not side talk.
       // Heard without the key: the model may answer <silent> when it clearly wasn't for Watson. In live talk that never
@@ -3254,7 +3266,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return store.activity(t)
     },
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
-    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames) => {
+    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames, chatTitle) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       // The files first: the picker may open (an unclear "my resume"), and nothing is sent without them.
       const { files, note: fileNote } = await filesFor(fileNames)
@@ -3267,7 +3279,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
       const hint = skillHint(agent, matchSkills(prompt, skills.list().filter((k) => !k.builtIn), 2))
-      const { note, job } = await delegations.start(agent, hint ? `${prompt}\n\n${hint}` : prompt, sensitive, { chat, attach, screenshot, context, files })
+      const { note, job } = await delegations.start(agent, hint ? `${prompt}\n\n${hint}` : prompt, sensitive, { chat, attach, screenshot, context, files, ...(chatTitle?.trim() ? { chatTitle: chatTitle.trim() } : {}) })
       started.push(job.jobId)
       // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
@@ -3328,11 +3340,50 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     confirm: (title, body, actionLabel, extra) => confirm(title, body, actionLabel, extra),
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
     spotifyPlay: (query, kind) => playSpotifyNow(query, kind, (b) => host.addBlocks(b)),
+    spotifyDevice: (name) => spotifyTransfer(name),
+    addAccount: (ai, label, account) => {
+      const r = accountAgent(getSettings().agents, ai, label, account)
+      if (!r) return `Not added: ${ai} isn't one of the AIs with a website Watson knows.`
+      setSettings({ agents: r.agents })
+      console.log('[watson] a second AI account was added')
+      return `Added ${r.agent.name} for ${r.agent.account}: "${r.agent.aliases?.[1] ?? r.agent.name}" now goes there, in the background in Chrome. The first time, ChatGPT opens in Chrome for them to sign in with that account; after that nothing opens.`
+    },
+    cancelPending: () => {
+      // Everything waiting for an OK, and hand-offs not typed yet: called off at once (nothing is sent).
+      let n = 0
+      for (const c of [...confirmQueue]) {
+        confirms.get(c.id)?.(false)
+        n++
+      }
+      const pending = store.state.confirm
+      if (pending) {
+        confirms.get(pending.id)?.(false)
+        n++
+      }
+      for (const p of [...chatPicks.values()]) {
+        p.resolve(null)
+        n++
+      }
+      // A hand-off's own Send card was counted above: its job is the same send, not another one.
+      let jobs = 0
+      for (const j of store.state.jobs) if (delegations.cancelJob(j.jobId)) jobs++
+      n = Math.max(n, jobs)
+      if (store.state.held) store.set({ held: false })
+      console.log(`[watson] called off ${n} waiting send(s)`)
+      return n ? `Called off ${n === 1 ? 'the waiting send' : `${n} waiting sends`}: nothing was sent.` : 'Nothing was waiting to be sent.'
+    },
     viaConnector: async (serviceId, request, wanted) => {
       const service = serviceOf(serviceId)
       if (!service) return `Not sent: I don't know “${serviceId}”. Say which app it is.`
-      const ais = getSettings().agents.filter((a) => a.enabled && CONNECTOR_AIS.includes(a.id))
-      const agent = (wanted ? ais.find((a) => a.id === wanted.toLowerCase() || a.name.toLowerCase() === wanted.toLowerCase()) : undefined) ?? ais.sort((a, b) => CONNECTOR_AIS.indexOf(a.id) - CONNECTOR_AIS.indexOf(b.id))[0]
+      // Connector AIs, second accounts included ("ChatGPT (work)" is a ChatGPT too).
+      const baseId = (a: AgentTarget) => (a.account ? (assistantOfAgent(a)?.id ?? a.id) : a.id)
+      const ais = getSettings().agents.filter((a) => a.enabled && CONNECTOR_AIS.includes(baseId(a)))
+      // The account the request names ("my train.missionary.org calendar", "my work ChatGPT") picks its agent.
+      const byAccount = agentForAccount(ais, `${request} ${wanted ?? ''}`)
+      const agent =
+        byAccount ??
+        (wanted ? matchAgent(ais, wanted) : undefined) ??
+        ais.filter((a) => !a.account).sort((a, b) => CONNECTOR_AIS.indexOf(a.id) - CONNECTOR_AIS.indexOf(b.id))[0]
       if (!agent) return `Not sent: Claude or ChatGPT needs to be one of their AIs for this (Settings → AI agents), with ${service.connector} connected there.${service.id === 'google_calendar' ? ' Or, if they add that Google account to the Mac (System Settings → Internet Accounts), Watson can change its calendar itself.' : ''}`
       // Which account the page in front shows, so the AI can check it's working on the same one.
       let account: string | undefined
@@ -3830,6 +3881,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     if (offers.length) host.addBlocks(offers)
     const shown = turnPanel as Panel | null // set by tools during the turn
     history.addTurn({ mode, you: text, watson: reply.trim(), title: shown?.title, blocks: shown?.blocks })
+    // A write-up asked for again on another day ("shift report"): offer once to make it a routine, with the AI and chat
+    // this one went to.
+    const job = started.length ? store.state.jobs.find((j) => j.jobId === started[started.length - 1]) : undefined
+    maybeOfferRoutine(text, job?.agentId ?? 'watson', job?.chat && !/background/.test(job.chat) ? job.chat : undefined)
   } catch (e) {
     if (ac.signal.aborted) return
     const message = e instanceof BudgetError || e instanceof Error ? e.message : String(e)
@@ -4482,6 +4537,98 @@ function whenQuiet(maxMs: number): Promise<boolean> {
   })
 }
 
+// ---------------- Capture routines ("Shift report today, sir?") ----------------
+
+/** Questions on screen: a routine's ("Shift report today?") or Watson offering to make one (learn). */
+const captureOffers = new Map<string, { kind: 'run'; spec: CaptureSpec } | { kind: 'learn'; offer: CaptureOffer; agent: string; chat?: string }>()
+/** The routine whose dictation is being taken now: its final words go to processCapture, not the draft. */
+let captureNow: CaptureSpec | null = null
+
+/** At the routine's time: the question, in a quiet moment (never over you), with Yes / Not today. */
+function offerCapture(spec: CaptureSpec) {
+  const id = `cap-${Date.now()}`
+  captureOffers.set(id, { kind: 'run', spec })
+  announce(spec.question, { title: spec.title, blocks: [{ type: 'captureOffer', id, question: spec.question, yes: 'Yes, start', no: 'Not today' }] }, 'background')
+  console.log('[watson] capture: asked')
+}
+
+/** After a write-up request seen on two different days: offer once to make it a routine at the usual time. */
+function maybeOfferRoutine(text: string, agent: string, chat?: string) {
+  if (!REPORT.test(text)) return
+  const s = getSettings()
+  const offer = captureSuggestion(history.get().turns, Date.now(), s.captureOffered ?? [], automations.list().map((a) => a.label))
+  if (!offer) return
+  updateSettings({ captureOffered: [...(s.captureOffered ?? []), offer.title.toLowerCase()] })
+  const id = `learn-${Date.now()}`
+  captureOffers.set(id, { kind: 'learn', offer, agent, ...(chat ? { chat } : {}) })
+  const when = `${offer.repeat === 'weekdays' ? 'every weekday' : 'every day'} at ${clock12(offer.time)}`
+  const q = `Want me to ask you for your ${offer.title.toLowerCase()} ${when}?`
+  announce(q, { title: offer.title, blocks: [{ type: 'captureOffer', id, question: q, detail: 'You talk, it gets written up for you to check, then copied.', yes: 'Yes, every time', no: 'No thanks' }] }, 'background')
+  console.log('[watson] capture: offered to make it a routine')
+}
+
+function answerCapture(id: string, yes: boolean) {
+  const o = captureOffers.get(id)
+  captureOffers.delete(id)
+  if (!o) return
+  if (o.kind === 'learn') {
+    if (!yes) return dismiss()
+    const s = getSettings()
+    const spec: CaptureSpec = { title: o.offer.title, question: captureQuestion(o.offer.title, s.address, s.userName ?? ''), agent: o.agent, ...(o.chat ? { chat: o.chat } : {}), instruction: defaultInstruction(o.offer.title) }
+    try {
+      automations.add({ action: 'capture', value: JSON.stringify(spec), time: o.offer.time, repeat: o.offer.repeat, label: o.offer.title })
+    } catch (e) {
+      return store.set({ notice: e instanceof Error ? e.message : String(e), expanded: true })
+    }
+    const said = `Done. ${o.offer.repeat === 'weekdays' ? 'Every weekday' : 'Every day'} at ${clock12(o.offer.time)} I'll ask you. You can change it in Automations.`
+    store.set({ panel: null, reply: said, expanded: true })
+    console.log('[watson] capture: routine created')
+    return speakText(said)
+  }
+  if (!yes) return dismiss()
+  startCapture(o.spec)
+}
+
+/** The open mic for it: a long pause (12 s) or a click ends it, so you can think while you talk. */
+function startCapture(spec: CaptureSpec) {
+  if (store.state.phase !== 'idle') goIdle()
+  captureNow = spec
+  store.set({ panel: null, reply: '', capture: 'review', expanded: true, tucked: false })
+  console.log('[watson] capture: listening')
+  startListening('fresh', { silence: 12 })
+}
+
+/** What you said → the AI writes it up → you check and edit it → Copy puts it on the clipboard. */
+async function processCapture(spec: CaptureSpec, said: string) {
+  if (!said.trim()) return goIdle()
+  store.set({ phase: 'thinking', transcript: said, reply: '', panel: null, expanded: true })
+  const act = store.activity(`Writing your ${spec.title.toLowerCase()}`)
+  const prompt = capturePrompt(spec, said)
+  let text = ''
+  try {
+    const agent = getSettings().agents.find((a) => a.id === spec.agent && a.enabled)
+    if (agent?.account) text = await chromeAsk(agent.account, prompt, spec.chat)
+    else if (agent) text = (await askAgentCli(agent.id, prompt).catch(() => null))?.text ?? ''
+    // No AI to use in the background (or it gave nothing): Watson's own model writes it.
+    if (!text.trim()) text = (await brain.oneShot('You turn dictated notes into the finished document asked for. Keep every fact; never invent any.', prompt, 1400)).text
+  } catch (e) {
+    store.finishActivity(act, 'error')
+    // Nothing said is lost: the words wait as a draft in the pill.
+    store.set({ parked: { text: said, at: Date.now() }, phase: 'idle' })
+    const why = e instanceof Error ? e.message : String(e)
+    console.warn(`[watson] capture failed: ${why.slice(0, 120)}`)
+    return announce(`I couldn't write your ${spec.title.toLowerCase()}: ${why} Your words are kept in the pill.`, null, 'answer')
+  }
+  store.finishActivity(act, 'done')
+  store.set({ phase: 'idle' })
+  // The card shows the report itself: read it, change anything with Edit, then Copy.
+  const ok = await approve(`Your ${spec.title.toLowerCase()}`, text.trim(), 'Copy', { text: text.trim() })
+  if (!ok) return
+  clipboard.writeText((ownClip = ok.text))
+  flashPill('copy', 'Copied · ready to paste')
+  console.log('[watson] capture: copied')
+}
+
 async function runAutomation(a: AutomationItem) {
   console.log(`[watson] automation due: ${a.action}`)
   try {
@@ -4511,6 +4658,11 @@ async function runAutomation(a: AutomationItem) {
       announce(a.value ?? a.label, null, 'background')
     } else if (a.action === 'send') {
       await runScheduledSend(a)
+    } else if (a.action === 'capture') {
+      const spec = parseCapture(a.value)
+      if (!spec) return console.warn('[watson] capture automation without a spec')
+      if (!(await whenQuiet(2 * 3600_000))) return console.log('[watson] capture skipped: never a quiet moment')
+      offerCapture(spec)
     } else if (a.action === 'ask') {
       // A request on a schedule ("Share today's scripture"): run like a typed one, in a quiet moment, never over you.
       if (!(await whenQuiet(2 * 3600_000))) {
@@ -5833,6 +5985,7 @@ function registerIpc() {
   })
   ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
   // Typed in the Conversation or the side panel with files or pictures: they go with this request, like a drop on the notch.
+  ipcMain.on('capture:answer', (_e, id: unknown, yes: unknown) => answerCapture(String(id), yes === true))
   ipcMain.on('ui:askFiles', (_e, text: unknown, paths: unknown, about?: unknown) => {
     const files = (Array.isArray(paths) ? paths : [])
       .slice(0, 5)

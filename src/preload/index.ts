@@ -150,6 +150,7 @@ const api: WatsonAPI = {
   openVoiceSettings: () => ipcRenderer.send('ui:openVoiceSettings'),
   ask: (text, about) => ipcRenderer.send('ui:ask', text, about),
   askFiles: (text, paths, about) => ipcRenderer.send('ui:askFiles', text, paths, about),
+  captureAnswer: (id: string, yes: boolean) => ipcRenderer.send('capture:answer', id, yes),
   lastScreenshot: () => ipcRenderer.invoke('drop:lastShot'),
   cancel: () => ipcRenderer.send('ui:cancel'),
   dismiss: () => ipcRenderer.send('ui:dismiss'),

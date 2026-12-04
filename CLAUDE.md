@@ -1517,3 +1517,21 @@
   page pixels (`/ layout.scale`); the Prompter tab keeps its draft (`prompterDraft`) and Esc in it doesn't close the
   toolbox; the shelf's Clear asks first; the big notch shadow is only for panel/toolbox/prompter; a second language equal
   to the new main one is cleared; Spotify status refreshes after a Client ID change (`SPOTIFY_CHANGED`).
+- Second AI accounts (`ai_account` tool → `accountAgent` in shared/aiApps.ts): "ChatGPT (work)" = AgentTarget with
+  `account` (email or domain), id `chatgpt-work`, aliases "my work ChatGPT"…; never folded or reconciled into the main
+  agent. Hand-offs to it run in Chrome in the background (`chromeAsk` in src/main/chromeChat.ts): the chatgpt.com tab whose
+  session (`/api/auth/session`) is that account, a sidebar chat by title (`chat_title` on `delegate`) or a new chat, text
+  set and Send clicked by page script, the answer read when the Stop button is gone; a window comes forward only to sign
+  in. Needs Chrome's View → Developer → Allow JavaScript from Apple Events (said when off). `via_connected_ai` picks the
+  agent whose account the request names (`agentForAccount`). e2e: `__watsonChrome`.
+- `cancel_pending` tool (host.cancelPending): calls off Send cards, chat picks and untyped hand-offs at once ("wrong
+  ChatGPT"). The system prompt: never stop at "I can't" (offer the closest thing or the step that makes it possible), and
+  ask which account when an AI has several and it's unclear or a named chat isn't found.
+- Spotify device: `music` action `device` → `spotifyTransfer(name)` (Web API transfer; Premium; lists the speakers it sees).
+- Capture routines (shared/capture.ts, index.ts "Capture routines"): automation action `capture` (value = CaptureSpec:
+  title, question, agent, chat?, instruction). At its time, in a quiet moment, the question with a `captureOffer` block
+  (Yes / Not today; IPC `capture:answer`); Yes → a 12 s-silence review listen whose final goes to `processCapture` (not the
+  draft): the agent (Chrome account, CLI/API, else `brain.oneShot`) writes it up from `capturePrompt`, `approve()` shows
+  the text (editable, button Copy), Copy → clipboard. `maybeOfferRoutine` after a model turn: a write-up request (`REPORT`)
+  on 2+ days in 3 weeks → offer once (`captureOffered`) at the median time, weekdays when all were. The automation tool
+  creates one by voice (`do: 'capture'`, ai, chat, instruction). e2e seam `__watsonCapture(spec)`.

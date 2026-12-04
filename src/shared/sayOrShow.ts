@@ -24,6 +24,8 @@ export function blockText(b: Block): string {
       return [b.columns.join(' '), ...b.rows.map((r) => r.join(' '))].join(' ')
     case 'stats':
       return b.items.map((i) => `${i.label} ${i.value}`).join(' ')
+    case 'captureOffer':
+      return `${b.question} ${b.detail ?? ''}`
     default:
       return ''
   }
