@@ -20,3 +20,23 @@ test('a notch without a camera is as deep as the menu bar', () => {
   assert.equal(notchFace(24), 18)
   assert.equal(notchFace(40), 24)
 })
+
+test('in proportion to the Mac: wings and widths follow the notch or menu bar depth', async () => {
+  const { notchCorners, notchBase } = await import('../src/shared/notchSize.ts')
+  // A 32 pt housing keeps the measured design; a deeper one gets proportionally wider wings.
+  assert.deepEqual(notchWidths(185, 32), notchWidths(185))
+  assert.ok(notchWidths(185, 38).rest > notchWidths(185, 32).rest)
+  // Without a housing: as wide as a notch would be for that menu bar (24 pt → 150), never absurd.
+  assert.equal(notchWidths(0, 24).rest, 150)
+  assert.ok(notchWidths(0, 37).rest > 200 && notchWidths(0, 37).rest <= 210)
+  assert.equal(notchWidths(0, 10).rest, 150)
+  // Corners: 14 / 6 at 32 pt deep, smaller on a shallower bar, never more than half the depth.
+  const c = notchCorners(32)
+  assert.equal(c.rest, 14)
+  assert.equal(c.shoulder, 6)
+  assert.equal(c.open, 24)
+  for (const d of [18, 24, 32, 38, 44]) assert.ok(notchCorners(d).hover <= (d + 4) / 2, `depth ${d}`)
+  // The housing's own depth wins (a lowered full-screen menu bar never reshapes it); else the menu bar's.
+  assert.equal(notchBase({ housing: 185, housingDepth: 32, bar: 0 }), 32)
+  assert.equal(notchBase({ housing: 0, bar: 24 }), 24)
+})

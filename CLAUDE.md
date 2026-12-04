@@ -1418,3 +1418,10 @@
   at 7" / "this evening at 8" = PM, "tomorrow morning at 9" = AM; short weekdays only after on/by/this/next ("sat" in "SAT
   prep" is no date). `calculate` leaves "3/4", "2024-25" and 1-800 numbers alone. Today/Toolbox boxes keep the words until
   the add succeeds, ignore a double Enter and IME Enter.
+- Notch in proportion to the Mac (`src/shared/notchSize.ts`): `notchBase(layout)` = the camera housing's own depth
+  (`layout.housingDepth`, the safe-area top, never grown by a lowered full-screen menu bar), else the menu bar's.
+  `notchWidths(housing, depth)`: wings `NOTCH_WING × depth/32` (44 at 32 pt), peek wings likewise; without a housing
+  rest = depth × 6.25 (150 for a 24 pt bar, 140–210; unknown depth = 150). `notchCorners(depth)`: lower corners 0.44 ×
+  depth (14 at 32), hover +1, compact 0.69, open 0.75, shoulders 0.19 (6) / 0.5 open, passed to CSS as `--sh-rest`/
+  `--sh-open` (→ `--notch-sh`) and the real notch's slot inset `--pair-pad` (radius − 14). Overlay, the dashboard tab
+  (Home.tsx) and the side window's anchor all use these.

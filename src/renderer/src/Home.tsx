@@ -13,7 +13,7 @@ import { pastBlocks } from '@shared/waiting'
 import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
 import { Mascot } from './components/Mascot'
-import { notchWidths } from '@shared/notchSize'
+import { notchBase, notchWidths } from '@shared/notchSize'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
 import { Blocks } from './widgets/Blocks'
@@ -352,9 +352,10 @@ export function HomePage() {
   // overlay shows it, and the face's room at the end of a pill with words.
   const tabFace = st?.face !== false
   const tabHousing = tabNotch ? (st?.layout.housing ?? 0) : 0
-  const tabRealNotch = notchWidths(tabHousing).min > 0
+  const tabWidths = notchWidths(tabHousing, tabNotch && st ? notchBase(st.layout) : undefined)
+  const tabRealNotch = tabWidths.min > 0
   // A real notch is never narrower than the camera housing plus its wings, even with words in it.
-  const tabW = tabNotch && tabRound ? notchWidths(tabHousing).rest : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? notchWidths(tabHousing).rest : 0)
+  const tabW = tabNotch && tabRound ? tabWidths.rest : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? tabWidths.rest : 0)
   // You tapped the tab (or called Watson) with the dashboard open: the island opens from the tab's own spot, so the
   // tab keeps its shape under it (still joined to the dashboard) and lets its contents go, so nothing shows through.
   const tabTalking = Boolean(st?.homeAttached) && st != null && modeOf(st) !== 'pill'

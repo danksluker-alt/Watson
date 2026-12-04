@@ -6,7 +6,7 @@ import type { MenuEntry } from '@shared/menus'
 import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
 import { moodOf } from '@shared/mascot'
-import { notchDepth, notchFace, notchWidths } from '@shared/notchSize'
+import { notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -38,9 +38,9 @@ const SPRING = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9
 // island reads as part of the Mac. Only the pointer arriving or leaving gets a little life (HOVER). Reduce Motion: a
 // short ease. Growing goes wide first, then tall; shrinking folds up first, then narrows, like a sheet being put away.
 const OPEN = { type: 'spring' as const, visualDuration: 0.42, bounce: 0 }
-// A notch's lower corners, in one place: rounder than before (closed 14, open 24), the shoulders where it meets the
-// screen's edge are CSS (--notch-sh: 6 closed, 16 open). A notch around a real camera keeps its own (half its depth).
-const NOTCH_RADIUS = { rest: 14, hover: 15, compact: 22, open: 24 }
+// A notch's lower corners and the shoulders where it meets the
+// screen's edge are CSS (--notch-sh from --sh-rest / --sh-open). All of them come from `notchCorners`: in proportion to
+// the Mac's own notch depth (or its menu bar's), the way Apple draws the camera notch.
 const HOVER = { type: 'spring' as const, visualDuration: 0.34, bounce: 0.28 }
 const QUIET = { duration: 0.15, ease: [0.4, 0, 0.2, 1] as const }
 type IslandMove = 'open' | 'hover' | 'reduced'
@@ -783,7 +783,9 @@ export function Overlay() {
   const notchHover = notch && mode === 'pill' && hover && !s.arranging
   const pillText = shown?.text ?? 'Watson'
   // The count badge beside the words takes its own room (16 + gap).
-  const nw = notchWidths(notch ? s.layout.housing : 0)
+  const base = notch ? notchBase(s.layout) : undefined
+  const nw = notchWidths(notch ? s.layout.housing : 0, base)
+  const NOTCH_RADIUS = notchCorners(base)
   // Without a camera housing the notch is as deep as the menu bar (it reads as part of it), 4 pt more hovered.
   const nd = notchDepth(s.layout.bar)
   // A notch that wraps a real camera housing (nw.min > 0) vs the compact one drawn on Macs without it.
@@ -891,7 +893,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (wings || !circle ? (notchHover ? 18 : 16) + 2 : notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -961,7 +963,7 @@ export function Overlay() {
           })()
         }}
         initial={false}
-        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined }}
+        style={{ ...(up ? { bottom: 4, top: 'auto', transformOrigin: '50% 100%' } : { top: notch ? 0 : 4, bottom: 'auto', transformOrigin: '50% 0%' }), pointerEvents: veiled || handedOver ? 'none' : undefined, ...(notch ? { '--sh-rest': `${NOTCH_RADIUS.shoulder}px`, '--sh-open': `${NOTCH_RADIUS.shoulderOpen}px`, '--pair-pad': `${Math.max(2, NOTCH_RADIUS.rest - 14)}px`, '--pair-pad-hover': `${Math.max(3, NOTCH_RADIUS.hover - 14)}px` } : {}) } as CSSProperties}
         // Handed over to the dashboard: the pill hides (and comes back) on the very frame the dashboard's own
         // drawing of it appears (or folds back into it), so there's one pill on screen at all times.
         animate={veiled ? veil : { left, width, height, ...corners, y: 0, scale: hold.holding ? 1.08 : 1, opacity: handedOver ? 0 : 1 }}

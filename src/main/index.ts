@@ -97,7 +97,7 @@ import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
 import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady } from './spotifyApi'
 import { isClientId } from '@shared/spotify'
-import { notchDepth, notchWidths } from '@shared/notchSize'
+import { notchBase, notchDepth, notchWidths } from '@shared/notchSize'
 import { characterOf, characterPace, characterVoice, CHARACTERS } from '@shared/voiceCharacters'
 import { blockWaits } from '@shared/waiting'
 import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnectPage, notConnected, serviceOf, type Service } from '@shared/connectors'
@@ -1115,7 +1115,7 @@ function overlayPlacement(): { bounds: Electron.Rectangle; layout: IslandLayout 
     // A full-screen menu bar that came down: the notch doesn't move, it grows taller from the top edge
     // (its extra depth is `cap`), so it is always joined to the edge, even if the bar goes up first.
     const cap = (notchInsets.get(display.id) ?? 0) + menubarDown
-    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0, housing: notchHousings.get(display.id) ?? 0, bar } }
+    return { bounds: { x: wx, y: b.y, width: b.width, height: Math.min(OVERLAY_H, b.height) }, layout: { centerX: Math.round(b.width / 2), dir: 'down', notch: true, cap: cap > 0 ? Math.max(cap, menubarDown ? 0 : bar) : 0, housing: notchHousings.get(display.id) ?? 0, housingDepth: notchInsets.get(display.id) ?? 0, bar } }
   }
   const { display, x, y } = pillAnchor()
   const wa = display.workArea
@@ -1137,7 +1137,7 @@ function placeOverlay() {
   const { bounds, layout } = overlayPlacement()
   if (!glide) win.setBounds(store.state.veiled ? veiledBounds() : bounds)
   const cur = store.state.layout
-  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing || cur.bar !== layout.bar) store.set({ layout })
+  if (cur.centerX !== layout.centerX || cur.dir !== layout.dir || cur.notch !== layout.notch || cur.cap !== layout.cap || cur.housing !== layout.housing || cur.housingDepth !== layout.housingDepth || cur.bar !== layout.bar) store.set({ layout })
 }
 
 // ---------------- Hide Watson ----------------
@@ -1477,7 +1477,7 @@ const companion = new Companion(
     const p = pillAnchorOnScreen()
     if (!p) return null
     // The resting notch's own size, so the side window grows out of it and folds back into it exactly.
-    const w = p.notch ? notchWidths(store.state.layout.housing).rest : 160
+    const w = p.notch ? notchWidths(store.state.layout.housing, notchBase(store.state.layout)).rest : 160
     return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: w, height: Math.max(30, Math.round(p.bottom - p.top)) }
   },
   (open) => {

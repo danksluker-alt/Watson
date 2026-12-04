@@ -11507,18 +11507,19 @@ html[data-view='home'] #root,
   background: linear-gradient(180deg, #000 0%, #0b0b0d 40%, rgba(13, 13, 15, 0.98) 100%);
 }
 /* Concave shoulders where it meets the edge, so it flows out of the screen's top. They grow with the island
-   (6 px at rest, 16 px open), so an open notch reads as one liquid shape with the screen's edge. */
+   (--sh-rest at rest, --sh-open open: 6 and 16 px for a 32 pt notch, in proportion to the Mac's own notch depth;
+   set by Overlay.tsx from notchCorners), so an open notch reads as one liquid shape with the screen's edge. */
 @property --notch-sh {
   syntax: '<length>';
   inherits: true;
   initial-value: 6px;
 }
 .island.notch {
-  --notch-sh: 6px;
+  --notch-sh: var(--sh-rest, 6px);
   transition: --notch-sh 0.42s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .island.notch:not([data-mode='pill']) {
-  --notch-sh: 16px;
+  --notch-sh: var(--sh-open, 16px);
 }
 .island.notch::before,
 .island.notch::after {
@@ -16010,16 +16011,17 @@ html[data-appearance='glass'] .card {
   right: 68px;
 }
 /* Beside a real camera notch the island is only as deep as the camera: the slots sit concentric with its lower corners
-   (radius 18 at rest, 20 hovered, so 4 and 6 pt in), the camera between them. */
+   (--pair-pad = corner radius − 14, set by Overlay.tsx from notchCorners; 4 and 6 pt are the fallbacks), the camera
+   between them. */
 .island-content > .pill .pill-core.pair {
   max-width: none;
 }
 .island.notch-wings .pill-core.pair {
-  padding: 0 4px;
+  padding: 0 var(--pair-pad, 4px);
   transition: padding 0.4s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .island.notch-wings .pill.quick .pill-core.pair {
-  padding: 0 6px;
+  padding: 0 var(--pair-pad-hover, 6px);
 }
 /* The face in the orb's place: no orb glow behind it. */
 .pill-orb.pill-mark::before {

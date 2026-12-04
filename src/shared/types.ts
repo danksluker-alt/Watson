@@ -443,7 +443,7 @@ export type PillPlace = { displayId: number; label?: string; fx: number; fy: num
 /** notch: the island hangs from the screen's top edge; cap = the height of a real camera notch (0 if none). */
 /** housing = the camera housing's width in points (0 = none): the notch island is at least that wide. */
 /** bar: the menu bar's height on the notch's display (a notch without a camera is that deep at rest). */
-export type IslandLayout = { centerX: number; dir: 'down' | 'up'; notch?: boolean; cap?: number; housing?: number; bar?: number }
+export type IslandLayout = { centerX: number; dir: 'down' | 'up'; notch?: boolean; cap?: number; housing?: number; bar?: number; /** The camera housing's own depth (safe area top), without a lowered menu bar. */ housingDepth?: number }
 
 /** Short facts for the idle pill, refreshed in the background from free local sources. */
 /** What the pill can show on its own: the next event, when it's close. */

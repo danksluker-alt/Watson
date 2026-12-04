@@ -2124,7 +2124,8 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
       // Hovered: no extra buttons; the orb's slot is the dashboard button and the face is the live button, mirrored.
       const real = await hoverNotch('98j-notch-housing-hover')
       assert(!real.dash && !real.live && real.pairDash && real.pairLive && !real.marks.some((x) => x.orb), `a real notch's corners: ${JSON.stringify(real)}`)
-      assert(Math.abs(real.pairDash.l - real.island.l - (real.island.r - real.pairLive.r)) < 2, `the corners aren't mirrored: ${JSON.stringify(real)}`)
+      // Centres, not edges: the dashboard button's one-shot pop-in can sit at its first frame in a hidden test window.
+      assert(Math.abs(real.pairDash.c - real.island.l - (real.island.r - real.pairLive.c)) < 2, `the corners aren't mirrored: ${JSON.stringify(real)}`)
       // At rest it is exactly as deep as the camera (32 pt here): nothing hangs below the hardware notch.
       let restH = 0
       await until(async () => (restH = await overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().height))) === 32, 3000, 100).catch(() => {})
