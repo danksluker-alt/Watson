@@ -4166,9 +4166,14 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93e-today-calendars.png') })
   await win.keyboard.press('Escape')
   await win.waitForSelector('.cal-event:has-text("Team standup")', { timeout: 8000 })
-  await win.waitForSelector('.moment-card.class:has-text("HIST 201")', { timeout: 8000 })
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-moment.png') })
-  await win.click('.moment-card .moment-go')
+  // The suggestions pill: coloured icons for what fits now (the class on now), opened into rows with Start and ×.
+  await win.waitForSelector('.sg .sg-pill:has-text("HIST 201")', { timeout: 8000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-suggest.png') })
+  await win.click('.sg .sg-pill')
+  await win.waitForSelector('.sg-row .sg-go:has-text("Record")', { timeout: 3000 })
+  await sleep(350)
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f2-today-suggest-open.png') })
+  await win.click('.sg-row .sg-go:has-text("Record")')
   // Online or in person decides where the sound comes from: Watson asks, for that class.
   await overlay.waitForSelector('.rec-ask .rq-for:has-text("HIST 201")', { timeout: 5000 })
   assert((await overlay.textContent('.rec-ask .rq-title')).includes('online or in person'), 'no online / in person question')

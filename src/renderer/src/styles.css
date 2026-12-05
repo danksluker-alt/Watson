@@ -28310,3 +28310,240 @@ html[data-appearance='glass'] .satellite {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Today's suggestions: a pill with overlapping coloured icons and one line; opened, a row each with Start and ×. */
+.sg {
+  --sg-tint: 120, 140, 255;
+  margin-bottom: 14px;
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(var(--sg-tint), 0.16), transparent 60%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015)),
+    var(--card);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    0 8px 24px rgba(0, 0, 0, 0.2);
+  -webkit-app-region: no-drag;
+  transition: box-shadow 0.2s;
+}
+.sg[data-area='school'] {
+  --sg-tint: 255, 159, 10;
+}
+.sg[data-area='work'] {
+  --sg-tint: 10, 132, 255;
+}
+.sg[data-area='other'] {
+  --sg-tint: 48, 209, 88;
+}
+.sg * {
+  -webkit-app-region: no-drag;
+}
+.sg-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 14px 9px 10px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: var(--label);
+  text-align: left;
+  cursor: default;
+}
+.sg-pill:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.7);
+  outline-offset: -2px;
+}
+.sg-stack {
+  display: flex;
+  flex: none;
+  padding-left: 2px;
+}
+.sg-stack-item {
+  position: relative;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2.5px #1c1c1f;
+  transition: margin 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.sg-stack-item + .sg-stack-item {
+  margin-left: -9px;
+}
+.sg-pill:hover .sg-stack-item + .sg-stack-item {
+  margin-left: -5px;
+}
+.sg-line {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sg-chev {
+  flex: none;
+  color: var(--label-2);
+  display: grid;
+  place-items: center;
+}
+.sg-disc {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(160deg, var(--d1), var(--d2));
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.sg-disc.i-record { --d1: #ff7a66; --d2: #e8402f; }
+.sg-disc.i-join { --d1: #4fe07a; --d2: #1fa84a; }
+.sg-disc.i-late { --d1: #ffb84a; --d2: #f08a00; }
+.sg-disc.i-homework { --d1: #ffd84a; --d2: #e9a800; color: #3a2a00; }
+.sg-disc.i-followup { --d1: #5aa9ff; --d2: #2a6fe8; }
+.sg-disc.i-notes { --d1: #ffe27a; --d2: #f2b600; color: #3a2a00; }
+.sg-disc.i-prep { --d1: #d39bff; --d2: #9a4ee0; }
+.sg-disc.i-due { --d1: #7ee0ff; --d2: #2aa6d8; }
+.sg-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px;
+}
+.sg-row {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 6px 9px 4px;
+  border-radius: 14px;
+  overflow: hidden;
+  transition: background 0.16s;
+}
+.sg-row + .sg-row {
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+}
+.sg-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.sg-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sg-text > b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sg-text > span {
+  font-size: 12px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sg-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sg-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--glass-dark, rgba(255, 255, 255, 0.1));
+  box-shadow: var(--glass-rim, inset 0 0 0 0.5px rgba(255, 255, 255, 0.14));
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+  transition: background 0.16s, transform 0.12s;
+}
+.sg-go:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.sg-go:active {
+  transform: scale(0.96);
+}
+.sg-go.rec i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 6px rgba(255, 69, 58, 0.7);
+}
+.sg-x {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: none;
+  color: var(--label-2);
+  opacity: 0.6;
+  cursor: default;
+  transition: opacity 0.16s, background 0.16s;
+}
+.sg-x::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.sg-row:hover .sg-x,
+.sg-x:focus-visible {
+  opacity: 1;
+}
+.sg-x:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.sg-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.sg-box input {
+  flex: 1 1 220px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  color: var(--label);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.sg-box input:focus {
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.7);
+}
+.sg-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #30d158;
+}
+.sg-err {
+  font-size: 11.5px;
+  color: #ff6b5e;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sg-stack-item {
+    transition: none;
+  }
+}

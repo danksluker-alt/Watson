@@ -1720,3 +1720,11 @@
   `sideLabels`: you = "Dan (me)", the other side = the one invitee's name, else "Others" (the call's sound is one
   stream; voices in it can't be told apart on the Mac). `summaryPrompt` lists the invitees and lets the AI name someone
   only when the transcript makes it clear.
+- Today suggestions (replaced the moment banner; the live recording card with Pause/Stop stays): pure `suggestionsNow`
+  (src/shared/suggestions.ts, tests/suggestions.test.ts; built on `momentNow`, no model call, ≤4, keys dismissed into
+  `today.dismissed`): class/meeting on now or within 10 min → Join (video link), Record (`askRecording`: online or in
+  person first), Running late (meetings, ≤10 min in: `ask` → the usual Send card); just ended (45 min) → Make notes (its
+  recording, if no notes yet), Any homework?/follow-ups? (an `AddBox` into School/Work), Draft a follow-up email (a draft,
+  never sent); nothing on → Get ready for the next one within the hour; reminders due today → Show. `area` school/work/other
+  tints the pill (`.sg[data-area]`). UI `SuggestPill` (Suggestions.tsx): `.sg-pill` with overlapping `.sg-disc`s and
+  `suggestLine`, opens (`Collapse`) to `.sg-row`s with `.sg-go` and `.sg-x`. Nothing fits = no pill.

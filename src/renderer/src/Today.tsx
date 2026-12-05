@@ -72,6 +72,8 @@ import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
 import { NotifyMenu } from './NotifyMenu'
+import { SuggestPill } from './Suggestions'
+import { suggestionsNow, type SuggestInput } from '@shared/suggestions'
 import {
   AgentsCard,
   BellOff,
@@ -166,6 +168,25 @@ export function TodayPage({
   const loadEvents = useCallback(() => void window.watson.todayEvents(4).then((r) => setEvents(r.events)), [])
   useReload(loadEvents, [loadEvents])
   const loadCals = useCallback(() => void window.watson.todayCalendars().then(setCals), [])
+  // For the suggestions: the newest recording (its notes, once its class or meeting is over) and what's due today.
+  const [lastRec, setLastRec] = useState<SuggestInput['lastRecording']>(null)
+  const [dueToday, setDueToday] = useState(0)
+  useEffect(() => {
+    const load = () =>
+      void window.watson.library().then((d) => {
+        const r = d.recordings.reduce<(typeof d.recordings)[number] | null>((a, b) => (!a || b.startedAt > a.startedAt ? b : a), null)
+        setLastRec(r ? { id: r.id, title: r.title, endedAt: r.startedAt + r.ms, hasNotes: d.items.some((c) => c.recordingId === r.id) } : null)
+      })
+    load()
+    return window.watson.onLibrary(load)
+  }, [])
+  useReload(() => {
+    void window.watson.todayReminders().then((r) => {
+      const end = new Date()
+      end.setHours(23, 59, 59, 999)
+      setDueToday(r.items.filter((x) => x.due && x.due <= end.getTime()).length)
+    }).catch(() => {})
+  }, [])
   useEffect(loadCals, [loadCals])
   useEffect(() => window.watson.refreshFocus(), [])
   // The clock moves only while something counts down (a timer, a recording), else once a minute.
@@ -242,6 +263,12 @@ export function TodayPage({
           return e ? { kind: s.recording!.kind === 'lecture' ? ('class' as const) : ('meeting' as const), event: e, key: 'rec', live: true, phase: 'live' as const } : null
         })()
       : null)
+  // Recording the class or meeting on now: its card with Pause and Stop. Otherwise, the suggestions pill.
+  const recordingHere = Boolean(s?.recording && shownMoment && s.recording.title === shownMoment.event.title)
+  const daySuggestions = useMemo(
+    () => (viewEvents ? suggestionsNow({ events: viewEvents, now: now.getTime(), view, dismissed: p.dismissed, recording: s?.recording ?? null, lastRecording: lastRec, dueToday }) : []),
+    [viewEvents, now, view, p.dismissed, s?.recording, lastRec, dueToday],
+  )
   const viewCals = (
     cals ? [...cals.apple.map((c) => ({ key: `apple:${c.name}` as CalendarKey, ...c })), ...cals.feeds.map((f) => ({ key: `feed:${f.id}` as CalendarKey, name: f.name, color: f.color }))] : []
   ).filter((c) => calendarShown(p, view, c.key))
@@ -555,11 +582,15 @@ export function TodayPage({
       )}
 
       <AnimatePresence initial={false}>
-        {shownMoment && !editing && (
-          <motion.div key={shownMoment.key} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.28 }}>
-            <MomentCard m={shownMoment} s={s} now={now} onDismiss={() => save({ ...p, dismissed: [...p.dismissed, shownMoment.key].slice(-20) })} />
+        {recordingHere && shownMoment && !editing ? (
+          <motion.div key={`rec-${shownMoment.key}`} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.28 }}>
+            <MomentCard m={shownMoment} s={s} now={now} onDismiss={() => save({ ...p, dismissed: [...p.dismissed, shownMoment.key].slice(-40) })} />
           </motion.div>
-        )}
+        ) : daySuggestions.length > 0 && !editing ? (
+          <motion.div key="suggest" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.28 }}>
+            <SuggestPill list={daySuggestions} onDismiss={(key) => save({ ...p, dismissed: [...p.dismissed, key].slice(-40) })} />
+          </motion.div>
+        ) : null}
       </AnimatePresence>
 
       <div className="today-cards" onDragOver={(e) => editing && e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => {

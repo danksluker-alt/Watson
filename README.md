@@ -337,6 +337,16 @@ card with their photo, number and the message as it will look (click it to edit)
 press **Send**. Messages sends it (iMessage, or a text message); WhatsApp opens the chat with the words in
 and sends. Several people with that name: Watson asks which.
 
+### Suggestions on Today
+
+When your day calls for it, a small pill at the top of Today shows a few coloured icons and one line ("Record HIST 201 ·
+1 more"). Click it to see each suggestion with **Start** and **×**. They follow your calendar: before or during a class
+or meeting (join the call, record it, say you're running late), right after one (make notes from the recording, add
+homework or follow-ups, draft a follow-up email), the next meeting within the hour (get ready), and reminders due today.
+Recording always asks first whether it's **online** (the call's sound and your mic, so your words and the others' stay
+apart, and the notes use the invitees' names where it's clear who spoke) or **in person** (the room). Anything that
+would send something shows Watson's usual OK card first. On a quiet day there's no pill at all.
+
 ## Library
 
 The dashboard's **Library** keeps what Watson made or kept for you, grouped by day: recordings (listen,
