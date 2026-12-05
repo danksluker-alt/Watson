@@ -1836,3 +1836,8 @@
   off (`reshadow`: one redraw after it settles; redrawing it every 16 ms made the motion stutter), and `homeFoldingUntil`
   keeps it the notch through the fold even if it loses focus. No blink after opening: the page-switch fade keeps its name
   with 0 s length while `.emerge`/`.fold` are on (setting `animation: none` restarted it when the class came off).
+- macOS played its own window "pop" (grow from ~98 %, a few points of movement, ~60 ms) whenever the panel showed or hid,
+  on top of the CSS grow/fold: that was the abrupt, jumpy look. `noWindowAnimation` (stationary.ts:
+  setAnimationBehavior: None) turns it off. `keepOnNotch` puts a notch's panel back whenever anything moves it (logged
+  "moved off the notch"). `watson://dashboard` opens the panel, `?close` puts it away (Shortcuts; also how to test motion
+  on the real Mac: sample the window with CGWindowListCopyWindowInfo while opening/closing).

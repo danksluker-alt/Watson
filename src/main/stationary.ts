@@ -156,3 +156,21 @@ export async function onActiveSpace(win: BrowserWindow): Promise<boolean | null>
     return null
   }
 }
+
+/** NSWindowAnimationBehaviorNone. */
+const NO_ANIMATION = 2
+/**
+ * No macOS window animation when the window shows or hides: AppKit's own "pop" (the window grows from ~98 % and
+ * shrinks back, moving a few points) played on top of the panel's grow and fold and made both look abrupt and jumpy.
+ */
+export async function noWindowAnimation(win: BrowserWindow): Promise<void> {
+  if (process.platform !== 'darwin' || process.env.WATSON_FAKE_OS || win.isDestroyed()) return
+  const o = await runtime()
+  if (!o || win.isDestroyed()) return
+  try {
+    const nswin = o.sendP(o.decodePtr(win.getNativeWindowHandle()), o.sel('window'))
+    if (nswin) o.setU(nswin, o.sel('setAnimationBehavior:'), NO_ANIMATION)
+  } catch (e) {
+    console.warn('[watson] could not turn off the window animation:', e instanceof Error ? e.message.slice(0, 120) : e)
+  }
+}

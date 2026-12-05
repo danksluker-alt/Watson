@@ -134,7 +134,7 @@ import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
-import { followActiveSpace, keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
+import { followActiveSpace, noWindowAnimation, keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
 import { emptyHeard, heardText, mergeHeard, withoutWake, type Heard } from '@shared/heardText'
 import { readable } from '@shared/linkText'
 import { VIDEO_ID, watchUrl } from '@shared/youtube'
@@ -173,8 +173,12 @@ const calendarFeeds = new CalendarFeeds()
 setLinkedCalendars((from, to) => calendarFeeds.events(from, to))
 let appleCalendars: { list: { name: string; color: string }[]; at: number } = { list: [], at: 0 }
 const peopleCache = new Map<string, { at: number; person: { name: string; found: boolean; full?: string; phone?: boolean; email?: boolean; photo?: string } }>()
-/** watson:// links: watson://focus?name=Work (a Shortcuts Focus automation), watson://focus?off. */
+/**
+ * watson:// links: watson://focus?name=Work (a Shortcuts Focus automation), watson://focus?off; watson://dashboard opens
+ * the panel (from a Shortcut, a keyboard tool), watson://dashboard?close puts it away.
+ */
 function openWatsonUrl(url: string): void {
+  if (/^watson:\/\/dashboard\b/i.test(url)) return void app.whenReady().then(() => toggleToolbox(!/[?&]close\b/i.test(url)))
   const focus = focusFromUrl(url)
   if (focus !== undefined) focusWatch.fromShortcut(focus)
 }
@@ -339,7 +343,22 @@ function homeTarget(win: BrowserWindow): { x: number; y: number; notch: boolean;
  * The dashboard was dragged: the pill (or circle) goes with it, staying on its top centre, so the two never come
  * apart. While dragging the overlay window just moves; on release the pill's new spot is saved. A notch never moves.
  */
+/**
+ * A notch's panel never moves: anything that moved it (macOS bringing it to the current desktop pushed it below the menu
+ * bar, where it hung loose, laid out as a plain window and closed with the quick fold) puts it straight back.
+ */
+function keepOnNotch(win: BrowserWindow): boolean {
+  if (win.isDestroyed() || INVISIBLE || getSettings().pillShape !== 'notch' || !win.isVisible()) return false
+  const t = homeTarget(win)
+  const b = win.getBounds()
+  if (!t || (Math.abs(b.x - t.x) <= 1 && Math.abs(b.y - t.y) <= 1)) return false
+  console.log(`[watson] the panel was moved off the notch (${b.x},${b.y} → ${t.x},${t.y}); put back`)
+  attachHome(win)
+  return true
+}
+
 function followHome(win: BrowserWindow, save: boolean) {
+  if (keepOnNotch(win)) return
   if (win.isDestroyed() || INVISIBLE || getSettings().pillShape === 'notch' || store.state.layout.dir === 'up' || !win.isVisible()) return sendAttached(win)
   const b = win.getBounds()
   const t = homeTarget(win)
@@ -488,8 +507,11 @@ function emergeHome(win: BrowserWindow, show: () => void) {
     shown = true
     ipcMain.removeListener('home:emerging', ready)
     show()
+    keepOnNotch(win)
     sendAttached(win)
     reshadow(win, 720)
+    // macOS may move it a moment after it shows (bringing it to this desktop): checked again while it opens.
+    for (const ms of [30, 120, 300]) setTimeout(() => keepOnNotch(win), ms)
   }
   const ready = (e: Electron.IpcMainEvent) => {
     if (e.sender === win.webContents) go()
@@ -1608,6 +1630,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   // Opened from another desktop, it comes to that desktop (it's kept hidden between uses and would otherwise pull you
   // back to the Space it was first shown on).
   void followActiveSpace(homeWin)
+  // Only our own grow and fold: no macOS pop on top of them.
+  void noWindowAnimation(homeWin)
   // The page may not be listening yet when it's first placed: tell it again once it has loaded.
   homeWin.webContents.on('did-finish-load', () => homeWin && sendAttached(homeWin))
   // The dashboard and the pill are one: dragging the dashboard carries the pill along (saved where it's let go).
@@ -1615,7 +1639,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   homeWin.setMovable(getSettings().pillShape !== 'notch')
   homeWin.on('move', () => homeWin && followHome(homeWin, false))
   homeWin.on('moved', () => homeWin && followHome(homeWin, true))
-  for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) homeWin.on(ev as 'show', () => homeWin && sendAttached(homeWin))
+  for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) homeWin.on(ev as 'show', () => homeWin && !keepOnNotch(homeWin) && sendAttached(homeWin))
   homeWin.on('resized', () => homeWin && sendAttached(homeWin))
   // Closing folds it back into the pill first.
   let folding = false
