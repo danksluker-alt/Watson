@@ -2869,6 +2869,9 @@ enum Apple {
             "editable": e.calendar?.allowsContentModifications ?? false, "recurring": e.hasRecurrenceRules,
         ]
         if let l = e.location, !l.isEmpty { o["location"] = l }
+        // Who else was invited (names only, never addresses): a recording of the meeting can name its people.
+        let people = (e.attendees ?? []).filter { !$0.isCurrentUser }.compactMap { $0.name?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains("@") }
+        if !people.isEmpty { o["people"] = Array(people.prefix(12)) }
         // Meeting links (Zoom, Meet, Teams…): the event's own URL and https links in its notes. Only addresses are
         // sent, never the notes' words; the app keeps only a video call's link.
         if let u = e.url, u.scheme == "https" { o["url"] = u.absoluteString }

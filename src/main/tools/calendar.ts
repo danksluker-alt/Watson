@@ -23,7 +23,7 @@ export function setLinkedCalendars(fn: typeof linked): void {
   linked = fn
 }
 
-type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string; id?: string; occ?: number; editable?: boolean; recurring?: boolean; url?: string; links?: string[] }
+type RawEvent = { title: string; start: number; end: number; allDay: boolean; calendar: string; color: string; location?: string; id?: string; occ?: number; editable?: boolean; recurring?: boolean; url?: string; links?: string[]; people?: string[] }
 
 /** The helper's event (seconds) as the app keeps it (ms); its URL and note links only become a video call's `join`. */
 const fromRaw = ({ url, links, ...e }: RawEvent): CalEvent => {

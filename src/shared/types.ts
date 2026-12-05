@@ -64,6 +64,8 @@ export type CalEvent = {
   recurring?: boolean
   /** Its video call (Zoom, Meet, Teams…), found in its URL, place or notes (shared/meeting.ts). */
   join?: { url: string; name: string }
+  /** The other people invited (names only), for naming who's on a recording of it. */
+  people?: string[]
 }
 
 /** A change to one event (only the fields given). Times are ms. */
@@ -967,6 +969,8 @@ export type WatsonAPI = {
   pickChat: (jobId: string, index: number) => void
   /** Start recording a lecture (the room) or a call (what the Mac plays, and the mic). */
   startRecording: (kind: 'lecture' | 'call' | 'meeting', title?: string) => void
+  /** Asks online or in person first (a suggestion's Record), then records. */
+  askRecording: (title?: string, room?: 'lecture' | 'meeting') => void
   finishRecording: () => void
   summarizeRecording: (id: string, style: import('./recording').SummaryStyle, place: import('./recording').SavePlace, agentId: string) => void
   /** Opens the saved note (or file) for a recording. */
@@ -1380,7 +1384,12 @@ export type WeekData = {
 }
 
 /** Before recording: what to record. `detected` = a call app that's open ("Zoom"). */
-export type RecordAskData = { detected?: string }
+/**
+ * Before recording: online (the Mac's sound + the mic: you and the others apart) or in person (the room).
+ * `title` = the event it's for; `online` = Watson's guess (a call app open, or the event has a video link);
+ * `room` = what an in-person one is (a class or a meeting).
+ */
+export type RecordAskData = { detected?: string; title?: string; online?: boolean; room?: 'lecture' | 'meeting' }
 
 export type AccessoryKind = 'airpods' | 'airpods-pro' | 'airpods-max' | 'beats' | 'headphones'
 

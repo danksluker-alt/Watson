@@ -45,7 +45,7 @@ test('a call transcript says whose side each stretch is', () => {
     ],
     'call',
   )
-  assert.equal(t, 'Call: Can you send the deck?\n\nMe: Sure, by Friday.\n\nCall: Great. Thanks.')
+  assert.equal(t, 'Others: Can you send the deck?\n\nMe: Sure, by Friday.\n\nOthers: Great. Thanks.')
   // A lecture (or a call heard only one way) has no labels.
   assert.equal(transcriptText([{ src: 'mic', text: 'Demand slopes down.', at: 1 }], 'lecture'), 'Demand slopes down.')
 })
@@ -84,4 +84,20 @@ test('call echo: the other side heard through the speakers is dropped from my wo
   const kept = withoutEcho(segs).filter((s) => s.src === 'mic').map((s) => s.text)
   assert.deepEqual(kept, ['Yes, Friday works for me.', 'I will tell the team about the budget too.'])
   assert.ok(!/Me: can we move/i.test(transcriptText(segs, 'call')))
+})
+
+test('a call names its sides: you by name, the other side by name only when one person was invited', async () => {
+  const { sideLabels, transcriptText, summaryPrompt } = await import('../src/shared/recording.ts')
+  assert.deepEqual(sideLabels(), { mic: 'Me', call: 'Others' })
+  assert.deepEqual(sideLabels({ me: 'Dan', others: ['Ana Ruiz'] }), { mic: 'Dan (me)', call: 'Ana Ruiz' })
+  assert.deepEqual(sideLabels({ me: 'Dan', others: ['Ana', 'Sam'] }), { mic: 'Dan (me)', call: 'Others' })
+  const segs = [
+    { src: 'call', text: 'Can you send the deck?', at: 1 },
+    { src: 'mic', text: 'Yes, by Friday.', at: 3 },
+  ]
+  assert.equal(transcriptText(segs, 'call', { me: 'Dan', others: ['Ana'] }), 'Ana: Can you send the deck?\n\nDan (me): Yes, by Friday.')
+  const p = summaryPrompt('actions', 'call', 'Sync', 0, 60_000, { me: 'Dan', others: ['Ana', 'Sam'] })
+  assert.match(p, /Invited: Ana, Sam/)
+  assert.match(p, /only when the transcript makes it clear/)
+  assert.doesNotMatch(summaryPrompt('key', 'lecture', 'ECON', 0, 1000, { others: ['Prof'] }), /Invited/)
 })

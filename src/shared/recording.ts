@@ -76,8 +76,23 @@ export function duration(ms: number): string {
 
 export const wordCount = (segs: RecordSegment[]) => segs.reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0)
 
-/** The transcript as plain text. A call labels whose side each stretch is ("Me" / "Call"). */
-export function transcriptText(segs: RecordSegment[], kind: RecordKind): string {
+/** Who is on a recording: the user's own name and the meeting's other invitees (from its calendar event). */
+export type RecordPeople = { me?: string; others?: string[] }
+
+/**
+ * Names for the two sides of a call. The Mac hears your side through the mic and everyone else through the call's
+ * sound, so "you" is always known; the others share one stream and can't be told apart on the Mac, so they get a
+ * name only when exactly one other person was invited.
+ */
+export function sideLabels(people?: RecordPeople): { mic: string; call: string } {
+  const me = people?.me?.trim()
+  const others = (people?.others ?? []).map((x) => x.trim()).filter(Boolean)
+  return { mic: me ? `${me} (me)` : 'Me', call: others.length === 1 ? others[0] : 'Others' }
+}
+
+/** The transcript as plain text. A call labels whose side each stretch is (you, and the other side). */
+export function transcriptText(segs: RecordSegment[], kind: RecordKind, people?: RecordPeople): string {
+  const label = sideLabels(people)
   const sorted = (kind === 'call' ? withoutEcho(segs) : [...segs]).sort((a, b) => a.at - b.at)
   const both = kind === 'call' && sorted.some((s) => s.src === 'mic') && sorted.some((s) => s.src === 'call')
   const out: string[] = []
@@ -85,7 +100,7 @@ export function transcriptText(segs: RecordSegment[], kind: RecordKind): string 
   let para: string[] = []
   const flush = () => {
     if (!para.length) return
-    out.push(both ? `${last === 'mic' ? 'Me' : 'Call'}: ${para.join(' ')}` : para.join(' '))
+    out.push(both ? `${last === 'mic' ? label.mic : label.call}: ${para.join(' ')}` : para.join(' '))
     para = []
   }
   for (const s of sorted) {
@@ -99,7 +114,7 @@ export function transcriptText(segs: RecordSegment[], kind: RecordKind): string 
 }
 
 /** What the AI is asked to do with the attached transcript. */
-export function summaryPrompt(style: SummaryStyle, kind: RecordKind, title: string, at: number, ms: number): string {
+export function summaryPrompt(style: SummaryStyle, kind: RecordKind, title: string, at: number, ms: number, people?: RecordPeople): string {
   const what = kind === 'lecture' ? 'a lecture' : kind === 'meeting' ? 'a meeting in a room, from one microphone (so who said what can’t be told apart)' : 'a call'
   const head = `The attached file is the transcript of ${what} ("${title}", ${dateLabel(at)}, ${duration(ms)} long), transcribed automatically, so some words may be misheard: fix obvious ones from context.`
   const ask: Record<SummaryStyle, string> = {
@@ -118,7 +133,21 @@ export function summaryPrompt(style: SummaryStyle, kind: RecordKind, title: stri
     study: 'Make a study guide: the key concepts with short explanations, important terms and definitions, then 5–10 practice questions with answers at the end.',
     actions: 'List every action item, deadline and commitment, with who owns it and when it is due if that was said, then a two-line summary.',
   }
-  return `${head} ${ask[style]} Use Markdown headings and bullets. Start straight with the notes: no introduction, and no offer of more help at the end.`
+  return `${head}${whoLine(kind, people)} ${ask[style]} Use Markdown headings and bullets. Start straight with the notes: no introduction, and no offer of more help at the end.`
+}
+
+/** For the AI: who was there, and how far it may go in saying who said what (never a guess). */
+function whoLine(kind: RecordKind, people?: RecordPeople): string {
+  const others = (people?.others ?? []).filter(Boolean).slice(0, 12)
+  const l = sideLabels(people)
+  if (kind === 'call') {
+    const side = `Lines marked “${l.mic}” are the user; lines marked “${l.call}” are the other side of the call.`
+    if (others.length > 1)
+      return ` ${side} Invited: ${others.join(', ')}. The other side is one stream, so name who said something only when the transcript makes it clear (they are addressed by name, introduce themselves, or answer a question put to them by name); otherwise write “someone” or “the team”.`
+    return ` ${side}`
+  }
+  if (kind === 'meeting' && others.length) return ` Invited: ${others.join(', ')}. Name someone only when the transcript makes clear it was them (addressed by name, or introducing themselves).`
+  return ''
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

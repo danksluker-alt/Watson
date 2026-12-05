@@ -41,7 +41,7 @@ import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
 import { answerInBackground } from './backgroundAi'
 import { hideSecrets, withoutSecrets } from '@shared/secrets'
-import type { IslandLayout, PillPlace, SkillRow, TimerItem } from '@shared/types'
+import type { IslandLayout, PillPlace, RecordAskData, SkillRow, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
@@ -138,7 +138,7 @@ import { readable } from '@shared/linkText'
 import { VIDEO_ID, watchUrl } from '@shared/youtube'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
-import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type SavePlace, type SummaryStyle } from '@shared/recording'
+import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type RecordPeople, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
 import type { AppMarkName } from '@shared/types'
@@ -6105,13 +6105,39 @@ async function openCallApp(): Promise<string | undefined> {
   }
 }
 
-/** "What should I record?": a meeting on this Mac, or the room. */
-async function askRecordKind() {
+/** The calendar event going on now (or starting within 10 min): its title, video link and other invitees. */
+async function eventNow(): Promise<CalEvent | null> {
+  try {
+    const now = Date.now()
+    const days = (await getCalendar(helper, 'today')).days
+    const all = days.flatMap((d) => d.events).filter((e) => !e.allDay && e.start - 10 * 60_000 <= now && now < e.end)
+    // The one that started last (a meeting inside a long work block wins).
+    return all.sort((a, b) => b.start - a.start)[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+/** You and the meeting's other invitees, for naming the sides of a call. */
+function recordPeople(e: CalEvent | null): RecordPeople | undefined {
+  const me = getSettings().userName?.trim()
+  const others = (e?.people ?? []).filter((n) => !me || n.toLowerCase() !== me.toLowerCase()).slice(0, 12)
+  return me || others.length ? { ...(me ? { me } : {}), ...(others.length ? { others } : {}) } : undefined
+}
+
+/**
+ * "Is it online or in person?": online records the Mac's sound and the mic (you apart from the others); in person
+ * records the room. Watson marks its guess (a call app open, or the event has a video link), never picks for you.
+ */
+async function askRecordKind(opts: { title?: string; room?: 'lecture' | 'meeting' } = {}) {
   if (store.state.recording) return
   store.set({ reply: '' })
   if (store.state.phase !== 'idle') goIdle()
-  const detected = await openCallApp()
-  turnPanel = { title: 'Record', blocks: [{ type: 'recordAsk', data: { detected } }] }
+  const [detected, ev] = await Promise.all([openCallApp(), eventNow()])
+  const title = opts.title ?? ev?.title
+  const online = Boolean(detected || (ev && (!opts.title || ev.title === opts.title) && ev.join))
+  const data: RecordAskData = { ...(detected ? { detected } : {}), ...(title ? { title } : {}), ...(online ? { online } : {}), ...(opts.room ? { room: opts.room } : {}) }
+  turnPanel = { title: 'Record', blocks: [{ type: 'recordAsk', data }] }
   store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
 }
 
@@ -6121,9 +6147,12 @@ async function startRecording(kind: RecordKind, named?: string) {
   store.set({ reply: '' })
   if (store.state.phase !== 'idle') goIdle()
   if (recordings.active) return
-  const title = named ?? recordingTitle(kind, Date.now(), store.state.glance?.nextEvent)
+  const ev = await eventNow()
+  const title = named ?? recordingTitle(kind, Date.now(), ev ?? store.state.glance?.nextEvent)
+  // The invitees only when it's that event (a meeting named after something else isn't it).
+  const people = recordPeople(ev && (!named || ev.title === named) ? ev : null)
   try {
-    await recordings.start(kind, title)
+    await recordings.start(kind, title, people)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.warn('[watson] recording did not start:', msg.slice(0, 160))
@@ -6206,7 +6235,7 @@ async function writeRecordingNotes(id: string, style: SummaryStyle, place: SaveP
   if (!f) return store.set({ error: 'That recording isn’t here anymore.' })
   const agent = enabledAgents().find((a) => a.id === agentId) ?? enabledAgents()[0]
   const name = agent?.name ?? 'Watson'
-  const prompt = summaryPrompt(style, f.kind, f.title, f.startedAt, f.endedAt - f.startedAt)
+  const prompt = summaryPrompt(style, f.kind, f.title, f.startedAt, f.endedAt - f.startedAt, f.people)
   updateRecordingCard(id, { step: 'sending', style, place, agent: name })
   lastFailed = null
   try {
@@ -6555,6 +6584,10 @@ function registerRecordingIpc() {
   ipcMain.on('recording:start', async (_e, kind: RecordKind, title: unknown) => {
     const k: RecordKind = kind === 'call' ? 'call' : kind === 'meeting' ? ((await openCallApp()) ? 'call' : 'meeting') : 'lecture'
     void startRecording(k, typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : undefined)
+  })
+  // A suggestion's "Record": asks online or in person first (never guesses where the sound comes from).
+  ipcMain.on('recording:ask', (_e, title: unknown, room: unknown) => {
+    void askRecordKind({ ...(typeof title === 'string' && title.trim() ? { title: title.trim().slice(0, 80) } : {}), ...(room === 'lecture' || room === 'meeting' ? { room } : {}) })
   })
   ipcMain.on('recording:finish', () => void finishRecording())
   ipcMain.on('recording:pause', () => void recordings.pause())

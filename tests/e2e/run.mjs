@@ -4169,7 +4169,13 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.waitForSelector('.moment-card.class:has-text("HIST 201")', { timeout: 8000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-moment.png') })
   await win.click('.moment-card .moment-go')
+  // Online or in person decides where the sound comes from: Watson asks, for that class.
+  await overlay.waitForSelector('.rec-ask .rq-for:has-text("HIST 201")', { timeout: 5000 })
+  assert((await overlay.textContent('.rec-ask .rq-title')).includes('online or in person'), 'no online / in person question')
+  await shot('93g-record-online-or-room')
+  await overlay.click('.rec-ask .rq-option:has-text("In person")')
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).recording?.title === 'HIST 201 Section 004' || null, 8000)
+  assert((await helper('/state')).recordings.at(-1)?.system === false, 'an in-person class recorded the Mac\'s sound')
   await win.waitForSelector('.moment-card.recording', { timeout: 5000 })
   await overlay.evaluate(() => window.watson.finishRecording())
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).recording || null, 8000)

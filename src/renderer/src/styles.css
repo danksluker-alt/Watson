@@ -28299,3 +28299,14 @@ html[data-appearance='glass'] .satellite {
     animation: none;
   }
 }
+
+/* Record: the event it's for, above "Is it online or in person?". */
+.rec-ask .rq-for {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

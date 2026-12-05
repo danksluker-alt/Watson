@@ -43,23 +43,29 @@ function Question<T extends string>({ title, options, picked, onPick }: { title:
   )
 }
 
-/** Before recording: what to record. Watson marks the one it detects (a call app open). */
+/**
+ * Before recording: online or in person, since that decides where the sound comes from (the Mac's sound and your mic,
+ * so you and the others stay apart, or the room). Watson marks its guess with a tag; nothing is chosen for you.
+ */
 export function RecordAskCard({ data }: { data: RecordAskData }) {
-  const [picked, setPicked] = useState<'call' | 'lecture' | null>(null)
-  const pick = (k: 'call' | 'lecture') => {
+  const [picked, setPicked] = useState<'call' | 'room' | null>(null)
+  const room = data.room ?? 'lecture'
+  const pick = (k: 'call' | 'room') => {
     if (picked) return
     setPicked(k)
-    setTimeout(() => window.watson.startRecording(k), 160)
+    setTimeout(() => window.watson.startRecording(k === 'call' ? 'call' : room, data.title), 160)
   }
+  const guess = data.detected ? `${data.detected} is open` : data.online ? 'It has a video link' : undefined
   return (
     <div className="card rec-card rec-ask">
+      {data.title && <div className="rq-for">{data.title}</div>}
       <Question
-        title="What should I record?"
+        title={data.title ? 'Is it online or in person?' : 'What should I record?'}
         picked={picked}
         onPick={pick}
         options={[
-          { id: 'call', title: 'A meeting on this Mac', detail: 'Zoom, Google Meet, Teams: everyone on the call, and you', icon: <Monitor size={16} />, tag: data.detected ? `${data.detected} is open` : undefined },
-          { id: 'lecture', title: 'The room around me', detail: 'A lecture or a class, through the microphone', icon: <Wave size={16} /> },
+          { id: 'call', title: data.title ? 'Online' : 'A meeting on this Mac', detail: 'Zoom, Meet, Teams: the call’s sound and your mic, so your words and theirs stay apart', icon: <Monitor size={16} />, tag: guess },
+          { id: 'room', title: data.title ? 'In person' : 'The room around me', detail: room === 'meeting' ? 'People around a table, through the microphone' : 'A lecture or a class, through the microphone', icon: <Wave size={16} /> },
         ]}
       />
     </div>

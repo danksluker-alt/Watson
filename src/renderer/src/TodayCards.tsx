@@ -172,7 +172,7 @@ export function MomentCard({ m, s, now, onDismiss }: { m: Moment; s: UIState | n
           className="moment-go"
           disabled={Boolean(rec)}
           title={rec ? 'Something is already recording' : undefined}
-          onClick={() => window.watson.startRecording(m.kind === 'class' ? 'lecture' : 'meeting', m.event.title)}
+          onClick={() => window.watson.askRecording(m.event.title, m.kind === 'class' ? 'lecture' : 'meeting')}
         >
           <i aria-hidden /> Record {what}
         </button>

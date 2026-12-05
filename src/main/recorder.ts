@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Helper } from './helper'
 import type { RecordingState } from '@shared/types'
-import { fileTitle, transcriptText, wordCount, type RecordKind, type RecordSegment } from '@shared/recording'
+import { fileTitle, transcriptText, wordCount, type RecordKind, type RecordPeople, type RecordSegment } from '@shared/recording'
 
 export type Finished = {
   id: string
@@ -24,9 +24,11 @@ export type Finished = {
   audio: string[]
   /** Brought back after Watson stopped without finishing it. */
   recovered?: boolean
+  /** You and the meeting's other invitees (from its calendar event), for naming the sides of a call. */
+  people?: RecordPeople
 }
 
-type Meta = { id: string; kind: RecordKind; title: string; startedAt: number }
+type Meta = { id: string; kind: RecordKind; title: string; startedAt: number; people?: RecordPeople }
 type Live = Meta & { segments: RecordSegment[]; log: string; audio: string[]; offset: number; pausedMs: number; pausedAt: number | null }
 
 export class Recordings {
@@ -63,12 +65,12 @@ export class Recordings {
   }
 
   /** Starts recording; throws a plain message when it can't (no permission, macOS too old). */
-  async start(kind: RecordKind, title: string): Promise<RecordingState> {
+  async start(kind: RecordKind, title: string, people?: RecordPeople): Promise<RecordingState> {
     if (this.live) return this.active!
     const helper = this.d.helper()
     if (!helper) throw new Error('The voice helper isn’t running, so Watson can’t record right now.')
     const id = `r${Date.now().toString(36)}`
-    const live: Live = { id, kind, title, startedAt: Date.now(), segments: [], log: path.join(this.folder(), `${id}.jsonl`), audio: [], offset: 0, pausedMs: 0, pausedAt: null }
+    const live: Live = { id, kind, title, ...(people ? { people } : {}), startedAt: Date.now(), segments: [], log: path.join(this.folder(), `${id}.jsonl`), audio: [], offset: 0, pausedMs: 0, pausedAt: null }
     this.d.show({ id, kind, title, startedAt: live.startedAt, words: 0, state: 'starting' })
     const audio = this.audioPath(live)
     try {
@@ -80,7 +82,7 @@ export class Recordings {
     }
     live.startedAt = Date.now()
     live.audio.push(audio)
-    fs.writeFileSync(live.log, `${JSON.stringify({ meta: { id, kind, title, startedAt: live.startedAt } })}\n`)
+    fs.writeFileSync(live.log, `${JSON.stringify({ meta: { id, kind, title, startedAt: live.startedAt, ...(people ? { people } : {}) } })}\n`)
     this.live = live
     this.d.show(this.active)
     console.log(`[watson] recording a ${kind}`)
@@ -164,9 +166,9 @@ export class Recordings {
       this.d.show(null)
     }
     const file = path.join(this.folder(), `${fileTitle(l.title, l.startedAt)}${recovered ? ' (recovered)' : ''}.txt`)
-    fs.writeFileSync(file, `${l.title}\n${new Date(l.startedAt).toLocaleString('en-US')}\n\n${transcriptText(l.segments, l.kind)}\n`)
+    fs.writeFileSync(file, `${l.title}\n${new Date(l.startedAt).toLocaleString('en-US')}\n\n${transcriptText(l.segments, l.kind, l.people)}\n`)
     const audio = l.audio.filter((a) => fs.existsSync(a) && fs.statSync(a).size > 0)
-    const f: Finished = { id: l.id, kind: l.kind, title: l.title, startedAt: l.startedAt, endedAt, segments: l.segments, words: wordCount(l.segments), file, audio, ...(recovered ? { recovered } : {}) }
+    const f: Finished = { id: l.id, kind: l.kind, title: l.title, startedAt: l.startedAt, endedAt, segments: l.segments, words: wordCount(l.segments), file, audio, ...(l.people ? { people: l.people } : {}), ...(recovered ? { recovered } : {}) }
     fs.writeFileSync(path.join(this.folder(), `${l.id}.json`), JSON.stringify(f))
     fs.rmSync(l.log, { force: true })
     this.done.set(f.id, f)

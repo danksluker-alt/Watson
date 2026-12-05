@@ -127,6 +127,7 @@ const api: WatsonAPI = {
   },
   pickChat: (jobId: string, index: number) => ipcRenderer.send('agent:pickChat', jobId, index),
   startRecording: (kind: 'lecture' | 'call' | 'meeting', title?: string) => ipcRenderer.send('recording:start', kind, title),
+  askRecording: (title?: string, room?: 'lecture' | 'meeting') => ipcRenderer.send('recording:ask', title, room),
   finishRecording: () => ipcRenderer.send('recording:finish'),
   summarizeRecording: (id: string, style: string, place: string, agentId: string) => ipcRenderer.send('recording:summarize', id, style, place, agentId),
   openRecordingNotes: (id: string) => ipcRenderer.send('recording:open', id),

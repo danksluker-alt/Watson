@@ -1712,3 +1712,11 @@
   `aboutForTurn` (an array) → `aboutNote`. IPC `library:delete` = `confirm()` then recordings' files (`Recordings.filesOf`:
   record, transcript, sound) to the Trash (rm under WATSON_FAKE_OS), `Creations.remove` (notes/links only leave the list;
   a deleted recording's notes are unlinked). Never the recording in progress. e2e "Library: hold a recording…".
+- Recording: online or in person. `askRecordKind({title, room})` → `recordAsk` card ("Is it online or in person?" with the
+  event's title; `online` tag = a call app open or the event has a video link; never pre-picked); Today's Record calls
+  `askRecording` (IPC `recording:ask`). Online = `call` (mic + the Mac's sound); in person = the room (`lecture`/`meeting`).
+  Names: helper `eventDict` adds `people` (invitees' names, not the user, no addresses) → `CalEvent.people`;
+  `startRecording` reads the event on now (`eventNow`) → `recordPeople` {me: userName, others} kept on the recording.
+  `sideLabels`: you = "Dan (me)", the other side = the one invitee's name, else "Others" (the call's sound is one
+  stream; voices in it can't be told apart on the Mac). `summaryPrompt` lists the invitees and lets the AI name someone
+  only when the transcript makes it clear.
