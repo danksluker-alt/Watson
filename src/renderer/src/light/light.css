@@ -377,8 +377,9 @@
 /* ---------- A notch: light down its sides and round its bottom, never across its top; its shoulders and the
    screen's top edge carry the line on, out to both ends of the bar. ---------- */
 .light[data-light][data-notch] .light-rim {
-  /* The shoulder's ring brings the line down to 7 px, where the side's straight edge takes over. */
-  clip-path: inset(7px -80px -80px -80px);
+  /* The shoulder's ring brings the line down to where the shoulder meets the side (its size grows as the notch opens),
+     and the side's straight edge takes over exactly there. */
+  clip-path: inset(var(--notch-sh, 7px) -80px -80px -80px);
 }
 /* Nothing else draws on the notch's top either: the travelling trace and the top-edge variant stop below it. */
 .light[data-light][data-notch] .light-trace,
@@ -393,19 +394,23 @@
     --rim-color var(--light-crossfade-ms) var(--light-ease-out);
 }
 .light-shoulder {
-  --sh: var(--notch-sh, 7px);
+  /* Its own name: --sh is a registered number elsewhere (the dashboard tab's shoulders), which made this 0 px wide. */
+  --lsh: var(--notch-sh, 7px);
+  /* The same soft glow as the rim, so the curve and the side read as one line. */
+  filter: drop-shadow(0 0 2.5px var(--rim-color));
   top: 0;
-  width: var(--sh);
-  height: var(--sh);
+  width: var(--lsh);
+  height: var(--lsh);
 }
 /* The shoulder's curve, lit like the rim (a thin ring on the same arc as the black shoulder's edge, whatever its size). */
 .light-shoulder.l {
-  left: calc(-1 * var(--sh));
-  background: radial-gradient(circle at 0 100%, transparent calc(var(--sh) - 1.4px), var(--rim-color) calc(var(--sh) - 0.9px), var(--rim-color) var(--sh), transparent calc(var(--sh) + 0.4px));
+  /* 1.5 px in, so the curve's band ends on the side line (drawn just inside the edge) instead of beside it. */
+  left: calc(-1 * var(--lsh) + 1.5px);
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--lsh) - 1.6px), var(--rim-color) calc(var(--lsh) - 1.1px), var(--rim-color) var(--lsh), transparent calc(var(--lsh) + 0.4px));
 }
 .light-shoulder.r {
-  right: calc(-1 * var(--sh));
-  background: radial-gradient(circle at 100% 100%, transparent calc(var(--sh) - 1.4px), var(--rim-color) calc(var(--sh) - 0.9px), var(--rim-color) var(--sh), transparent calc(var(--sh) + 0.4px));
+  right: calc(-1 * var(--lsh) + 1.5px);
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--lsh) - 1.6px), var(--rim-color) calc(var(--lsh) - 1.1px), var(--rim-color) var(--lsh), transparent calc(var(--lsh) + 0.4px));
 }
 /* Along the screen's top edge, out from each shoulder to the ends of the bar, never across the notch itself (a
    line there would look like a gap between the notch and the screen's edge). Fades only at the far ends. */
@@ -415,11 +420,11 @@
   height: 1.5px;
 }
 .light-edgeline.l {
-  right: calc(100% + var(--notch-sh, 6px));
+  right: calc(100% + var(--notch-sh, 6px) - 2px);
   background: linear-gradient(270deg, var(--rim-color) 0%, var(--rim-color) 80%, transparent 100%);
 }
 .light-edgeline.r {
-  left: calc(100% + var(--notch-sh, 6px));
+  left: calc(100% + var(--notch-sh, 6px) - 2px);
   background: linear-gradient(90deg, var(--rim-color) 0%, var(--rim-color) 80%, transparent 100%);
 }
 .light-edgeline::after {

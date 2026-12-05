@@ -1865,3 +1865,9 @@
   `VOICE_END` presses it, stops the tracks, mutes the page 3 s). Only a page in a call gets the mic (`micPages`, audio
   only). "Hey Watson" lets go of the mic during a call (`syncWake`). Esc is held while the typing box is open
   (`syncEscape`), so Esc closes it even when another app has the keys. Mac-app voice (Grok Bot) is still to do.
+- Notch light corners: the shoulder ring uses its own variable `--lsh` (`--sh` is a registered <number> for the dashboard
+  tab's shoulders, which made the ring 0 px wide, so the edge line and the side line never met). The ring sits 1.5 px in
+  and the edge lines reach 2 px further, and the rim is clipped at `--notch-sh` (where the shoulder meets the side): one
+  continuous stroke. Check with `#lights=approve:notch` (scripts/lights-main.cjs).
+- The notch never opens over its dashboard: the overlay reports its mode (`ui:islandMode`) and any non-pill mode while a
+  notch's dashboard hangs from it (`homeAttachedNow`) folds the dashboard away first.

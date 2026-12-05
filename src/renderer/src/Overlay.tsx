@@ -873,6 +873,9 @@ export function Overlay() {
     }
   }, [])
   const mode: Mode = s ? modeOf(s) : 'pill'
+  // Main hears what the island is doing: a notch that opens (a card, an answer, listening) while the dashboard hangs from
+  // it folds the dashboard away first, so the two never sit on top of each other.
+  useEffect(() => window.watson.islandMode(mode), [mode])
   // The note on the pill when it's tapped: some open their page of the dashboard (a reminder → Reminders).
   const tappedNote = useRef<LiveItem | null>(null)
   const tap = () => {

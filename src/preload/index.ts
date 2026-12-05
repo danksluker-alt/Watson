@@ -332,6 +332,7 @@ const api: WatsonAPI = {
   homeNews: () => ipcRenderer.invoke('home:news'),
   homeHeight: (h) => ipcRenderer.send('home:height', h),
   closeHome: () => ipcRenderer.send('home:close'),
+  islandMode: (mode) => ipcRenderer.send('ui:islandMode', mode),
   agentPicker: (open) => ipcRenderer.send('agents:picker', open),
   pickAgent: (id) => ipcRenderer.send('agents:pick', id),
   agentTalk: (what, arg) => ipcRenderer.send('agentTalk', what, arg),

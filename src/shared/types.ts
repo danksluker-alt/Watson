@@ -1170,6 +1170,8 @@ export type WatsonAPI = {
   homeHeight: (h: number) => void
   /** Puts the dashboard away with its fold (the page's own window.close() skipped it: the window just vanished). */
   closeHome: () => void
+  /** The island's shape now (pill, compact, panel…), for main. */
+  islandMode: (mode: string) => void
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void

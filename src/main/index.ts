@@ -8173,6 +8173,16 @@ function registerIpc() {
       return []
     }
   })
+  // The notch opens (a card, an answer, a listen, the typing box) while its dashboard hangs from it: the dashboard folds
+  // away first, so the island never comes down over it.
+  ipcMain.on('ui:islandMode', (_e, mode: unknown) => {
+    if (mode === 'pill' || typeof mode !== 'string' || getSettings().pillShape !== 'notch' || INVISIBLE) return
+    const home = homeWin && !homeWin.isDestroyed() && homeWin.isVisible() ? homeWin : null
+    if (home && homeAttachedNow() && Date.now() > homeFoldingUntil) {
+      console.log(`[watson] the notch opened (${mode}): the dashboard folds away`)
+      home.close()
+    }
+  })
   ipcMain.on('home:close', (e) => {
     // Through the window's close, so it folds back into the notch like the shortcut does.
     const w = BrowserWindow.fromWebContents(e.sender)
