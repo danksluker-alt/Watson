@@ -12430,6 +12430,8 @@ html[data-view='home'] body {
   display: none;
 }
 .pill-sub {
+  /* The short hint ("tap to read") stays whole; the title shortens first when room is tight. */
+  flex: none;
   margin-left: 2px;
   min-width: 0;
   overflow: hidden;
@@ -13573,6 +13575,7 @@ html[data-appearance='glass'] .card {
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
 }
 .pill-label.music .pill-sub {
+  flex: 0 1 auto;
   color: rgba(255, 255, 255, 0.5);
 }
 .pill-label.paused {
@@ -17202,7 +17205,23 @@ html[data-appearance='glass'] .card {
   color: var(--label-3);
 }
 .setup-chip.rich.on .rich-text span {
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.72);
+}
+/* A chosen row reads like the single-pick steps: a quiet accent tint and a ring, not a solid slab of blue. */
+.setup-chip.rich.on {
+  color: var(--label);
+  background: rgba(var(--accent-rgb), 0.2);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.6);
+}
+.setup-chip:not(.on):not(:disabled):hover {
+  color: var(--label);
+  background: rgba(255, 255, 255, 0.1);
+}
+.setup-chip:not(:disabled):active {
+  transform: scale(0.985);
+}
+.setup-chip {
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.12s;
 }
 
 /* A view on its way out never takes clicks, even if its exit animation was cut short by a quick change (a text box
@@ -22844,6 +22863,10 @@ html[data-appearance='glass'] .island:not(.notch)[data-mode='toolbox'] {
   overflow-y: auto;
   scrollbar-width: none;
   min-height: 0;
+  /* A list that goes on fades out at its lower edge instead of cutting a row in half. */
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+  padding-bottom: 10px;
 }
 .tb-scroll::-webkit-scrollbar {
   display: none;
@@ -27872,9 +27895,8 @@ html[data-appearance='glass'] .satellite {
 .sk-side {
   flex: none;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
 }
 .sk-side .sk-apps {
   display: flex;
@@ -28100,4 +28122,27 @@ html[data-appearance='glass'] .satellite {
   .sk-side .sk-apps {
     display: none;
   }
+}
+
+/* Settings: a "Get a key" link beside a key box never breaks onto two lines; an empty vault reads as a quiet row. */
+.settings .row-control .link {
+  flex: none;
+  white-space: nowrap;
+}
+.settings .vault-empty .row-label {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* A text card that opens with code: the code box keeps the full width and the card's Copy sits in its corner, in
+   place of the box's own language label and copy button (one Copy, not two side by side). */
+.card.text-card > .card-copy + * > .md-code-wrap:first-child {
+  margin-right: 0;
+}
+.card.text-card:has(> .card-copy + * > .md-code-wrap:first-child) > .card-copy {
+  top: 18px;
+  right: 20px;
+}
+.card.text-card > .card-copy + * > .md-code-wrap:first-child .md-copy,
+.card.text-card > .card-copy + * > .md-code-wrap:first-child .md-code[data-lang]::before {
+  display: none;
 }

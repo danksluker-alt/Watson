@@ -265,7 +265,14 @@ function VaultList() {
     return () => clearTimeout(t)
   }, [shown])
   if (!items) return null
-  if (!items.length) return <p className="muted small vault-empty" title="Put your passport, Social Security card or tax forms on the shelf and Watson offers to read them.">Empty</p>
+  if (!items.length)
+    return (
+      <div className="row vault-empty" title="Put your passport, Social Security card or tax forms on the shelf and Watson offers to read them.">
+        <div className="row-label">
+          <span>Nothing kept yet</span>
+        </div>
+      </div>
+    )
   return (
     <ul className="vault-list">
       {items.map((i) => (

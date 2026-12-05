@@ -104,8 +104,7 @@ export function ConnectionsPage() {
 
       <section className="cx-section">
         <header className="cx-head">
-          <h3>Your AI apps</h3>
-          <span className="cx-sub">What each AI app reaches with its own connectors. Watson hands those jobs to it.</span>
+          <h3 title="What each AI app reaches with its own connectors. Watson hands those jobs to it.">Your AI apps</h3>
         </header>
         <div className="cx-agents">
           {apps.map((a) => (
@@ -117,8 +116,7 @@ export function ConnectionsPage() {
 
       <section className="cx-section">
         <header className="cx-head">
-          <h3>Watson’s connections</h3>
-          <span className="cx-sub">Apps Watson uses itself. Anything that sends, changes or deletes asks you first.</span>
+          <h3 title="Apps Watson uses itself. Anything that sends, changes or deletes asks you first.">Watson’s connections</h3>
           <button className="btn small primary cx-add" onClick={() => setAdding(true)}>
             <Plus size={10} /> Add a connection
           </button>
@@ -174,8 +172,7 @@ export function ConnectionsPage() {
       {v.importable.length > 0 && (
         <section className="cx-section">
           <header className="cx-head">
-            <h3>Copy from your other apps</h3>
-            <span className="cx-sub">Servers your other AI apps already use. Their keys go to your Keychain.</span>
+            <h3 title="Servers your other AI apps already use. Their keys go to your Keychain.">Copy from your other apps</h3>
           </header>
           {v.notice && <p className="cx-said">{v.notice}</p>}
           <div className="cx-imports">
@@ -188,8 +185,7 @@ export function ConnectionsPage() {
 
       <section className="cx-section">
         <header className="cx-head">
-          <h3>Let other AI apps use Watson</h3>
-          <span className="cx-sub">Claude and other apps can read your calendar, reminders and widgets through Watson. Anything they add asks you first.</span>
+          <h3 title="Claude and other apps can read your calendar, reminders and widgets through Watson. Anything they add asks you first.">Let other AI apps use Watson</h3>
         </header>
         <div className="cx-list">
           <div className="cx-row">

@@ -3785,7 +3785,8 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   await win.waitForSelector('.ag-chats .ag-chat:has-text("Quarterly budget review")', { timeout: 8000 })
   await win.click('.ag-chats .ag-chat:has-text("Quarterly budget review")')
   await win.waitForSelector('.ag-main-head:has-text("Quarterly budget review")', { timeout: 3000 })
-  assert((await win.textContent('.ag-sent-note')).includes('Quarterly budget review'), `box goes to: ${await win.textContent('.ag-sent-note')}`)
+  const boxSays = () => win.getAttribute('.ag-compose textarea', 'placeholder')
+  assert((await boxSays()).includes('Quarterly budget review'), `box goes to: ${await boxSays()}`)
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28c-agent-computer.png') })
   const before = (await helper('/state')).sent.length
   await win.fill('.ag-compose textarea', 'Add a line for the new office rent.')
@@ -3798,7 +3799,7 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28d-agent-chat.png') })
   // A new chat: the box says so, and the message goes with newChat.
   await win.click('.ag-chat.new')
-  const dest = await until(async () => ((await win.textContent('.ag-sent-note')).includes('a new chat') ? true : null), 3000).catch(async () => win.textContent('.ag-sent-note'))
+  const dest = await until(async () => ((await boxSays()).includes('a new chat') ? true : null), 3000).catch(boxSays)
   assert(dest === true, `new chat not shown as the destination: "${dest}"`)
   // Its own × closes it (Esc does too).
   await win.click('.ag-close')
@@ -5330,6 +5331,8 @@ await enableFree(false)
 
 
 await scenario('Settings window', async () => {
+  // The name an earlier scenario set by voice ("call me Dan"); set here too so this runs on its own.
+  await overlay.evaluate(() => window.watson.setSettings({ address: 'name', userName: 'Dan', personality: 'butler' }))
   const opened = app.waitForEvent('window', { timeout: 10_000 })
   await overlay.evaluate(() => window.watson.openSettings())
   const win = await opened

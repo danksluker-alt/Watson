@@ -824,7 +824,7 @@ function Computer({
                     {pick.kind === 'overview'
                       ? role
                         ? `Mostly as your ${role.role.toLowerCase()}, from what you’ve asked it`
-                        : `What it does for you, through Watson and on its own`
+                        : ''
                       : codingPick
                         ? 'Your own session, followed from its log as it works. Watson only watches it.'
                         : pick.kind === 'new'
@@ -881,7 +881,8 @@ function Computer({
                   ref={box}
                   rows={2}
                   value={text}
-                  placeholder={d.enabled ? `Message ${d.name}…` : `${d.name} is turned off in Settings → AI apps`}
+                  placeholder={d.enabled ? `Message ${d.name} · ${target.label}` : `${d.name} is turned off in Settings → AI apps`}
+                  title={d.enabled ? `Goes to ${d.name} in ${target.label}. Enter sends, Shift-Enter adds a line.` : undefined}
                   disabled={!d.enabled}
                   aria-label={`Message ${d.name}`}
                   onChange={(e) => setText(e.target.value)}
@@ -894,7 +895,7 @@ function Computer({
                 />
                 <div className="ag-compose-row">
                   <span className="ag-sent-note" aria-live="polite">
-                    {sent ?? (d.enabled ? `Goes to ${d.name} in ${target.label} · Enter to send` : '')}
+                    {sent ?? ''}
                   </span>
                   <button className="btn small primary" disabled={!d.enabled || !text.trim()} onClick={send}>
                     Send

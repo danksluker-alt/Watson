@@ -1692,3 +1692,8 @@
   `save` creates or `Skills.update`s Watson's own (folder renamed with the name). Tool `skills` adds link/unlink.
   "Make it a skill" on an AI computer's finished exchange dispatches `watson:skill-from` → Home opens Skills with
   the editor seeded. e2e "Skills library" (86-skills-page.png).
+- Review pass (Dec 5): setup's multi-pick rows show a chosen row as a quiet accent tint + ring (not solid blue); a pill
+  note's `sub` ("tap to read") is measured with +10 and never shortens (`flex: none`; a song's artist still may); toolbox
+  lists fade at their lower edge (`.tb-scroll` mask); explanations under Connections headings and the AI computer's
+  "Goes to … · Enter to send" line became tooltips/the box's placeholder; a text card that opens with code puts its Copy
+  in the code box's corner. The Settings e2e sets its own name (Dan) so it runs alone.
