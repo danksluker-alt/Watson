@@ -44,6 +44,8 @@ export type ConnectionsDeps = {
   agents: () => { id: string; name: string }[]
   /** The personal agents beside Watson, in order, with their shortcut label. */
   partners: () => { id: string; key?: string }[]
+  /** Whether you're signed in to that personal agent in its own panel (null: can't tell). */
+  partnerSignedIn?: (id: string) => Promise<boolean | null>
   replaceBlocks: (match: (b: Block) => boolean, next: Block) => void
   /** Other AI apps may use Watson; Watson is in Claude's config. */
   sharing: () => { on: boolean; inClaude: boolean }
@@ -304,12 +306,19 @@ export async function connectionsView(): Promise<ConnectionsView> {
         status: serverStatus(s, { error, signedIn, hasToken: Boolean(serverSecret(s.id, TOKEN)), tools: d.toolCounts[s.id] }),
       }
     }),
-    partners: (deps?.partners() ?? []).flatMap(({ id, key }) => {
-      const p = partnerOf(id)
-      if (!p) return []
-      const home = PARTNER_HOME[p.id]
-      return [{ id: p.id, name: p.name, mark: p.mark, tint: p.tint, ...(key ? { key } : {}), best: PARTNER_BEST[p.id], home, links: linksFor(home, d.agentLinks, config), ...(CONNECT_PAGES[home] ? { connectUrl: CONNECT_PAGES[home].url } : {}) }]
-    }),
+    partners: await Promise.all(
+      (deps?.partners() ?? []).flatMap(({ id, key }) => {
+        const p = partnerOf(id)
+        if (!p) return []
+        const home = PARTNER_HOME[p.id]
+        return [
+          (async () => {
+            const signedIn = (await deps?.partnerSignedIn?.(p.id).catch(() => null)) ?? null
+            return { id: p.id, name: p.name, mark: p.mark, tint: p.tint, ...(key ? { key } : {}), best: PARTNER_BEST[p.id], home, links: linksFor(home, d.agentLinks, config), signedIn, ...(CONNECT_PAGES[home] ? { connectUrl: CONNECT_PAGES[home].url } : {}) }
+          })(),
+        ]
+      }),
+    ),
     agents: (deps?.agents() ?? []).map((a) => ({ id: a.id, name: a.name, links: linksFor(a.id, d.agentLinks, config), ...(CONNECT_PAGES[a.id] ? { connectUrl: CONNECT_PAGES[a.id].url } : {}) })),
     importable: importable(),
     catalog: CATALOG,

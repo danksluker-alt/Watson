@@ -2411,6 +2411,31 @@ async function agentNews() {
     return { teamLeft: t.left, faceRight: f?.right ?? 0, drag: getComputedStyle(document.querySelector('.tstack')).getPropertyValue('-webkit-app-region') }
   })
   assert(side.teamLeft > side.faceRight + 200 && side.drag === 'no-drag', `the team is not opposite Watson: ${JSON.stringify(side)}`)
+  // Each agent can be reached on its own: the middle of what shows of it is its own button.
+  const reach = await home.evaluate(() =>
+    [...document.querySelectorAll('.tstack-slot')].map((slot, i, all) => {
+      const r = slot.getBoundingClientRect()
+      const next = all[i + 1]?.getBoundingClientRect()
+      const x = next ? (r.left + Math.min(r.right, next.left)) / 2 : r.left + r.width / 2
+      return document.elementFromPoint(x, r.top + r.height / 2)?.closest('.tstack-slot') === slot
+    }),
+  )
+  assert(reach.length === 2 && reach.every(Boolean), `an agent can't be reached on its own: ${JSON.stringify(reach)}`)
+  // Its pencil opens a look editor like Watson's: the agent big on top, tiles for each choice, saved at once.
+  await home.hover('.tstack-slot:has([aria-label="Open Claude Duet"])')
+  await home.click('.tstack-pen[aria-label="Edit how Claude Duet looks"]')
+  await home.waitForSelector('.agent-editor .agent-stage', { timeout: 4000 })
+  await home.click('.agent-editor .fe-tile[aria-label="Buddy"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.look?.style === 'buddy' ? true : null), 4000)
+  await home.waitForSelector('.agent-editor .fe-group[aria-label="Shape"] .fe-tile', { timeout: 4000 })
+  await home.click('.agent-editor .fe-group[aria-label="Shape"] .fe-tile >> nth=2')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.look?.shape ? true : null), 4000)
+  await sleep(400)
+  await winShot(home, '170c-agent-editor')
+  await home.keyboard.press('Escape')
+  await until(async () => (!(await home.$('.agent-editor')) ? true : null), 3000)
+  const ring = await home.evaluate(() => getComputedStyle(document.querySelector('.tstack-slot:has([aria-label="Open Claude Duet"]) .tstack-face')).boxShadow)
+  assert(ring === 'none', `a buddy has a ring: ${ring}`)
   await winShot(home, '170b-today-team')
   await home.click('.tstack-agent[aria-label="Open Claude Duet"]')
   await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.open ? true : null), 6000)
@@ -2528,6 +2553,15 @@ async function agentTalkFlow() {
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .cx-chip:has-text("Gmail")', { timeout: 6000 })
     await home.waitForSelector('.team-card:has(b:text-is("Dots")) .pa-key:text-is("⌥2")', { timeout: 6000 })
     assert(!(await home.$('.cx-agent:has(header b:text-is("Claude"))')), 'Claude shown twice (its card and Claude Duet’s)')
+    // Signed in or not is read from the agent's own saved login (a stand-in session cookie in the test profile).
+    await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .team-sign:has-text("Not signed in") .team-signin', { timeout: 6000 })
+    await app.evaluate(async ({ session }) => {
+      await session.fromPartition('persist:partner-duet').cookies.set({ url: 'https://claude.ai', name: 'sessionKey', value: 'test', expirationDate: Date.now() / 1000 + 3600 })
+    })
+    await goTab(home, 'Today')
+    await goTab(home, 'Connections')
+    await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .team-sign:has-text("Signed in")', { timeout: 6000 })
+    await app.evaluate(({ session }) => session.fromPartition('persist:partner-duet').cookies.remove('https://claude.ai', 'sessionKey'))
     await sleep(600)
     await winShot(home, '176-connections-team')
     await home.close().catch(() => {})

@@ -1741,3 +1741,11 @@
   (shared/suggestions.ts): due today only, only in the lists this view's reminders cards show. App icons come from helper
   `app.icon {path,size}` (NSWorkspace; Electron's getFileIcon gives a blank icon for system apps on macOS 26+), via
   `iconOfApp` in index.ts (Connections, calendar logos, alert sources).
+- Today's team, round 2: `.tstack-slot`s overlap by 8 px and never move from under the pointer: the hovered one comes to the
+  front (z-index) and lifts; e2e checks each slot's visible middle hits its own button. Logos get a thin page-coloured ring,
+  buddies none (drop-shadow only); an open chat = a small tinted dot under it. The hover pencil (`.tstack-pen`) opens
+  `AgentEditor.tsx` (Sheet like FaceEditor: stage, Look = Logo/Buddy, then Shape/Colour/Texture/Eyes/Eye colour/Extra as
+  `fe-tile`s or `ae-swatch`es; saves `partnerLooks` at once). Agent sign-in on Connections: `agentSignedIn` (partnerPanel.ts)
+  looks for the site's session cookie by name in `persist:partner-<id>` (claude.ai `sessionKey`, chatgpt.com next-auth
+  session token, grok.com `sso`; values never read) → `ConnectionsView.partners[].signedIn` → "Signed in · in Claude" or
+  "Not signed in · Sign in" (opens the agent). The chips row is the agent's connected apps ("No connected apps yet").

@@ -297,7 +297,22 @@ function PartnerCard({ p, index, busy, run }: { p: ConnectionsView['partners'][n
         </span>
         <span className="team-title">
           <b>{p.name}</b>
-          <small>Online · in {HOME_NAME[p.home] ?? p.name}</small>
+          <small className="team-sign">
+            {p.signedIn === true ? (
+              <>
+                <i className="team-dot ok" aria-hidden /> Signed in · in {HOME_NAME[p.home] ?? p.name}
+              </>
+            ) : p.signedIn === false ? (
+              <>
+                <i className="team-dot" aria-hidden /> Not signed in ·{' '}
+                <button className="team-signin" onClick={() => window.watson.partnerToggle(p.id)}>
+                  Sign in
+                </button>
+              </>
+            ) : (
+              <>In {HOME_NAME[p.home] ?? p.name}</>
+            )}
+          </small>
         </span>
         {p.key && (
           <kbd className="pa-key" title={`Press ${p.key} anywhere to talk to ${p.name.split(' ')[0]}`}>
@@ -329,8 +344,13 @@ function PartnerCard({ p, index, busy, run }: { p: ConnectionsView['partners'][n
             )}
           </span>
         ))}
-        {!p.links.length && <span className="team-none">No accounts yet</span>}
-        <button className="cx-chip add" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={`Tell Watson which accounts ${p.name.split(' ')[0]} reaches`}>
+        {/* These are the apps the agent reaches through its own connectors (Gmail, Calendar…), not its sign-in. */}
+        {!p.links.length && (
+          <span className="team-none" title={`Apps ${p.name.split(' ')[0]} can use for you, like Gmail or Google Calendar. Add the ones you've connected in ${HOME_NAME[p.home] ?? p.name}.`}>
+            No connected apps yet
+          </span>
+        )}
+        <button className="cx-chip add" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={`Tell Watson which apps ${p.name.split(' ')[0]} is connected to`}>
           <Plus size={9} /> Add
         </button>
       </div>

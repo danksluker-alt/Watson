@@ -63,7 +63,7 @@ import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
-import { PartnerPanel, type PartnerNote } from './partnerPanel'
+import { agentSignedIn, PartnerPanel, type PartnerNote } from './partnerPanel'
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
@@ -8426,6 +8426,10 @@ function startConnections() {
     // Agent modes (Claude Duet) share their app's connectors: listed once, under the app.
     agents: () => getSettings().agents.filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.name })),
     partners: () => partnersNow().map((id, i) => ({ id, ...(getSettings().agentKeys !== false ? { key: agentKeyLabel(i) } : {}) })),
+    partnerSignedIn: async (id) => {
+      const p = partnerOf(id)
+      return p ? agentSignedIn(p) : null
+    },
     replaceBlocks: replaceEverywhere,
   })
 }

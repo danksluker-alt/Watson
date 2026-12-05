@@ -28481,108 +28481,6 @@ html[data-appearance='glass'] .satellite {
   }
 }
 
-/* Today's header, opposite Watson: the personal agents as one overlapping group (TeamStack.tsx). They overlap by a
-   third at rest and spread apart (one spring) when pointed at; the + sits just after them. */
-.tstack {
-  -webkit-app-region: no-drag;
-  display: flex;
-  align-items: center;
-  flex: none;
-  margin-left: auto;
-  padding: 6px 4px 6px 10px;
-}
-.tstack-agent {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
-  margin-left: -16px;
-  transition:
-    margin 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.32s cubic-bezier(0.3, 1.4, 0.5, 1);
-}
-.tstack-agent:first-child {
-  margin-left: 0;
-}
-.tstack.open .tstack-agent {
-  margin-left: 6px;
-}
-.tstack.open .tstack-agent:first-child {
-  margin-left: 0;
-}
-.tstack-face {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  /* The page's own dark rings each one, so the overlap reads as separate discs. */
-  box-shadow:
-    0 0 0 2.5px var(--tab-bg, #111113),
-    0 6px 14px rgba(0, 0, 0, 0.35);
-  transition: box-shadow 0.3s ease;
-}
-.tstack-face .agent-mark {
-  border-radius: 50% !important;
-}
-.tstack-agent:hover {
-  transform: translateY(-2px) scale(1.06);
-}
-.tstack-agent:active {
-  transform: scale(0.94);
-}
-.tstack-agent:hover .tstack-face,
-.tstack-agent:focus-visible .tstack-face,
-.tstack-agent.on .tstack-face {
-  box-shadow:
-    0 0 0 2.5px var(--tab-bg, #111113),
-    0 0 0 4px color-mix(in srgb, var(--tint) 70%, transparent),
-    0 0 16px color-mix(in srgb, var(--tint) 35%, transparent);
-}
-.tstack-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #ff453a;
-  box-shadow: 0 0 0 2px var(--tab-bg, #111113);
-}
-.tstack-add {
-  width: 26px;
-  height: 26px;
-  margin-left: 10px;
-  opacity: 0.55;
-  transition: opacity 0.2s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-.tstack.open .tstack-add,
-.tstack.empty .tstack-add,
-.tstack-add:focus-visible {
-  opacity: 1;
-}
-.tstack-add:hover {
-  transform: rotate(90deg);
-}
-.tstack.empty .tstack-add {
-  width: 34px;
-  height: 34px;
-  margin-left: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tstack-agent,
-  .tstack-add {
-    transition: none;
-  }
-  .tstack-agent:hover,
-  .tstack-add:hover {
-    transform: none;
-  }
-}
 
 /* The agents in the dashboard's notch tab (TabDoors.tsx): spaced like the overlay's .door-row so nothing moves when the
    notch hands over to the tab. */
@@ -28628,13 +28526,261 @@ html[data-appearance='glass'] .satellite {
     transform: none;
   }
 }
-/* A click leaves no browser outline on the team: the tinted ring below is the focus mark (keyboard only). */
-.tstack-agent:focus {
-  outline: none;
+/* A personal agent's card: whether you're signed in to it, with a dot (green = signed in). */
+.team-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
-.tstack-agent:focus-visible .tstack-face {
+.team-sign .team-dot {
+  position: static;
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+}
+.team-signin {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, #0a84ff);
+  font: inherit;
+  cursor: pointer;
+}
+.team-signin:hover {
+  text-decoration: underline;
+}
+
+/* Today's header, opposite Watson: the personal agents as one group (TeamStack.tsx). They overlap by a fifth; nothing
+   slides away from the pointer: the one pointed at comes to the front, lifts a little and shows its pencil. A logo gets a
+   thin ring of the page's own dark (so overlapping discs read apart); a buddy has no ring, only its soft shadow. */
+.tstack {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  padding: 8px 4px 8px 10px;
+}
+.tstack-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-left: -8px;
+}
+.tstack-slot:first-child {
+  margin-left: 0;
+}
+.tstack-slot:hover,
+.tstack-slot:focus-within {
+  z-index: 20 !important;
+}
+.tstack-agent {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  outline: none;
+  transition: transform 0.28s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.tstack-slot:hover .tstack-agent {
+  transform: translateY(-2px) scale(1.07);
+}
+.tstack-agent:active {
+  transform: scale(0.94) !important;
+}
+.tstack-face {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transition: box-shadow 0.25s ease, filter 0.25s ease;
+}
+.tstack-face.logo {
   box-shadow:
-    0 0 0 2.5px var(--tab-bg, #111113),
-    0 0 0 4px color-mix(in srgb, var(--tint) 70%, transparent),
-    0 0 16px color-mix(in srgb, var(--tint) 35%, transparent);
+    0 0 0 2px var(--tab-bg, #111113),
+    0 5px 12px rgba(0, 0, 0, 0.35);
+}
+.tstack-face.logo .agent-mark {
+  border-radius: 50% !important;
+}
+.tstack-face.buddy {
+  box-shadow: none;
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.4));
+}
+/* Keyboard focus: the agent's own colour, a soft glow (a logo also gets a thin coloured ring). */
+.tstack-agent:focus-visible .tstack-face.logo {
+  box-shadow:
+    0 0 0 2px var(--tab-bg, #111113),
+    0 0 0 3.5px color-mix(in srgb, var(--tint) 75%, transparent);
+}
+.tstack-agent:focus-visible .tstack-face.buddy {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tint) 70%, transparent)) drop-shadow(0 5px 8px rgba(0, 0, 0, 0.4));
+}
+/* Its chat is open: a small dot in its colour under it, like an open app in the Dock. */
+.tstack-slot.on::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 80%, #fff);
+  pointer-events: none;
+}
+.tstack-dot {
+  position: absolute;
+  top: 8px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 2px var(--tab-bg, #111113);
+  pointer-events: none;
+}
+/* The pencil: small dark glass at the top-right, only on the agent you point at (or a keyboard focus inside it). */
+.tstack-pen {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass-dark, rgba(30, 30, 34, 0.92));
+  box-shadow:
+    inset 0 0 0 1px var(--glass-rim, rgba(255, 255, 255, 0.16)),
+    0 3px 8px rgba(0, 0, 0, 0.4);
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1), background 0.15s;
+}
+.tstack-pen::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+.tstack-slot:hover .tstack-pen,
+.tstack-slot:focus-within .tstack-pen {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.tstack-pen:hover {
+  background: rgba(60, 60, 66, 0.96);
+  color: #fff;
+}
+.tstack-add {
+  width: 26px;
+  height: 26px;
+  margin-left: 12px;
+  opacity: 0.55;
+  transition: opacity 0.2s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.tstack:hover .tstack-add,
+.tstack.empty .tstack-add,
+.tstack-add:focus-visible {
+  opacity: 1;
+}
+.tstack-add:hover {
+  transform: rotate(90deg);
+}
+.tstack.empty .tstack-add {
+  width: 34px;
+  height: 34px;
+  margin-left: 0;
+}
+
+/* The agent's look editor (AgentEditor.tsx): Watson's face editor's sheet, stage and tiles. */
+.agent-stage {
+  background:
+    radial-gradient(60% 70% at 50% 40%, color-mix(in srgb, var(--tint) 22%, transparent), transparent 70%),
+    rgba(255, 255, 255, 0.03);
+}
+.agent-stage > span {
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.45));
+}
+.agent-stage .agent-mark {
+  border-radius: 50% !important;
+}
+.agent-stage-hop {
+  animation: agent-hop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@keyframes agent-hop {
+  40% {
+    transform: translateY(-6px) scale(1.04, 0.97);
+  }
+}
+.agent-editor .fe-tile .agent-mark {
+  border-radius: 50% !important;
+}
+.fe-tile.ae-wide {
+  grid-column: span 2;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  color: var(--label-2);
+  font-size: 13px;
+  font-weight: 550;
+}
+.fe-tile.ae-wide.on {
+  color: var(--label);
+}
+.ae-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ae-swatch {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.2s;
+}
+.ae-swatch:hover {
+  transform: scale(1.1);
+}
+.ae-swatch.on {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 0 0 2px var(--card-strong, #1c1c1f),
+    0 0 0 3.5px rgba(255, 255, 255, 0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tstack-agent,
+  .tstack-add,
+  .tstack-pen,
+  .ae-swatch {
+    transition: none;
+  }
+  .tstack-slot:hover .tstack-agent,
+  .tstack-add:hover,
+  .ae-swatch:hover {
+    transform: none;
+  }
+  .agent-stage-hop {
+    animation: none;
+  }
 }

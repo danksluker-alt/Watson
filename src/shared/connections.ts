@@ -396,7 +396,7 @@ export type ConnectionsView = {
   servers: (import('./connect').ToolServerInfo & { site?: string; status: ServerStatus })[]
   /** The personal agents beside Watson, in their order: what they're best at, their shortcut, and the online services
    * they reach (their AI app's connectors). */
-  partners: { id: string; name: string; mark: string; tint: string; key?: string; best: string[]; home: string; links: AgentLink[]; connectUrl?: string }[]
+  partners: { id: string; name: string; mark: string; tint: string; key?: string; best: string[]; home: string; links: AgentLink[]; connectUrl?: string; signedIn?: boolean | null }[]
   /** Each AI the user has, with what it reaches through its own connectors, and where to connect more. */
   agents: { id: string; name: string; links: AgentLink[]; connectUrl?: string }[]
   /** Servers other apps on this Mac have that Watson doesn't yet. */

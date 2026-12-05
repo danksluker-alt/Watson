@@ -37,6 +37,30 @@ export function sitePartition(name: string): string {
 }
 const partition = (p: Partner): string => sitePartition(`persist:partner-${p.id}`)
 
+/** The cookie each agent's site keeps while you're signed in (names only; their values are never read or logged). */
+const SESSION_COOKIES: Record<string, RegExp> = {
+  duet: /^sessionKey$/,
+  dots: /^__Secure-next-auth\.session-token(\.\d+)?$/,
+  grok: /^sso(-rw)?$/,
+}
+/**
+ * Whether you're signed in to an agent in its own panel: its site's session cookie is in the agent's partition and not
+ * expired (null: can't tell, e.g. an agent whose cookie isn't known). Read only; nothing is sent anywhere.
+ */
+export async function agentSignedIn(p: Partner): Promise<boolean | null> {
+  try {
+    const host = new URL(p.url).hostname
+    const all = await session.fromPartition(partition(p)).cookies.get({})
+    const now = Date.now() / 1000
+    const mine = all.filter((c) => (c.domain ?? '').replace(/^\./, '').endsWith(host.replace(/^www\./, '')) && (!c.expirationDate || c.expirationDate > now))
+    const known = SESSION_COOKIES[p.id]
+    if (known) return mine.some((c) => known.test(c.name))
+    return mine.some((c) => /sess|auth|token|sso/i.test(c.name)) ? true : null
+  } catch {
+    return null
+  }
+}
+
 /** Finds the agent's message box (the biggest visible text area or editable box, lowest on the page) and focuses it. */
 const FOCUS_BOX = `(() => {
   const all = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
