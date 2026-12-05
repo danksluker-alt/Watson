@@ -2218,7 +2218,7 @@ async function partnerDoors() {
   return 'logo opened the agent, face opened Watson beside it; handed words both ways; Esc folded both back'
 }
 
-await scenario('Personal agents: the + beside Watson, up to three, in every shape', async () => {
+await scenario('Personal agents: no + on the island, up to three, sized like Watson’s face, in every shape', async () => {
   try {
     return await threeAgents()
   } finally {
@@ -2231,26 +2231,19 @@ await scenario('Personal agents: the + beside Watson, up to three, in every shap
 async function threeAgents() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   // Pointing at Watson (the test window ignores the real mouse: the hover is sent to the page), sent again if dropped.
-  const hoverFor = (sel) =>
-    until(
-      async () =>
-        overlay.evaluate((sel) => {
-          if (!document.querySelector(sel)) document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
-          return document.querySelector(sel) ? true : null
-        }, sel),
-      5000,
-      150,
-    )
   const unhover = () => overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
   // By default only Watson: no doors anywhere.
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: [] }))
   await overlay.waitForSelector('.island.notch', { timeout: 4000 })
   await sleep(600)
   assert(!(await overlay.$('.partner-door, .satellite')), 'an agent shows before any was added')
-  // Pointing at Watson shows the +; it opens the picker inside the island.
-  await hoverFor('.island .add-door')
-  await shot('163-agents-plus-notch')
-  await overlay.evaluate(() => document.querySelector('.island .add-door').click())
+  // Pointing at Watson never shows a + (agents are added from the dashboard: Today's team, AI agents → Personal).
+  await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+  await sleep(500)
+  assert(!(await overlay.$('.island .add-door, .island button[aria-label*="Add"]')), 'a + shows in the notch')
+  await shot('163-agents-no-plus-notch')
+  await unhover()
+  await overlay.evaluate(() => window.watson.agentPicker(true))
   await overlay.waitForSelector('.agent-picker .ap-tile', { timeout: 4000 })
   assert((await overlay.$$('.agent-picker .ap-tile')).length === 4, 'the picker does not list the four agents')
   // Three picks in order; a fourth is refused.
@@ -2267,10 +2260,13 @@ async function threeAgents() {
   assert((await overlay.$$('.island .door-row .partner-door')).length === 3, 'not three doors in the notch')
   await sleep(700)
   await shot('165-agents-notch')
-  await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
-  await sleep(400)
-  assert(!(await overlay.$('.island .add-door')), 'a + shows with three agents')
-  await unhover()
+  // Each door is as big as Watson's face beside it.
+  const sizes = await overlay.evaluate(() => {
+    const face = document.querySelector('.island .mascot')?.getBoundingClientRect()
+    const door = document.querySelector('.island .door-row .agent-mark, .island .door-row .buddy')?.getBoundingClientRect()
+    return { face: face?.width ?? 0, door: door?.width ?? 0 }
+  })
+  assert(sizes.face > 0 && Math.abs(sizes.door - sizes.face) <= 3, `agent logos are not the face's size: ${JSON.stringify(sizes)}`)
   // Each door opens its own agent; a second door switches the panel to that agent.
   await overlay.click('.island .partner-door[aria-label="Open Dots"]')
   await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.open ? true : null), 6000)
@@ -2306,8 +2302,9 @@ async function threeAgents() {
   for (const shape of ['circle', 'pill']) {
     await overlay.evaluate((pillShape) => window.watson.setSettings({ pillShape, partnerAgents: ['duet', 'dots'] }), shape)
     await until(async () => ((await overlay.$$('.satellites .satellite .partner-door')).length === 2 ? true : null), 4000)
-    await hoverFor('.satellites .add-door')
+    await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
     await sleep(700)
+    assert(!(await overlay.$('.satellites .add-door')), `${shape}: a + shows beside Watson`)
     await shot(`167-agents-${shape}`)
     const gap = await overlay.evaluate(() => {
       const isl = document.querySelector('.island').getBoundingClientRect()
@@ -2324,7 +2321,7 @@ async function threeAgents() {
   await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet"]' ? true : null), 4000)
   await overlay.press('body', 'Escape')
   await until(async () => (!(await state()).agentPicker ? true : null), 3000)
-  return "none by default; + opened the picker; three picked in order, a fourth refused; doors in a plain notch, a camera notch's wing, and beside the pill and circle; doors switch the panel; one taken away"
+  return "none by default; no + on hover; three picked in order, a fourth refused; doors in a plain notch, a camera notch's wing, and beside the pill and circle; doors switch the panel; one taken away"
 }
 
 await scenario('Personal agents: their news on the island, a dot on the door, and their own page in the dashboard', async () => {
@@ -2403,8 +2400,23 @@ async function agentNews() {
   await home.waitForSelector('.pa-card:has(b:text-is("Dots")) .pa-face [data-texture="metal"]', { timeout: 6000 })
   await sleep(500)
   await winShot(home, '170-dashboard-personal-agents')
+  // Today: the agents sit together opposite Watson, in their order; one tap opens that agent and puts the dashboard away.
+  await goTab(home, 'Today')
+  await home.waitForSelector('.tstack .tstack-agent', { timeout: 6000 })
+  const team = await home.$$eval('.tstack .tstack-agent', (els) => els.map((e) => e.getAttribute('aria-label')))
+  assert(JSON.stringify(team) === '["Open Dots","Open Claude Duet"]', `Today's team ${JSON.stringify(team)}`)
+  const side = await home.evaluate(() => {
+    const t = document.querySelector('.tstack').getBoundingClientRect()
+    const f = document.querySelector('.today-hero .today-face, .today-hero .orb')?.getBoundingClientRect()
+    return { teamLeft: t.left, faceRight: f?.right ?? 0, drag: getComputedStyle(document.querySelector('.tstack')).getPropertyValue('-webkit-app-region') }
+  })
+  assert(side.teamLeft > side.faceRight + 200 && side.drag === 'no-drag', `the team is not opposite Watson: ${JSON.stringify(side)}`)
+  await winShot(home, '170b-today-team')
+  await home.click('.tstack-agent[aria-label="Open Claude Duet"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.open ? true : null), 6000)
+  assert(await until(async () => (home.isClosed() ? true : null), 4000).catch(() => false), 'the dashboard stayed open over the agent’s chat')
   await app.evaluate(() => globalThis.__watsonPartner.close())
-  return 'a notification and a finished answer became island notes (logo, door dot); a tap opened that agent; the title count counted; the dashboard card typed into its chat, reordered and opened its look'
+  return 'a notification and a finished answer became island notes (logo, door dot); a tap opened that agent; the title count counted; the dashboard card typed into its chat, reordered and opened its look; Today’s team opened Duet and folded the dashboard'
 }
 
 await scenario('Personal agents: “Hey Claude, …” in the notch, the answer read and answered there', async () => {

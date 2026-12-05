@@ -4486,6 +4486,23 @@ func handle(_ msg: [String: Any]) {
                 return ["name": n, "bundleId": b]
             }
         reply(id, data: apps)
+    case "app.icon":
+        // An app's own icon as a small PNG (read only). NSWorkspace knows the new layered app icons; Electron's
+        // getFileIcon returned the blank generic app icon for the system apps on macOS 26+.
+        let path = msg["path"] as? String ?? ""
+        let px = max(16, min(256, msg["size"] as? Int ?? 64))
+        guard path.hasSuffix(".app"), FileManager.default.fileExists(atPath: path) else { reply(id, ok: false, error: "no such app"); break }
+        DispatchQueue.main.async {
+            let icon = NSWorkspace.shared.icon(forFile: path)
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            guard let rep else { reply(id, ok: false, error: "no image"); return }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            icon.draw(in: NSRect(x: 0, y: 0, width: px, height: px), from: .zero, operation: .copy, fraction: 1)
+            NSGraphicsContext.restoreGraphicsState()
+            guard let png = rep.representation(using: .png, properties: [:]) else { reply(id, ok: false, error: "no image"); return }
+            reply(id, data: ["png": png.base64EncodedString()])
+        }
     case "apps.installed":
         let ids = msg["bundleIds"] as? [String] ?? []
         reply(id, data: ids.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })

@@ -72,3 +72,13 @@ export const notchFace = (depth: number) => Math.max(16, Math.min(24, depth - 6)
  *  full-screen menu bar coming down never changes them). */
 export const notchBase = (layout: { housing?: number; housingDepth?: number; bar?: number }): number | undefined =>
   (layout.housing ?? 0) > 0 && layout.housingDepth ? layout.housingDepth : layout.bar
+
+/**
+ * The extra width a resting notch needs for its personal agents (each in a 28 pt slot beside a camera, 28 pt after the
+ * face without one). The overlay's notch and the dashboard's notch tab both use this, so handing over between them never
+ * changes the width (a jump). `rest` = the notch's resting width, `radius` = its resting lower corner.
+ */
+export function doorRoom(agents: number, realNotch: boolean, rest: number, housing: number, radius: number): number {
+  if (agents <= 0) return 0
+  return realNotch ? 2 * Math.max(0, agents * 28 + 12 - (rest - housing) / 2) : Math.max(0, 30 + agents * 28 + 2 * (radius + 6) - rest)
+}

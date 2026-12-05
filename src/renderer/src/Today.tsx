@@ -7,12 +7,14 @@
 import { Mascot } from './components/Mascot'
 import { FaceEditor } from './FaceEditor'
 import { FaceMenu } from './FaceMenu'
+import { TeamStack } from './TeamStack'
 import type { Mood } from '@shared/mascot'
 
 type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
 const REACTIONS: Reaction[] = ['hop', 'wink', 'wow', 'spin']
 const REACTION_MOOD: Record<Reaction, Mood> = { hop: 'hello', wink: 'ok', wow: 'eager', spin: 'done' }
 import { moodOf } from '@shared/mascot'
+import { existingList } from '@shared/reminderList'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
@@ -73,7 +75,7 @@ import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
 import { NotifyMenu } from './NotifyMenu'
 import { SuggestPill } from './Suggestions'
-import { suggestionsNow, type SuggestInput } from '@shared/suggestions'
+import { dueTodayCount, suggestionsNow, type SuggestInput } from '@shared/suggestions'
 import {
   AgentsCard,
   BellOff,
@@ -170,7 +172,8 @@ export function TodayPage({
   const loadCals = useCallback(() => void window.watson.todayCalendars().then(setCals), [])
   // For the suggestions: the newest recording (its notes, once its class or meeting is over) and what's due today.
   const [lastRec, setLastRec] = useState<SuggestInput['lastRecording']>(null)
-  const [dueToday, setDueToday] = useState(0)
+  // Every open reminder with its list and due time; what counts as "due today" is decided below, by this view's cards.
+  const [remItems, setRemItems] = useState<{ due?: number; list: string }[]>([])
   useEffect(() => {
     const load = () =>
       void window.watson.library().then((d) => {
@@ -181,11 +184,7 @@ export function TodayPage({
     return window.watson.onLibrary(load)
   }, [])
   useReload(() => {
-    void window.watson.todayReminders().then((r) => {
-      const end = new Date()
-      end.setHours(23, 59, 59, 999)
-      setDueToday(r.items.filter((x) => x.due && x.due <= end.getTime()).length)
-    }).catch(() => {})
+    void window.watson.todayReminders().then((r) => setRemItems(r.items.map((x) => ({ due: x.due, list: x.list })))).catch(() => {})
   }, [])
   useEffect(loadCals, [loadCals])
   useEffect(() => window.watson.refreshFocus(), [])
@@ -235,6 +234,15 @@ export function TodayPage({
     (s?.coding?.sessions ?? []).some((c) => c.working)
   // Folded sections keep their titles; their cards step away.
   const shownCards = unfolded(allCards)
+  // "N reminders due today" counts only what the reminders card on this view shows (its list, or every list when it has
+  // none) and only what's due today (not overdue from before, not later): its Show then lands on exactly those.
+  // No reminders card here = no such suggestion (Show would have nowhere to go).
+  const dueToday = dueTodayCount(
+    remItems,
+    shownCards.filter((c) => c.kind === 'reminders').map((c) => c.list ?? ''),
+    now.getTime(),
+    existingList,
+  )
   const cards = editing || busy ? shownCards : shownCards.filter((c) => c.kind !== 'now')
   // Widgets with a card of their own on this view: the widgets card leaves them out.
   const ownCards = [
@@ -489,6 +497,7 @@ export function TodayPage({
             ))}
           </p>
         </div>
+        <TeamStack agents={s?.partners ?? []} onManage={() => onOpen('partners')} />
       </header>
 
       <nav className="today-views" aria-label="Views">

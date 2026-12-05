@@ -15,7 +15,8 @@ import { pastBlocks } from '@shared/waiting'
 import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
 import { Mascot } from './components/Mascot'
-import { notchBase, notchWidths } from '@shared/notchSize'
+import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
+import { TabDoors } from './TabDoors'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
 import { Blocks, CardCopy } from './widgets/Blocks'
@@ -358,7 +359,12 @@ export function HomePage() {
   const tabWidths = notchWidths(tabHousing, tabNotch && st ? notchBase(st.layout) : undefined)
   const tabRealNotch = tabWidths.min > 0
   // A real notch is never narrower than the camera housing plus its wings, even with words in it.
-  const tabW = tabNotch && tabRound ? tabWidths.rest : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? tabWidths.rest : 0)
+  // The personal agents stay in the notch while the dashboard hangs from it: the tab draws them where the overlay did and
+  // is exactly as wide (doorRoom), so the hand-over between the two never changes the notch's width.
+  const tabAgents = tabNotch && tabRound ? (st?.partners ?? []) : []
+  const tabDoors = st ? doorRoom(tabAgents.length, tabRealNotch, tabWidths.rest, tabHousing, notchCorners(notchBase(st.layout)).rest) : 0
+  const tabDoorSize = Math.round((tabRealNotch ? 22 : notchFace(notchDepth(st?.layout.bar).rest)) * 0.9)
+  const tabW = tabNotch && tabRound ? tabWidths.rest + tabDoors : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? tabWidths.rest : 0)
   // You tapped the tab (or called Watson) with the dashboard open: the island opens from the tab's own spot, so the
   // tab keeps its shape under it (still joined to the dashboard) and lets its contents go, so nothing shows through.
   const tabTalking = Boolean(st?.homeAttached) && st != null && modeOf(st) !== 'pill'
@@ -581,14 +587,23 @@ export function HomePage() {
         aria-label="Talk to Watson"
         tabIndex={shape.attached.on ? 0 : -1}
       >
-        {tabRound && tabRealNotch ? (
+        {tabRound && tabRealNotch && tabAgents.length > 0 ? (
+          // A real notch with agents: Watson's face in the left wing, the agents in the right one (as the overlay has them).
+          <span className="home-tab-pair">
+            {tabFace ? <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={22} still={Boolean(st?.faceStill)} trick={st?.trick} /> : <Orb phase="idle" size={20} />}
+            <TabDoors agents={tabAgents} size={tabDoorSize} />
+          </span>
+        ) : tabRound && tabRealNotch ? (
           // A real notch: orb and face in the wings either side of the camera, like the overlay's resting notch.
           <span className="home-tab-pair">
             <Orb phase="idle" size={20} />
             {tabFace && <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={22} still={Boolean(st?.faceStill)} trick={st?.trick} />}
           </span>
         ) : tabFace && (tabRound || (tabNotch && !tabRealNotch)) ? (
-          <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={tabNotch ? 24 : 26} still={Boolean(st?.faceStill)} trick={st?.trick} />
+          <>
+            <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={tabNotch ? notchFace(notchDepth(st?.layout.bar).rest) : 26} still={Boolean(st?.faceStill)} trick={st?.trick} />
+            {tabAgents.length > 0 && <TabDoors agents={tabAgents} size={tabDoorSize} />}
+          </>
         ) : (
           <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
         )}

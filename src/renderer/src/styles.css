@@ -25967,74 +25967,31 @@ button.tb-row:hover,
 .door-row {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  /* The same space between every head in the row, Watson's included (his face's box has a little air of its own). */
+  gap: 6px;
   flex: none;
-  margin-left: 6px;
+  /* The pill's own gap after the face is 8 pt: pulled back so Watson → first agent matches agent → agent. */
+  margin-left: -4px;
 }
-.door-row > .partner-door {
+.door-slot {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.door-slot > .partner-door {
   margin: 0;
 }
 .door-row.wing {
   gap: 0;
   margin-left: 0;
 }
-.door-row.wing > .partner-door,
-.door-row.wing > .add-door,
+.door-row.wing > .door-slot > .partner-door,
 .door-row > .pill-face-slot {
-  width: 26px;
+  width: 28px;
   height: 28px;
   display: grid;
   place-items: center;
 }
-/* The +: a small soft-glass circle that pops in while you point at Watson, and glows like the quick buttons. */
-.add-door {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.78);
-  cursor: pointer;
-  animation: add-in 0.34s cubic-bezier(0.3, 1.5, 0.5, 1) both;
-  transition: background 0.18s, color 0.18s, box-shadow 0.3s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-.door-row.wing > .add-door {
-  width: 20px;
-  height: 20px;
-  margin: 0 3px;
-}
-.add-door::after {
-  content: '';
-  position: absolute;
-  inset: -5px;
-  border-radius: 50%;
-}
-.add-door:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-  transform: rotate(90deg) scale(1.08);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-    0 0 12px rgba(170, 160, 255, 0.45),
-    0 0 22px rgba(120, 190, 255, 0.2);
-}
-.add-door:active {
-  transform: rotate(90deg) scale(0.9);
-}
-@keyframes add-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4) rotate(-90deg);
-    filter: blur(2px);
-  }
-}
-
 /* Pill and circle: each agent is its own little black island beside Watson's (a split Dynamic Island). */
 .satellites {
   position: absolute;
@@ -26065,11 +26022,6 @@ html[data-appearance='glass'] .satellite {
 }
 .satellite > .partner-door {
   margin: 0;
-}
-.satellite.add > .add-door {
-  width: 22px;
-  height: 22px;
-  animation: none;
 }
 
 /* The agent picker inside the island (AgentPicker.tsx). */
@@ -26297,33 +26249,14 @@ html[data-appearance='glass'] .satellite {
   border-radius: 50% !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .add-door,
   .ap-tile,
   .ap-check {
     animation: none;
   }
-  .add-door:hover,
   .ap-tile:hover:not(:disabled) .ap-mark {
     transform: none;
   }
 }
-/* No agent yet: the + floats just after Watson's face, so the face stays centred in the notch. */
-.door-row.solo {
-  position: relative;
-  width: 0;
-  /* Cancels the row's 9 px gap, so the face keeps the exact centre. */
-  margin-left: -9px;
-}
-.door-row.solo > .add-door {
-  margin-left: 9px;
-}
-.door-row.solo > .add-door {
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  margin-top: -10px;
-}
-
 /* The buddy editor's rows carry a small name above them (Shape, Colour, Texture, Eyes, Eye colour, Extra). */
 .be-row[data-label]::before {
   content: attr(data-label);
@@ -28546,4 +28479,162 @@ html[data-appearance='glass'] .satellite {
   .sg-stack-item {
     transition: none;
   }
+}
+
+/* Today's header, opposite Watson: the personal agents as one overlapping group (TeamStack.tsx). They overlap by a
+   third at rest and spread apart (one spring) when pointed at; the + sits just after them. */
+.tstack {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  padding: 6px 4px 6px 10px;
+}
+.tstack-agent {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  margin-left: -16px;
+  transition:
+    margin 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.32s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.tstack-agent:first-child {
+  margin-left: 0;
+}
+.tstack.open .tstack-agent {
+  margin-left: 6px;
+}
+.tstack.open .tstack-agent:first-child {
+  margin-left: 0;
+}
+.tstack-face {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  /* The page's own dark rings each one, so the overlap reads as separate discs. */
+  box-shadow:
+    0 0 0 2.5px var(--tab-bg, #111113),
+    0 6px 14px rgba(0, 0, 0, 0.35);
+  transition: box-shadow 0.3s ease;
+}
+.tstack-face .agent-mark {
+  border-radius: 50% !important;
+}
+.tstack-agent:hover {
+  transform: translateY(-2px) scale(1.06);
+}
+.tstack-agent:active {
+  transform: scale(0.94);
+}
+.tstack-agent:hover .tstack-face,
+.tstack-agent:focus-visible .tstack-face,
+.tstack-agent.on .tstack-face {
+  box-shadow:
+    0 0 0 2.5px var(--tab-bg, #111113),
+    0 0 0 4px color-mix(in srgb, var(--tint) 70%, transparent),
+    0 0 16px color-mix(in srgb, var(--tint) 35%, transparent);
+}
+.tstack-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 2px var(--tab-bg, #111113);
+}
+.tstack-add {
+  width: 26px;
+  height: 26px;
+  margin-left: 10px;
+  opacity: 0.55;
+  transition: opacity 0.2s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.tstack.open .tstack-add,
+.tstack.empty .tstack-add,
+.tstack-add:focus-visible {
+  opacity: 1;
+}
+.tstack-add:hover {
+  transform: rotate(90deg);
+}
+.tstack.empty .tstack-add {
+  width: 34px;
+  height: 34px;
+  margin-left: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tstack-agent,
+  .tstack-add {
+    transition: none;
+  }
+  .tstack-agent:hover,
+  .tstack-add:hover {
+    transform: none;
+  }
+}
+
+/* The agents in the dashboard's notch tab (TabDoors.tsx): spaced like the overlay's .door-row so nothing moves when the
+   notch hands over to the tab. */
+.tab-doors {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* The tab's 9 pt gap after the face, pulled back like the notch's row. */
+  margin-left: -4px;
+  flex: none;
+}
+.home-tab-pair .tab-doors {
+  gap: 0;
+  margin-left: 0;
+}
+.home-tab-pair .tab-door {
+  width: 28px;
+  height: 28px;
+}
+.tab-door {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.tab-door .agent-mark {
+  border-radius: 50% !important;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+.tab-door:hover {
+  transform: scale(1.1);
+}
+.tab-door:active {
+  transform: scale(0.92);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-door {
+    transition: none;
+  }
+  .tab-door:hover {
+    transform: none;
+  }
+}
+/* A click leaves no browser outline on the team: the tinted ring below is the focus mark (keyboard only). */
+.tstack-agent:focus {
+  outline: none;
+}
+.tstack-agent:focus-visible .tstack-face {
+  box-shadow:
+    0 0 0 2.5px var(--tab-bg, #111113),
+    0 0 0 4px color-mix(in srgb, var(--tint) 70%, transparent),
+    0 0 16px color-mix(in srgb, var(--tint) 35%, transparent);
 }

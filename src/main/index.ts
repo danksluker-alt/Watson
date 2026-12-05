@@ -132,7 +132,7 @@ import { siteIcon } from './siteIcon'
 import { execFile } from 'node:child_process'
 import { Recordings, type Finished } from './recorder'
 import { Creations } from './creations'
-import { keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
+import { followActiveSpace, keepStillAcrossSpaces, onActiveSpace, stillAcrossSpaces } from './stationary'
 import { emptyHeard, heardText, mergeHeard, withoutWake, type Heard } from '@shared/heardText'
 import { readable } from '@shared/linkText'
 import { VIDEO_ID, watchUrl } from '@shared/youtube'
@@ -1572,6 +1572,9 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     show: false,
   })
   attachHome(homeWin)
+  // Opened from another desktop, it comes to that desktop (it's kept hidden between uses and would otherwise pull you
+  // back to the Space it was first shown on).
+  void followActiveSpace(homeWin)
   // The page may not be listening yet when it's first placed: tell it again once it has loaded.
   homeWin.webContents.on('did-finish-load', () => homeWin && sendAttached(homeWin))
   // The dashboard and the pill are one: dragging the dashboard carries the pill along (saved where it's let go).
@@ -1852,11 +1855,19 @@ function toggleWatsonPanel() {
  * An agent's door: its web app hangs from the notch (its door again = it folds back; another agent's door = the panel
  * switches to that one). No agent chosen yet: the island's "add an agent" picker opens instead.
  */
-function togglePartner(id?: string) {
+/** `keepHome`: typing into the agent from the dashboard (its card) leaves the dashboard where it is. */
+function togglePartner(id?: string, afterFold = false, keepHome = false) {
   const list = partnersNow()
   if (!list.length) return setAgentPicker(true)
   const want = id && list.includes(id as PartnerId) ? (id as PartnerId) : activeNow()!
   if (partnerPanel.isOpen && want === activeNow()) return partnerPanel.close()
+  // Opening an agent's chat puts the dashboard away first (it folds into the notch, 0.42 s), then the chat hangs from
+  // the notch: one motion after the other, never the chat appearing behind or under the folding dashboard.
+  if (!afterFold && !keepHome && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) {
+    homeWin.close()
+    setTimeout(() => togglePartner(want, true), 440)
+    return
+  }
   const switching = partnerPanel.isOpen
   activePartner = want
   if (switching) {
@@ -2047,7 +2058,7 @@ async function handToPartner(typed: string, id?: string): Promise<boolean> {
   const last = [...history.get().turns].reverse().find((t) => t.watson?.trim())?.watson
   const text = withoutSecrets(handText(typed, store.state.reply?.trim() || last))
   if (!text) return false
-  if (!partnerPanel.isOpen || activeNow() !== want) togglePartner(want)
+  if (!partnerPanel.isOpen || activeNow() !== want) togglePartner(want, false, true)
   const ok = await partnerPanel.fill(text)
   // No box (signed out, a page still loading): the words wait on the clipboard so nothing is lost.
   if (!ok) clipboard.writeText((ownClip = text))
@@ -5683,11 +5694,7 @@ function sourceIcon(id: string): Promise<string | null> {
           for (const name of [label, label.replace(/\b\w/g, (c) => c.toUpperCase())]) {
             const p = path.join(dir, `${name}.app`)
             if (!fs.existsSync(p)) continue
-            try {
-              return (await app.getFileIcon(p, { size: 'normal' })).resize({ width: 64, height: 64 }).toDataURL()
-            } catch {
-              return null
-            }
+            return iconOfApp(p)
           }
         }
         return null
@@ -5915,6 +5922,25 @@ const APP_PATHS: Record<AppMarkName, string[]> = {
   shortcuts: ['/System/Applications/Shortcuts.app'],
   widgets: [],
 }
+/**
+ * An app's icon (64 px) as a data URL: drawn by the helper (NSWorkspace knows macOS 26+'s layered icons; Electron's
+ * getFileIcon gave the blank generic app icon for the system apps), else Electron's, else null.
+ */
+async function iconOfApp(appPath: string): Promise<string | null> {
+  try {
+    if (helper.ready) {
+      const r = (await helper.request('app.icon', { path: appPath, size: 64 }, 4000)) as { png?: string }
+      if (r?.png) return `data:image/png;base64,${r.png}`
+    }
+  } catch {
+    /* Electron's below */
+  }
+  try {
+    return (await app.getFileIcon(appPath, { size: 'normal' })).resize({ width: 64, height: 64 }).toDataURL()
+  } catch {
+    return null
+  }
+}
 const appIconCache = new Map<AppMarkName, string | null>()
 /** The app's own icon as a small data URL (cached), or undefined (tests, or the app isn't there: a drawn mark is used). */
 async function appIcon(name: AppMarkName): Promise<string | undefined> {
@@ -5923,14 +5949,11 @@ async function appIcon(name: AppMarkName): Promise<string | undefined> {
   let url: string | null = null
   for (const p of APP_PATHS[name]) {
     if (!fs.existsSync(p)) continue
-    try {
-      url = (await app.getFileIcon(p, { size: 'normal' })).toDataURL()
-      break
-    } catch {
-      /* next */
-    }
+    url = await iconOfApp(p)
+    if (url) break
   }
-  appIconCache.set(name, url)
+  // Before the helper is up only Electron's (maybe blank) icon was tried: asked again later instead of kept.
+  if (helper.ready) appIconCache.set(name, url)
   return url ?? undefined
 }
 const withIcons = async <T extends { app?: AppMarkName }>(options: T[]): Promise<(T & { icon?: string })[]> => Promise.all(options.map(async (o) => (o.app ? { ...o, icon: await appIcon(o.app) } : o)))

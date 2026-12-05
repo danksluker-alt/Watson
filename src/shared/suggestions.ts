@@ -144,3 +144,19 @@ export function suggestLine(list: Suggestion[]): string {
   if (!list.length) return ''
   return list.length === 1 ? list[0].title : `${list[0].title} · ${list.length - 1} more`
 }
+
+/**
+ * How many reminders the "N reminders due today" suggestion counts: due today (not overdue from an earlier day, not
+ * later), in the lists the view's reminders cards show (`cardLists`: '' = every list; none = no reminders card, so 0:
+ * its Show would have nowhere to go). `match` finds a card's list name among the real ones ("grocery" → "Groceries").
+ */
+export function dueTodayCount(items: { due?: number; list: string }[], cardLists: string[], now: number, match: (wanted: string, names: string[]) => string | undefined): number {
+  if (!cardLists.length) return 0
+  const names = [...new Set(items.map((x) => x.list))]
+  const wanted = cardLists.map((l) => (l.trim() ? match(l, names) ?? l.trim() : ''))
+  const start = new Date(now)
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(now)
+  end.setHours(23, 59, 59, 999)
+  return items.filter((x) => x.due && x.due >= start.getTime() && x.due <= end.getTime() && (wanted.includes('') || wanted.includes(x.list))).length
+}

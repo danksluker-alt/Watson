@@ -1728,3 +1728,16 @@
   never sent); nothing on → Get ready for the next one within the hour; reminders due today → Show. `area` school/work/other
   tints the pill (`.sg[data-area]`). UI `SuggestPill` (Suggestions.tsx): `.sg-pill` with overlapping `.sg-disc`s and
   `suggestLine`, opens (`Collapse`) to `.sg-row`s with `.sg-go` and `.sg-x`. Nothing fits = no pill.
+- Agents in the notch, round 5 (owner's ask): no + on the island anywhere (AddDoor/.add-door removed; the picker opens from
+  the dashboard). Doors are Watson's head size (`doorSize` = 0.9 × the face's box) with one even 6 px gap (`.door-row`
+  margin −4 cancels the pill's 9 px gap); the row and each agent fade in/out (`AnimatePresence`, `.door-slot`) and stay
+  while a hidden notch slides (`doors` no longer needs `!veiled`). `doorRoom` (shared/notchSize.ts, tested) is the one
+  width rule: the overlay and the dashboard's notch tab (`TabDoors.tsx`, `.tab-doors`) both use it, so the hand-over never
+  changes the width. Today's header: `TeamStack.tsx` (`.tstack*`, never `.team-*`: Connections owns those) opposite
+  Watson: agents overlap, spread on hover, a click opens the chat; its + opens AI agents → Personal. Opening or switching an
+  agent's chat folds a visible dashboard first, then opens (`togglePartner(id, afterFold, keepHome)`; `handToPartner`
+  keeps the dashboard). The dashboard follows the current Space (`followActiveSpace` in stationary.ts: MoveToActiveSpace),
+  since the warm hidden window otherwise pulled you back to its old desktop. "N reminders due today" = `dueTodayCount`
+  (shared/suggestions.ts): due today only, only in the lists this view's reminders cards show. App icons come from helper
+  `app.icon {path,size}` (NSWorkspace; Electron's getFileIcon gives a blank icon for system apps on macOS 26+), via
+  `iconOfApp` in index.ts (Connections, calendar logos, alert sources).

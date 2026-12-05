@@ -40,3 +40,15 @@ test('in proportion to the Mac: wings and widths follow the notch or menu bar de
   assert.equal(notchBase({ housing: 185, housingDepth: 32, bar: 0 }), 32)
   assert.equal(notchBase({ housing: 0, bar: 24 }), 24)
 })
+
+test('room for personal agents: none without agents, a slot each, same for the notch and the dashboard tab', async () => {
+  const { doorRoom } = await import('../src/shared/notchSize.ts')
+  assert.equal(doorRoom(0, false, 150, 0, 14), 0)
+  // A 150 pt notch already fits the face and two agents; a narrower one grows by a slot per agent.
+  assert.equal(doorRoom(2, false, 150, 0, 14), 0)
+  assert.equal(doorRoom(2, false, 60, 0, 14) - doorRoom(1, false, 60, 0, 14), 28)
+  // Beside a camera both wings grow alike (an even number), and only once the right wing is full.
+  const cam = doorRoom(3, true, 273, 185, 14)
+  assert.ok(cam > 0 && cam % 2 === 0)
+  assert.equal(doorRoom(1, true, 273, 185, 14), 0)
+})

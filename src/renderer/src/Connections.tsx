@@ -241,7 +241,10 @@ function MacApp({ id, size = 30 }: { id: string; size?: number }) {
   useEffect(() => {
     if (!iconAsks.has(id)) iconAsks.set(id, window.watson.appIcon(id as AppMarkName).catch(() => undefined))
     let live = true
-    void iconAsks.get(id)!.then((u) => live && setIcon(u))
+    void iconAsks.get(id)!.then((u) => {
+      if (!u) iconAsks.delete(id) // not ready yet (the helper starting): asked again next time
+      if (live) setIcon(u)
+    })
     return () => {
       live = false
     }

@@ -16,7 +16,7 @@ import { play } from './sounds'
 import { DuePicker } from './DuePicker'
 import { dueLabel as whenLabel, dueOf, dueString, parseDueText, type Due } from '@shared/reminderDue'
 
-export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes'
+export type OpenTab = 'chat' | 'handoffs' | 'widgets' | 'modes' | 'partners'
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 const isToday = (ms: number, now = new Date()) => new Date(ms).toDateString() === now.toDateString()
 

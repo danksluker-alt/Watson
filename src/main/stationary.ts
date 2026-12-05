@@ -65,6 +65,25 @@ export async function keepStillAcrossSpaces(win: BrowserWindow): Promise<void> {
   }
 }
 
+/**
+ * A window that comes to the desktop (Space) you're on whenever it's brought forward, instead of macOS switching you
+ * back to the Space it was last shown on (the dashboard is kept hidden between uses, so it remembered its old Space).
+ */
+export async function followActiveSpace(win: BrowserWindow): Promise<void> {
+  if (process.platform !== 'darwin' || process.env.WATSON_FAKE_OS || win.isDestroyed()) return
+  const o = await runtime()
+  if (!o || win.isDestroyed()) return
+  try {
+    const view = o.decodePtr(win.getNativeWindowHandle())
+    const nswin = o.sendP(view, o.sel('window'))
+    if (!nswin) return
+    const cur = BigInt(o.sendU(nswin, o.sel('collectionBehavior')))
+    o.setU(nswin, o.sel('setCollectionBehavior:'), (cur & ~BigInt(CAN_JOIN_ALL_SPACES | STATIONARY)) | BigInt(MOVE_TO_ACTIVE_SPACE))
+  } catch (e) {
+    console.warn('[watson] could not let the window follow the Space:', e instanceof Error ? e.message.slice(0, 120) : e)
+  }
+}
+
 /** Whether the window still has the behaviour set above (false: something reset it; null: can't tell here). */
 export async function stillAcrossSpaces(win: BrowserWindow): Promise<boolean | null> {
   if (process.platform !== 'darwin' || process.env.WATSON_FAKE_OS || win.isDestroyed()) return null

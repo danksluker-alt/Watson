@@ -7,11 +7,11 @@ import { ServiceMark } from './components/ServiceMark'
 import { Mascot } from './components/Mascot'
 import { moodOf } from '@shared/mascot'
 import { lateNight } from '@shared/delight'
-import { notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
+import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { MAX_PARTNERS, partnerOf } from '@shared/partner'
+import { partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
 import { Buddy } from './components/Buddy'
@@ -637,24 +637,6 @@ function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: numbe
   )
 }
 
-/** The + beside Watson's marks (on hover, while fewer than three agents sit there): opens the island's agent picker. */
-function AddDoor({ first }: { first: boolean }) {
-  return (
-    <button
-      className="add-door"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation()
-        window.watson.agentPicker(true)
-      }}
-      aria-label={first ? 'Add a personal agent' : 'Add another agent'}
-      title={first ? 'Add a personal agent' : 'Add another agent'}
-    >
-      <Plus size={11} />
-    </button>
-  )
-}
-
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
   const [hover, setHover] = useState(false)
@@ -945,17 +927,15 @@ export function Overlay() {
   // face becomes the live talk button, so both corners mirror each other.
   // Two doors in a resting notch: Watson's face opens Watson's own chat under the notch, the personal agent's logo (when one
   // is chosen) opens its web app beside it. Hovering keeps them as they are (no dashboard/live swap on a real notch).
-  const resting = mode === 'pill' && circle && !peek && !s.veiled && !s.arranging
-  const doors = notch && resting
+  // The agents ride along while a hidden notch slides up into the edge (and back down): taking them out as it starts
+  // moving changed its width mid-slide.
+  const doors = notch && mode === 'pill' && circle && !peek && !s.arranging
   const agents = s.partners ?? []
   const doorAgents = doors ? agents : []
   const partner = doorAgents.length > 0
-  // The + to add an agent shows only when you point at Watson (the default is Watson alone, nothing extra at rest).
-  const canAdd = resting && hover && agents.length < MAX_PARTNERS
-  const addInNotch = notch && canAdd
+  // Agents are added from the dashboard (Today's team, AI agents → Personal), never with a + on the island.
   // Beside a pill or circle the agents are islands of their own: they stay whenever Watson's is a pill (words or not).
   const besidePill = !notch && mode === 'pill' && !s.veiled && !s.arranging
-  const addBeside = besidePill && hover && agents.length < MAX_PARTNERS
   const pairQuick = quick && realNotch && circle && !peek && !partner
   // With words in the pill, Watson's mark (the orb or the face) is also a way to the dashboard; at rest a click
   // on the circle still talks (the dashboard button shows on hover).
@@ -994,13 +974,9 @@ export function Overlay() {
   let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
   // Agents in the notch take room: beside a camera the right wing holds them (both wings grow alike, so the notch stays
   // centred on the camera); without one they sit in a row after Watson's face.
-  const DOOR = realNotch ? 26 : 24
-  const doorSlots = doorAgents.length + (addInNotch ? 1 : 0)
-  const doorExtra = !doors || !doorSlots
-    ? 0
-    : realNotch
-      ? 2 * Math.max(0, ((doorAgents.length || 1) + (addInNotch ? 1 : 0)) * DOOR + 12 - (nw.rest - (s.layout.housing ?? 0)) / 2)
-      : Math.max(0, 30 + doorSlots * DOOR + 2 * (NOTCH_RADIUS.rest + 6) - nw.rest)
+  // As big as Watson's head (it fills 90% of the face's box), so face and agents read as one row of equals.
+  const doorSize = Math.round((realNotch ? 22 : notchFace(nd.rest)) * 0.9)
+  const doorExtra = doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
   width += doorExtra
   const restWidth = width - doorExtra - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
@@ -1418,16 +1394,40 @@ export function Overlay() {
                       )}
                       </>
                     )
-                    if (!partner && !addInNotch) return ends
-                    // The agents (and the + while pointing at Watson) in one row: the right wing beside a camera, after
-                    // the face without one. With no agents yet the + joins Watson's own mark.
+                    // The agents in one row: the right wing beside a camera, after the face without one. The row fades and
+                    // eases in and out with the notch's own spring (a peek, hiding, a panel), never popping; an agent added or
+                    // removed fades in place while the others slide over.
                     return (
-                      <span className={`door-row${realNotch ? ' wing' : partner ? '' : ' solo'}`}>
-                        {/* Beside a camera with no agent yet, the + goes on the inner side: the face keeps its corner. */}
-                        {addInNotch && !partner && realNotch && <AddDoor first />}
-                        {partner ? doorAgents.map((p) => <PartnerDoor key={p.id} partner={p} size={realNotch ? 20 : 18} />) : ends}
-                        {addInNotch && (partner || !realNotch) && <AddDoor first={!agents.length} />}
-                      </span>
+                      <>
+                        {!partner && ends}
+                        <AnimatePresence initial={false}>
+                          {partner && (
+                            <motion.span
+                              key="doors"
+                              className={`door-row${realNotch ? ' wing' : ''}`}
+                              initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
+                              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.06, ease: EASE_OUT } }}
+                              exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: EASE_OUT } }}
+                            >
+                              <AnimatePresence initial={false} mode="popLayout">
+                                {doorAgents.map((p) => (
+                                  <motion.span
+                                    key={p.id}
+                                    className="door-slot"
+                                    layout="position"
+                                    initial={{ opacity: 0, scale: 0.6 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    exit={{ opacity: 0, scale: 0.6 }}
+                                    transition={{ type: 'spring', visualDuration: 0.36, bounce: 0.15 }}
+                                  >
+                                    <PartnerDoor partner={p} size={doorSize} />
+                                  </motion.span>
+                                ))}
+                              </AnimatePresence>
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                      </>
                     )
                   })()}
                 </span>
@@ -1888,8 +1888,8 @@ export function Overlay() {
       {/* Pill and circle (no notch): the agents float beside Watson as their own little islands, like a split Dynamic
           Island. Same height, same black, the same spring; the + joins them while you point at Watson. */}
       <AnimatePresence>
-        {besidePill && !handedOver && (agents.length > 0 || addBeside) && (() => {
-          const items = agents.length + (addBeside ? 1 : 0)
+        {besidePill && !handedOver && agents.length > 0 && (() => {
+          const items = agents.length
           const room = items * 38 + (items - 1) * 6
           const rightSide = left + width + 8 + room <= window.innerWidth - 8
           return (
@@ -1907,14 +1907,9 @@ export function Overlay() {
               <AnimatePresence initial={false} mode="popLayout">
                 {agents.map((p) => (
                   <motion.span key={p.id} layout className="satellite" initial={{ opacity: 0, scale: 0.4 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.4 }} transition={SPRING}>
-                    <PartnerDoor partner={p} size={20} />
+                    <PartnerDoor partner={p} size={22} />
                   </motion.span>
                 ))}
-                {addBeside && (
-                  <motion.span key="add" layout className="satellite add" initial={{ opacity: 0, scale: 0.4 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.4 }} transition={SPRING}>
-                    <AddDoor first={!agents.length} />
-                  </motion.span>
-                )}
               </AnimatePresence>
             </motion.div>
           )
