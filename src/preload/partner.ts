@@ -26,3 +26,12 @@ window.addEventListener('message', (e) => {
   if (!n) return
   ipcRenderer.send('partner:note', String(n.title ?? '').slice(0, 140), String(n.body ?? '').slice(0, 280))
 })
+
+// During a voice call only: the call's sound level (yours and the agent's, two numbers), so the notch can move with it.
+window.addEventListener('message', (e) => {
+  if (e.source !== window) return
+  const l = (e.data as { __watsonLevel?: { you?: unknown; agent?: unknown } } | null)?.__watsonLevel
+  if (!l) return
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0)
+  ipcRenderer.send('partner:level', n(l.you), n(l.agent))
+})

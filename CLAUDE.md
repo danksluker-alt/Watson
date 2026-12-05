@@ -1855,3 +1855,13 @@
   40 ms cap) and sends it with `home:fold` (the fold lands on it) and as `home:tabWidth` when opening (the tab takes it
   while the note's words are unchanged). The tab shows the note's flash icon too and has the notch's tighter padding, so
   the hand-over never shifts or cuts the words. The tab's outward shoulders (`--sh`) are off while growing/folding.
+- Talking to a personal agent from the typing box: `.to-switch` (top right of `.composer`: Watson's face + `s.partners`,
+  localStorage `watson.recipient`). With an agent picked, send = IPC `draft:toAgent` → `askPartner`, the mic =
+  `agent:listen` → `startAgentListen`, the live button = a call. Calls (`UIState.agentCall`, island mode `agentCall`,
+  `AgentCall.tsx`; shortcuts ⌥⇧1–3 = `agentCallKey`, again = hang up): `PartnerPanel.startCall` runs the agent's own site
+  voice mode in its hidden page (`VOICE_PREP` in the page's world: visible/focused, taps getUserMedia + RTCPeerConnection +
+  media elements for two levels → `partner:level` → overlay `agentCall:level`; `VOICE_START` presses the site's voice
+  button, e.g. claude.ai "Talk with Claude", never "Microphone"/dictation; live = an end control or the call's mic open;
+  `VOICE_END` presses it, stops the tracks, mutes the page 3 s). Only a page in a call gets the mic (`micPages`, audio
+  only). "Hey Watson" lets go of the mic during a call (`syncWake`). Esc is held while the typing box is open
+  (`syncEscape`), so Esc closes it even when another app has the keys. Mac-app voice (Grok Bot) is still to do.

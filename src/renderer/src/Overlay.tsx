@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
+import { AgentCallView } from './AgentCall'
 import { Buddy } from './components/Buddy'
 import type { PartnerDoorState, UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
@@ -324,6 +325,26 @@ function DraftEditor({ s }: { s: UIState }) {
       return 'watson'
     }
   })
+  // Who the box talks to: Watson (who may hand it on), or one of your personal agents directly (typed words, the mic and
+  // the call button all go to it). Remembered on this Mac.
+  const [who, setWho] = useState<string>(() => {
+    try {
+      return localStorage.getItem('watson.recipient') ?? 'watson'
+    } catch {
+      return 'watson'
+    }
+  })
+  const partners = s.partners ?? []
+  const agentTo = partners.find((p) => p.id === who) ?? null
+  const pickWho = (id: string) => {
+    setWho(id)
+    try {
+      localStorage.setItem('watson.recipient', id)
+    } catch {
+      /* per-viewer convenience only */
+    }
+    area.current?.focus()
+  }
   const area = useRef<HTMLTextAreaElement>(null)
   const listening = s.phase === 'listening'
   const draftId = s.draft?.id
@@ -391,10 +412,11 @@ function DraftEditor({ s }: { s: UIState }) {
   const to = valid ? target : 'watson'
   const send = () => {
     if (!text.trim()) return
+    if (agentTo) return window.watson.draftToAgent(agentTo.id, text)
     window.watson.submitDraft(text, to)
   }
   const agent = s.agents.find((a) => a.id === to)
-  const label = to === 'watson' ? 'Send' : to === 'insert' ? 'Type it' : `Send to ${agent?.name}`
+  const label = agentTo ? `Send to ${agentTo.name}` : to === 'watson' ? 'Send' : to === 'insert' ? 'Type it' : `Send to ${agent?.name}`
 
   // Before the early return below: hooks must run in the same order every render.
   const slash = useSlashCommands(text, () => setText(''))
@@ -424,7 +446,29 @@ function DraftEditor({ s }: { s: UIState }) {
 
   return (
     <div className="draft">
-      <div className="composer">
+      <div className={agentTo ? 'composer to-agent' : 'composer'} style={{ '--who-n': partners.length ? partners.length + 1 : 0, ...(agentTo ? { '--tint': partnerOf(agentTo.id)?.tint ?? '#fff' } : {}) } as CSSProperties}>
+        {partners.length > 0 && (
+          <div className="to-switch" role="radiogroup" aria-label="Talk to">
+            {[{ id: 'watson', name: 'Watson' }, ...partners].map((p) => {
+              const on = (agentTo?.id ?? 'watson') === p.id
+              const door = partners.find((x) => x.id === p.id)
+              return (
+                <button key={p.id} role="radio" aria-checked={on} className={on ? 'to-who on' : 'to-who'} onClick={() => pickWho(p.id)} title={p.id === 'watson' ? 'Watson' : `${p.name}${door?.callKey ? ` · ${door.callKey} to call` : ''}`} aria-label={p.name}>
+                  {on && <motion.span layoutId="to-who-lit" className="to-who-lit" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+                  <span className="to-who-face">
+                    {p.id === 'watson' ? (
+                      <Mascot finish={s.faceFinish ?? 'phosphor'} mood="rest" size={18} still />
+                    ) : door?.look?.style === 'buddy' ? (
+                      <Buddy look={door.look} size={24} />
+                    ) : (
+                      <AgentMark name={door?.mark ?? p.name} size={15} />
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
         {Boolean(s.draft?.files?.length) && (
           <div className="draft-files">
             {s.draft!.files!.map((f) => (
@@ -455,7 +499,7 @@ function DraftEditor({ s }: { s: UIState }) {
               send()
             }
           }}
-          placeholder="Ask me anything…"
+          placeholder={agentTo ? `Ask ${agentTo.name.split(' ')[0]} anything…` : 'Ask me anything…'}
           spellCheck
         />
         {slash.items.length > 0 && (
@@ -470,6 +514,12 @@ function DraftEditor({ s }: { s: UIState }) {
           </div>
         )}
         <div className="composer-bar">
+          {agentTo ? (
+            <span className="dest-agent">
+              <AgentMark name={agentTo.mark} small />
+              <span>{agentTo.name}</span>
+            </span>
+          ) : (
           <motion.div layout className={more ? 'dest open' : 'dest'} transition={{ type: 'spring', stiffness: 520, damping: 38 }}>
             {more ? (
               dests.map((id) => (
@@ -496,6 +546,7 @@ function DraftEditor({ s }: { s: UIState }) {
               </motion.button>
             )}
           </motion.div>
+          )}
           <span className="flex" />
           <AnimatePresence initial={false}>
             {!more && (
@@ -507,10 +558,20 @@ function DraftEditor({ s }: { s: UIState }) {
                 exit={{ opacity: 0, x: 8, scale: 0.96 }}
                 transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.15 }}
               >
-                <button className="tool" onClick={() => window.watson.dictate(text)} aria-label="Keep talking" title="Keep talking">
+                <button
+                  className="tool"
+                  onClick={() => (agentTo ? window.watson.listenForAgent(agentTo.id) : window.watson.dictate(text))}
+                  aria-label={agentTo ? `Talk to ${agentTo.name}` : 'Keep talking'}
+                  title={agentTo ? `Say it to ${agentTo.name}` : 'Keep talking'}
+                >
                   <Mic size={15} />
                 </button>
-                <button className="tool live" onClick={() => window.watson.talkLive(to === 'watson' ? text : '')} aria-label="Talk live" title="Talk live">
+                <button
+                  className="tool live"
+                  onClick={() => (agentTo ? window.watson.agentCall('start', agentTo.id) : window.watson.talkLive(to === 'watson' ? text : ''))}
+                  aria-label={agentTo ? `Call ${agentTo.name}` : 'Talk live'}
+                  title={agentTo ? `Call ${agentTo.name}${agentTo.callKey ? ` (${agentTo.callKey})` : ''}` : 'Talk live'}
+                >
                   <Wave size={15} />
                 </button>
                 <span className="tool-sep" />
@@ -1046,7 +1107,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'agentCall' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'agentCall' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1709,6 +1770,12 @@ export function Overlay() {
                     </div>
                   ))}
                 </div>
+              </motion.div>
+            )}
+
+            {mode === 'agentCall' && (
+              <motion.div key="agentCall" data-layer="agentCall" ref={contentRef} style={layer(WIDTH.agentCall)} {...contentMotion}>
+                <AgentCallView s={s} />
               </motion.div>
             )}
 

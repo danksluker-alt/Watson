@@ -2439,6 +2439,48 @@ async function agentNews() {
   return 'a notification and a finished answer became island notes (logo, door dot); a tap opened that agent; the title count counted; the dashboard card typed into its chat, reordered and opened its look; Today’s team opened Duet and folded the dashboard'
 }
 
+await scenario('Personal agents: the typing box talks to an agent; a live call with it runs in the notch (its site hidden)', async () => {
+  try {
+    await reset()
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'type', partnerAgents: ['duet'] }))
+    await sleep(400)
+    await overlay.click('.pill')
+    await overlay.waitForSelector('.composer .to-switch .to-who', { timeout: 5000 })
+    await overlay.click('.composer .to-who[aria-label="Claude Duet"]')
+    await overlay.waitForSelector('.composer.to-agent textarea[placeholder="Ask Claude anything…"]', { timeout: 3000 })
+    await sleep(350)
+    await shot('180-box-to-agent')
+    // The call button calls the agent: its site's voice mode, pressed in its hidden page; the notch shows the call.
+    await overlay.click('.composer .tool.live')
+    const live = await until(async () => {
+      const c = (await overlay.evaluate(() => window.watson.getState())).agentCall
+      return c?.step === 'live' ? c : null
+    }, 25_000)
+    assert(live && live.id === 'duet', 'the call never went live')
+    await overlay.waitForSelector('.island .agent-call.ac-live', { timeout: 4000 })
+    const calls = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__calls'))
+    assert(calls === 1, `voice mode pressed ${calls} times`)
+    assert(!(await overlay.evaluate(() => window.watson.getState())).partners.some((p) => p.open), "the agent's page came up")
+    await sleep(500)
+    await shot('181-agent-call')
+    await overlay.click('.agent-call .ac-btn.end')
+    await until(async () => !(await overlay.evaluate(() => window.watson.getState())).agentCall, 4000)
+    const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
+    assert(ended === 1, "the site's call wasn't ended")
+    // Esc closes the typing box.
+    await overlay.click('.pill')
+    await overlay.waitForSelector('.composer textarea', { timeout: 5000 })
+    await overlay.evaluate(() => globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await until(async () => !(await overlay.$('.composer textarea')), 3000)
+    return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; Esc closed the box'
+  } finally {
+    await overlay.evaluate(() => window.watson.agentCall('end')).catch(() => {})
+    await overlay.evaluate(() => { try { localStorage.removeItem('watson.recipient') } catch {} }).catch(() => {})
+    await overlay.evaluate(() => window.watson.dismiss()).catch(() => {})
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', partnerAgents: [] })).catch(() => {})
+  }
+}, { limit: 120_000 })
+
 await scenario('Personal agents: “Hey Claude, …” in the notch, the answer read and answered there', async () => {
   try {
     return await agentTalkFlow()

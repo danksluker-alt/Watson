@@ -342,7 +342,7 @@ export type SheetItem = { id: string; at: number; title: string; provider: strin
 /** The side sheet: its last few answers, which one shows, and whether it is open or peeking from the edge. */
 export type SheetState = { items: SheetItem[]; index: number; open: boolean; peek: boolean; docked: boolean }
 
-export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number; /** Notes from it since you last opened it (a dot on its door). */ unread?: number; /** What it last told you (shown on its dashboard card). */ last?: { text: string; at: number }; /** Its talk shortcut as the Mac writes it ("⌥1"), when on. */ key?: string }
+export type PartnerDoorState = { id: string; name: string; mark: string; open: boolean; look?: import('./buddy').BuddyLook; /** When Watson last typed something into its box (the door hops). */ handedAt?: number; /** Notes from it since you last opened it (a dot on its door). */ unread?: number; /** What it last told you (shown on its dashboard card). */ last?: { text: string; at: number }; /** Its talk shortcut as the Mac writes it ("⌥1"), when on. */ key?: string; /** Its call shortcut ("⌥⇧1"). */ callKey?: string }
 
 /** One step of the first-run setup, shown as a card with taps (scripted on this Mac, no API calls). */
 export type SetupStep = {
@@ -485,6 +485,7 @@ export type UIState = {
    * (a note until `open`, then the whole answer with Reply), or why it didn't go.
    */
   agentTalk?: AgentTalk | null
+  agentCall?: AgentCall | null
   /** The island's "add an agent" picker is open (the + beside the agents). */
   agentPicker?: boolean
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
@@ -1153,6 +1154,14 @@ export type WatsonAPI = {
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
+  /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
+  agentCall: (what: 'start' | 'end' | 'mute', id?: string) => void
+  /** The call's sound, ~12 times a second: your voice and the agent's (0–1, already eased). */
+  onAgentCallLevel: (cb: (l: { you: number; agent: number }) => void) => () => void
+  /** Typed in the box with an agent picked: sent to that agent (its answer comes back to the notch). */
+  draftToAgent: (id: string, text: string) => void
+  /** The box's mic with an agent picked: the notch listens for that agent. */
+  listenForAgent: (id: string) => void
   /** An AI's computer in a window of its own (its desk's click). */
   openComputer: (desk: string) => void
   /** A few top headlines for Today's News widget. */
@@ -1479,6 +1488,24 @@ export type LibrarySkill = { id: string; name: string; description: string; sour
 export type SkillRow = LibrarySkill & { topic: import('./skills').SkillTopic; size: number; agents: string[] }
 
 export type LibraryData = { recordings: LibraryRecording[]; items: Creation[]; skills: LibrarySkill[] }
+
+/**
+ * A live voice call with a personal agent, through its own website's voice mode running hidden inside Watson (your own
+ * sign-in; the site's page is never shown). The notch shows the agent's logo or buddy moving with the call's sound.
+ */
+export interface AgentCall {
+  id: string
+  name: string
+  mark: string
+  tint: string
+  look?: import('./buddy').BuddyLook
+  step: 'connecting' | 'live' | 'failed'
+  muted?: boolean
+  /** When it went live (the call's clock). */
+  since?: number
+  why?: string
+  at: number
+}
 
 export interface AgentTalk {
   id: string

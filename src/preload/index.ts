@@ -320,6 +320,14 @@ const api: WatsonAPI = {
   companionBack: () => ipcRenderer.send('companion:back'),
   watsonPanel: () => ipcRenderer.send('watson:panel'),
   partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
+  agentCall: (what, id) => ipcRenderer.send('agentCall', what, id),
+  onAgentCallLevel: (cb) => {
+    const f = (_e: unknown, l: { you: number; agent: number }) => cb(l)
+    ipcRenderer.on('agentCall:level', f)
+    return () => ipcRenderer.removeListener('agentCall:level', f)
+  },
+  draftToAgent: (id, text) => ipcRenderer.send('draft:toAgent', id, text),
+  listenForAgent: (id) => ipcRenderer.send('agent:listen', id),
   openComputer: (desk) => ipcRenderer.send('desk:window', desk),
   homeNews: () => ipcRenderer.invoke('home:news'),
   homeHeight: (h) => ipcRenderer.send('home:height', h),

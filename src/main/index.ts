@@ -67,7 +67,7 @@ import { agentSignedIn, PartnerPanel, type PartnerNote } from './partnerPanel'
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
-import { agentKey, agentKeyLabel } from '@shared/partner'
+import { agentCallKey, agentCallKeyLabel, agentKey, agentKeyLabel } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
@@ -1915,7 +1915,7 @@ function syncPartnerState(open = partnerPanel.isOpen) {
   const next = partnersNow().map((id) => {
     const p = PARTNERS[id]
     const at = partnersNow().indexOf(id)
-    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false ? { key: agentKeyLabel(at) } : {}), open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
+    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false ? { key: agentKeyLabel(at), callKey: agentCallKeyLabel(at) } : {}), open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
   })
   if (JSON.stringify(store.state.partners ?? []) !== JSON.stringify(next)) store.set({ partners: next })
 }
@@ -2187,6 +2187,90 @@ function agentTalkAction(what: string, arg?: unknown) {
   }
 }
 
+// ---------------- Voice calls with a personal agent ----------------
+
+const CALL_WHY: Record<'signin' | 'novoice' | 'gone' | 'mic', (n: string) => string> = {
+  signin: (n) => `Sign in to ${n} first: tap its logo.`,
+  novoice: (n) => `${n}’s voice mode isn’t on its site right now.`,
+  gone: (n) => `${n}’s page closed before the call started.`,
+  mic: () => 'Watson needs the microphone: System Settings → Privacy & Security → Microphone.',
+}
+let callFailTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * A live call with a personal agent (its website's own voice mode, hidden inside Watson): the notch shows the agent
+ * moving with the call's sound, with mute and end. Watson stops listening and talking, and "Hey Watson" lets go of the
+ * mic until the call ends.
+ */
+async function startAgentCall(id: PartnerId) {
+  const p = PARTNERS[id]
+  if (!p) return
+  if (store.state.agentCall) await endAgentCall()
+  // Watson steps aside: no listening, talking, typing box or open answer while you're on the call.
+  turnAbort?.abort('stop')
+  if (listening) stopListening(true)
+  stopSpeech()
+  liveTalk = false
+  agentAsking?.abort()
+  agentAsking = null
+  if (store.state.agentTalk) setAgentTalk(null)
+  if (callFailTimer) clearTimeout(callFailTimer)
+  const look = cleanLook(getSettings().partnerLooks?.[id], id)
+  const at = Date.now()
+  store.set({ agentCall: { id, name: p.name, mark: p.mark, tint: p.tint, look, step: 'connecting', at }, draft: null, expanded: false, tucked: false, panel: null, reply: '' })
+  syncWake()
+  console.log('[watson] calling a personal agent')
+  const fail = (why: keyof typeof CALL_WHY) => {
+    if (store.state.agentCall?.at !== at) return
+    store.set({ agentCall: { ...store.state.agentCall, step: 'failed', why: CALL_WHY[why](p.name) } })
+    console.log(`[watson] agent call failed (${why})`)
+    callFailTimer = setTimeout(() => store.state.agentCall?.at === at && store.set({ agentCall: null }), 6000)
+    syncWake()
+  }
+  if (process.platform === 'darwin' && !process.env.WATSON_FAKE_OS) {
+    const mic = systemPreferences.getMediaAccessStatus('microphone')
+    if (mic === 'denied' || mic === 'restricted') return fail('mic')
+    if (mic !== 'granted' && !(await systemPreferences.askForMediaAccess('microphone'))) return fail('mic')
+  }
+  const r = await partnerPanel.startCall(p, (step) => {
+    const c = store.state.agentCall
+    if (c?.at !== at) return
+    if (step === 'live') {
+      store.set({ agentCall: { ...c, step: 'live', since: Date.now() } })
+      console.log('[watson] agent call live')
+    } else {
+      store.set({ agentCall: null })
+      console.log('[watson] agent call ended by the agent')
+      syncWake()
+    }
+  })
+  if (!r.ok) fail(r.why)
+}
+
+async function endAgentCall() {
+  const c = store.state.agentCall
+  if (!c) return
+  store.set({ agentCall: null })
+  await partnerPanel.endCall()
+  console.log('[watson] agent call ended')
+  syncWake()
+}
+
+function agentCallAction(what: string, id?: unknown) {
+  if (what === 'start' && typeof id === 'string' && id in PARTNERS) return void startAgentCall(id as PartnerId)
+  if (what === 'end') return void endAgentCall()
+  if (what === 'mute') {
+    const c = store.state.agentCall
+    if (!c || c.step !== 'live') return
+    store.set({ agentCall: { ...c, muted: !c.muted } })
+    void partnerPanel.muteCall(!c.muted)
+  }
+}
+partnerPanel.levelHandler = (l) => {
+  const o = liveOverlay()
+  if (o && !o.isDestroyed()) o.webContents.send('agentCall:level', l)
+}
+
 /** Opening an agent: its dot goes, and its note on the island with it. */
 function seen(id: string) {
   delete unreadOf[id]
@@ -2366,7 +2450,8 @@ store.on('change', pushState)
  */
 let escHeld = false
 function syncEscape(s: UIState) {
-  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker)) && app.isReady()
+  // Also while the typing box is open ("Ask me anything…"): Esc closes it even when another app still has the keys.
+  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker) || (Boolean(s.draft) && s.expanded)) && app.isReady()
   if (want === escHeld) return
   escHeld = want
   if (!want) return globalShortcut.unregister('Escape')
@@ -2615,6 +2700,14 @@ function registerHotkeys() {
         else bad.push(accel)
       } catch {
         bad.push(accel)
+      }
+      // A live call with it: Option+Shift+its number; again during that call hangs up.
+      const call = agentCallKey(i)
+      if ([s.hotkey, s.reviewHotkey, s.toolboxHotkey].includes(call)) return
+      try {
+        if (globalShortcut.register(call, () => (store.state.agentCall?.id === id ? void endAgentCall() : void startAgentCall(id)))) agentKeys.push(call)
+      } catch {
+        /* taken by another app: the box's call button still works */
       }
     })
   console.log(`[watson] hotkeys: ${[s.hotkey, s.reviewHotkey, s.toolboxHotkey, ...agentKeys].filter(Boolean).map((a) => `${a} ${globalShortcut.isRegistered(a) ? 'ok' : 'FAILED'}`).join(', ')}`)
@@ -3142,7 +3235,7 @@ let wakeOn = false
 /** "Hey Watson" listens only while Watson is idle; any real listening takes over the mic. */
 function syncWake() {
   const s = getSettings()
-  const want = s.wakeWord && helper.ready && store.state.phase === 'idle' && !listening && !speakingActive && !activeDraft() && !store.state.confirm
+  const want = s.wakeWord && helper.ready && store.state.phase === 'idle' && !listening && !speakingActive && !activeDraft() && !store.state.confirm && !store.state.agentCall
   if (want) {
     // Your personal agents' names wake too ("Hey Claude", "Hey Duet").
     helper.send('wake.start', { names: wakeNamesFor(partnersNow()) })
@@ -7087,6 +7180,19 @@ function registerIpc() {
     if (store.state.phase !== 'idle') goIdle() // a cancelled answer must not leave Watson "thinking"
   })
   ipcMain.on('agentTalk', (_e, what: unknown, arg?: unknown) => typeof what === 'string' && agentTalkAction(what, arg))
+  ipcMain.on('agentCall', (_e, what: unknown, id?: unknown) => typeof what === 'string' && agentCallAction(what, id))
+  ipcMain.on('partner:level', (e, you: unknown, agent: unknown) => typeof you === 'number' && typeof agent === 'number' && partnerPanel.levelFrom(e.sender.id, you, agent))
+  // The typing box with an agent picked: typed words go to it (the box closes), or the notch listens for it.
+  ipcMain.on('draft:toAgent', (_e, id: unknown, text: unknown) => {
+    if (typeof id !== 'string' || !(id in PARTNERS) || typeof text !== 'string' || !text.trim()) return
+    store.set({ draft: null, expanded: false, parked: null })
+    void askPartner(id as PartnerId, text.slice(0, 4000))
+  })
+  ipcMain.on('agent:listen', (_e, id: unknown) => {
+    if (typeof id !== 'string' || !(id in PARTNERS)) return
+    store.set({ draft: null, expanded: false })
+    startAgentListen(id as PartnerId)
+  })
   ipcMain.on('ui:dismiss', () => {
     stopRinging()
     if (store.state.shelfOpen) store.set({ shelfOpen: false })

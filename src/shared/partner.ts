@@ -244,3 +244,6 @@ export function replyGist(reply: string, max = 90): string {
 export const agentKey = (i: number) => `Alt+${i + 1}`
 /** The same, as the Mac writes it (tooltips). */
 export const agentKeyLabel = (i: number) => `⌥${i + 1}`
+/** A live voice call with the same agent: Option+Shift+its number (pressed again during the call: hang up). */
+export const agentCallKey = (i: number) => `Alt+Shift+${i + 1}`
+export const agentCallKeyLabel = (i: number) => `⌥⇧${i + 1}`

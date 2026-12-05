@@ -20,6 +20,16 @@ const easeGrow = (t: number) => 1 - Math.pow(1 - t, 4)
 const easeBack = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
 const ready = new Set<string>()
+/**
+ * Pages in a voice call right now (webContents ids): the only ones that may use the microphone, audio only, and only until
+ * the call ends. No page ever gets the camera, screen or location.
+ */
+export const micPages = new Set<number>()
+const audioOnly = (d: unknown) => {
+  const x = d as { mediaTypes?: string[]; mediaType?: string } | undefined
+  if (x?.mediaTypes) return x.mediaTypes.length > 0 && x.mediaTypes.every((t) => t === 'audio')
+  return x?.mediaType === 'audio'
+}
 /** Pages shown inside the dashboard's AI computers: no preload there, so the page's own notifications stay off. */
 export const deskContents = new Set<number>()
 /** A private partition for an AI's site (the personal agent's panel, or a desk's computer), set up once. */
@@ -28,9 +38,13 @@ export function sitePartition(name: string): string {
   const s = session.fromPartition(name)
   // Nothing beyond a web page: no camera, mic, location, notifications or downloads (the agent's phone app has its own).
   // Notifications are allowed only in the panel, whose preload (preload/partner.ts) turns them into Watson's island notes.
-  const ok = (wc: Electron.WebContents | null, perm: string) => perm === 'clipboard-sanitized-write' || (perm === 'notifications' && !(wc && deskContents.has(wc.id)))
-  s.setPermissionRequestHandler((wc, perm, cb) => cb(ok(wc, perm)))
-  s.setPermissionCheckHandler((wc, perm) => ok(wc, perm))
+  const ok = (wc: Electron.WebContents | null, perm: string, d?: unknown) =>
+    perm === 'clipboard-sanitized-write' ||
+    (perm === 'notifications' && !(wc && deskContents.has(wc.id))) ||
+    // A voice call: the mic, for the page in the call only.
+    (perm === 'media' && Boolean(wc && micPages.has(wc.id)) && audioOnly(d))
+  s.setPermissionRequestHandler((wc, perm, cb, d) => cb(ok(wc, perm, d)))
+  s.setPermissionCheckHandler((wc, perm, _origin, d) => ok(wc, perm, d))
   s.on('will-download', (e) => e.preventDefault())
   ready.add(name)
   return name
@@ -583,6 +597,109 @@ export class PartnerPanel {
     }
   }
 
+  /** The call going on (one at a time). */
+  private call: { id: string; wc: Electron.WebContents; poll: ReturnType<typeof setInterval> | null; live: boolean; lostAt: number } | null = null
+  /** The call's sound for the notch (set by index.ts). */
+  levelHandler: ((l: { you: number; agent: number }) => void) | null = null
+
+  /**
+   * A live voice call with the agent: its own page (made hidden, at phone size, if it isn't open) gets the mic for the
+   * call only, Watson taps the call's sound (levels only, for the notch), then presses the site's own voice button.
+   * `onStep` hears 'live' once the site shows its end-call control, and 'ended' when the call is over on the site's side.
+   */
+  async startCall(p: Partner, onStep: (step: 'live' | 'ended') => void): Promise<{ ok: true } | { ok: false; why: 'signin' | 'novoice' | 'gone' }> {
+    await this.endCall()
+    const win = this.ensureWin(p)
+    if (!win.isVisible()) {
+      const [w, h] = win.getContentSize()
+      if (w < 360 || h < 500) {
+        const from = this.from()
+        win.setResizable(true)
+        win.setBounds({ x: Math.round(from.x), y: Math.round(from.y), width: 400, height: 720 })
+        win.setResizable(false)
+      }
+    }
+    this.ensureView(p, false)
+    this.fit()
+    const pg = this.pages.get(p.id)
+    const wc = pg?.view.webContents
+    if (!pg || !wc || wc.isDestroyed()) return { ok: false, why: 'gone' }
+    if (pg.idle) clearTimeout(pg.idle)
+    pg.idle = null
+    pg.asking = true
+    wc.setBackgroundThrottling(false)
+    wc.setAudioMuted(false)
+    micPages.add(wc.id)
+    this.call = { id: p.id, wc, poll: null, live: false, lostAt: 0 }
+    const mine = this.call
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
+    let got: unknown = 'nobutton'
+    for (let i = 0; i < 10 && this.call === mine && !wc.isDestroyed(); i++) {
+      await wc.executeJavaScript(VOICE_PREP, true).catch(() => null)
+      got = await wc.executeJavaScript(VOICE_START, true).catch(() => 'nobutton')
+      if (got === 'clicked' || got === 'nobox') break
+      await wait(600)
+    }
+    if (this.call !== mine || wc.isDestroyed()) return { ok: false, why: 'gone' }
+    if (got !== 'clicked') {
+      await this.endCall()
+      return { ok: false, why: got === 'nobox' ? 'signin' : 'novoice' }
+    }
+    // Watch the call: live once the site shows its end control; over when that control goes for good.
+    mine.poll = setInterval(async () => {
+      if (this.call !== mine || wc.isDestroyed()) return
+      const inCall = (await wc.executeJavaScript(VOICE_STATE, true).catch(() => false)) === true
+      if (inCall) {
+        mine.lostAt = 0
+        if (!mine.live) {
+          mine.live = true
+          onStep('live')
+        }
+      } else if (mine.live) {
+        if (!mine.lostAt) mine.lostAt = Date.now()
+        else if (Date.now() - mine.lostAt > 2500) {
+          void this.endCall()
+          onStep('ended')
+        }
+      }
+    }, 500)
+    return { ok: true }
+  }
+
+  /** Hangs up: the site's own end button, then every mic track stops and the page loses the mic. */
+  async endCall(): Promise<void> {
+    const c = this.call
+    if (!c) return
+    this.call = null
+    if (c.poll) clearInterval(c.poll)
+    micPages.delete(c.wc.id)
+    if (!c.wc.isDestroyed()) {
+      await c.wc.executeJavaScript(VOICE_END, true).catch(() => null)
+      c.wc.setBackgroundThrottling(true)
+      // Nothing more from the call is heard once you've hung up (a site still finishing its sentence), for a moment.
+      c.wc.setAudioMuted(true)
+      const wc = c.wc
+      setTimeout(() => !wc.isDestroyed() && wc.setAudioMuted(false), 3000)
+    }
+    const pg = this.pages.get(c.id)
+    if (pg) {
+      pg.asking = false
+      if (!this.looking(c.id)) this.dropLater(c.id)
+    }
+  }
+
+  /** Mutes or unmutes your mic in the call (the tracks Watson saw the site open). */
+  async muteCall(on: boolean): Promise<void> {
+    const c = this.call
+    if (c && !c.wc.isDestroyed()) await c.wc.executeJavaScript(`window.__wv && window.__wv.mute(${on ? 'true' : 'false'})`, true).catch(() => null)
+  }
+
+  /** A level message from a page: passed on only from the page in the call. */
+  levelFrom(wcId: number, you: number, agent: number): void {
+    if (this.call && this.call.wc.id === wcId) this.levelHandler?.({ you, agent })
+  }
+
   /** The text the user selected in the agent's page (for "Ask Watson about this"); nothing else is read. */
   async selection(): Promise<string> {
     const wc = this.contents
@@ -599,3 +716,84 @@ export class PartnerPanel {
 }
 
 export { partnerOf }
+
+/**
+ * Before the call (in the page's own world): the page counts as visible and focused (a hidden page's voice mode may pause
+ * itself), and the call's sound is measured: the mic the site opens (you) and the audio it plays or receives (the agent).
+ * Only two levels leave the page, a dozen times a second, while the call is on. Nothing is recorded or kept.
+ */
+const VOICE_PREP = `(() => {
+  if (window.__wv) return 'ok'
+  const W = window.__wv = { on: false, muted: false, streams: [], you: 0, agent: 0 }
+  try {
+    Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true })
+    Object.defineProperty(document, 'hidden', { get: () => false, configurable: true })
+    document.hasFocus = () => true
+  } catch {}
+  let ctx = null
+  const ac = () => { if (!ctx) ctx = new AudioContext(); if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return ctx }
+  const tap = (stream, who) => {
+    try {
+      const a = ac(); const src = a.createMediaStreamSource(stream); const an = a.createAnalyser(); an.fftSize = 512; src.connect(an)
+      const buf = new Float32Array(an.fftSize)
+      const loop = () => { if (!stream.active) { W[who] = 0; return } an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; W[who] = Math.sqrt(s / buf.length); setTimeout(loop, 50) }
+      loop()
+    } catch {}
+  }
+  W.mute = (m) => { W.muted = m; for (const s of W.streams) for (const t of s.getAudioTracks()) t.enabled = !m }
+  const md = navigator.mediaDevices
+  if (md && md.getUserMedia) {
+    const gum = md.getUserMedia.bind(md)
+    md.getUserMedia = async (c) => { const s = await gum(c); if (s.getAudioTracks().length) { W.streams.push(s); W.mute(W.muted); tap(s, 'you') } return s }
+  }
+  const PC = window.RTCPeerConnection
+  if (PC) {
+    const Wrapped = function (...a) { const pc = new PC(...a); pc.addEventListener('track', (e) => { if (e.track && e.track.kind === 'audio') tap(e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]), 'agent') }); return pc }
+    Wrapped.prototype = PC.prototype
+    Object.setPrototypeOf(Wrapped, PC)
+    window.RTCPeerConnection = Wrapped
+  }
+  const play = HTMLMediaElement.prototype.play
+  HTMLMediaElement.prototype.play = function () {
+    try { if (!this.__wvTap && this.captureStream) { this.__wvTap = true; const el = this; setTimeout(() => { try { const s = el.captureStream(); if (s.getAudioTracks().length) tap(s, 'agent') } catch {} }, 0) } } catch {}
+    return play.apply(this, arguments)
+  }
+  setInterval(() => { if (W.on) window.postMessage({ __watsonLevel: { you: W.muted ? 0 : W.you, agent: W.agent } }, '*') }, 80)
+  return 'ok'
+})()`
+
+const VOICE_LABEL = `const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const label = (el) => ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.getAttribute('data-testid') || '')).toLowerCase()
+  const buttons = () => [...document.querySelectorAll('button,[role="button"]')].filter(vis)
+  const END = /(end|stop|exit|leave|hang ?up|close)[ -]?(the )?(voice|call|conversation)|voice[- ]?mode[- ]?(end|stop|exit)|^\\s*end\\s*$|hang ?up/`
+
+/** The site's own voice-mode button, pressed (never a dictation or "transcribe" button). 'nobox': no chat at all (signed out). */
+const VOICE_START = `(() => {
+  ${VOICE_LABEL}
+  const box = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]')
+  const all = buttons()
+  const want = all.find((b) => { const l = label(b); return /(speech-button|voice[- ]?mode|start voice|use voice|enter voice|voice chat|talk (to|with)|start (a )?call|voice conversation)/.test(l) && !/(dictat|transcri|end|stop|exit|close)/.test(l) })
+  if (!want) return box ? 'nobutton' : 'nobox'
+  window.__wv.on = true
+  want.click()
+  return 'clicked'
+})()`
+
+/** In a call: the site shows a control that ends it, or the mic it opened for the call is still live. */
+const VOICE_STATE = `(() => {
+  ${VOICE_LABEL}
+  const W = window.__wv
+  const mic = Boolean(W && W.on && W.streams.some((s) => s.active && s.getAudioTracks().some((t) => t.readyState === 'live')))
+  return mic || buttons().some((b) => END.test(label(b)) || END.test((b.textContent || '').toLowerCase().trim()))
+})()`
+
+/** Hang up: the site's end control, then any mic track the site opened is stopped (the mic light goes off). */
+const VOICE_END = `(() => {
+  ${VOICE_LABEL}
+  const end = buttons().find((b) => END.test(label(b)) || END.test((b.textContent || '').toLowerCase().trim()))
+  if (end) end.click()
+  else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+  const W = window.__wv
+  if (W) { W.on = false; setTimeout(() => { for (const s of W.streams) for (const t of s.getTracks()) t.stop(); W.streams = [] }, 400) }
+  return end ? 'ended' : 'stopped'
+})()`
