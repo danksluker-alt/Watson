@@ -3302,12 +3302,16 @@ await scenario('Check off a reminder, remember a fact, turn the volume down', as
 })
 
 await scenario('Music: play and pause from the widget', async () => {
+  // The model's music tool shows the Now Playing card (Spotify's quick path shows the song in the pill instead).
+  const app0 = (await overlay.evaluate(() => window.watson.getSettings())).musicApp
+  await overlay.evaluate(() => window.watson.setSettings({ musicApp: 'music' }))
   await talk('Play Midnight City')
   await overlay.waitForSelector('.now-playing', { timeout: 10_000 })
   await shot('16-music')
   await overlay.click('.np-main')
   await until(async () => (await helper('/state')).exec.some((e) => e.script.includes('playpause')), 5000)
-  return 'Now Playing shown; pause sent to Spotify'
+  await overlay.evaluate((m) => window.watson.setSettings({ musicApp: m }), app0)
+  return 'Now Playing shown; pause sent to the music app'
 })
 
 await scenario('Pin a widget to the screen, then remove it', async () => {

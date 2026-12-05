@@ -513,7 +513,7 @@ function execFake(cmd, args) {
   if (script.includes('application "Spotify"') || script.includes('application "Music"')) {
     // Spotify plays "Outro" until a search starts something (spotify.searchPlay), so a new song can be told apart.
     if (script.includes('player state is stopped') && script.includes('application "Spotify"')) return `${spotifyTrack ?? 'Outro'}|M83|Hurry Up, We’re Dreaming||243000|87.2|playing`
-    if (script.includes('player state is stopped')) return 'Midnight City|M83|Hurry Up, We’re Dreaming||243000|87.2|playing'
+    if (script.includes('player state is stopped')) return 'Midnight City|M83|Hurry Up, We’re Dreaming||243.0|87.2|playing' // Music gives seconds (Spotify milliseconds)
     return ''
   }
   return ''
