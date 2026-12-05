@@ -10,6 +10,7 @@ import { readable } from '@shared/linkText'
 import { skyLabel, skyOf } from '@shared/weather'
 import {
   agoShort,
+  recentAi,
   aiItems,
   busyDays,
   cardOrder,
@@ -96,9 +97,12 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
  * The toolbox's Home cards (now playing, your AIs at work, the weather, the clock), kept as the top row of the panel's
  * Home page: the same cards, drag to reorder (saved as toolboxCards).
  */
-export function HomeCards({ s }: { s: UIState }) {
-  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} />
+export function HomeCards({ s, idea }: { s: UIState; idea?: HomeIdea | null }) {
+  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} idea={idea ?? null} />
 }
+
+/** One small, proactive suggestion for the AI work card ("Record HIST 201?"), from what's going on now. */
+export type HomeIdea = { key: string; text: string; go: string; act: () => void; dismiss: () => void }
 
 function MusicCard({ s }: { s: UIState }) {
   const np = s.nowPlaying?.title ? s.nowPlaying : null
@@ -147,7 +151,7 @@ function MusicCard({ s }: { s: UIState }) {
 }
 
 
-function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
+function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | null }) {
   const [weather, setWeather] = useState<WeatherData | null | 'none'>(null)
   useEffect(() => {
     let on = true
@@ -161,6 +165,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   }, [])
   const now = useNow(true, ai.length ? 1000 : 15_000)
   const first = ai[0]
+  const done = first ? [] : recentAi(s.jobs, s.coding?.sessions ?? [], 3)
   const d = new Date(now)
   const homeRef = useRef<HTMLDivElement>(null)
   const [order, setOrder] = useState<ToolboxCard[]>(savedCards)
@@ -199,7 +204,33 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
             </div>
           </>
         ) : (
-          <div className="tb-card-main tb-quiet">No AI is working</div>
+          // Nothing running: what your AIs finished lately, one line each (newest first), then one suggestion that fits now.
+          <div className="tb-card-main tb-ai-recent">
+            {done.length ? (
+              <ul className="tb-done-list">
+                {done.map((x) => (
+                  <li key={x.key} className={x.ok ? '' : 'failed'} title={x.line ? `${x.task}\n${x.line}` : x.task}>
+                    <AgentMark name={x.mark} size={14} />
+                    <span className="tb-done-task">{x.task}</span>
+                    <span className="tb-time">{agoShort(x.at, now)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="tb-quiet">Nothing handed off yet</div>
+            )}
+          </div>
+        )}
+        {!first && idea && (
+          <div className="tb-idea" key={idea.key}>
+            <button className="tb-idea-go" onClick={idea.act} title={idea.text}>
+              <Sparkle size={11} />
+              <span>{idea.text}</span>
+            </button>
+            <button className="tb-idea-x" onClick={idea.dismiss} aria-label="Not now" title="Not now">
+              <Close size={7} />
+            </button>
+          </div>
         )}
       </div>
     ),
@@ -704,7 +735,27 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
       .catch(() => setError('That reminder wasn’t added.'))
       .finally(() => setBusy(false))
   }
+  // The summary beside the list: what's open, what's due today, what's late.
+  const dayEnd = new Date(now)
+  dayEnd.setHours(23, 59, 59, 999)
+  const dayStart = new Date(now)
+  dayStart.setHours(0, 0, 0, 0)
+  const dueToday = items.filter((r) => r.due && r.due >= dayStart.getTime() && r.due <= dayEnd.getTime()).length
+  const late = items.filter((r) => r.due && r.due < dayStart.getTime()).length
   return (
+    <div className="tb-split tb-rem-split">
+    <div className="tb-card tb-summary tb-rem-summary">
+      <div className="tb-big-n">{items.length}</div>
+      <div className="tb-sub">Open reminders</div>
+      <div className="tb-rem-counts">
+        <span>
+          <b>{dueToday}</b> due today
+        </span>
+        <span className={late ? 'late' : ''}>
+          <b>{late}</b> overdue
+        </span>
+      </div>
+    </div>
     <div className="tb-reminders-tab">
       <div className="tb-add">
         {adding ? (
@@ -762,6 +813,7 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
           ))}
         </div>
       )}
+    </div>
     </div>
   )
 }

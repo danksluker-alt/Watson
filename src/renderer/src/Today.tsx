@@ -8,7 +8,7 @@ import { Mascot } from './components/Mascot'
 import { FaceEditor } from './FaceEditor'
 import { FaceMenu } from './FaceMenu'
 import { TeamStack } from './TeamStack'
-import { HomeCards } from './Toolbox'
+import { HomeCards, type HomeIdea } from './Toolbox'
 import type { Mood } from '@shared/mascot'
 
 type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
@@ -75,7 +75,7 @@ import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
 import { NotifyMenu } from './NotifyMenu'
-import { SuggestPill } from './Suggestions'
+import { startSuggestion } from './Suggestions'
 import { dueTodayCount, suggestionsNow, type SuggestInput } from '@shared/suggestions'
 import {
   AgentsCard,
@@ -118,9 +118,15 @@ export function TodayPage({
   onOpen,
   onSuggestions,
   focus: asked,
+  part = 'home',
 }: {
   s: UIState | null
   h: HistoryData
+  /**
+   * Which half of Today this is. 'home' = the panel's minimal Home: Watson and your agents, the four cards, one
+   * suggestions pill. 'widgets' = your board of cards and widgets (views, Focus, sections), its own page in the dock.
+   */
+  part?: 'home' | 'widgets'
   onOpen: (tab: OpenTab) => void
   onSuggestions?: (asks: { id: string; label: string; ask: string }[]) => void
   /** Opened for something: the widget gallery, or a desktop widget (by its window id). */
@@ -238,9 +244,10 @@ export function TodayPage({
   // "N reminders due today" counts only what the reminders card on this view shows (its list, or every list when it has
   // none) and only what's due today (not overdue from before, not later): its Show then lands on exactly those.
   // No reminders card here = no such suggestion (Show would have nowhere to go).
+  // Reminders have their own page now: the count is every list's (its Show opens that page).
   const dueToday = dueTodayCount(
     remItems,
-    shownCards.filter((c) => c.kind === 'reminders').map((c) => c.list ?? ''),
+    [''],
     now.getTime(),
     existingList,
   )
@@ -436,9 +443,23 @@ export function TodayPage({
     Boolean,
   )
 
+  // The one suggestion that fits now ("Record HIST 201", "Any homework?") lives in the AI work card, not a pill.
+  const top = part === 'home' && !editing ? daySuggestions[0] : undefined
+  const cardIdea: HomeIdea | null = top
+    ? {
+        key: top.key,
+        text: top.title,
+        go: top.go,
+        // "Any homework?" / follow-ups add reminders: that's the Reminders page now.
+        act: () => startSuggestion(top, () => window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: 'reminders' }))),
+        dismiss: () => p && save({ ...p, dismissed: [...p.dismissed, top.key].slice(-40) }),
+      }
+    : null
   return (
     <div className={`today-page${editing ? ' editing' : ''}`} data-view={view}>
       {faceEditor && <FaceEditor onClose={() => setFaceEditor(false)} />}
+      {part === 'home' && (
+      <>
       <header className="today-hero">
         {s?.face !== false ? (
           <span className={`today-face${reaction ? ` react-${reaction.kind}` : ''}${penShown ? ' pen-shown' : ''}`} key={reaction?.n ?? 0}>
@@ -504,10 +525,14 @@ export function TodayPage({
       {/* The toolbox's Home cards (now playing, AI at work, weather, clock): the first row of the one panel's Home. */}
       {s && (
         <div className="toolbox home-cards">
-          <HomeCards s={s} />
+          <HomeCards s={s} idea={cardIdea} />
         </div>
       )}
+      </>
+      )}
 
+      {part === 'widgets' && (
+      <>
       <nav className="today-views" aria-label="Views">
         <div className="view-chips" role="tablist">
           {p.views.map((v) => {
@@ -598,18 +623,20 @@ export function TodayPage({
         />
       )}
 
+      </>
+      )}
+
+      {part === 'home' && (
       <AnimatePresence initial={false}>
         {recordingHere && shownMoment && !editing ? (
           <motion.div key={`rec-${shownMoment.key}`} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.28 }}>
             <MomentCard m={shownMoment} s={s} now={now} onDismiss={() => save({ ...p, dismissed: [...p.dismissed, shownMoment.key].slice(-40) })} />
           </motion.div>
-        ) : daySuggestions.length > 0 && !editing ? (
-          <motion.div key="suggest" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={{ duration: 0.28 }}>
-            <SuggestPill list={daySuggestions} onDismiss={(key) => save({ ...p, dismissed: [...p.dismissed, key].slice(-40) })} />
-          </motion.div>
         ) : null}
       </AnimatePresence>
+      )}
 
+      {part === 'widgets' && (
       <div className="today-cards" onDragOver={(e) => editing && e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => {
         // A widget from the gallery dropped below the last card: at the end.
         const pick = galleryDrop(e)
@@ -708,6 +735,7 @@ export function TodayPage({
           </div>
         )}
       </div>
+      )}
 
       {gallery && (
         <WidgetGallery

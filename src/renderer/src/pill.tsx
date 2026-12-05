@@ -373,3 +373,22 @@ export function hoverLine(s: UIState, now = Date.now()): string {
   if (e && e.end > now && sameDay(e.start)) return e.start <= now ? `${short(e.title, 24)} · now` : `${short(e.title, 24)} · ${clock(e.start)}`
   return new Date(now).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
 }
+
+/**
+ * Which page of the dashboard a note on the pill/notch opens when clicked (null: the usual tap — open the app the
+ * notification came from, say what waits, or the typing box). A timer opens Timer, an event Calendar, the shelf Shelf,
+ * an AI at work its hand-offs, and a notification from Reminders or Calendar that page.
+ */
+export function pageFor(i: LiveItem | null): 'timer' | 'calendar' | 'shelf' | 'handoffs' | 'reminders' | null {
+  if (!i || i.min) return null
+  if (i.tone === 'timer') return 'timer'
+  if (i.tone === 'event') return 'calendar'
+  if (i.tone === 'shelf') return 'shelf'
+  if (i.tone === 'job' && !i.key.startsWith('agenttalk-')) return 'handoffs'
+  if (i.tone === 'chat' && i.key.startsWith('alert-')) {
+    const src = i.agents?.[0] ?? ''
+    if (/\|Reminders$/i.test(src)) return 'reminders'
+    if (/\|Calendar$/i.test(src)) return 'calendar'
+  }
+  return null
+}

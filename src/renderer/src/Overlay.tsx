@@ -32,7 +32,7 @@ import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
 import { FileChip, KindBadge } from './components/FileChip'
 import { SpokenLine, Words } from './components/Words'
-import { canDismiss, hoverLine, pillWidth, useHoldToMove, useLive } from './pill'
+import { canDismiss, hoverLine, pageFor, pillWidth, useHoldToMove, useLive, type LiveItem } from './pill'
 import { Light } from './light/Light'
 import { Prompter } from './Prompter'
 import { lightMode } from '@shared/light'
@@ -812,7 +812,14 @@ export function Overlay() {
     }
   }, [])
   const mode: Mode = s ? modeOf(s) : 'pill'
-  const hold = useHoldToMove(() => window.watson.toggleListen(), mode === 'pill', s?.pillShape !== 'notch')
+  // The note on the pill when it's tapped: some open their page of the dashboard (a reminder → Reminders).
+  const tappedNote = useRef<LiveItem | null>(null)
+  const tap = () => {
+    const page = mode === 'pill' ? pageFor(tappedNote.current) : null
+    if (page) return window.watson.openWindow(page)
+    window.watson.toggleListen()
+  }
+  const hold = useHoldToMove(tap, mode === 'pill', s?.pillShape !== 'notch')
   const reduceMotion = useReducedMotion()
   // The hover lift waits until the island has finished folding into the pill: closing with the
   // pointer on it (Discard, Send) used to puff it up 4% while it shrank.
@@ -874,6 +881,7 @@ export function Overlay() {
   const waitingCount = (s.asks ?? []).filter((a) => a.state === 'open').length
   // At rest it's a circle (unless the user chose the pill); it grows to say what's going on.
   const shown = s.arranging ? null : live
+  tappedNote.current = shown
   // Hovering the pill shows two small shortcuts beside it: the dashboard and live talk.
   // Never while the teleprompter is open (it may be a pill for a moment: a card, a ringing timer).
   const quick = mode === 'pill' && hoverLong && !s.arranging && !hold.holding && !s.prompter

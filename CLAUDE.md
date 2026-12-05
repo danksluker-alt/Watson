@@ -1766,3 +1766,13 @@
   any more: `toggleToolbox` (⌥T, ⌥⌘, menu) opens the dashboard, or puts it away when it's in front. Page headers show
   only sections/back links (`.home-head` hides when empty). e2e: `goTab` clicks `.home-dock button[aria-label=…]`;
   `openHome` waits for `.home:not(.emerge)` (until then the lower edge, where the dock is, is clipped).
+- Panel, framed (owner, Dec 5): one fixed size for every page (`PANEL_W`×`PANEL_H` 820×520 in main; a notch's window +28
+  for shoulders, a pill's +HOME_TOP; not resizable; `attachHome` sets it). Margins are `--gutter: 22px`. Pages fit with
+  no scroll (`.home-scroll.fit` Today, `.tool-scroll` tools); Conversation, Library, Widgets and long lists still scroll.
+  Bottom row `.home-bottom` = dock + Ask pill (Watson's face at its start). Today (`TodayPage part="home"`) = hero
+  (face, greeting, `TeamStack`) + `HomeCards` filling the rest; the AI work card shows `recentAi` (last 3 finished) and the
+  one suggestion that fits now (`HomeIdea` from `suggestionsNow`, `startSuggestion` in Suggestions.tsx; "Any homework?"
+  opens Reminders) instead of the old pill. The board of cards (views, Focus, People, widgets, sections) is
+  `TodayPage part="widgets"` on the dock's Widgets page (homeFocus 'widgets' opens it). Tool pages are cards: Calendar a
+  big month + the day, Reminders a summary + two columns. A tap on a pill/notch note opens its page (`pageFor` in pill.tsx:
+  timer, event → calendar, shelf, AI work → handoffs, a Reminders/Calendar notification). Empty states are one quiet line.

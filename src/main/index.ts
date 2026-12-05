@@ -295,6 +295,13 @@ function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions
 /** The see-through band on top of the dashboard: its tab (the pill, drawn by the dashboard) or its neck
  *  (reaching up to a notch) sits there. */
 const HOME_TOP = 30
+/**
+ * The panel's one size, the same on every page (owner's ask: well framed, no empty space, no jumping between pages).
+ * A notch's window is 28 pt wider for its shoulders; a pill's is HOME_TOP taller for its tab.
+ */
+const PANEL_W = 820
+const PANEL_H = 520
+const panelSize = (notch: boolean) => ({ width: PANEL_W + (notch ? 28 : 0), height: PANEL_H + (notch ? 0 : HOME_TOP) })
 
 /**
  * Where the dashboard hangs from the pill. A pill or circle: the dashboard's top edge lines up with the
@@ -365,13 +372,16 @@ function homeAttachedNow(): boolean {
 
 /** Puts the dashboard under the pill, centred on it. */
 function attachHome(win: BrowserWindow) {
+  // Its one size first (the shape decides the shoulders/tab room), then where it hangs.
+  const size = panelSize(getSettings().pillShape === 'notch')
+  const [w0, h0] = win.getSize()
+  if (w0 !== size.width || h0 !== size.height) win.setSize(size.width, size.height)
   const t = homeTarget(win)
   // Part of the notch: no traffic lights (the page has its own fold-away button and Esc); a pill or circle keeps them.
   if (process.platform === 'darwin') win.setWindowButtonVisibility(!t?.notch)
   if (t) {
-    const [w, h] = win.getSize()
-    const wa = screen.getDisplayNearestPoint({ x: t.x + w / 2, y: t.y }).workArea
-    win.setBounds({ x: t.x, y: t.y, width: w, height: Math.max(480, Math.min(h, wa.y + wa.height - t.y)) })
+    const wa = screen.getDisplayNearestPoint({ x: t.x + size.width / 2, y: t.y }).workArea
+    win.setBounds({ x: t.x, y: t.y, width: size.width, height: Math.min(size.height, wa.y + wa.height - t.y) })
   }
   sendAttached(win)
 }
@@ -1559,10 +1569,9 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     return
   }
   homeWin = makeWindow('home', {
-    width: 940,
-    height: 700,
-    minWidth: 640,
-    minHeight: 480,
+    ...panelSize(getSettings().pillShape === 'notch'),
+    // One size for every page: not resizable (it's part of the notch, or hangs from the pill).
+    resizable: false,
     title: 'Watson',
     titleBarStyle: 'hiddenInset',
     // See-through around its rounded body: its tab on top is the pill (or the notch), and it grows out of it.

@@ -281,9 +281,9 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
  * pages first, then the tools, then what you keep. AI agents and Library each hold a few sections, picked in the
  * page's header. Widgets live on Today.
  */
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter', 'automations', 'library']
-/** Where the dock puts a quiet divider: before the tools, and before what you keep. */
-const DOCK_BREAK = new Set<Tab>(['calendar', 'automations'])
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter', 'widgets', 'automations', 'library']
+/** Where the dock puts a quiet divider: before the tools, and before what you arrange and keep. */
+const DOCK_BREAK = new Set<Tab>(['calendar', 'widgets'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */
 const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter'])
 /** Pages with something to search. */
@@ -396,13 +396,9 @@ export function HomePage() {
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTabRaw] = useState<Tab>('today')
-  // Widgets moved to Today: "widgets" (a link, Watson's own words, an old card) opens Today with the gallery.
+  // Your board of cards and widgets is its own page ("widgets"); opened for something (the gallery, a desktop widget).
   const [todayFocus, setTodayFocus] = useState<{ gallery?: boolean; widget?: number; n: number } | null>(null)
-  const setTab = (t: Tab) => {
-    if (t !== 'widgets') return setTabRaw(t)
-    setTabRaw('today')
-    setTodayFocus((f) => ({ gallery: true, n: (f?.n ?? 0) + 1 }))
-  }
+  const setTab = (t: Tab) => setTabRaw(t)
   // The talk shortcut as the user set it (it was always drawn as ⌥ Space).
   const [hotkey, setHotkey] = useState('Alt+Space')
   useEffect(() => {
@@ -458,8 +454,8 @@ export function HomePage() {
     const show = (f: HomeFocus | null) => {
       if (!f) return
       if (f.tab === 'widgets') {
-        setTabRaw('today')
-        setTodayFocus((x) => ({ gallery: Boolean(f.gallery), widget: f.widget, n: (x?.n ?? 0) + 1 }))
+        setTabRaw('widgets')
+        if (f.gallery || f.widget != null) setTodayFocus((x) => ({ gallery: Boolean(f.gallery), widget: f.widget, n: (x?.n ?? 0) + 1 }))
       } else setTabRaw(f.tab)
     }
     void window.watson.homeFocus().then(show)
@@ -734,8 +730,12 @@ export function HomePage() {
             {s && <ToolPage s={s} tab={tab as ToolPageKey} />}
           </div>
         ) : tab === 'today' ? (
+          <div key={tab} className="home-scroll fit">
+            <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} />
+          </div>
+        ) : tab === 'widgets' ? (
           <div key={tab} className="home-scroll">
-            <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} focus={todayFocus} />
+            <TodayPage part="widgets" s={s} h={h} onOpen={setTab} focus={todayFocus} />
           </div>
         ) : tab === 'modes' ? (
           <div key={tab} className="home-scroll">
@@ -806,74 +806,80 @@ export function HomePage() {
           </div>
         )}
 
-        <form
-          className={attach.over ? 'home-ask drop-over' : 'home-ask'}
-          onSubmit={(e) => {
-            e.preventDefault()
-            send()
-          }}
-        >
-          {picked.length > 0 && (
-            <span className="ask-about" title={`Watson will know you mean ${picked.map((p) => `“${p.title}”`).join(', ')}`}>
-              About: <b>{picked.length === 1 ? picked[0].title : `${picked.length} things`}</b>
-              <button type="button" aria-label="Clear" onClick={() => setPicked([])}>
-                ×
-              </button>
-            </span>
-          )}
-          {tab === 'today' && askFocused && !text.trim() && !picked.length && todayAsks.length > 0 && (
-            <div className="ask-ideas" aria-label="For you">
-              {todayAsks.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  className="ask-idea for-you-chip"
-                  data-id={x.id}
-                  // Keeps the box focused so the list doesn't vanish before the click lands.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    window.watson.ask(x.ask)
-                    ;(document.activeElement as HTMLElement | null)?.blur()
-                  }}
-                >
-                  {x.label}
+        {/* The bottom row: the dock of places, and beside it the Ask box (one slim pill, Watson's mark at its start). */}
+        <div className="home-bottom">
+          {/* The dock: one small icon per place, the one you're on lit; counts as quiet dots. Settings at the end. */}
+          <nav className="home-dock" aria-label="Places">
+            {NAV.map((n) => (
+              <Fragment key={n}>
+                {DOCK_BREAK.has(n) && <span className="dock-sep" aria-hidden />}
+                <button className={placeOf(tab) === n ? 'on' : ''} aria-current={placeOf(tab) === n ? 'page' : undefined} aria-label={TITLES[n]} title={TITLES[n]} onClick={() => setTab(n)}>
+                  <TabGlyph tab={n} size={16} />
+                  {n === 'handoffs' && waiting.length > 0 && <span className="dock-dot attention" aria-hidden />}
+                  {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="dock-dot live" aria-hidden />}
+                  {n === 'automations' && scheduled > 0 && <span className="dock-dot" aria-hidden />}
                 </button>
-              ))}
-            </div>
-          )}
-          <input
-            ref={askBox}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onFocus={() => setAskFocused(true)}
-            onBlur={() => setAskFocused(false)}
-            onPaste={attach.onPaste}
-            placeholder={picked.length === 1 ? `Ask about ${picked[0].title}…` : picked.length ? `Ask about these ${picked.length}…` : attach.files.length ? 'Ask about this…' : 'Ask Watson'}
-            spellCheck={false}
-          />
-          <AttachChips files={attach.files} onRemove={attach.remove} />
-          <button type="submit" className="send" disabled={!text.trim() && !attach.files.length} aria-label="Send">
-            <ArrowUp size={15} />
-          </button>
-        </form>
-        {/* The dock: one small icon per place, the one you're on lit; counts as quiet dots. Settings at the end. */}
-        <nav className="home-dock" aria-label="Places">
-          {NAV.map((n) => (
-            <Fragment key={n}>
-              {DOCK_BREAK.has(n) && <span className="dock-sep" aria-hidden />}
-              <button className={placeOf(tab) === n ? 'on' : ''} aria-current={placeOf(tab) === n ? 'page' : undefined} aria-label={TITLES[n]} title={TITLES[n]} onClick={() => setTab(n)}>
-                <TabGlyph tab={n} size={16} />
-                {n === 'handoffs' && waiting.length > 0 && <span className="dock-dot attention" aria-hidden />}
-                {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="dock-dot live" aria-hidden />}
-                {n === 'automations' && scheduled > 0 && <span className="dock-dot" aria-hidden />}
-              </button>
-            </Fragment>
-          ))}
-          <span className="dock-sep" aria-hidden />
-          <button aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
-            <Gear size={16} />
-          </button>
-        </nav>
+              </Fragment>
+            ))}
+            <span className="dock-sep" aria-hidden />
+            <button aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
+              <Gear size={16} />
+            </button>
+          </nav>
+          <form
+            className={attach.over ? 'home-ask drop-over' : 'home-ask'}
+            onSubmit={(e) => {
+              e.preventDefault()
+              send()
+            }}
+          >
+            {picked.length > 0 && (
+              <span className="ask-about" title={`Watson will know you mean ${picked.map((p) => `“${p.title}”`).join(', ')}`}>
+                About: <b>{picked.length === 1 ? picked[0].title : `${picked.length} things`}</b>
+                <button type="button" aria-label="Clear" onClick={() => setPicked([])}>
+                  ×
+                </button>
+              </span>
+            )}
+            {tab === 'today' && askFocused && !text.trim() && !picked.length && todayAsks.length > 0 && (
+              <div className="ask-ideas" aria-label="For you">
+                {todayAsks.map((x) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    className="ask-idea for-you-chip"
+                    data-id={x.id}
+                    // Keeps the box focused so the list doesn't vanish before the click lands.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      window.watson.ask(x.ask)
+                      ;(document.activeElement as HTMLElement | null)?.blur()
+                    }}
+                  >
+                    {x.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <span className="ask-mark" aria-hidden>
+              <Mascot finish={st?.faceFinish ?? 'phosphor'} mood={s?.phase === 'thinking' ? 'think' : 'rest'} size={18} still />
+            </span>
+            <input
+              ref={askBox}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onFocus={() => setAskFocused(true)}
+              onBlur={() => setAskFocused(false)}
+              onPaste={attach.onPaste}
+              placeholder={picked.length === 1 ? `Ask about ${picked[0].title}…` : picked.length ? `Ask about these ${picked.length}…` : attach.files.length ? 'Ask about this…' : 'Ask Watson…'}
+              spellCheck={false}
+            />
+            <AttachChips files={attach.files} onRemove={attach.remove} />
+            <button type="submit" className="send" disabled={!text.trim() && !attach.files.length} aria-label="Send">
+              <ArrowUp size={15} />
+            </button>
+          </form>
+        </div>
       </main>
       </div>
     </div>

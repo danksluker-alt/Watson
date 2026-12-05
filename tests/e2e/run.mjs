@@ -1081,7 +1081,7 @@ await scenario('Saving what you say: a quote asks where once (a new “Quotes”
 await scenario('Calendar on Today: open an event, change it and it is in Calendar; drag to move; double-click to add; delete takes a second click; by voice too', async () => {
   await reset()
   const win = await openHome()
-  await goTab(win, 'Today')
+  await goTab(win, 'Widgets')
   const ev = (t) => `.cal-event:has-text("${t}")`
   await win.waitForSelector(ev('Dinner with Sam'), { timeout: 8000 })
   assert(await win.$('.sched-now'), 'no red line for now')
@@ -3993,7 +3993,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   })
   await win.reload()
   await win.waitForSelector('.home', { timeout: 10_000 })
-  await win.click('.home-dock button[aria-label="Today"]')
+  await win.click('.home-dock button[aria-label="Widgets"]')
   await win.waitForSelector('.today-section:has-text("At a glance")', { timeout: 10_000 })
   const tileInfo = async () => win.$$eval('.today-card2.k-widget', (els) => els.map((e) => ({ id: e.getAttribute('data-card'), type: e.querySelector('.today-widget')?.getAttribute('data-type'), size: [...e.classList].find((c) => ['quarter', 'half', 'full'].includes(c)), box: e.getBoundingClientRect().toJSON() })))
   await until(async () => (await tileInfo()).every((t) => t.box.height > 40), 5000)
@@ -4052,6 +4052,10 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   assert(await win.$('.home-dock button[aria-current="page"][aria-label="Today"]'), 'did not open on Today')
   const hello = await win.textContent('.today-hero h1')
   assert(/^Good (morning|afternoon|evening)/.test(hello), `greeting: ${hello}`)
+  // Today is the minimal home; the board of cards is its own page (Widgets).
+  assert(!(await win.$('.today-card2')), 'Today still shows the board of cards')
+  await win.click('.home-dock button[aria-label="Widgets"]')
+  await win.waitForSelector('.today-views', { timeout: 6000 })
   // No Focus: everything, led by what's live and the schedule.
   assert((await win.getAttribute('.today-page', 'data-view')) === 'all', 'not the Everything view')
   const kinds = await win.$$eval('.today-card2', (els) => els.map((e) => e.getAttribute('data-kind')))
@@ -4108,7 +4112,6 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.evaluate(() => document.querySelector('.home-scroll')?.scrollTo(0, 0))
   await sleep(300)
   await win.screenshot({ path: path.join(shots, '93a-today-top.png') })
-  assert(await win.$('.today-face .mascot'), "Watson's face isn't on Today")
   await win.screenshot({ path: path.join(shots, '93-today.png') })
   // Focus sync before anything told Watson a Focus: one button opens Full Disk Access (and Watson waits for it).
   await win.click('.focus-chip')
@@ -4180,12 +4183,16 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   // For you: one-tap asks that fit the view (nothing runs until tapped).
   // They live in the Ask box: nothing on the page until it's clicked into.
   assert(!(await win.$('.for-you, .ask-ideas')), 'For you shows on the page before the Ask box is clicked')
+  await win.click('.home-dock button[aria-label="Today"]')
+  await win.waitForSelector('.today-hero', { timeout: 4000 })
   await win.click('.home-ask input')
   await win.waitForSelector('.ask-ideas .ask-idea', { timeout: 3000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93h-today-ask-ideas.png') })
   await win.evaluate(() => document.activeElement?.blur())
   await win.waitForSelector('.ask-ideas', { state: 'detached', timeout: 3000 })
-  // A view of your own, from the ideas; its settings remove it again.
+  // A view of your own, from the ideas; its settings remove it again (views are on the Widgets page).
+  await win.click('.home-dock button[aria-label="Widgets"]')
+  await win.waitForSelector('.today-views', { timeout: 4000 })
   await win.click('.view-chip.add')
   await win.click('.view-idea:has-text("Fitness")')
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) ?? '').startsWith('v-fitness') || null, 3000)
@@ -4206,14 +4213,12 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93e-today-calendars.png') })
   await win.keyboard.press('Escape')
   await win.waitForSelector('.cal-event:has-text("Team standup")', { timeout: 8000 })
-  // The suggestions pill: coloured icons for what fits now (the class on now), opened into rows with Start and ×.
-  await win.waitForSelector('.sg .sg-pill:has-text("HIST 201")', { timeout: 8000 })
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-suggest.png') })
-  await win.click('.sg .sg-pill')
-  await win.waitForSelector('.sg-row .sg-go:has-text("Record")', { timeout: 3000 })
-  await sleep(350)
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f2-today-suggest-open.png') })
-  await win.click('.sg-row .sg-go:has-text("Record")')
+  // The one suggestion that fits now sits in Today's AI work card (no pill): the class on now offers Record.
+  await win.click('.home-dock button[aria-label="Today"]')
+  await win.waitForSelector('.tb-ai-card .tb-idea-go:has-text("HIST 201")', { timeout: 8000 })
+  assert(!(await win.$('.sg, .sg-pill')), 'the old suggestions pill is still on Today')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93f-today-idea.png') })
+  await win.click('.tb-ai-card .tb-idea-go')
   // Online or in person decides where the sound comes from: Watson asks, for that class.
   await overlay.waitForSelector('.rec-ask .rq-for:has-text("HIST 201")', { timeout: 5000 })
   assert((await overlay.textContent('.rec-ask .rq-title')).includes('online or in person'), 'no online / in person question')
@@ -4224,6 +4229,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await win.waitForSelector('.moment-card.recording', { timeout: 5000 })
   await overlay.evaluate(() => window.watson.finishRecording())
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).recording || null, 8000)
+  await win.click('.home-dock button[aria-label="Widgets"]')
   // People fill themselves from Messages (counts only): Ana (phone + address add up to 40) before Sam (20); the short
   // code and numbers not in Contacts never show. A tap opens Messages on that chat.
   await win.waitForSelector('.today-card2.k-people .person.auto[data-person="p1"]', { timeout: 8000 })
@@ -4260,7 +4266,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
 await scenario('Today cards: press and hold for a menu, swap a card in place, drag the corner to resize', async () => {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 800 }).catch(() => {})
-  await goTab(win, 'Today')
+  await goTab(win, 'Widgets')
   await win.waitForSelector('.today-card2.k-reminders .card-head', { timeout: 8000 })
   const today = async () => (await overlay.evaluate(() => window.watson.getSettings())).today
   const original = await today()
@@ -4393,7 +4399,7 @@ async function editToday(win) {
 
 /** Adds a card from Today's gallery (cards are listed as "card:<kind>"), unless one is there already. */
 async function addTodayCard(win, kind) {
-  await goTab(win, 'Today')
+  await goTab(win, 'Widgets')
   await win.waitForSelector('.today-page', { timeout: 8000 })
   if (await win.$(`.today-card2.k-${kind}`)) return
   await editToday(win)
@@ -4460,7 +4466,7 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
 await scenario('Today widgets: any widget in any size, your own sections with titles; it all stays', async () => {
   const win = await openHome()
   await win.setViewportSize({ width: 1100, height: 800 }).catch(() => {})
-  await goTab(win, 'Today')
+  await goTab(win, 'Widgets')
   await win.waitForSelector('.today-page', { timeout: 8000 })
   const original = (await overlay.evaluate(() => window.watson.getSettings())).today
   const cards = async () => {
@@ -4547,6 +4553,9 @@ await scenario('Today widgets: any widget in any size, your own sections with ti
   await win.waitForSelector(`.today-widget[data-id="${tsla.id}"]`, { timeout: 3000 })
   // A reload keeps it all; a click on a widget opens its app.
   await win.reload()
+  await win.waitForSelector('.home-dock', { timeout: 10_000 })
+  await win.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
+  await win.click('.home-dock button[aria-label="Widgets"]')
   await win.waitForSelector(`${head} .section-title:has-text("Money & markets")`, { timeout: 10_000 })
   await win.waitForSelector(`.today-widget[data-id="${tsla.id}"][data-look="large"]`, { timeout: 10_000 })
   await win.click(`.today-widget[data-id="${tsla.id}"]`, { position: { x: 30, y: 30 } })
@@ -4566,7 +4575,7 @@ await scenario('Today widgets: any widget in any size, your own sections with ti
 await scenario('Notes widget: pick one note in the gallery, add a line from the widget, edit a plain note in place', async () => {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
-  await goTab(win, 'Today')
+  await goTab(win, 'Widgets')
   await win.waitForSelector('.today-page', { timeout: 8000 })
   await editToday(win)
   await win.click('.today-add')
@@ -4615,7 +4624,7 @@ await scenario('Watson opens its own dashboard tab and the widget gallery by voi
   await win.waitForSelector('nav button.on:has-text("Brain")', { timeout: 8000 })
   await overlay.evaluate(() => window.watson.ask('Open the widget gallery'))
   await win.waitForSelector('.wg.with-looks', { timeout: 8000 })
-  assert(await win.$('.home-dock button[aria-current="page"][aria-label="Today"]'), 'the gallery did not open on Today')
+  assert(await win.$('.home-dock button[aria-current="page"][aria-label="Widgets"]'), 'the gallery did not open on Widgets')
   await win.keyboard.press('Escape')
   await until(async () => (await win.$('.wg')) === null, 3000)
   return 'dashboard opened on Brain; widget gallery opened'
@@ -4646,7 +4655,7 @@ await scenario('“Add a weather widget for Tokyo to my dashboard” and “remo
 await scenario('Website widget: sign in on the site, pick an area, a live picture; Watson reads its text', async () => {
   const win = await openHome()
   await win.setViewportSize({ width: 1040, height: 760 }).catch(() => {})
-  await goTab(win, 'Today')
+  await goTab(win, 'Widgets')
   await win.waitForSelector('.today-page', { timeout: 8000 })
   // The website's area is kept with Watson's widgets; its Today card points at it.
   const layout = async () => (await overlay.evaluate(() => window.watson.getSettings())).dashboardWidgets
@@ -5877,10 +5886,9 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     assert(t.chips.length >= 4 && t.chips.every((c) => /^https:\/\//.test(c.title) && c.w <= 230 && !c.text.includes('/')), `${where} chips ${JSON.stringify(t.chips)}`)
     return t
   }
-  const sizes = [
-    [1440, 900],
-    [2560, 1440],
-  ]
+  // The panel has one size (part of the notch / hanging from the pill): checked at that size.
+  const real = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.getContentSize())
+  const sizes = [real]
   for (const [w, hgt] of sizes) {
     await win.setViewportSize({ width: w, height: hgt }).catch(() => {})
     await win.click('.home-dock button[aria-label="Conversation"]')
@@ -5891,12 +5899,12 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     assert(text.every((th) => th.w >= 150), `${w}px: text columns ${text.map((th) => `${th.text} ${Math.round(th.w)}`).join(', ')}`)
     // The chat column grows with the window, up to a comfortable width.
     const col = await win.$eval('.home-scroll.chat > section', (el) => Math.round(el.getBoundingClientRect().width))
-    assert(col >= 640 && col <= 1040, `${w}px: chat column ${col}`)
+    assert(col >= 600 && col <= 800, `${w}px: chat column ${col}`)
     await win.$eval('.bubble.watson .md-tbl', (el) => el.scrollIntoView({ block: 'center' }))
     await sleep(400)
     await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
     // Every tab exactly fills the window: no blank page below it to scroll into.
-    for (const tab of ['Today', 'Conversation', 'AI agents', 'Files', 'Automations', 'Brain', 'Modes']) {
+    for (const tab of ['Today', 'Conversation', 'AI agents', 'Calendar', 'Reminders', 'Widgets', 'Files', 'Automations', 'Brain', 'Modes']) {
       await goTab(win, tab)
       await sleep(500)
       const page = await win.evaluate(() => {
@@ -5910,9 +5918,9 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
         const left = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().left ?? -1)
         const pad = (s) => Math.round(parseFloat(getComputedStyle(document.querySelector(s)).paddingLeft))
         // The page's own column (its header only shows when it has sections or a back link).
-        return { head: left('.home-scroll') + pad('.home-scroll'), ask: left('.home-ask') }
+        return { head: left('.home-scroll') + pad('.home-scroll'), ask: left('.home-dock') }
       })
-      assert(Math.abs(edges.head - edges.ask) <= 2, `${w}px ${tab}: page at ${edges.head}, ask box at ${edges.ask}`)
+      assert(Math.abs(edges.head - edges.ask) <= 2, `${w}px ${tab}: page at ${edges.head}, the bottom row at ${edges.ask}`)
       if (tab !== 'Conversation') {
         // Screenshots of settled pages only (tiles still gliding into place once looked like holes in the grid).
         await win.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity), null, { timeout: 4000 }).catch(() => {})
@@ -5931,8 +5939,8 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
   await win.$eval('.bubble.watson .md-tbl', (el) => el.scrollIntoView({ block: 'start' }))
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '93-dash-chat-narrow.png') })
-  // The brain sheet at full screen.
-  await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {})
+  // The brain sheet at the panel's size.
+  await win.setViewportSize({ width: real[0], height: real[1] }).catch(() => {})
   await goTab(win, 'Brain')
   await win.click('.brain-tile[data-area="School"]')
   await win.waitForSelector('.brain-sheet', { timeout: 3000 })
@@ -6338,7 +6346,7 @@ await scenario('Website widget by voice: Watson asks for the school, opens sign-
   assert(w.params.url.endsWith('/site/todo'), `page ${w.params.url}`)
   await until(async () => (await spokenText()).includes('Your Canvas widget is on the dashboard'), 10_000)
   const home = await openHome()
-  await goTab(home, 'Today')
+  await goTab(home, 'Widgets')
   await home.waitForSelector(`.wt-tile[data-id="${w.id}"] .wt-web img`, { timeout: 30_000 })
   await home.$eval(`.wt-tile[data-id="${w.id}"]`, (el) => el.scrollIntoView({ block: 'center' }))
   await sleep(500)
@@ -7111,6 +7119,9 @@ await scenario('Notifications on Today: the bell opens one switch and a switch p
   const win = await opened
   await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
   await win.setViewportSize({ width: 1100, height: 900 }).catch(() => {})
+  // The bell is with the views on the Widgets page.
+  await win.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
+  await win.click('.home-dock button[aria-label="Widgets"]')
   await win.click('.alerts-chip')
   await win.waitForSelector('.notify-menu li[data-source="app:messages"]', { timeout: 6000 })
   const apps = await win.$$eval('.notify-menu li .notify-app b', (els) => els.map((e) => e.textContent))
@@ -7249,7 +7260,11 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
   await sleep(500)
   try {
     let home = await openHome()
-    await home.waitForSelector(".home-frame[data-attached='notch'] .home-top .home-notch-fold", { timeout: 6000 })
+    // The panel's real size (openHome emulates a bigger window for older scenarios).
+    const real = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.getContentSize())
+    await home.setViewportSize({ width: real[0], height: real[1] })
+    await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
+    await home.waitForSelector(".home-frame[data-attached='notch'] .home-top .home-notch-fold", { timeout: 10_000 })
     const look = await home.evaluate(() => {
       const body = getComputedStyle(document.querySelector('.home'))
       return { bg: body.backgroundColor, top: body.borderTopLeftRadius, bottom: body.borderBottomLeftRadius, doors: document.querySelectorAll('.home-tab .tab-door').length }
@@ -7265,6 +7280,19 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     assert((await home.textContent('.home-top-title b')) === 'Calendar', 'the top bar did not follow')
     await sleep(400)
     await winShot(home, '179-panel-calendar-notch')
+    // Every page: the same size, and only Conversation and the Library (and the Widgets board) scroll.
+    const size0 = await home.evaluate(() => [innerWidth, innerHeight].join('x'))
+    for (const [name, i] of [['Today', 'a'], ['AI agents', 'b'], ['Reminders', 'c'], ['Notifications', 'd'], ['Clipboard', 'e'], ['Shelf', 'f'], ['Timer', 'g'], ['Automations', 'h']]) {
+      await home.click(`.home-dock button[aria-label="${name}"]`)
+      await sleep(700)
+      const fit = await home.evaluate(() => {
+        const sc = document.querySelector('.home-scroll')
+        return { size: [innerWidth, innerHeight].join('x'), scrolls: getComputedStyle(sc).overflowY !== 'hidden' && sc.scrollHeight > sc.clientHeight + 2, over: sc.scrollHeight - sc.clientHeight }
+      })
+      assert(fit.size === size0, `${name}: the panel changed size (${fit.size} vs ${size0})`)
+      console.log(`  page ${name}: ${fit.scrolls ? `scrolls by ${fit.over}` : 'fits'}`)
+      await winShot(home, `179${i}-panel-${name.toLowerCase().replace(/\W+/g, '-')}`)
+    }
     await home.close().catch(() => {})
     return 'black, flush with the top, round lower corners, the agent in its band; the dock changed the page and the top bar followed'
   } finally {
@@ -7385,6 +7413,15 @@ await scenario('One panel: the toolbox shortcut opens the dashboard, every tool 
   // The shortcut again puts the panel away.
   await app.evaluate(() => globalThis.__watsonToolbox())
   await until(async () => (home.isClosed() ? true : null), 4000)
+  // A tap on the timer's note on the pill opens its page.
+  await overlay.waitForSelector('.pill', { timeout: 4000 })
+  await until(async () => ((await overlay.textContent('.pill').catch(() => '')).includes(':') ? true : null), 4000).catch(() => {})
+  const reopened = app.waitForEvent('window', { timeout: 10_000 })
+  await overlay.click('.pill')
+  const home2 = await reopened
+  await home2.waitForSelector('.tool-page[data-tab="timer"]', { timeout: 6000 })
+  await app.evaluate(() => globalThis.__watsonToolbox(false))
+  await until(async () => (home2.isClosed() ? true : null), 4000)
   await overlay.evaluate((sh) => window.watson.setSettings({ pillShape: sh }), shape0)
   await overlay.evaluate((ids) => ids.forEach((id) => window.watson.cancelTimer(id)), (await state()).timers.map((t) => t.id))
   await overlay.evaluate(() => window.watson.shelfClear())
