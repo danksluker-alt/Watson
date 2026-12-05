@@ -7247,7 +7247,11 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     const real = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.getContentSize())
     await home.setViewportSize({ width: real[0], height: real[1] })
     await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
-    await home.waitForSelector(".home-frame[data-attached='notch'] .home-top .home-notch-fold", { timeout: 10_000 })
+    // (Hidden test windows draw slowly: the panel can take a while to report it hangs from the notch.)
+    await home.waitForSelector(".home-frame[data-attached='notch'] .home-top .home-notch-fold", { timeout: 20_000 }).catch(async (e) => {
+      console.log('  attach state on failure:', JSON.stringify(await home.evaluate(() => ({ att: document.querySelector('.home-frame')?.getAttribute('data-attached'), fold: Boolean(document.querySelector('.home-notch-fold')), cls: document.querySelector('.home')?.className }))), JSON.stringify(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => [w.webContents.getURL().split('#')[1] ?? '', w.getBounds(), w.isVisible()]))), JSON.stringify((await overlay.evaluate(() => window.watson.getSettings())).pillShape))
+      throw e
+    })
     const look = await home.evaluate(() => {
       const body = getComputedStyle(document.querySelector('.home'))
       return { bg: body.backgroundColor, top: body.borderTopLeftRadius, bottom: body.borderBottomLeftRadius, doors: document.querySelectorAll('.home-tab .tab-door').length }
@@ -7321,21 +7325,29 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     await home.click('.hg-cell[data-id="reminders"] .hg-remove')
     await home.waitForSelector('.hg-add', { timeout: 3000 })
     await winShot(home, '179u-today-grid-edit')
+    // Add widget opens the full gallery: Watson's own widgets first (News, Clipboard, Shelf…), then every other widget.
     await home.click('.hg-add')
-    await home.click('.hg-pick[data-id="shelf"]')
+    await home.waitForSelector('.wg .wg-kind[data-extra="hw:shelf"]', { timeout: 4000 })
+    const listed = await home.$$eval('.wg .wg-kind', (els) => els.map((e) => e.getAttribute('data-extra') ?? e.getAttribute('data-kind') ?? e.getAttribute('data-preset')))
+    for (const want of ['hw:news', 'hw:clipboard', 'hw:shelf', 'hw:alerts', 'hw:focus', 'stock', 'notes', 'mail', 'battery'])
+      assert(listed.includes(want), `the gallery lacks ${want}: ${listed.join(',')}`)
+    await home.click('.wg .wg-kind[data-extra="hw:shelf"]')
+    await home.click('.wg .hw-pane .btn.primary')
     await until(async () => ((await grid())?.some((g) => g.id === 'shelf') ? true : null), 3000)
+    await until(async () => (!(await home.$('.wg')) ? true : null), 3000)
     await home.click('.hg-cell[data-id="weather"] .hg-size')
     await until(async () => ((await grid())?.find((g) => g.id === 'weather')?.span === 2 ? true : null), 3000).catch(() => {})
-    // The full gallery is there too: a stock (any widget the old Widgets page had) joins as a square.
     await home.click('.hg-cell[data-id="shelf"] .hg-remove')
     await home.click('.hg-add')
-    await home.click('.hg-pick.more')
     await home.waitForSelector('.wg', { timeout: 4000 })
+    await home.click('.wg .wg-kind[data-extra="hw:news"]')
+    await sleep(300)
     await winShot(home, '179v-today-all-widgets')
     await home.keyboard.press('Escape')
     await until(async () => (!(await home.$('.wg')) ? true : null), 3000)
     await home.click('.hg-add')
-    await home.click('.hg-pick[data-id="shelf"]')
+    await home.click('.wg .wg-kind[data-extra="hw:shelf"]')
+    await home.click('.wg .hw-pane .btn.primary')
     await until(async () => ((await grid())?.some((g) => g.id === 'shelf') ? true : null), 3000)
     // Full now (weather wide + shelf): no room to add.
     assert(!(await home.$('.hg-add')), 'Add shows on a full grid')

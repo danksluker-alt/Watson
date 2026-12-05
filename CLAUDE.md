@@ -1819,3 +1819,6 @@
   `--chrome` 92/94) while only the panel's edge and bottom row glide (`--ph`): nothing stretches mid-resize. Today's grid
   rows are `calc((100cqw - 30px) / 4)` (container query on `.hg`): exact squares (e2e checks w = h and nothing cut off).
   A computer window whose AI left the team closes itself.
+- Add widget (the grid's + tile, a card's menu) opens the full `WidgetGallery` straight away; Watson's own widgets are its
+  first group ("Watson", extras `hw:<id>` with a coloured `.hw-icon`, a pane with Add / Add wide, "Already on Today", "Today is
+  full"), then every `DASH_KINDS` widget and the websites. A place's sections (`.sub-tabs`) sit at the page's top left.

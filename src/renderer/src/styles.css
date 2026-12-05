@@ -29161,56 +29161,6 @@ button.tb-card.hg-card {
   border-color: rgba(255, 255, 255, 0.3);
   color: var(--label);
 }
-/* The Add picker: a small sheet over the grid, one row per widget not on it yet. */
-.hg-picker {
-  position: absolute;
-  inset: 8% 18%;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(28, 28, 31, 0.97);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
-}
-.hg-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  font-size: 14px;
-}
-.hg-picker-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  overflow-y: auto;
-  min-height: 0;
-}
-.hg-pick {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--label);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-.hg-pick:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-.hg-pick b {
-  font-size: 13px;
-  font-weight: 600;
-}
-.hg-pick span {
-  font-size: 11.5px;
-  color: var(--label-2);
-}
 /* The Ask box's mic: small and quiet beside Send; lit while it listens. */
 .ask-mic {
   display: grid;
@@ -29589,13 +29539,6 @@ button.tb-card.hg-card {
 .hg-cell .today-widget,
 .hg-cell .widget-card {
   height: 100%;
-}
-.hg-pick.more {
-  grid-column: 1 / -1;
-  background: rgba(var(--accent-rgb), 0.14);
-}
-.hg-pick.more:hover {
-  background: rgba(var(--accent-rgb), 0.22);
 }
 /* No glow under the panel's top edge: as part of the notch it must read as one piece with the screen's edge. */
 .tool-page.toolbox::before,
@@ -30065,4 +30008,75 @@ button.tb-card.hg-card {
 }
 .home-scroll.fit .toolbox.home-cards {
   flex: none;
+}
+
+/* Watson's own widgets in the gallery: a coloured chip in the list; the pane shows it big, what it does, Add / Add wide. */
+.hw-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: #fff;
+  background: linear-gradient(160deg, #5b6cff, #3a46c9);
+  font: 800 11px/1 var(--font, inherit);
+}
+.hw-icon.big {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  font-size: 26px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
+}
+.hw-icon.big svg {
+  width: 30px;
+  height: 30px;
+}
+.hw-news { background: linear-gradient(155deg, #ff375f, #c41a3a); }
+.hw-weather { background: linear-gradient(160deg, #4aa3ff, #2f6fd6); }
+.hw-clock, .hw-agenda { background: linear-gradient(160deg, #ff5b4d, #d63a2e); }
+.hw-reminders { background: linear-gradient(160deg, #ffb340, #f08a00); }
+.hw-music { background: linear-gradient(160deg, #ff5a7a, #e0315a); }
+.hw-ai { background: linear-gradient(160deg, #b18cff, #7b52e8); }
+.hw-focus { background: linear-gradient(160deg, #6e78ff, #3d44b8); }
+.hw-shelf, .hw-clipboard { background: linear-gradient(160deg, #8e8e98, #5e5e68); }
+.hw-alerts { background: linear-gradient(160deg, #ff7a45, #e5522a); }
+.hw-pane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  min-height: 260px;
+  text-align: center;
+}
+.hw-pane h3 {
+  margin: 6px 0 0;
+  font: 650 18px/1.2 var(--display);
+}
+.hw-pane p {
+  margin: 0;
+  max-width: 280px;
+  color: var(--label-2);
+  font-size: 13px;
+}
+.hw-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.hw-note {
+  margin-top: 6px;
+  color: var(--label-3);
+  font-size: 12.5px;
+}
+/* A place's sections (AI agents: Hand-offs, Personal, Skills, Connections; the Library's) sit at the top left of the page. */
+.home-head .sub-tabs {
+  order: -1;
+  margin-left: 0;
+  margin-right: auto;
+}
+.home-head:has(.sub-tabs) .home-head-titles:empty {
+  display: none;
 }

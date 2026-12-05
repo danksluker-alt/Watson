@@ -3,7 +3,7 @@
 // in shared/toolbox.ts.
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { WidgetCard } from './TodayCards'
-import { WidgetGallery, type GalleryPick } from './WidgetGallery'
+import { WidgetGallery, type GalleryExtra, type GalleryPick } from './WidgetGallery'
 import { motion } from 'motion/react'
 import { addable, addGalleryWidget, addWidget, canWiden, cleanGrid, isGallery, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
 import type { CalEvent, HistoryData, HistoryTurn, UIState, WeatherData } from '@shared/types'
@@ -38,7 +38,7 @@ import {
   type ToolboxAlert,
   type ToolboxClip,
 } from '@shared/toolbox'
-import { ArrowOut, Check, Chevron, Clipboard, Close, LinkIcon, Minus, Next, Pause, Play, Plus, Prev, ShelfTray, Sparkle, TextLines, WeatherIcon } from './components/Icons'
+import { ArrowOut, Bell, Calendar as CalendarIcon, Check, Checklist, Chevron, Clipboard, Clock, Close, Hourglass, LinkIcon, Minus, MusicNote, Next, Pause, Play, Plus, Prev, ShelfTray, Sparkle, TextLines, WeatherIcon } from './components/Icons'
 import { AgentMark } from './components/AgentMark'
 import { MusicMark } from './components/MusicMark'
 import { useCover } from './components/Cover'
@@ -152,7 +152,6 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   const [weather, setWeather] = useState<WeatherData | null | 'none'>(null)
   const [grid, setGrid] = useState<GridItem[] | null>(null)
   const [editing, setEditing] = useState(false)
-  const [picking, setPicking] = useState(false)
   // The full widget gallery (every widget the old Widgets page had: stocks, notes, websites, desktop widgets…).
   const [gallery, setGallery] = useState(false)
   // A gallery widget being changed (its city, symbol, note…), from its menu's Change….
@@ -223,7 +222,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
 
   // The header's Edit toggles editing; the header hears back when it starts or ends.
   useEffect(() => {
-    const t = () => (setEditing((x) => !x), setPicking(false))
+    const t = () => setEditing((x) => !x)
     window.addEventListener('today:grid-edit', t)
     return () => window.removeEventListener('today:grid-edit', t)
   }, [])
@@ -237,12 +236,11 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
       e.stopPropagation()
       if (gallery) setGallery(false)
       else if (editingWidget) setEditingWidget(null)
-      else if (picking) setPicking(false)
       else setEditing(false)
     }
     window.addEventListener('keydown', k, true)
     return () => window.removeEventListener('keydown', k, true)
-  }, [editing, picking, gallery, editingWidget])
+  }, [editing, gallery, editingWidget])
 
   const [menu, setMenu] = useState<{ id: GridItem['id']; x: number; y: number } | null>(null)
   // A press still waiting to become a hold never fires after the grid is gone.
@@ -605,6 +603,47 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
     }
   }
 
+  // Watson's own widgets, first in the gallery (its group "Watson"): each with Add (a square) and Add wide.
+  const watsonExtras: GalleryExtra[] = grid
+    ? (Object.keys(HOME_WIDGETS) as HomeWidget[]).map((id) => ({
+        id: `hw:${id}`,
+        name: HOME_WIDGETS[id].name,
+        group: 'Watson',
+        icon: <span className={`hw-icon hw-${id}`}>{WIDGET_GLYPH[id]}</span>,
+        render: () => {
+          const on = grid.some((g) => g.id === id)
+          const free = GRID_UNITS - unitsOf(grid)
+          const wide = (HOME_WIDGETS[id].spans as readonly number[]).includes(2)
+          const add = (span: 1 | 2) => {
+            save(addWidget(grid, id, span))
+            setGallery(false)
+          }
+          return (
+            <div className="hw-pane">
+              <span className={`hw-icon big hw-${id}`}>{WIDGET_GLYPH[id]}</span>
+              <h3>{HOME_WIDGETS[id].name}</h3>
+              <p>{WIDGET_ABOUT[id]}</p>
+              {on ? (
+                <span className="hw-note">Already on Today</span>
+              ) : free < 1 ? (
+                <span className="hw-note">Today is full: remove a widget first</span>
+              ) : (
+                <div className="hw-actions">
+                  <button className="btn primary" onClick={() => add(1)}>
+                    Add
+                  </button>
+                  {wide && free >= 2 && (
+                    <button className="btn" onClick={() => add(2)}>
+                      Add wide
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        },
+      }))
+    : []
   if (!grid) return <div className="hg" />
   const free = GRID_UNITS - unitsOf(grid)
   const layoutKey = grid.map((g) => `${g.id}:${g.span}`).join(',')
@@ -652,7 +691,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
           </motion.div>
         ))}
         {editing && free > 0 && (
-          <button className="hg-add" onClick={() => setPicking(true)}>
+          <button className="hg-add" onClick={() => setGallery(true)}>
             <Plus size={14} />
             <span>Add widget</span>
           </button>
@@ -669,7 +708,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
             ...(isGallery(g) ? [{ label: 'Change…', act: () => setEditingWidget(g.id) }] : []),
             ...(canWiden(grid, g.id) ? [{ label: g.span === 2 ? 'Make it a square' : 'Make it wide', act: () => save(resizeWidget(grid, g.id)) }] : []),
             { label: 'Move and edit widgets', act: () => setEditing(true) },
-            { label: 'Add a widget…', act: () => (setEditing(true), setPicking(true)) },
+            { label: 'Add a widget…', act: () => (setEditing(true), setGallery(true)) },
             { label: 'Remove', act: () => save(removeWidget(grid, g.id)), danger: true },
           ]
           return (
@@ -715,6 +754,8 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
       {gallery && (
         <WidgetGallery
           looks
+          extras={watsonExtras}
+          start={`hw:${(addable(grid)[0] ?? 'news') as string}`}
           label="Add to Today"
           onAdd={(pick) => {
             save(addGalleryWidget(grid, { kind: pick.kind, params: pick.params }, pick.size === 'small' ? 1 : 2, `w:${Date.now().toString(36)}`))
@@ -724,41 +765,26 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
           onClose={() => setGallery(false)}
         />
       )}
-      {picking && (
-        <div className="hg-picker" role="dialog" aria-label="Add a widget">
-          <div className="hg-picker-head">
-            <b>Add a widget</b>
-            <button className="tb-btn small" onClick={() => setPicking(false)} aria-label="Close" title="Close">
-              <Close size={8} />
-            </button>
-          </div>
-          <div className="hg-picker-list">
-            <button className="hg-pick more" onClick={() => (setPicking(false), setGallery(true))}>
-              <b>All widgets…</b>
-              <span>Stocks, notes, mail, calendar, battery, websites, your Mac’s desktop widgets</span>
-            </button>
-            {addable(grid).map((id) => (
-              <button
-                key={id}
-                className="hg-pick"
-                data-id={id}
-                onClick={() => {
-                  save(addWidget(grid, id, id === 'agenda' ? 2 : 1))
-                  setPicking(false)
-                }}
-              >
-                <b>{HOME_WIDGETS[id].name}</b>
-                <span>{WIDGET_ABOUT[id]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }
 
-/** One line under each widget's name in the Add picker. */
+/** Each of Watson's widgets' little picture in the gallery. */
+const WIDGET_GLYPH: Record<HomeWidget, ReactNode> = {
+  music: <MusicNote size={14} />,
+  ai: <Sparkle size={14} />,
+  weather: <WeatherIcon code={2} isDay size={15} />,
+  clock: <Clock size={14} />,
+  agenda: <CalendarIcon size={14} />,
+  reminders: <Checklist size={14} />,
+  focus: <Hourglass size={14} />,
+  shelf: <ShelfTray size={14} />,
+  clipboard: <Clipboard size={14} />,
+  alerts: <Bell size={14} />,
+  news: <b>N</b>,
+}
+
+/** One line under each widget's name in the gallery. */
 const WIDGET_ABOUT: Record<HomeWidget, string> = {
   music: 'What’s playing, with controls',
   ai: 'What your AIs are doing or just did',
