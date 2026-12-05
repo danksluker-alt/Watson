@@ -7,11 +7,14 @@ export const PANEL_H = 580
 /** Never shorter than this (the top bar, a little page, the bottom row). */
 export const PANEL_MIN_H = 400
 
+/** The "list" pages share one height, so moving between them the panel stays put. */
+const LIST_H = 470
+
 const PAGE_H: Record<string, number> = {
-  calendar: 540,
-  reminders: 520,
-  alerts: 520,
-  clipboard: 480,
+  calendar: LIST_H,
+  reminders: LIST_H,
+  alerts: LIST_H,
+  clipboard: LIST_H,
   shelf: 460,
   timer: 430,
   prompter: 480,

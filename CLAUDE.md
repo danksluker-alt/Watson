@@ -1822,3 +1822,5 @@
 - Add widget (the grid's + tile, a card's menu) opens the full `WidgetGallery` straight away; Watson's own widgets are its
   first group ("Watson", extras `hw:<id>` with a coloured `.hw-icon`, a pane with Add / Add wide, "Already on Today", "Today is
   full"), then every `DASH_KINDS` widget and the websites. A place's sections (`.sub-tabs`) sit at the page's top left.
+- Calendar, Reminders, Notifications and Clipboard share one panel height (`LIST_H` 470 in panelSize.ts), so moving between
+  them the panel stays put.
