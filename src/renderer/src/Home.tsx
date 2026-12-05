@@ -354,11 +354,9 @@ function TodayLine({ s }: { s: UIState | null }) {
 
 export function HomePage() {
   const shape = useHomeShape()
-  // Part of the notch (no window buttons): Esc puts the dashboard away, unless something on the page used it first (a
-  // sheet, a menu, a box with words in it).
-  const notchBody = shape.attached.on && shape.attached.mode === 'notch'
+  // The panel has no window buttons: Esc puts it away, unless something on the page used it first (a sheet, a menu, a
+  // box with words in it).
   useEffect(() => {
-    if (!notchBody) return
     const k = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const t = e.target as HTMLElement | null
@@ -368,7 +366,7 @@ export function HomePage() {
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [notchBody])
+  }, [])
   const [st, setSt] = useState<UIState | null>(null)
   useEffect(() => {
     void window.watson.getState().then(setSt)
@@ -673,13 +671,11 @@ export function HomePage() {
                 )}
               </label>
             )}
-            {notchBody && (
-              <button className="home-notch-fold" onClick={() => window.close()} aria-label="Put the dashboard away" title="Put away (Esc)">
-                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
-                  <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            )}
+            <button className="home-notch-fold" onClick={() => window.close()} aria-label="Put the dashboard away" title="Put away (Esc)">
+              <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
+                <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
           </span>
         </div>
         {s?.confirm && (

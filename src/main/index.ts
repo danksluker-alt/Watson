@@ -379,8 +379,6 @@ function attachHome(win: BrowserWindow) {
   const [w0, h0] = win.getSize()
   if (w0 !== size.width || h0 !== size.height) win.setSize(size.width, size.height)
   const t = homeTarget(win)
-  // Part of the notch: no traffic lights (the page has its own fold-away button and Esc); a pill or circle keeps them.
-  if (process.platform === 'darwin') win.setWindowButtonVisibility(!t?.notch)
   if (t) {
     const wa = screen.getDisplayNearestPoint({ x: t.x + size.width / 2, y: t.y }).workArea
     win.setBounds({ x: t.x, y: t.y, width: size.width, height: Math.min(size.height, wa.y + wa.height - t.y) })
@@ -400,7 +398,10 @@ function sendAttached(win: BrowserWindow) {
   win.webContents.send('home:attached', { on: at, neck: t?.neck ?? 0, mode: t?.notch ? 'notch' : 'tab' })
   // The floating pill (or notch) steps aside only while the dashboard is the window in front (behind other
   // apps' windows its tab can't be seen, so the pill stays). Test windows can't take focus: never there.
-  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || Date.now() < homeEmergingUntil) && !homeFolded
+  // While it opens or folds away it stays the notch, focused or not (a blur mid-fold once brought the floating notch
+  // back on top of the folding panel: the close looked abrupt).
+  const moving = Date.now() < homeEmergingUntil || Date.now() < homeFoldingUntil
+  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || moving) && !homeFolded
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
 }
 
@@ -457,13 +458,24 @@ function watchSpaces() {
   }
 }
 let homeFolded = false
+/** Until when the dashboard is folding back into the pill or notch (it stays the notch meanwhile). */
+let homeFoldingUntil = 0
+/**
+ * The see-through window's macOS shadow follows the page's shape. Redrawing it every frame while the panel grows or
+ * folds made the motion stutter (the window server rebuilds it from the whole window each time), so it's off while the
+ * shape moves and drawn once when it has settled.
+ */
+let reshadowTimer: NodeJS.Timeout | null = null
 function reshadow(win: BrowserWindow, ms: number) {
-  if (process.platform !== 'darwin' || INVISIBLE) return
-  const end = Date.now() + ms
-  const t = setInterval(() => {
-    if (win.isDestroyed() || Date.now() > end) return clearInterval(t)
+  if (process.platform !== 'darwin' || INVISIBLE || win.isDestroyed()) return
+  if (reshadowTimer) clearTimeout(reshadowTimer)
+  win.setHasShadow(false)
+  reshadowTimer = setTimeout(() => {
+    reshadowTimer = null
+    if (win.isDestroyed()) return
+    win.setHasShadow(true)
     win.invalidateShadow()
-  }, 16)
+  }, ms)
 }
 
 /** Shows the dashboard growing out of the pill: once the page is drawn as the pill (or after 150 ms). */
@@ -1582,13 +1594,14 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     // One size for every page: not resizable (it's part of the notch, or hangs from the pill).
     resizable: false,
     title: 'Watson',
-    titleBarStyle: 'hiddenInset',
+    // No frame: a framed window is pushed below the menu bar by macOS when it's shown, which once left the notch's panel
+    // hanging loose under the menu bar. The page draws everything (its put-away button, Esc closes it).
+    frame: false,
     // See-through around its rounded body: its tab on top is the pill (or the notch), and it grows out of it.
     transparent: true,
     // A notch: the window's top goes up to the screen's edge, over the menu bar's middle.
     enableLargerThanScreen: true,
     backgroundColor: '#00000000',
-    trafficLightPosition: { x: 18, y: 18 + HOME_TOP },
     show: false,
   })
   attachHome(homeWin)
@@ -1612,8 +1625,9 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     folding = true
     const win = homeWin
     if (deskSites.hostWindow === win) deskSites.hide()
+    homeFoldingUntil = Date.now() + 800
     win.webContents.send('home:fold')
-    reshadow(win, 760)
+    reshadow(win, 800)
     // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.
     setTimeout(() => {

@@ -1831,3 +1831,8 @@
   never grows back to the hovered size (that was the jump). Main hands back at 720 ms, hides at 780 ms (an agent chat waits
   740 ms). Open: 0.56/0.64 s on `cubic-bezier(0.25, 0.8, 0.25, 1)`, page fades in after 0.22 s; the emerge class stays 820 ms.
   Shelf page height 400 (two rows of files).
+- Panel window is frameless (`frame: false`): macOS pushes a framed window below the menu bar when it's shown, which left
+  the notch's panel hanging loose. Its put-away ˄ and Esc work in every shape. While it grows or folds its macOS shadow is
+  off (`reshadow`: one redraw after it settles; redrawing it every 16 ms made the motion stutter), and `homeFoldingUntil`
+  keeps it the notch through the fold even if it loses focus. No blink after opening: the page-switch fade keeps its name
+  with 0 s length while `.emerge`/`.fold` are on (setting `animation: none` restarted it when the class came off).

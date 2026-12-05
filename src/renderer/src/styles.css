@@ -30139,3 +30139,18 @@ button.tb-card.hg-card {
 .home-frame[data-attached='notch'] > .home.emerge > .home-main > * {
   animation: home-content-fade-in 0.34s 0.22s cubic-bezier(0.33, 0, 0.2, 1) both;
 }
+
+/* No blink when the panel has opened: the page-switch fade must not start over when the opening's class comes off (it
+   faded every card from 0.25 back in, right after the panel had opened). While opening or folding the fade is kept but
+   takes no time, so taking the class off changes only its length, never restarts it. */
+.home-frame .home.emerge .home-scroll,
+.home-frame .home.fold .home-scroll,
+.home-frame .home.emerge .home-main[data-dir] .home-scroll,
+.home-frame .home.fold .home-main[data-dir] .home-scroll,
+.home-frame .home.emerge .today-hero h1,
+.home-frame .home.emerge .today-hero p,
+.home-frame .home.fold .today-hero h1,
+.home-frame .home.fold .today-hero p {
+  animation-name: page-fade-in;
+  animation-duration: 0s;
+}
