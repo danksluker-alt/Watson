@@ -2,6 +2,9 @@
 
 // ---------- Panel: what Watson draws when an answer is visual ----------
 
+/** A Library row picked before asking Watson. */
+export type LibraryAbout = { kind: string; id: string; title: string }
+
 export type WeatherData = {
   place: string
   /** For where the user is now (no city asked for): a pinned copy follows the Mac's location. */
@@ -1006,9 +1009,11 @@ export type WatsonAPI = {
   /** Opens System Settings where natural voices are downloaded. */
   openVoiceSettings: () => void
   /** about: what the user selected (a Library recording…), so "summarize it" knows. */
-  ask: (text: string, about?: { kind: string; id: string; title: string }) => void
+  ask: (text: string, about?: LibraryAbout | LibraryAbout[]) => void
+  /** Deletes Library rows after an OK card (recordings to the Trash; notes and links only leave the list). */
+  deleteLibrary: (picks: { kind: string; id: string }[]) => Promise<{ ok: boolean; failed?: number }>
   /** A typed question with files or pictures (dropped or pasted in the Conversation or the side panel). */
-  askFiles: (text: string, paths: string[], about?: { kind: string; id: string; title: string }) => void
+  askFiles: (text: string, paths: string[], about?: LibraryAbout | LibraryAbout[]) => void
   /** Yes / No on a capture routine's question ("Shift report today?") or Watson's offer to make one. */
   captureAnswer: (id: string, yes: boolean) => void
   /** Enter while the typing box's mic is on: stop and send everything. */

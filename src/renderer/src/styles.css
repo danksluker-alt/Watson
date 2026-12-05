@@ -28146,3 +28146,156 @@ html[data-appearance='glass'] .satellite {
 .card.text-card > .card-copy + * > .md-code-wrap:first-child .md-code[data-lang]::before {
   display: none;
 }
+
+/* Library: picking several (a check before each row), the bar for what's picked, and a row's hold/right-click menu. */
+.lib.selecting .lib-row {
+  grid-template-columns: 20px 38px 1fr auto;
+}
+.lib-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28);
+  color: #fff;
+  transition: background 0.16s, box-shadow 0.16s, transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.lib-check.on {
+  background: rgb(var(--accent-rgb));
+  box-shadow: none;
+  transform: scale(1.06);
+}
+.lib-selbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--r-pill);
+  background: rgba(28, 28, 32, 0.92);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.3);
+  animation: lib-selbar-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes lib-selbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.lib-selcount {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.lib-selspace {
+  flex: 1;
+}
+.lib-selbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: default;
+  transition: background 0.16s, opacity 0.16s;
+}
+.lib-selbtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+}
+.lib-selbtn:disabled {
+  opacity: 0.4;
+}
+.lib-selbtn.danger {
+  color: #ff6b5e;
+}
+.lib-selbtn.danger:hover:not(:disabled) {
+  background: rgba(255, 90, 80, 0.16);
+}
+.lib-selbtn.done {
+  background: rgba(var(--accent-rgb), 0.9);
+  color: #fff;
+}
+.lib-selbtn.done:hover {
+  background: rgb(var(--accent-rgb));
+}
+.lib-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(36, 36, 40, 0.96);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 32px rgba(0, 0, 0, 0.45);
+  -webkit-app-region: no-drag;
+  transform-origin: top left;
+  animation: lib-menu-in 0.16s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes lib-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.lib-menu * {
+  -webkit-app-region: no-drag;
+}
+.lib-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--label);
+  font-size: 13px;
+  text-align: left;
+  cursor: default;
+}
+.lib-menu-item > svg {
+  width: 14px;
+  color: var(--label-2);
+}
+.lib-menu-item:hover,
+.lib-menu-item:focus-visible {
+  background: rgba(var(--accent-rgb), 0.85);
+  color: #fff;
+  outline: none;
+}
+.lib-menu-item:hover > svg,
+.lib-menu-item:focus-visible > svg {
+  color: #fff;
+}
+.lib-menu-item.danger {
+  color: #ff6b5e;
+}
+.lib-menu-item.danger:hover,
+.lib-menu-item.danger:focus-visible {
+  background: #e5483b;
+  color: #fff;
+}
+.lib-menu-sep {
+  height: 0.5px;
+  margin: 4px 8px;
+  background: rgba(255, 255, 255, 0.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-selbar,
+  .lib-menu {
+    animation: none;
+  }
+}

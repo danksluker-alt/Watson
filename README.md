@@ -344,6 +344,11 @@ read the transcript, open their notes), the notes AIs wrote from them (Apple Not
 websites you asked it to keep (**"Save this page"**). Filter by Recordings, Notes or Websites, or search.
 When the dashboard is open it hangs from the pill as one shape, growing out of it.
 
+Click a row to ask Watson about it. **Press and hold** (or right-click) a row for Open, Ask Watson about it, Select
+and Delete. **Select** (or ⌘-click) picks several: a bar shows how many, with **Ask Watson** (ask about all of them
+at once: "compare these", "make one study guide") and **Delete**. Deleting always asks first; recordings go to the
+Trash (so they can still be put back), and notes and websites only leave the list (Apple Notes and your files keep them).
+
 ### Skills
 
 **AI agents → Skills** gathers your skills from every app on this Mac in one place: the ones you made in

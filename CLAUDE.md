@@ -1706,3 +1706,9 @@
   builds it hidden (drawn folded via `home:fold`), so a click only shows it. `homeAttachedNow` ignores a hidden one. Tests
   (WATSON_INVISIBLE) still destroy on close and never prewarm. A hook in `Overlay` must sit above `if (!s) return null`
   (one placed below it kept the overlay from ever drawing).
+- Library rows (`HoldRow` in Library.tsx): click = pick one, ⌘/⇧-click or the menu's Select = pick several (`.lib.selecting`,
+  `.lib-check`, sticky `.lib-selbar`: Ask Watson = `focusAsk` → `watson:focus-ask`, Delete, Done; Esc clears, ⌘⌫ deletes),
+  hold 480 ms or right-click = `RowMenu` (portal, `.lib-menu`). `LibraryPick[]` goes to `ask(text, about[])` →
+  `aboutForTurn` (an array) → `aboutNote`. IPC `library:delete` = `confirm()` then recordings' files (`Recordings.filesOf`:
+  record, transcript, sound) to the Trash (rm under WATSON_FAKE_OS), `Creations.remove` (notes/links only leave the list;
+  a deleted recording's notes are unlinked). Never the recording in progress. e2e "Library: hold a recording…".

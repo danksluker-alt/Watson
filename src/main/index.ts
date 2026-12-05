@@ -6275,11 +6275,16 @@ async function recordingsTool(a: { action: 'list' | 'read' | 'notes'; which?: st
 }
 
 /** What the user picked in the Library before asking (a recording, a note, a saved page): "it" means that. */
-let aboutForTurn: { kind: string; id: string; title: string } | null = null
+let aboutForTurn: { kind: string; id: string; title: string }[] | null = null
 function aboutNote(): string {
-  const a = aboutForTurn
+  const all = aboutForTurn
   aboutForTurn = null
-  if (!a) return ''
+  if (!all?.length) return ''
+  if (all.length > 1) {
+    const line = all.map((a) => (a.kind === 'recording' ? `the recording “${a.title}” (id ${a.id})` : `“${a.title}” (${a.kind})`)).join('; ')
+    return `The user selected ${all.length} things in the Library before asking: ${line}. "these", "them" or "all of them" mean these. For recordings use the recordings tool with which = each id.`
+  }
+  const a = all[0]
   return a.kind === 'recording'
     ? `The user selected the recording “${a.title}” (id ${a.id}) in the Library before asking: "it", "this" or "the recording" mean it. Use the recordings tool with which = ${a.id}.`
     : `The user selected “${a.title}” (${a.kind}) in the Library before asking: "it" or "this" mean it.`
@@ -6505,6 +6510,46 @@ function registerRecordingIpc() {
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
     }
+  })
+  // Deleting from the Library, one or several at once: always an OK first. Recordings go to the Trash (their record,
+  // transcript and sound), so a mistake can still be put back; notes, files and websites only leave the list.
+  ipcMain.handle('library:delete', async (_e, picks: unknown) => {
+    const list = (Array.isArray(picks) ? picks : []).slice(0, 200).flatMap((p) => {
+      const x = p as { kind?: unknown; id?: unknown }
+      return typeof x?.id === 'string' ? [{ kind: String(x.kind ?? ''), id: x.id }] : []
+    })
+    const recs = list.filter((x) => x.kind === 'recording' && recordings.get(x.id)).map((x) => recordings.get(x.id)!)
+    const items = list.filter((x) => x.kind !== 'recording' && creations.get(x.id)).map((x) => creations.get(x.id)!)
+    if (recordings.active && recs.some((r) => r.id === recordings.active?.id)) return { ok: false }
+    const n = recs.length + items.length
+    if (!n) return { ok: false }
+    const names = [...recs.map((r) => r.title), ...items.map((c) => c.title)]
+    const title = n === 1 ? `Delete “${names[0]}”?` : `Delete ${n} things from the Library?`
+    const parts = [
+      recs.length ? `${recs.length === 1 ? 'The recording' : `${recs.length} recordings`} (sound and transcript) go to the Trash.` : '',
+      items.length ? `${items.length === 1 ? 'The note or link stays where it is' : 'The notes and links stay where they are'} (Apple Notes, your files, the web); only the Library forgets ${items.length === 1 ? 'it' : 'them'}.` : '',
+      n > 1 ? `\n${names.slice(0, 6).map((t) => `• ${t}`).join('\n')}${n > 6 ? `\n• and ${n - 6} more` : ''}` : '',
+    ].filter(Boolean)
+    if (!(await confirm(title, parts.join(' '), 'Delete', { payload: { library: list } }))) return { ok: false }
+    let failed = 0
+    for (const r of recs) {
+      for (const f of recordings.filesOf(r.id)) {
+        try {
+          if (process.env.WATSON_FAKE_OS) fs.rmSync(f, { force: true })
+          else await shell.trashItem(f)
+        } catch {
+          failed++
+        }
+      }
+      recordings.forget(r.id)
+    }
+    creations.remove(
+      items.map((c) => c.id),
+      recs.map((r) => r.id),
+    )
+    console.log(`[watson] library: ${recs.length} recording(s), ${items.length} item(s) deleted${failed ? `, ${failed} file(s) not moved` : ''}`)
+    if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('library:changed')
+    return { ok: true, failed }
   })
   // Today's "Record this class/meeting": titled after the event. A meeting while a call app is open records the call.
   ipcMain.on('recording:start', async (_e, kind: RecordKind, title: unknown) => {
@@ -6749,8 +6794,11 @@ async function dashboardTool(action: 'add' | 'remove', kind: DashKind, params: R
 // ---------------- IPC ----------------
 
 function askTyped(text: string, about?: unknown) {
-  const a = about as { kind?: unknown; id?: unknown; title?: unknown } | undefined
-  aboutForTurn = a && typeof a.id === 'string' && typeof a.title === 'string' ? { kind: String(a.kind ?? 'item').slice(0, 20), id: a.id.slice(0, 80), title: a.title.slice(0, 120) } : null
+  const picks = (Array.isArray(about) ? about : about ? [about] : []).slice(0, 20).flatMap((p) => {
+    const a = p as { kind?: unknown; id?: unknown; title?: unknown }
+    return a && typeof a.id === 'string' && typeof a.title === 'string' ? [{ kind: String(a.kind ?? 'item').slice(0, 20), id: a.id.slice(0, 80), title: a.title.slice(0, 120) }] : []
+  })
+  aboutForTurn = picks.length ? picks : null
   if (listening) helper.send('listen.cancel')
   listening = false
   // A Library pick belongs to this one request only (never a later spoken one).

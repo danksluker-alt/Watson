@@ -35,6 +35,16 @@ export class Creations {
     return item
   }
 
+  /** Takes entries off the list (the note, file or site itself stays); notes of a deleted recording stay, unlinked. */
+  remove(ids: string[], recordingIds: string[] = []) {
+    const gone = new Set(ids)
+    const recs = new Set(recordingIds)
+    this.items = this.list()
+      .filter((x) => !gone.has(x.id))
+      .map((x) => (x.recordingId && recs.has(x.recordingId) ? { ...x, recordingId: undefined } : x))
+    fs.writeFileSync(this.file(), JSON.stringify({ items: this.items }))
+  }
+
   get(id: string): Creation | undefined {
     return this.list().find((x) => x.id === id)
   }

@@ -184,6 +184,18 @@ export class Recordings {
     }
   }
 
+  /** Every file of a finished recording (its record, transcript and sound), for deleting it; never the live one. */
+  filesOf(id: string): string[] {
+    const f = this.get(id)
+    if (!f || this.live?.id === id) return []
+    return [path.join(this.folder(), `${id}.json`), f.file, ...f.audio].filter((p) => fs.existsSync(p))
+  }
+
+  /** Forgets a recording whose files are gone. */
+  forget(id: string) {
+    this.done.delete(id)
+  }
+
   /** Every finished recording, newest first (for the dashboard's Library). */
   list(): Finished[] {
     const dir = this.folder()

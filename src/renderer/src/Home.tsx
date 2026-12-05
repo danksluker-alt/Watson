@@ -406,7 +406,7 @@ export function HomePage() {
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   // A Library row picked before asking: "summarize it" means that one.
-  const [picked, setPicked] = useState<LibraryPick | null>(null)
+  const [picked, setPicked] = useState<LibraryPick[]>([])
   const bottom = useRef<HTMLDivElement>(null)
   // Turns that arrive while the window is open slide in; the ones already there don't animate on open.
   const openedAt = useRef(Date.now())
@@ -497,15 +497,22 @@ export function HomePage() {
     }
   }, [])
   const [askFocused, setAskFocused] = useState(false)
+  const askBox = useRef<HTMLInputElement>(null)
+  // "Ask Watson about these" (Library): the box takes the focus.
+  useEffect(() => {
+    const go = () => askBox.current?.focus()
+    window.addEventListener('watson:focus-ask', go)
+    return () => window.removeEventListener('watson:focus-ask', go)
+  }, [])
   const attach = useAttach()
   const send = () => {
     const t = askText(text, attach.files)
     if (!t) return
-    if (attach.files.length) window.watson.askFiles(t, attach.files.map((f) => f.path), picked ?? undefined)
-    else window.watson.ask(t, picked ?? undefined)
+    if (attach.files.length) window.watson.askFiles(t, attach.files.map((f) => f.path), picked.length ? picked : undefined)
+    else window.watson.ask(t, picked.length ? picked : undefined)
     attach.clear()
     setText('')
-    setPicked(null)
+    setPicked([])
     setTab('chat')
   }
 
@@ -768,15 +775,15 @@ export function HomePage() {
             send()
           }}
         >
-          {picked && (
-            <span className="ask-about" title={`Watson will know you mean “${picked.title}”`}>
-              About: <b>{picked.title}</b>
-              <button type="button" aria-label="Clear" onClick={() => setPicked(null)}>
+          {picked.length > 0 && (
+            <span className="ask-about" title={`Watson will know you mean ${picked.map((p) => `“${p.title}”`).join(', ')}`}>
+              About: <b>{picked.length === 1 ? picked[0].title : `${picked.length} things`}</b>
+              <button type="button" aria-label="Clear" onClick={() => setPicked([])}>
                 ×
               </button>
             </span>
           )}
-          {tab === 'today' && askFocused && !text.trim() && !picked && todayAsks.length > 0 && (
+          {tab === 'today' && askFocused && !text.trim() && !picked.length && todayAsks.length > 0 && (
             <div className="ask-ideas" aria-label="For you">
               {todayAsks.map((x) => (
                 <button
@@ -797,12 +804,13 @@ export function HomePage() {
             </div>
           )}
           <input
+            ref={askBox}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onFocus={() => setAskFocused(true)}
             onBlur={() => setAskFocused(false)}
             onPaste={attach.onPaste}
-            placeholder={picked ? `Ask about ${picked.title}…` : attach.files.length ? 'Ask about this…' : 'Ask Watson'}
+            placeholder={picked.length === 1 ? `Ask about ${picked[0].title}…` : picked.length ? `Ask about these ${picked.length}…` : attach.files.length ? 'Ask about this…' : 'Ask Watson'}
             spellCheck={false}
           />
           <AttachChips files={attach.files} onRemove={attach.remove} />

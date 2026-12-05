@@ -183,6 +183,7 @@ const api: WatsonAPI = {
   resumeRecording: () => ipcRenderer.send('recording:resume'),
   openVoiceSettings: () => ipcRenderer.send('ui:openVoiceSettings'),
   ask: (text, about) => ipcRenderer.send('ui:ask', text, about),
+  deleteLibrary: (picks) => ipcRenderer.invoke('library:delete', picks),
   askFiles: (text, paths, about) => ipcRenderer.send('ui:askFiles', text, paths, about),
   captureAnswer: (id: string, yes: boolean) => ipcRenderer.send('capture:answer', id, yes),
   dictateSend: () => ipcRenderer.send('ui:dictateSend'),

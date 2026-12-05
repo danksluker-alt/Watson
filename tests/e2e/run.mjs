@@ -2663,7 +2663,8 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   }
   // Written in the background: no Send card, nothing typed into an app or a browser, nothing brought forward.
   const sentBeforeNotes = (await helper('/state')).sent.length
-  await overlay.waitForSelector('.rec-card .rec-sending', { timeout: 5000 })
+  // The writing step can be over before it's seen (the stand-in answers at once): either one shows it went on.
+  await overlay.waitForSelector('.rec-card .rec-sending, .rec-card[data-step="saved"]', { timeout: 5000 })
   assert(!(await overlay.$('.confirm')), 'a Send card for background notes')
   await overlay.waitForSelector('.rec-card[data-step="saved"]', { timeout: 20_000 })
   assert((await helper('/state')).sent.length === sentBeforeNotes, 'the transcript was typed into an AI app')
@@ -2696,6 +2697,55 @@ await scenario('Record a Zoom call: both sides, and one sentence picks the summa
   await until(async () => (await helper('/state')).notesMade.length > notesBefore || null, 20_000)
   assert((await helper('/state')).sent.length === sentBefore, 'typed into an AI app')
   return 'mic + call sound; "action items in Apple Notes" wrote them in the background into a note, no app opened'
+})
+
+await scenario('Library: hold a recording for its menu, pick several, ask about them, delete with an OK', async () => {
+  await reset()
+  const before = await overlay.evaluate(() => window.watson.library())
+  assert(before.recordings.length >= 2, `needs the two recordings made above: ${before.recordings.length}`)
+  const win = await openHome()
+  await goTab(win, 'Library')
+  const [a, b] = before.recordings
+  const row = (id) => `.lib-row[data-rec="${id}"]`
+  await win.waitForSelector(row(a.id), { timeout: 5000 })
+  // Press and hold: the row's menu (and no pick from the click that ends the hold).
+  const box = await (await win.$(row(a.id))).boundingBox()
+  await win.mouse.move(box.x + 120, box.y + box.height / 2)
+  await win.mouse.down()
+  await win.waitForSelector('.lib-menu', { timeout: 3000 })
+  await win.mouse.up()
+  await winShot(win, '180-library-menu')
+  await win.click('.lib-menu-item:has-text("Select")')
+  await win.waitForSelector('.lib-selbar', { timeout: 3000 })
+  await win.click(row(b.id))
+  await win.waitForSelector('.lib-selcount:has-text("2 selected")', { timeout: 3000 })
+  assert((await win.textContent('.ask-about')).includes('2 things'), 'the ask box doesn\'t say what it\'s about')
+  await winShot(win, '181-library-selected')
+  // Delete asks first; Cancel leaves both.
+  await win.click('.lib-selbtn.danger')
+  await win.waitForSelector('.needs-you .btn.primary', { timeout: 4000 })
+  assert((await win.textContent('.needs-you')).includes('2 things'), 'the OK card doesn\'t say how many')
+  await winShot(win, '182-library-delete-ok')
+  await win.click('.needs-you .btn:not(.primary)')
+  await sleep(400)
+  assert((await overlay.evaluate(() => window.watson.library())).recordings.length === before.recordings.length, 'deleted without an OK')
+  // Asked about both: the turn knows them.
+  const apiBefore = (await apiRequests()).length
+  await win.click('.lib-selbtn:has-text("Ask Watson")')
+  await win.keyboard.type('Which of these is longer?')
+  await win.keyboard.press('Enter')
+  const req = await until(async () => (await apiRequests()).slice(apiBefore).find((r) => JSON.stringify(r).includes('selected 2 things')) ?? null, 10_000)
+  assert(req, 'the request didn\'t carry the two picks')
+  // Delete one with its menu: gone after the OK.
+  await goTab(win, 'Library')
+  await win.click(row(b.id), { button: 'right' })
+  await win.click('.lib-menu-item.danger')
+  await win.waitForSelector('.needs-you .btn.primary', { timeout: 4000 })
+  await win.click('.needs-you .btn.primary')
+  await win.waitForSelector(row(b.id), { state: 'detached', timeout: 5000 })
+  const after = await overlay.evaluate(() => window.watson.library())
+  assert(!after.recordings.some((r) => r.id === b.id) && after.recordings.some((r) => r.id === a.id), 'the wrong recording went')
+  return 'hold = menu, Select + click picks two, Ask Watson sends both as context, Delete asks first (Cancel keeps them), right-click → Delete removes only that one'
 })
 
 await scenario('Notch style: hangs from the top edge, grows down from it', async () => {
