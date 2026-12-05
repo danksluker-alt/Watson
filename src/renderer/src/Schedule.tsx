@@ -294,7 +294,7 @@ function DayGrid({
           })}
         </div>
         {nowH !== null && nowH >= from && nowH <= to && (
-          <div className="cal-now" style={{ top: (nowH - from) * HOUR }} aria-hidden />
+          <div className="sched-now" style={{ top: (nowH - from) * HOUR }} aria-hidden />
         )}
       </div>
       {err && (

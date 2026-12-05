@@ -1699,4 +1699,5 @@
   in the code box's corner. The Settings e2e sets its own name (Dan) so it runs alone.
 - Class names shared by accident: Today's Schedule blocks are styled only as `.strip-event` (they also carry
   `cal-event`), and the calendar sources' heading as `h4.cal-group`: the plain `.cal-event`/`.cal-group` rules once made
-  every event in the panel's calendar card `position: absolute`, stacked on its big date.
+  every event in the panel's calendar card `position: absolute`, stacked on its big date. The Schedule's now line is
+  `.sched-now` (`.cal-now` is the panel card's "Now" badge).

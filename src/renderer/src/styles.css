@@ -21270,7 +21270,7 @@ h4.cal-group {
   font-size: 11px;
   color: var(--label-3);
 }
-.cal-now {
+.sched-now {
   position: absolute;
   left: 18px;
   right: 0;
@@ -21279,7 +21279,7 @@ h4.cal-group {
   z-index: 4;
   pointer-events: none;
 }
-.cal-now::before {
+.sched-now::before {
   content: '';
   position: absolute;
   left: -1px;

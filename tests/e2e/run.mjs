@@ -1084,7 +1084,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await goTab(win, 'Today')
   const ev = (t) => `.cal-event:has-text("${t}")`
   await win.waitForSelector(ev('Dinner with Sam'), { timeout: 8000 })
-  assert(await win.$('.cal-now'), 'no red line for now')
+  assert(await win.$('.sched-now'), 'no red line for now')
   if (process.env.E2E_SHOTS !== 'off') await (await win.$('.today-card2.k-events')).screenshot({ path: path.join(shots, '93j-today-schedule.png') })
   // Open it: title and times, Save goes straight into Calendar (the helper's calendar.update).
   await win.click(ev('Dinner with Sam'))
