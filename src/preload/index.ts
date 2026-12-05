@@ -320,6 +320,7 @@ const api: WatsonAPI = {
   companionBack: () => ipcRenderer.send('companion:back'),
   watsonPanel: () => ipcRenderer.send('watson:panel'),
   partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
+  openComputer: (desk) => ipcRenderer.send('desk:window', desk),
   agentPicker: (open) => ipcRenderer.send('agents:picker', open),
   pickAgent: (id) => ipcRenderer.send('agents:pick', id),
   agentTalk: (what, arg) => ipcRenderer.send('agentTalk', what, arg),

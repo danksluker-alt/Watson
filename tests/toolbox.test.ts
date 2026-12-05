@@ -18,7 +18,6 @@ import {
   tabCounts,
   tabForKey,
   tempAt,
-  timelineDots,
   TOOLBOX_TABS,
 } from '../src/shared/toolbox.ts'
 
@@ -85,7 +84,6 @@ test('alerts: chips by place (most first), filter, timeline over 12 hours', () =
   ])
   assert.deepEqual(filterAlerts(list, 'app:mail').map((x) => x.key), ['2'])
   assert.equal(filterAlerts(list, 'all').length, 3)
-  assert.deepEqual(timelineDots([T, T - 6 * 3600_000, T - 13 * 3600_000, T + 1000], T), [1, 0.5])
 })
 
 test('AI work: live hand-offs first with their status, then working coding sessions with their last 3 steps', () => {

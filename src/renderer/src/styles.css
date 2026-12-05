@@ -22974,34 +22974,6 @@ html[data-appearance='glass'] .island:not(.notch)[data-mode='toolbox'] {
 .tb-summary .tb-big-n {
   margin-top: 4px;
 }
-.tb-timeline {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.tb-tl-line {
-  position: relative;
-  height: 8px;
-  margin: 0 4px;
-  background: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) center / 100% 1px no-repeat;
-}
-.tb-tl-line i {
-  position: absolute;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgb(var(--accent-rgb));
-  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.6);
-  transform: translate(-50%, -50%);
-}
-.tb-tl-ends {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10.5px;
-  color: var(--label-3);
-}
 .tb-chips {
   display: flex;
   gap: 4px;
@@ -29319,4 +29291,318 @@ button.tb-card.hg-card {
   .hg.editing .hg-cell > .tb-card {
     animation: none;
   }
+}
+
+/* An AI's computer in its own window: it fills the window (no backdrop, no bezel); the titlebar leaves room for the
+   window's red/yellow/green and drags the window. */
+.ag-computer.windowed {
+  padding: 0;
+  background: #0f1117;
+  backdrop-filter: none;
+  animation: none;
+}
+.ag-computer.windowed .ag-monitor {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+.ag-computer.windowed .ag-titlebar {
+  padding-left: 84px;
+  min-height: 44px;
+  -webkit-app-region: drag;
+}
+.ag-computer.windowed .ag-titlebar > * {
+  -webkit-app-region: no-drag;
+}
+.ag-computer.windowed .ag-titlebar > .ag-title {
+  -webkit-app-region: drag;
+}
+.ag-window-empty {
+  height: 100vh;
+  background: #0f1117;
+}
+
+/* The AI team as one row you scroll sideways (two fingers on the trackpad): bigger desks that fill the page's height,
+   snapping gently to a desk; the row's edges fade where more desks wait. */
+.room-floor {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 2px;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 2px 2px 6px;
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%);
+}
+.room-floor::-webkit-scrollbar {
+  display: none;
+}
+.room-floor > .desk {
+  flex: 0 0 clamp(250px, 34%, 320px);
+  scroll-snap-align: start;
+}
+
+/* Part of the notch, opening and closing: straight sides all the way up to the screen's edge (no shoulders, no rounded
+   top), only the lower corners round (the notch's 14 growing to the panel's 28). It grows out of the notch in one calm
+   motion, wide and tall together (height a beat behind), and folds back the same way, a little quicker. */
+.home-frame[data-attached='notch'] .home-notch-flare {
+  display: none;
+}
+.home-frame[data-attached='notch'] > .home.emerge,
+.home-frame[data-attached='notch'] > .home.fold {
+  clip-path: inset(
+    0 calc((50% - var(--tab) / 2) * (1 - var(--hw))) calc(100% * (1 - var(--hh))) calc((50% - var(--tab) / 2) * (1 - var(--hw)))
+    round 0 0 calc(14px + 14px * var(--hh)) calc(14px + 14px * var(--hh))
+  );
+}
+.home-frame[data-attached='notch'] > .home.emerge {
+  animation:
+    home-w 0.5s cubic-bezier(0.22, 1, 0.36, 1) both,
+    home-h 0.58s 0.03s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.home-frame[data-attached='notch'] > .home.emerge > .home-main > * {
+  animation: home-content-in 0.36s 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.home-frame[data-attached='notch'] > .home.fold {
+  animation:
+    home-h 0.32s cubic-bezier(0.55, 0, 0.3, 1) reverse both,
+    home-w 0.32s 0.05s cubic-bezier(0.55, 0, 0.3, 1) reverse both;
+}
+.home-frame[data-attached='notch'] > .home.fold > .home-main > * {
+  animation: home-content-out 0.14s cubic-bezier(0.4, 0, 1, 1) both;
+}
+.home-frame[data-attached='notch'] .home-tab {
+  border-radius: 0 0 var(--tr) var(--tr);
+}
+.home-frame[data-attached='notch'] > .home.emerge > .home-main,
+.home-frame[data-attached='notch'] > .home.fold > .home-main {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-frame[data-attached='notch'] > .home.emerge,
+  .home-frame[data-attached='notch'] > .home.fold,
+  .home-frame[data-attached='notch'] > .home.emerge > .home-main > *,
+  .home-frame[data-attached='notch'] > .home.fold > .home-main > * {
+    animation: none;
+    clip-path: none;
+  }
+}
+
+/* The Notifications page: two cards side by side, Done for you (Watson and your AIs) and the notifications. */
+.tool-page .tb-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  height: 100%;
+}
+.tb-act-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 14px;
+}
+.tb-act-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.tb-act-head b {
+  font-weight: 650;
+}
+.tb-act-n {
+  font-size: 15px !important;
+  color: var(--label-2);
+}
+.tb-act-card .tb-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.tb-act-card .tb-empty {
+  flex: 1;
+  font-size: 12.5px;
+}
+.tb-done-row {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tb-done-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.tb-row-go {
+  margin-left: auto;
+  color: var(--label-3);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.tb-done-row:hover .tb-row-go {
+  opacity: 1;
+}
+/* Watson's own row: a small green-eyed screen like his face. */
+.tb-watson-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 37% 50%, #5dff9a 0 2px, transparent 2.5px),
+    radial-gradient(circle at 63% 50%, #5dff9a 0 2px, transparent 2.5px),
+    radial-gradient(ellipse 58% 34% at 50% 50%, #10261a 0 98%, transparent 100%),
+    linear-gradient(160deg, #f3efe4, #c9c2b2);
+}
+
+/* The Timer page, in proportion: the dial on its own card (a big ring, the minutes, Start), the lengths as an even
+   4 × 2 grid, Focus and Break as two smaller cards below them. */
+.tool-page .tb-timer2 {
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 12px;
+  height: 100%;
+}
+.tool-page .tb-dial-card {
+  position: relative;
+  min-height: 0;
+}
+.tool-page .tb-dial,
+.tool-page .tb-dial-mid {
+  top: calc(50% - 128px);
+  width: 196px;
+  height: 196px;
+}
+.tool-page .tb-dial-time {
+  font-size: 40px;
+}
+.tool-page .tb-dial-step {
+  width: 26px;
+  height: 26px;
+}
+.tool-page .tb-dial-go {
+  bottom: 22px;
+  min-width: 110px;
+  height: 34px;
+  font-size: 13px;
+}
+.tool-page .tb-timer2 > .tb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.tool-page .tb-presets {
+  flex: 1;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.tool-page .tb-preset {
+  height: auto;
+  border-radius: 14px;
+}
+.tool-page .tb-preset b {
+  font-size: 22px;
+}
+.tool-page .tb-focus-row {
+  flex: 0 0 38%;
+  gap: 10px;
+}
+.tool-page .tb-focus {
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.tool-page .tb-focus b {
+  font-size: 15px;
+}
+.tool-page .tb-grid.timers {
+  flex: 0 0 38%;
+}
+/* The Teleprompter page: the script on its card (title, text, length, Start), a short guide beside it. */
+.tool-page .tb-prompter-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 12px;
+  height: 100%;
+}
+.tb-prompter-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 12px;
+}
+.tb-prompter-edit .tb-prompter-text {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+}
+.tb-prompter-edit .tb-foot {
+  align-items: center;
+}
+.tb-prompter-how {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  font-size: 12.5px;
+  color: var(--label-2);
+}
+.tb-prompter-how > b {
+  font-size: 14px;
+  color: var(--label);
+}
+.tb-prompter-how ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tb-prompter-how li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 26px;
+  line-height: 1.45;
+}
+.tb-prompter-how li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(var(--accent-rgb), 0.2);
+  color: #fff;
+  font: 600 10.5px/18px var(--font, inherit);
+  text-align: center;
+}
+.tb-prompter-how li > span {
+  color: var(--label);
+  font-weight: 600;
+}
+.tb-prompter-how code,
+.tb-prompter-how kbd {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font: 500 11px/1.6 ui-monospace, Menlo, monospace;
+  color: var(--label);
+}
+/* Today's header tools sit between the greeting and your agents. */
+.today-hero .hero-tools {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+.today-hero .hero-tools + .tstack {
+  margin-left: 6px;
 }

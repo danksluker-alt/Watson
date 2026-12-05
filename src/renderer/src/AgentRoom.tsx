@@ -568,6 +568,7 @@ function Computer({
   now,
   role,
   mine,
+  windowed = false,
 }: {
   d: Desk
   agent: Agent | undefined
@@ -578,6 +579,8 @@ function Computer({
   now: number
   role?: AgentRole
   mine?: Mine
+  /** In its own window (not over the dashboard): fills it, no backdrop. */
+  windowed?: boolean
 }) {
   const list = deskJobs(d.id, jobs)
   const groups = chatGroups(list)
@@ -688,7 +691,7 @@ function Computer({
 
   // Drawn on the page itself (a portal), above the dashboard's title and ask box.
   return createPortal(
-    <div className={`ag-computer${closing ? ' closing' : ''}`} role="dialog" aria-label={`${d.name}'s computer`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`ag-computer${closing ? ' closing' : ''}${windowed ? ' windowed' : ''}`} role="dialog" aria-label={`${d.name}'s computer`} onMouseDown={(e) => !windowed && e.target === e.currentTarget && onClose()}>
       <div className="ag-monitor" style={{ ['--agent' as string]: lookOf(d.id, d.name).hoodie }}>
         <header className="ag-titlebar">
           <AgentMark name={d.name} size={22} />
@@ -912,8 +915,6 @@ function Computer({
 }
 
 export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
-  const [open, setOpen] = useState<string | null>(null)
-  const [closing, setClosing] = useState(false)
   const [flash, setFlash] = useState<string | null>(null)
   const awake = useAwake()
   const asking = useMemo(() => new Set((s?.asks ?? []).filter((a) => a.state === 'open').map((a) => a.agentId)), [s?.asks])
@@ -939,23 +940,6 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   const working = room.filter((d) => LIVE_POSES.has(d.pose) && d.pose !== 'waitingOnYou')
   const needs = room.filter((d) => d.pose === 'asking' || d.pose === 'waitingOnYou')
   const doneToday = room.reduce((n, d) => n + d.today, 0)
-  const desk = room.find((d) => d.id === open)
-  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // The computer folds away (180 ms) before it's gone.
-  const close = useCallback(() => {
-    setClosing(true)
-    clearTimeout(closeTimer.current)
-    closeTimer.current = setTimeout(() => {
-      setOpen(null)
-      setClosing(false)
-    }, 180)
-  }, [])
-  useEffect(() => () => clearTimeout(closeTimer.current), [])
-  const openDesk = (id: string) => {
-    clearTimeout(closeTimer.current)
-    setClosing(false)
-    setOpen(id)
-  }
   // A summary chip points at its desk: a short glow, scrolled into view.
   const point = (id: string) => {
     document.querySelector(`.desk[data-agent="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -972,7 +956,7 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       .agentRoles()
       .then(setRoles)
       .catch(() => {})
-  }, [h.jobs.length, open, coding?.length])
+  }, [h.jobs.length, coding?.length])
   const partnerIds = (s?.partners ?? []).map((p) => p.id)
   const deskIds = room.map((d) => d.id)
   const mineAt = (id: string) => {
@@ -980,12 +964,6 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
     return pid ? s?.partners?.find((p) => p.id === pid) : undefined
   }
   const linksOf = (id: string) => cx?.agents.find((a) => a.id === id || a.id === id.replace(/-duet$/, ''))?.links
-  const allJobs = useMemo(() => {
-    const m = new Map<string, RoomJob>()
-    for (const j of h.jobs) m.set(j.jobId, j)
-    for (const j of s?.jobs ?? []) m.set(j.jobId, { ...m.get(j.jobId), ...j })
-    return [...m.values()]
-  }, [h.jobs, s?.jobs])
 
   const teamButton = (
     <button className="team-btn" onClick={() => setTeamOpen(true)} title="Choose which AIs Watson uses and which show here">
@@ -1009,12 +987,12 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       </section>
     )
   return (
-    <section className={`agent-room${awake && !open ? ' room-awake' : ''}`} aria-label="Your AI team">
+    <section className={`agent-room${awake ? ' room-awake' : ''}`} aria-label="Your AI team">
       <h3 className="agents-title">Your AI team {teamButton}</h3>
       {(working.length > 0 || needs.length > 0 || doneToday > 0) && (
         <div className="room-summary" aria-label="The team right now">
           {needs.length > 0 && (
-            <button className="room-chip needs" onClick={() => openDesk(needs[0].id)} title={`Open ${needs[0].name}’s computer`}>
+            <button className="room-chip needs" onClick={() => window.watson.openComputer(needs[0].id)} title={`Open ${needs[0].name}’s computer`}>
               <i /> {needs.length === 1 ? `${needs[0].name} needs you` : `${needs.length} need you`}
             </button>
           )}
@@ -1032,11 +1010,55 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       )}
       <div className="room-floor">
         {room.map((d) => (
-          <DeskCard key={d.id} d={d} now={now} onOpen={() => openDesk(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} mine={mineAt(d.id)} />
+          <DeskCard key={d.id} d={d} now={now} onOpen={() => window.watson.openComputer(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} mine={mineAt(d.id)} />
         ))}
       </div>
       {teamOpen && <TeamSheet onClose={closeTeam} />}
-      {desk && <Computer key={desk.id} d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} closing={closing} now={now} role={roles[desk.id]} mine={mineAt(desk.id)} />}
     </section>
   )
+}
+
+/**
+ * One AI's computer in a window of its own (opened from its desk): roomier than the dashboard, so the AI's real website
+ * or app has a proper screen. It reads the same history and state as the dashboard and closes with its ×, Esc or ⌘W.
+ */
+export function ComputerWindow({ deskId }: { deskId: string }) {
+  const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
+  const [s, setS] = useState<UIState | null>(null)
+  useEffect(() => {
+    void window.watson.getHistory().then(setH)
+    void window.watson.getState().then(setS)
+    const a = window.watson.onHistory(setH)
+    const b = window.watson.onState(setS)
+    return () => {
+      a()
+      b()
+    }
+  }, [])
+  const asking = useMemo(() => new Set((s?.asks ?? []).filter((a) => a.state === 'open').map((a) => a.agentId)), [s?.asks])
+  const coding = s?.coding?.sessions
+  const now = useNow(true)
+  const agents = s?.handTo?.length ? s.handTo : (s?.agents ?? [])
+  const room = useMemo(() => desks(agents, h.jobs, now, asking, s?.jobs ?? [], { musicPlaying: Boolean(s?.nowPlaying?.playing), coding }), [agents, h.jobs, now, asking, s?.jobs, s?.nowPlaying?.playing, coding])
+  const d = room.find((x) => x.id === deskId)
+  const [roles, setRoles] = useState<Record<string, AgentRole>>({})
+  useEffect(() => {
+    void window.watson
+      .agentRoles()
+      .then(setRoles)
+      .catch(() => {})
+  }, [h.jobs.length])
+  const allJobs = useMemo(() => {
+    const m = new Map<string, RoomJob>()
+    for (const j of h.jobs) m.set(j.jobId, j)
+    for (const j of s?.jobs ?? []) m.set(j.jobId, { ...m.get(j.jobId), ...j })
+    return [...m.values()]
+  }, [h.jobs, s?.jobs])
+  const pid = partnerAtDesk(deskId, (s?.partners ?? []).map((p) => p.id), room.map((x) => x.id))
+  const mine = pid ? s?.partners?.find((p) => p.id === pid) : undefined
+  useEffect(() => {
+    if (d) document.title = `${d.name}’s computer`
+  }, [d?.name])
+  if (!s || !d) return <div className="ag-window-empty" />
+  return <Computer windowed d={d} agent={agents.find((a) => a.id === d.id)} jobs={allJobs} s={s} onClose={() => window.close()} closing={false} now={now} role={roles[d.id]} mine={mine} />
 }

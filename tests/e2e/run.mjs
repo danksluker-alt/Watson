@@ -233,8 +233,9 @@ async function shot(name) {
   }
 }
 
-async function scenario(name, fn, { keep = false, limit = 75_000 } = {}) {
+async function scenario(name, fn, { keep = false, limit = 75_000, skip = '' } = {}) {
   if (process.env.ONLY && !process.env.ONLY.toLowerCase().split('|').some((o) => name.toLowerCase().includes(o))) return
+  if (skip) return void console.log(`  - ${name} (skipped: ${skip})`)
   // Frame-by-frame motion checks need windows drawing nonstop: only with E2E_MOTION=1.
   if (name.startsWith('Motion:') && !process.env.E2E_MOTION) return void console.log(`  - ${name} (skipped: E2E_MOTION=1 runs it)`)
   const started = Date.now()
@@ -1157,7 +1158,7 @@ await scenario('Calendar on Today: open an event, change it and it is in Calenda
   await until(async () => (await helper('/state')).calendarDeletes.includes('fx6') || null, 8000)
   await overlay.evaluate(() => window.watson.dismiss())
   return 'Dinner renamed and moved to 6–7:15 in Calendar, dragged to 7:00 keeping its length, a double-click made "Haircut", deleted after the OK; by voice: moved the investor call to 11, then deleted it after the OK'
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('Watson’s face on Today: a tap makes him react and shows the pen; the editor puts a cap and a mustache on every face', async () => {
   await reset()
@@ -3854,55 +3855,55 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   await until(async () => ((await idleMoves()) === 0 ? true : null), 3000)
   assert(!(await win.$('.agent-room.room-awake')), 'the room stayed awake after blur')
   // Its computer: the chats (Watson's and the app's own), each request as a conversation, tokens, one box.
-  await win.click('.desk[data-agent="claude"]')
+  const cw = await openComputerWindow(win, 'claude')
   // Claude is a Mac app here: its computer shows the app itself, a live picture of its own window (never asking for
   // Screen Recording by itself), with a live bar; a click brings the real app forward. Activity is one tab away.
-  await win.waitForSelector('.ag-monitor .ag-app[data-state="live"] .ag-app-shot img', { timeout: 8000 })
+  await cw.waitForSelector('.ag-monitor .ag-app[data-state="live"] .ag-app-shot img', { timeout: 8000 })
   const caps = (await helper('/state')).captures.filter((c) => c.bundleId === 'com.anthropic.claudefordesktop')
   assert(caps.length && caps.every((c) => c.ask === false), `app pictures: ${JSON.stringify(caps.slice(-2))}`)
-  assert(await win.$('.ag-browser.app .ag-live-dot'), 'no live bar')
+  assert(await cw.$('.ag-browser.app .ag-live-dot'), 'no live bar')
   assert(await app.evaluate(() => globalThis.__watsonDesk?.shown() === null), 'a website covered the app picture')
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28a-agent-app.png') })
-  await win.click('.ag-app-shot')
+  if (process.env.E2E_SHOTS !== 'off') await cw.screenshot({ path: path.join(shots, '28a-agent-app.png') })
+  await cw.click('.ag-app-shot')
   assert(await until(async () => app.evaluate(() => ((globalThis.__watsonOpened ?? []).some((x) => x === 'agent:com.anthropic.claudefordesktop') ? true : null)), 3000).catch(() => false), 'a click didn’t bring the app forward')
-  await win.click('.ag-views button:has-text("Activity")')
+  await cw.click('.ag-views button:has-text("Activity")')
   // Activity opens on an overview: what it did today and this week, what you use it for, its recent chats.
-  await win.waitForSelector('.ag-monitor .ag-overview .ag-stats', { timeout: 5000 })
-  assert((await win.textContent('.ag-stats')).includes('tokens'), 'no token count')
+  await cw.waitForSelector('.ag-monitor .ag-overview .ag-stats', { timeout: 5000 })
+  assert((await cw.textContent('.ag-stats')).includes('tokens'), 'no token count')
   // Nothing under it catches the mouse (the window's drag strips once ate clicks on half of each row).
-  const regions = await win.$$eval('.ag-computer, .ag-computer .ag-chat, .ag-computer .ag-close', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
-  assert(regions.length >= 3 && regions.every((r) => r === 'no-drag'), `app regions: ${regions.join(',')}`)
-  // Clear of the window's own red/yellow/green buttons (top left).
-  const top = await win.$eval('.ag-monitor', (el) => el.getBoundingClientRect().top)
-  assert(top >= 56, `the computer starts at ${top}, under the window's buttons`)
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28b-agent-overview.png') })
-  await win.click('.ag-chats .ag-chat:has-text("All requests")')
-  await win.waitForSelector('.ag-monitor .ag-x .ag-bubble', { timeout: 5000 })
-  assert((await win.textContent('.ag-thread')).includes('Watson’s take'), "no Watson's take in the conversation")
+  const regions = await cw.$$eval('.ag-computer .ag-chat, .ag-computer .ag-close', (els) => els.map((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')))
+  assert(regions.length >= 2 && regions.every((r) => r === 'no-drag'), `app regions: ${regions.join(',')}`)
+  // Its own window: the title starts clear of the window's red/yellow/green buttons (top left).
+  const titleLeft = await cw.$eval('.ag-titlebar', (el) => parseFloat(getComputedStyle(el).paddingLeft))
+  assert(titleLeft >= 80, `the title bar leaves ${titleLeft}px for the window's buttons`)
+  if (process.env.E2E_SHOTS !== 'off') await cw.screenshot({ path: path.join(shots, '28b-agent-overview.png') })
+  await cw.click('.ag-chats .ag-chat:has-text("All requests")')
+  await cw.waitForSelector('.ag-monitor .ag-x .ag-bubble', { timeout: 5000 })
+  assert((await cw.textContent('.ag-thread')).includes('Watson’s take'), "no Watson's take in the conversation")
   // The Claude app's own sidebar chats are listed (read-only), and picking one sends into it by name.
   // (Listed under the app's chats, or under "Chats Watson used" once an earlier scenario sent into it.)
-  await win.waitForSelector('.ag-chats .ag-chat:has-text("Quarterly budget review")', { timeout: 8000 })
-  await win.click('.ag-chats .ag-chat:has-text("Quarterly budget review")')
-  await win.waitForSelector('.ag-main-head:has-text("Quarterly budget review")', { timeout: 3000 })
-  const boxSays = () => win.getAttribute('.ag-compose textarea', 'placeholder')
+  await cw.waitForSelector('.ag-chats .ag-chat:has-text("Quarterly budget review")', { timeout: 8000 })
+  await cw.click('.ag-chats .ag-chat:has-text("Quarterly budget review")')
+  await cw.waitForSelector('.ag-main-head:has-text("Quarterly budget review")', { timeout: 3000 })
+  const boxSays = () => cw.getAttribute('.ag-compose textarea', 'placeholder')
   assert((await boxSays()).includes('Quarterly budget review'), `box goes to: ${await boxSays()}`)
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28c-agent-computer.png') })
+  if (process.env.E2E_SHOTS !== 'off') await cw.screenshot({ path: path.join(shots, '28c-agent-computer.png') })
   const before = (await helper('/state')).sent.length
-  await win.fill('.ag-compose textarea', 'Add a line for the new office rent.')
-  await win.press('.ag-compose textarea', 'Enter')
+  await cw.fill('.ag-compose textarea', 'Add a line for the new office rent.')
+  await cw.press('.ag-compose textarea', 'Enter')
   const went = await until(async () => (await helper('/state')).sent.slice(before).find((x) => /office rent/.test(x.text)), 20_000)
   assert(went && went.openChat === 'Quarterly budget review' && !went.newChat, `sent: ${JSON.stringify(went)}`)
   // The request shows in that chat's conversation, and the chat joins "Chats Watson used" once answered.
-  await win.waitForSelector('.ag-thread .ag-bubble:has-text("office rent")', { timeout: 10_000 })
-  await win.waitForSelector('.ag-chats .ag-chat:not(.app):has-text("Quarterly budget review")', { timeout: 40_000 })
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28d-agent-chat.png') })
+  await cw.waitForSelector('.ag-thread .ag-bubble:has-text("office rent")', { timeout: 10_000 })
+  await cw.waitForSelector('.ag-chats .ag-chat:not(.app):has-text("Quarterly budget review")', { timeout: 40_000 })
+  if (process.env.E2E_SHOTS !== 'off') await cw.screenshot({ path: path.join(shots, '28d-agent-chat.png') })
   // A new chat: the box says so, and the message goes with newChat.
-  await win.click('.ag-chat.new')
+  await cw.click('.ag-chat.new')
   const dest = await until(async () => ((await boxSays()).includes('a new chat') ? true : null), 3000).catch(boxSays)
   assert(dest === true, `new chat not shown as the destination: "${dest}"`)
   // Its own × closes it (Esc does too).
-  await win.click('.ag-close')
-  await until(async () => !(await win.$('.ag-computer')), 3000)
+  await cw.click('.ag-close')
+  await until(async () => (cw.isClosed() ? true : null), 4000)
   // Its desk now says what it's to you; hovering the title shows the pie of what you use it for.
   await win.waitForSelector('.desk[data-agent="claude"] .role-badge', { timeout: 5000 })
   const tag = await win.$eval('.desk[data-agent="claude"] .role-badge', (el) => {
@@ -3935,15 +3936,15 @@ await scenario('AI agents room: a personal agent’s buddy at its desk, and its 
   await win.$eval('.desk[data-agent="grok"]', (el) => el.scrollIntoView({ block: 'center' }))
   await sleep(300)
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28f-agent-buddy.png') })
-  await win.click('.desk[data-agent="grok"]')
-  await win.waitForSelector('.ag-monitor .ag-buddy .pa-key', { timeout: 5000 })
-  await win.waitForSelector('.ag-site[data-host="grok.com"].shown', { timeout: 8000 })
+  const cw = await openComputerWindow(win, 'grok')
+  await cw.waitForSelector('.ag-monitor .ag-buddy .pa-key', { timeout: 5000 })
+  await cw.waitForSelector('.ag-site[data-host="grok.com"].shown', { timeout: 8000 })
   if (process.env.E2E_SHOTS !== 'off') {
     await withDeskSite(win)
-    await win.screenshot({ path: path.join(shots, '28g-agent-buddy-site.png') })
+    await cw.screenshot({ path: path.join(shots, '28g-agent-buddy-site.png') })
   }
-  await win.click('.ag-close')
-  await until(async () => !(await win.$('.ag-computer')), 3000)
+  await cw.click('.ag-close')
+  await until(async () => (cw.isClosed() ? true : null), 4000)
   assert(await app.evaluate(() => globalThis.__watsonDesk?.shown() === null), 'the site stayed over the dashboard')
   await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: [] }))
   // Choose AIs: one switch hides Grok's desk (Watson still uses it), another lets Watson use Gemini (a desk appears).
@@ -3985,40 +3986,12 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   assert(you >= 5, `only ${you} requests in the history`)
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27-window-chat.png') })
-  // Widgets live on Today now: a fresh Today starts with an "At a glance" section of four small widgets in one row.
-  // (Default layouts, but the same views: a fresh set of views would bring School back for the Today scenario.)
-  await overlay.evaluate(async () => {
-    const t = (await window.watson.getSettings()).today
-    return window.watson.setSettings({ today: t ? { ...t, layouts: {} } : null })
-  })
-  await win.reload()
-  await win.waitForSelector('.home', { timeout: 10_000 })
-  await win.click('.home-dock button[aria-label="Widgets"]')
-  await win.waitForSelector('.today-section:has-text("At a glance")', { timeout: 10_000 })
-  const tileInfo = async () => win.$$eval('.today-card2.k-widget', (els) => els.map((e) => ({ id: e.getAttribute('data-card'), type: e.querySelector('.today-widget')?.getAttribute('data-type'), size: [...e.classList].find((c) => ['quarter', 'half', 'full'].includes(c)), box: e.getBoundingClientRect().toJSON() })))
-  await until(async () => (await tileInfo()).every((t) => t.box.height > 40), 5000)
-  let tiles = await tileInfo()
-  assert(tiles.map((t) => t.type).join() === 'weather,clock,battery,nowPlaying', `small widgets: ${tiles.map((t) => t.type)}`)
-  assert(tiles.every((t) => t.size === 'quarter'), `sizes ${tiles.map((t) => t.size)}`)
-  // One row of squares.
-  assert(new Set(tiles.map((t) => Math.round(t.box.top))).size === 1, 'small widgets not on one row')
-  assert(tiles.every((t) => Math.abs(t.box.width - t.box.height) < 3), `not square: ${tiles.map((t) => `${Math.round(t.box.width)}x${Math.round(t.box.height)}`)}`)
-  assert(!(await win.$('.today-card2.k-suggestion, .today-suggest')), 'the suggestion card is still on Today')
-  await win.$eval('.today-section', (el) => el.scrollIntoView({ block: 'start' }))
-  await sleep(500)
+  // Widgets live on Today: its grid of widgets (the editing is checked in "Dashboard in the notch").
+  await win.click('.home-dock button[aria-label="Today"]')
+  await win.waitForSelector('.hg-grid .hg-cell', { timeout: 10_000 })
+  const tiles = await win.$$('.hg-cell')
+  assert(tiles.length >= 4, `${tiles.length} widgets on Today`)
   await win.screenshot({ path: path.join(shots, '27b-window-widgets.png') })
-  // Remove one in Edit: gone now and after the dashboard reloads.
-  const gone = tiles[2]
-  await win.click('.today-edit')
-  await win.click(`.today-card2[data-card="${gone.id}"] .card-remove`, { force: true })
-  await win.click('.today-edit')
-  await until(async () => !(await tileInfo()).some((t) => t.id === gone.id), 3000)
-  assert(!(await overlay.evaluate(() => window.watson.getSettings())).today.layouts.all.some((c) => c.id === gone.id), 'removed widget not saved')
-  await win.reload()
-  await win.waitForSelector('.home', { timeout: 10_000 })
-  await win.waitForSelector('.today-card2.k-widget', { timeout: 10_000 })
-  tiles = await tileInfo()
-  assert(!tiles.some((t) => t.id === gone.id), `${gone.type} came back`)
   await win.click('.home-dock button[aria-label="AI agents"]')
   await win.waitForSelector('.job-card', { timeout: 5000 })
   const agents = await win.$$eval('.job-agent', (els) => els.map((e) => e.textContent))
@@ -4034,7 +4007,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await win.press('.home-ask input', 'Enter')
   await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
   await win.close()
-  return `${you} requests as chat bubbles; ${tiles.length + 1} Watson tiles, one removed in edit mode, for good; ${agents.length} hand-offs with full answers; typed question answered`
+  return `${you} requests as chat bubbles; ${tiles.length} widgets on Today; ${agents.length} hand-offs with full answers; typed question answered`
 })
 
 await scenario('Today: a workspace of cards: views that follow your Focus, reminders to tick off and add, modes, and Customize', async () => {
@@ -4261,7 +4234,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
   await until(async () => ((await win.getAttribute('.today-page', 'data-view')) === 'all' ? true : null), 5000)
   return `${hello}; ${events} events, ${done} done today, a reminder ticked off and one added; Work Focus → Work view (no School view on a Mac without school); edited and saved (${order.join(' → ')}); a Fitness view added and removed; a Google calendar linked (class on now → recorded); Sam added to People; Full Disk Access opened`
-}, { limit: 180_000 })
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)',  limit: 180_000 })
 
 await scenario('Today cards: press and hold for a menu, swap a card in place, drag the corner to resize', async () => {
   const win = await openHome()
@@ -4350,7 +4323,7 @@ await scenario('Today cards: press and hold for a menu, swap a card in place, dr
   // Put things back for later scenarios.
   await overlay.evaluate((t) => window.watson.setSettings({ today: t }), original)
   return `held → menu → resized; Change… put ${swap} where Reminders was; the corner made the Schedule ${ev.hours} hours tall`
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
   const win = await openHome()
@@ -4375,6 +4348,16 @@ await scenario('One conversation: every turn in one chat, no new-conversation bu
   await win.close()
   return `${before + 1} turns in one chat, newest at the bottom; search narrowed it and cleared back`
 })
+
+/** A desk's click opens that AI's computer in a window of its own; returns that window. */
+async function openComputerWindow(win, id) {
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await win.$eval(`.desk[data-agent="${id}"]`, (el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }))
+  await win.click(`.desk[data-agent="${id}"]`)
+  const cw = await opened
+  await cw.waitForSelector('.ag-computer.windowed .ag-monitor', { timeout: 8000 })
+  return cw
+}
 
 async function openHome() {
   const existing = app.windows().find((w) => w.url().includes('#home'))
@@ -4570,7 +4553,7 @@ await scenario('Today widgets: any widget in any size, your own sections with ti
   assert((await cards()).some((c) => c.id === tsla.id), 'the cards went with the title')
   await overlay.evaluate((t) => window.watson.setSettings({ today: t }), original)
   return `gallery with ${kinds.length} widgets and ${extras.length} cards; a “Money” section with TSLA (small → large) and Lisbon weather (medium); renamed, moved up with its cards, folded; kept after reload`
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('Notes widget: pick one note in the gallery, add a line from the widget, edit a plain note in place', async () => {
   const win = await openHome()
@@ -4616,7 +4599,7 @@ await scenario('Notes widget: pick one note in the gallery, add a line from the 
   const rm = await win.$('.card-menu button:text-is("Remove")')
   if (rm) await rm.click()
   return 'picked “Grocery list” in the gallery; added “Bread” from the widget; edited it in place and Save wrote it into Notes; a checklist note stays add-only'
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('Watson opens its own dashboard tab and the widget gallery by voice', async () => {
   await overlay.evaluate(() => window.watson.ask('Show me the Watson dashboard brain page'))
@@ -4628,7 +4611,7 @@ await scenario('Watson opens its own dashboard tab and the widget gallery by voi
   await win.keyboard.press('Escape')
   await until(async () => (await win.$('.wg')) === null, 3000)
   return 'dashboard opened on Brain; widget gallery opened'
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('“Add a weather widget for Tokyo to my dashboard” and “remove the clock widget”', async () => {
   // Widgets live on Today now: Watson adds them to the view that's showing.
@@ -4731,7 +4714,7 @@ await scenario('Website widget: sign in on the site, pick an area, a live pictur
   // Leave no website window behind.
   for (const w of app.windows()) if (w.url().includes('#webclip')) await w.close()
   return `signed in on the fake site, picked the To Do card (${img.w}×${img.h} picture); answer from its text; signed-out tile after clearing cookies`
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('Esc closes a listen right away, even from another app; Esc is free when idle', async () => {
   const escHeld = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Escape'))
@@ -6353,7 +6336,7 @@ await scenario('Website widget by voice: Watson asks for the school, opens sign-
   await home.screenshot({ path: path.join(shots, '64c-website-voice-tile.png') })
   for (const cw of app.windows()) if (cw.url().includes('#webclip')) await cw.close()
   return `asked for the school, opened the centred sign-in window, picked the To Do card by itself (${ww}×${hh} at ${x},${y}), closed it and said so`
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 // ---------------- Hold to talk, typing into an app, approvals, outcomes, modes, durable hand-offs ----------------
 
@@ -6933,14 +6916,15 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
     await win.waitForSelector('.desk[data-agent="claude"].live', { timeout: 6000 })
     const status = await win.textContent('.desk[data-agent="claude"] .desk-status')
     assert(/Run the e2e suite/.test(status), `Claude's desk status: ${status}`)
-    await win.click('.desk[data-agent="claude"]')
-    await win.waitForSelector('.ag-code .ag-code-feed li.now:has-text("Run the e2e suite")', { timeout: 5000 })
-    const feed = await win.textContent('.ag-code')
+    const cw = await openComputerWindow(win, 'claude')
+    await cw.waitForSelector('.ag-code .ag-code-feed li.now:has-text("Run the e2e suite")', { timeout: 5000 })
+    const feed = await cw.textContent('.ag-code')
     assert(feed.includes('Editing pill.tsx') && feed.includes('Background task finished') && feed.includes('Fix the flaky notch test') && !feed.includes('<task'), `coding tab: ${feed}`)
-    assert(!(await win.$('.ag-compose textarea')), 'a message box on your own coding session')
+    assert(!(await cw.$('.ag-compose textarea')), 'a message box on your own coding session')
     await winShot(win, '126b-coding-desk')
-    await win.keyboard.press('Escape')
-    await until(async () => !(await win.$('.ag-computer')), 3000)
+    // Esc closes its window (the key press can end with the window already gone).
+    await cw.keyboard.press('Escape').catch(() => {})
+    await until(async () => (cw.isClosed() ? true : null), 4000)
     await closeHome()
   }
   const before = (await spokenText()).length
@@ -7119,10 +7103,9 @@ await scenario('Notifications on Today: the bell opens one switch and a switch p
   const win = await opened
   await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
   await win.setViewportSize({ width: 1100, height: 900 }).catch(() => {})
-  // The bell is with the views on the Widgets page.
+  // The bell is in Today's header.
   await win.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
-  await win.click('.home-dock button[aria-label="Widgets"]')
-  await win.click('.alerts-chip')
+  await win.click('.today-hero .alerts-chip')
   await win.waitForSelector('.notify-menu li[data-source="app:messages"]', { timeout: 6000 })
   const apps = await win.$$eval('.notify-menu li .notify-app b', (els) => els.map((e) => e.textContent))
   assert(apps.includes('Messages') && apps.includes('Mail') && apps.includes('Calendar'), `apps: ${apps}`)
@@ -7290,8 +7273,7 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     const rows = await home.$$eval('.hg-cell', (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
     assert(rows === 2, `${rows} rows`)
     await winShot(home, '179t-today-grid')
-    await home.hover('.hg')
-    await home.click('.hg-edit')
+    await home.click('.today-hero .grid-edit')
     await home.click('.hg-cell[data-id="clock"] .hg-remove')
     await home.click('.hg-cell[data-id="reminders"] .hg-remove')
     await home.waitForSelector('.hg-add', { timeout: 3000 })
@@ -7313,7 +7295,7 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     await home.mouse.move(b.x, b.y, { steps: 4 })
     await home.mouse.up()
     await until(async () => ((await grid())?.[0]?.id === 'focus' ? true : null), 3000)
-    await home.click('.hg-edit')
+    await home.click('.today-hero .grid-edit')
     await home.waitForSelector('.hg:not(.editing)', { timeout: 2000 })
     await home.evaluate(() => window.watson.setSettings({ homeGrid: undefined }))
     // Every page: the same size, and only Conversation and the Library (and the Widgets board) scroll.
@@ -7393,8 +7375,10 @@ await scenario('One panel: the toolbox shortcut opens the dashboard, every tool 
   }
   // Notifications: the summary's count, chips per app, a filter.
   await page('Notifications', 'alerts')
-  await home.waitForSelector('.tb-summary .tb-big-n', { timeout: 3000 })
-  assert((await home.textContent('.tb-summary .tb-big-n')) === String(alerts), 'summary count')
+  await home.waitForSelector('.tb-act-n', { timeout: 3000 })
+  assert((await home.textContent('.tb-act-n')) === String(alerts), 'notifications count')
+  // Done for you sits beside them (Watson's answers and what the AIs finished).
+  await home.waitForSelector('.tb-act-card[aria-label="Done for you"]', { timeout: 3000 })
   await home.click('.tb-chip:has-text("Slack")')
   const slackRows = await home.$$eval('.tb-alert .tb-line', (els) => els.map((e) => e.textContent))
   assert(slackRows.length >= 2 && slackRows.every((t) => t.startsWith('Slack')) && slackRows.some((t) => t.includes('Ravi')) && slackRows.some((t) => t.includes('Dana')), `Slack filter: ${slackRows}`)

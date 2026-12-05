@@ -422,6 +422,13 @@ export function TodayPage({
   const [penShown, setPenShown] = useState(false)
   const [faceEditor, setFaceEditor] = useState(false)
   const [faceMenu, setFaceMenu] = useState(false)
+  // The widget grid's editing (HomeTab says when it starts or ends: the header's Edit, holding a card, Esc).
+  const [gridEditing, setGridEditing] = useState(false)
+  useEffect(() => {
+    const on = (e: Event) => setGridEditing(Boolean((e as CustomEvent<boolean>).detail))
+    window.addEventListener('today:grid-editing', on)
+    return () => window.removeEventListener('today:grid-editing', on)
+  }, [])
   // Press and hold (or right-click) a card: its menu. Change… swaps it for another card in its place.
   const [cardMenu, setCardMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const closeFaceMenu = useCallback(() => setFaceMenu(false), [])
@@ -518,6 +525,40 @@ export function TodayPage({
               </span>
             ))}
           </p>
+        </div>
+        {/* Focus, notifications and Edit (the widget grid): three quiet round icons; the words are in their tooltips. */}
+        <div className="today-tools hero-tools">
+          <button
+            className={`focus-chip tool-dot${focus ? ' on' : ''}${p.followFocus ? ' following' : ''}`}
+            onClick={() => setSheet('focus')}
+            aria-label={focus ? `Focus: ${focus}` : 'Focus'}
+            data-focus={focus ?? ''}
+            title={focus ? `${focus} Focus${p.followFocus ? ' · Today follows it' : ''}` : !focusSeen ? 'Let Today follow your Mac’s Focus' : p.followFocus ? 'No Focus on · Today follows your Mac’s Focus' : 'Not following Focus'}
+          >
+            <Moon size={13} />
+          </button>
+          <span className="notify-anchor">
+            <button
+              className={`focus-chip alerts-chip tool-dot${alertMode === 'on' ? ' on' : ''}${notifyOpen ? ' open' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={notifyOpen}
+              aria-label={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+              onClick={() => setNotifyOpen((o) => !o)}
+              title={alertMode === 'on' ? 'Notifications: on' : 'Notifications: off'}
+            >
+              {alertMode === 'on' ? <Bell size={13} /> : <BellOff size={13} />}
+            </button>
+            {notifyOpen && <NotifyMenu mode={alertMode} onMode={setAlertMode} changed={s?.alertsAt} onClose={closeNotify} />}
+          </span>
+          <button
+            className={`today-edit tool-dot grid-edit${gridEditing ? ' on' : ''}`}
+            onClick={() => window.dispatchEvent(new CustomEvent('today:grid-edit'))}
+            aria-pressed={gridEditing}
+            aria-label={gridEditing ? 'Done' : 'Edit widgets'}
+            title={gridEditing ? 'Done' : 'Move, resize, add and remove widgets'}
+          >
+            {gridEditing ? <Check size={13} /> : <Grid4 />}
+          </button>
         </div>
         <TeamStack agents={s?.partners ?? []} onManage={() => onOpen('partners')} />
       </header>

@@ -1782,3 +1782,14 @@
   Catalog adds shelf, clipboard, alerts. Edit = the corner "Edit" (on hover) or hold a card 480 ms: − removes, Square/Wide,
   drag (pointer capture, `nearestCard`, motion `layout` reflow), "Add widget" opens `.hg-picker`; Esc leaves. A card click
   opens its page (`watson:open-tab`). The Ask box has a quiet mic (`.ask-mic` → `dictate(text)`: words join in the notch box).
+- AI agents room: `.room-floor` is one sideways row (two-finger scroll, `scroll-snap-type: x proximity`, faded edges), desks
+  `clamp(250px, 34%, 320px)`. A desk's click opens its computer in a window of its own (`openComputer` in index.ts,
+  `#computer=<desk>` → `ComputerWindow` in AgentRoom.tsx, `Computer windowed`): normal, movable, resizable, ~1240×820, one at
+  a time (another desk replaces it); state/history are sent to it too; `isDeskHost` lets its site views (deskSites, events
+  to `hostWindow`) and app pictures run there; closing the dashboard only hides views it hosts. e2e `openComputerWindow`.
+- Today's header holds Focus, the notifications bell and the grid's Edit (`today:grid-edit` / `today:grid-editing`
+  events between Today.tsx and HomeTab). The Widgets page (the old card board, `TodayPage part="widgets"`) left the dock;
+  "widgets" links open Today with the grid in edit. Its e2e scenarios are `skip`ped (scenario option `skip`) until the
+  board code is removed or its widgets join the grid. Notifications page = "Done for you" (Watson's answers + `recentAi`)
+  beside the notifications. Timer page: 280 px dial card, presets 4×2 filling, Focus/Break 38%. Teleprompter page: editor
+  card + a 4-step guide. Notch style: no shoulders on the panel, its clip keeps a square top and grows from the notch.

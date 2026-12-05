@@ -1602,7 +1602,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     e.preventDefault()
     folding = true
     const win = homeWin
-    deskSites.hide()
+    if (deskSites.hostWindow === win) deskSites.hide()
     win.webContents.send('home:fold')
     reshadow(win, 440)
     // Folded into the pill (0.42 s): the floating pill takes over on that spot, then the window goes.
@@ -1644,11 +1644,63 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (homeWin) sendAttached(homeWin)
   })
   homeWin.on('closed', () => {
-    deskSites.dropAll()
+    if (!computerWin) deskSites.dropAll()
     homeWin = null
     homeOffSpace = false
     store.set({ tucked: false, homeAttached: false })
   })
+}
+
+/**
+ * An AI's computer in a window of its own (its desk's click on the AI agents page): a normal, movable, resizable window,
+ * bigger than the dashboard, so the AI's website or app has room. One at a time: another desk replaces it; the same
+ * desk brings it forward. Its website view (deskSites) is laid over it like it was over the dashboard.
+ */
+let computerWin: BrowserWindow | null = null
+let computerDesk = ''
+const isDeskHost = (w: BrowserWindow | null | undefined) => Boolean(w && !w.isDestroyed() && (w === homeWin || w === computerWin))
+function openComputer(deskId: string) {
+  if (computerWin && !computerWin.isDestroyed()) {
+    if (computerDesk === deskId) {
+      if (INVISIBLE) computerWin.showInactive()
+      else {
+        computerWin.show()
+        computerWin.focus()
+      }
+      return
+    }
+    computerWin.destroy()
+  }
+  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const width = Math.min(1240, wa.width - 80)
+  const height = Math.min(820, wa.height - 60)
+  const win = makeWindow(`computer=${encodeURIComponent(deskId)}`, {
+    width,
+    height,
+    x: Math.round(wa.x + (wa.width - width) / 2),
+    y: Math.round(wa.y + (wa.height - height) / 2),
+    minWidth: 760,
+    minHeight: 520,
+    title: 'Computer',
+    titleBarStyle: 'hiddenInset',
+    backgroundColor: '#141416',
+    show: false,
+  })
+  computerWin = win
+  computerDesk = deskId
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return
+    if (INVISIBLE) return void win.showInactive()
+    win.show()
+    app.focus({ steal: true })
+  })
+  win.on('closed', () => {
+    if (computerWin !== win) return
+    computerWin = null
+    computerDesk = ''
+    deskSites.dropAll()
+  })
+  console.log('[watson] an AI computer opened in its own window')
 }
 
 const pinned = new PinnedWidgets(helper, makeWindow)
@@ -1766,7 +1818,11 @@ partnerPanel.onNote(agentNoted)
 
 /** An AI's real website inside its computer on the AI agents page (src/main/deskSites.ts). */
 const deskSites = new DeskSites(
-  (channel, data) => homeWin && !homeWin.isDestroyed() && homeWin.webContents.send(channel, data),
+  // To the window the views are in (the dashboard, or an AI's own computer window).
+  (channel, data) => {
+    const w = deskSites.hostWindow ?? homeWin
+    if (w && !w.isDestroyed()) w.webContents.send(channel, data)
+  },
   (site) => process.env.WATSON_PARTNER_URL || site.url,
 )
 
@@ -2210,6 +2266,7 @@ function pushState(s: UIState) {
   const st = { ...s, usageTodayUsd: spentToday(), onPlan: getSettings().modelSource === 'plan' }
   liveOverlay()?.webContents.send('state', st)
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('state', st)
+  if (computerWin && !computerWin.isDestroyed()) computerWin.webContents.send('state', st)
   if (trayPopover.isOpen()) trayPopover.send('state', st)
   // Watson's chat window and the agent's bar follow too (they used to read the state only once, when they loaded).
   companion.send('state', st)
@@ -7919,10 +7976,11 @@ function registerIpc() {
     const rect = o && { x: n(o.x), y: n(o.y), width: n(o.width), height: n(o.height) }
     return rect && Object.values(rect).every((v) => !Number.isNaN(v)) && rect.width > 40 && rect.height > 40 ? rect : null
   }
+  ipcMain.on('desk:window', (_e, deskId: unknown) => typeof deskId === 'string' && deskId && openComputer(deskId.slice(0, 80)))
   ipcMain.on('desk:show', (e, deskId: unknown, r: unknown) => {
     const rect = deskRect(r)
     const win = BrowserWindow.fromWebContents(e.sender)
-    if (!rect || !win || win !== homeWin || typeof deskId !== 'string') return
+    if (!rect || !win || !isDeskHost(win) || typeof deskId !== 'string') return
     const agents = withModes(getSettings().agents)
     const agent = agents.find((a) => a.id === deskId)
     const site = deskSite({ id: deskId, url: agent?.url }, partnersNow(), agents.map((a) => a.id))
@@ -7941,7 +7999,7 @@ function registerIpc() {
   // sent to a model. It never asks for Screen Recording by itself (the card has a button for that).
   let deskFrameBusy = false
   ipcMain.handle('desk:frame', async (e, deskId: unknown) => {
-    if (BrowserWindow.fromWebContents(e.sender) !== homeWin || typeof deskId !== 'string' || deskFrameBusy) return { busy: true }
+    if (!isDeskHost(BrowserWindow.fromWebContents(e.sender)) || typeof deskId !== 'string' || deskFrameBusy) return { busy: true }
     const agent = withModes(getSettings().agents).find((a) => a.id === deskId)
     if (agent?.kind !== 'app' || !agent.bundleId) return { error: 'other' }
     deskFrameBusy = true
@@ -8614,6 +8672,7 @@ app.whenReady().then(() => {
   setTimeout(recoverRecordings, 1500)
   history.on('change', (h) => {
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('history', h)
+    if (computerWin && !computerWin.isDestroyed()) computerWin.webContents.send('history', h)
     // Watson on the side shows the conversation too.
     companion.send('history', h)
   })

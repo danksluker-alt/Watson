@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { addable, addWidget, canWiden, cleanGrid, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
-import type { CalEvent, UIState, WeatherData } from '@shared/types'
+import type { CalEvent, HistoryData, HistoryTurn, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
 import { readable } from '@shared/linkText'
@@ -30,7 +30,6 @@ import {
   KEEP_HANDY,
   shelfLine,
   TAB_LABEL,
-  timelineDots,
   type AiItem,
   type ClipFilter,
   type FileFilter,
@@ -78,7 +77,7 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
   return (
     <div className="toolbox tool-page" data-tab={tab}>
       <div className="tb-body" role="region" aria-label={TAB_LABEL[tab]}>
-        {tab === 'alerts' && <AlertsTab list={alerts} />}
+        {tab === 'alerts' && <AlertsTab list={alerts} s={s} />}
         {tab === 'clipboard' && <ClipsTab data={clips} />}
         {tab === 'shelf' && <ShelfTab s={s} />}
         {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
@@ -147,7 +146,7 @@ function MusicCard({ s }: { s: UIState }) {
 
 /**
  * Today's widget grid: up to 8 widgets on 4 columns × 2 rows (squares, or wide ones over two columns; rules in
- * shared/homeGrid.ts, saved as settings.homeGrid). Edit (on hover, or press and hold a card) lets you drag cards to a new
+ * shared/homeGrid.ts, saved as settings.homeGrid). Edit (the header's grid button, or press and hold a card) lets you drag cards to a new
  * place, remove them (−), switch square/wide, and add from the catalog. A click on a card opens its page.
  */
 function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | null }) {
@@ -195,6 +194,13 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
   useEffect(() => void (has('clipboard') && window.watson.toolbox.clips().then((c) => setClips(c.clips)).catch(() => setClips([]))), [has('clipboard'), s.flash?.kind === 'copy' ? s.flash.until : 0])
   useEffect(() => void (has('alerts') && window.watson.alerts().then((a) => setAlerts(a.recent)).catch(() => setAlerts([]))), [has('alerts'), s.alertsAt])
 
+  // The header's Edit toggles editing; the header hears back when it starts or ends.
+  useEffect(() => {
+    const t = () => (setEditing((x) => !x), setPicking(false))
+    window.addEventListener('today:grid-edit', t)
+    return () => window.removeEventListener('today:grid-edit', t)
+  }, [])
+  useEffect(() => void window.dispatchEvent(new CustomEvent('today:grid-editing', { detail: editing })), [editing])
   // Esc leaves editing (and closes the picker first).
   useEffect(() => {
     if (!editing) return
@@ -475,9 +481,6 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
   const free = GRID_UNITS - unitsOf(grid)
   return (
     <div className={`hg${editing ? ' editing' : ''}`}>
-      <button className="hg-edit" onClick={() => (setEditing((x) => !x), setPicking(false))}>
-        {editing ? 'Done' : 'Edit'}
-      </button>
       <div className="hg-grid" ref={gridRef}>
         {grid.map((g) => (
           <motion.div
@@ -589,31 +592,82 @@ function Chips<T extends string>({ items, value, onPick }: { items: { id: T; lab
 
 // ---------- Home: four cards ----------
 
-function AlertsTab({ list }: { list: ToolboxAlert[] | null }) {
+/**
+ * The Notifications page: on the left, what was done for you lately (Watson's own answers and what your AIs finished),
+ * each with a way back to it; on the right, the notifications Watson saw (chips per app, a click opens one).
+ */
+function AlertsTab({ list, s }: { list: ToolboxAlert[] | null; s: UIState }) {
   const [source, setSource] = useState('all')
-  const now = Date.now()
+  const [turns, setTurns] = useState<HistoryTurn[]>([])
+  const [jobs, setJobs] = useState<HistoryData['jobs']>([])
+  useEffect(() => {
+    const load = (h: HistoryData) => {
+      setTurns(h.turns)
+      setJobs(h.jobs)
+    }
+    void window.watson.getHistory().then(load)
+    return window.watson.onHistory(load)
+  }, [])
+  const now = useNow(true, 30_000)
   if (!list) return <Empty> </Empty>
   const chips = alertChips(list)
   const shown = filterAlerts(list, chips.some((c) => c.id === source) ? source : 'all')
-  const dots = timelineDots(list.map((a) => a.at), now)
+  const open = (tab: string) => window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: tab }))
+  // Done for you: the AIs' finished work and Watson's own answers, newest first (a day back, 8 at most).
+  const merged = new Map(jobs.map((j) => [j.jobId, j]))
+  for (const j of s.jobs) merged.set(j.jobId, { ...merged.get(j.jobId), ...j } as HistoryData['jobs'][number])
+  const ais = recentAi([...merged.values()], s.coding?.sessions ?? [], 8).map((x) => ({ key: x.key, at: x.at, kind: 'ai' as const, x }))
+  const said = turns
+    .filter((t) => t.you && t.watson && !t.watson.startsWith('⚠︎') && now - t.at < 24 * 3600_000)
+    .slice(-8)
+    .map((t) => ({ key: `turn-${t.id}`, at: t.at, kind: 'watson' as const, t }))
+  const done = [...ais, ...said].filter((d) => now - d.at < 24 * 3600_000).sort((a, b) => b.at - a.at).slice(0, 8)
   return (
-    <div className="tb-split">
-      <div className="tb-card tb-summary">
-        <div className="tb-big-n">{list.length}</div>
-        <div className="tb-sub">Recent notifications</div>
-        <div className="tb-timeline" aria-hidden>
-          <span className="tb-tl-line">
-            {dots.map((x, i) => (
-              <i key={i} style={{ left: `${x * 100}%` }} />
-            ))}
-          </span>
-          <span className="tb-tl-ends">
-            <span>12 h ago</span>
-            <span>now</span>
-          </span>
-        </div>
-      </div>
-      <div className="tb-side">
+    <div className="tb-activity">
+      <section className="tb-card tb-act-card" aria-label="Done for you">
+        <header className="tb-act-head">
+          <b>Done for you</b>
+          <span className="tb-sub">today</span>
+        </header>
+        {done.length ? (
+          <div className="tb-scroll tb-rows">
+            {done.map((d) =>
+              d.kind === 'ai' ? (
+                <button key={d.key} className="tb-row tb-done-row" onClick={() => open('handoffs')} title={d.x.line ? `${d.x.task}\n${d.x.line}` : d.x.task}>
+                  <AgentMark name={d.x.mark} size={22} />
+                  <span className="tb-row-text">
+                    <span className="tb-line">
+                      {d.x.agent} · {d.x.ok ? 'done' : 'didn’t finish'} · {agoShort(d.at, now)}
+                    </span>
+                    <span className="tb-row-main">{d.x.task}</span>
+                  </span>
+                  <span className="tb-row-go" aria-hidden>
+                    <Chevron size={10} />
+                  </span>
+                </button>
+              ) : (
+                <button key={d.key} className="tb-row tb-done-row" onClick={() => open('chat')} title={d.t.watson}>
+                  <span className="tb-watson-mark" aria-hidden />
+                  <span className="tb-row-text">
+                    <span className="tb-line">Watson · {agoShort(d.at, now)}</span>
+                    <span className="tb-row-main">{d.t.title || d.t.you}</span>
+                  </span>
+                  <span className="tb-row-go" aria-hidden>
+                    <Chevron size={10} />
+                  </span>
+                </button>
+              ),
+            )}
+          </div>
+        ) : (
+          <Empty>What Watson and your AIs finish shows here</Empty>
+        )}
+      </section>
+      <section className="tb-card tb-act-card" aria-label="Notifications">
+        <header className="tb-act-head">
+          <b>Notifications</b>
+          <span className="tb-big-n tb-act-n">{list.length}</span>
+        </header>
         {list.length ? (
           <>
             <Chips items={chips} value={source} onPick={setSource} />
@@ -633,9 +687,9 @@ function AlertsTab({ list }: { list: ToolboxAlert[] | null }) {
             </div>
           </>
         ) : (
-          <Empty>No notifications in the last 2 hours</Empty>
+          <Empty>Nothing in the last 2 hours</Empty>
         )}
-      </div>
+      </section>
     </div>
   )
 }
@@ -1270,15 +1324,42 @@ function PrompterTab() {
   if (text === null) return null
   const words = text.split(/\s+/).filter(Boolean).length
   return (
-    <div className="tb-prompter">
-      <input className="tb-prompter-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" spellCheck={false} onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
-      <textarea className="tb-prompter-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste or type your script" onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
-      <div className="tb-foot">
-        <span className="tb-sub">{words ? `${words.toLocaleString()} words · about ${Math.max(1, Math.round(words / 140))} min` : ' '}</span>
-        <button className="tb-btn wide primary" disabled={!text.trim()} onClick={() => window.watson.prompter.start(text, title)}>
-          <Play size={10} /> Start
-        </button>
+    <div className="tb-prompter tb-prompter-page">
+      <div className="tb-card tb-prompter-edit">
+        <input className="tb-prompter-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (for you)" spellCheck={false} onFocus={() => window.watson.focus()} onKeyDown={keepEsc} />
+        <textarea
+          className="tb-prompter-text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={'Paste or type your script here.\n\n# Intro\nHi everyone, thanks for coming…\n\n# The demo\nLet me show you…'}
+          onFocus={() => window.watson.focus()}
+          onKeyDown={keepEsc}
+        />
+        <div className="tb-foot">
+          <span className="tb-sub">{words ? `${words.toLocaleString()} words · about ${Math.max(1, Math.round(words / 140))} min to read` : 'Nothing to read yet'}</span>
+          <button className="tb-btn wide primary" disabled={!text.trim()} onClick={() => window.watson.prompter.start(text, title)}>
+            <Play size={10} /> Start
+          </button>
+        </div>
       </div>
+      {/* How it works, in four short steps (the teleprompter itself has no hints). */}
+      <aside className="tb-card tb-prompter-how" aria-label="How the teleprompter works">
+        <b>How it works</b>
+        <ol>
+          <li>
+            <span>Paste your script.</span> Lines starting with <code>#</code> become sections you can jump between.
+          </li>
+          <li>
+            <span>Start.</span> It scrolls right under the notch, next to your camera, so your eyes stay up.
+          </li>
+          <li>
+            <span>While reading:</span> <kbd>Space</kbd> pause · <kbd>↑</kbd> <kbd>↓</kbd> speed · <kbd>←</kbd> <kbd>→</kbd> sections · <kbd>Esc</kbd> close.
+          </li>
+          <li>
+            <span>Or just say</span> “open the teleprompter with my talk note”.
+          </li>
+        </ol>
+      </aside>
     </div>
   )
 }

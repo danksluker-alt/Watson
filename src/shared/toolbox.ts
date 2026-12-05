@@ -135,12 +135,6 @@ export function alertChips(list: ToolboxAlert[]): { id: string; label: string; c
 
 export const filterAlerts = (list: ToolboxAlert[], source: string) => (source === 'all' ? list : list.filter((a) => a.source === source))
 
-/** Where each notification sits on the summary's little timeline (0 = `hours` ago, 1 = now); older ones are left out. */
-export function timelineDots(times: number[], now: number, hours = 12): number[] {
-  const span = hours * 3600_000
-  return times.filter((t) => t <= now && now - t <= span).map((t) => Math.round((1 - (now - t) / span) * 1000) / 1000)
-}
-
 // ---------- AI work ----------
 
 export type AiItem = {

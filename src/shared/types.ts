@@ -1153,6 +1153,8 @@ export type WatsonAPI = {
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
+  /** An AI's computer in a window of its own (its desk's click). */
+  openComputer: (desk: string) => void
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void

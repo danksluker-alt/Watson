@@ -37,6 +37,11 @@ export class DeskSites {
 
   private key = (site: DeskSite) => `${site.partition}|${site.url}`
 
+  /** The window the views are in now (the dashboard or an AI's own computer window). */
+  get hostWindow(): BrowserWindow | null {
+    return this.host
+  }
+
   /** Shows the desk's site over `rect` (window content coordinates) in `win`. */
   show(win: BrowserWindow, desk: string, site: DeskSite, rect: Rectangle): void {
     if (win.isDestroyed()) return

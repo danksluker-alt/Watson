@@ -281,9 +281,9 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
  * pages first, then the tools, then what you keep. AI agents and Library each hold a few sections, picked in the
  * page's header. Widgets live on Today.
  */
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter', 'widgets', 'automations', 'library']
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter', 'automations', 'library']
 /** Where the dock puts a quiet divider: before the tools, and before what you arrange and keep. */
-const DOCK_BREAK = new Set<Tab>(['calendar', 'widgets'])
+const DOCK_BREAK = new Set<Tab>(['calendar', 'automations'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */
 const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter'])
 /** Pages with something to search. */
@@ -396,9 +396,12 @@ export function HomePage() {
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTabRaw] = useState<Tab>('today')
-  // Your board of cards and widgets is its own page ("widgets"); opened for something (the gallery, a desktop widget).
-  const [todayFocus, setTodayFocus] = useState<{ gallery?: boolean; widget?: number; n: number } | null>(null)
-  const setTab = (t: Tab) => setTabRaw(t)
+  // Widgets live on Today now: "widgets" (Watson's words, an old link) opens Today with its grid in edit.
+  const setTab = (t: Tab) => {
+    if (t !== 'widgets') return setTabRaw(t)
+    setTabRaw('today')
+    setTimeout(() => window.dispatchEvent(new CustomEvent('today:grid-edit')), 350)
+  }
   // The talk shortcut as the user set it (it was always drawn as ⌥ Space).
   const [hotkey, setHotkey] = useState('Alt+Space')
   useEffect(() => {
@@ -453,10 +456,8 @@ export function HomePage() {
     // Opened for something ("add my Canvas widget to the dashboard"): show that tab.
     const show = (f: HomeFocus | null) => {
       if (!f) return
-      if (f.tab === 'widgets') {
-        setTabRaw('widgets')
-        if (f.gallery || f.widget != null) setTodayFocus((x) => ({ gallery: Boolean(f.gallery), widget: f.widget, n: (x?.n ?? 0) + 1 }))
-      } else setTabRaw(f.tab)
+      if (f.tab === 'widgets') setTab('widgets')
+      else setTabRaw(f.tab)
     }
     void window.watson.homeFocus().then(show)
     const a = window.watson.onHistory(setH)
@@ -733,10 +734,7 @@ export function HomePage() {
           <div key={tab} className="home-scroll fit">
             <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} />
           </div>
-        ) : tab === 'widgets' ? (
-          <div key={tab} className="home-scroll">
-            <TodayPage part="widgets" s={s} h={h} onOpen={setTab} focus={todayFocus} />
-          </div>
+
         ) : tab === 'modes' ? (
           <div key={tab} className="home-scroll">
             <ModesPage s={s} />
