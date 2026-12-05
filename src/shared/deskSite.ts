@@ -1,7 +1,7 @@
 // An AI's real website inside its computer on the AI agents page (the agents room). Pure rules: which site a desk
 // shows, which private partition holds its sign-in (a personal agent's own, so you sign in once for the notch and the
 // desk), which links stay inside it, and which desk a personal agent sits at.
-import { PARTNER_HOME, PARTNERS, type PartnerId } from './partner.ts'
+import { PARTNER_HOME, PARTNERS, partitionOf, type PartnerId } from './partner.ts'
 
 /** Sign-in pages any of these sites may send you through (they stay inside the computer). */
 export const AUTH_HOSTS = ['accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com', 'login.live.com', 'auth.openai.com', 'x.com', 'accounts.x.ai', 'facebook.com', 'meta.com', 'auth.meta.com']
@@ -41,7 +41,7 @@ export function deskSite(desk: { id: string; url?: string }, partners: string[],
   if (!url || !/^https:\/\//.test(url)) return null
   const host = hostOf(url)
   const owner = pid ?? (partners.find((p) => p in PARTNERS && family(hostOf(PARTNERS[p as PartnerId].url)) === family(host)) as PartnerId | undefined) ?? null
-  return { url, host, partner: pid, partition: owner ? `persist:partner-${owner}` : `persist:desk-${family(host).replace(/[^a-z0-9.-]/g, '')}` }
+  return { url, host, partner: pid, partition: owner ? partitionOf(owner) : `persist:desk-${family(host).replace(/[^a-z0-9.-]/g, '')}` }
 }
 
 /** A link stays inside the computer only on the site's own domain and sign-in pages (https only). */

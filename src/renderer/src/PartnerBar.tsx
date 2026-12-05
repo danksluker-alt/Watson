@@ -46,8 +46,8 @@ export function PartnerBar() {
     }
   }, [])
   // The agent this panel shows (the open one; else the first).
-  const me = s?.partners?.find((x) => x.open) ?? s?.partners?.[0]
-  const p = partnerOf(me?.id)
+  const me = s?.partners?.find((x) => x.id === s?.partnerShown) ?? (s?.partnerShown ? undefined : (s?.partners?.find((x) => x.open) ?? s?.partners?.[0]))
+  const p = partnerOf(s?.partnerShown ?? me?.id)
   if (!s || !p) return <div className="pb" />
   return (
     <div className="pb" data-motion={motion} style={{ '--tint': p.tint } as CSSProperties}>

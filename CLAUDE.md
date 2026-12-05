@@ -1881,3 +1881,16 @@
   host sends the turn's own words (never a rewrite) or starts a call after Watson's one line; the system prompt now says
   Watson is the Mac operator and hands everything else over. The typing box switch lists Watson + every hub agent.
   Next stages: screenshots dragged to the notch → the agent gets the image; rich answers read from the agent's page.
+- Your agents = ONE ordered list (setting `partnerAgents`, up to `MAX_PARTNERS` 8; made once from the old two lists by
+  `seedAgents`, flag `agentsListed`; tests start empty). It feeds Today's row (`TeamStack`: hold 260 ms + drag to reorder
+  via motion `Reorder`, wiggle while lifted, keys shown while arranging, squish on drop; no hover ring), the typing box
+  switch, the notch doors (first `MAX_DOORS` 3), Settings → Your agents and AI agents → Choose AIs (both `AgentsList.tsx`;
+  Other AI apps = team rows not in `DESK_OF`), and the keys: ⌥1 Watson, ⌥2… in list order (`agentKey(i)` = Alt+(i+2)).
+  One save path: IPC `agents:set` (adds show the agent's desk and turn its AI on; removals hide the desk). Same-site agents
+  share a sign-in (`partitionOf`: claude → duet, dots → chatgpt). Dots has its own mark (`DOTS_DRAW`, three glowing dots);
+  `PARTNER_KIND` says what each is ("OpenAI · ChatGPT's agent"). Sign-in: `agentSignedIn` knows every agent's cookie
+  (Gemini's lives on google.com) and is checked before each ask/call (a `signin` agentTalk / call shows a Sign in button).
+  Calls only where the site has a voice mode: `probeVoice` (picking an agent in the typing box loads its page hidden and
+  looks for the button without pressing it) → `UIState.agentVoice`; no live button otherwise, and the agent's key then
+  opens the notch's ear for it. Answers drop "Gemini said" / sign-in prompts (`CHROME`, `BOX`). The window title follows
+  `UIState.partnerShown`. Google passkeys don't work inside Electron: use "Try another way" (password + code).

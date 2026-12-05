@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { TeamRow } from '@shared/team'
+import { DESK_OF } from '@shared/partner'
+import { AgentsList } from './AgentsList'
 import { AgentMark } from './components/AgentMark'
 import { Close } from './components/Icons'
 
@@ -19,30 +21,41 @@ function Switch({ on, label, disabled, title, onChange }: { on: boolean; label: 
 export function TeamSheet({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<TeamRow[] | null>(null)
   const [filter, setFilter] = useState<'all' | 'used' | 'shown'>('all')
+  // Your agents (the same list as Settings, Today and the typing box), and the AIs it covers so they aren't listed twice.
+  const [mine, setMine] = useState<string[]>([])
   useEffect(() => {
+    const take = (s: { partners?: { id: string }[] }) => setMine((s.partners ?? []).map((p) => p.id))
+    void window.watson.getState().then(take)
+    const off = window.watson.onState(take)
     void window.watson.teamGet().then(setRows)
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      off()
+      window.removeEventListener('keydown', onKey)
+    }
   }, [onClose])
-  const used = rows?.filter((r) => r.enabled).length ?? 0
-  const shown = rows?.filter((r) => r.shown && r.enabled).length ?? 0
-  const list = (rows ?? []).filter((r) => (filter === 'used' ? r.enabled : filter === 'shown' ? r.shown && r.enabled : true))
+  const covered = new Set([...Object.values(DESK_OF), 'claude-duet'])
+  const list = (rows ?? []).filter((r) => !covered.has(r.id)).filter((r) => (filter === 'used' ? r.enabled : filter === 'shown' ? r.shown && r.enabled : true))
   const parentName = (id: string) => rows?.find((r) => r.id === id)?.name ?? id
   return createPortal(
     <div className="team-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <section className="team-sheet" role="dialog" aria-label="Your AI team">
         <header className="team-head">
           <div>
-            <h2>Your AI team</h2>
+            <h2>Your agents</h2>
             <p className="team-count">
-              <b>{used}</b> Watson uses · <b>{shown}</b> on this page
+              <b>{mine.length}</b> on · drag to change their order and keys
             </p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close" title="Close (Esc)">
             <Close size={13} />
           </button>
         </header>
+        <div className="team-agents">
+          <AgentsList list={mine} />
+        </div>
+        <h3 className="team-sub">Other AI apps</h3>
         <div className="team-filters" role="tablist" aria-label="Show">
           {(
             [

@@ -25,7 +25,7 @@ export interface Partner {
 
 export const PARTNERS: Record<PartnerId, Partner> = {
   duet: { id: 'duet', name: 'Claude Duet', maker: 'Anthropic', url: 'https://claude.ai/messages', pitch: 'Anthropic’s agent: careful, great with writing and email', tint: '#D97757', mark: 'Claude Duet', signIn: ['claude.ai', 'anthropic.com', 'accounts.google.com', 'appleid.apple.com'] },
-  dots: { id: 'dots', name: 'Dots', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'OpenAI’s agent inside ChatGPT: research, plans, bookings', tint: '#E8E8E8', mark: 'OpenAI', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
+  dots: { id: 'dots', name: 'Dots', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'OpenAI’s agent inside ChatGPT: research, plans, bookings', tint: '#10A37F', mark: 'Dots', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
   grok: { id: 'grok', name: 'Grok Bot', maker: 'xAI', url: 'https://grok.com/', pitch: 'xAI’s agent: fast, up to the minute on the news', tint: '#C9D1D9', mark: 'Grok Bot', signIn: ['grok.com', 'x.ai', 'accounts.x.ai', 'x.com', 'accounts.google.com', 'appleid.apple.com'] },
   muse: { id: 'muse', name: 'Muse', maker: 'Meta', url: 'https://muse.ai/', pitch: 'Meta’s agent: friendly, good with plans and people', tint: '#1E7BFF', mark: 'Muse', signIn: ['muse.ai', 'meta.com', 'meta.ai', 'facebook.com', 'instagram.com', 'accounts.google.com'] },
   chatgpt: { id: 'chatgpt', name: 'ChatGPT', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'Reasoning, learning, writing and visual explanations', tint: '#10A37F', mark: 'ChatGPT', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
@@ -36,8 +36,13 @@ export const PARTNERS: Record<PartnerId, Partner> = {
 
 export const PARTNER_IDS = Object.keys(PARTNERS) as PartnerId[]
 
-/** Up to three agents can sit beside Watson (more would crowd the notch). */
-export const MAX_PARTNERS = 3
+/**
+ * Your agents: one ordered list (setting `partnerAgents`) used everywhere: Today's row, the typing box, the AI agents page,
+ * Settings, and the keys (Option+1 is Watson, then Option+2, +3… in this order). Every agent can be on it.
+ */
+export const MAX_PARTNERS = 8
+/** The first ones also sit beside Watson in the notch as doors (more would crowd it). */
+export const MAX_DOORS = 3
 
 /**
  * The agents the user chose, in their order (setting `partnerAgents`; the older single `partnerAgent` is read once as a
@@ -202,9 +207,9 @@ export function withoutAgentWake(text: string): string {
 }
 
 /** Lines of the agent's page that are its own buttons and notes, never part of an answer. */
-const CHROME = /^(copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago)$/i
+const CHROME = /^((?:gemini|chatgpt|claude|grok|perplexity|you) said|sign (?:in|up)\b.*|log ?in\b.*|try (?:gemini|chatgpt|claude) .*|get the app|download the app|copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago)$/i
 /** Where the page's message box starts: nothing after it is the answer. */
-const BOX = /^(message .*|ask anything.*|ask grok.*|reply to .*|reply…|reply\.\.\.|write a message.*|type a message.*)$/i
+const BOX = /^(message .*|ask anything.*|ask (?:grok|gemini|perplexity|chatgpt|claude)\b.*|reply to .*|reply…|reply\.\.\.|write a message.*|type a message.*)$/i
 
 const squash = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -252,41 +257,63 @@ export function replyGist(reply: string, max = 90): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 12)).replace(/[,;:.\s]+$/, '')}…`
 }
 
-/** Each agent's own talk shortcut, by its place beside Watson: Option+1, Option+2, Option+3 (Watson keeps Option+Space). */
-export const agentKey = (i: number) => `Alt+${i + 1}`
-/** The same, as the Mac writes it (tooltips). */
-export const agentKeyLabel = (i: number) => `⌥${i + 1}`
+/** Each agent's key by its place in your list: Option+2 for the first, +3… (Option+1 is Watson); up to Option+9. */
+export const agentKey = (i: number) => `Alt+${i + 2}`
+/** The same, as the Mac writes it (tooltips, badges). */
+export const agentKeyLabel = (i: number) => `⌥${i + 2}`
 /** A live voice call with the same agent: Option+Shift+its number (pressed again during the call: hang up). */
 export const agentCallKey = (i: number) => `Alt+Shift+${i + 1}`
 export const agentCallKeyLabel = (i: number) => `⌥⇧${i + 1}`
 
-/**
- * The hub: one key per agent, Option + its number (1 is Watson). A press calls that agent in the notch (its own site's
- * voice mode, hidden); pressed again during that call, it hangs up. Fixed places, whatever agents sit beside Watson.
- */
-export const HUB: readonly { key: number; id: 'watson' | PartnerId }[] = [
-  { key: 1, id: 'watson' },
-  { key: 2, id: 'chatgpt' },
-  { key: 3, id: 'duet' },
-  { key: 4, id: 'gemini' },
-  { key: 5, id: 'grok' },
-  { key: 6, id: 'perplexity' },
-]
-export const HUB_AGENTS: PartnerId[] = ['chatgpt', 'duet', 'claude', 'gemini', 'grok', 'perplexity']
-export const hubKey = (n: number) => `Alt+${n}`
-export const hubKeyLabel = (n: number) => `⌥${n}`
-/** The hub key of an agent ('' when it has none). */
-export const hubKeyOf = (id: string) => {
-  const h = HUB.find((x) => x.id === id)
-  return h ? hubKeyLabel(h.key) : ''
+/** Every agent that can be on your list, in the order a new list starts from. */
+export const HUB_AGENTS: PartnerId[] = ['chatgpt', 'dots', 'claude', 'duet', 'gemini', 'grok', 'perplexity', 'muse']
+
+/** How each one is told apart from its sibling (ChatGPT the chat vs Dots its agent; Claude vs Claude Duet). */
+export const PARTNER_KIND: Record<PartnerId, string> = {
+  chatgpt: 'OpenAI · chat',
+  dots: 'OpenAI · ChatGPT’s agent',
+  claude: 'Anthropic · chat',
+  duet: 'Anthropic · Claude’s agent',
+  gemini: 'Google · chat',
+  grok: 'xAI · agent',
+  perplexity: 'Search with sources',
+  muse: 'Meta · agent',
 }
 
 /** What each agent is best at, for Watson's hand-offs (one line in the system prompt; built from constants only). */
 export const HUB_ROLES: Partial<Record<PartnerId, string>> = {
   chatgpt: 'general reasoning, learning, writing, problem-solving, math, analysis and visual explanations',
+  dots: 'ChatGPT’s agent: tasks on the web, plans and bookings',
+  muse: 'plans, people and ideas',
   duet: 'email and Gmail, online accounts, bookings, Google Calendar and Drive, research and long personal-agent tasks',
   claude: 'careful reasoning, long writing and coding',
   gemini: 'finding recent information and anything Google',
   grok: 'news, what is happening right now, and personal-agent tasks',
   perplexity: 'web research with sources and evidence',
 }
+
+/** The AI agents page's desk for each agent (Claude Duet is a mode of Claude, Dots of ChatGPT, Muse is Meta AI). */
+export const DESK_OF: Record<PartnerId, string> = { chatgpt: 'chatgpt', dots: 'chatgpt', claude: 'claude', duet: 'claude-duet', gemini: 'gemini', grok: 'grok', perplexity: 'perplexity', muse: 'meta-ai' }
+
+/** A new list from what you had: the agents beside Watson first, then the AIs shown on your AI agents page. */
+export function seedAgents(chosen: readonly string[], team: readonly { id: string }[], hidden: readonly string[]): PartnerId[] {
+  const out: PartnerId[] = chosen.filter((id): id is PartnerId => (HUB_AGENTS as readonly string[]).includes(id))
+  for (const id of HUB_AGENTS) {
+    if (out.includes(id) || id === 'dots' || id === 'muse') continue
+    if (team.some((a) => a.id === DESK_OF[id] && !hidden.includes(a.id))) out.push(id)
+  }
+  return out.slice(0, MAX_PARTNERS)
+}
+
+/** `id` moved to place `to` (the others shift; drag to reorder). */
+export function moveAgent(list: readonly PartnerId[], id: PartnerId, to: number): PartnerId[] {
+  const rest = list.filter((x) => x !== id)
+  if (rest.length === list.length) return [...list]
+  rest.splice(Math.max(0, Math.min(to, rest.length)), 0, id)
+  return rest
+}
+
+/** Agents on the same site share one sign-in: plain Claude uses Claude Duet's (claude.ai), Dots uses ChatGPT's. */
+const SAME_SITE: Record<string, string> = { claude: 'duet', dots: 'chatgpt' }
+/** The private browser partition an agent's page (and its desk's computer) signs in with. */
+export const partitionOf = (id: string) => `persist:partner-${SAME_SITE[id] ?? id}`

@@ -478,6 +478,10 @@ export type UIState = {
   /** The personal agent beside Watson in the notch (Settings → AI apps), and whether its panel is open. */
   /** The personal agents beside Watson (up to 3, in order); `open` = its panel shows now (one at a time). */
   partners?: PartnerDoorState[]
+  /** The agent whose page the agent window shows now (any hub agent, even one not beside Watson). */
+  partnerShown?: string | null
+  /** What Watson found on each agent's site: true = it has a real voice mode (calls), false = none (no call button). */
+  agentVoice?: Record<string, boolean>
   /** A personal agent told you something while its panel was closed: its logo and words on the island; a click opens it. */
   agentNote?: { id: string; name: string; mark: string; text: string; sub?: string; at: number; until: number } | null
   /**
@@ -689,6 +693,8 @@ export type Settings = {
   partnerAgent: 'none' | 'duet' | 'dots' | 'grok' | 'muse'
   /** The personal agents beside Watson in the notch, in order (up to 3). */
   partnerAgents?: import('./partner').PartnerId[]
+  /** The agents list was made from the older two lists once (seedAgents). */
+  agentsListed?: boolean
   /** How each agent looks in the notch: its logo, or a buddy the user dressed up (shared/buddy.ts), by agent id. */
   partnerLooks?: Record<string, import('./buddy').BuddyLook>
   /** The face's head colour and its hat (Today → tap the face → the pen). */
@@ -1162,6 +1168,10 @@ export type WatsonAPI = {
   draftToAgent: (id: string, text: string) => void
   /** The box's mic with an agent picked: the notch listens for that agent. */
   listenForAgent: (id: string) => void
+  /** The agent was picked in the typing box: its page loads hidden and Watson checks for its voice mode. */
+  warmAgent: (id: string) => void
+  /** Your agents, in order (added, removed or reordered anywhere in the app). */
+  setAgents: (list: string[]) => Promise<void>
   /** An AI's computer in a window of its own (its desk's click). */
   openComputer: (desk: string) => void
   /** A few top headlines for Today's News widget. */
@@ -1517,6 +1527,8 @@ export interface AgentTalk {
   step: 'listening' | 'sending' | 'working' | 'answered' | 'failed'
   /** What you said (or typed) to it. */
   asked: string
+  /** It needs you to sign in (the notch shows a Sign in button). */
+  signin?: boolean
   reply?: string
   /** Why it didn't go (plain words). */
   why?: string

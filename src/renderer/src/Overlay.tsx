@@ -11,7 +11,7 @@ import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths }
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { HUB_AGENTS, PARTNERS, hubKeyOf, partnerOf } from '@shared/partner'
+import { MAX_DOORS, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
 import { AgentCallView } from './AgentCall'
@@ -334,13 +334,14 @@ function DraftEditor({ s }: { s: UIState }) {
       return 'watson'
     }
   })
-  // Every agent in the hub, in key order (⌥2 ChatGPT, ⌥3 Claude Duet…), with the look you gave the ones beside Watson.
-  const partners = HUB_AGENTS.map((id) => {
-    const p = PARTNERS[id]
-    const door = s.partners?.find((d) => d.id === id)
-    return { id, name: p.name, mark: p.mark, look: door?.look, key: hubKeyOf(id) || undefined, callKey: hubKeyOf(id) || undefined }
-  })
+  // Your agents, in your order (the same list as Today's row and the keys: ⌥2 the first, ⌥3 the next…).
+  const partners = s.partners ?? []
   const agentTo = partners.find((p) => p.id === who) ?? null
+  // Picking an agent loads its page hidden right away (a call or a question then starts fast) and finds out whether its
+  // site has a voice mode (the call button shows only then).
+  useEffect(() => {
+    if (agentTo) window.watson.warmAgent(agentTo.id)
+  }, [agentTo?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const pickWho = (id: string) => {
     setWho(id)
     try {
@@ -466,7 +467,7 @@ function DraftEditor({ s }: { s: UIState }) {
                     ) : door?.look?.style === 'buddy' ? (
                       <Buddy look={door.look} size={24} />
                     ) : (
-                      <AgentMark name={door?.mark ?? p.name} size={15} />
+                      <AgentMark name={door?.mark ?? p.name} size={22} />
                     )}
                   </span>
                 </button>
@@ -571,14 +572,16 @@ function DraftEditor({ s }: { s: UIState }) {
                 >
                   <Mic size={15} />
                 </button>
-                <button
-                  className="tool live"
-                  onClick={() => (agentTo ? window.watson.agentCall('start', agentTo.id) : window.watson.talkLive(to === 'watson' ? text : ''))}
-                  aria-label={agentTo ? `Call ${agentTo.name}` : 'Talk live'}
-                  title={agentTo ? `Call ${agentTo.name}${agentTo.callKey ? ` (${agentTo.callKey})` : ''}` : 'Talk live'}
-                >
-                  <Wave size={15} />
-                </button>
+                {(!agentTo || s.agentVoice?.[agentTo.id] === true) && (
+                  <button
+                    className="tool live"
+                    onClick={() => (agentTo ? window.watson.agentCall('start', agentTo.id) : window.watson.talkLive(to === 'watson' ? text : ''))}
+                    aria-label={agentTo ? `Call ${agentTo.name}` : 'Talk live'}
+                    title={agentTo ? `Call ${agentTo.name}${agentTo.callKey ? ` (${agentTo.callKey})` : ''}` : 'Talk live'}
+                  >
+                    <Wave size={15} />
+                  </button>
+                )}
                 <span className="tool-sep" />
                 <button className="tool danger" onClick={() => window.watson.cancelDraft()} aria-label="Discard" title="Discard">
                   <Trash size={15} />
@@ -1001,7 +1004,8 @@ export function Overlay() {
   // The agents ride along while a hidden notch slides up into the edge (and back down): taking them out as it starts
   // moving changed its width mid-slide.
   const doors = notch && mode === 'pill' && circle && !peek && !s.arranging
-  const agents = s.partners ?? []
+  // The first few of your agents sit beside Watson in the notch.
+  const agents = (s.partners ?? []).slice(0, MAX_DOORS)
   const doorAgents = doors ? agents : []
   const partner = doorAgents.length > 0
   // Agents are added from the dashboard (Today's team, AI agents → Personal), never with a + on the island.

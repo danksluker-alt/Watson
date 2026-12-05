@@ -49,7 +49,7 @@ export function AgentCallView({ s }: { s: UIState }) {
       <span className="ac-face" aria-hidden>
         <span className="ac-halo" />
         <span className="ac-ring" />
-        <span className="ac-mark">{c.look?.style === 'buddy' ? <Buddy look={c.look} size={44} /> : <AgentMark name={c.mark} size={26} />}</span>
+        <span className="ac-mark">{c.look?.style === 'buddy' ? <Buddy look={c.look} size={44} /> : <AgentMark name={c.mark} size={30} />}</span>
       </span>
       <span className="ac-text">
         <b>{c.name}</b>

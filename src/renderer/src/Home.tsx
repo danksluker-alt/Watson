@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { MAX_DOORS } from '@shared/partner'
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -389,7 +390,7 @@ export function HomePage() {
   // A real notch is never narrower than the camera housing plus its wings, even with words in it.
   // The personal agents stay in the notch while the dashboard hangs from it: the tab draws them where the overlay did and
   // is exactly as wide (doorRoom), so the hand-over between the two never changes the notch's width.
-  const tabAgents = tabNotch && tabRound ? (st?.partners ?? []) : []
+  const tabAgents = tabNotch && tabRound ? (st?.partners ?? []).slice(0, MAX_DOORS) : []
   const tabDoors = st ? doorRoom(tabAgents.length, tabRealNotch, tabWidths.rest, tabHousing, notchCorners(notchBase(st.layout)).rest) : 0
   // The notch's own depth (the tab is drawn exactly as deep, so the hand-over from the notch never changes its height).
   const tabDepth = notchDepth(st?.layout.bar).rest

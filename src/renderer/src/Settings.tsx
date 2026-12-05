@@ -2,12 +2,11 @@
 import { CHARACTERS, type VoiceCharacter } from '@shared/voiceCharacters'
 import { play } from './sounds'
 import { SPOTIFY_CHANGED, SpotifyConnect, SpotifyOverride } from './widgets/SpotifyConnect'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
-import { chosenPartners, MAX_PARTNERS, PARTNER_DOES, PARTNER_IDS, PARTNERS, togglePartner, WATSON_DOES, type PartnerId } from '@shared/partner'
-import { AgentMark } from './components/AgentMark'
-import { BuddyEditor } from './BuddyEditor'
+import { chosenPartners, DESK_OF } from '@shared/partner'
+import { AgentsList } from './AgentsList'
 import { LightPreview } from './light/LightPreview'
 import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
 import { NEURAL_VOICES, neuralSpeaks } from '@shared/neuralVoices'
@@ -176,62 +175,8 @@ function SpotifyRow() {
   )
 }
 
-/**
- * Personal agents beside Watson in the notch: tap to add (up to three, in the order tapped) or take away; then how each
- * one looks (its logo or a buddy), one agent at a time.
- */
-function AgentsSetting({ s, save }: { s: Settings; save: (patch: Partial<Settings>) => void }) {
-  const chosen = chosenPartners(s)
-  const [lookFor, setLookFor] = useState<string | null>(null)
-  const editing = lookFor && chosen.includes(lookFor as PartnerId) ? lookFor : chosen[0]
-  return (
-    <>
-      <Row label="Personal agents" hint={`Up to three, beside Watson in the notch. Each logo opens its own app; Watson's face opens Watson. They're best at ${PARTNER_DOES.slice(0, 3).join(', ')}; Watson stays best at ${WATSON_DOES.slice(0, 2).join(' and ')}.`}>
-        <div className="partner-pick" role="group" aria-label="Personal agents">
-          {PARTNER_IDS.map((v) => {
-            const on = chosen.includes(v)
-            const full = !on && chosen.length >= MAX_PARTNERS
-            return (
-              <button
-                key={v}
-                role="checkbox"
-                aria-checked={on}
-                disabled={full}
-                className={on ? 'on' : ''}
-                style={{ '--tint': PARTNERS[v].tint } as CSSProperties}
-                title={full ? 'Three is the most: take one away first' : PARTNERS[v].pitch}
-                onClick={() => save({ partnerAgents: togglePartner(chosen, v) })}
-              >
-                <span className="pp-mark">
-                  <AgentMark name={PARTNERS[v].mark} size={30} />
-                  {on && <span className="pp-order">{chosen.indexOf(v) + 1}</span>}
-                </span>
-                <span className="pp-name">{PARTNERS[v].name}</span>
-              </button>
-            )
-          })}
-        </div>
-      </Row>
-      {editing && (
-        <Row label="">
-          <div className="agents-look">
-            {chosen.length > 1 && (
-              <div className="agents-look-tabs" role="tablist">
-                {chosen.map((id) => (
-                  <button key={id} role="tab" aria-selected={id === editing} className={id === editing ? 'on' : ''} onClick={() => setLookFor(id)}>
-                    <AgentMark name={PARTNERS[id].mark} size={16} />
-                    {PARTNERS[id].name}
-                  </button>
-                ))}
-              </div>
-            )}
-            <BuddyEditor agent={editing} looks={s.partnerLooks} onChange={(partnerLooks) => save({ partnerLooks })} />
-          </div>
-        </Row>
-      )}
-    </>
-  )
-}
+/** The AIs your agents list already covers (their desks): not listed again under Other AI apps. */
+const COVERED = new Set(Object.values(DESK_OF).concat('claude-duet'))
 
 function Row({ label, hint, icon, children }: { label: string; hint?: ReactNode; icon?: ReactNode; children?: ReactNode }) {
   return (
@@ -867,19 +812,24 @@ export function SettingsPage() {
         </Row>
       </Group>
 
-      <Group title="AI apps" icon={<Sparkle size={11} />} tone="purple">
-        <AgentsSetting s={s} save={save} />
-        {agentRows.map((a) => (
+      <Group title="Your agents" icon={<Sparkle size={11} />} tone="purple">
+        {/* The one list: the same agents (and order, and keys) as Today, the typing box and the AI agents page. */}
+        <AgentsList list={chosenPartners(s)} />
+      </Group>
+
+      <Group title="Other AI apps" icon={<Monitor size={11} />} tone="purple">
+        {/* AIs that aren't agents in the notch (Copilot, DeepSeek, coding apps…): Watson can still hand work to them. */}
+        <Row label="Hand-offs go to" hint="When you ask Watson to hand something to “an AI” without naming one">
+          <select value={s.defaultAgent} onChange={(e) => save({ defaultAgent: e.target.value })}>
+            {s.agents.filter((a) => a.enabled).map((a) => (
+              <option key={a.id} value={a.id}>
+                {assistantOf(a)?.label ?? a.name}
+              </option>
+            ))}
+          </select>
+        </Row>
+        {agentRows.filter((a) => !COVERED.has(a.id)).map((a) => (
           <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : modesOf(a).length ? `Mac app · also ${modesOf(a).map((m) => m.name).join(', ')}` : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
-            {s.defaultAgent === a.id ? (
-              <span className="tag">Default</span>
-            ) : (
-              a.enabled && (
-                <button className="link subtle" onClick={() => save({ defaultAgent: a.id })}>
-                  Make default
-                </button>
-              )
-            )}
             <Toggle on={a.enabled} onChange={(v) => setEnabled(a.id, v)} />
           </Row>
         ))}

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentNoteWhere, chosenPartners, partnerForWake, replyAfterPrompt, replyGist, wakeNamesFor, withoutAgentWake, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
+import { agentKeyLabel, moveAgent, seedAgents, agentNoteWhere, chosenPartners, partnerForWake, replyAfterPrompt, replyGist, wakeNamesFor, withoutAgentWake, togglePartner, handText, hangRects, partnerLine, partnerOf, PARTNERS, staysInPanel } from '../src/shared/partner.ts'
 
 const notch = { x: 645, y: 0, width: 150, height: 24 }
 const work = { x: 0, y: 24, width: 1440, height: 876 }
@@ -59,14 +59,14 @@ test('every agent has a pitch and a brand tint for the door', () => {
   }
 })
 
-test('up to three agents, in order; the old single setting is read as one', () => {
+test('your agents in order (up to eight); the old single setting is read as one', () => {
   assert.deepEqual(chosenPartners({ partnerAgent: 'muse' }), ['muse'])
   assert.deepEqual(chosenPartners({ partnerAgent: 'none' }), [])
   assert.deepEqual(chosenPartners({ partnerAgents: [], partnerAgent: 'muse' }), [])
-  assert.deepEqual(chosenPartners({ partnerAgents: ['grok', 'x', 'grok', 'dots', 'duet', 'muse'] }), ['grok', 'dots', 'duet'])
+  assert.deepEqual(chosenPartners({ partnerAgents: ['grok', 'x', 'grok', 'dots', 'duet', 'muse'] }), ['grok', 'dots', 'duet', 'muse'])
   assert.deepEqual(togglePartner(['grok'], 'dots'), ['grok', 'dots'])
   assert.deepEqual(togglePartner(['grok', 'dots'], 'grok'), ['dots'])
-  assert.deepEqual(togglePartner(['grok', 'dots', 'duet'], 'muse'), ['grok', 'dots', 'duet'])
+  assert.deepEqual(togglePartner(['grok', 'dots', 'duet', 'muse', 'chatgpt', 'claude', 'gemini', 'perplexity'], 'muse').length, 7)
 })
 
 test("an agent's news follows the notification rules: off/quiet = dot only, hidden = Mac, busy = held", () => {
@@ -103,4 +103,16 @@ test('the agent name said to wake it is never sent to it', () => {
   assert.equal(withoutAgentWake('ok Grok bot tell me a joke'), 'Tell me a joke')
   assert.equal(withoutAgentWake('Hey Claude'), '')
   assert.equal(withoutAgentWake('Clouds are grey today'), 'Clouds are grey today')
+})
+
+test('an answer read off the page drops the site’s own labels and sign-in prompts', () => {
+  const page = `What happened in 15th century Europe?\nGemini said\nThe Renaissance spread north.\nSign in to connect to Google apps, create images, and more\nSign in\nAsk Gemini`
+  assert.equal(replyAfterPrompt(page, 'What happened in 15th century Europe?'), 'The Renaissance spread north.')
+})
+
+test('your agents: one list made from the old two, reordered by dragging; keys follow the order', () => {
+  // The ones beside Watson first, then the AIs shown on the AI agents page (a hidden one stays off).
+  assert.deepEqual(seedAgents(['duet'], [{ id: 'grok' }, { id: 'chatgpt' }, { id: 'perplexity' }], ['perplexity']), ['duet', 'chatgpt', 'grok'])
+  assert.deepEqual(moveAgent(['duet', 'chatgpt', 'grok'], 'grok', 0), ['grok', 'duet', 'chatgpt'])
+  assert.equal(agentKeyLabel(0), '⌥2')
 })

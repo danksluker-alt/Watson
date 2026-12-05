@@ -67,8 +67,7 @@ import { agentSignedIn, PartnerPanel, type PartnerNote } from './partnerPanel'
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
-import { HUB, HUB_AGENTS, hubKey, hubKeyOf } from '@shared/partner'
-import { clipSpoken } from '@shared/handoffReport'
+import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
@@ -1914,11 +1913,13 @@ const deskSites = new DeskSites(
 function syncPartnerState(open = partnerPanel.isOpen) {
   const s = getSettings()
   const active = activeNow()
-  const next = partnersNow().map((id) => {
+  const next = partnersNow().map((id, at) => {
     const p = PARTNERS[id]
-    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false && hubKeyOf(id) ? { key: hubKeyOf(id), callKey: hubKeyOf(id) } : {}), open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
+    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false && at < 8 ? { key: agentKeyLabel(at), callKey: agentKeyLabel(at) } : {}), open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
   })
   if (JSON.stringify(store.state.partners ?? []) !== JSON.stringify(next)) store.set({ partners: next })
+  const shown = open ? activeNow() : null
+  if ((store.state.partnerShown ?? null) !== shown) store.set({ partnerShown: shown })
 }
 
 /** Notes from each agent since you last opened it (the dot on its door). */
@@ -2071,7 +2072,7 @@ function startAgentListen(id: PartnerId, adopt?: number) {
 }
 
 const AGENT_WHY: Record<'signin' | 'nosend' | 'noanswer' | 'gone', (n: string) => string> = {
-  signin: (n) => `Sign in to ${n} once: open it with ↗.`,
+  signin: (n) => `Sign in to ${n} once, and it stays signed in.`,
   nosend: (n) => `${n} didn’t take the message. Open it to check.`,
   noanswer: (n) => `No answer from ${n} yet. It may still be working.`,
   gone: (n) => `${n}’s page closed before it answered.`,
@@ -2105,6 +2106,13 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
       return
     }
   }
+  // Signed out: nothing is typed into a page that can't answer; the notch offers its sign-in instead.
+  if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) {
+    if (agentAsking === ctl) agentAsking = null
+    setAgentTalk({ ...base, step: 'failed', why: AGENT_WHY.signin(p.name), open: true, signin: true })
+    console.log('[watson] personal agent ask: signed out')
+    return
+  }
   handedAt[id] = Date.now()
   syncPartnerState()
   console.log('[watson] asking a personal agent')
@@ -2118,10 +2126,6 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
     const reply = withoutSecrets(r.reply)
     setAgentTalk({ ...base, step: 'answered', reply, open })
     lastOf[id] = { text: `${p.name} · ${replyGist(reply, 120)}`, at: Date.now() }
-    if (agentVoiceLoop === id) {
-      relistenFor = id
-      speakText(clipSpoken(reply, 70, 5))
-    }
     syncPartnerState()
     console.log('[watson] personal agent answered')
     // Watson is hidden: the island can't show it, so the Mac does (a click opens the agent).
@@ -2131,7 +2135,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
       n.show()
     }
   } else {
-    setAgentTalk({ ...base, step: 'failed', why: AGENT_WHY[r.why](p.name), open: true })
+    setAgentTalk({ ...base, step: 'failed', why: AGENT_WHY[r.why](p.name), open: true, ...(r.why === 'signin' ? { signin: true } : {}) })
     console.log(`[watson] personal agent ask failed (${r.why})`)
   }
 }
@@ -2176,8 +2180,6 @@ function agentTalkAction(what: string, arg?: unknown) {
   }
   else if (what === 'fold') setAgentTalk({ ...t, open: false })
   else if (what === 'dismiss') {
-    agentVoiceLoop = null
-    relistenFor = null
     if (t.step === 'listening') return stopListening(true)
     agentAsking?.abort()
     agentAsking = null
@@ -2197,17 +2199,30 @@ function agentTalkAction(what: string, arg?: unknown) {
 
 // ---------------- Voice calls with a personal agent ----------------
 
-/**
- * An agent whose website has no voice mode (or it didn't start): a voice talk all the same. Watson's mic hears you, your
- * exact words go into the agent's own chat, and its answer (the agent's words, never Watson's) is read out; then it
- * listens again. Ends with the agent's key again, Esc, or a listen that hears nothing.
- */
-let agentVoiceLoop: PartnerId | null = null
-let relistenFor: PartnerId | null = null
+/** Agents whose page is loading for a look at its voice mode (one at a time each). */
+const warming = new Set<string>()
+/** Loads an agent's page hidden and notes whether its site has a voice mode (the call button shows only then). */
+async function warmAgent(id: PartnerId) {
+  if (warming.has(id)) return
+  const p = PARTNERS[id]
+  if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) return
+  warming.add(id)
+  try {
+    const r = await partnerPanel.probeVoice(p)
+    if (r === 'voice' || r === 'novoice') noteVoice(id, r === 'voice')
+    console.log(`[watson] agent page ready (${r})`)
+  } finally {
+    warming.delete(id)
+  }
+}
+function noteVoice(id: string, has: boolean) {
+  const cur = store.state.agentVoice ?? {}
+  if (cur[id] !== has) store.set({ agentVoice: { ...cur, [id]: has } })
+}
 
 const CALL_WHY: Record<'signin' | 'novoice' | 'gone' | 'mic', (n: string) => string> = {
-  signin: (n) => `Sign in to ${n} once to call it.`,
-  novoice: (n) => `${n}’s voice mode isn’t on its site right now.`,
+  signin: (n) => `Sign in to ${n} once to call it, and it stays signed in.`,
+  novoice: (n) => `${n} has no voice mode on its website. Type to it, or use the mic.`,
   gone: (n) => `${n}’s page closed before the call started.`,
   mic: () => 'Watson needs the microphone: System Settings → Privacy & Security → Microphone.',
 }
@@ -2248,10 +2263,12 @@ async function startAgentCall(id: PartnerId) {
     if (mic === 'denied' || mic === 'restricted') return fail('mic')
     if (mic !== 'granted' && !(await systemPreferences.askForMediaAccess('microphone'))) return fail('mic')
   }
+  if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) return fail('signin')
   const r = await partnerPanel.startCall(p, (step) => {
     const c = store.state.agentCall
     if (c?.at !== at) return
     if (step === 'live') {
+      noteVoice(id, true)
       store.set({ agentCall: { ...c, step: 'live', since: Date.now() } })
       console.log('[watson] agent call live')
     } else {
@@ -2261,14 +2278,7 @@ async function startAgentCall(id: PartnerId) {
     }
   })
   if (!r.ok) {
-    if (r.why === 'novoice' && store.state.agentCall?.at === at) {
-      // No voice mode on its site: talk through Watson's mic and voice instead, the agent still doing the thinking.
-      store.set({ agentCall: null })
-      agentVoiceLoop = id
-      console.log('[watson] agent has no web voice mode: talking through Watson’s mic')
-      startAgentListen(id)
-      return
-    }
+    if (r.why === 'novoice') noteVoice(id, false)
     fail(r.why)
   }
 }
@@ -2308,14 +2318,10 @@ function onHubKey(id: 'watson' | PartnerId) {
     return onHotkey('live')
   }
   if (store.state.agentCall?.id === id) return void endAgentCall()
-  if (agentVoiceLoop === id) {
-    agentVoiceLoop = null
-    relistenFor = null
-    if (listening) stopListening(true)
-    stopSpeech()
-    return
-  }
-  agentVoiceLoop = null
+  // Its ear is open (a site with no voice mode): the key again closes it.
+  if (agentListen === id && store.state.phase === 'listening') return stopListening(true)
+  // A site with no voice mode: the key gives the notch's ear to that agent instead (your words go into its chat).
+  if (store.state.agentVoice?.[id] === false) return void startAgentListen(id)
   void startAgentCall(id)
 }
 
@@ -2657,7 +2663,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   // Whether the dashboard hangs from the pill, measured with the old shape (after saving, it reads against the new one).
   const homeWasAttached = 'pillShape' in patch && patch.pillShape !== prev.pillShape ? homeAttachedNow() : false
   const next = updateSettings(patch)
-  if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey || next.toolboxHotkey !== prev.toolboxHotkey || next.agentKeys !== prev.agentKeys || JSON.stringify(chosenPartners(next)) !== JSON.stringify(chosenPartners(prev))) registerHotkeys()
+  if (next.hotkey !== prev.hotkey || next.reviewHotkey !== prev.reviewHotkey || next.toolboxHotkey !== prev.toolboxHotkey || next.agentKeys !== prev.agentKeys || JSON.stringify(chosenPartners(next)) !== JSON.stringify(chosenPartners(prev)) || JSON.stringify(next.agents) !== JSON.stringify(prev.agents) || JSON.stringify(next.hiddenDesks) !== JSON.stringify(prev.hiddenDesks)) setTimeout(registerHotkeys, 50)
   configureHelper(next)
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
@@ -2737,15 +2743,13 @@ function registerHotkeys() {
       bad.push(s.toolboxHotkey)
     }
   }
-  // The hub: Option+1 talks to Watson, Option+2–6 call ChatGPT, Claude Duet, Gemini, Grok, Perplexity in the notch (the
-  // same key again hangs up).
+  // Option+1 talks to Watson; Option+2, +3… call your agents in your list's order (the same key again hangs up).
   const agentKeys: string[] = []
   if (s.agentKeys !== false)
-    for (const h of HUB) {
-      const accel = hubKey(h.key)
+    for (const [accel, id] of [['Alt+1', 'watson'] as const, ...chosenPartners(s).map((id, i) => [agentKey(i), id] as const)]) {
       if ([s.hotkey, s.reviewHotkey, s.toolboxHotkey].includes(accel)) continue
       try {
-        if (globalShortcut.register(accel, () => onHubKey(h.id))) agentKeys.push(accel)
+        if (globalShortcut.register(accel, () => onHubKey(id))) agentKeys.push(accel)
         else bad.push(accel)
       } catch {
         bad.push(accel)
@@ -3299,12 +3303,6 @@ function armCollapse() {
 
 function afterSpeech() {
   if (responding) return
-  // A voice talk with an agent that has no voice mode of its own: its answer was read out, now it's your turn again.
-  if (relistenFor) {
-    const id = relistenFor
-    relistenFor = null
-    setTimeout(() => agentVoiceLoop === id && store.state.phase === 'idle' && startAgentListen(id), 250)
-  }
   const wasDelivering = attention.delivering
   attention.delivering = false
   if (!wasDelivering) attention.touch()
@@ -7252,6 +7250,7 @@ function registerIpc() {
     store.set({ draft: null, expanded: false, parked: null })
     void askPartner(id as PartnerId, text.slice(0, 4000))
   })
+  ipcMain.on('agent:warm', (_e, id: unknown) => typeof id === 'string' && id in PARTNERS && void warmAgent(id as PartnerId))
   ipcMain.on('agent:listen', (_e, id: unknown) => {
     if (typeof id !== 'string' || !(id in PARTNERS)) return
     store.set({ draft: null, expanded: false })
@@ -7388,6 +7387,30 @@ function registerIpc() {
   })
   // Your AI team (AI agents → Team): which AIs Watson may use, and which show on the page.
   const team = () => teamRows(getSettings().agents, getSettings().hiddenDesks ?? [])
+  // Your agents (one ordered list): Today's row, the typing box, Settings and the AI agents page all save it here. An agent
+  // added shows its desk on the AI agents page (and Watson may hand work to that AI); one taken away hides its desk.
+  ipcMain.handle('agents:set', async (_e, list: unknown) => {
+    if (!Array.isArray(list)) return
+    const next = chosenPartners({ partnerAgents: list })
+    const before = chosenPartners(getSettings())
+    let s = getSettings()
+    let hidden = s.hiddenDesks ?? []
+    for (const id of next.filter((x) => !before.includes(x))) {
+      const desk = DESK_OF[id]
+      const base = desk === 'claude-duet' ? 'claude' : desk
+      if (s.agents.some((a) => a.id === base) && !s.agents.find((a) => a.id === base)?.enabled) {
+        setSettings(setUsed(s.agents, s.defaultAgent, base, true, await installedAssistants()))
+        s = getSettings()
+      }
+      hidden = setShown(hidden, desk, true)
+    }
+    for (const id of before.filter((x) => !next.includes(x))) {
+      const desk = DESK_OF[id]
+      if (!next.some((x) => DESK_OF[x] === desk)) hidden = setShown(hidden, desk, false)
+    }
+    setSettings({ partnerAgents: next, hiddenDesks: hidden })
+    console.log(`[watson] your agents: ${next.length}`)
+  })
   ipcMain.handle('team:get', () => team())
   ipcMain.handle('team:use', async (_e, id: unknown, on: unknown) => {
     const s = getSettings()
@@ -8771,7 +8794,7 @@ function startConnections() {
     widgetsText: widgetsForApps,
     // Agent modes (Claude Duet) share their app's connectors: listed once, under the app.
     agents: () => getSettings().agents.filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.name })),
-    partners: () => partnersNow().map((id) => ({ id, ...(getSettings().agentKeys !== false && hubKeyOf(id) ? { key: hubKeyOf(id) } : {}) })),
+    partners: () => partnersNow().map((id, i) => ({ id, ...(getSettings().agentKeys !== false ? { key: agentKeyLabel(i) } : {}) })),
     partnerSignedIn: async (id) => {
       const p = partnerOf(id)
       return p ? agentSignedIn(p) : null
@@ -8924,6 +8947,15 @@ app.whenReady().then(() => {
     if (store.state.parked && draftExpired(store.state.parked.text, store.state.parked.at)) store.set({ parked: null })
   }, 10 * 60_000)
   createTray()
+  // Once: your agents become one ordered list (the ones beside Watson, then the AIs shown on your AI agents page).
+  {
+    const s0 = getSettings()
+    if (!s0.agentsListed) {
+      const team = withModes(s0.agents).map((a) => ({ id: a.id }))
+      // (Test profiles start empty, so the notch has no doors until a test adds them.)
+      updateSettings({ partnerAgents: process.env.WATSON_FAKE_OS ? chosenPartners(s0) : seedAgents(chosenPartners(s0), team, s0.hiddenDesks ?? []), agentsListed: true })
+    }
+  }
   registerHotkeys()
   syncFromSettings(getSettings())
   store.set({ naturalVoice: neural.status })

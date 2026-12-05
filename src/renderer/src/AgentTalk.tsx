@@ -80,6 +80,18 @@ export function AgentTalkView({ s }: { s: UIState }) {
         </div>
       )}
       {t.step === 'failed' && <p className="at-why">{t.why}</p>}
+      {t.signin && (
+        <button
+          className="at-signin"
+          onClick={() => {
+            act('dismiss')
+            window.watson.partnerToggle(t.id)
+          }}
+        >
+          <AgentMark name={t.mark} size={16} />
+          Sign in to {t.name}
+        </button>
+      )}
 
       {done && (
         <footer className="at-foot">

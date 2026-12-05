@@ -2241,13 +2241,12 @@ async function threeAgents() {
   await overlay.evaluate(() => window.watson.agentPicker(true))
   await overlay.waitForSelector('.agent-picker .ap-tile', { timeout: 4000 })
   assert((await overlay.$$('.agent-picker .ap-tile')).length === 8, 'the picker does not list the eight agents')
-  // Three picks in order; a fourth is refused.
-  for (const name of ['Claude Duet', 'Dots', 'Grok Bot']) await overlay.click(`.ap-tile:has(.ap-name:text-is("${name}"))`)
-  await until(async () => ((await state()).partners?.length === 3 ? true : null), 4000)
-  assert(await until(async () => ((await overlay.$eval('.ap-tile:has(.ap-name:text-is("Muse"))', (el) => el.disabled)) ? true : null), 3000).catch(() => false), 'a fourth agent could still be picked')
+  // Four picks in order (your agents can be many); only the first three become doors in the notch.
+  for (const name of ['Claude Duet', 'Dots', 'Grok Bot', 'Muse']) await overlay.click(`.ap-tile:has(.ap-name:text-is("${name}"))`)
+  await until(async () => ((await state()).partners?.length === 4 ? true : null), 4000)
   await sleep(500)
   await shot('164-agents-picker')
-  assert(JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet","dots","grok"]', 'the agents are not in the order picked')
+  assert(JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet","dots","grok","muse"]', 'the agents are not in the order picked')
   await overlay.click('.ap-done')
   await until(async () => (!(await state()).agentPicker ? true : null), 3000)
   // Notch without a camera: the face, then the three doors; no + while three are there.
@@ -2395,11 +2394,12 @@ async function agentNews() {
   await home.waitForSelector('.pa-card:has(b:text-is("Dots")) .pa-face [data-texture="metal"]', { timeout: 6000 })
   await sleep(500)
   await winShot(home, '170-dashboard-personal-agents')
-  // Today: the agents sit together opposite Watson, in their order; one tap opens that agent and puts the dashboard away.
+  // Today: the agents sit together opposite Watson, in their order (each with its key); one tap opens that agent and puts
+  // the dashboard away.
   await goTab(home, 'Today')
   await home.waitForSelector('.tstack .tstack-agent', { timeout: 6000 })
-  const team = await home.$$eval('.tstack .tstack-agent', (els) => els.map((e) => e.getAttribute('aria-label')))
-  assert(JSON.stringify(team) === '["Open Dots","Open Claude Duet"]', `Today's team ${JSON.stringify(team)}`)
+  const team = await home.$$eval('.tstack .tstack-agent', (els) => els.map((e) => (e.getAttribute('aria-label') ?? '').split('.')[0]))
+  assert(JSON.stringify(team) === '["Open Dots (⌥2)","Open Claude Duet (⌥3)"]', `Today's team ${JSON.stringify(team)}`)
   const side = await home.evaluate(() => {
     const t = document.querySelector('.tstack').getBoundingClientRect()
     const f = document.querySelector('.today-hero .today-face, .today-hero .orb')?.getBoundingClientRect()
@@ -2417,7 +2417,7 @@ async function agentNews() {
   )
   assert(reach.length === 2 && reach.every(Boolean), `an agent can't be reached on its own: ${JSON.stringify(reach)}`)
   // Its pencil opens a look editor like Watson's: the agent big on top, tiles for each choice, saved at once.
-  await home.hover('.tstack-slot:has([aria-label="Open Claude Duet"])')
+  await home.hover('.tstack-slot:has([aria-label^="Open Claude Duet"])')
   await home.click('.tstack-pen[aria-label="Edit how Claude Duet looks"]')
   await home.waitForSelector('.agent-editor .agent-stage', { timeout: 4000 })
   await home.click('.agent-editor .fe-tile[aria-label="Buddy"]')
@@ -2429,10 +2429,10 @@ async function agentNews() {
   await winShot(home, '170c-agent-editor')
   await home.keyboard.press('Escape')
   await until(async () => (!(await home.$('.agent-editor')) ? true : null), 3000)
-  const ring = await home.evaluate(() => getComputedStyle(document.querySelector('.tstack-slot:has([aria-label="Open Claude Duet"]) .tstack-face')).boxShadow)
+  const ring = await home.evaluate(() => getComputedStyle(document.querySelector('.tstack-slot:has([aria-label^="Open Claude Duet"]) .tstack-face')).boxShadow)
   assert(ring === 'none', `a buddy has a ring: ${ring}`)
   await winShot(home, '170b-today-team')
-  await home.click('.tstack-agent[aria-label="Open Claude Duet"]')
+  await home.click('.tstack-agent[aria-label^="Open Claude Duet"]')
   await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.open ? true : null), 6000)
   assert(await until(async () => (home.isClosed() ? true : null), 4000).catch(() => false), 'the dashboard stayed open over the agent’s chat')
   await app.evaluate(() => globalThis.__watsonPartner.close())
@@ -2565,8 +2565,8 @@ async function agentTalkFlow() {
   await app.evaluate(() => globalThis.__watsonPartner.close())
   await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
   // Option+1 (the first agent's own shortcut): the notch listens for Claude; pressed again, it sends what was said.
-  // Claude Duet's hub key is Option+3 (1 Watson, 2 ChatGPT, 3 Claude Duet…).
-  assert((await state()).partners[0]?.key === '⌥3', 'no hub shortcut on Claude Duet')
+  // Your first agent's key is Option+2 (Option+1 is Watson).
+  assert((await state()).partners[0]?.key === '⌥2', 'no shortcut on the first agent')
   await app.evaluate(() => globalThis.__watsonAgentKey(0))
   await overlay.waitForSelector('.island .agent-talk.at-listening', { timeout: 4000 })
   await helper('/partial', { text: 'which of those can I move' })
@@ -2601,8 +2601,8 @@ async function agentTalkFlow() {
     await goTab(home, 'Connections')
     await home.waitForSelector('.team-card.watson .team-app:has-text("Reminders")', { timeout: 6000 })
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .cx-chip:has-text("Gmail")', { timeout: 6000 })
-    // Hub keys: Claude Duet is Option+3; Dots (ChatGPT's agent mode) has no key of its own (Option+2 is ChatGPT).
-    await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .pa-key:text-is("⌥3")', { timeout: 6000 })
+    // Keys follow the order of your agents: Claude Duet first (Option+2), Dots next (Option+3).
+    await home.waitForSelector('.team-card:has(b:text-is("Dots")) .pa-key:text-is("⌥3")', { timeout: 6000 })
     assert(!(await home.$('.cx-agent:has(header b:text-is("Claude"))')), 'Claude shown twice (its card and Claude Duet’s)')
     // Signed in or not is read from the agent's own saved login (a stand-in session cookie in the test profile).
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .team-sign:has-text("Not signed in") .team-signin', { timeout: 6000 })
@@ -3988,7 +3988,8 @@ await scenario('AI agents room: a personal agent’s buddy at its desk, and its 
   // A personal agent's buddy sits at its AI's desk, with its key; its computer shows both.
   await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['grok'] }))
   await win.waitForSelector('.desk[data-agent="grok"] .desk-buddy .buddy, .desk[data-agent="grok"] .desk-buddy svg', { timeout: 5000 })
-  assert((await win.textContent('.desk[data-agent="grok"] .desk-key')).includes('⌥1'), 'no key on the desk')
+  // Your first agent's key is Option+2 (Option+1 is Watson).
+  assert((await win.textContent('.desk[data-agent="grok"] .desk-key')).includes('⌥2'), 'no key on the desk')
   await win.$eval('.desk[data-agent="grok"]', (el) => el.scrollIntoView({ block: 'center' }))
   await sleep(300)
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28f-agent-buddy.png') })
@@ -4003,24 +4004,19 @@ await scenario('AI agents room: a personal agent’s buddy at its desk, and its 
   await until(async () => (cw.isClosed() ? true : null), 4000)
   assert(await app.evaluate(() => globalThis.__watsonDesk?.shown() === null), 'the site stayed over the dashboard')
   await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: [] }))
-  // Choose AIs: one switch hides Grok's desk (Watson still uses it), another lets Watson use Gemini (a desk appears).
+  // Choose AIs = your agents (the same list as Settings): switching Gemini on adds it (its desk appears), off takes it away.
   await win.click('.team-btn')
-  await win.waitForSelector('.team-sheet .team-row[data-agent="grok"]', { timeout: 4000 })
+  await win.waitForSelector('.team-sheet .agents-list .al-row', { timeout: 4000 })
   if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28h-team.png') })
-  await win.click('.team-row[data-agent="grok"] .team-switch:nth-of-type(2) i')
-  await until(async () => ((await win.$('.room-floor .desk[data-agent="grok"]')) ? null : true), 4000)
-  assert((await overlay.evaluate(async () => (await window.watson.getSettings()).agents.find((a) => a.id === 'grok')?.enabled)) === true, 'hiding the desk turned Grok off')
-  const geminiWas = await win.$eval('.team-row[data-agent="gemini"] .team-switch input', (el) => el.checked)
-  await win.click('.team-row[data-agent="gemini"] .team-switch i')
-  await until(async () => ((await win.$eval('.team-row[data-agent="gemini"] .team-switch input', (el) => el.checked)) !== geminiWas ? true : null), 4000)
-  if (!geminiWas) await win.waitForSelector('.room-floor .desk[data-agent="gemini"]', { timeout: 4000 })
-  // Put both back as they were.
-  await win.click('.team-row[data-agent="gemini"] .team-switch i')
-  await win.click('.team-row[data-agent="grok"] .team-switch:nth-of-type(2) i')
-  await win.waitForSelector('.room-floor .desk[data-agent="grok"]', { timeout: 4000 })
+  await win.click('.team-sheet .al-row.off:has(b:text-is("Gemini")) .al-switch i')
+  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).partners?.some((p) => p.id === 'gemini') ? true : null), 4000)
+  await win.waitForSelector('.room-floor .desk[data-agent="gemini"]', { timeout: 4000 })
+  await win.waitForSelector('.team-sheet .al-row:not(.off):has(b:text-is("Gemini")) .al-key', { timeout: 3000 })
+  await win.click('.team-sheet .al-row:not(.off):has(b:text-is("Gemini")) .al-switch i')
+  await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).partners?.some((p) => p.id === 'gemini') ? true : null), 4000)
   await win.keyboard.press('Escape')
   await until(async () => ((await win.$('.team-sheet')) ? null : true), 3000)
-  return 'Grok Bot’s buddy at the Grok desk with ⌥1; its computer opened grok.com with the buddy in the title bar, and closing put the page away; Choose AIs hid and showed a desk and switched Gemini on and off'
+  return 'Grok Bot’s buddy at the Grok desk with ⌥2; its computer opened grok.com with the buddy in the title bar, and closing put the page away; Choose AIs (your agents) added Gemini with its key and desk, and took it away'
 }, { keep: true })
 
 await scenario('Watson window: chat history and hand-offs', async () => {
@@ -5500,8 +5496,11 @@ await scenario('Settings window', async () => {
   await win.setViewportSize({ width: 640, height: 1800 }).catch(() => {})
   await sleep(500)
   await win.screenshot({ path: path.join(shots, '20-settings.png'), fullPage: true })
-  const agents = await win.$$eval('.group:has(h2:text-is("AI apps")) .row-label span', (els) => els.map((e) => e.textContent))
-  assert(agents.includes('Grok') && agents.includes('Claude') && agents.includes('Microsoft Copilot'), `agents: ${agents.join(', ')}`)
+  // Your agents (one list, the same as Today and the AI agents page), then the other AI apps (each once).
+  const mine = await win.$$eval('.group:has(h2:text-is("Your agents")) .al-name b', (els) => els.map((e) => e.textContent))
+  assert(['ChatGPT', 'Dots', 'Claude', 'Claude Duet', 'Grok Bot'].every((n) => mine.includes(n)), `your agents: ${mine.join(', ')}`)
+  const agents = await win.$$eval('.group:has(h2:text-is("Other AI apps")) .row-label span', (els) => els.map((e) => e.textContent))
+  assert(agents.includes('Microsoft Copilot') && !agents.includes('Claude'), `agents: ${agents.join(', ')}`)
   assert(!agents.some((a) => /\(web\)/.test(a)) && new Set(agents).size === agents.length, `duplicate agents: ${agents.join(', ')}`)
   // Home city is an optional override: empty means wherever the Mac is.
   const city = win.locator('.group:has(h2:text-is("Widgets")) .row:has-text("Home city") input')

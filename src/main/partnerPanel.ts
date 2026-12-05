@@ -7,7 +7,7 @@
 // Loaded only while used: hidden for IDLE_MS = the page is dropped (the sign-in stays in the partition).
 import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
 import path from 'node:path'
-import { partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+import { partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
 
 const squashed = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -49,21 +49,27 @@ export function sitePartition(name: string): string {
   ready.add(name)
   return name
 }
-const partition = (p: Partner): string => sitePartition(`persist:partner-${p.id}`)
+const partition = (p: Partner): string => sitePartition(partitionOf(p.id))
 
 /** The cookie each agent's site keeps while you're signed in (names only; their values are never read or logged). */
 const SESSION_COOKIES: Record<string, RegExp> = {
   duet: /^sessionKey$/,
+  claude: /^sessionKey$/,
   dots: /^__Secure-next-auth\.session-token(\.\d+)?$/,
+  chatgpt: /^__Secure-next-auth\.session-token(\.\d+)?$/,
   grok: /^sso(-rw)?$/,
+  gemini: /^(__Secure-[13]PSID|SID)$/,
+  perplexity: /^__Secure-next-auth\.session-token(\.\d+)?$/,
 }
+/** Where an agent's sign-in cookie lives when it isn't the site's own host (Gemini's is Google's). */
+const COOKIE_HOST: Record<string, string> = { gemini: 'google.com', perplexity: 'perplexity.ai' }
 /**
  * Whether you're signed in to an agent in its own panel: its site's session cookie is in the agent's partition and not
  * expired (null: can't tell, e.g. an agent whose cookie isn't known). Read only; nothing is sent anywhere.
  */
 export async function agentSignedIn(p: Partner): Promise<boolean | null> {
   try {
-    const host = new URL(p.url).hostname
+    const host = COOKIE_HOST[p.id] ?? new URL(p.url).hostname
     const all = await session.fromPartition(partition(p)).cookies.get({})
     const now = Date.now() / 1000
     const mine = all.filter((c) => (c.domain ?? '').replace(/^\./, '').endsWith(host.replace(/^www\./, '')) && (!c.expirationDate || c.expirationDate > now))
@@ -667,6 +673,37 @@ export class PartnerPanel {
     return { ok: true }
   }
 
+  /**
+   * Loads the agent's page hidden (so a call or a question starts fast) and looks for its own voice-mode button without
+   * pressing it: 'voice' = it has one, 'novoice' = its site has none, 'nobox' = no chat at all (signed out).
+   */
+  async probeVoice(p: Partner): Promise<'voice' | 'novoice' | 'nobox' | 'gone'> {
+    const win = this.ensureWin(p)
+    if (!win.isVisible()) {
+      const [w, h] = win.getContentSize()
+      if (w < 360 || h < 500) {
+        const from = this.from()
+        win.setResizable(true)
+        win.setBounds({ x: Math.round(from.x), y: Math.round(from.y), width: 400, height: 720 })
+        win.setResizable(false)
+      }
+    }
+    this.ensureView(p, false)
+    this.fit()
+    const pg = this.pages.get(p.id)
+    const wc = pg?.view.webContents
+    if (!pg || !wc || wc.isDestroyed()) return 'gone'
+    if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
+    let got: unknown = 'novoice'
+    for (let i = 0; i < 8 && !wc.isDestroyed(); i++) {
+      got = await wc.executeJavaScript(VOICE_FIND, true).catch(() => 'novoice')
+      if (got === 'voice') break
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    if (this.pages.get(p.id) === pg && !pg.asking && !this.looking(p.id)) this.dropLater(p.id)
+    return got === 'voice' || got === 'nobox' ? got : 'novoice'
+  }
+
   /** Hangs up: the site's own end button, then every mic track stops and the page loses the mic. */
   async endCall(): Promise<void> {
     const c = this.call
@@ -777,6 +814,14 @@ const VOICE_START = `(() => {
   window.__wv.on = true
   want.click()
   return 'clicked'
+})()`
+
+/** Whether the site has its own voice-mode button (never pressed here). */
+const VOICE_FIND = `(() => {
+  ${VOICE_LABEL}
+  const box = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]')
+  const has = buttons().some((b) => { const l = label(b); return /(speech-button|voice[- ]?mode|start voice|use voice|enter voice|voice chat|talk (to|with)|start (a )?call|voice conversation)/.test(l) && !/(dictat|transcri|end|stop|exit|close)/.test(l) })
+  return has ? 'voice' : box ? 'novoice' : 'nobox'
 })()`
 
 /** In a call: the site shows a control that ends it, or the mic it opened for the call is still live. */

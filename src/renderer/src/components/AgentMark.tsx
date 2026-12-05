@@ -51,6 +51,22 @@ const DUET_DRAW = (
   </>
 )
 
+/** Dots, ChatGPT's agent: three glowing dots in a gentle arc on black (never ChatGPT's own knot, so the two read apart). */
+const DOTS_DRAW = (
+  <>
+    <defs>
+      <radialGradient id="am-dots-glow" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stopColor="#FFFFFF" />
+        <stop offset="0.6" stopColor="#7CF2C9" />
+        <stop offset="1" stopColor="#10A37F" />
+      </radialGradient>
+    </defs>
+    <circle cx="6.2" cy="14.2" r="2.6" fill="url(#am-dots-glow)" />
+    <circle cx="12" cy="10.4" r="3" fill="url(#am-dots-glow)" />
+    <circle cx="17.8" cy="14.2" r="2.6" fill="url(#am-dots-glow)" />
+  </>
+)
+
 /** Muse's app icon (the owner's picture): a thick blue scribble "M" on white, darker at the start, brighter at the tail. */
 const MUSE_DRAW = (
   <>
@@ -69,6 +85,7 @@ const MARKS: Record<string, Mark> = {
   claude: { icon: siClaude, bg: '#D97757', fg: '#FFFFFF' },
   grokbot: { icon: siClaude, bg: '#141414', fg: '#FFFFFF', scale: 1, draw: GROKBOT_DRAW },
   duet: { icon: siClaude, bg: '#F9F8F6', fg: '#DB7859', scale: 0.9, draw: DUET_DRAW },
+  dots: { icon: siClaude, bg: '#0D0D0D', fg: '#FFFFFF', scale: 1, draw: DOTS_DRAW },
   gemini: { icon: siGooglegemini, bg: '#FFFFFF', fg: '#8E75B2', gradient: ['#4796E3', '#9177C7', '#D96570'] },
   perplexity: { icon: siPerplexity, bg: '#0B1F21', fg: '#20B8CD' },
   deepseek: { icon: siDeepseek, bg: '#FFFFFF', fg: '#4D6BFE' },
@@ -98,7 +115,7 @@ const keyOf = (name: string) => {
   if (/^meta ai\b/i.test(name.trim())) return 'metaai'
   if (/^claude[\s-]duet\b/i.test(name.trim())) return 'duet'
   if (/^grok[\s-]?bot\b/i.test(name.trim())) return 'grokbot'
-  if (/^dots\b/i.test(name.trim())) return 'openai'
+  if (/^dots\b/i.test(name.trim())) return 'dots'
   const k = name.toLowerCase().split(/[\s(]/)[0]
   return k === 'microsoft' ? 'copilot' : k === 'mistral' ? 'le' : k
 }
