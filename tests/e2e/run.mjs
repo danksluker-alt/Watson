@@ -1767,7 +1767,10 @@ await scenario('Files tab: add, categorize, open, send to an AI, remove, re-link
   await win.click('.file-tile.missing .file-act.primary')
   await until(async () => !(await win.$('.file-tile.missing')), 3000)
   // Gone with nothing found: Re-link… opens the picker.
-  const resume = (await overlay.evaluate(() => window.watson.files.list())).files.find((f) => f.name === 'Alex Doe Resume.pdf')
+  // The resume comes from "Send my resume to Claude"; added here when this runs on its own.
+  const listed = () => overlay.evaluate(() => window.watson.files.list()).then((l) => l.files.find((f) => f.name === 'Alex Doe Resume.pdf'))
+  if (!(await listed())) await overlay.evaluate((p) => window.watson.files.add([p]), makeFile('Alex Doe Resume.pdf'))
+  const resume = await listed()
   const elsewhere = path.join(docs, 'Alex Doe Resume (2).pdf')
   fs.renameSync(resume.path, elsewhere)
   await helper('/spotlight', { paths: [] })
@@ -2526,12 +2529,14 @@ await scenario('Calendar: today, then add an event', async () => {
   await talk("What's on my calendar today?")
   await overlay.waitForSelector('.calendar-w .cal-event', { timeout: 10_000 })
   const n = (await overlay.$$('.calendar-w .cal-event')).length
+  await sleep(900) // the panel finishes growing first
   await shot('10-calendar')
   await reset()
   await talk('Add a dentist appointment to my calendar tomorrow at 3pm')
   await overlay.waitForSelector('.cal-event.highlight', { timeout: 10_000 })
   const added = (await helper('/state')).calendarAdds[0]
   assert(added?.title === 'Dentist', 'event not added')
+  await sleep(900) // the panel finishes growing first
   await shot('11-calendar-added')
   // Found again by a word from its title, weeks ahead by default.
   await reset()

@@ -20721,7 +20721,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
 .cal-logo.app {
   object-fit: contain;
 }
-.cal-group {
+h4.cal-group {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -21170,7 +21170,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   position: relative;
   min-width: 0;
 }
-.cal-event {
+.strip-event {
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -21188,7 +21188,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   transition: background 0.15s ease, opacity 0.2s ease, box-shadow 0.15s ease;
 }
 /* The calendar's colour as a rounded bar just inside the left edge. */
-.cal-event::before {
+.strip-event::before {
   content: '';
   position: absolute;
   left: 3px;
@@ -21198,7 +21198,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   border-radius: 2px;
   background: var(--c);
 }
-.cal-event b {
+.strip-event b {
   max-width: 100%;
   font-size: 12px;
   font-weight: 600;
@@ -21208,7 +21208,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cal-event span {
+.strip-event span {
   max-width: 100%;
   font-size: 11px;
   font-weight: 500;
@@ -21217,41 +21217,41 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cal-event .where {
+.strip-event .where {
   white-space: normal;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.cal-event.short {
+.strip-event.short {
   justify-content: center;
   padding-top: 0;
   padding-bottom: 0;
 }
-.cal-event.past {
+.strip-event.past {
   opacity: 0.55;
 }
-.cal-event:hover {
+.strip-event:hover {
   background: color-mix(in srgb, var(--c) 32%, rgba(28, 28, 32, 0.95));
 }
-.cal-event.on {
+.strip-event.on {
   background: color-mix(in srgb, var(--c) 75%, #000);
   opacity: 1;
 }
-.cal-event.on::before {
+.strip-event.on::before {
   background: #fff;
 }
-.cal-event.on b,
-.cal-event.on span {
+.strip-event.on b,
+.strip-event.on span {
   color: #fff;
 }
-.cal-event.dragging {
+.strip-event.dragging {
   z-index: 3;
   opacity: 0.95;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   cursor: grabbing;
 }
-.cal-event:focus-visible {
+.strip-event:focus-visible {
   outline: 2px solid rgba(var(--accent-rgb), 0.8);
   outline-offset: 1px;
 }
@@ -21429,7 +21429,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   .ev-edit {
     animation: none;
   }
-  .cal-event {
+  .strip-event {
     transition: none;
   }
 }
