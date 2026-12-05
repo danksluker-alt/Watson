@@ -7272,6 +7272,16 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     assert((await cells()) === 'music,ai,weather,clock,agenda:2,reminders,news', `default grid ${await cells()}`)
     const rows = await home.$$eval('.hg-cell', (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
     assert(rows === 2, `${rows} rows`)
+    // Square widgets are perfect squares, and the whole grid shows (nothing cut off at the bottom).
+    const geo = await home.evaluate(() => {
+      const cells = [...document.querySelectorAll('.hg-cell:not(.span-2)')].map((e) => e.getBoundingClientRect())
+      const grid = document.querySelector('.hg-grid').getBoundingClientRect()
+      const page = document.querySelector('.home-scroll').getBoundingClientRect()
+      return { off: Math.max(...cells.map((r) => Math.abs(r.width - r.height))), w: Math.round(cells[0].width), spare: Math.round(page.bottom - grid.bottom) }
+    })
+    console.log(`  grid: ${JSON.stringify(geo)}`)
+    assert(geo.off <= 1, `widgets aren't square: ${JSON.stringify(geo)}`)
+    assert(geo.spare >= 0, `the grid is cut off: ${JSON.stringify(geo)}`)
     await winShot(home, '179t-today-grid')
     assert(!(await home.$('.tb-idea')), 'the reminder chip is still in the AI work card')
     // Press and hold a card (Up next is itself a button): its menu opens there, and the card's own click doesn't fire.

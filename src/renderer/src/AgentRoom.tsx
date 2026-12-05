@@ -1059,6 +1059,10 @@ export function ComputerWindow({ deskId }: { deskId: string }) {
   useEffect(() => {
     if (d) document.title = `${d.name}’s computer`
   }, [d?.name])
+  // That AI was taken off the team while its window was open: nothing to show, so the window goes.
+  useEffect(() => {
+    if (s && agents.length && !d) window.close()
+  }, [s, agents.length, d])
   if (!s || !d) return <div className="ag-window-empty" />
   return <Computer windowed d={d} agent={agents.find((a) => a.id === d.id)} jobs={allJobs} s={s} onClose={() => window.close()} closing={false} now={now} role={roles[d.id]} mine={mine} />
 }

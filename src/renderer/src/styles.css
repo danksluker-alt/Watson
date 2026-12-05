@@ -30035,3 +30035,34 @@ button.tb-card.hg-card {
   height: var(--ph, 580px);
   max-height: var(--ph, 580px);
 }
+
+/* Switching pages, smoothly: the page is laid out at its final height at once (--page-h) and cross-fades in; only the
+   panel's edge and the bottom row glide (--ph), so nothing inside stretches or squeezes while the panel resizes.
+   --chrome = the top bar plus the bottom row. */
+.home-frame {
+  --chrome: 94px;
+}
+.home-frame[data-attached='notch'] {
+  --chrome: 92px;
+}
+.home-main > .home-scroll.fit,
+.home-main > .home-scroll.tool-scroll {
+  flex: none;
+  height: calc(var(--page-h, 580px) - var(--chrome));
+}
+/* Today's widgets are perfect squares: a row is exactly as tall as a column is wide (a wide one is two squares and a
+   gap). The grid keeps that whatever the page's height. */
+.hg {
+  container-type: inline-size;
+  height: auto;
+}
+.home-scroll.fit .toolbox.home-cards > .hg {
+  flex: none;
+}
+.hg-grid {
+  height: auto;
+  grid-template-rows: repeat(2, calc((100cqw - 30px) / 4));
+}
+.home-scroll.fit .toolbox.home-cards {
+  flex: none;
+}

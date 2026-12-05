@@ -609,7 +609,7 @@ export function HomePage() {
     <div
       className={`home-frame${animClass}${tabTalking ? ' talking' : ''}`}
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
-      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px`, '--ph': `${panelH}px`, '--tab-h': `${tabDepth}px` } as React.CSSProperties}
+      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px`, '--ph': `${panelH}px`, '--page-h': `${targetH}px`, '--tab-h': `${tabDepth}px` } as React.CSSProperties}
     >
       {/* A notch's flared shoulders where it meets the screen's top edge. */}
       <span className="home-notch-flare left" aria-hidden />

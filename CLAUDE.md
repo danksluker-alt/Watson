@@ -1815,3 +1815,7 @@
   Square, Move and edit, Add, Remove), the pointer is captured at the hold so moving on drags; right-click = the menu; a hold
   swallows only its own click. Soft light: plain cards get a top radial light, the lit dock item a glow, the notch panel a
   hairline on its lower rim (never the top).
+- Smooth page switches: fit and tool pages are laid out at their final height at once (`--page-h` = the target, minus
+  `--chrome` 92/94) while only the panel's edge and bottom row glide (`--ph`): nothing stretches mid-resize. Today's grid
+  rows are `calc((100cqw - 30px) / 4)` (container query on `.hg`): exact squares (e2e checks w = h and nothing cut off).
+  A computer window whose AI left the team closes itself.
