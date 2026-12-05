@@ -562,8 +562,11 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   wait for your OK on Watson's card. The entry (`out/main/mcp.js`, run by Watson's own binary with
   `ELECTRON_RUN_AS_NODE=1`) talks to the running Watson over an owner-only socket in its data folder
   with a random token rotated each launch. Off by default; local only.
-- **Each AI's own website on its computer (dashboard → AI agents → Hand-offs).** Click a desk and its computer shows the
-  real site (claude.ai, chatgpt.com, grok.com…) signed in as you, drawn at its desktop layout to fit; ‹ and ↻ to go back or
+- **Each AI itself on its computer (dashboard → AI agents → Hand-offs).** Click a desk and its computer shows the real
+  thing. An AI you use as a Mac app (Grok Bot, the Claude app, ChatGPT…) appears as a live picture of its own window,
+  updated about once a second; click it to jump into the app. (It needs Screen Recording; if that's off, the screen has a
+  **Turn it on** button. If the app is closed, **Open Grok Bot** starts it behind your windows.) An AI you use on the web
+  shows its real site (claude.ai, chatgpt.com, grok.com…) signed in as you, drawn at its desktop layout to fit; ‹ and ↻ to go back or
   reload; **Activity** shows what Watson asked it; **Open app** opens the real Mac app (or the site in your browser). Sign in
   once: a personal agent's site shares its sign-in with its notch door. A personal agent's buddy sits at its AI's desk,
   with its key (⌥1…). Watson never reads these pages.

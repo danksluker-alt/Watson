@@ -7616,8 +7616,35 @@ function registerIpc() {
   ipcMain.handle('desk:site', (_e, deskId: unknown) => {
     if (typeof deskId !== 'string') return null
     const agents = withModes(getSettings().agents)
-    const site = deskSite({ id: deskId, url: agents.find((a) => a.id === deskId)?.url }, partnersNow(), agents.map((a) => a.id))
-    return site ? { host: site.host, partner: site.partner } : null
+    const agent = agents.find((a) => a.id === deskId)
+    // A Mac app (Grok Bot, the Claude app…) is shown as itself: a live picture of its own window.
+    if (agent?.kind === 'app' && agent.bundleId) return { kind: 'app', host: agent.name, partner: null }
+    const site = deskSite({ id: deskId, url: agent?.url }, partnersNow(), agents.map((a) => a.id))
+    return site ? { kind: 'web', host: site.host, partner: site.partner } : null
+  })
+  // The live picture of a Mac app's window on its desk's computer. Shown only on that screen: never kept, logged or
+  // sent to a model. It never asks for Screen Recording by itself (the card has a button for that).
+  let deskFrameBusy = false
+  ipcMain.handle('desk:frame', async (e, deskId: unknown) => {
+    if (BrowserWindow.fromWebContents(e.sender) !== homeWin || typeof deskId !== 'string' || deskFrameBusy) return { busy: true }
+    const agent = withModes(getSettings().agents).find((a) => a.id === deskId)
+    if (agent?.kind !== 'app' || !agent.bundleId) return { error: 'other' }
+    deskFrameBusy = true
+    try {
+      const r = await helper.request<{ image: string; width: number; height: number; title?: string }>('screen.capture', { bundleId: agent.bundleId, maxSide: 1800, quality: 0.75, ask: false }, 8_000)
+      return { image: `data:image/jpeg;base64,${r.image}`, width: r.width, height: r.height, title: r.title ?? '' }
+    } catch (err) {
+      return { error: deskFrameError(String((err as Error)?.message ?? err)) }
+    } finally {
+      deskFrameBusy = false
+    }
+  })
+  // "Open Grok Bot" on a computer whose app isn't running: launched behind your windows, so the picture can start.
+  ipcMain.on('desk:launch', (_e, deskId: unknown) => {
+    const a = withModes(getSettings().agents).find((x) => x.id === String(deskId))
+    if (a?.kind !== 'app' || !a.bundleId) return
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`launch:${a.bundleId}`)
+    execFile('/usr/bin/open', ['-g', '-b', a.bundleId], () => undefined)
   })
   ipcMain.on('desk:place', (_e, r: unknown) => {
     const rect = deskRect(r)
@@ -7716,6 +7743,14 @@ function registerIpc() {
     helper.ready ? helper.request<PermissionStatus>('permissions.request', { screen: true }, 120_000) : null,
   )
   ipcMain.on('helper:openPrivacy', (_e, pane: string) => openPrivacy(pane))
+}
+
+/** Why a desk's app picture didn't come: the app is closed, its window is out of sight, or Screen Recording is off. */
+function deskFrameError(msg: string): 'closed' | 'hidden' | 'permission' | 'other' {
+  if (/Screen Recording/i.test(msg)) return 'permission'
+  if (/isn't open/i.test(msg)) return 'closed'
+  if (/window on screen|minimized/i.test(msg)) return 'hidden'
+  return 'other'
 }
 
 function openPrivacy(pane: string) {

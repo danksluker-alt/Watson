@@ -1651,6 +1651,11 @@
   reading (a notch-sized hidden view found no message box = 'signin'). Connections opens with "Your team" (`WatsonCard`: Mac
   apps from `BUILT_IN` with green dots, `WATSON_BEST`; `PartnerCard` per agent: `PARTNER_BEST`, key, links of its home AI app
   via `PARTNER_HOME`); `partnerLinksLine` tells the model which agent reaches which accounts (hand_to_agent description).
+- A Mac-app AI on its computer (`kind: 'app'`, e.g. Grok Bot = com.anysphere.sand, which has no website of its own):
+  `desk:site` says `kind: 'app'` and `AppScreen` (AgentRoom.tsx) polls `desk:frame` (helper `screen.capture {ask: false}`:
+  never prompts while polling; one at a time) every 0.9 s focused / 2.5 s not / 4 s hidden; picture shown only, never
+  kept or logged. Errors `closed` (button → `desk:launch` = `open -g -b`), `hidden`, `permission` (→ Screen Recording pane).
+  A click = `openAgent`. Web agents keep the website below.
 - The AI's real website on its computer (AI agents → Hand-offs, a desk click): `src/main/deskSites.ts` lays a
   `WebContentsView` over `.ag-site` (the page reports the rect: `desk:show/place/hide`, shown 380 ms after the computer
   rises, hidden on close/fold and when the Activity tab is picked). Pure rules `src/shared/deskSite.ts`: `deskSite` (a

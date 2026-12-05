@@ -3681,20 +3681,17 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   assert(!(await win.$('.agent-room.room-awake')), 'the room stayed awake after blur')
   // Its computer: the chats (Watson's and the app's own), each request as a conversation, tokens, one box.
   await win.click('.desk[data-agent="claude"]')
-  // It opens on Claude's own website on its screen (a page laid over the computer, signed in once), with a small
-  // browser bar; Activity is one tab away.
-  await win.waitForSelector('.ag-monitor .ag-site[data-host="claude.ai"]', { timeout: 5000 })
-  const siteOn = await until(async () => app.evaluate(() => (globalThis.__watsonDesk?.shown() === 'claude' && /\/partner/.test(globalThis.__watsonDesk.url() ?? '') ? true : null)), 8000).catch(() => false)
-  assert(siteOn, `the site didn't open on the computer: ${await app.evaluate(() => JSON.stringify([globalThis.__watsonDesk?.shown(), globalThis.__watsonDesk?.url()]))}`)
-  await win.waitForSelector('.ag-site.shown', { timeout: 8000 })
-  assert((await win.textContent('.ag-address')).includes('claude.ai'), 'no address')
-  if (process.env.E2E_SHOTS !== 'off') {
-    await withDeskSite(win)
-    await win.screenshot({ path: path.join(shots, '28a-agent-site.png') })
-  }
+  // Claude is a Mac app here: its computer shows the app itself, a live picture of its own window (never asking for
+  // Screen Recording by itself), with a live bar; a click brings the real app forward. Activity is one tab away.
+  await win.waitForSelector('.ag-monitor .ag-app[data-state="live"] .ag-app-shot img', { timeout: 8000 })
+  const caps = (await helper('/state')).captures.filter((c) => c.bundleId === 'com.anthropic.claudefordesktop')
+  assert(caps.length && caps.every((c) => c.ask === false), `app pictures: ${JSON.stringify(caps.slice(-2))}`)
+  assert(await win.$('.ag-browser.app .ag-live-dot'), 'no live bar')
+  assert(await app.evaluate(() => globalThis.__watsonDesk?.shown() === null), 'a website covered the app picture')
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28a-agent-app.png') })
+  await win.click('.ag-app-shot')
+  assert(await until(async () => app.evaluate(() => ((globalThis.__watsonOpened ?? []).some((x) => x === 'agent:com.anthropic.claudefordesktop') ? true : null)), 3000).catch(() => false), 'a click didn’t bring the app forward')
   await win.click('.ag-views button:has-text("Activity")')
-  // The site steps back at once (a native page would cover the activity).
-  await until(async () => app.evaluate(() => (globalThis.__watsonDesk?.shown() === null ? true : null)), 3000)
   // Activity opens on an overview: what it did today and this week, what you use it for, its recent chats.
   await win.waitForSelector('.ag-monitor .ag-overview .ag-stats', { timeout: 5000 })
   assert((await win.textContent('.ag-stats')).includes('tokens'), 'no token count')

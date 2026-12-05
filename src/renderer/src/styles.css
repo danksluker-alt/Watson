@@ -27346,3 +27346,91 @@ html[data-appearance='glass'] .satellite {
     width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* A Mac app on the computer's screen: a live picture of its own window, centred on a quiet desktop. */
+.ag-app {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  margin: 0 10px 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background:
+    radial-gradient(70% 60% at 50% 30%, rgba(var(--accent-rgb), 0.07), transparent 70%),
+    #0c0d12;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.ag-app-shot {
+  position: absolute;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.ag-app-shot img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 14px 40px rgba(0, 0, 0, 0.5);
+  user-select: none;
+  animation: ag-fade 0.3s ease both;
+}
+.ag-app[data-state='closed'] .ag-app-shot,
+.ag-app[data-state='hidden'] .ag-app-shot,
+.ag-app[data-state='permission'] .ag-app-shot {
+  opacity: 0.18;
+  filter: blur(3px);
+  pointer-events: none;
+}
+.ag-app-use {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(16, 17, 24, 0.82);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  color: var(--label);
+  font: 600 11.5px/1 -apple-system, system-ui, sans-serif;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+  pointer-events: none;
+}
+.ag-app-shot:hover .ag-app-use,
+.ag-app-shot:focus-visible .ag-app-use {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.ag-browser.app .ag-address {
+  margin: 0 30px;
+}
+.ag-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3ddc84;
+  box-shadow: 0 0 6px rgba(61, 220, 132, 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-app-shot img {
+    animation: none;
+  }
+}

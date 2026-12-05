@@ -874,7 +874,7 @@ async function handle(msg) {
       return reply(id, { app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit', title: w.title, url: w.url, lines: w.lines, matched: Boolean(hit) })
     }
     case 'screen.capture': {
-      log.captures.push({ bundleId: msg.bundleId, match: msg.match ?? null, maxSide: msg.maxSide, display: Boolean(msg.display) })
+      log.captures.push({ bundleId: msg.bundleId, match: msg.match ?? null, maxSide: msg.maxSide, display: Boolean(msg.display), ask: msg.ask ?? true })
       return reply(id, { image: TINY_JPEG, width: 1, height: 1, title: screens[msg.bundleId]?.[0]?.title ?? '', app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit' })
     }
     case 'widgets.list':

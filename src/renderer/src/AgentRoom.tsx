@@ -464,6 +464,89 @@ function SiteScreen({ desk, name, host, page, closing }: { desk: string; name: s
   )
 }
 
+type Frame = { image: string; width: number; height: number; title: string }
+type FrameError = 'closed' | 'hidden' | 'permission' | 'other'
+
+/**
+ * A Mac app (Grok Bot, the Claude app…) on the computer's screen: a live picture of its own window, about once a second
+ * while you look (slower when Watson isn't in front, none while the page is hidden). A click brings the real app forward.
+ * The picture is shown only here: never kept, logged or sent anywhere.
+ */
+function AppScreen({ desk, name, closing, onTitle }: { desk: string; name: string; closing: boolean; onTitle: (t: string) => void }) {
+  const [frame, setFrame] = useState<Frame | null>(null)
+  const [err, setErr] = useState<FrameError | null>(null)
+  const [launched, setLaunched] = useState(false)
+  useEffect(() => {
+    if (closing) return
+    let live = true
+    let t: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      const r = await window.watson.deskFrame(desk).catch(() => ({ error: 'other' as const }))
+      if (!live) return
+      if ('image' in r && r.image) {
+        setFrame({ image: r.image, width: r.width ?? 0, height: r.height ?? 0, title: r.title ?? '' })
+        setErr(null)
+        onTitle(r.title ?? '')
+      } else if ('error' in r && r.error) setErr(r.error)
+      t = setTimeout(tick, document.hidden ? 4000 : document.hasFocus() ? 900 : 2500)
+    }
+    void tick()
+    return () => {
+      live = false
+      if (t) clearTimeout(t)
+    }
+  }, [desk, closing, onTitle])
+  const open = () => window.watson.openAgent(desk)
+  const card =
+    err === 'closed'
+      ? { line: `${name} isn’t open`, act: launched ? null : { label: `Open ${name}`, run: () => (setLaunched(true), window.watson.deskLaunch(desk)) } }
+      : err === 'hidden'
+        ? { line: `${name}’s window is out of sight`, act: { label: 'Show it', run: open } }
+        : err === 'permission'
+          ? { line: `To show ${name} here, Watson needs Screen Recording`, act: { label: 'Turn it on', run: () => window.watson.openPrivacyPane('ScreenCapture') } }
+          : err === 'other' && !frame
+            ? { line: `${name} didn’t show`, act: { label: 'Open app', run: open } }
+            : null
+  return (
+    <div className={`ag-app${frame && !card ? ' live' : ''}`} data-state={card ? err : frame ? 'live' : 'loading'}>
+      {frame && (
+        <button className="ag-app-shot" onClick={open} title={`Use ${name}`} aria-label={`${name}’s window. Click to use it`}>
+          <img src={frame.image} alt="" draggable={false} style={{ aspectRatio: frame.width && frame.height ? `${frame.width} / ${frame.height}` : undefined }} />
+          <span className="ag-app-use">Use {name}</span>
+        </button>
+      )}
+      {(card || !frame) && (
+        <div className="ag-site-wait" aria-live="polite">
+          <span className={`ag-site-mark${card ? ' off' : ''}`}>
+            <AgentMark name={name} size={30} />
+          </span>
+          {card ? (
+            <>
+              <p>{card.line}</p>
+              {card.act ? (
+                <button className="btn small" onClick={card.act.run}>
+                  {card.act.label}
+                </button>
+              ) : (
+                <span className="ag-site-progress" aria-hidden>
+                  <i />
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <p>Opening {name}…</p>
+              <span className="ag-site-progress" aria-hidden>
+                <i />
+              </span>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Computer({
   d,
   agent,
@@ -504,7 +587,8 @@ function Computer({
   const app = agent?.kind === 'app' && !agent.mode
   // Its real website first; its activity through Watson when something there needs you (an open question, your own
   // coding session at work).
-  const [site, setSite] = useState<{ host: string; partner: string | null } | null | undefined>(undefined)
+  const [site, setSite] = useState<{ kind: 'app' | 'web'; host: string; partner: string | null } | null | undefined>(undefined)
+  const [appTitle, setAppTitle] = useState('')
   useEffect(() => {
     let live = true
     void window.watson
@@ -628,7 +712,18 @@ function Computer({
           </button>
         </header>
 
-        {onSite && site && (
+        {onSite && site?.kind === 'app' && (
+          <>
+            <nav className="ag-browser app" aria-label={`${d.name}, live`}>
+              <span className="ag-address">
+                <i className="ag-live-dot" aria-hidden />
+                {appTitle || d.name}
+              </span>
+            </nav>
+            <AppScreen desk={d.id} name={d.name} closing={closing} onTitle={setAppTitle} />
+          </>
+        )}
+        {onSite && site?.kind === 'web' && (
           <>
             <nav className="ag-browser" aria-label={`${site.host} controls`}>
               <button className="ag-nav" onClick={() => window.watson.deskBack()} disabled={!page.canBack} aria-label="Back" title="Back">

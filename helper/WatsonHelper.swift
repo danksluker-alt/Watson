@@ -4008,9 +4008,10 @@ let holdKeyTap: CGEventTapCallBack = { _, type, event, _ in
 
 /// Screenshots need Screen Recording. The first time, macOS asks and adds Watson to the list in
 /// System Settings; until it's on, the request fails with a plain explanation.
-func screenRecordingAllowed(_ id: String?) -> Bool {
+func screenRecordingAllowed(_ id: String?, ask: Bool = true) -> Bool {
     if CGPreflightScreenCaptureAccess() { return true }
-    _ = CGRequestScreenCaptureAccess()
+    // A live view polls: it never asks (macOS would show its prompt every second); the user turns it on from the card.
+    if ask { _ = CGRequestScreenCaptureAccess() }
     reply(id, ok: false, error: "Watson needs Screen Recording permission to take a screenshot. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording → Watson, then ask again.")
     return false
 }
@@ -4827,7 +4828,7 @@ func handle(_ msg: [String: Any]) {
         let match = (msg["match"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let maxSide = msg["maxSide"] as? Int ?? 1280
         let quality = msg["quality"] as? Double ?? 0.7
-        guard screenRecordingAllowed(id) else { return }
+        guard screenRecordingAllowed(id, ask: msg["ask"] as? Bool ?? true) else { return }
         if #available(macOS 14.0, *), msg["display"] as? Bool == true {
             Capture.display(maxSide: maxSide, quality: quality) { result in
                 switch result {

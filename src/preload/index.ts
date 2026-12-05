@@ -44,6 +44,8 @@ const api: WatsonAPI = {
   deskHide: () => ipcRenderer.send('desk:hide'),
   deskBack: () => ipcRenderer.send('desk:back'),
   deskReload: () => ipcRenderer.send('desk:reload'),
+  deskFrame: (deskId: string) => ipcRenderer.invoke('desk:frame', deskId),
+  deskLaunch: (deskId: string) => ipcRenderer.send('desk:launch', deskId),
   onDeskPage: (fn: (s: { desk: string; loading: boolean; failed?: boolean; canBack?: boolean; shown: boolean }) => void) => {
     const h = (_e: unknown, s: { desk: string; loading: boolean; failed?: boolean; canBack?: boolean; shown: boolean }) => fn(s)
     ipcRenderer.on('desk:page', h)

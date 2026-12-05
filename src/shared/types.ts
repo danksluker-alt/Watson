@@ -872,7 +872,10 @@ export type WatsonAPI = {
   /** Brings the AI's Mac app (or its website) forward. */
   openAgent: (agentId: string) => void
   /** The AI's real website in its computer (AI agents page): which site, and the page over the computer's screen. */
-  deskSite: (deskId: string) => Promise<{ host: string; partner: string | null } | null>
+  deskSite: (deskId: string) => Promise<{ kind: 'app' | 'web'; host: string; partner: string | null } | null>
+  /** A live picture of a Mac app's window for its desk (`busy` = one is still coming). */
+  deskFrame: (deskId: string) => Promise<{ image?: string; width?: number; height?: number; title?: string; busy?: boolean; error?: 'closed' | 'hidden' | 'permission' | 'other' }>
+  deskLaunch: (deskId: string) => void
   deskShow: (deskId: string, rect: { x: number; y: number; width: number; height: number }) => void
   deskPlace: (rect: { x: number; y: number; width: number; height: number }) => void
   deskHide: () => void
