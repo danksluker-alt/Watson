@@ -8,14 +8,13 @@ import { Mascot } from './components/Mascot'
 import { FaceEditor } from './FaceEditor'
 import { FaceMenu } from './FaceMenu'
 import { TeamStack } from './TeamStack'
-import { HomeCards, type HomeIdea } from './Toolbox'
+import { HomeCards } from './Toolbox'
 import type { Mood } from '@shared/mascot'
 
 type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
 const REACTIONS: Reaction[] = ['hop', 'wink', 'wow', 'spin']
 const REACTION_MOOD: Record<Reaction, Mood> = { hop: 'hello', wink: 'ok', wow: 'eager', spin: 'done' }
 import { moodOf } from '@shared/mascot'
-import { existingList } from '@shared/reminderList'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
@@ -75,8 +74,6 @@ import { Orb } from './components/Orb'
 import { Bell, Check, Minus, Moon, Plus } from './components/Icons'
 import type { AlertMode } from '@shared/notifyPolicy'
 import { NotifyMenu } from './NotifyMenu'
-import { startSuggestion } from './Suggestions'
-import { dueTodayCount, suggestionsNow, type SuggestInput } from '@shared/suggestions'
 import {
   AgentsCard,
   BellOff,
@@ -177,22 +174,6 @@ export function TodayPage({
   const loadEvents = useCallback(() => void window.watson.todayEvents(4).then((r) => setEvents(r.events)), [])
   useReload(loadEvents, [loadEvents])
   const loadCals = useCallback(() => void window.watson.todayCalendars().then(setCals), [])
-  // For the suggestions: the newest recording (its notes, once its class or meeting is over) and what's due today.
-  const [lastRec, setLastRec] = useState<SuggestInput['lastRecording']>(null)
-  // Every open reminder with its list and due time; what counts as "due today" is decided below, by this view's cards.
-  const [remItems, setRemItems] = useState<{ due?: number; list: string }[]>([])
-  useEffect(() => {
-    const load = () =>
-      void window.watson.library().then((d) => {
-        const r = d.recordings.reduce<(typeof d.recordings)[number] | null>((a, b) => (!a || b.startedAt > a.startedAt ? b : a), null)
-        setLastRec(r ? { id: r.id, title: r.title, endedAt: r.startedAt + r.ms, hasNotes: d.items.some((c) => c.recordingId === r.id) } : null)
-      })
-    load()
-    return window.watson.onLibrary(load)
-  }, [])
-  useReload(() => {
-    void window.watson.todayReminders().then((r) => setRemItems(r.items.map((x) => ({ due: x.due, list: x.list })))).catch(() => {})
-  }, [])
   useEffect(loadCals, [loadCals])
   useEffect(() => window.watson.refreshFocus(), [])
   // The clock moves only while something counts down (a timer, a recording), else once a minute.
@@ -241,16 +222,6 @@ export function TodayPage({
     (s?.coding?.sessions ?? []).some((c) => c.working)
   // Folded sections keep their titles; their cards step away.
   const shownCards = unfolded(allCards)
-  // "N reminders due today" counts only what the reminders card on this view shows (its list, or every list when it has
-  // none) and only what's due today (not overdue from before, not later): its Show then lands on exactly those.
-  // No reminders card here = no such suggestion (Show would have nowhere to go).
-  // Reminders have their own page now: the count is every list's (its Show opens that page).
-  const dueToday = dueTodayCount(
-    remItems,
-    [''],
-    now.getTime(),
-    existingList,
-  )
   const cards = editing || busy ? shownCards : shownCards.filter((c) => c.kind !== 'now')
   // Widgets with a card of their own on this view: the widgets card leaves them out.
   const ownCards = [
@@ -279,12 +250,8 @@ export function TodayPage({
           return e ? { kind: s.recording!.kind === 'lecture' ? ('class' as const) : ('meeting' as const), event: e, key: 'rec', live: true, phase: 'live' as const } : null
         })()
       : null)
-  // Recording the class or meeting on now: its card with Pause and Stop. Otherwise, the suggestions pill.
+  // Recording the class or meeting on now: its card with Pause and Stop.
   const recordingHere = Boolean(s?.recording && shownMoment && s.recording.title === shownMoment.event.title)
-  const daySuggestions = useMemo(
-    () => (viewEvents ? suggestionsNow({ events: viewEvents, now: now.getTime(), view, dismissed: p.dismissed, recording: s?.recording ?? null, lastRecording: lastRec, dueToday }) : []),
-    [viewEvents, now, view, p.dismissed, s?.recording, lastRec, dueToday],
-  )
   const viewCals = (
     cals ? [...cals.apple.map((c) => ({ key: `apple:${c.name}` as CalendarKey, ...c })), ...cals.feeds.map((f) => ({ key: `feed:${f.id}` as CalendarKey, name: f.name, color: f.color }))] : []
   ).filter((c) => calendarShown(p, view, c.key))
@@ -444,18 +411,6 @@ export function TodayPage({
   }, [penShown, reaction])
 
 
-  // The one suggestion that fits now ("Record HIST 201", "Any homework?") lives in the AI work card, not a pill.
-  const top = part === 'home' && !editing ? daySuggestions[0] : undefined
-  const cardIdea: HomeIdea | null = top
-    ? {
-        key: top.key,
-        text: top.title,
-        go: top.go,
-        // "Any homework?" / follow-ups add reminders: that's the Reminders page now.
-        act: () => startSuggestion(top, () => window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: 'reminders' }))),
-        dismiss: () => p && save({ ...p, dismissed: [...p.dismissed, top.key].slice(-40) }),
-      }
-    : null
   return (
     <div className={`today-page${editing ? ' editing' : ''}`} data-view={view}>
       {faceEditor && <FaceEditor onClose={() => setFaceEditor(false)} />}
@@ -555,7 +510,7 @@ export function TodayPage({
       {/* The toolbox's Home cards (now playing, AI at work, weather, clock): the first row of the one panel's Home. */}
       {s && (
         <div className="toolbox home-cards">
-          <HomeCards s={s} idea={cardIdea} />
+          <HomeCards s={s} />
         </div>
       )}
       </>

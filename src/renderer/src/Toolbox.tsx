@@ -3,7 +3,7 @@
 // in shared/toolbox.ts.
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { WidgetCard } from './TodayCards'
-import { WidgetGallery } from './WidgetGallery'
+import { WidgetGallery, type GalleryPick } from './WidgetGallery'
 import { motion } from 'motion/react'
 import { addable, addGalleryWidget, addWidget, canWiden, cleanGrid, isGallery, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
 import type { CalEvent, HistoryData, HistoryTurn, UIState, WeatherData } from '@shared/types'
@@ -92,12 +92,9 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
 }
 
 /** Today's widget grid (HomeTab below): up to 8 widgets, edit to move, add, remove and resize them. */
-export function HomeCards({ s, idea }: { s: UIState; idea?: HomeIdea | null }) {
-  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} idea={idea ?? null} />
+export function HomeCards({ s }: { s: UIState }) {
+  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} />
 }
-
-/** One small, proactive suggestion for the AI work card ("Record HIST 201?"), from what's going on now. */
-export type HomeIdea = { key: string; text: string; go: string; act: () => void; dismiss: () => void }
 
 function MusicCard({ s }: { s: UIState }) {
   const np = s.nowPlaying?.title ? s.nowPlaying : null
@@ -151,13 +148,15 @@ function MusicCard({ s }: { s: UIState }) {
  * shared/homeGrid.ts, saved as settings.homeGrid). Edit (the header's grid button, or press and hold a card) lets you drag cards to a new
  * place, remove them (−), switch square/wide, and add from the catalog. A click on a card opens its page.
  */
-function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | null }) {
+function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   const [weather, setWeather] = useState<WeatherData | null | 'none'>(null)
   const [grid, setGrid] = useState<GridItem[] | null>(null)
   const [editing, setEditing] = useState(false)
   const [picking, setPicking] = useState(false)
   // The full widget gallery (every widget the old Widgets page had: stocks, notes, websites, desktop widgets…).
   const [gallery, setGallery] = useState(false)
+  // A gallery widget being changed (its city, symbol, note…), from its menu's Change….
+  const [editingWidget, setEditingWidget] = useState<GridItem['id'] | null>(null)
   useEffect(() => {
     let on = true
     void window.watson.getSettings().then((st) => on && setGrid(cleanGrid(st.homeGrid, st.toolboxCards)))
@@ -183,7 +182,22 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
   }
   const now = useNow(true, ai.length || s.timers.length ? 1000 : 15_000)
   const first = ai[0]
-  const done = first ? [] : recentAi(s.jobs, s.coding?.sessions ?? [], 3)
+  // What you handed to your AIs lately (Watson's hand-offs from the history, finished ones; never your own coding sessions).
+  const [handed, setHanded] = useState<HistoryData['jobs']>([])
+  useEffect(() => {
+    const load = (h: HistoryData) => setHanded(h.jobs)
+    void window.watson.getHistory().then(load)
+    return window.watson.onHistory(load)
+  }, [])
+  const done = first
+    ? []
+    : recentAi(
+        [...new Map([...handed, ...s.jobs].map((j) => [j.jobId, j])).values()] as HistoryData['jobs'],
+        [],
+        6,
+      )
+        .filter((x) => x.ok)
+        .slice(0, 3)
   const d = new Date(now)
   const open = (tab: string) => window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: tab }))
 
@@ -222,31 +236,85 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
       e.preventDefault()
       e.stopPropagation()
       if (gallery) setGallery(false)
+      else if (editingWidget) setEditingWidget(null)
       else if (picking) setPicking(false)
       else setEditing(false)
     }
     window.addEventListener('keydown', k, true)
     return () => window.removeEventListener('keydown', k, true)
-  }, [editing, picking, gallery])
+  }, [editing, picking, gallery, editingWidget])
 
+  const [menu, setMenu] = useState<{ id: GridItem['id']; x: number; y: number } | null>(null)
+  // Esc closes a card's menu.
+  useEffect(() => {
+    if (!menu) return
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setMenu(null)
+    }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [menu])
   // Dragging while editing: the card follows the pointer; let go over another card's place and it moves there.
   const gridRef = useRef<HTMLDivElement>(null)
   const dragging = useRef<{ id: GridItem['id']; x: number; y: number; el: HTMLElement } | null>(null)
   const [dragId, setDragId] = useState<GridItem['id'] | null>(null)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const down = (e: React.PointerEvent, id: GridItem['id']) => {
-    if ((e.target as HTMLElement).closest('button, input, a')) return
-    if (!editing) {
-      // Press and hold a card: editing starts (like the Home Screen).
-      hold.current = setTimeout(() => setEditing(true), 480)
-      return
+  // Press and hold a card (anywhere on it, even a card that's a button): its menu opens there; moving while still
+  // holding drags it at once (editing starts). A right-click opens the same menu. A hold never also clicks the card.
+  const press = useRef<{ id: GridItem['id']; x: number; y: number; el: HTMLElement; held: boolean; pointer: number } | null>(null)
+  const swallowClick = useRef(false)
+  // The pointer is captured only once a drag starts (capturing at press time would take a normal click from the card).
+  const startDrag = (id: GridItem['id'], x: number, y: number, el: HTMLElement, pointer: number) => {
+    try {
+      el.setPointerCapture(pointer)
+    } catch {
+      /* the pointer is gone */
     }
-    const el = e.currentTarget as HTMLElement
-    el.setPointerCapture?.(e.pointerId)
-    dragging.current = { id, x: e.clientX, y: e.clientY, el }
+    dragging.current = { id, x, y, el }
     setDragId(id)
   }
+  const down = (e: React.PointerEvent, id: GridItem['id']) => {
+    if (e.button !== 0) return
+    const t = e.target as HTMLElement
+    const inner = t.closest('button, input, a, textarea')
+    const el = e.currentTarget as HTMLElement
+    // Small controls inside a card (play, a checkbox, −, Wide) keep their own click.
+    if (inner && inner !== el.firstElementChild && el.contains(inner) && !inner.classList.contains('tb-card')) return
+    if (editing) return startDrag(id, e.clientX, e.clientY, el, e.pointerId)
+    press.current = { id, x: e.clientX, y: e.clientY, el, held: false, pointer: e.pointerId }
+    hold.current = setTimeout(() => {
+      if (!press.current) return
+      press.current.held = true
+      // From now on the card keeps the pointer (the menu's backdrop would take it): moving on drags this card.
+      try {
+        press.current.el.setPointerCapture(press.current.pointer)
+      } catch {
+        /* the pointer is gone */
+      }
+      swallowClick.current = true
+      setMenu({ id, x: press.current.x, y: press.current.y })
+    }, 420)
+  }
   const move = (e: React.PointerEvent) => {
+    const p = press.current
+    if (p) {
+      const far = Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6
+      if (far && !p.held) {
+        // Moved before the hold: a normal press (or a scroll), not a hold.
+        if (hold.current) clearTimeout(hold.current)
+        hold.current = null
+        press.current = null
+      } else if (far && p.held) {
+        // Held, then moved: drag it now.
+        setMenu(null)
+        setEditing(true)
+        startDrag(p.id, p.x, p.y, p.el, p.pointer)
+        press.current = null
+      }
+    }
     const g = dragging.current
     if (!g) return
     g.el.style.transform = `translate(${e.clientX - g.x}px, ${e.clientY - g.y}px) scale(1.03)`
@@ -254,6 +322,7 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
   const up = (e: React.PointerEvent) => {
     if (hold.current) clearTimeout(hold.current)
     hold.current = null
+    press.current = null
     const g = dragging.current
     dragging.current = null
     setDragId(null)
@@ -296,8 +365,8 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
               <div className="tb-card-main tb-ai-recent">
                 {done.length ? (
                   <ul className="tb-done-list">
-                    {done.slice(0, span === 2 ? 3 : 2).map((x) => (
-                      <li key={x.key} className={x.ok ? '' : 'failed'} title={x.line ? `${x.task}\n${x.line}` : x.task}>
+                    {done.slice(0, span === 2 ? 3 : 3).map((x) => (
+                      <li key={x.key} title={x.line ? `${x.task}\n${x.line}` : x.task} onClick={() => open('handoffs')}>
                         <AgentMark name={x.mark} size={14} />
                         <span className="tb-done-task">{x.task}</span>
                         <span className="tb-time">{agoShort(x.at, now)}</span>
@@ -305,19 +374,8 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
                     ))}
                   </ul>
                 ) : (
-                  <div className="tb-quiet">Nothing handed off yet</div>
+                  <div className="tb-quiet">Nothing handed off yet. Try “ask Claude…”</div>
                 )}
-              </div>
-            )}
-            {!first && idea && (
-              <div className="tb-idea" key={idea.key}>
-                <button className="tb-idea-go" onClick={idea.act} title={idea.text}>
-                  <Sparkle size={11} />
-                  <span>{idea.text}</span>
-                </button>
-                <button className="tb-idea-x" onClick={idea.dismiss} aria-label="Not now" title="Not now">
-                  <Close size={7} />
-                </button>
               </div>
             )}
           </div>
@@ -545,6 +603,7 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
 
   if (!grid) return <div className="hg" />
   const free = GRID_UNITS - unitsOf(grid)
+  const layoutKey = grid.map((g) => `${g.id}:${g.span}`).join(',')
   return (
     <div className={`hg${editing ? ' editing' : ''}`}>
       <div className="hg-grid" ref={gridRef}>
@@ -554,12 +613,24 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
             key={g.id}
             data-id={g.id}
             className={`hg-cell span-${g.span}${dragId === g.id ? ' dragging' : ''}`}
+            // Only a change to the grid itself (an order, a size, one added or taken away) glides the cards; anything else
+            // (new data, the panel opening) never animates them.
+            layoutDependency={layoutKey}
             transition={{ type: 'spring', visualDuration: 0.32, bounce: 0.12 }}
             onPointerDown={(e) => down(e, g.id)}
             onPointerMove={move}
             onPointerUp={up}
             onPointerCancel={up}
-            onPointerLeave={() => hold.current && (clearTimeout(hold.current), (hold.current = null))}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenu({ id: g.id, x: e.clientX, y: e.clientY })
+            }}
+            onClickCapture={(e) => {
+              if (!swallowClick.current) return
+              swallowClick.current = false
+              e.preventDefault()
+              e.stopPropagation()
+            }}
           >
             {isGallery(g) ? <WidgetCard c={{ id: g.id, kind: 'widget', size: g.span === 2 ? 'half' : 'quarter', tile: g.span === 2 ? 'medium' : 'small', widget: g.widget }} editing={editing} /> : card(g.id as HomeWidget, g.span)}
             {editing && (
@@ -583,6 +654,60 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
           </button>
         )}
       </div>
+      {menu &&
+        (() => {
+          const g = grid.find((x) => x.id === menu.id)
+          if (!g) return null
+          const rect = gridRef.current?.getBoundingClientRect()
+          const left = Math.min(Math.max(8, menu.x - (rect?.left ?? 0)), (rect?.width ?? 400) - 196)
+          const top = Math.min(Math.max(8, menu.y - (rect?.top ?? 0)), (rect?.height ?? 300) - 150)
+          const items: { label: string; act: () => void; danger?: boolean }[] = [
+            ...(isGallery(g) ? [{ label: 'Change…', act: () => setEditingWidget(g.id) }] : []),
+            ...(canWiden(grid, g.id) ? [{ label: g.span === 2 ? 'Make it a square' : 'Make it wide', act: () => save(resizeWidget(grid, g.id)) }] : []),
+            { label: 'Move and edit widgets', act: () => setEditing(true) },
+            { label: 'Add a widget…', act: () => (setEditing(true), setPicking(true)) },
+            { label: 'Remove', act: () => save(removeWidget(grid, g.id)), danger: true },
+          ]
+          return (
+            <>
+              <div className="hg-menu-back" onPointerDown={() => setMenu(null)} />
+              <div className="hg-menu" role="menu" style={{ left, top }}>
+                <div className="hg-menu-title">{isGallery(g) ? g.widget.kind : HOME_WIDGETS[g.id as HomeWidget].name}</div>
+                {items.map((it) => (
+                  <button
+                    key={it.label}
+                    role="menuitem"
+                    className={it.danger ? 'danger' : ''}
+                    onClick={() => {
+                      setMenu(null)
+                      it.act()
+                    }}
+                  >
+                    {it.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )
+        })()}
+      {editingWidget &&
+        (() => {
+          const g = grid.find((x) => x.id === editingWidget)
+          if (!g || !isGallery(g)) return null
+          return (
+            <WidgetGallery
+              looks
+              label="Change widget"
+              edit={{ id: g.id, kind: g.widget.kind as GalleryPick['kind'], params: g.widget.params, size: g.span === 2 ? 'medium' : 'small' }}
+              onAdd={() => setEditingWidget(null)}
+              onSave={(_id, params, size) => {
+                save(grid.map((x) => (x.id === g.id ? { ...x, span: size === 'small' || unitsOf(grid) - x.span + 2 > GRID_UNITS ? 1 : 2, widget: { kind: g.widget.kind, params } } : x)))
+                setEditingWidget(null)
+              }}
+              onClose={() => setEditingWidget(null)}
+            />
+          )
+        })()}
       {gallery && (
         <WidgetGallery
           looks

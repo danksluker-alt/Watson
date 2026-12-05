@@ -392,8 +392,11 @@ function sendAttached(win: BrowserWindow) {
   if (win.isDestroyed()) return
   const t = homeTarget(win)
   const b = win.getBounds()
-  const on = Boolean(t && win.isVisible() && !win.isMinimized() && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
-  win.webContents.send('home:attached', { on, neck: t?.neck ?? 0, mode: t?.notch ? 'notch' : 'tab' })
+  // The page's layout follows where the window sits, visible or not: a dashboard built ahead (hidden) is already laid out
+  // as part of the notch, so showing it never switches layouts mid-animation (that was the jump when it opened).
+  const at = Boolean(t && !win.isMinimized() && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
+  const on = at && win.isVisible()
+  win.webContents.send('home:attached', { on: at, neck: t?.neck ?? 0, mode: t?.notch ? 'notch' : 'tab' })
   // The floating pill (or notch) steps aside only while the dashboard is the window in front (behind other
   // apps' windows its tab can't be seen, so the pill stays). Test windows can't take focus: never there.
   const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || Date.now() < homeEmergingUntil) && !homeFolded

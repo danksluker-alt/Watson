@@ -28921,59 +28921,6 @@ html[data-appearance='glass'] .satellite {
 .tb-done-list .agent-mark {
   border-radius: 50% !important;
 }
-.tb-idea {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: auto;
-  padding-top: 8px;
-}
-.tb-idea-go {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 12px;
-  text-align: left;
-  background: rgba(var(--accent-rgb), 0.14);
-  color: rgba(255, 255, 255, 0.9);
-  font: 500 11.5px/1 var(--font, inherit);
-  cursor: pointer;
-  transition: background 0.18s;
-}
-.tb-idea-go span {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  line-height: 1.3;
-}
-.tb-idea-go svg {
-  flex: none;
-}
-.tb-idea-go:hover {
-  background: rgba(var(--accent-rgb), 0.24);
-}
-.tb-idea-x {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--label-3);
-  cursor: pointer;
-}
-.tb-idea-x:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--label);
-}
 /* Empty parts of the panel are a quiet line, never a big icon. */
 .home-main .home-empty .empty-icon {
   display: none;
@@ -29908,4 +29855,96 @@ button.tb-card.hg-card {
   position: static;
   grid-column: 3;
   grid-row: 1 / span 2;
+}
+
+/* Opening and closing, calm: inside the panel only opacity changes (no slide, no blur), so nothing moves under the
+   growing edge and nothing re-measures (the widget grid's own motion used to read the in-between positions and hop). */
+@keyframes home-content-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes home-content-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.home-frame[data-attached='notch'] > .home.emerge > .home-main > * {
+  animation: home-content-fade-in 0.32s 0.16s cubic-bezier(0.33, 0, 0.2, 1) both;
+}
+.home-frame[data-attached='notch'] > .home.fold > .home-main > * {
+  animation: home-content-fade-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+/* The page's first frame after opening doesn't slide in like a page switch. */
+.home.emerge .home-scroll,
+.home.fold .home-scroll {
+  animation: none;
+}
+.home.emerge .today-hero h1,
+.home.emerge .today-hero p {
+  animation: none;
+}
+/* A card's menu (press and hold, or right-click): a small dark sheet at the pointer. */
+.hg-menu-back {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+.hg-menu {
+  position: absolute;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  min-width: 188px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(34, 34, 38, 0.97);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  animation: hg-menu-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top left;
+}
+@keyframes hg-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.hg-menu-title {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--label-3);
+}
+.hg-menu button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--label);
+  font: 13px/1.2 var(--font, inherit);
+  text-align: left;
+  cursor: pointer;
+}
+.hg-menu button:hover {
+  background: rgba(var(--accent-rgb), 0.85);
+  color: #fff;
+}
+.hg-menu button.danger {
+  color: #ff6b5e;
+}
+.hg-menu button.danger:hover {
+  background: #ff453a;
+  color: #fff;
+}
+.hg-cell {
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hg-menu {
+    animation: none;
+  }
 }
