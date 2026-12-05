@@ -30680,3 +30680,155 @@ button.tb-card.hg-card {
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.42);
 }
+
+/* The agents in the notch (overlay doors and the dashboard tab): no ring on hover, only a little hop. Hold one and slide
+   it: it lifts and wiggles, the others bob as they make room, and each shows its key number (2, 3, 4…). */
+.partner-door:hover::after {
+  box-shadow: none;
+}
+.partner-door:hover {
+  transform: translateY(1px) scale(1.12);
+}
+.door-slot,
+.tab-door {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.door-slot.lifted,
+.tab-door.lifted {
+  z-index: 5;
+}
+.door-slot.lifted .partner-door,
+.tab-door.lifted > :first-child {
+  animation: door-wiggle 0.5s ease-in-out infinite;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.55));
+}
+@keyframes door-wiggle {
+  0%,
+  100% {
+    transform: scale(1.28) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.3) rotate(-8deg);
+  }
+  75% {
+    transform: scale(1.3) rotate(8deg);
+  }
+}
+.door-row.arranging .door-slot:not(.lifted) .partner-door,
+.tab-doors.arranging .tab-door:not(.lifted) > :first-child {
+  animation: door-bob 0.8s ease-in-out infinite;
+}
+.door-row.arranging .door-slot:nth-child(2n) .partner-door,
+.tab-doors.arranging .tab-door:nth-child(2n) > :first-child {
+  animation-delay: -0.4s;
+}
+@keyframes door-bob {
+  50% {
+    transform: translateY(-1.5px) scale(0.94);
+  }
+}
+.door-key {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: #fff;
+  color: #000;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+  animation: door-key-in 0.18s ease-out both;
+}
+@keyframes door-key-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .door-slot.lifted .partner-door,
+  .tab-door.lifted > :first-child,
+  .door-row.arranging .partner-door,
+  .tab-doors.arranging .tab-door > :first-child {
+    animation: none;
+  }
+}
+
+/* AI agents → Personal, tidied: every card the same shape. Top line = face (a click opens its chat), name on one line with
+   what it is underneath, two quiet buttons; then what it last said (two lines at most), the message box, and a footer
+   with its key on the left and the order arrows on the right. Logos are round, like everywhere else. */
+.pa-cards {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  align-items: stretch;
+  gap: 14px;
+}
+.pa-card {
+  grid-template-rows: auto 1fr auto auto;
+  gap: 12px;
+  padding: 16px;
+}
+.pa-head {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.pa-face {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 50%;
+  transition: transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pa-face:hover {
+  transform: scale(1.06);
+}
+.pa-face .agent-mark {
+  border-radius: 50% !important;
+}
+.pa-title b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pa-tools .glass-btn.round,
+.pa-move .glass-btn.round {
+  width: 30px;
+  height: 30px;
+}
+.pa-last {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.6em;
+}
+.pa-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+}
+.pa-move {
+  display: flex;
+  gap: 6px;
+}
+.pa-foot .pa-key {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.75);
+  font: 600 11.5px/1.2 inherit;
+}
+.pa-add-tile .agent-mark {
+  border-radius: 50% !important;
+}

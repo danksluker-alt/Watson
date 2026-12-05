@@ -1894,3 +1894,9 @@
   looks for the button without pressing it) → `UIState.agentVoice`; no live button otherwise, and the agent's key then
   opens the notch's ear for it. Answers drop "Gemini said" / sign-in prompts (`CHROME`, `BOX`). The window title follows
   `UIState.partnerShown`. Google passkeys don't work inside Electron: use "Try another way" (password + code).
+- Dots is folded into ChatGPT (the same chatgpt.com): `chosenPartners` reads an old 'dots' as 'chatgpt', `PARTNER_IDS`/
+  `HUB_AGENTS` leave it out, its look carries over once at startup. Agents in the notch (overlay `.door-row`) and the
+  dashboard tab (`TabDoors`) reorder by hold (280 ms) + slide (`useArrange.ts`: slots by offsetLeft, not the drawn mid-slide
+  box; key numbers while arranging; wiggle/bob CSS; a drag swallows its click), saving through `setAgents` (doors first,
+  the rest after); no hover ring on doors. AI agents → Personal (`Partners.tsx`): even cards (face = open/close chat, name on
+  one line + `PARTNER_KIND`, look and remove; message box; key + ‹ › in the footer), no Open chat button.

@@ -667,7 +667,7 @@ export function HomePage() {
           // A real notch with agents: Watson's face in the left wing, the agents in the right one (as the overlay has them).
           <span className="home-tab-pair">
             {tabFace ? <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={22} still={Boolean(st?.faceStill)} trick={st?.trick} /> : <Orb phase="idle" size={20} />}
-            <TabDoors agents={tabAgents} size={tabDoorSize} />
+            <TabDoors agents={tabAgents} all={(st?.partners ?? []).map((p) => p.id)} size={tabDoorSize} />
           </span>
         ) : tabRound && tabRealNotch ? (
           // A real notch: orb and face in the wings either side of the camera, like the overlay's resting notch.
@@ -678,7 +678,7 @@ export function HomePage() {
         ) : tabFace && (tabRound || (tabNotch && !tabRealNotch)) ? (
           <>
             <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={tabNotch ? notchFace(notchDepth(st?.layout.bar).rest) : 26} still={Boolean(st?.faceStill)} trick={st?.trick} />
-            {tabAgents.length > 0 && <TabDoors agents={tabAgents} size={tabDoorSize} />}
+            {tabAgents.length > 0 && <TabDoors agents={tabAgents} all={(st?.partners ?? []).map((p) => p.id)} size={tabDoorSize} />}
           </>
         ) : (
           <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />

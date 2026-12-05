@@ -63,7 +63,8 @@ test('your agents in order (up to eight); the old single setting is read as one'
   assert.deepEqual(chosenPartners({ partnerAgent: 'muse' }), ['muse'])
   assert.deepEqual(chosenPartners({ partnerAgent: 'none' }), [])
   assert.deepEqual(chosenPartners({ partnerAgents: [], partnerAgent: 'muse' }), [])
-  assert.deepEqual(chosenPartners({ partnerAgents: ['grok', 'x', 'grok', 'dots', 'duet', 'muse'] }), ['grok', 'dots', 'duet', 'muse'])
+  // Dots is ChatGPT (the same website).
+  assert.deepEqual(chosenPartners({ partnerAgents: ['grok', 'x', 'grok', 'dots', 'duet', 'muse'] }), ['grok', 'chatgpt', 'duet', 'muse'])
   assert.deepEqual(togglePartner(['grok'], 'dots'), ['grok', 'dots'])
   assert.deepEqual(togglePartner(['grok', 'dots'], 'grok'), ['dots'])
   assert.deepEqual(togglePartner(['grok', 'dots', 'duet', 'muse', 'chatgpt', 'claude', 'gemini', 'perplexity'], 'muse').length, 7)

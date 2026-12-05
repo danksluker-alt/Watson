@@ -15,6 +15,7 @@ import { MAX_DOORS, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
 import { AgentCallView } from './AgentCall'
+import { useArrange } from './useArrange'
 import { Buddy } from './components/Buddy'
 import type { PartnerDoorState, UIState } from '@shared/types'
 import { WIDTH, modeOf, type Mode } from './islandMode'
@@ -680,7 +681,7 @@ function useApproach(): boolean {
 let lastYawn = 0
 
 /** The personal agent's door in the notch: its logo; a click hangs its web app from the notch (again = folds back). */
-function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: number }) {
+function PartnerDoor({ partner, size, press }: { partner: PartnerDoorState; size: number; press?: (e: React.PointerEvent<HTMLElement>) => void }) {
   // One-shot moments: a pop and spin as its panel opens, a little hop when Watson types something in for you.
   // Keyed by the moment so each plays once; nothing moves at rest.
   const tint = partnerOf(partner.id)?.tint ?? '#ffffff'
@@ -689,7 +690,10 @@ function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: numbe
     <button
       className={`partner-door${partner.open ? ' open' : ''}`}
       style={{ '--tint': tint } as CSSProperties}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation()
+        press?.(e)
+      }}
       onClick={(e) => {
         e.stopPropagation()
         window.watson.partnerToggle(partner.id)
@@ -707,6 +711,9 @@ function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: numbe
 
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
+  // The agents in the notch can be held and slid into a new order (and new keys): the first few of your list.
+  const allAgents = (s?.partners ?? []).map((p) => p.id)
+  const arrange = useArrange(allAgents.slice(0, MAX_DOORS), (doors) => void window.watson.setAgents([...doors, ...allAgents.filter((id) => !doors.includes(id))]))
   const [hover, setHover] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
@@ -1005,7 +1012,7 @@ export function Overlay() {
   // moving changed its width mid-slide.
   const doors = notch && mode === 'pill' && circle && !peek && !s.arranging
   // The first few of your agents sit beside Watson in the notch.
-  const agents = (s.partners ?? []).slice(0, MAX_DOORS)
+  const agents = arrange.order.map((id) => s.partners?.find((p) => p.id === id)).filter((p): p is PartnerDoorState => Boolean(p))
   const doorAgents = doors ? agents : []
   const partner = doorAgents.length > 0
   // Agents are added from the dashboard (Today's team, AI agents → Personal), never with a + on the island.
@@ -1479,23 +1486,26 @@ export function Overlay() {
                           {partner && (
                             <motion.span
                               key="doors"
-                              className={`door-row${realNotch ? ' wing' : ''}`}
+                              className={`door-row${realNotch ? ' wing' : ''}${arrange.lifted ? ' arranging' : ''}`}
+                              data-door-row
                               initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
                               animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.06, ease: EASE_OUT } }}
                               exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: EASE_OUT } }}
                             >
                               <AnimatePresence initial={false} mode="popLayout">
-                                {doorAgents.map((p) => (
+                                {doorAgents.map((p, i) => (
                                   <motion.span
                                     key={p.id}
-                                    className="door-slot"
+                                    data-door
+                                    className={`door-slot${arrange.lifted === p.id ? ' lifted' : ''}`}
                                     layout="position"
                                     initial={{ opacity: 0, scale: 0.6 }}
                                     animate={{ opacity: 1, scale: 1 }}
                                     exit={{ opacity: 0, scale: 0.6 }}
                                     transition={{ type: 'spring', visualDuration: 0.36, bounce: 0.15 }}
                                   >
-                                    <PartnerDoor partner={p} size={doorSize} />
+                                    <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
+                                    {arrange.lifted && <span className="door-key">{i + 2}</span>}
                                   </motion.span>
                                 ))}
                               </AnimatePresence>

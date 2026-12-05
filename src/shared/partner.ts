@@ -34,7 +34,8 @@ export const PARTNERS: Record<PartnerId, Partner> = {
   perplexity: { id: 'perplexity', name: 'Perplexity', maker: 'Perplexity', url: 'https://www.perplexity.ai/', pitch: 'Research with sources', tint: '#20B8CD', mark: 'Perplexity', signIn: ['perplexity.ai', 'www.perplexity.ai', 'accounts.google.com', 'appleid.apple.com'] },
 }
 
-export const PARTNER_IDS = Object.keys(PARTNERS) as PartnerId[]
+/** Every agent you can pick (Dots is left out: it's ChatGPT's own website, so it's ChatGPT here). */
+export const PARTNER_IDS = (Object.keys(PARTNERS) as PartnerId[]).filter((id) => id !== 'dots')
 
 /**
  * Your agents: one ordered list (setting `partnerAgents`) used everywhere: Today's row, the typing box, the AI agents page,
@@ -51,7 +52,11 @@ export const MAX_DOORS = 3
 export function chosenPartners(s: { partnerAgents?: unknown; partnerAgent?: unknown }): PartnerId[] {
   const raw = Array.isArray(s.partnerAgents) ? s.partnerAgents : s.partnerAgent && s.partnerAgent !== 'none' ? [s.partnerAgent] : []
   const out: PartnerId[] = []
-  for (const id of raw) if (typeof id === 'string' && id in PARTNERS && !out.includes(id as PartnerId)) out.push(id as PartnerId)
+  for (const raw1 of raw) {
+    // Dots was ChatGPT's own website: an old pick of it is ChatGPT.
+    const id = raw1 === 'dots' ? 'chatgpt' : raw1
+    if (typeof id === 'string' && id in PARTNERS && !out.includes(id as PartnerId)) out.push(id as PartnerId)
+  }
   return out.slice(0, MAX_PARTNERS)
 }
 
@@ -266,17 +271,17 @@ export const agentCallKey = (i: number) => `Alt+Shift+${i + 1}`
 export const agentCallKeyLabel = (i: number) => `⌥⇧${i + 1}`
 
 /** Every agent that can be on your list, in the order a new list starts from. */
-export const HUB_AGENTS: PartnerId[] = ['chatgpt', 'dots', 'claude', 'duet', 'gemini', 'grok', 'perplexity', 'muse']
+export const HUB_AGENTS: PartnerId[] = ['chatgpt', 'claude', 'duet', 'gemini', 'grok', 'perplexity', 'muse']
 
-/** How each one is told apart from its sibling (ChatGPT the chat vs Dots its agent; Claude vs Claude Duet). */
+/** One short line under each name (Claude vs Claude Duet: the chat and Claude's agent). */
 export const PARTNER_KIND: Record<PartnerId, string> = {
-  chatgpt: 'OpenAI · chat',
-  dots: 'OpenAI · ChatGPT’s agent',
-  claude: 'Anthropic · chat',
-  duet: 'Anthropic · Claude’s agent',
-  gemini: 'Google · chat',
+  chatgpt: 'OpenAI',
+  dots: 'OpenAI',
+  claude: 'Anthropic',
+  duet: 'Claude’s agent',
+  gemini: 'Google',
   grok: 'xAI · agent',
-  perplexity: 'Search with sources',
+  perplexity: 'Research with sources',
   muse: 'Meta · agent',
 }
 

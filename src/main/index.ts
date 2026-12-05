@@ -8950,6 +8950,8 @@ app.whenReady().then(() => {
   // Once: your agents become one ordered list (the ones beside Watson, then the AIs shown on your AI agents page).
   {
     const s0 = getSettings()
+    // Dots folded into ChatGPT (the same website): its look carries over.
+    if (s0.partnerLooks?.dots && !s0.partnerLooks.chatgpt) updateSettings({ partnerLooks: { ...s0.partnerLooks, chatgpt: s0.partnerLooks.dots } })
     if (!s0.agentsListed) {
       const team = withModes(s0.agents).map((a) => ({ id: a.id }))
       // (Test profiles start empty, so the notch has no doors until a test adds them.)

@@ -5,7 +5,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { PartnerDoorState, Settings, UIState } from '@shared/types'
-import { chosenPartners, MAX_PARTNERS, PARTNER_IDS, PARTNERS, togglePartner, type PartnerId } from '@shared/partner'
+import { chosenPartners, MAX_PARTNERS, PARTNER_IDS, PARTNER_KIND, PARTNERS, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
@@ -22,7 +22,7 @@ function Face({ p, size }: { p: PartnerDoorState | { id: string; mark: string; l
   return look.style === 'buddy' ? <Buddy look={look} size={size + 6} /> : <AgentMark name={p.mark} size={size} />
 }
 
-function AgentCard({ p, index, count, s, settings, save }: { p: PartnerDoorState; index: number; count: number; s: UIState; settings: Settings; save: (patch: Partial<Settings>) => void }) {
+function AgentCard({ p, index, count, settings, save }: { p: PartnerDoorState; index: number; count: number; settings: Settings; save: (patch: Partial<Settings>) => void }) {
   const info = PARTNERS[p.id as PartnerId]
   const [text, setText] = useState('')
   const [sent, setSent] = useState<'' | 'typed' | 'clipboard'>('')
@@ -34,7 +34,7 @@ function AgentCard({ p, index, count, s, settings, save }: { p: PartnerDoorState
     const j = i + d
     if (i < 0 || j < 0 || j >= next.length) return
     ;[next[i], next[j]] = [next[j], next[i]]
-    save({ partnerAgents: next })
+    void window.watson.setAgents(next)
   }
   const send = () => {
     const v = text.trim()
@@ -45,41 +45,22 @@ function AgentCard({ p, index, count, s, settings, save }: { p: PartnerDoorState
       setTimeout(() => setSent(''), 2600)
     })
   }
-  const where = s.pillShape === 'notch' ? 'In the notch' : 'Beside Watson'
   return (
     <motion.article layout className={`pa-card${p.open ? ' open' : ''}${editing ? ' editing' : ''}`} style={{ '--tint': info.tint } as CSSProperties} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ type: 'spring', visualDuration: 0.34, bounce: 0.12 }}>
       <header className="pa-head">
-        <span className="pa-face">
+        <button className="pa-face" onClick={() => window.watson.partnerToggle(p.id)} title={p.open ? `Close ${p.name}` : `Open ${p.name}`} aria-label={p.open ? `Close ${p.name}'s chat` : `Open ${p.name}'s chat`}>
           <Face p={p} size={40} />
           {Boolean(p.unread) && <span className="pa-unread" title={`${p.unread} new`}>{p.unread}</span>}
-        </span>
+        </button>
         <span className="pa-title">
-          <b>{p.name}</b>
-          <small>
-            {info.maker} · {where}
-            {count > 1 && !p.key ? ` · ${index + 1} of ${count}` : ''}
-            {p.key && (
-              <kbd className="pa-key" title={`Press ${p.key} anywhere to talk to ${p.name.split(' ')[0]}`}>
-                {p.key}
-              </kbd>
-            )}
-          </small>
+          <b title={p.name}>{p.name}</b>
+          <small>{PARTNER_KIND[p.id as PartnerId] ?? info.maker}</small>
         </span>
         <span className="pa-tools">
-          {count > 1 && (
-            <>
-              <button className="glass-btn round quiet" disabled={index === 0} onClick={() => move(-1)} title="Move closer to Watson" aria-label={`Move ${p.name} closer to Watson`}>
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden><path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              </button>
-              <button className="glass-btn round quiet" disabled={index === count - 1} onClick={() => move(1)} title="Move further from Watson" aria-label={`Move ${p.name} further from Watson`}>
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              </button>
-            </>
-          )}
           <button className={`glass-btn round quiet${editing ? ' on' : ''}`} onClick={() => setEditing((v) => !v)} title="Change how it looks" aria-label={`Change how ${p.name} looks`} aria-expanded={editing}>
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden><path d="M10.6 2.9l2.5 2.5-7.3 7.3-3.1.6.6-3.1z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
           </button>
-          <button className="glass-btn round quiet" onClick={() => save({ partnerAgents: togglePartner(chosen, p.id as PartnerId) })} title="Remove from beside Watson" aria-label={`Remove ${p.name}`}>
+          <button className="glass-btn round quiet" onClick={() => void window.watson.setAgents(chosen.filter((x) => x !== p.id))} title="Take it off your agents" aria-label={`Remove ${p.name}`}>
             <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
           </button>
         </span>
@@ -105,9 +86,23 @@ function AgentCard({ p, index, count, s, settings, save }: { p: PartnerDoorState
         )}
       </AnimatePresence>
       <footer className="pa-foot">
-        <button className={`btn${p.open ? '' : ' primary'} pa-open`} onClick={() => window.watson.partnerToggle(p.id)}>
-          {p.open ? 'Close chat' : 'Open chat'}
-        </button>
+        {p.key ? (
+          <kbd className="pa-key" title={`Press ${p.key} anywhere to call ${p.name.split(' ')[0]}`}>
+            {p.key}
+          </kbd>
+        ) : (
+          <span />
+        )}
+        {count > 1 && (
+          <span className="pa-move">
+            <button className="glass-btn round quiet" disabled={index === 0} onClick={() => move(-1)} title="Earlier in your list (a lower key)" aria-label={`Move ${p.name} closer to Watson`}>
+              <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden><path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <button className="glass-btn round quiet" disabled={index === count - 1} onClick={() => move(1)} title="Later in your list (a higher key)" aria-label={`Move ${p.name} further from Watson`}>
+              <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          </span>
+        )}
       </footer>
       <AnimatePresence initial={false}>
         {editing && (
@@ -140,13 +135,13 @@ export function PartnersPage({ s }: { s: UIState }) {
         <div className="pa-empty">
           <Mascot finish={s.faceFinish ?? 'phosphor'} mood="hello" size={44} still={Boolean(s.faceStill)} />
           <b>Just Watson for now</b>
-          <small>Add up to three agents beside him</small>
+          <small>Pick the AI agents you talk to</small>
         </div>
       )}
       <div className="pa-cards">
         <AnimatePresence initial={false} mode="popLayout">
           {agents.map((p, i) => (
-            <AgentCard key={p.id} p={p} index={i} count={agents.length} s={s} settings={settings} save={save} />
+            <AgentCard key={p.id} p={p} index={i} count={agents.length} settings={settings} save={save} />
           ))}
         </AnimatePresence>
       </div>
@@ -162,12 +157,12 @@ export function PartnersPage({ s }: { s: UIState }) {
                   className="pa-add-tile"
                   disabled={full}
                   style={{ '--tint': info.tint, '--i': i } as CSSProperties}
-                  title={full ? 'Three is the most: remove one first' : info.pitch}
-                  onClick={() => save({ partnerAgents: togglePartner(chosen, id) })}
+                  title={full ? 'That’s the most: remove one first' : info.pitch}
+                  onClick={() => void window.watson.setAgents([...chosen, id])}
                 >
                   <Face p={{ id, mark: info.mark, look: cleanLook(settings.partnerLooks?.[id], id) }} size={34} />
                   <span className="pa-add-name">{info.name}</span>
-                  <span className="pa-add-maker">{info.maker}</span>
+                  <span className="pa-add-maker">{PARTNER_KIND[id]}</span>
                   <span className="pa-plus" aria-hidden>
                     +
                   </span>

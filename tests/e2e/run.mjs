@@ -345,7 +345,7 @@ await scenario('First run: setup in chat', async () => {
   await overlay.waitForSelector('.setup-card[data-step="agent"] .setup-chip', { timeout: 5000 })
   assert(!(await overlay.$('.setup-card[data-step="agent"] .setup-chip.on')), 'an agent is pre-selected')
   assert(await overlay.isDisabled('.setup-card[data-step="agent"] .btn.primary'), 'Continue works with no agent answer')
-  for (const v of ['duet', 'dots', 'grok']) await overlay.click(`.setup-card[data-step="agent"] .setup-chip[data-value="${v}"]`)
+  for (const v of ['duet', 'chatgpt', 'grok']) await overlay.click(`.setup-card[data-step="agent"] .setup-chip[data-value="${v}"]`)
   assert(await overlay.isDisabled('.setup-card[data-step="agent"] .setup-chip[data-value="muse"]'), 'a fourth agent can be picked')
   assert((await overlay.$$('.setup-card[data-step="agent"] .setup-chip.with-mark .agent-mark, .setup-card[data-step="agent"] .setup-chip.with-mark svg')).length >= 4, 'agent chips show their logos')
   await shot('00b1-setup-agents')
@@ -2160,7 +2160,7 @@ await scenario('Personal agent: two doors in the notch, side by side, text hande
   }
 })
 async function partnerDoors() {
-  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['dots'] }))
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['chatgpt'] }))
   await overlay.waitForSelector('.island.notch .partner-door', { timeout: 5000 })
   await overlay.waitForSelector('.island.notch .face-door', { timeout: 3000 })
   await shot('160-partner-notch')
@@ -2205,7 +2205,7 @@ async function partnerDoors() {
   await cp.press('.cp-ask input', 'Escape')
   await until(async () => (!(await open()).watson ? true : null), 4000)
   // Dressed up: the agent as a buddy (a green frog with glasses and a beret) instead of its logo.
-  await overlay.evaluate(() => window.watson.setSettings({ partnerLooks: { dots: { style: 'buddy', shape: 'frog', color: '#93DB3A', eyes: 'specs', extra: 'beret' } } }))
+  await overlay.evaluate(() => window.watson.setSettings({ partnerLooks: { chatgpt: { style: 'buddy', shape: 'frog', color: '#93DB3A', eyes: 'specs', extra: 'beret' } } }))
   await overlay.waitForSelector('.island.notch .partner-door .buddy', { timeout: 3000 })
   await shot('162-partner-buddy')
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [], partnerLooks: {} }))
@@ -2222,7 +2222,7 @@ await scenario('Personal agents: no + on the island, up to three, sized like Wat
     await app.evaluate(() => globalThis.__watsonHousing(0, 0)).catch(() => {})
     await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
   }
-})
+}, { limit: 150_000 })
 async function threeAgents() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   // Pointing at Watson (the test window ignores the real mouse: the hover is sent to the page), sent again if dropped.
@@ -2240,13 +2240,13 @@ async function threeAgents() {
   await unhover()
   await overlay.evaluate(() => window.watson.agentPicker(true))
   await overlay.waitForSelector('.agent-picker .ap-tile', { timeout: 4000 })
-  assert((await overlay.$$('.agent-picker .ap-tile')).length === 8, 'the picker does not list the eight agents')
+  assert((await overlay.$$('.agent-picker .ap-tile')).length === 7, 'the picker does not list the seven agents')
   // Four picks in order (your agents can be many); only the first three become doors in the notch.
-  for (const name of ['Claude Duet', 'Dots', 'Grok Bot', 'Muse']) await overlay.click(`.ap-tile:has(.ap-name:text-is("${name}"))`)
+  for (const name of ['Claude Duet', 'ChatGPT', 'Grok Bot', 'Muse']) await overlay.click(`.ap-tile:has(.ap-name:text-is("${name}"))`)
   await until(async () => ((await state()).partners?.length === 4 ? true : null), 4000)
   await sleep(500)
   await shot('164-agents-picker')
-  assert(JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet","dots","grok","muse"]', 'the agents are not in the order picked')
+  assert(JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet","chatgpt","grok","muse"]', 'the agents are not in the order picked')
   await overlay.click('.ap-done')
   await until(async () => (!(await state()).agentPicker ? true : null), 3000)
   // Notch without a camera: the face, then the three doors; no + while three are there.
@@ -2254,6 +2254,25 @@ async function threeAgents() {
   assert((await overlay.$$('.island .door-row .partner-door')).length === 3, 'not three doors in the notch')
   await sleep(700)
   await shot('165-agents-notch')
+  // Hold the first agent in the notch and slide it past the others: the order (and so the keys) change.
+  {
+    const box = async (label) => (await overlay.$(`.island .partner-door[aria-label="Open ${label}"]`)).boundingBox()
+    await overlay.hover('.island .partner-door[aria-label="Open Claude Duet"]')
+    await sleep(600)
+    const a = await box('Claude Duet')
+    await overlay.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+    await overlay.mouse.down()
+    await sleep(450)
+    await overlay.waitForSelector('.island .door-row.arranging .door-key', { timeout: 2000 })
+    const c = await box('Grok Bot')
+    await overlay.mouse.move(c.x + c.width / 2 + 4, c.y + c.height / 2, { steps: 6 })
+    await sleep(250)
+    await overlay.mouse.up()
+    await until(async () => ((await state()).partners.map((p) => p.id)[2] === 'duet' ? true : null), 4000)
+    assert((await state()).partners.find((p) => p.id === 'duet')?.key === '⌥4', 'the key did not follow the new place')
+    await overlay.evaluate(() => window.watson.setAgents(['duet', 'chatgpt', 'grok', 'muse']))
+    await until(async () => ((await state()).partners[0]?.id === 'duet' ? true : null), 4000)
+  }
   // Each door is as big as Watson's face beside it.
   const sizes = await overlay.evaluate(() => {
     const face = document.querySelector('.island .mascot')?.getBoundingClientRect()
@@ -2262,12 +2281,12 @@ async function threeAgents() {
   })
   assert(sizes.face > 0 && Math.abs(sizes.door - sizes.face) <= 3, `agent logos are not the face's size: ${JSON.stringify(sizes)}`)
   // Each door opens its own agent; a second door switches the panel to that agent.
-  await overlay.click('.island .partner-door[aria-label="Open Dots"]')
-  await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.open ? true : null), 6000)
+  await overlay.click('.island .partner-door[aria-label="Open ChatGPT"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'chatgpt')?.open ? true : null), 6000)
   await overlay.click('.island .partner-door[aria-label="Open Grok Bot"]')
   await until(async () => {
     const ps = (await state()).partners
-    return ps.find((p) => p.id === 'grok')?.open && !ps.find((p) => p.id === 'dots')?.open ? true : null
+    return ps.find((p) => p.id === 'grok')?.open && !ps.find((p) => p.id === 'chatgpt')?.open ? true : null
   }, 6000)
   await overlay.click('.island .partner-door[aria-label="Close Grok Bot"]')
   await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
@@ -2294,7 +2313,7 @@ async function threeAgents() {
   await app.evaluate(() => globalThis.__watsonHousing(0, 0))
   // Pill and circle: each agent its own little island beside Watson's.
   for (const shape of ['circle', 'pill']) {
-    await overlay.evaluate((pillShape) => window.watson.setSettings({ pillShape, partnerAgents: ['duet', 'dots'] }), shape)
+    await overlay.evaluate((pillShape) => window.watson.setSettings({ pillShape, partnerAgents: ['duet', 'chatgpt'] }), shape)
     await until(async () => ((await overlay.$$('.satellites .satellite .partner-door')).length === 2 ? true : null), 4000)
     await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
     await sleep(700)
@@ -2311,11 +2330,11 @@ async function threeAgents() {
   // Taking one away in the picker.
   await overlay.evaluate(() => window.watson.agentPicker(true))
   await overlay.waitForSelector('.agent-picker', { timeout: 4000 })
-  await overlay.click('.ap-tile:has(.ap-name:text-is("Dots"))')
+  await overlay.click('.ap-tile:has(.ap-name:text-is("ChatGPT"))')
   await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["duet"]' ? true : null), 4000)
   await overlay.press('body', 'Escape')
   await until(async () => (!(await state()).agentPicker ? true : null), 3000)
-  return "none by default; no + on hover; three picked in order, a fourth refused; doors in a plain notch, a camera notch's wing, and beside the pill and circle; doors switch the panel; one taken away"
+  return "none by default; no + on hover; four picked in order, three doors; held and slid in the notch to a new place (its key followed); doors in a plain notch, a camera notch's wing, and beside the pill and circle; doors switch the panel; one taken away"
 }
 
 await scenario('Personal agents: their news on the island, a dot on the door, and their own page in the dashboard', async () => {
@@ -2329,32 +2348,32 @@ await scenario('Personal agents: their news on the island, a dot on the door, an
 async function agentNews() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   const run = (id, js) => app.evaluate((_e, { id, js }) => globalThis.__watsonPartner.run(id, js), { id, js })
-  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'dots'] }))
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt'] }))
   await overlay.waitForSelector('.island.notch .door-row .partner-door', { timeout: 4000 })
-  // Open Dots, then Duet: Dots' page stays alive in the background; then the panel closes.
-  await overlay.click('.island .partner-door[aria-label="Open Dots"]')
-  await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.open ? true : null), 6000)
+  // Open ChatGPT, then Duet: ChatGPT's page stays alive in the background; then the panel closes.
+  await overlay.click('.island .partner-door[aria-label="Open ChatGPT"]')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'chatgpt')?.open ? true : null), 6000)
   await overlay.click('.island .partner-door[aria-label="Open Claude Duet"]')
   await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.open ? true : null), 6000)
   await until(async () => ((await run('duet', 'document.readyState')) === 'complete' ? true : null), 6000)
   await app.evaluate(() => globalThis.__watsonPartner.close())
   await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
   const alive = await app.evaluate(() => globalThis.__watsonPartner.alive())
-  assert(alive.includes('dots') && alive.includes('duet'), `pages not kept: ${alive}`)
+  assert(alive.includes('chatgpt') && alive.includes('duet'), `pages not kept: ${alive}`)
   // The page's own web notification comes to the island with its logo.
-  await run('dots', 'new Notification("Trip plan ready", { body: "Three flights to Lisbon under $400" }); true')
+  await run('chatgpt', 'new Notification("Trip plan ready", { body: "Three flights to Lisbon under $400" }); true')
   const note = await until(async () => (await state()).agentNote ?? null, 5000)
-  assert(note.id === 'dots' && /Lisbon|Trip/.test(`${note.text} ${note.sub ?? ''}`), `agent note ${JSON.stringify(note)}`)
-  assert(((await state()).partners.find((p) => p.id === 'dots')?.unread ?? 0) >= 1, 'no unread count for Dots')
+  assert(note.id === 'chatgpt' && /Lisbon|Trip/.test(`${note.text} ${note.sub ?? ''}`), `agent note ${JSON.stringify(note)}`)
+  assert(((await state()).partners.find((p) => p.id === 'chatgpt')?.unread ?? 0) >= 1, 'no unread count for ChatGPT')
   await sleep(600)
   await shot('168-agent-note-notch')
   // A tap on the note opens that agent's chat and clears its news (a fresh note: the picture may outlast the first).
-  await run('dots', 'new Notification("One more thing", { body: "The hotel is booked" }); true')
+  await run('chatgpt', 'new Notification("One more thing", { body: "The hotel is booked" }); true')
   await until(async () => ((await state()).agentNote?.text?.includes('One more') ? true : null), 5000)
   await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => {
     const s = await state()
-    const d = s.partners.find((p) => p.id === 'dots')
+    const d = s.partners.find((p) => p.id === 'chatgpt')
     return d?.open && !d.unread && !s.agentNote ? true : null
   }, 6000)
   await app.evaluate(() => globalThis.__watsonPartner.close())
@@ -2370,28 +2389,38 @@ async function agentNews() {
   await sleep(500)
   await shot('169-agent-door-dot')
   // A page's title count ("(2) …") counts as news as well.
-  await run('dots', 'document.title = "(2) Agent"; true')
-  await until(async () => (((await state()).partners.find((p) => p.id === 'dots')?.unread ?? 0) >= 1 ? true : null), 5000)
+  await run('chatgpt', 'document.title = "(2) Agent"; true')
+  await until(async () => (((await state()).partners.find((p) => p.id === 'chatgpt')?.unread ?? 0) >= 1 ? true : null), 5000)
   // The dashboard: AI agents → Personal, one card per agent; its box types into that agent's own chat.
   const home = await openHome()
   await overlay.evaluate(() => window.watson.openWindow('partners'))
   await home.waitForSelector('.pa-card', { timeout: 6000 })
   assert((await home.$$('.pa-card')).length === 2, 'not one card per agent')
   assert(await home.$('.pa-card .pa-unread'), 'no unread badge on a card')
-  await home.fill('.pa-card:has(b:text-is("Dots")) .pa-ask input', 'Find me a hotel near the river')
-  await home.click('.pa-card:has(b:text-is("Dots")) .pa-send')
-  await home.waitForSelector('.pa-card:has(b:text-is("Dots")) .pa-sent', { timeout: 6000 })
-  assert((await run('dots', 'document.querySelector("textarea").value')) === 'Find me a hotel near the river', 'the words did not reach the Dots box')
-  // Move Dots closer to Watson: the order is the settings' order.
-  await home.click('.pa-card:has(b:text-is("Dots")) button[aria-label^="Move Dots closer"]')
-  await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["dots","duet"]' ? true : null), 4000)
+  // Tidy cards: nothing in a card's top line overlaps (the name, its kind and the two buttons each keep their place).
+  const overlap = await home.evaluate(() => [...document.querySelectorAll('.pa-head')].some((h) => {
+    const t = h.querySelector('.pa-title').getBoundingClientRect()
+    const b = h.querySelector('.pa-tools').getBoundingClientRect()
+    return t.right > b.left + 1
+  }))
+  assert(!overlap, 'a card’s name runs under its buttons')
+  assert(!(await home.$('.pa-open')), 'an Open chat button is still on the cards')
+  await sleep(400)
+  await winShot(home, '170a-personal-page')
+  await home.fill('.pa-card:has(b:text-is("ChatGPT")) .pa-ask input', 'Find me a hotel near the river')
+  await home.click('.pa-card:has(b:text-is("ChatGPT")) .pa-send')
+  await home.waitForSelector('.pa-card:has(b:text-is("ChatGPT")) .pa-sent', { timeout: 6000 })
+  assert((await run('chatgpt', 'document.querySelector("textarea").value')) === 'Find me a hotel near the river', 'the words did not reach the ChatGPT box')
+  // Move ChatGPT closer to Watson: the order is the settings' order.
+  await home.click('.pa-card:has(b:text-is("ChatGPT")) button[aria-label^="Move ChatGPT closer"]')
+  await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["chatgpt","duet"]' ? true : null), 4000)
   // Its look opens in place: the company logo or a buddy; a buddy has shapes, textures and eye colours.
-  await home.click('.pa-card:has(b:text-is("Dots")) button[aria-label^="Change how"]')
+  await home.click('.pa-card:has(b:text-is("ChatGPT")) button[aria-label^="Change how"]')
   await home.click('.pa-look .be-pick button:has-text("Buddy")', { timeout: 10000 })
   for (const row of ['Shape', 'Texture', 'Eye colour']) await home.waitForSelector(`.pa-look .be-row[data-label="${row}"]`, { timeout: 8000 })
   await home.click('.pa-look .be-row[data-label="Texture"] button >> nth=2', { timeout: 10000 })
-  await until(async () => ((await state()).partners.find((p) => p.id === 'dots')?.look?.texture === 'metal' ? true : null), 4000)
-  await home.waitForSelector('.pa-card:has(b:text-is("Dots")) .pa-face [data-texture="metal"]', { timeout: 6000 })
+  await until(async () => ((await state()).partners.find((p) => p.id === 'chatgpt')?.look?.texture === 'metal' ? true : null), 4000)
+  await home.waitForSelector('.pa-card:has(b:text-is("ChatGPT")) .pa-face [data-texture="metal"]', { timeout: 6000 })
   await sleep(500)
   await winShot(home, '170-dashboard-personal-agents')
   // Today: the agents sit together opposite Watson, in their order (each with its key); one tap opens that agent and puts
@@ -2399,7 +2428,7 @@ async function agentNews() {
   await goTab(home, 'Today')
   await home.waitForSelector('.tstack .tstack-agent', { timeout: 6000 })
   const team = await home.$$eval('.tstack .tstack-agent', (els) => els.map((e) => (e.getAttribute('aria-label') ?? '').split('.')[0]))
-  assert(JSON.stringify(team) === '["Open Dots (⌥2)","Open Claude Duet (⌥3)"]', `Today's team ${JSON.stringify(team)}`)
+  assert(JSON.stringify(team) === '["Open ChatGPT (⌥2)","Open Claude Duet (⌥3)"]', `Today's team ${JSON.stringify(team)}`)
   const side = await home.evaluate(() => {
     const t = document.querySelector('.tstack').getBoundingClientRect()
     const f = document.querySelector('.today-hero .today-face, .today-hero .orb')?.getBoundingClientRect()
@@ -2591,7 +2620,7 @@ async function agentTalkFlow() {
   assert(!(await state()).partners.some((p) => p.open), 'the agent app opened for a hand-off')
   await overlay.evaluate(() => window.watson.cancel())
   // Connections → Your team: Watson with this Mac's apps; each agent with what it's best at, its key and its accounts.
-  await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['duet', 'dots'] }))
+  await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['duet', 'chatgpt'] }))
   await overlay.evaluate(() => window.watson.connections.link('claude', 'gmail', 'dana@gmail.com'))
   await overlay.evaluate(() => window.watson.connections.link('claude', 'google_calendar', 'dana@gmail.com'))
   await overlay.evaluate(() => window.watson.connections.link('chatgpt', 'google_drive'))
@@ -2601,8 +2630,8 @@ async function agentTalkFlow() {
     await goTab(home, 'Connections')
     await home.waitForSelector('.team-card.watson .team-app:has-text("Reminders")', { timeout: 6000 })
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .cx-chip:has-text("Gmail")', { timeout: 6000 })
-    // Keys follow the order of your agents: Claude Duet first (Option+2), Dots next (Option+3).
-    await home.waitForSelector('.team-card:has(b:text-is("Dots")) .pa-key:text-is("⌥3")', { timeout: 6000 })
+    // Keys follow the order of your agents: Claude Duet first (Option+2), ChatGPT next (Option+3).
+    await home.waitForSelector('.team-card:has(b:text-is("ChatGPT")) .pa-key:text-is("⌥3")', { timeout: 6000 })
     assert(!(await home.$('.cx-agent:has(header b:text-is("Claude"))')), 'Claude shown twice (its card and Claude Duet’s)')
     // Signed in or not is read from the agent's own saved login (a stand-in session cookie in the test profile).
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .team-sign:has-text("Not signed in") .team-signin', { timeout: 6000 })
@@ -5498,7 +5527,8 @@ await scenario('Settings window', async () => {
   await win.screenshot({ path: path.join(shots, '20-settings.png'), fullPage: true })
   // Your agents (one list, the same as Today and the AI agents page), then the other AI apps (each once).
   const mine = await win.$$eval('.group:has(h2:text-is("Your agents")) .al-name b', (els) => els.map((e) => e.textContent))
-  assert(['ChatGPT', 'Dots', 'Claude', 'Claude Duet', 'Grok Bot'].every((n) => mine.includes(n)), `your agents: ${mine.join(', ')}`)
+  // ChatGPT once (Dots was ChatGPT's own site, folded into it); Claude and Claude Duet apart.
+  assert(['ChatGPT', 'Claude', 'Claude Duet', 'Grok Bot'].every((n) => mine.includes(n)) && !mine.includes('Dots'), `your agents: ${mine.join(', ')}`)
   const agents = await win.$$eval('.group:has(h2:text-is("Other AI apps")) .row-label span', (els) => els.map((e) => e.textContent))
   assert(agents.includes('Microsoft Copilot') && !agents.includes('Claude'), `agents: ${agents.join(', ')}`)
   assert(!agents.some((a) => /\(web\)/.test(a)) && new Set(agents).size === agents.length, `duplicate agents: ${agents.join(', ')}`)
