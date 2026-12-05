@@ -65,6 +65,7 @@ import { SideSheet } from './sheet'
 import { Companion } from './companion'
 import { PartnerPanel, type PartnerNote } from './partnerPanel'
 import { DeskSites } from './deskSites'
+import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
@@ -2290,6 +2291,7 @@ function syncFromSettings(s: Settings) {
   store.set({
     agents: s.agents.filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.name })),
     handTo: withModes(s.agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })),
+    hiddenDesks: s.hiddenDesks ?? [],
     sounds: s.sounds,
     soundStyle: s.soundStyle,
     muted: s.muted,
@@ -6800,6 +6802,22 @@ function registerIpc() {
     // Its chat titles also tell what it's used for (its role on the desk).
     agentRoles().noteChats(id, r.chats.map((c) => c.title))
     return r
+  })
+  // Your AI team (AI agents → Team): which AIs Watson may use, and which show on the page.
+  const team = () => teamRows(getSettings().agents, getSettings().hiddenDesks ?? [])
+  ipcMain.handle('team:get', () => team())
+  ipcMain.handle('team:use', async (_e, id: unknown, on: unknown) => {
+    const s = getSettings()
+    if (typeof id !== 'string' || !s.agents.some((a) => a.id === id)) return team()
+    const next = setUsed(s.agents, s.defaultAgent, id, on === true, on === true ? await installedAssistants() : null)
+    setSettings(next)
+    console.log(`[watson] team: ${id} ${on === true ? 'on' : 'off'}`)
+    return team()
+  })
+  ipcMain.handle('team:show', (_e, id: unknown, on: unknown) => {
+    if (typeof id !== 'string') return team()
+    setSettings({ hiddenDesks: setShown(getSettings().hiddenDesks ?? [], id, on === true) })
+    return team()
   })
   ipcMain.handle('agents:roles', () => agentRoles().profiles(history.get(), store.state.coding, store.state.handTo))
   ipcMain.on('agent:reply', async (_e, agentId: string, text: string, newChat?: unknown, chatTitle?: unknown) => {

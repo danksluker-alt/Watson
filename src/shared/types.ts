@@ -516,6 +516,8 @@ export type UIState = {
   agents: { id: string; name: string }[]
   /** Every AI Watson can hand to, with app modes (Claude Duet) as their own: the dashboard's desks. */
   handTo: { id: string; name: string; kind?: 'app' | 'web'; mode?: boolean }[]
+  /** AI agents page: desks you hid (Watson can still use them; one that works or needs you still shows). */
+  hiddenDesks?: string[]
   sounds: boolean
   /** Watson's voice is muted: answers are shown, not spoken. */
   hoverDelay?: import('./gestures').HoverDelay
@@ -770,6 +772,8 @@ export type Settings = {
   hidden: boolean
   /** Dashboard Widgets tab, before it had a layout: tiles the user removed (keys like "weather:Lisbon"). Read once, to seed the layout. */
   hiddenTiles: string[]
+  /** AI agents page: AIs whose desks you hid (src/shared/team.ts). */
+  hiddenDesks?: string[]
   /** The dashboard's Watson widgets, in order (unset until first read: seeded from history or the defaults). */
   dashboardWidgets?: DashWidget[]
   /** The Today page: its views (Everything, School, Work, Personal), each with its own cards (src/shared/today.ts). */
@@ -918,6 +922,10 @@ export type WatsonAPI = {
   noteAppend: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
   noteSave: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
   noteShow: (id: string) => void
+  /** Your AI team (AI agents → Team): every AI, whether Watson uses it and whether it shows on the page. */
+  teamGet: () => Promise<import('./team').TeamRow[]>
+  teamUse: (id: string, on: boolean) => Promise<import('./team').TeamRow[]>
+  teamShow: (id: string, on: boolean) => Promise<import('./team').TeamRow[]>
   agentRoles: () => Promise<Record<string, import('./agentRole').AgentRole>>
   addEventAt: (title: string, start: number, end: number) => Promise<{ ok: boolean; event?: CalEvent; error?: string }>
   todayHints: () => Promise<{ school: boolean; work: boolean }>

@@ -21,6 +21,8 @@ import { Pie, PieLegend, RoleBadge, SourcesBar } from './components/RolePie'
 import type { AgentRole } from '@shared/agentRole'
 import { AgentAskCard } from './widgets/AgentAsk'
 import { STATUS } from './widgets/Delegation'
+import { TeamSheet } from './TeamSheet'
+import { visibleDesks } from '@shared/team'
 
 const LIVE_POSES = new Set(['grab', 'thinking', 'typing', 'handing', 'asking', 'waitingOnYou'])
 const LOGO_ON_SCREEN = new Set(['hello', 'coffee', 'reading'])
@@ -910,14 +912,20 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   const now = useNow(anyLive)
   const agents = s?.handTo?.length ? s.handTo : (s?.agents ?? [])
   const musicPlaying = Boolean(s?.nowPlaying?.playing)
+  const hidden = s?.hiddenDesks
   const room = useMemo(
     () =>
-      desks(agents, h.jobs, now, asking, s?.jobs ?? [], {
-        musicPlaying,
-        coding,
-      }),
-    [agents, h.jobs, now, asking, s?.jobs, musicPlaying, coding],
+      visibleDesks(
+        desks(agents, h.jobs, now, asking, s?.jobs ?? [], {
+          musicPlaying,
+          coding,
+        }),
+        hidden ?? [],
+      ),
+    [agents, h.jobs, now, asking, s?.jobs, musicPlaying, coding, hidden],
   )
+  const [teamOpen, setTeamOpen] = useState(false)
+  const closeTeam = useCallback(() => setTeamOpen(false), [])
   const working = room.filter((d) => LIVE_POSES.has(d.pose) && d.pose !== 'waitingOnYou')
   const needs = room.filter((d) => d.pose === 'asking' || d.pose === 'waitingOnYou')
   const doneToday = room.reduce((n, d) => n + d.today, 0)
@@ -969,10 +977,30 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
     return [...m.values()]
   }, [h.jobs, s?.jobs])
 
-  if (!room.length) return null
+  const teamButton = (
+    <button className="team-btn" onClick={() => setTeamOpen(true)} title="Choose which AIs Watson uses and which show here">
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+        <path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx="11" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <circle cx="5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      </svg>
+      Choose AIs
+      <span className="team-btn-n">{agents.length}</span>
+    </button>
+  )
+  if (!room.length)
+    return (
+      <section className="agent-room" aria-label="Your AI team">
+        <h3 className="agents-title">
+          Your AI team {teamButton}
+        </h3>
+        <p className="room-empty">No AIs on this page.</p>
+        {teamOpen && <TeamSheet onClose={closeTeam} />}
+      </section>
+    )
   return (
     <section className={`agent-room${awake && !open ? ' room-awake' : ''}`} aria-label="Your AI team">
-      <h3 className="agents-title">Your AI team</h3>
+      <h3 className="agents-title">Your AI team {teamButton}</h3>
       {(working.length > 0 || needs.length > 0 || doneToday > 0) && (
         <div className="room-summary" aria-label="The team right now">
           {needs.length > 0 && (
@@ -997,6 +1025,7 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
           <DeskCard key={d.id} d={d} now={now} onOpen={() => openDesk(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} mine={mineAt(d.id)} />
         ))}
       </div>
+      {teamOpen && <TeamSheet onClose={closeTeam} />}
       {desk && <Computer key={desk.id} d={desk} agent={agents.find((a) => a.id === desk.id)} jobs={allJobs} s={s} onClose={close} closing={closing} now={now} role={roles[desk.id]} mine={mineAt(desk.id)} />}
     </section>
   )

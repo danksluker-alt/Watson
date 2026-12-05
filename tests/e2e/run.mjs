@@ -3804,7 +3804,24 @@ await scenario('AI agents room: a personal agent’s buddy at its desk, and its 
   await until(async () => !(await win.$('.ag-computer')), 3000)
   assert(await app.evaluate(() => globalThis.__watsonDesk?.shown() === null), 'the site stayed over the dashboard')
   await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: [] }))
-  return 'Grok Bot’s buddy at the Grok desk with ⌥1; its computer opened grok.com with the buddy in the title bar, and closing put the page away'
+  // Choose AIs: one switch hides Grok's desk (Watson still uses it), another lets Watson use Gemini (a desk appears).
+  await win.click('.team-btn')
+  await win.waitForSelector('.team-sheet .team-row[data-agent="grok"]', { timeout: 4000 })
+  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '28h-team.png') })
+  await win.click('.team-row[data-agent="grok"] .team-switch:nth-of-type(2) i')
+  await until(async () => ((await win.$('.room-floor .desk[data-agent="grok"]')) ? null : true), 4000)
+  assert((await overlay.evaluate(async () => (await window.watson.getSettings()).agents.find((a) => a.id === 'grok')?.enabled)) === true, 'hiding the desk turned Grok off')
+  const geminiWas = await win.$eval('.team-row[data-agent="gemini"] .team-switch input', (el) => el.checked)
+  await win.click('.team-row[data-agent="gemini"] .team-switch i')
+  await until(async () => ((await win.$eval('.team-row[data-agent="gemini"] .team-switch input', (el) => el.checked)) !== geminiWas ? true : null), 4000)
+  if (!geminiWas) await win.waitForSelector('.room-floor .desk[data-agent="gemini"]', { timeout: 4000 })
+  // Put both back as they were.
+  await win.click('.team-row[data-agent="gemini"] .team-switch i')
+  await win.click('.team-row[data-agent="grok"] .team-switch:nth-of-type(2) i')
+  await win.waitForSelector('.room-floor .desk[data-agent="grok"]', { timeout: 4000 })
+  await win.keyboard.press('Escape')
+  await until(async () => ((await win.$('.team-sheet')) ? null : true), 3000)
+  return 'Grok Bot’s buddy at the Grok desk with ⌥1; its computer opened grok.com with the buddy in the title bar, and closing put the page away; Choose AIs hid and showed a desk and switched Gemini on and off'
 }, { keep: true })
 
 await scenario('Watson window: chat history and hand-offs', async () => {

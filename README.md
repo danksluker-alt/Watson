@@ -567,6 +567,10 @@ from recent conversations (shows the tiny cost), **Forget everything** to start 
   wait for your OK on Watson's card. The entry (`out/main/mcp.js`, run by Watson's own binary with
   `ELECTRON_RUN_AS_NODE=1`) talks to the running Watson over an owner-only socket in its data folder
   with a random token rotated each launch. Off by default; local only.
+- **Choose your AIs (dashboard → AI agents → Hand-offs → Choose AIs).** One list of every AI Watson knows, with two
+  switches each: **Watson uses** (Watson may hand work to it; turning one on picks its Mac app if you have it, else
+  its website) and **On this page** (its desk shows here; a hidden desk still shows while it works or needs you).
+  Filter by All / Watson uses / On this page.
 - **Each AI itself on its computer (dashboard → AI agents → Hand-offs).** Click a desk and its computer shows the real
   thing. An AI you use as a Mac app (Grok Bot, the Claude app, ChatGPT…) appears as a live picture of its own window,
   updated about once a second; click it to jump into the app. (It needs Screen Recording; if that's off, the screen has a
