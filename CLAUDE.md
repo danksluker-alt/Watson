@@ -1847,3 +1847,7 @@
   `--hw/--hh` way) runs on the main thread, and ~1 frame in 5 reached the screen without its update (choppy). The CSS
   turns the old notch animations off; the tab keeps the resting corners during both. How to check: launch with
   `--remote-debugging-port=9334`, `watson://dashboard` / `?close`, trace `benchmark,cc` and count PipelineReporter states.
+- The panel's Esc and ˄ go through IPC `home:close` → `win.close()` (the 'close' handler folds it). The page's own
+  `window.close()` skipped that handler on the frameless window: it vanished in ~40 ms. While it's the window in front a
+  notch's panel sits above the menu bar (`aboveMenuBar`: level `status` = 25, back to normal on blur): at a normal level
+  the desktop's menu bar was drawn over its top band and it looked like a loose window under a gap.

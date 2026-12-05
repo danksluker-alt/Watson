@@ -362,7 +362,7 @@ export function HomePage() {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') && (t as HTMLInputElement).value) return
       if (document.querySelector('.r-scrim, .ag-computer, .lib-menu, .card-menu, [role="menu"], [role="dialog"]')) return
-      window.close()
+      window.watson.closeHome()
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -694,7 +694,7 @@ export function HomePage() {
                 )}
               </label>
             )}
-            <button className="home-notch-fold" onClick={() => window.close()} aria-label="Put the dashboard away" title="Put away (Esc)">
+            <button className="home-notch-fold" onClick={() => window.watson.closeHome()} aria-label="Put the dashboard away" title="Put away (Esc)">
               <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
                 <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

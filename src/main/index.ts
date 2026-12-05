@@ -405,6 +405,19 @@ function attachHome(win: BrowserWindow) {
   sendAttached(win)
 }
 
+/**
+ * Part of the notch, the panel sits above the menu bar while it's the window in front: at a normal window's level the
+ * menu bar (shown on the desktop, hidden in full-screen apps) was drawn over its top band and hid the notch's join, so it
+ * looked like a loose window under a gap. In the background it goes back to a normal level (other windows and Watson's
+ * own Settings can cover it).
+ */
+function aboveMenuBar(win: BrowserWindow, front: boolean) {
+  if (win.isDestroyed() || INVISIBLE || process.platform !== 'darwin') return
+  const want = front && getSettings().pillShape === 'notch'
+  if (want) win.setAlwaysOnTop(true, 'status')
+  else if (win.isAlwaysOnTop()) win.setAlwaysOnTop(false)
+}
+
 /** Tells the dashboard whether it hangs from the pill (and how), and the overlay whether to step aside. */
 function sendAttached(win: BrowserWindow) {
   if (win.isDestroyed()) return
@@ -1602,6 +1615,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
       // Hidden: it grows out of the notch again. Already showing (just not in front): it only comes forward; replaying the
       // grow there folded it to the notch for a frame (a blink).
       if (!win.isVisible()) {
+        aboveMenuBar(win, true)
         attachHome(win)
         win.webContents.send('home:emerge')
         emergeHome(win, front)
@@ -1674,6 +1688,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (INVISIBLE || opts.quiet) homeWin?.showInactive()
     else {
       const win = homeWin
+      if (win) aboveMenuBar(win, true)
       if (win) emergeHome(win, () => {
         win.show()
         app.focus({ steal: true })
@@ -1685,11 +1700,17 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   // While the dashboard is in front, the panel folds back into the pill (the dashboard shows the same things).
   homeWin.on('focus', () => {
     store.set({ tucked: true })
-    if (homeWin) sendAttached(homeWin)
+    if (homeWin) {
+      aboveMenuBar(homeWin, true)
+      sendAttached(homeWin)
+    }
   })
   homeWin.on('blur', () => {
     store.set({ tucked: false })
-    if (homeWin) sendAttached(homeWin)
+    if (homeWin) {
+      aboveMenuBar(homeWin, false)
+      sendAttached(homeWin)
+    }
   })
   homeWin.on('closed', () => {
     if (!computerWin) deskSites.dropAll()
@@ -8031,6 +8052,11 @@ function registerIpc() {
     } catch {
       return []
     }
+  })
+  ipcMain.on('home:close', (e) => {
+    // Through the window's close, so it folds back into the notch like the shortcut does.
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (w && w === homeWin && !w.isDestroyed()) w.close()
   })
   // The page changed height (a shorter page, or back to a tall one): the window grows before the page's own glide, or
   // shrinks after it (the page times that), its top staying on the notch or under the pill.

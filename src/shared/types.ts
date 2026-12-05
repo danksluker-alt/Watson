@@ -1159,6 +1159,8 @@ export type WatsonAPI = {
   homeNews: () => Promise<{ title: string; url: string; source: string; at: number }[]>
   /** The dashboard page's height (the window follows it). */
   homeHeight: (h: number) => void
+  /** Puts the dashboard away with its fold (the page's own window.close() skipped it: the window just vanished). */
+  closeHome: () => void
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void
