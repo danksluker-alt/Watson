@@ -1175,6 +1175,8 @@ export type WatsonAPI = {
   /** The dashboard's shape: grow out of the pill, fold back into it, and whether it hangs under it. */
   /** The dashboard is drawn as the pill and ready to grow: the window may be shown. */
   homeEmerging: () => void
+  /** Builds the dashboard hidden ahead of a click (the pointer rests on the pill). */
+  prewarmHome: () => void
   onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => () => void
   resetPillPlace: () => void
   setArranging: (on: boolean) => void

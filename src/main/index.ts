@@ -357,7 +357,7 @@ function followHome(win: BrowserWindow, save: boolean) {
 
 /** The dashboard hangs from the pill right now (at the spot the current shape gives it). */
 function homeAttachedNow(): boolean {
-  const home = homeWin && !homeWin.isDestroyed() ? homeWin : null
+  const home = homeWin && !homeWin.isDestroyed() && homeWin.isVisible() ? homeWin : null
   const t = home ? homeTarget(home) : null
   const b = home?.getBounds()
   return Boolean(t && b && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
@@ -1502,7 +1502,32 @@ function openSettings() {
 }
 
 /** The Watson window: recent requests as a chat, every hand-off, and anything waiting for an OK. */
-function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
+/** A dashboard kept hidden after it folds away is let go after this long unused (memory on an 8 GB Mac). */
+const HOME_WARM_MS = 10 * 60_000
+let homeDropTimer: ReturnType<typeof setTimeout> | null = null
+function keepHomeWarm(win: BrowserWindow) {
+  if (homeDropTimer) clearTimeout(homeDropTimer)
+  homeDropTimer = setTimeout(() => {
+    homeDropTimer = null
+    if (!win.isDestroyed() && !win.isVisible()) win.destroy()
+  }, HOME_WARM_MS)
+}
+
+/**
+ * Builds the dashboard hidden, ahead of a click (the pointer resting on the pill/notch shows its dashboard button):
+ * loading the page was the pause between the click and the dashboard growing out of the notch.
+ */
+function prewarmHome() {
+  if (INVISIBLE || (homeWin && !homeWin.isDestroyed())) return
+  openWindow({ quiet: true, warm: true })
+  if (homeWin) keepHomeWarm(homeWin)
+}
+
+function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean } = {}) {
+  if (homeDropTimer && !opts.warm) {
+    clearTimeout(homeDropTimer)
+    homeDropTimer = null
+  }
   if (opts.focus) {
     homeFocus = opts.focus
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:focus', opts.focus)
@@ -1572,11 +1597,18 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus } = {}) {
       homeEmergingUntil = 0
       store.set({ homeAttached: false })
     }, 420)
+    // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
     setTimeout(() => {
-      if (!win.isDestroyed()) win.destroy()
+      folding = false
+      if (win.isDestroyed()) return
+      win.hide()
+      keepHomeWarm(win)
     }, 480)
   })
   homeWin.once('ready-to-show', () => {
+    // Built ahead of a click: stays hidden, drawn and ready.
+    // Drawn folded into the pill, so its first frame when shown is the pill it grows from (never the whole page).
+    if (opts.warm && !INVISIBLE) return void homeWin?.webContents.send('home:fold')
     if (INVISIBLE || opts.quiet) homeWin?.showInactive()
     else {
       const win = homeWin
@@ -6849,6 +6881,7 @@ function registerIpc() {
     if (rect && homeWin && !homeWin.isDestroyed() && BrowserWindow.fromWebContents(e.sender) === homeWin) homeWin.close()
   })
   ipcMain.on('companion:back', () => companion.back())
+  ipcMain.on('home:prewarm', () => prewarmHome())
   ipcMain.on('watson:panel', () => toggleWatsonPanel())
   ipcMain.on('partner:toggle', (_e, id: unknown) => togglePartner(typeof id === 'string' ? id : undefined))
   ipcMain.on('agents:picker', (_e, open: unknown) => setAgentPicker(Boolean(open)))

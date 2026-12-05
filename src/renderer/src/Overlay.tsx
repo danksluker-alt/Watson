@@ -887,6 +887,11 @@ export function Overlay() {
   useEffect(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current)
   }, [])
+  // The dashboard button just appeared: build the dashboard hidden now, so the click shows it at once.
+  const pillHovered = Boolean(s && hoverLong && !s.prompter)
+  useEffect(() => {
+    if (pillHovered) window.watson.prewarmHome?.()
+  }, [pillHovered])
   if (!s) return null
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))

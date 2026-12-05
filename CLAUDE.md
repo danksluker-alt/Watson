@@ -1701,3 +1701,8 @@
   `cal-event`), and the calendar sources' heading as `h4.cal-group`: the plain `.cal-event`/`.cal-group` rules once made
   every event in the panel's calendar card `position: absolute`, stacked on its big date. The Schedule's now line is
   `.sched-now` (`.cal-now` is the panel card's "Now" badge).
+- Dashboard speed: closing folds the dashboard into the pill and then only hides it (`keepHomeWarm`: destroyed after
+  `HOME_WARM_MS` 10 min unused); the pointer resting on the pill/notch (`hoverLong`) sends `home:prewarm` → `prewarmHome`
+  builds it hidden (drawn folded via `home:fold`), so a click only shows it. `homeAttachedNow` ignores a hidden one. Tests
+  (WATSON_INVISIBLE) still destroy on close and never prewarm. A hook in `Overlay` must sit above `if (!s) return null`
+  (one placed below it kept the overlay from ever drawing).
