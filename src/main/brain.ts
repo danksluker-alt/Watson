@@ -21,7 +21,7 @@ import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
 import { getSecret, getSettings, updateSettings } from './settings'
 import { describePersonality, personalityLine, personalityPatch } from './personality'
-import { chosenPartners, PARTNER_DOES, PARTNERS, partnerLine } from '@shared/partner'
+import { chosenPartners, HUB_AGENTS, HUB_ROLES, PARTNER_DOES, PARTNERS, partnerLine } from '@shared/partner'
 import { parseComparison } from './handoffText'
 import { withModes } from '@shared/aiApps'
 import { costOf, record, spentToday } from './usage'
@@ -142,6 +142,8 @@ export type ToolHost = {
   cancelPending?: () => string
   /** The user's personal agent (Settings → AI apps): its panel opens beside the notch with this typed in, never sent. */
   handToAgent?: (text: string, agent?: string) => Promise<string>
+  /** The hub: the user's own words go to that agent (or a call starts with it). */
+  connectAgent?: (agent: string, mode: 'ask' | 'call') => Promise<string>
   /** A change in an online account (Google Calendar, Gmail…) done by the user's Claude or ChatGPT through its connector. */
   viaConnector?: (service: string, request: string, agent?: string) => Promise<string>
   /** An Excel or CSV file: read a sheet, or fill cells / add rows after the user's OK (a backup is kept). */
@@ -1086,6 +1088,17 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
   tools.push(...CHORE_TOOLS)
   // Inbox triage, Mail drafts, the user's local MCP servers (src/main/connect.ts).
   tools.push(...connectTools())
+  // The hub: Watson hands a request to the agent that does it best, with the user's own words (the host takes them from the
+  // turn; Watson never rewrites them), and that agent answers in the notch.
+  tools.push({
+    name: 'connect_agent',
+    description: `Connect the user straight to the AI agent best for this request, which then answers them itself in the notch (Watson doesn't rewrite the request or the answer). Agents: ${HUB_AGENTS.map((id) => `${id} = ${PARTNERS[id].name} (${HUB_ROLES[id] ?? ''})`).join('; ')}. mode "ask" sends the user's own words from this turn into that agent's chat; mode "call" starts a live voice call with it (when the user wants to talk to it). After calling, say one short line ("One moment, sir: ChatGPT is better for this.") and nothing else.`,
+    input_schema: {
+      type: 'object',
+      properties: { agent: { type: 'string', enum: [...HUB_AGENTS] }, mode: { type: 'string', enum: ['ask', 'call'] } },
+      required: ['agent'],
+    },
+  })
   const mine = chosenPartners(settings)
   if (!mine.length) return withToolSearch(tools)
   // A personal agent reads and answers email, researches and reaches online accounts better than Watson can from the Mac:
@@ -1135,7 +1148,8 @@ function withoutToolSearch(tools: Anthropic.Beta.BetaToolUnion[]): Anthropic.Bet
 function systemPrompt(settings: Settings, spoken: boolean): string {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   return [
-    "You are Watson, the user's personal assistant on their Mac. You orchestrate their AI apps and show visual answers.",
+    "You are Watson, the operator of the user's Mac and the doorway to their AI agents. You run the Mac (the screen and its apps, files, windows, system, Apple Calendar, Reminders, Notes, Contacts, Messages, timers, music, automations) and you connect the user to the agent that thinks best for anything else.",
+    `Anything beyond this Mac's own work (explaining, learning, writing, math and problem-solving, analysis, research, news and recent information, advice, code questions, email and online accounts) is not yours to answer: call connect_agent with the best agent (${HUB_AGENTS.map((id) => `${PARTNERS[id].name}: ${HUB_ROLES[id] ?? ''}`).join('; ')}) and say one short line. A one-line fact you're sure of may be answered briefly. The user may also pick an agent themselves.`,
     personalityLine(settings),
     partnerLine(chosenPartners(settings)),
     spoken
@@ -2343,6 +2357,10 @@ export class Brain {
       case 'vault': {
         const a = z.object({ action: z.enum(['list', 'remove', 'read_shelf']), key: z.string().optional() }).parse(input)
         return host.vault ? host.vault(a.action, a.key) : 'Not available here.'
+      }
+      case 'connect_agent': {
+        const { agent, mode } = z.object({ agent: z.string(), mode: z.enum(['ask', 'call']).optional() }).parse(input)
+        return host.connectAgent ? host.connectAgent(agent, mode ?? 'ask') : 'Not available here.'
       }
       case 'hand_to_agent': {
         const { request, agent } = z.object({ request: z.string().min(1), agent: z.string().optional() }).parse(input)

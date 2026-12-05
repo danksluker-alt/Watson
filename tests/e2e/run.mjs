@@ -2240,7 +2240,7 @@ async function threeAgents() {
   await unhover()
   await overlay.evaluate(() => window.watson.agentPicker(true))
   await overlay.waitForSelector('.agent-picker .ap-tile', { timeout: 4000 })
-  assert((await overlay.$$('.agent-picker .ap-tile')).length === 4, 'the picker does not list the four agents')
+  assert((await overlay.$$('.agent-picker .ap-tile')).length === 8, 'the picker does not list the eight agents')
   // Three picks in order; a fourth is refused.
   for (const name of ['Claude Duet', 'Dots', 'Grok Bot']) await overlay.click(`.ap-tile:has(.ap-name:text-is("${name}"))`)
   await until(async () => ((await state()).partners?.length === 3 ? true : null), 4000)
@@ -2467,12 +2467,24 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await until(async () => !(await overlay.evaluate(() => window.watson.getState())).agentCall, 4000)
     const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
     assert(ended === 1, "the site's call wasn't ended")
+    // Asking Watson something beyond the Mac: he connects ChatGPT, which gets the user's own words (never a rewrite).
+    await overlay.evaluate(() => window.watson.dismiss())
+    await overlay.evaluate(() => window.watson.ask('Explain how derivatives work, step by step'))
+    const handed = await until(async () => {
+      const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+      return t?.id === 'chatgpt' ? t : null
+    }, 15_000)
+    assert(handed.asked === 'Explain how derivatives work, step by step', `ChatGPT got ${JSON.stringify(handed.asked)}`)
+    await until(async () => ((await overlay.evaluate(() => window.watson.getState())).agentTalk?.step === 'answered' ? true : null), 20_000)
+    await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+    await overlay.evaluate(() => window.watson.dismiss())
+    await sleep(800)
     // Esc closes the typing box.
     await overlay.click('.pill')
     await overlay.waitForSelector('.composer textarea', { timeout: 5000 })
     await overlay.evaluate(() => globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     await until(async () => !(await overlay.$('.composer textarea')), 3000)
-    return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; Esc closed the box'
+    return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; Watson handed "Explain how derivatives work" to ChatGPT word for word and its answer came back; Esc closed the box'
   } finally {
     await overlay.evaluate(() => window.watson.agentCall('end')).catch(() => {})
     await overlay.evaluate(() => { try { localStorage.removeItem('watson.recipient') } catch {} }).catch(() => {})
@@ -2553,7 +2565,8 @@ async function agentTalkFlow() {
   await app.evaluate(() => globalThis.__watsonPartner.close())
   await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
   // Option+1 (the first agent's own shortcut): the notch listens for Claude; pressed again, it sends what was said.
-  assert((await state()).partners[0]?.key === '⌥1', 'no shortcut on the first agent')
+  // Claude Duet's hub key is Option+3 (1 Watson, 2 ChatGPT, 3 Claude Duet…).
+  assert((await state()).partners[0]?.key === '⌥3', 'no hub shortcut on Claude Duet')
   await app.evaluate(() => globalThis.__watsonAgentKey(0))
   await overlay.waitForSelector('.island .agent-talk.at-listening', { timeout: 4000 })
   await helper('/partial', { text: 'which of those can I move' })
@@ -2588,7 +2601,8 @@ async function agentTalkFlow() {
     await goTab(home, 'Connections')
     await home.waitForSelector('.team-card.watson .team-app:has-text("Reminders")', { timeout: 6000 })
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .cx-chip:has-text("Gmail")', { timeout: 6000 })
-    await home.waitForSelector('.team-card:has(b:text-is("Dots")) .pa-key:text-is("⌥2")', { timeout: 6000 })
+    // Hub keys: Claude Duet is Option+3; Dots (ChatGPT's agent mode) has no key of its own (Option+2 is ChatGPT).
+    await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .pa-key:text-is("⌥3")', { timeout: 6000 })
     assert(!(await home.$('.cx-agent:has(header b:text-is("Claude"))')), 'Claude shown twice (its card and Claude Duet’s)')
     // Signed in or not is read from the agent's own saved login (a stand-in session cookie in the test profile).
     await home.waitForSelector('.team-card:has(b:text-is("Claude Duet")) .team-sign:has-text("Not signed in") .team-signin', { timeout: 6000 })

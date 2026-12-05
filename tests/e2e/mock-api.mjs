@@ -142,6 +142,8 @@ export function startMockApi(port) {
     if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button' } }] }
     // A job for a personal agent: Watson writes it; the user sends it on the card; the answer comes back in the notch.
     if (/^have claude find me /.test(t)) return { tools: [{ name: 'hand_to_agent', input: { request: 'Find me a cheaper flight to Lisbon in March, under $500.' } }] }
+    // Beyond the Mac's own work: Watson connects the best agent, which gets the user's own words.
+    if (/^explain how derivatives work/.test(t)) return { tools: [{ name: 'connect_agent', input: { agent: 'chatgpt', mode: 'ask' } }] }
     if (/^ask claude to run a bug audit/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Run a bug audit on my Watson project', sensitive: false, chat: 'new' } }] }
     if (/^send my resume to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Use my attached resume to apply for some product design jobs for me.', sensitive: false, chat: 'new', attach_files: ['my resume'] } }] }
     if (/^send my cover letter to claude/.test(t)) return { tools: [{ name: 'delegate', input: { agent: 'claude', request: 'Proofread my attached cover letter.', sensitive: false, chat: 'new', attach_files: ['my cover letter'] } }] }

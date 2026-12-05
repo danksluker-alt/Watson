@@ -11,7 +11,7 @@ import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths }
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { partnerOf } from '@shared/partner'
+import { HUB_AGENTS, PARTNERS, hubKeyOf, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
 import { AgentCallView } from './AgentCall'
@@ -334,7 +334,12 @@ function DraftEditor({ s }: { s: UIState }) {
       return 'watson'
     }
   })
-  const partners = s.partners ?? []
+  // Every agent in the hub, in key order (⌥2 ChatGPT, ⌥3 Claude Duet…), with the look you gave the ones beside Watson.
+  const partners = HUB_AGENTS.map((id) => {
+    const p = PARTNERS[id]
+    const door = s.partners?.find((d) => d.id === id)
+    return { id, name: p.name, mark: p.mark, look: door?.look, key: hubKeyOf(id) || undefined, callKey: hubKeyOf(id) || undefined }
+  })
   const agentTo = partners.find((p) => p.id === who) ?? null
   const pickWho = (id: string) => {
     setWho(id)

@@ -30437,3 +30437,12 @@ button.tb-card.hg-card {
   font-weight: 600;
   color: rgba(255, 255, 255, 0.85);
 }
+.ac-btn.wide {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 17px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #fff;
+  color: #000;
+}

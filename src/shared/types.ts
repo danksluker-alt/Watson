@@ -688,7 +688,7 @@ export type Settings = {
   /** Older single choice; read once as `partnerAgents` (shared/partner.ts `chosenPartners`). */
   partnerAgent: 'none' | 'duet' | 'dots' | 'grok' | 'muse'
   /** The personal agents beside Watson in the notch, in order (up to 3). */
-  partnerAgents?: ('duet' | 'dots' | 'grok' | 'muse')[]
+  partnerAgents?: import('./partner').PartnerId[]
   /** How each agent looks in the notch: its logo, or a buddy the user dressed up (shared/buddy.ts), by agent id. */
   partnerLooks?: Record<string, import('./buddy').BuddyLook>
   /** The face's head colour and its hat (Today → tap the face → the pen). */

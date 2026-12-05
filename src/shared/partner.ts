@@ -3,7 +3,7 @@
 // side, and text moves between them only when the user presses a button (nothing is ever sent by itself).
 // Pure rules, unit-tested (tests/partner.test.ts).
 
-export type PartnerId = 'duet' | 'dots' | 'grok' | 'muse'
+export type PartnerId = 'duet' | 'dots' | 'grok' | 'muse' | 'chatgpt' | 'claude' | 'gemini' | 'perplexity'
 
 export interface Partner {
   id: PartnerId
@@ -28,6 +28,10 @@ export const PARTNERS: Record<PartnerId, Partner> = {
   dots: { id: 'dots', name: 'Dots', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'OpenAI’s agent inside ChatGPT: research, plans, bookings', tint: '#E8E8E8', mark: 'OpenAI', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
   grok: { id: 'grok', name: 'Grok Bot', maker: 'xAI', url: 'https://grok.com/', pitch: 'xAI’s agent: fast, up to the minute on the news', tint: '#C9D1D9', mark: 'Grok Bot', signIn: ['grok.com', 'x.ai', 'accounts.x.ai', 'x.com', 'accounts.google.com', 'appleid.apple.com'] },
   muse: { id: 'muse', name: 'Muse', maker: 'Meta', url: 'https://muse.ai/', pitch: 'Meta’s agent: friendly, good with plans and people', tint: '#1E7BFF', mark: 'Muse', signIn: ['muse.ai', 'meta.com', 'meta.ai', 'facebook.com', 'instagram.com', 'accounts.google.com'] },
+  chatgpt: { id: 'chatgpt', name: 'ChatGPT', maker: 'OpenAI', url: 'https://chatgpt.com/', pitch: 'Reasoning, learning, writing and visual explanations', tint: '#10A37F', mark: 'ChatGPT', signIn: ['chatgpt.com', 'openai.com', 'auth.openai.com', 'accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com'] },
+  claude: { id: 'claude', name: 'Claude', maker: 'Anthropic', url: 'https://claude.ai/new', pitch: 'Careful reasoning, writing and code', tint: '#D97757', mark: 'Claude', signIn: ['claude.ai', 'anthropic.com', 'accounts.google.com', 'appleid.apple.com'] },
+  gemini: { id: 'gemini', name: 'Gemini', maker: 'Google', url: 'https://gemini.google.com/app', pitch: 'Fresh information from Google', tint: '#4C8DF6', mark: 'Gemini', signIn: ['gemini.google.com', 'accounts.google.com', 'google.com'] },
+  perplexity: { id: 'perplexity', name: 'Perplexity', maker: 'Perplexity', url: 'https://www.perplexity.ai/', pitch: 'Research with sources', tint: '#20B8CD', mark: 'Perplexity', signIn: ['perplexity.ai', 'www.perplexity.ai', 'accounts.google.com', 'appleid.apple.com'] },
 }
 
 export const PARTNER_IDS = Object.keys(PARTNERS) as PartnerId[]
@@ -112,7 +116,7 @@ export const WATSON_DOES = [
 ]
 
 /** Which AI app's account an agent lives in: it uses that app's connectors (Claude Duet = Claude's Gmail, and so on). */
-export const PARTNER_HOME: Record<PartnerId, string> = { duet: 'claude', dots: 'chatgpt', grok: 'grok', muse: 'meta-ai' }
+export const PARTNER_HOME: Record<PartnerId, string> = { duet: 'claude', dots: 'chatgpt', grok: 'grok', muse: 'meta-ai', chatgpt: 'chatgpt', claude: 'claude', gemini: 'gemini', perplexity: 'perplexity' }
 
 /** A few words each for the Connections map: what to hand to whom. */
 export const PARTNER_BEST: Record<PartnerId, string[]> = {
@@ -120,6 +124,10 @@ export const PARTNER_BEST: Record<PartnerId, string[]> = {
   dots: ['Research', 'Plans', 'Bookings'],
   grok: ['News', 'Quick answers', 'Trends'],
   muse: ['Plans', 'People', 'Ideas'],
+  chatgpt: ['Learning', 'Writing', 'Problems'],
+  claude: ['Reasoning', 'Writing', 'Code'],
+  gemini: ['Recent info', 'Google'],
+  perplexity: ['Research', 'Sources'],
 }
 export const WATSON_BEST = ['Your screen', 'Reminders', 'Calendar', 'Messages', 'Files']
 
@@ -162,6 +170,10 @@ export const WAKE_NAMES: Record<PartnerId, string[]> = {
   dots: ['dots', 'dot'],
   grok: ['grok bot', 'grok', 'grock'],
   muse: ['muse'],
+  chatgpt: ['chatgpt', 'chat gpt'],
+  claude: [],
+  gemini: ['gemini'],
+  perplexity: ['perplexity'],
 }
 
 /** The wake names of the agents the user chose (sent with `wake.start`). */
@@ -247,3 +259,34 @@ export const agentKeyLabel = (i: number) => `⌥${i + 1}`
 /** A live voice call with the same agent: Option+Shift+its number (pressed again during the call: hang up). */
 export const agentCallKey = (i: number) => `Alt+Shift+${i + 1}`
 export const agentCallKeyLabel = (i: number) => `⌥⇧${i + 1}`
+
+/**
+ * The hub: one key per agent, Option + its number (1 is Watson). A press calls that agent in the notch (its own site's
+ * voice mode, hidden); pressed again during that call, it hangs up. Fixed places, whatever agents sit beside Watson.
+ */
+export const HUB: readonly { key: number; id: 'watson' | PartnerId }[] = [
+  { key: 1, id: 'watson' },
+  { key: 2, id: 'chatgpt' },
+  { key: 3, id: 'duet' },
+  { key: 4, id: 'gemini' },
+  { key: 5, id: 'grok' },
+  { key: 6, id: 'perplexity' },
+]
+export const HUB_AGENTS: PartnerId[] = ['chatgpt', 'duet', 'claude', 'gemini', 'grok', 'perplexity']
+export const hubKey = (n: number) => `Alt+${n}`
+export const hubKeyLabel = (n: number) => `⌥${n}`
+/** The hub key of an agent ('' when it has none). */
+export const hubKeyOf = (id: string) => {
+  const h = HUB.find((x) => x.id === id)
+  return h ? hubKeyLabel(h.key) : ''
+}
+
+/** What each agent is best at, for Watson's hand-offs (one line in the system prompt; built from constants only). */
+export const HUB_ROLES: Partial<Record<PartnerId, string>> = {
+  chatgpt: 'general reasoning, learning, writing, problem-solving, math, analysis and visual explanations',
+  duet: 'email and Gmail, online accounts, bookings, Google Calendar and Drive, research and long personal-agent tasks',
+  claude: 'careful reasoning, long writing and coding',
+  gemini: 'finding recent information and anything Google',
+  grok: 'news, what is happening right now, and personal-agent tasks',
+  perplexity: 'web research with sources and evidence',
+}

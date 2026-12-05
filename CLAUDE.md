@@ -1871,3 +1871,13 @@
   continuous stroke. Check with `#lights=approve:notch` (scripts/lights-main.cjs).
 - The notch never opens over its dashboard: the overlay reports its mode (`ui:islandMode`) and any non-pill mode while a
   notch's dashboard hangs from it (`homeAttachedNow`) folds the dashboard away first.
+- The hub (owner's vision, Dec 5): Watson operates the Mac and connects the user to agents that do their own thinking.
+  `HUB`/`HUB_AGENTS`/`HUB_ROLES` in shared/partner.ts: agents chatgpt (chatgpt.com), duet, claude (claude.ai/new), gemini,
+  grok, perplexity, each its own hidden page + partition (`persist:partner-<id>`, sign in once via ↗ / the call's "Sign in";
+  `togglePartner`/`activeNow` accept any hub agent). Keys ⌥1 Watson live talk, ⌥2 ChatGPT, ⌥3 Claude Duet, ⌥4 Gemini,
+  ⌥5 Grok, ⌥6 Perplexity (`onHubKey`: a call; again = hang up; owner chose Option over Command, which breaks tab
+  switching). A site with no voice mode = `agentVoiceLoop`: Watson's mic → the agent's chat (`askPartner`) → its answer
+  read aloud (`clipSpoken`) → listens again (`relistenFor` in `afterSpeech`). Brain tool `connect_agent {agent, mode}`: the
+  host sends the turn's own words (never a rewrite) or starts a call after Watson's one line; the system prompt now says
+  Watson is the Mac operator and hands everything else over. The typing box switch lists Watson + every hub agent.
+  Next stages: screenshots dragged to the notch → the agent gets the image; rich answers read from the agent's page.

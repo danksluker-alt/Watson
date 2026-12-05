@@ -63,6 +63,17 @@ export function AgentCallView({ s }: { s: UIState }) {
         </span>
       )}
       <span className="ac-tools">
+        {c.step === 'failed' && /sign in/i.test(c.why ?? '') && (
+          <button
+            className="ac-btn wide"
+            onClick={() => {
+              window.watson.agentCall('end')
+              window.watson.partnerToggle(c.id)
+            }}
+          >
+            Sign in
+          </button>
+        )}
         {c.step === 'live' && (
           <button className={c.muted ? 'ac-btn on' : 'ac-btn'} onClick={() => window.watson.agentCall('mute')} aria-label={c.muted ? 'Unmute' : 'Mute'} title={c.muted ? 'Unmute' : 'Mute'}>
             <Mic size={14} />
