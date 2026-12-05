@@ -295,6 +295,15 @@ function Exchange({ j, name }: { j: RoomJob; name: string }) {
               <b>Watson’s take</b> {j.summary}
             </div>
           )}
+          {!live && j.reply && (
+            <button
+              className="ag-more ag-skill-from"
+              title="Save how you asked for this as a skill, to use again with any AI"
+              onClick={() => window.dispatchEvent(new CustomEvent('watson:skill-from', { detail: { idea: j.prompt, agent: name } }))}
+            >
+              Make it a skill
+            </button>
+          )}
         </div>
       </div>
     </div>

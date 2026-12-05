@@ -163,3 +163,166 @@ export function skillMd(name: string, description: string, body: string): string
   const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
   return `---\nname: ${skillFolder(name)}\ndescription: ${JSON.stringify(oneLine(description))}\n---\n\n${body.trim()}\n`
 }
+
+// ── Organizing and applying skills ─────────────────────────────────────────────────────────────────────
+
+export type SkillTopic = 'code' | 'writing' | 'design' | 'documents' | 'research' | 'marketing' | 'data' | 'work' | 'other'
+
+export const TOPIC_LABEL: Record<SkillTopic, string> = {
+  code: 'Code',
+  writing: 'Writing',
+  design: 'Design',
+  documents: 'Documents',
+  research: 'Research',
+  marketing: 'Marketing',
+  data: 'Data',
+  work: 'Work',
+  other: 'Other',
+}
+
+/** First match wins, name before description (so "pdf" is Documents even if it mentions forms). */
+const TOPIC_WORDS: [SkillTopic, RegExp][] = [
+  ['documents', /\b(pdfs?|docx?|word documents?|pptx|slides?|decks?|presentations?|xlsx|spreadsheets?|excel|documents?|forms?)\b/],
+  ['code', /\b(code|coding|bugs?|debug\w*|tests?|refactor\w*|api|apps?|website|react|typescript|python|deploy\w*|git|pull requests?|audit\w*|repos?|repositor\w*|programm\w*|software|css|html|frontend|backend)\b/],
+  ['design', /\b(design\w*|ui|ux|layouts?|colou?rs?|typograph\w*|fonts?|logos?|brand\w*|icons?|figma|landing pages?|visual\w*|mockups?|images?|photos?)\b/],
+  ['marketing', /\b(marketing|seo|ads?|campaigns?|social|posts?|newsletters?|audience|growth|sales|leads?|copywrit\w*)\b/],
+  ['data', /\b(data|charts?|graphs?|analy\w*|metrics?|dashboards?|sql|statistic\w*|numbers?|csv)\b/],
+  ['research', /\b(research\w*|sources?|citations?|summar\w*|papers?|study|studies|learn\w*|homework|lessons?|explain\w*)\b/],
+  ['writing', /\b(writ\w*|emails?|essays?|blog\w*|articles?|edit\w*|tone|voice|stor(y|ies)|letters?|reports?|grammar|proofread\w*)\b/],
+  ['work', /\b(meetings?|notes?|tasks?|plans?|planning|projects?|clients?|invoices?|calendar|schedul\w*|tutor\w*|teach\w*|onboard\w*)\b/],
+]
+
+/** A skill's topic, from its name and description (no model call). */
+export function skillTopic(s: { name: string; description: string }): SkillTopic {
+  const name = s.name.toLowerCase().replace(/[-_]/g, ' ')
+  const desc = s.description.toLowerCase()
+  for (const [t, re] of TOPIC_WORDS) if (re.test(name)) return t
+  for (const [t, re] of TOPIC_WORDS) if (re.test(desc)) return t
+  return 'other'
+}
+
+/** Which agents always get a skill: skill id → agent ids ('*' = every agent). Kept in settings. */
+export type SkillLinks = Record<string, string[]>
+
+export const linkedAgents = (links: SkillLinks | undefined, skillId: string): string[] => links?.[skillId] ?? []
+
+/** Skill ids that always go with an agent's hand-offs. */
+export function linkedFor(agentId: string, links: SkillLinks | undefined): string[] {
+  if (!links) return []
+  return Object.entries(links)
+    .filter(([, agents]) => agents.includes(agentId) || agents.includes('*'))
+    .map(([id]) => id)
+}
+
+export function toggleLink(links: SkillLinks | undefined, skillId: string, agentId: string, on: boolean): SkillLinks {
+  const next: SkillLinks = { ...(links ?? {}) }
+  const cur = new Set(next[skillId] ?? [])
+  if (on) cur.add(agentId)
+  else cur.delete(agentId)
+  // "Every AI" replaces the single ones.
+  if (agentId === '*' && on) {
+    cur.clear()
+    cur.add('*')
+  }
+  if (cur.size) next[skillId] = [...cur]
+  else delete next[skillId]
+  return next
+}
+
+/** A skill renamed (edited): its links follow it. Links to skills that are gone are dropped. */
+export function tidyLinks(links: SkillLinks | undefined, ids: string[], renamed?: { from: string; to: string }): SkillLinks {
+  const out: SkillLinks = {}
+  for (const [id, agents] of Object.entries(links ?? {})) {
+    const key = renamed && id === renamed.from ? renamed.to : id
+    if (ids.includes(key) && agents.length) out[key] = [...new Set([...(out[key] ?? []), ...agents])]
+  }
+  return out
+}
+
+export type SkillFilter = {
+  query?: string
+  topic?: SkillTopic | 'all'
+  source?: SkillSource | 'all'
+  /** mine = everything the user has outside apps' own built-ins. */
+  owner?: 'mine' | 'built' | 'all'
+  /** Only skills that always go with this agent. */
+  agent?: string
+  links?: SkillLinks
+}
+
+/** The skills page's list: every word of the search in the name or description, then the chips. */
+export function filterSkills(list: Skill[], f: SkillFilter): Skill[] {
+  const terms = (f.query ?? '')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+  return list.filter((s) => {
+    if (f.owner === 'mine' && s.builtIn) return false
+    if (f.owner === 'built' && !s.builtIn) return false
+    if (f.source && f.source !== 'all' && !s.sources.includes(f.source)) return false
+    if (f.topic && f.topic !== 'all' && skillTopic(s) !== f.topic) return false
+    if (f.agent && !linkedFor(f.agent, f.links).includes(s.id)) return false
+    if (!terms.length) return true
+    const hay = `${s.name.replace(/[-_]/g, ' ')} ${s.name} ${s.description}`.toLowerCase()
+    return terms.every((t) => hay.includes(t))
+  })
+}
+
+/** Finds a skill by id, name or folder name. */
+export function findSkill(list: Skill[], name: string): Skill | undefined {
+  const n = name.trim().toLowerCase()
+  if (!n) return undefined
+  return list.find((s) => s.id === n || s.id === skillFolder(n) || skillFolder(s.name) === skillFolder(n))
+}
+
+export type SkillPlan = {
+  /** "Use my bug-audit skill." for an AI that has the skill itself. */
+  hint: string
+  /** Skills whose instructions go along in the message (the AI can't read them itself). */
+  inline: Skill[]
+  /** Every skill that goes along, for the reply ("It uses your bug-audit skill."). */
+  used: Skill[]
+}
+
+/**
+ * Which skills go with a hand-off, and how:
+ * - named (the user or the model picked them) and linked (always used with this agent) go in any case: by name to an
+ *   AI that has the skill (Claude has its own and Claude Code's), else their instructions are pasted along (≤2);
+ * - a skill that merely fits the words is only named to an AI that already has it (no cost, no surprise text).
+ */
+export function planSkills(agentId: string, request: string, list: Skill[], opts: { named?: string[]; links?: SkillLinks } = {}): SkillPlan {
+  const reads = READS_SKILLS[agentId] ?? []
+  const has = (s: Skill) => s.sources.some((src) => reads.includes(src))
+  const chosen: Skill[] = []
+  const add = (s: Skill | undefined) => s && !chosen.some((c) => c.id === s.id) && chosen.push(s)
+  for (const n of opts.named ?? []) add(findSkill(list, n))
+  for (const id of linkedFor(agentId, opts.links)) add(list.find((s) => s.id === id))
+  const fits = matchSkills(
+    request,
+    list.filter((s) => !s.builtIn && has(s)),
+    2,
+  )
+  const byName = [...chosen.filter(has), ...fits.filter((s) => !chosen.some((c) => c.id === s.id))]
+  const inline = chosen.filter((s) => !has(s)).slice(0, 2)
+  const names = byName.map((s) => s.name)
+  const hint = !names.length ? '' : names.length === 1 ? `Use my ${names[0]} skill.` : `Use my ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} skills.`
+  return { hint, inline, used: [...byName, ...inline] }
+}
+
+/**
+ * The turn's note when the user's own skills fit what they asked: names and what each is for, so Watson passes them in
+ * delegate's `skills` or offers them. Nothing for short requests or when none fits (no tokens spent).
+ */
+export function skillsNote(request: string, list: Skill[], max = 3): string {
+  if (request.trim().split(/\s+/).length < 4) return ''
+  const fits = matchSkills(request, list.filter((s) => !s.builtIn), max)
+  if (!fits.length) return ''
+  const clip = (d: string) => (d.length > 90 ? `${d.slice(0, 90).replace(/\s+\S*$/, '')}…` : d)
+  return `The user's skills that may fit this (pass their names in delegate/ask_several "skills" when handing it to an AI): ${fits.map((s) => `${s.name} (${clip(s.description)})`).join('; ')}.`
+}
+
+/** A short name for a new skill from its first words ("How I write tutoring reports" → "tutoring-reports"). */
+export function suggestName(text: string): string {
+  const w = words(text).filter((x) => !/^(how|always|skill|rules?|steps?|want|like)$/.test(x))
+  return skillFolder(w.slice(0, 3).join(' ')) || 'my-skill'
+}

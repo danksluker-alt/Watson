@@ -346,20 +346,32 @@ When the dashboard is open it hangs from the pill as one shape, growing out of i
 
 ### Skills
 
-**Library → Skills** gathers your skills from every app on this Mac in one place: the ones you made in
+**AI agents → Skills** gathers your skills from every app on this Mac in one place: the ones you made in
 Claude Code (`~/.claude/skills`), the ones in Claude's desktop app, Codex's (`~/.codex/skills`), and
-skills Watson made with you. The same skill in several apps shows once, with a badge for each app; the
-ones built into your apps are folded away at the bottom. Watson only reads them; nothing is copied in.
+skills Watson made with you. The same skill in several apps shows once, with a badge for each app. Watson
+only reads them; nothing is copied in. (Library's Skills button takes you there too.)
 
-- **"Save my landing page rules as a skill"**: Watson writes it as a skill (Library → Skills, Watson badge).
-  When you repeat the same instructions for a kind of task, the Brain's daily check may offer to save them.
-- **Share**: hover a skill and press **+ Claude Code** or **+ Codex** (or say "share bug-audit with Codex").
-  A card asks first; then the skill's folder is copied into that app's skills folder.
-- **Skills in hand-offs**: "Ask Claude to run a bug audit" adds "Use my bug-audit skill." when Claude has
-  it (no extra AI). **"Create a landing page for my bakery with Grok"** or **"write me a prompt for…"**:
-  Watson may ask two or three quick questions, then writes the prompt with your matching skills folded
-  in (ChatGPT, Gemini and Grok can't read skill files, so the rules go into the prompt itself). It lands
-  on the Send card to read or edit; nothing is typed until you press Send.
+- **Find one**: type in the search box, or use the chips: **Yours / Built-in / All**, a topic (Code, Writing,
+  Design, Documents, Research, Marketing, Data, Work: worked out from each skill's words), which app has it,
+  and (once you've linked some) which AI always gets it.
+- **See what it does**: click a skill. It opens in place with its instructions.
+- **Use it now**: in an open skill, pick an AI, type what it should do and press **Send to …**. The request
+  goes with the skill (by name to Claude when Claude has it, otherwise the skill's instructions are pasted
+  along), on the Send card first: nothing is typed until you press Send.
+- **Always use with**: pick the AIs (or **Every AI**) that should get this skill with every request Watson
+  hands them. Or say "always use my landing-pages skill with Grok".
+- **Make one**: **+ New skill**. Write how you want it done in a sentence or two and press **Write it for
+  me** (one small, cheap AI call turns it into a skill you can edit), or fill in Name, When to use it and
+  Instructions yourself. On an AI's computer, **Make it a skill** under a finished answer starts one from
+  that request. Or say "save that as a skill". Your own skills have **Edit** and **Remove**; another app's
+  skill has **Make my own copy**.
+- **Share**: **+ Claude Code** / **+ Codex** in an open skill (or say "share bug-audit with Codex"). A card
+  asks first; then the skill's folder is copied into that app's skills folder.
+- **Watson knows when**: when your own skills fit what you ask, Watson sees their names and what they're
+  for, and passes them along when it hands the job to an AI ("Ask Grok to write Sam's tutoring report"
+  carries your tutoring-reports skill). "Ask Claude to run a bug audit" adds "Use my bug-audit skill."
+  when Claude has it. **"Create a landing page for my bakery with Grok"** or **"write me a prompt for…"**:
+  Watson may ask two or three quick questions, then writes the prompt with your matching skills folded in.
 - Cost: plain hand-offs use no AI for skills; a prompt is one Haiku call; only a whole app, site or
   landing page uses one Sonnet call. Skills stay on your Mac; only the matching ones go to Claude, and
   only when you ask for a prompt.

@@ -1,10 +1,9 @@
 // The dashboard's Library: what Watson made or kept for you, newest first, grouped by day. Recordings
 // (listen, read the transcript, open their notes), notes it wrote, and websites you asked it to keep.
 import { useEffect, useMemo, useState } from 'react'
-import type { Creation, LibraryData, LibraryRecording, LibrarySkill } from '@shared/types'
+import type { Creation, LibraryData, LibraryRecording } from '@shared/types'
 import { KIND_LABEL } from '@shared/recording'
-import { SHARE_TARGETS, SOURCE_LABEL } from '@shared/skills'
-import { Globe, Note, Play, Sparkle } from './components/Icons'
+import { Globe, Note, Play } from './components/Icons'
 
 type Filter = 'all' | 'recordings' | 'notes' | 'links' | 'skills'
 type Row = { kind: 'recording'; at: number; r: LibraryRecording; notes?: Creation } | { kind: 'item'; at: number; c: Creation }
@@ -86,10 +85,6 @@ export function LibraryPage({ query, picked, onPick }: { query: string; picked?:
     links: data.items.filter((c) => c.kind === 'link').length,
     skills: data.skills.length,
   }
-  const skillRows = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return data.skills.filter((k) => !q || `${k.name} ${k.description}`.toLowerCase().includes(q))
-  }, [data.skills, query])
   const groups: { day: string; rows: Row[] }[] = []
   for (const r of rows) {
     const day = dayLabel(r.at)
@@ -109,23 +104,28 @@ export function LibraryPage({ query, picked, onPick }: { query: string; picked?:
             ['skills', 'Skills', counts.skills],
           ] as const
         ).map(([id, label, n]) => (
-          <button key={id} role="tab" aria-selected={filter === id} className={filter === id ? 'on' : ''} onClick={() => setFilter(id)}>
+          <button
+            key={id}
+            role="tab"
+            aria-selected={filter === id}
+            className={filter === id ? 'on' : ''}
+            // Skills have their own page now (AI agents → Skills): this one takes you there.
+            onClick={() => (id === 'skills' ? window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: 'skills' })) : setFilter(id))}
+          >
             {label}
             {n > 0 && <span className="lib-count">{n}</span>}
           </button>
         ))}
       </div>
 
-      {filter === 'skills' && <SkillList skills={skillRows} query={query} />}
-
-      {filter !== 'skills' && !groups.length && (
+      {!groups.length && (
         <div className="lib-empty">
           <div className="lib-empty-title">{query ? 'Nothing matches' : 'Nothing here yet'}</div>
           <div className="lib-empty-sub">{query ? 'Try other words.' : 'Recordings, the notes Watson writes, and websites you ask it to keep show up here. Try “Record this lecture” or “Save this page”.'}</div>
         </div>
       )}
 
-      {filter !== 'skills' && groups.map((g) => (
+      {groups.map((g) => (
         <section key={g.day} className="lib-group">
           <h3 className="lib-day">{g.day}</h3>
           <div className="lib-list">
@@ -214,63 +214,3 @@ export function LibraryPage({ query, picked, onPick }: { query: string; picked?:
 }
 
 /** The user's skills from every app, then the ones built into their apps (folded away). */
-function SkillList({ skills, query }: { skills: LibrarySkill[]; query: string }) {
-  const [showBuilt, setShowBuilt] = useState(false)
-  const mine = skills.filter((k) => !k.builtIn)
-  const built = skills.filter((k) => k.builtIn)
-  if (!skills.length)
-    return (
-      <div className="lib-empty">
-        <div className="lib-empty-title">{query ? 'Nothing matches' : 'No skills yet'}</div>
-        <div className="lib-empty-sub">{query ? 'Try other words.' : 'Try “Save that as a skill”.'}</div>
-      </div>
-    )
-  const row = (k: LibrarySkill) => (
-    <div key={k.id} className="lib-row skill-row" role="button" tabIndex={0} onClick={() => window.watson.openSkill(k.id)} onKeyDown={(e) => e.key === 'Enter' && window.watson.openSkill(k.id)}>
-      <span className={k.own ? 'lib-tile skill own' : 'lib-tile skill'} aria-hidden>
-        <Sparkle size={14} />
-      </span>
-      <span className="lib-text">
-        <span className="lib-title">{k.name}</span>
-        <span className="lib-meta skill-desc">{k.description}</span>
-        <span className="skill-apps">
-          {k.sources.map((src) => (
-            <span key={src} className={`skill-app ${src}`}>
-              {SOURCE_LABEL[src]}
-            </span>
-          ))}
-        </span>
-      </span>
-      <span className="lib-actions" onClick={(e) => e.stopPropagation()}>
-        {SHARE_TARGETS.filter((t) => !k.sources.includes(t)).map((t) => (
-          <button key={t} className="lib-act wide" onClick={() => window.watson.shareSkill(k.id, t)} title={`Share with ${SOURCE_LABEL[t]}`}>
-            + {SOURCE_LABEL[t]}
-          </button>
-        ))}
-        {k.own && (
-          <button className="lib-act wide" onClick={() => window.watson.removeSkill(k.id)}>
-            Remove
-          </button>
-        )}
-      </span>
-    </div>
-  )
-  return (
-    <>
-      {mine.length > 0 && (
-        <section className="lib-group">
-          <h3 className="lib-day">Yours</h3>
-          <div className="lib-list">{mine.map(row)}</div>
-        </section>
-      )}
-      {built.length > 0 && (
-        <section className="lib-group">
-          <button className={showBuilt ? 'lib-day skill-fold open' : 'lib-day skill-fold'} onClick={() => setShowBuilt(!showBuilt)}>
-            Built into your apps <span className="lib-count">{built.length}</span>
-          </button>
-          {showBuilt && <div className="lib-list">{built.map(row)}</div>}
-        </section>
-      )}
-    </>
-  )
-}

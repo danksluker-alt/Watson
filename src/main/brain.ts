@@ -71,13 +71,13 @@ export type ToolHost = {
   activity: (text: string) => string
   finishActivity: (id: string, ok: boolean, text?: string) => void
   /** Hand a request to another AI app. Resolves once it has been queued. */
-  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean, files?: string[], chatTitle?: string) => Promise<string>
+  delegate: (agentId: string, prompt: string, sensitive: boolean, chat: 'new' | 'current' | 'ask', attachPrevious: boolean, screenshot: boolean, files?: string[], chatTitle?: string, skills?: string[]) => Promise<string>
   /** Read an app's window (the one the user was in, or a named one); a screenshot only when allowed. */
   look: (app: string | undefined, screenshot: boolean, wholePage?: boolean) => Promise<{ text: string; image?: string }>
   /** One numbered picture of the desktop widgets plus their names (read only). */
   desktopWidgets: (app: string | undefined) => Promise<{ text: string; image?: string }>
   /** Ask several AIs the same thing; their answers are compared when all are in. */
-  askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean, files?: string[]) => Promise<string>
+  askSeveral: (agentIds: string[], prompt: string, sensitive: boolean, attachPrevious: boolean, files?: string[], skills?: string[]) => Promise<string>
   /** The Files library: add files (the picker opens) to a category, or show it. */
   filesLibrary?: (action: 'add' | 'show', category?: string) => Promise<string>
   /** Put a widget on a screen as a floating window. */
@@ -123,7 +123,7 @@ export type ToolHost = {
   /** The user's recordings (lectures, meetings, calls): list them, read one, or write its notes in the background. */
   recordings?: (a: { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }) => Promise<string>
   /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
-  skills?: (action: 'list' | 'show' | 'share' | 'save' | 'remove', input: { name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string }) => Promise<string>
+  skills?: (action: 'list' | 'show' | 'share' | 'save' | 'link' | 'unlink' | 'remove', input: { name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string; agent?: string }) => Promise<string>
   /** Writes a prompt for another AI with the user's matching skills, then hands it off behind the Send card. */
   buildPrompt?: (goal: string, agentId: string, answers: string | undefined) => Promise<string>
   /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
@@ -262,6 +262,7 @@ const DelegateInput = z.object({
   attach_screenshot: z.boolean().optional(),
   attach_files: z.array(z.string().min(1)).max(5).optional(),
   chat_title: z.string().optional(),
+  skills: z.array(z.string().min(1)).max(4).optional(),
 })
 const LookInput = z.object({ app: z.string().optional(), screenshot: z.boolean().optional(), whole_page: z.boolean().optional() })
 const AskFreeInput = z.object({ request: z.string().min(1), include_screen: z.boolean().optional(), show: z.enum(['side', 'panel']).optional() })
@@ -271,12 +272,17 @@ const freeSites = (settings: Settings) => (settings.freeAnswers ? settings.agent
 const DesktopWidgetsInput = z.object({ app: z.string().optional() })
 const AskInputInput = z.object({ label: z.string().min(1).max(80), placeholder: z.string().max(60).optional(), kind: z.enum(['text', 'url']).optional(), then: z.string().min(3).max(200) })
 const ChoicesInput = z.object({ question: z.string().optional(), options: z.array(z.object({ title: z.string().min(1), detail: z.string().optional() })).min(2), multiple: z.boolean().optional() })
-const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional(), attach_files: z.array(z.string().min(1)).max(5).optional() })
+const AskSeveralInput = z.object({ agents: z.array(z.string()).min(1), request: z.string().min(1), sensitive: z.boolean(), include_previous_answer: z.boolean().optional(), attach_files: z.array(z.string().min(1)).max(5).optional(), skills: z.array(z.string().min(1)).max(4).optional() })
 const FilesLibraryInput = z.object({ action: z.enum(['add', 'show']), category: z.string().optional() })
 const ATTACH_FILES = {
   type: 'array',
   items: { type: 'string' },
   description: 'Files to attach, as the user named them ("my resume", "the budget spreadsheet") or a path. Watson finds each one (their Files library, then Spotlight) and opens a picker when unsure; the user sees the files before anything is sent. Never describe the files in request.',
+}
+const SKILLS_PARAM = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Names of the user\'s skills to apply (from the turn\'s note, the skills tool, or ones the user named: "use my tutoring-reports skill"). Watson names them to an AI that has them and pastes their instructions to one that doesn\'t. Skills the user set to always go with that AI are added by themselves.',
 }
 const CalendarInput = z.object({ range: z.string().optional(), query: z.string().optional() })
 const OneEvent = z.object({ title: z.string().min(1), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional(), calendar: z.string().optional() })
@@ -712,12 +718,13 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'skills',
       description:
-        'The user\'s skills library: SKILL.md skills from their apps (Claude, Claude Code, Codex) and ones made with Watson. list (query? filters), show (name: its instructions), share (name, to: claude-code | codex; asks first), save (name, description, instructions: a skill the user asked to keep, e.g. "save that as a skill" or how they always want something done), remove (name: only Watson\'s own).',
+        'The user\'s skills library: SKILL.md skills from their apps (Claude, Claude Code, Codex) and ones made with Watson. A skill = how the user wants a kind of job done; pass its name in delegate/ask_several `skills` to apply it with any AI. list (query? filters), show (name: its instructions), share (name, to: claude-code | codex; asks first), save (name, description = when to use it, instructions: a skill the user asked to keep, e.g. "save that as a skill", "always do it this way"; offer to save one when they give the same long instructions a second time), link (name, agent: always use it with that AI, "*" = every AI; unlink to stop), remove (name: only Watson\'s own).',
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['list', 'show', 'share', 'save', 'remove'] },
+          action: { type: 'string', enum: ['list', 'show', 'share', 'save', 'link', 'unlink', 'remove'] },
           name: { type: 'string' },
+          agent: { type: 'string', description: 'link/unlink: an agent id, or * for every AI' },
           to: { type: 'string', enum: ['claude-code', 'codex'] },
           description: { type: 'string', description: 'save: one sentence on when to use it' },
           instructions: { type: 'string', description: 'save: the skill itself, in Markdown, in the user\'s own rules' },
@@ -996,7 +1003,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
-          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'personal_agents', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
+          tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'personal_agents', 'skills', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
       },
@@ -1034,6 +1041,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           },
           attach_files: ATTACH_FILES,
           chat_title: { type: 'string', description: 'A chat in that AI by its title, when the user named one or Watson remembers which chat this kind of request goes to (e.g. "format tutoring report"). If it isn\'t found, the user is asked.' },
+          skills: SKILLS_PARAM,
         },
         required: ['agent', 'request', 'sensitive', 'chat'],
       },
@@ -1068,6 +1076,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           sensitive: { type: 'boolean', description: 'true if it would send, post, delete, buy or change something that cannot be undone' },
           include_previous_answer: { type: 'boolean', description: 'true when the user asks the others to check or improve an earlier AI answer' },
           attach_files: ATTACH_FILES,
+          skills: SKILLS_PARAM,
         },
         required: ['agents', 'request', 'sensitive'],
       },
@@ -2088,10 +2097,10 @@ export class Brain {
         return outcome({ tool: name, status: 'done', what: 'the website' }, await host.saveLink(url, title))
       }
       case 'skills': {
-        const { action, ...rest } = (input ?? {}) as { action: 'list' | 'show' | 'share' | 'save' | 'remove'; name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string }
+        const { action, ...rest } = (input ?? {}) as { action: 'list' | 'show' | 'share' | 'save' | 'link' | 'unlink' | 'remove'; name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string; agent?: string }
         if (!host.skills) return 'The skills library isn\'t available here.'
         const said = await host.skills(action, rest)
-        return action === 'share' || action === 'save' || action === 'remove' ? outcome({ tool: name, status: /^(Shared|Saved|Removed)\b/.test(said) ? 'done' : 'failed', what: rest.name ?? 'the skill' }, said) : said
+        return action === 'list' || action === 'show' ? said : outcome({ tool: name, status: /^(Shared|Saved|Removed|Linked|Unlinked)\b/.test(said) ? 'done' : 'failed', what: rest.name ?? 'the skill' }, said)
       }
       case 'build_prompt': {
         const { goal, agent, answers } = (input ?? {}) as { goal: string; agent: string; answers?: string }
@@ -2361,8 +2370,8 @@ export class Brain {
         }
       }
       case 'delegate': {
-        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot, attach_files, chat_title } = DelegateInput.parse(input)
-        const note = await host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files, chat_title)
+        const { agent, request, sensitive, chat, new_chat, include_previous_answer, attach_screenshot, attach_files, chat_title, skills } = DelegateInput.parse(input)
+        const note = await host.delegate(agent, request, sensitive, chat ?? (new_chat === false ? 'current' : 'new'), include_previous_answer ?? false, attach_screenshot ?? false, attach_files, chat_title, skills)
         return outcome(handoffOutcome(name, agent, note), note)
       }
       case 'look': {
@@ -2391,8 +2400,8 @@ export class Brain {
         return host.askFree(request, include_screen ?? false, show)
       }
       case 'ask_several': {
-        const { agents, request, sensitive, include_previous_answer, attach_files } = AskSeveralInput.parse(input)
-        const note = await host.askSeveral(agents, request, sensitive, include_previous_answer ?? false, attach_files)
+        const { agents, request, sensitive, include_previous_answer, attach_files, skills } = AskSeveralInput.parse(input)
+        const note = await host.askSeveral(agents, request, sensitive, include_previous_answer ?? false, attach_files, skills)
         return outcome(handoffOutcome(name, agents.join(', '), note), note)
       }
       case 'files_library': {

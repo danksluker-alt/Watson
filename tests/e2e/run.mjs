@@ -278,7 +278,7 @@ const tapSetup = async (step, label) => {
 }
 
 // The dashboard has five places; Files and Brain live under Library, Connections under AI agents. Widgets live on Today.
-const PLACE_OF = { Files: 'Library', Brain: 'Library', Connections: 'AI agents' }
+const PLACE_OF = { Files: 'Library', Brain: 'Library', Connections: 'AI agents', Skills: 'AI agents' }
 async function goTab(win, name) {
   // Modes live in Watson's face menu on Today: its "All modes" opens the full list.
   if (name === 'Modes') {
@@ -4867,24 +4867,60 @@ await scenario('Skills library: skills from every app, one saved by voice, share
   const own = path.join(userData, 'skills', 'landing-pages', 'SKILL.md')
   await until(async () => fs.existsSync(own), 10_000)
   assert(fs.readFileSync(own, 'utf8').includes('Tailwind'), 'skill body missing')
-  // The Library lists them: yours first with their apps, the built-in ones folded (pdf seen twice = one).
+  // AI agents → Skills lists them: yours first with their apps and a topic; the built-in ones apart (pdf seen twice = one).
   const win = await openHome()
-  await win.click('nav button:has-text("Library")')
-  await win.click('.lib-filters button:has-text("Skills")')
-  await win.waitForSelector('.skill-row:has-text("bug-audit") .skill-app.claude-code', { timeout: 5000 })
-  await win.waitForSelector('.skill-row:has-text("landing-pages") .skill-app.watson', { timeout: 5000 })
-  assert((await win.textContent('.skill-fold')).includes('1'), 'built-in skills not merged into one')
-  await win.hover('.skill-row:has-text("bug-audit")')
-  await sleep(300)
-  await win.screenshot({ path: path.join(shots, '86-library-skills.png') })
+  await goTab(win, 'Skills')
+  await win.waitForSelector('.sk-card[data-skill="bug-audit"] .skill-app.claude-code', { timeout: 5000 })
+  await win.waitForSelector('.sk-card[data-skill="landing-pages"] .skill-app.watson', { timeout: 5000 })
+  assert(await win.$('.sk-card[data-skill="bug-audit"] .sk-topic.code'), 'bug-audit has no Code topic')
+  await win.click('.sk-owner button:has-text("Built-in")')
+  await until(async () => ((await win.$$('.sk-card')).length === 1 ? true : null), 3000)
+  assert(await win.$('.sk-card[data-skill="pdf"]'), 'pdf not listed once under Built-in')
+  await win.click('.sk-owner button:has-text("Yours")')
+  // Search narrows it; a topic chip too.
+  await win.fill('.sk-search input', 'landing')
+  await until(async () => ((await win.$$('.sk-card')).length === 1 ? true : null), 3000)
+  await win.fill('.sk-search input', '')
+  await win.click('.sk-chip[data-topic="code"]')
+  await until(async () => ((await win.$$('.sk-card')).length === 1 && (await win.$('.sk-card[data-skill="bug-audit"]')) ? true : null), 3000)
+  await win.click('.sk-chip:has-text("Any topic")')
+  // Open one: what it does, its instructions, which AIs always get it.
+  await win.click('.sk-card[data-skill="landing-pages"] .sk-head')
+  await win.waitForSelector('.sk-card[data-skill="landing-pages"] .sk-body :text("Tailwind")', { timeout: 5000 })
+  await win.click('.sk-card[data-skill="landing-pages"] .sk-sec:has-text("Always use with") .sk-agent[data-agent="claude"]')
+  await until(async () => ((await overlay.evaluate(() => window.watson.getSettings())).skillLinks?.['landing-pages']?.includes('claude') ? true : null), 3000)
+  await win.waitForSelector('.sk-card[data-skill="landing-pages"] .sk-linked', { timeout: 3000 })
+  await sleep(400)
+  await win.screenshot({ path: path.join(shots, '86-skills-page.png') })
+  // Use it now with Claude: the Send card carries the skill's rules (Claude can't read Watson's own skills itself).
+  await win.click('.sk-card[data-skill="landing-pages"] .sk-sec:has-text("Use it now") .sk-agent[data-agent="claude"]')
+  await win.fill('.sk-card[data-skill="landing-pages"] .sk-ask textarea', 'Draft a landing page for my piano lessons')
+  await win.click('.sk-card[data-skill="landing-pages"] .sk-send')
+  const sendCard = () => Promise.all([win, overlay].map((w) => w.evaluate(() => [...document.querySelectorAll('.needs-you, .confirm')].map((c) => `${c.textContent} ${[...c.querySelectorAll('textarea')].map((t) => t.value).join(' ')}`).join(' ')))).then((a) => a.join(' '))
+  await until(async () => ((await sendCard()).includes('piano lessons') ? true : null), 8000)
+  assert((await sendCard()).includes('Tailwind'), 'the skill did not go with the request')
+  assert(!(await helper('/state')).sent.length, 'typed before Send')
+  await (await win.$('.needs-you .btn:not(.primary)'))?.click().catch(() => {})
+  await (await overlay.$('.confirm .btn:not(.primary)'))?.click().catch(() => {})
+  await sleep(500)
+  // A new skill by hand: saved in Watson's own folder.
+  await win.click('.sk-new')
+  await win.fill('.sk-editor .sk-field:has-text("Name") input', 'tutoring-reports')
+  await win.fill('.sk-editor .sk-field:has-text("When to use it") input', 'Writing a tutoring report for a parent')
+  await win.fill('.sk-editor .sk-field:has-text("Instructions") textarea', '# Tutoring report\n1. What we did\n2. What clicked\n3. Next time')
+  await win.click('.sk-editor .btn.primary')
+  await until(async () => fs.existsSync(path.join(userData, 'skills', 'tutoring-reports', 'SKILL.md')), 5000)
+  await win.waitForSelector('.sk-card[data-skill="tutoring-reports"].open', { timeout: 5000 })
   // Share with Codex: nothing is copied before the yes.
-  await win.click('.skill-row:has-text("bug-audit") .lib-act:has-text("Codex")')
+  await win.click('.sk-card[data-skill="bug-audit"] .sk-head')
+  await win.click('.sk-card[data-skill="bug-audit"] .sk-actions button:has-text("Codex")')
   // The dashboard is in front, so the card is there (the same card the pill shows).
   await win.waitForSelector('.needs-you:has-text("Share “bug-audit” with Codex")', { timeout: 5000 })
   assert(!fs.existsSync(path.join(home, '.codex/skills/bug-audit')), 'copied before the yes')
   await win.click('.needs-you .btn.primary')
   await until(async () => fs.existsSync(path.join(home, '.codex/skills/bug-audit/SKILL.md')), 5000)
-  await win.waitForSelector('.skill-row:has-text("bug-audit") .skill-app.codex', { timeout: 5000 })
+  await win.waitForSelector('.sk-card[data-skill="bug-audit"] .skill-app.codex', { timeout: 5000 })
+  await overlay.evaluate(() => window.watson.setSettings({ skillLinks: {} }))
   await win.close()
   // A whole landing page for Grok (it can't read skill files): one Sonnet call with the user's rules inlined, then the Send card.
   await reset(true)
@@ -4904,7 +4940,7 @@ await scenario('Skills library: skills from every app, one saved by voice, share
   const sent = await until(async () => (await helper('/state')).sent[0], 10_000)
   assert(sent.text.includes('Use my bug-audit skill.'), `sent: ${sent.text}`)
   const calls = (await apiRequests()).slice(before).filter((r) => typeof r.system === 'string' && r.system.startsWith('You write prompts')).length
-  return `3 apps' skills in the Library (pdf merged), landing-pages saved, bug-audit shared with Codex after Share, one Sonnet prompt with the rules on the Send card (${calls} prompt call), "Use my bug-audit skill." added for Claude`
+  return `3 apps' skills on AI agents → Skills (pdf merged, search, topic, Always use with, Use it now with the rules on the Send card, a new one saved), landing-pages saved, bug-audit shared with Codex after Share, one Sonnet prompt with the rules on the Send card (${calls} prompt call), "Use my bug-audit skill." added for Claude`
 })
 
 await scenario('Drop a file on the pill: it opens for the drop, the text box carries the file to Claude', async () => {

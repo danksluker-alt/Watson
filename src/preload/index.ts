@@ -161,6 +161,17 @@ const api: WatsonAPI = {
   },
   library: () => ipcRenderer.invoke('library:get'),
   shareSkill: (id, to) => ipcRenderer.send('skills:share', id, to),
+  skillsList: () => ipcRenderer.invoke('skills:list'),
+  skillBody: (id) => ipcRenderer.invoke('skills:body', id),
+  saveSkill: (s) => ipcRenderer.invoke('skills:save', s),
+  linkSkill: (id, agent, on) => ipcRenderer.invoke('skills:link', id, agent, on),
+  useSkill: (id, agent, request) => ipcRenderer.invoke('skills:use', id, agent, request),
+  draftSkill: (idea) => ipcRenderer.invoke('skills:draft', idea),
+  onSkills: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('skills:changed', h)
+    return () => ipcRenderer.removeListener('skills:changed', h)
+  },
   removeSkill: (id) => ipcRenderer.send('skills:remove', id),
   openSkill: (id) => ipcRenderer.send('skills:open', id),
   openLibrary: (kind, id, what) => ipcRenderer.send('library:open', kind, id, what),

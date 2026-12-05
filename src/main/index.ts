@@ -41,7 +41,7 @@ import { openApp } from './tools/system'
 import { PlanError, planSignIn, planStatus, stopPlanWarm } from './claudePlan'
 import { answerInBackground } from './backgroundAi'
 import { hideSecrets, withoutSecrets } from '@shared/secrets'
-import type { IslandLayout, PillPlace, TimerItem } from '@shared/types'
+import type { IslandLayout, PillPlace, SkillRow, TimerItem } from '@shared/types'
 import { macWidgetParams, paramsOf } from './widgets'
 import { locator } from './location'
 import { addWidget, isDashKind, kindInfo } from '@shared/tiles'
@@ -58,7 +58,7 @@ import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetL
 import { FreeAnswers } from './freeAnswers'
 import { handoffContext, profile, startBrain } from './profile'
 import { Skills } from './skills'
-import { SOURCE_LABEL, inlineSkill, matchSkills, promptTier, skillHint, type ShareTarget } from '@shared/skills'
+import { SOURCE_LABEL, inlineSkill, matchSkills, planSkills, promptTier, skillHint, skillTopic, skillsNote, tidyLinks, toggleLink, type Skill, type ShareTarget } from '@shared/skills'
 import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
@@ -1609,6 +1609,27 @@ const pinned = new PinnedWidgets(helper, makeWindow)
 const creations = new Creations()
 /** The skills library: every app's SKILL.md skills on this Mac, plus Watson's own (skills.ts). */
 const skills = new Skills()
+/**
+ * A request with the user's skills applied for one AI: named (by the user or the model) and linked ("always use with
+ * Grok") skills go along, by name to an AI that has them, else their instructions (clipped). Returns the text and the
+ * skills used.
+ */
+function withSkills(agentId: string, prompt: string, named?: string[]): { text: string; used: Skill[] } {
+  const list = skills.list()
+  const plan = planSkills(agentId, prompt, list, { named, links: getSettings().skillLinks })
+  const inline = plan.inline.map((k) => inlineSkill(k.name, skills.body(k))).filter((x) => x.length > 40)
+  const parts = [prompt, inline.length ? `Follow my ${inline.length > 1 ? 'skills' : 'skill'}:\n${inline.join('\n')}` : '', plan.hint].filter(Boolean)
+  if (plan.used.length) console.log(`[watson] skills with the hand-off: ${plan.used.length}`)
+  return { text: parts.join('\n\n'), used: plan.used }
+}
+/** The turn's note: the user's own skills that fit what they asked (nothing when none fits). */
+const skillsTurnNote = (text: string) => {
+  try {
+    return skillsNote(text, skills.list())
+  } catch {
+    return ''
+  }
+}
 /** Files kept on the pill to drag out later. */
 // The pill says "4 on the shelf" for a few seconds when something was just added (shelfAt), then lets it go: the
 // shelf itself is always in the toolbox.
@@ -1626,6 +1647,11 @@ if (process.env.WATSON_FAKE_OS) (globalThis as { __watsonCaret?: () => unknown }
 /** The dashboard's Library has something new. */
 const libraryChanged = () => {
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('library:changed')
+}
+/** The Skills page has something new (a skill saved, linked, shared or removed). */
+const skillsChanged = () => {
+  libraryChanged()
+  if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('skills:changed')
 }
 const recordings = new Recordings({ helper: () => (helper.ready ? helper : null), show: (r) => store.set({ recording: r }), dir: () => app.getPath('userData') })
 const dashboard = new Dashboard(helper, () => history.get().turns)
@@ -3749,7 +3775,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return store.activity(t)
     },
     finishActivity: (id, ok, t) => store.finishActivity(id, ok ? 'done' : 'error', t),
-    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames, chatTitle) => {
+    delegate: async (agent, prompt, sensitive, chat, attachPrevious, wantShot, fileNames, chatTitle, skillNames) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       // The files first: the picker may open (an unclear "my resume"), and nothing is sent without them.
       const { files, note: fileNote } = await filesFor(fileNames)
@@ -3761,13 +3787,14 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       if (ac.signal.aborted) throw new Error('Stopped')
       // A short "Context about me" from Watson's Brain (never for free sites or a follow-up in the same chat).
       const context = handoffContext([agent], prompt, chat) || undefined
-      const hint = skillHint(agent, matchSkills(prompt, skills.list().filter((k) => !k.builtIn), 2))
-      const { note, job } = await delegations.start(agent, hint ? `${prompt}\n\n${hint}` : prompt, sensitive, { chat, attach, screenshot, context, files, ...(chatTitle?.trim() ? { chatTitle: chatTitle.trim() } : {}) })
+      const applied = withSkills(agent, prompt, skillNames)
+      const { note, job } = await delegations.start(agent, applied.text, sensitive, { chat, attach, screenshot, context, files, ...(chatTitle?.trim() ? { chatTitle: chatTitle.trim() } : {}) })
       started.push(job.jobId)
       // Stopped while it was being set up (a confirm, a chat pick): call it off if it isn't typed yet.
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a hand-off was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
-      const said = fileNote ? `${note} ${fileNote}` : note
+      const usedNote = applied.used.length ? ` (With your ${applied.used.map((k) => k.name).join(', ')} skill${applied.used.length > 1 ? 's' : ''}.)` : ''
+      const said = `${fileNote ? `${note} ${fileNote}` : note}${usedNote}`
       return wantShot && !screenshot ? `${said} (No screenshot was attached: the user didn't ask for one in so many words.)` : said
     },
     look: async (app, wantShot, wholePage) => {
@@ -3781,13 +3808,15 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return 'desktop' in r ? withWebOffer(app, r, (b) => offers.push(...b)) : r
     },
     desktopWidgets: async (app) => withWebOffer(app, (await readDesktopWidgets(app, focusWidget)) ?? { text: 'There are no widgets on the desktop. Widgets can be added by right-clicking the desktop and choosing Edit Widgets.' }, (b) => offers.push(...b)),
-    askSeveral: async (agents, prompt, sensitive, attachPrevious, fileNames) => {
+    askSeveral: async (agents, prompt, sensitive, attachPrevious, fileNames, skillNames) => {
       const attach = attachPrevious ? previousAnswer() : undefined
       if (attachPrevious && !attach) throw new Error('There is no earlier answer from one of your AIs to pass along. Ask the user what to send.')
       const { files } = await filesFor(fileNames)
       if (ac.signal.aborted) throw new Error('Stopped')
       const context = handoffContext(agents, prompt) || undefined
-      const { note, jobs } = await delegations.startGroup(agents, prompt, sensitive, { attach, context, files })
+      // One message for every AI: the skills named go along as instructions (not every AI can read skill files).
+      const applied = skillNames?.length ? withSkills('', prompt, skillNames) : { text: prompt }
+      const { note, jobs } = await delegations.startGroup(agents, applied.text, sensitive, { attach, context, files })
       started.push(...jobs.map((j) => j.jobId))
       if (stopped()) for (const j of jobs) delegations.cancelJob(j.jobId)
       host.addBlocks(jobs.map((job) => ({ type: 'delegation' as const, data: job })))
@@ -4238,7 +4267,18 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
           if (!name || !body) return 'A skill needs a name and its instructions.'
           const made = skills.save(name, a.description?.trim() || body.split('\n')[0].slice(0, 160), body)
           libraryChanged()
-          return `Saved the skill ${made.name} (dashboard → Library → Skills).`
+          return `Saved the skill ${made.name} (dashboard → AI agents → Skills).`
+        }
+        case 'link':
+        case 'unlink': {
+          if (!one) return `There's no skill called “${name}”.`
+          const raw = a.agent?.trim() ?? ''
+          const agent = raw === '*' || /^(all|every|any)/i.test(raw) ? '*' : getSettings().agents.find((g) => g.id === raw.toLowerCase() || g.name.toLowerCase() === raw.toLowerCase())?.id
+          if (!agent) return `Which AI? ${getSettings().agents.filter((g) => g.enabled).map((g) => g.name).join(', ')}, or every AI.`
+          const label = agent === '*' ? 'every AI' : getSettings().agents.find((g) => g.id === agent)?.name ?? agent
+          setSettings({ skillLinks: toggleLink(getSettings().skillLinks, one.id, agent, action === 'link') })
+          skillsChanged()
+          return action === 'link' ? `Linked: ${one.name} now goes with every request to ${label}.` : `Unlinked: ${one.name} no longer goes to ${label} by itself.`
         }
         case 'remove': {
           if (!one) return `There's no skill called “${name}”.`
@@ -4326,7 +4366,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       return `Kept “${item.title}” in the Library (dashboard → Library).`
     },
     self: (action, tab) => {
-      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', personal: 'partners', partners: 'partners', personal_agents: 'partners', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
+      const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', personal: 'partners', partners: 'partners', personal_agents: 'partners', skills: 'skills', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
       // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
       const later = (fn: () => void) => setTimeout(fn, 600)
       switch (action) {
@@ -4377,7 +4417,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       host,
       unprompted,
       noFree,
-      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note(), rolesNote(text)].filter(Boolean).join('\n'),
+      context: [delegations.recentContext(), droppedNote(), aboutNote(), connectionsNote(text), codingAgents.note(), rolesNote(text), skillsTurnNote(text)].filter(Boolean).join('\n'),
       onText: (d) => {
         if (ac.signal.aborted) return
         reply += d
@@ -6311,7 +6351,7 @@ function registerRecordingIpc() {
     try {
       if (!(await confirm(`Share “${k.name}” with ${SOURCE_LABEL[target]}?`, `Copies the skill's folder into ${SOURCE_LABEL[target]}'s skills folder, so ${SOURCE_LABEL[target]} can use it too.`, 'Share'))) return
       skills.share(k, target)
-      libraryChanged()
+      skillsChanged()
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
     }
@@ -6322,9 +6362,91 @@ function registerRecordingIpc() {
     try {
       if (!(await confirm(`Remove the skill “${k.name}”?`, 'Watson made this skill with you. Removing it deletes its folder for good.', 'Remove'))) return
       skills.remove(k)
-      libraryChanged()
+      setSettings({ skillLinks: tidyLinks(getSettings().skillLinks, skills.list(true).map((x) => x.id)) })
+      skillsChanged()
     } catch (e) {
       store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false })
+    }
+  })
+  // The Skills page (AI agents → Skills): every skill with its topic and the AIs it always goes with.
+  const skillRows = (): SkillRow[] => {
+    const links = getSettings().skillLinks ?? {}
+    return skills.list(true).map((k) => ({
+      id: k.id,
+      name: k.name,
+      description: k.description,
+      sources: k.sources,
+      topic: skillTopic(k),
+      size: k.size,
+      own: Boolean(k.paths.watson),
+      agents: links[k.id] ?? [],
+      ...(k.builtIn ? { builtIn: true } : {}),
+    }))
+  }
+  ipcMain.handle('skills:list', () => skillRows())
+  ipcMain.handle('skills:body', (_e, id: string) => {
+    const k = skills.get(String(id))
+    return k ? skills.body(k) : ''
+  })
+  ipcMain.handle('skills:save', (_e, raw: { id?: string; name?: string; description?: string; body?: string }) => {
+    const name = String(raw?.name ?? '').trim()
+    const description = String(raw?.description ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const body = String(raw?.body ?? '').trim()
+    if (!name || !body) return { error: 'A skill needs a name and its instructions.' }
+    if (!description) return { error: 'Say when to use it, so Watson knows when it fits.' }
+    try {
+      const old = raw.id ? skills.get(String(raw.id)) : undefined
+      const made = old?.paths.watson ? skills.update(old, name, description, body) : skills.save(name, description, body)
+      if (old && old.id !== made.id) setSettings({ skillLinks: tidyLinks(getSettings().skillLinks, skills.list(true).map((k) => k.id), { from: old.id, to: made.id }) })
+      console.log(`[watson] skill ${old ? 'changed' : 'saved'}`)
+      skillsChanged()
+      return { id: made.id }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('skills:link', (_e, id: string, agent: string, on: boolean) => {
+    const k = skills.get(String(id))
+    const a = String(agent)
+    if (k && (a === '*' || getSettings().agents.some((g) => g.id === a))) setSettings({ skillLinks: toggleLink(getSettings().skillLinks, k.id, a, on === true) })
+    skillsChanged()
+    return skillRows()
+  })
+  // "Use with…": a request for one AI with this skill, behind the editable Send card (nothing goes before Send).
+  ipcMain.handle('skills:use', async (_e, id: string, agent: string, request: string) => {
+    const k = skills.get(String(id))
+    const text = String(request ?? '').trim()
+    if (!k) return { error: 'That skill is gone.' }
+    if (!text) return { error: 'Say what it should do first.' }
+    const target = getSettings().agents.find((g) => g.id === String(agent) && g.enabled)
+    if (!target) return { error: 'Pick one of your AIs.' }
+    try {
+      const applied = withSkills(target.id, text, [k.id])
+      const { job } = await delegations.start(target.id, applied.text, true, { chat: 'new' })
+      store.set({ panel: { title: `To ${target.name}`, blocks: [{ type: 'delegation', data: job }] }, expanded: true })
+      return { ok: true }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  // "Write it for me": one short Haiku call turns a rough idea (or a request that worked well) into a skill.
+  ipcMain.handle('skills:draft', async (_e, idea: string) => {
+    const text = String(idea ?? '').trim()
+    if (text.length < 8) return { error: 'Say a little more about how you want it done.' }
+    try {
+      const { text: out } = await brain.oneShot(
+        'You turn how a person wants a kind of job done into a reusable skill for AI assistants. Answer with exactly three parts separated by lines "---": a short lowercase-hyphenated name, one sentence on when to use it, then the instructions in Markdown (a short goal line, then numbered steps or bullet rules, concrete, in their own rules; no preamble). Keep only what they said or clearly implied.',
+        text.slice(0, 4000),
+        900,
+      )
+      const [name, description, ...rest] = out.split(/\n-{3,}\n/)
+      const body = rest.join('\n---\n').trim()
+      if (!name?.trim() || !body) return { error: 'That didn\'t come out as a skill. Try again with a little more detail.' }
+      return { name: name.trim().replace(/^name:\s*/i, ''), description: (description ?? '').trim().replace(/^description:\s*/i, ''), body }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) }
     }
   })
   ipcMain.on('skills:open', (_e, id: string) => {

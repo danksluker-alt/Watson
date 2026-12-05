@@ -380,7 +380,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
+export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'skills' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'; widget?: number; gallery?: boolean }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -776,6 +776,8 @@ export type Settings = {
   hiddenTiles: string[]
   /** AI agents page: AIs whose desks you hid (src/shared/team.ts). */
   hiddenDesks?: string[]
+  /** Skills that always go with an AI's hand-offs: skill id → agent ids ("*" = every AI). */
+  skillLinks?: import('./skills').SkillLinks
   /** The dashboard's Watson widgets, in order (unset until first read: seeded from history or the defaults). */
   dashboardWidgets?: DashWidget[]
   /** The Today page: its views (Everything, School, Work, Personal), each with its own cards (src/shared/today.ts). */
@@ -970,6 +972,13 @@ export type WatsonAPI = {
   library: () => Promise<LibraryData>
   /** Skills: copy one into another app (asks first), remove one of Watson's own (asks first), open its file. */
   shareSkill: (id: string, to: 'claude-code' | 'codex') => void
+  skillsList: () => Promise<SkillRow[]>
+  skillBody: (id: string) => Promise<string>
+  saveSkill: (s: { id?: string; name: string; description: string; body: string }) => Promise<{ id?: string; error?: string }>
+  linkSkill: (id: string, agent: string, on: boolean) => Promise<SkillRow[]>
+  useSkill: (id: string, agent: string, request: string) => Promise<{ ok?: boolean; error?: string }>
+  draftSkill: (idea: string) => Promise<{ name?: string; description?: string; body?: string; error?: string }>
+  onSkills: (cb: () => void) => () => void
   removeSkill: (id: string) => void
   openSkill: (id: string) => void
   /** Opens a Library entry: a recording's card, transcript or sound; a note; a file; a website. */
@@ -1441,6 +1450,7 @@ export type LibraryRecording = {
 
 /** A skill in the Library: which apps have it, and whether Watson made it (only those can be removed). */
 export type LibrarySkill = { id: string; name: string; description: string; sources: import('./skills').SkillSource[]; builtIn?: boolean; own: boolean }
+export type SkillRow = LibrarySkill & { topic: import('./skills').SkillTopic; size: number; agents: string[] }
 
 export type LibraryData = { recordings: LibraryRecording[]; items: Creation[]; skills: LibrarySkill[] }
 

@@ -125,6 +125,29 @@ export class Skills {
     return made
   }
 
+  /**
+   * Changes one of Watson's own skills (name, when to use it, instructions). A new name moves its folder; never onto
+   * another skill. Other apps' skills are never written: the page offers "Make my own copy" for those.
+   */
+  update(skill: Skill, name: string, description: string, body: string): Skill {
+    const p = skill.paths.watson
+    if (!p) throw new Error(`${skill.name} belongs to another app; make your own copy to change it.`)
+    const dir = path.dirname(p)
+    if (path.dirname(dir) !== ownDir()) throw new Error('That skill isn’t in Watson’s own skills folder.')
+    const folder = skillFolder(name)
+    let target = dir
+    if (folder !== path.basename(dir)) {
+      if (this.get(name)) throw new Error(`A skill called ${folder} already exists.`)
+      target = path.join(ownDir(), folder)
+      fs.renameSync(dir, target)
+    }
+    fs.writeFileSync(path.join(target, 'SKILL.md'), skillMd(name, description, body))
+    this.cache = null
+    const made = this.get(name)
+    if (!made) throw new Error('The skill was written but could not be read back.')
+    return made
+  }
+
   /** Removes one of Watson's own skills (never another app's). */
   remove(skill: Skill): void {
     const p = skill.paths.watson

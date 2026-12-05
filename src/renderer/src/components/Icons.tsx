@@ -412,7 +412,7 @@ export const List = ({ size, ...p }: P) => (
  * The dashboard's section glyphs: one family, drawn on the same 24-pt grid with the same 1.8 stroke
  * and about the same optical size, so the sidebar squares all look alike.
  */
-export type TabKey = 'today' | 'chat' | 'handoffs' | 'partners' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
+export type TabKey = 'today' | 'chat' | 'handoffs' | 'partners' | 'skills' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
 
 export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
   const line = { ...base(size), stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -444,6 +444,15 @@ export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
         <svg {...line}>
           <path d="M11 4.5l1.5 4.3 4.3 1.5-4.3 1.5L11 16.1l-1.5-4.3-4.3-1.5 4.3-1.5z" />
           <path d="M17.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+        </svg>
+      )
+    case 'skills':
+      // A spark on a card: a way of doing things you can hand to any AI.
+      return (
+        <svg {...line}>
+          <rect x="4.5" y="6" width="11" height="13.5" rx="2" />
+          <path d="M7.5 11h5M7.5 14.5h3.5" />
+          <path d="M18 3.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
         </svg>
       )
     case 'connections':

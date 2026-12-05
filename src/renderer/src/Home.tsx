@@ -7,6 +7,7 @@ import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { ConnectionsPage } from './Connections'
 import { PartnersPage } from './Partners'
+import { SkillsPage, type SkillSeed } from './Skills'
 import { RoutinesSection } from './Routines'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
@@ -271,12 +272,12 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', partners: 'Personal agents', connections: 'Connections', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
+const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', partners: 'Personal agents', skills: 'Skills', connections: 'Connections', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
 
 /** Five places in the sidebar. AI agents and Library each hold a few sections, picked in the page's header. Widgets live
  *  on Today now (any widget, any size, in sections of your own), so the old Widgets place is Automations. */
 const NAV: Tab[] = ['today', 'chat', 'handoffs', 'automations', 'library']
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'connections'], library: ['library', 'files', 'brain'] }
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'connections'], library: ['library', 'files', 'brain'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
 const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Hand-offs', partners: 'Personal' }
@@ -479,6 +480,22 @@ export function HomePage() {
 
   // Today's "For you" asks: shown above the Ask box only while it's clicked into and empty.
   const [todayAsks, setTodayAsks] = useState<{ id: string; label: string; ask: string }[]>([])
+  // "Make it a skill" on an AI's computer: Skills opens with the editor and that request as its idea.
+  const [skillSeed, setSkillSeed] = useState<SkillSeed | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ idea: string; agent?: string }>).detail
+      setSkillSeed({ idea: d.idea, agent: d.agent, n: Date.now() })
+      setTab('skills')
+    }
+    const go = (e: Event) => setTab((e as CustomEvent<Tab>).detail)
+    window.addEventListener('watson:skill-from', on)
+    window.addEventListener('watson:open-tab', go)
+    return () => {
+      window.removeEventListener('watson:skill-from', on)
+      window.removeEventListener('watson:open-tab', go)
+    }
+  }, [])
   const [askFocused, setAskFocused] = useState(false)
   const attach = useAttach()
   const send = () => {
@@ -686,6 +703,10 @@ export function HomePage() {
         ) : tab === 'partners' ? (
           <div key={tab} className="home-scroll">
             {s && <PartnersPage s={s} />}
+          </div>
+        ) : tab === 'skills' ? (
+          <div key={tab} className="home-scroll">
+            <SkillsPage s={s} seed={skillSeed} />
           </div>
         ) : tab === 'connections' ? (
           <div key={tab} className="home-scroll">

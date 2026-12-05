@@ -725,7 +725,7 @@
   for agents that can't read skills (`READS_SKILLS`), then `delegations.start(..., sensitive: true)` = always the
   editable Send card. Plain `delegate` adds `skillHint` for the user's own matching skills (no model call). The
   digest may suggest saving repeated instructions as a skill. Library → Skills (`SkillList`, IPC `skills:share|
-  remove|open`, `LibraryData.skills`). e2e "Skills library" uses fake-home skill folders.
+  remove|open`. e2e "Skills library" uses fake-home skill folders.
 - Design pass 2: listening `Bars` (components/Orb.tsx) follow seven FFT bands from the helper (`VoiceBands`, sent as
   `bands` on `{ev:"level"}` → IPC `bands`, shape only; height from the level; fast attack, slow release; a sine wobble
   without bands). Hovering the resting circle shows `.hover-line` (`hoverLine` in pill.tsx: next event today, else the
@@ -1680,3 +1680,15 @@
   `deliverWaiting` then delivers quietly: `minimized` (a "tap to read" pill note with the first sentence) and, when Today's
   notifications switch (`alertMode`) is off, `minimizedSilent` (no note at all; `mutedNotice` skips too). A tap on the
   note opens the panel. Seams: `__watsonAnnounce(spoken)`, fake helper POST `/output {silent, headphones}`.
+- Skills page (AI agents → Skills, tab `skills`, `Skills.tsx`; Library's Skills filter now jumps there via the
+  `watson:open-tab` window event): rules in src/shared/skills.ts (tests/skillsOrganize.test.ts): `skillTopic` (words →
+  code/writing/design/documents/research/marketing/data/work/other), `filterSkills` (query words, owner mine/built,
+  source, topic, agent via links), setting `skillLinks` (skill id → agent ids, '*' = every AI; `toggleLink`, `tidyLinks`
+  on rename/remove), `planSkills` (named + linked go to any AI: by name where `READS_SKILLS` has it, else inlined ≤2;
+  merely fitting ones only by name to an AI that has them), `skillsNote` (the turn's note lists the user's own fitting
+  skills; nothing for short requests). index.ts `withSkills` applies a plan to `delegate` (new `skills` param) and
+  `ask_several` (named only, inlined). IPC `skills:list|body|save|link|use|draft` (+ `skills:changed`): `use` =
+  `delegations.start(..., sensitive: true)` (Send card), `draft` = one Haiku `oneShot` (name --- when --- body),
+  `save` creates or `Skills.update`s Watson's own (folder renamed with the name). Tool `skills` adds link/unlink.
+  "Make it a skill" on an AI computer's finished exchange dispatches `watson:skill-from` → Home opens Skills with
+  the editor seeded. e2e "Skills library" (86-skills-page.png).
