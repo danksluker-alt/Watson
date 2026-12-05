@@ -366,6 +366,8 @@ function homeAttachedNow(): boolean {
 /** Puts the dashboard under the pill, centred on it. */
 function attachHome(win: BrowserWindow) {
   const t = homeTarget(win)
+  // Part of the notch: no traffic lights (the page has its own fold-away button and Esc); a pill or circle keeps them.
+  if (process.platform === 'darwin') win.setWindowButtonVisibility(!t?.notch)
   if (t) {
     const [w, h] = win.getSize()
     const wa = screen.getDisplayNearestPoint({ x: t.x + w / 2, y: t.y }).workArea
@@ -1532,6 +1534,12 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     homeFocus = opts.focus
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:focus', opts.focus)
   }
+  // From the toolbox (its view switch): the toolbox folds back into the notch, then the dashboard grows out of it.
+  if (!opts.quiet && store.state.toolbox) {
+    toggleToolbox(false)
+    setTimeout(() => openWindow(opts), 320)
+    return
+  }
   if (!opts.quiet) {
     store.set({ tucked: true })
     // Going to the dashboard ends a live conversation: no follow-up listening afterwards.
@@ -2479,9 +2487,16 @@ function registerHotkeys() {
  * ←/→, 1–9 and Esc work at once; it stays open when you click elsewhere, and Esc, its ×, the shortcut again, the talk
  * shortcut or a dismiss close it. A hidden Watson comes down for it (veil.ts atRest).
  */
-function toggleToolbox(open = !store.state.toolbox) {
+function toggleToolbox(open = !store.state.toolbox, afterFold = false) {
   if (!open) {
     if (store.state.toolbox) store.set({ toolbox: false })
+    return
+  }
+  // From the dashboard (its view switch, or the shortcut while it's open): it folds into the notch first, then the
+  // toolbox comes down from that same notch. One motion after the other.
+  if (!afterFold && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) {
+    homeWin.close()
+    setTimeout(() => toggleToolbox(true, true), 440)
     return
   }
   foldAgentTalk()

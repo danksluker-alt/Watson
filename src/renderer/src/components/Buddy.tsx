@@ -193,7 +193,7 @@ export function Buddy({ look, size, agentMark, className = '' }: { look: BuddyLo
   const flat = look.texture === 'plain'
   const label = `${BUDDY_NAMES[look.shape]}, ${BUDDY_NAMES[look.texture].toLowerCase()}, ${BUDDY_NAMES[look.eyes].toLowerCase()} eyes${look.extra === 'none' ? '' : `, ${BUDDY_NAMES[look.extra].toLowerCase()}`}`
   return (
-    <span className={`buddy ${className}`} data-texture={look.texture} style={{ width: size, height: size, '--eye': eye } as CSSProperties} role="img" aria-label={label}>
+    <span className={`buddy ${className}`} data-texture={look.texture} data-extra={look.extra} style={{ width: size, height: size, '--eye': eye } as CSSProperties} role="img" aria-label={label}>
       <svg viewBox="-4 -8 56 56" width={size} height={size} aria-hidden>
         <defs>
           <Paint look={look} id={id} rich={rich} />

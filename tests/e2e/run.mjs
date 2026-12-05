@@ -7244,6 +7244,40 @@ await scenario('Updates: a newer GitHub release shows a quiet card once a day; S
   }
 })
 
+await scenario('Dashboard in the notch: one black piece with the notch, a switch to the toolbox and back', async () => {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'] }))
+  await overlay.waitForSelector('.island.notch', { timeout: 4000 })
+  await sleep(500)
+  try {
+    let home = await openHome()
+    await home.waitForSelector(".home-frame[data-attached='notch'] .home-notch-bar .view-toggle", { timeout: 6000 })
+    const look = await home.evaluate(() => {
+      const body = getComputedStyle(document.querySelector('.home'))
+      return { bg: body.backgroundColor, top: body.borderTopLeftRadius, bottom: body.borderBottomLeftRadius, doors: document.querySelectorAll('.home-tab .tab-door').length }
+    })
+    assert(look.bg === 'rgb(0, 0, 0)' && look.top === '0px' && parseFloat(look.bottom) >= 20 && look.doors === 1, `the dashboard is not part of the notch: ${JSON.stringify(look)}`)
+    await sleep(600)
+    await winShot(home, '178-dashboard-in-notch')
+    // The switch: the dashboard folds away and the toolbox comes down; its own switch brings the dashboard back.
+    await home.click('.home-notch-bar .view-toggle button[aria-label="Toolbox"]')
+    await until(async () => ((await state()).toolbox ? true : null), 4000)
+    assert(await until(async () => (home.isClosed() ? true : null), 4000).catch(() => false), 'the dashboard stayed open under the toolbox')
+    await overlay.waitForSelector('.toolbox .view-toggle button[aria-label="Dashboard"]', { timeout: 4000 })
+    await sleep(500)
+    await shot('179-toolbox-switch')
+    const opened = app.waitForEvent('window', { timeout: 10_000 })
+    await overlay.click('.toolbox .view-toggle button[aria-label="Dashboard"]')
+    home = await opened
+    await home.waitForSelector('.home', { timeout: 10_000 })
+    await until(async () => (!(await state()).toolbox ? true : null), 4000)
+    await home.close().catch(() => {})
+    return 'black, flush with the top, round lower corners, the agent in its band; Toolbox folded it and opened the toolbox; Dashboard came back'
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
+  }
+})
+
 await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real data), ←/→ and 1–8 switch, Esc closes, the last tab is kept', async () => {
   await closeHome()
   await reset()

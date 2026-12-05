@@ -28687,11 +28687,28 @@ html[data-appearance='glass'] .satellite {
   color: #fff;
 }
 .tstack-add {
-  width: 26px;
-  height: 26px;
-  margin-left: 12px;
-  opacity: 0.55;
-  transition: opacity 0.2s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+  /* Quiet: a thin plus in the page's tertiary grey, no circle until pointed at. */
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--label-3, rgba(255, 255, 255, 0.4));
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.2s, background 0.2s, color 0.2s;
+}
+.tstack-add::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.tstack-add {
+  position: relative;
 }
 .tstack:hover .tstack-add,
 .tstack.empty .tstack-add,
@@ -28699,12 +28716,22 @@ html[data-appearance='glass'] .satellite {
   opacity: 1;
 }
 .tstack-add:hover {
-  transform: rotate(90deg);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label, #fff);
 }
 .tstack.empty .tstack-add {
-  width: 34px;
-  height: 34px;
   margin-left: 0;
+}
+/* A buddy's body sits low in its drawing (room above for a hat): lifted so its middle lines up with the logos and the +. */
+.tstack-face .buddy,
+.door-mark .buddy,
+.tab-door .buddy {
+  translate: 0 -13%;
+}
+.tstack-face .buddy:not([data-extra='none']),
+.door-mark .buddy:not([data-extra='none']),
+.tab-door .buddy:not([data-extra='none']) {
+  translate: 0 -6%;
 }
 
 /* The agent's look editor (AgentEditor.tsx): Watson's face editor's sheet, stage and tiles. */
@@ -28783,4 +28810,109 @@ html[data-appearance='glass'] .satellite {
   .agent-stage-hop {
     animation: none;
   }
+}
+
+/* Notch style: the dashboard is part of the notch (like the picture the owner chose): one black piece, flush with the
+   screen's top edge, the notch's curved shoulders where it meets the edge, round lower corners. A band at the top as deep
+   as the menu bar holds the notch's face and agents (the tab, black on black) and, at the right, the view switch and the
+   fold-away button. The body keeps 14 px each side for the shoulders. */
+.home-frame[data-attached='notch'] > .home {
+  margin: 0 14px;
+  height: 100vh;
+  max-height: 100vh;
+  padding-top: 38px;
+  box-sizing: border-box;
+  border-radius: 0 0 28px 28px;
+  background: #000;
+  box-shadow: none;
+}
+.home-frame[data-attached='notch'] > .home::after {
+  display: none;
+}
+.home-frame[data-attached='notch'] > .home > .home-side {
+  padding-top: 12px;
+  border-radius: 0 0 0 28px;
+  background: rgba(255, 255, 255, 0.035);
+  border-right-color: rgba(255, 255, 255, 0.06);
+}
+.home-frame[data-attached='notch'] > .home > .home-main {
+  border-radius: 0 0 28px 0;
+  background: #050506;
+  overflow: hidden;
+}
+.home-frame[data-attached='notch'] .home-notch-flare.left {
+  left: 0;
+}
+.home-frame[data-attached='notch'] .home-notch-flare.right {
+  left: auto;
+  right: 0;
+}
+.home-frame[data-attached='notch'] .home-tab {
+  height: 38px;
+}
+/* The band's right end: the dashboard/toolbox switch and the fold-away button, small and quiet. */
+.home-notch-bar {
+  position: absolute;
+  top: 7px;
+  right: 14px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+.home-notch-fold {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.home-notch-fold:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+/* The switch between the dashboard and the toolbox (ViewToggle.tsx): two small icons on one faint track; the view
+   you're in is lit. Same in the dashboard's band and the toolbox's header. */
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+.view-toggle button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.view-toggle button:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+.view-toggle button.on {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: default;
+}
+/* In the toolbox's header the switch sits right beside its × (the tabs keep the left). */
+.tb-head .view-toggle {
+  margin-left: auto;
+  margin-right: -2px;
 }

@@ -13,6 +13,8 @@ import { Plus } from './components/Icons'
 import { AgentEditor } from './AgentEditor'
 
 const SIZE = 40
+/** A buddy's body fills about 70% of its drawing (the rest is room for hats), so its box is bigger to match a logo. */
+const BUDDY_BOX = Math.round(SIZE / 0.7)
 
 export function TeamStack({ agents, onManage }: { agents: PartnerDoorState[]; onManage: () => void }) {
   const [editing, setEditing] = useState<string | null>(null)
@@ -29,7 +31,7 @@ export function TeamStack({ agents, onManage }: { agents: PartnerDoorState[]; on
             style={{ zIndex: agents.length - i, '--tint': partnerOf(p.id)?.tint ?? '#fff' } as CSSProperties}
           >
             <button className="tstack-agent" onClick={() => window.watson.partnerToggle(p.id)} aria-label={`Open ${p.name}`} title={`${p.name}${p.unread ? ` · ${p.unread} new` : ''}`}>
-              <span className={`tstack-face${buddy ? ' buddy' : ' logo'}`}>{buddy ? <Buddy look={look} size={SIZE + 4} /> : <AgentMark name={p.mark} size={SIZE} />}</span>
+              <span className={`tstack-face${buddy ? ' buddy' : ' logo'}`}>{buddy ? <Buddy look={look} size={BUDDY_BOX} /> : <AgentMark name={p.mark} size={SIZE} />}</span>
             </button>
             {Boolean(p.unread) && <span className="tstack-dot" aria-hidden />}
             <button className="tstack-pen" onClick={() => setEditing(p.id)} aria-label={`Edit how ${p.name} looks`} title={`Edit ${p.name}`}>
@@ -41,8 +43,8 @@ export function TeamStack({ agents, onManage }: { agents: PartnerDoorState[]; on
           </div>
         )
       })}
-      <button className="tstack-add glass-btn round" onClick={onManage} aria-label={agents.length ? 'Your agents' : 'Add a personal agent'} title={agents.length ? 'Your agents' : 'Add a personal agent'}>
-        <Plus size={12} />
+      <button className="tstack-add" onClick={onManage} aria-label={agents.length ? 'Your agents' : 'Add a personal agent'} title={agents.length ? 'Your agents' : 'Add a personal agent'}>
+        <Plus size={11} />
       </button>
       {editing && <AgentEditor agent={editing} onClose={() => setEditing(null)} />}
     </div>

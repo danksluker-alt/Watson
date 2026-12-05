@@ -1,6 +1,7 @@
 // The toolbox: one shortcut opens the island into a tabbed panel of Watson's live tools (now playing, your AIs, alerts,
 // clipboard, shelf, reminders, calendar, timers). Everything here is read locally; nothing calls the model. Pure rules
 // (counts, filters, groupings) are in shared/toolbox.ts. The last tab is remembered in memory only.
+import { ViewToggle } from './ViewToggle'
 import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { CalEvent, UIState, WeatherData } from '@shared/types'
@@ -204,6 +205,7 @@ export function Toolbox({ s }: { s: UIState }) {
             )
           })}
         </div>
+        <ViewToggle current="toolbox" />
         <button className="tb-close" onClick={() => window.watson.toolbox.open(false)} aria-label="Close the toolbox" title="Close (Esc)">
           <Close size={9} />
         </button>

@@ -568,3 +568,11 @@ export const ToStart = ({ size, ...p }: P) => (
     <path d="M18.2 5.6v12.8a1 1 0 0 1-1.5.9L8.6 13a1.2 1.2 0 0 1 0-2l8.1-6.3a1 1 0 0 1 1.5.9z" />
   </svg>
 )
+
+/** A toolbox: a case with a handle (the switch between the dashboard and the toolbox). */
+export const ToolboxIcon = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round" strokeLinecap="round">
+    <rect x="3.5" y="8" width="17" height="11.5" rx="2.4" />
+    <path d="M9 8V6.2A1.7 1.7 0 0 1 10.7 4.5h2.6A1.7 1.7 0 0 1 15 6.2V8M3.5 13h17" />
+  </svg>
+)

@@ -631,7 +631,7 @@ function PartnerDoor({ partner, size }: { partner: PartnerDoorState; size: numbe
     >
       {Boolean(partner.unread) && !partner.open && <span className="door-dot" key={`dot${partner.unread}`} aria-hidden />}
       <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>
-        {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={size + 8} /> : <AgentMark name={partner.mark} size={size} />}
+        {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={Math.round(size / 0.7)} /> : <AgentMark name={partner.mark} size={size} />}
       </span>
     </button>
   )

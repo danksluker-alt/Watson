@@ -1749,3 +1749,11 @@
   looks for the site's session cookie by name in `persist:partner-<id>` (claude.ai `sessionKey`, chatgpt.com next-auth
   session token, grok.com `sso`; values never read) → `ConnectionsView.partners[].signedIn` → "Signed in · in Claude" or
   "Not signed in · Sign in" (opens the agent). The chips row is the agent's connected apps ("No connected apps yet").
+- Notch style dashboard = part of the notch (`.home-frame[data-attached='notch']`): one black body flush with the screen's
+  top (margin 14 px each side for `.home-notch-flare` shoulders at its top corners), 38 px band holding the tab (face +
+  `TabDoors`) and `.home-notch-bar` (`ViewToggle` + fold-away ˄), round lower corners (28), no traffic lights
+  (`setWindowButtonVisibility(!notch)` in `attachHome`), Esc folds it (unless a sheet/menu/dialog or a box with words used it).
+  `ViewToggle.tsx` (Dashboard | Toolbox) is also in the toolbox header: switching folds the open one first (`toggleToolbox
+  (open, afterFold)` closes a visible dashboard, `openWindow` closes the toolbox, then opens after the fold). Buddies:
+  box = size / 0.7 (the body is ~70% of the drawing), lifted 13% (6% with an extra) via `.buddy[data-extra]`. Today's +
+  (`.tstack-add`) is a bare plus. e2e "Dashboard in the notch: …" (178/179 shots).
