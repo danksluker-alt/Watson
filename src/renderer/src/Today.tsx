@@ -8,6 +8,7 @@ import { Mascot } from './components/Mascot'
 import { FaceEditor } from './FaceEditor'
 import { FaceMenu } from './FaceMenu'
 import { TeamStack } from './TeamStack'
+import { HomeCards } from './Toolbox'
 import type { Mood } from '@shared/mascot'
 
 type Reaction = 'hop' | 'wink' | 'spin' | 'wow'
@@ -475,7 +476,7 @@ export function TodayPage({
                       modeColor: s?.mode?.color ?? s?.turnArea?.color,
                     })
               }
-              size={54}
+              size={42}
               modeColor={s?.mode?.color ?? s?.turnArea?.color}
               still={Boolean(s?.faceStill)}
               trick={s?.trick}
@@ -483,7 +484,7 @@ export function TodayPage({
             {s?.mode && <i className="today-face-mode" style={{ ['--mode' as string]: s.mode.color }} title={`${s.mode.name} mode`} aria-hidden />}
           </span>
         ) : (
-          <Orb phase={s?.phase ?? 'idle'} size={44} area={s?.turnArea ?? undefined} />
+          <Orb phase={s?.phase ?? 'idle'} size={36} area={s?.turnArea ?? undefined} />
         )}
         {faceMenu && <FaceMenu s={s} onClose={closeFaceMenu} onEdit={() => setFaceEditor(true)} onAllModes={() => onOpen('modes')} />}
         <div className="today-hero-text">
@@ -499,6 +500,13 @@ export function TodayPage({
         </div>
         <TeamStack agents={s?.partners ?? []} onManage={() => onOpen('partners')} />
       </header>
+
+      {/* The toolbox's Home cards (now playing, AI at work, weather, clock): the first row of the one panel's Home. */}
+      {s && (
+        <div className="toolbox home-cards">
+          <HomeCards s={s} />
+        </div>
+      )}
 
       <nav className="today-views" aria-label="Views">
         <div className="view-chips" role="tablist">

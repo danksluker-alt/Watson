@@ -412,7 +412,7 @@ export const List = ({ size, ...p }: P) => (
  * The dashboard's section glyphs: one family, drawn on the same 24-pt grid with the same 1.8 stroke
  * and about the same optical size, so the sidebar squares all look alike.
  */
-export type TabKey = 'today' | 'chat' | 'handoffs' | 'partners' | 'skills' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes'
+export type TabKey = 'today' | 'chat' | 'handoffs' | 'partners' | 'skills' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes' | 'calendar' | 'reminders' | 'alerts' | 'clipboard' | 'shelf' | 'timer' | 'prompter'
 
 export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
   const line = { ...base(size), stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -511,6 +511,52 @@ export function TabGlyph({ tab, size = 14 }: { tab: TabKey; size?: number }) {
           <path d="M10.4 9.2v5.6l4.6-2.8z" />
         </svg>
       )
+    case 'calendar':
+      return (
+        <svg {...line}>
+          <rect x="4.5" y="5.5" width="15" height="14" rx="2.4" />
+          <path d="M4.5 10h15M8.5 3.8v3.2M15.5 3.8v3.2" />
+        </svg>
+      )
+    case 'reminders':
+      return (
+        <svg {...line}>
+          <path d="M5 7.5l1.4 1.4L9 6.3M5 14.5l1.4 1.4L9 13.3M12 7.8h7M12 14.8h7" />
+        </svg>
+      )
+    case 'alerts':
+      return (
+        <svg {...line}>
+          <path d="M7 16.5V11a5 5 0 0 1 10 0v5.5l1.5 1.5h-13z" />
+          <path d="M10.3 20h3.4" />
+        </svg>
+      )
+    case 'clipboard':
+      return (
+        <svg {...line}>
+          <rect x="6" y="5" width="12" height="15" rx="2.2" />
+          <path d="M9.5 5V4h5v1M9 10.5h6M9 14h4" />
+        </svg>
+      )
+    case 'shelf':
+      return (
+        <svg {...line}>
+          <path d="M4.5 13l2.4-6.5h10.2L19.5 13v5a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18z" />
+          <path d="M4.5 13h4l1 2h5l1-2h4" />
+        </svg>
+      )
+    case 'timer':
+      return (
+        <svg {...line}>
+          <path d="M7 4.5h10M7 19.5h10M8 4.5c0 4 4 4.8 4 7.5s-4 3.5-4 7.5M16 4.5c0 4-4 4.8-4 7.5s4 3.5 4 7.5" />
+        </svg>
+      )
+    case 'prompter':
+      return (
+        <svg {...line}>
+          <path d="M5 6.5h14M5 10.5h14M5 14.5h9M5 18.5h6" />
+        </svg>
+      )
   }
 }
 
@@ -566,13 +612,5 @@ export const ToStart = ({ size, ...p }: P) => (
   <svg {...base(size)} {...p} fill="currentColor">
     <rect x="5" y="5" width="2.6" height="14" rx="1.1" />
     <path d="M18.2 5.6v12.8a1 1 0 0 1-1.5.9L8.6 13a1.2 1.2 0 0 1 0-2l8.1-6.3a1 1 0 0 1 1.5.9z" />
-  </svg>
-)
-
-/** A toolbox: a case with a handle (the switch between the dashboard and the toolbox). */
-export const ToolboxIcon = ({ size, ...p }: P) => (
-  <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round" strokeLinecap="round">
-    <rect x="3.5" y="8" width="17" height="11.5" rx="2.4" />
-    <path d="M9 8V6.2A1.7 1.7 0 0 1 10.7 4.5h2.6A1.7 1.7 0 0 1 15 6.2V8M3.5 13h17" />
   </svg>
 )

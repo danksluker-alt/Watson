@@ -1,7 +1,6 @@
-// The toolbox: one shortcut opens the island into a tabbed panel of Watson's live tools (now playing, your AIs, alerts,
-// clipboard, shelf, reminders, calendar, timers). Everything here is read locally; nothing calls the model. Pure rules
-// (counts, filters, groupings) are in shared/toolbox.ts. The last tab is remembered in memory only.
-import { ViewToggle } from './ViewToggle'
+// Watson's tools as pages of the one notch panel (the dashboard's dock: Calendar, Reminders, Notifications, Clipboard,
+// Shelf, Timer, Prompter). Everything here is read locally; nothing calls the model. Pure rules (filters, groupings) are
+// in shared/toolbox.ts.
 import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { CalEvent, UIState, WeatherData } from '@shared/types'
@@ -28,42 +27,79 @@ import {
   filterFiles,
   KIND_WORD,
   monthCells,
-  recentAi,
   TIMER_PRESETS,
   KEEP_HANDY,
   shelfLine,
   TAB_LABEL,
-  tabCounts,
-  tabForKey,
   timelineDots,
-  TOOLBOX_TABS,
   type AiItem,
   type ClipFilter,
   type FileFilter,
   type ToolboxAlert,
   type ToolboxCard,
   type ToolboxClip,
-  type ToolboxTab,
 } from '@shared/toolbox'
-import { ArrowOut, Bell, Calendar, Check, Checklist, Chevron, Clipboard, Close, Hourglass, House, LinkIcon, Next, Pause, Play, Prev, ShelfTray, Sparkle, StopSquare, TextLines, WeatherIcon } from './components/Icons'
+import { ArrowOut, Check, Chevron, Clipboard, Close, LinkIcon, Next, Pause, Play, Prev, ShelfTray, Sparkle, TextLines, WeatherIcon } from './components/Icons'
 import { AgentMark } from './components/AgentMark'
 import { MusicMark } from './components/MusicMark'
 import { useCover } from './components/Cover'
 import { KindBadge } from './components/FileChip'
 
-const ICON: Record<ToolboxTab, (p: { size?: number }) => ReactNode> = {
-  home: House,
-  ai: Sparkle,
-  alerts: Bell,
-  clipboard: Clipboard,
-  shelf: ShelfTray,
-  reminders: Checklist,
-  calendar: Calendar,
-  timer: Hourglass,
-  prompter: TextLines,
+type Reminder = { id: string; title: string; due?: number; list: string; color: string }
+
+/** Re-renders every `ms` while `on` (a JS timer, never a CSS animation: nothing runs when nothing counts). */
+function useNow(on: boolean, ms: number) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!on) return
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), ms)
+    return () => clearInterval(t)
+  }, [on, ms])
+  return now
 }
 
-/** Now playing as a little music widget: the cover (the last song's, even when nothing plays), title, artist, controls. */
+/** The tools that are pages of the one notch panel (its dock): what the old toolbox's tabs became. */
+export type ToolPageKey = 'alerts' | 'clipboard' | 'shelf' | 'reminders' | 'calendar' | 'timer' | 'prompter'
+
+/**
+ * One tool as a page of the dashboard (the toolbox and the dashboard are one panel now): it reads only what it shows,
+ * and again whenever that source says it changed.
+ */
+export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
+  const [clips, setClips] = useState<{ on: boolean; clips: ToolboxClip[] } | null>(null)
+  const [alerts, setAlerts] = useState<ToolboxAlert[] | null>(null)
+  const [reminders, setReminders] = useState<{ items: Reminder[]; note?: string } | null>(null)
+  const loadClips = useCallback(() => void window.watson.toolbox.clips().then(setClips).catch(() => setClips({ on: true, clips: [] })), [])
+  const loadAlerts = useCallback(() => void window.watson.alerts().then((a) => setAlerts(a.recent)).catch(() => setAlerts([])), [])
+  const loadReminders = useCallback(() => void window.watson.todayReminders().then((r) => setReminders({ items: r.items, note: r.note })).catch(() => setReminders({ items: [] })), [])
+  const copyAt = s.flash?.kind === 'copy' ? s.flash.until : 0
+  useEffect(() => void (tab === 'clipboard' && loadClips()), [tab, loadClips, copyAt])
+  useEffect(() => void (tab === 'alerts' && loadAlerts()), [tab, loadAlerts, s.alertsAt])
+  useEffect(() => void (tab === 'reminders' && loadReminders()), [tab, loadReminders])
+  return (
+    <div className="toolbox tool-page" data-tab={tab}>
+      <div className="tb-body" role="region" aria-label={TAB_LABEL[tab]}>
+        {tab === 'alerts' && <AlertsTab list={alerts} />}
+        {tab === 'clipboard' && <ClipsTab data={clips} />}
+        {tab === 'shelf' && <ShelfTab s={s} />}
+        {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
+        {tab === 'calendar' && <CalendarTab />}
+        {tab === 'timer' && <TimerTab s={s} />}
+        {tab === 'prompter' && <PrompterTab />}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The toolbox's Home cards (now playing, your AIs at work, the weather, the clock), kept as the top row of the panel's
+ * Home page: the same cards, drag to reorder (saved as toolboxCards).
+ */
+export function HomeCards({ s }: { s: UIState }) {
+  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} />
+}
+
 function MusicCard({ s }: { s: UIState }) {
   const np = s.nowPlaying?.title ? s.nowPlaying : null
   const song = np ?? (s.lastSong?.title ? { ...s.lastSong, playing: false } : null)
@@ -110,139 +146,6 @@ function MusicCard({ s }: { s: UIState }) {
   )
 }
 
-/** The tab you were on last time (this run only). */
-let lastTab: ToolboxTab = 'home'
-
-type Reminder = { id: string; title: string; due?: number; list: string; color: string }
-
-/** Re-renders every `ms` while `on` (a JS timer, never a CSS animation: nothing runs when nothing counts). */
-function useNow(on: boolean, ms: number) {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    if (!on) return
-    setNow(Date.now())
-    const t = setInterval(() => setNow(Date.now()), ms)
-    return () => clearInterval(t)
-  }, [on, ms])
-  return now
-}
-
-export function Toolbox({ s }: { s: UIState }) {
-  const [tab, setTabState] = useState<ToolboxTab>(lastTab)
-  const setTab = useCallback((t: ToolboxTab) => {
-    lastTab = t
-    setTabState(t)
-  }, [])
-  const tabRefs = useRef(new Map<ToolboxTab, HTMLButtonElement>())
-
-  // What the tabs count (read once on open, then whenever the source says it changed).
-  const [clips, setClips] = useState<{ on: boolean; clips: ToolboxClip[] } | null>(null)
-  const [alerts, setAlerts] = useState<ToolboxAlert[] | null>(null)
-  const [reminders, setReminders] = useState<{ items: Reminder[]; note?: string } | null>(null)
-  const loadClips = useCallback(() => void window.watson.toolbox.clips().then(setClips).catch(() => setClips({ on: true, clips: [] })), [])
-  const loadAlerts = useCallback(() => void window.watson.alerts().then((a) => setAlerts(a.recent)).catch(() => setAlerts([])), [])
-  const loadReminders = useCallback(() => void window.watson.todayReminders().then((r) => setReminders({ items: r.items, note: r.note })).catch(() => setReminders({ items: [] })), [])
-  useEffect(() => loadClips(), [loadClips, s.flash?.kind === 'copy' ? s.flash.until : 0])
-  useEffect(() => loadAlerts(), [loadAlerts, s.alertsAt])
-  useEffect(() => loadReminders(), [loadReminders])
-  const [events, setEvents] = useState<number | undefined>(undefined)
-  useEffect(() => {
-    let on = true
-    void window.watson
-      .todayEvents(1)
-      .then((r) => on && setEvents(r.events.filter((e) => !e.allDay && e.end > Date.now()).length))
-      .catch(() => undefined)
-    return () => {
-      on = false
-    }
-  }, [])
-
-  const ai = aiItems(s.jobs, s.coding?.sessions ?? [])
-  const counts = tabCounts({ ai: ai.length, alerts: alerts?.length, clips: clips?.clips.length, shelf: s.shelf?.length, reminders: reminders?.items.length, events, timers: s.timers.length })
-
-  // ←/→ and 1–8 switch tabs (focus follows, so the ring shows where you are); Esc is the overlay's own (it closes).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      const next = tabForKey(e.key, lastTab)
-      if (!next) return
-      e.preventDefault()
-      setTab(next)
-      tabRefs.current.get(next)?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [setTab])
-
-  return (
-    <div className="toolbox" data-tab={tab}>
-      <div className="tb-head">
-        <div className="tb-tabs" role="tablist" aria-label="Toolbox">
-          {TOOLBOX_TABS.map((t, i) => {
-            const Icon = ICON[t]
-            const n = counts[t]
-            const on = t === tab
-            return (
-              <button
-                key={t}
-                ref={(el) => void (el ? tabRefs.current.set(t, el) : tabRefs.current.delete(t))}
-                role="tab"
-                aria-selected={on}
-                aria-controls="tb-body"
-                tabIndex={on ? 0 : -1}
-                className={on ? 'tb-tab on' : 'tb-tab'}
-                data-tab={t}
-                title={`${TAB_LABEL[t]}${n ? ` · ${n}` : ''}  (${i + 1})`}
-                aria-label={`${TAB_LABEL[t]}${n ? `, ${n}` : ''}`}
-                onClick={() => setTab(t)}
-              >
-                <Icon size={15} />
-                <span className="tb-tab-label">{TAB_LABEL[t]}</span>
-                {n != null && <span className="tb-count">{n > 99 ? '99+' : n}</span>}
-              </button>
-            )
-          })}
-        </div>
-        <ViewToggle current="toolbox" />
-        <button className="tb-close" onClick={() => window.watson.toolbox.open(false)} aria-label="Close the toolbox" title="Close (Esc)">
-          <Close size={9} />
-        </button>
-      </div>
-      <div className="tb-body" id="tb-body" role="tabpanel" aria-label={TAB_LABEL[tab]}>
-        {tab === 'home' && <HomeTab s={s} ai={ai} />}
-        {tab === 'ai' && <AiTab items={ai} s={s} />}
-        {tab === 'alerts' && <AlertsTab list={alerts} />}
-        {tab === 'clipboard' && <ClipsTab data={clips} />}
-        {tab === 'shelf' && <ShelfTab s={s} />}
-        {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
-        {tab === 'calendar' && <CalendarTab />}
-        {tab === 'timer' && <TimerTab s={s} />}
-        {tab === 'prompter' && <PrompterTab />}
-      </div>
-    </div>
-  )
-}
-
-function Empty({ children }: { children: ReactNode }) {
-  return <div className="tb-empty">{children}</div>
-}
-
-function Chips<T extends string>({ items, value, onPick }: { items: { id: T; label: string; count: number }[]; value: T; onPick: (id: T) => void }) {
-  return (
-    <div className="tb-chips">
-      {items.map((c) => (
-        <button key={c.id} className={c.id === value ? 'tb-chip on' : 'tb-chip'} onClick={() => onPick(c.id)} aria-pressed={c.id === value}>
-          <span className="tb-chip-label">{c.label}</span>
-          <span className="tb-chip-n">{c.count}</span>
-        </button>
-      ))}
-    </div>
-  )
-}
-
-// ---------- Home: four cards ----------
 
 function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   const [weather, setWeather] = useState<WeatherData | null | 'none'>(null)
@@ -461,74 +364,24 @@ function useCardDrag(ref: RefObject<HTMLDivElement | null>, onDrop: (order: Tool
 
 // ---------- AI work ----------
 
-function AiTab({ items, s }: { items: AiItem[]; s: UIState }) {
-  const now = useNow(items.length > 0, 1000)
-  if (!items.length) return <RecentAi s={s} />
+function Empty({ children }: { children: ReactNode }) {
+  return <div className="tb-empty">{children}</div>
+}
+
+function Chips<T extends string>({ items, value, onPick }: { items: { id: T; label: string; count: number }[]; value: T; onPick: (id: T) => void }) {
   return (
-    <div className="tb-scroll tb-ai-list">
-      {items.map((it) => (
-        <div key={it.key} className="tb-card tb-ai-row" data-kind={it.kind}>
-          <AgentMark name={it.mark} size={26} />
-          <div className="tb-ai-text">
-            <div className="tb-line">
-              {it.agent}
-              {it.project ? ` · ${it.project}` : ''}
-            </div>
-            <div className="tb-task one">{it.task}</div>
-            <ol className="tb-steps">
-              {it.steps.map((st, i) => (
-                <li key={i} className={i === it.steps.length - 1 ? 'new' : undefined}>
-                  {st}
-                </li>
-              ))}
-            </ol>
-          </div>
-          <div className="tb-ai-side">
-            {it.startedAt ? <span className="tb-time">{elapsed(now - it.startedAt)}</span> : null}
-            {it.kind === 'handoff' && it.jobId ? (
-              <button className="tb-btn tb-stop" onClick={() => window.watson.toolbox.stopJob(it.jobId!)} aria-label={`Stop ${it.agent}`} title={`Stop waiting for ${it.agent}`}>
-                <StopSquare size={12} />
-              </button>
-            ) : null}
-          </div>
-        </div>
+    <div className="tb-chips">
+      {items.map((c) => (
+        <button key={c.id} className={c.id === value ? 'tb-chip on' : 'tb-chip'} onClick={() => onPick(c.id)} aria-pressed={c.id === value}>
+          <span className="tb-chip-label">{c.label}</span>
+          <span className="tb-chip-n">{c.count}</span>
+        </button>
       ))}
-      <RecentAi s={s} n={2} inline />
     </div>
   )
 }
 
-/** Nothing running: the last work your AIs finished (what was asked, how it ended, its last line). */
-function RecentAi({ s, n = 4, inline = false }: { s: UIState; n?: number; inline?: boolean }) {
-  const now = useNow(true, 30_000)
-  const done = recentAi(s.jobs, s.coding?.sessions ?? [], n)
-  if (!done.length) return inline ? null : <Empty>No AI is working right now</Empty>
-  const Wrap = inline ? Fragment : 'div'
-  return (
-    <Wrap {...(inline ? {} : { className: 'tb-scroll tb-ai-list' })}>
-      <div className="tb-sub tb-recent-head">Recently finished</div>
-      {done.map((d) => (
-        <div key={d.key} className="tb-card tb-ai-row done" data-ok={d.ok ? '' : undefined}>
-          <AgentMark name={d.mark} size={26} />
-          <div className="tb-ai-text">
-            <div className="tb-line">
-              {d.agent}
-              {d.project ? ` · ${d.project}` : ''}
-            </div>
-            <div className="tb-task one">{d.task}</div>
-            {d.line && <div className="tb-done-line one">{d.line}</div>}
-          </div>
-          <div className="tb-ai-side">
-            <span className={d.ok ? 'tb-done-mark ok' : 'tb-done-mark'}>{d.ok ? <Check size={10} /> : <Close size={8} />}</span>
-            <span className="tb-time">{agoShort(d.at, now)}</span>
-          </div>
-        </div>
-      ))}
-    </Wrap>
-  )
-}
-
-// ---------- Alerts ----------
+// ---------- Home: four cards ----------
 
 function AlertsTab({ list }: { list: ToolboxAlert[] | null }) {
   const [source, setSource] = useState('all')

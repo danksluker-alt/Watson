@@ -19343,7 +19343,7 @@ html[data-appearance='glass'] .island.over-home:not(.notch)[data-mode='panel'] {
   gap: 8px;
   padding: 0 8px 0 11px;
   border-radius: 17px;
-  background: #050506;
+  background: #000;
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.35);
   transition:
     width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
@@ -28820,7 +28820,6 @@ html[data-appearance='glass'] .satellite {
   margin: 0 14px;
   height: 100vh;
   max-height: 100vh;
-  padding-top: 38px;
   box-sizing: border-box;
   border-radius: 0 0 28px 28px;
   background: #000;
@@ -28829,15 +28828,9 @@ html[data-appearance='glass'] .satellite {
 .home-frame[data-attached='notch'] > .home::after {
   display: none;
 }
-.home-frame[data-attached='notch'] > .home > .home-side {
-  padding-top: 12px;
-  border-radius: 0 0 0 28px;
-  background: rgba(255, 255, 255, 0.035);
-  border-right-color: rgba(255, 255, 255, 0.06);
-}
 .home-frame[data-attached='notch'] > .home > .home-main {
-  border-radius: 0 0 28px 0;
-  background: #050506;
+  border-radius: 0 0 28px 28px;
+  background: #000;
   overflow: hidden;
 }
 .home-frame[data-attached='notch'] .home-notch-flare.left {
@@ -28849,17 +28842,6 @@ html[data-appearance='glass'] .satellite {
 }
 .home-frame[data-attached='notch'] .home-tab {
   height: 38px;
-}
-/* The band's right end: the dashboard/toolbox switch and the fold-away button, small and quiet. */
-.home-notch-bar {
-  position: absolute;
-  top: 7px;
-  right: 14px;
-  z-index: 8;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  -webkit-app-region: no-drag;
 }
 .home-notch-fold {
   display: grid;
@@ -28878,41 +28860,171 @@ html[data-appearance='glass'] .satellite {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
 }
-/* The switch between the dashboard and the toolbox (ViewToggle.tsx): two small icons on one faint track; the view
-   you're in is lit. Same in the dashboard's band and the toolbox's header. */
-.view-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+
+/* The one panel (dashboard + tools): a slim top bar, the page, the Ask box, a dock of places at the bottom. No sidebar.
+   The top bar is a window drag area (a notch's dashboard can't move); everything clickable in it opts out. */
+.home > .home-main {
+  border-radius: var(--r-md);
+}
+.home-top {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  /* Room for the window's buttons on the left (a pill or circle); a notch has none. */
+  padding: 0 14px 0 84px;
+  -webkit-app-region: drag;
+}
+.home-frame[data-attached='notch'] .home-top {
+  height: 38px;
+  padding-left: 18px;
+}
+.home-top > * {
   -webkit-app-region: no-drag;
 }
-.view-toggle button {
+.home-top-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--label-2);
+  font-size: 13px;
+}
+.home-top-title b {
+  font-weight: 620;
+  color: var(--label);
+  white-space: nowrap;
+}
+.home-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-top .home-search {
+  width: 170px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+}
+.home-head {
+  padding-top: 4px;
+  padding-bottom: 6px;
+  min-height: 0;
+}
+.home-head:not(:has(.sub-tabs, .head-back, .chat-pop, .today-line)) {
+  display: none;
+}
+.home-head.today-head {
+  display: none;
+}
+.home-scroll.tool-scroll {
+  display: block;
+}
+/* A tool as a page: the old toolbox body, given the page's room instead of its fixed 184 px. */
+.tool-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 4px 0 12px;
+}
+.tool-page .tb-body {
+  height: auto;
+  min-height: 320px;
+}
+.home-ask {
+  margin-top: 6px;
+  margin-bottom: 8px;
+}
+/* The dock: one quiet row of small icons, the place you're on lit, thin dividers between groups. */
+.home-dock {
+  flex: none;
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+  margin: 0 auto 10px;
+  padding: 4px 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  -webkit-app-region: no-drag;
+}
+.home-dock button {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 20px;
+  width: 32px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 9px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.5);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s;
+  transition: background 0.18s, color 0.18s;
 }
-.view-toggle button:hover {
-  color: rgba(255, 255, 255, 0.85);
+.home-dock button:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.9);
 }
-.view-toggle button.on {
-  background: rgba(255, 255, 255, 0.14);
+.home-dock button.on {
+  background: rgba(255, 255, 255, 0.13);
   color: #fff;
-  cursor: default;
 }
-/* In the toolbox's header the switch sits right beside its × (the tabs keep the left). */
-.tb-head .view-toggle {
-  margin-left: auto;
-  margin-right: -2px;
+.dock-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.dock-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+}
+.dock-dot.live {
+  background: var(--accent, #0a84ff);
+}
+.dock-dot.attention {
+  background: #ff9f0a;
+}
+
+/* Today, minimal (the one panel is smaller than the old window): a compact hero and agent group. */
+.today-hero {
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+.today-hero .today-face {
+  width: 46px;
+  height: 46px;
+}
+.today-hero h1 {
+  font-size: 21px;
+  letter-spacing: -0.3px;
+}
+.today-hero p {
+  font-size: 12px;
+}
+.tstack-slot {
+  width: 40px;
+  height: 40px;
+}
+/* The Home cards on Today: the toolbox's own look, given a fixed row height (they lived in a 184 px body before). */
+.toolbox.home-cards {
+  padding: 0;
+  margin: 10px 0 14px;
+}
+.toolbox.home-cards::before {
+  display: none;
+}
+.toolbox.home-cards .tb-home {
+  height: 176px;
 }

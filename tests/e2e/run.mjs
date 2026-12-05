@@ -282,13 +282,13 @@ const PLACE_OF = { Files: 'Library', Brain: 'Library', Connections: 'AI agents',
 async function goTab(win, name) {
   // Modes live in Watson's face menu on Today: its "All modes" opens the full list.
   if (name === 'Modes') {
-    await win.click('.home-side nav button:has-text("Today")')
+    await win.click('.home-dock button[aria-label="Today"]')
     await win.click('.today-face-tap')
     await win.click('.face-menu button:has-text("All modes")')
     return
   }
-  if (PLACE_OF[name]) await win.click(`.home-side nav button:has-text("${PLACE_OF[name]}")`)
-  await win.click(PLACE_OF[name] ? `.sub-tabs button:has-text("${name}")` : `.home-side nav button:has-text("${name}")`)
+  if (PLACE_OF[name]) await win.click(`.home-dock button[aria-label="${PLACE_OF[name]}"]`)
+  await win.click(PLACE_OF[name] ? `.sub-tabs button:has-text("${name}")` : `.home-dock button[aria-label="${name}"]`)
 }
 
 await scenario('First run: setup in chat', async () => {
@@ -1959,27 +1959,21 @@ await scenario('Vault: a passport on the shelf is read on the Mac, checked by th
   return 'the passport PDF was read on the Mac, shown in full to check, kept (shown as •••• 5678), and filled into the form after "Fill them" without the number ever reaching the model'
 })
 
-await scenario('Toolbox when hidden: the shortcut brings Watson down with it, and it stays open when you click elsewhere until Esc', async () => {
+await scenario('The panel when Watson is hidden: the toolbox shortcut opens the dashboard, and again puts it away', async () => {
   await reset()
+  for (const w of app.windows()) if (w.url().includes('#home')) await w.close().catch(() => {})
+  await sleep(300)
   await overlay.evaluate(() => window.watson.setSettings({ hidden: true }))
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).veiled, 5000)
-  await app.evaluate(() => globalThis.__watsonToolbox(true))
-  await until(async () => {
-    const st = await overlay.evaluate(() => window.watson.getState())
-    return st.toolbox && !st.veiled
-  }, 5000)
-  // Focus goes elsewhere (the dashboard, another app): it stays.
-  await app.evaluate(({ BrowserWindow }) => {
-    const o = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
-    o?.emit('blur')
-  })
-  await sleep(600)
-  assert((await overlay.evaluate(() => window.watson.getState())).toolbox, 'clicking elsewhere closed the toolbox')
-  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).toolbox, 3000)
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
+  await app.evaluate(() => globalThis.__watsonToolbox())
+  const home = await opened
+  await home.waitForSelector('.home-dock', { timeout: 10_000 })
+  await app.evaluate(() => globalThis.__watsonToolbox())
+  await until(async () => (home.isClosed() ? true : null), 4000)
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).veiled, 5000)
   await overlay.evaluate(() => window.watson.setSettings({ hidden: false }))
-  return 'hidden Watson came down with the toolbox, it stayed through a blur, Esc closed it and Watson hid again'
+  return 'hidden Watson: the shortcut opened the dashboard; pressed again it went away and Watson stayed hidden'
 })
 
 await scenario('Secrets are hidden before they reach the model', async () => {
@@ -3841,7 +3835,7 @@ await scenario('AI agents room: a desk and a little worker per AI; its computer 
   const win = existing ?? (await opened)
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
-  await win.click('nav button:has-text("AI agents")')
+  await win.click('.home-dock button[aria-label="AI agents"]')
   await win.waitForSelector('.agent-room .desk', { timeout: 5000 })
   // The agents room: a desk per AI (Claude Duet beside the Claude app), each with its worker.
   const room = await win.$$eval('.desk', (els) => els.map((e) => e.getAttribute('data-agent')))
@@ -3932,7 +3926,7 @@ await scenario('AI agents room: a personal agent’s buddy at its desk, and its 
   const win = existing ?? (await opened)
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
-  await win.click('nav button:has-text("AI agents")')
+  await win.click('.home-dock button[aria-label="AI agents"]')
   await win.waitForSelector('.agent-room .desk', { timeout: 5000 })
   // A personal agent's buddy sits at its AI's desk, with its key; its computer shows both.
   await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['grok'] }))
@@ -3985,7 +3979,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
     await win.keyboard.press('Escape')
     await until(async () => !(await win.$('.ag-computer')), 3000).catch(() => {})
   }
-  await win.click('nav button:has-text("Conversation")')
+  await win.click('.home-dock button[aria-label="Conversation"]')
   await win.waitForSelector('.bubble.you', { timeout: 10_000 })
   const you = await win.$$eval('.bubble.you', (els) => els.length)
   assert(you >= 5, `only ${you} requests in the history`)
@@ -3999,7 +3993,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   })
   await win.reload()
   await win.waitForSelector('.home', { timeout: 10_000 })
-  await win.click('nav button:has-text("Today")')
+  await win.click('.home-dock button[aria-label="Today"]')
   await win.waitForSelector('.today-section:has-text("At a glance")', { timeout: 10_000 })
   const tileInfo = async () => win.$$eval('.today-card2.k-widget', (els) => els.map((e) => ({ id: e.getAttribute('data-card'), type: e.querySelector('.today-widget')?.getAttribute('data-type'), size: [...e.classList].find((c) => ['quarter', 'half', 'full'].includes(c)), box: e.getBoundingClientRect().toJSON() })))
   await until(async () => (await tileInfo()).every((t) => t.box.height > 40), 5000)
@@ -4025,7 +4019,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await win.waitForSelector('.today-card2.k-widget', { timeout: 10_000 })
   tiles = await tileInfo()
   assert(!tiles.some((t) => t.id === gone.id), `${gone.type} came back`)
-  await win.click('nav button:has-text("AI agents")')
+  await win.click('.home-dock button[aria-label="AI agents"]')
   await win.waitForSelector('.job-card', { timeout: 5000 })
   const agents = await win.$$eval('.job-agent', (els) => els.map((e) => e.textContent))
   assert(agents.some((a) => a.includes('Grok')) && agents.some((a) => a.includes('Claude')), `hand-offs: ${agents.join(' | ')}`)
@@ -4035,7 +4029,7 @@ await scenario('Watson window: chat history and hand-offs', async () => {
   await sleep(300)
   await win.screenshot({ path: path.join(shots, '28-window-handoffs.png') })
   // Typing in the window asks Watson; the answer lands in the chat.
-  await win.click('nav button:has-text("Conversation")')
+  await win.click('.home-dock button[aria-label="Conversation"]')
   await win.fill('.home-ask input', 'How tall is the Eiffel Tower?')
   await win.press('.home-ask input', 'Enter')
   await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 10_000 })
@@ -4055,7 +4049,7 @@ await scenario('Today: a workspace of cards: views that follow your Focus, remin
   const win = await opened
   await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
   await win.setViewportSize({ width: 1100, height: 760 }).catch(() => {})
-  assert(await win.$eval('nav button[aria-current="page"]', (b) => b.textContent.includes('Today')), 'did not open on Today')
+  assert(await win.$('.home-dock button[aria-current="page"][aria-label="Today"]'), 'did not open on Today')
   const hello = await win.textContent('.today-hero h1')
   assert(/^Good (morning|afternoon|evening)/.test(hello), `greeting: ${hello}`)
   // No Focus: everything, led by what's live and the schedule.
@@ -4354,7 +4348,7 @@ await scenario('Today cards: press and hold for a menu, swap a card in place, dr
 
 await scenario('One conversation: every turn in one chat, no new-conversation button; search narrows it', async () => {
   const win = await openHome()
-  await win.click('nav button:has-text("Conversation")')
+  await win.click('.home-dock button[aria-label="Conversation"]')
   await win.waitForSelector('.bubble.you', { timeout: 10_000 })
   const before = await win.$$eval('.bubble.you', (els) => els.length)
   assert(!(await win.$('.home-head .icon-btn[aria-label="New conversation"]')), 'a New conversation button is still there')
@@ -4383,6 +4377,8 @@ async function openHome() {
   const win = existing ?? (await opened)
   await win.waitForSelector('.home', { timeout: 10_000 })
   await win.setViewportSize({ width: 940, height: 700 }).catch(() => {})
+  // Its dock is at the bottom: wait until it has finished growing out of the pill (its lower edge is clipped until then).
+  await win.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
   return win
 }
 
@@ -4619,7 +4615,7 @@ await scenario('Watson opens its own dashboard tab and the widget gallery by voi
   await win.waitForSelector('nav button.on:has-text("Brain")', { timeout: 8000 })
   await overlay.evaluate(() => window.watson.ask('Open the widget gallery'))
   await win.waitForSelector('.wg.with-looks', { timeout: 8000 })
-  assert(await win.$('nav button[aria-current="page"]:has-text("Today")'), 'the gallery did not open on Today')
+  assert(await win.$('.home-dock button[aria-current="page"][aria-label="Today"]'), 'the gallery did not open on Today')
   await win.keyboard.press('Escape')
   await until(async () => (await win.$('.wg')) === null, 3000)
   return 'dashboard opened on Brain; widget gallery opened'
@@ -5887,7 +5883,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
   ]
   for (const [w, hgt] of sizes) {
     await win.setViewportSize({ width: w, height: hgt }).catch(() => {})
-    await win.click('nav button:has-text("Conversation")')
+    await win.click('.home-dock button[aria-label="Conversation"]')
     await win.waitForSelector('.home-scroll.chat > section .bubble.watson .md-tbl table', { timeout: 10_000 })
     const t = await checkTable('.bubble.watson .md-tbl')
     assert(!t.scrolls && t.cards === 0, `${w}px: table scrolls or turned into cards`)
@@ -5913,9 +5909,10 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
       const edges = await win.evaluate(() => {
         const left = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().left ?? -1)
         const pad = (s) => Math.round(parseFloat(getComputedStyle(document.querySelector(s)).paddingLeft))
-        return { head: left('.home-head') + pad('.home-head'), ask: left('.home-ask') }
+        // The page's own column (its header only shows when it has sections or a back link).
+        return { head: left('.home-scroll') + pad('.home-scroll'), ask: left('.home-ask') }
       })
-      assert(Math.abs(edges.head - edges.ask) <= 2, `${w}px ${tab}: title at ${edges.head}, ask box at ${edges.ask}`)
+      assert(Math.abs(edges.head - edges.ask) <= 2, `${w}px ${tab}: page at ${edges.head}, ask box at ${edges.ask}`)
       if (tab !== 'Conversation') {
         // Screenshots of settled pages only (tiles still gliding into place once looked like holes in the grid).
         await win.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity), null, { timeout: 4000 }).catch(() => {})
@@ -5924,9 +5921,10 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     }
     out.push(`${w}×${hgt}: chat column ${col} px, text columns ≥${Math.round(Math.min(...text.map((th) => th.w)))} px, 5 places, 8 pages, none scrolls the window`)
   }
-  // A narrow window: the four-column table becomes one card per row, links at the bottom.
-  await win.setViewportSize({ width: 720, height: 760 }).catch(() => {})
-  await win.click('nav button:has-text("Conversation")')
+  // A narrow window: the four-column table becomes one card per row, links at the bottom (no sidebar any more, so the
+  // page itself is this narrow).
+  await win.setViewportSize({ width: 500, height: 760 }).catch(() => {})
+  await win.click('.home-dock button[aria-label="Conversation"]')
   await win.waitForSelector('.bubble.watson .md-tbl .md-card', { timeout: 5000 })
   const narrow = await checkTable('.bubble.watson .md-tbl')
   assert(narrow.cards === 4, `${narrow.cards} cards`)
@@ -6836,7 +6834,7 @@ await scenario('Connections: copy from Claude, sign in to a web app, an AI’s c
     await win.evaluate(() => document.querySelector('.home-scroll')?.scrollTo(0, 0))
     await winShot(win, '122-connections-page')
     // The AI agents room: Claude's desk carries its connections; hovering lists them, a row shows the account.
-    await win.click('.home-side nav button:has-text("AI agents")')
+    await win.click('.home-dock button[aria-label="AI agents"]')
     await win.waitForSelector('.desk[data-agent="claude"] .agent-links', { timeout: 5000 })
     await win.locator('.desk[data-agent="claude"]').scrollIntoViewIfNeeded()
     await win.hover('.desk[data-agent="claude"] .agent-links')
@@ -6923,7 +6921,7 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   {
     // Claude's desk shows the work (not a game), and its computer opens on the session's live tab.
     const win = await openHome()
-    await win.click('.home-side nav button:has-text("AI agents")')
+    await win.click('.home-dock button[aria-label="AI agents"]')
     await win.waitForSelector('.desk[data-agent="claude"].live', { timeout: 6000 })
     const status = await win.textContent('.desk[data-agent="claude"] .desk-status')
     assert(/Run the e2e suite/.test(status), `Claude's desk status: ${status}`)
@@ -6968,7 +6966,7 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   const req = (await apiRequests()).slice(n).find((r) => r.text.startsWith('How tall'))
   assert(/Codex\/ChatGPT's plan is at 92% of its 5-hour limit/.test(req.note), `note: ${req.note}`)
   const win = await openHome()
-  await win.click('.home-side nav button:has-text("AI agents")')
+  await win.click('.home-dock button[aria-label="AI agents"]')
   await win.waitForSelector('.coding-agents .cg-row[data-kind="claude-code"]:has-text("Fix the flaky notch test")', { timeout: 5000 })
   await win.waitForSelector('.coding-agents .cg-limit[data-tone="high"]:has-text("92%")', { timeout: 5000 })
   await win.evaluate(() => document.querySelector('.coding-agents')?.scrollIntoView())
@@ -7244,14 +7242,14 @@ await scenario('Updates: a newer GitHub release shows a quiet card once a day; S
   }
 })
 
-await scenario('Dashboard in the notch: one black piece with the notch, a switch to the toolbox and back', async () => {
+await scenario('Dashboard in the notch: one black piece with the notch, a top bar and a dock of places', async () => {
   const state = () => overlay.evaluate(() => window.watson.getState())
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'] }))
   await overlay.waitForSelector('.island.notch', { timeout: 4000 })
   await sleep(500)
   try {
     let home = await openHome()
-    await home.waitForSelector(".home-frame[data-attached='notch'] .home-notch-bar .view-toggle", { timeout: 6000 })
+    await home.waitForSelector(".home-frame[data-attached='notch'] .home-top .home-notch-fold", { timeout: 6000 })
     const look = await home.evaluate(() => {
       const body = getComputedStyle(document.querySelector('.home'))
       return { bg: body.backgroundColor, top: body.borderTopLeftRadius, bottom: body.borderBottomLeftRadius, doors: document.querySelectorAll('.home-tab .tab-door').length }
@@ -7259,26 +7257,22 @@ await scenario('Dashboard in the notch: one black piece with the notch, a switch
     assert(look.bg === 'rgb(0, 0, 0)' && look.top === '0px' && parseFloat(look.bottom) >= 20 && look.doors === 1, `the dashboard is not part of the notch: ${JSON.stringify(look)}`)
     await sleep(600)
     await winShot(home, '178-dashboard-in-notch')
-    // The switch: the dashboard folds away and the toolbox comes down; its own switch brings the dashboard back.
-    await home.click('.home-notch-bar .view-toggle button[aria-label="Toolbox"]')
-    await until(async () => ((await state()).toolbox ? true : null), 4000)
-    assert(await until(async () => (home.isClosed() ? true : null), 4000).catch(() => false), 'the dashboard stayed open under the toolbox')
-    await overlay.waitForSelector('.toolbox .view-toggle button[aria-label="Dashboard"]', { timeout: 4000 })
-    await sleep(500)
-    await shot('179-toolbox-switch')
-    const opened = app.waitForEvent('window', { timeout: 10_000 })
-    await overlay.click('.toolbox .view-toggle button[aria-label="Dashboard"]')
-    home = await opened
-    await home.waitForSelector('.home', { timeout: 10_000 })
-    await until(async () => (!(await state()).toolbox ? true : null), 4000)
+    // The dock at the bottom: every place, one lit; a click changes the page and the top bar's title.
+    assert((await home.$$('.home-dock button')).length >= 12, 'the dock is missing places')
+    await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 })
+    await home.click('.home-dock button[aria-label="Calendar"]')
+    await home.waitForSelector('.tool-page[data-tab="calendar"]', { timeout: 4000 })
+    assert((await home.textContent('.home-top-title b')) === 'Calendar', 'the top bar did not follow')
+    await sleep(400)
+    await winShot(home, '179-panel-calendar-notch')
     await home.close().catch(() => {})
-    return 'black, flush with the top, round lower corners, the agent in its band; Toolbox folded it and opened the toolbox; Dashboard came back'
+    return 'black, flush with the top, round lower corners, the agent in its band; the dock changed the page and the top bar followed'
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
   }
 })
 
-await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real data), ←/→ and 1–8 switch, Esc closes, the last tab is kept', async () => {
+await scenario('One panel: the toolbox shortcut opens the dashboard, every tool is a page in its dock (live data, no model call)', async () => {
   await closeHome()
   await reset()
   const state = () => overlay.evaluate(() => window.watson.getState())
@@ -7318,197 +7312,87 @@ await scenario('Toolbox: the shortcut opens tabs of live tools (counts from real
   // A call on now, its Meet link only in the notes (the Calendar tab shows Join).
   const call = await helper('/event', { title: 'Design sync', start: (t0 - 10 * 60_000) / 1000, end: (t0 + 20 * 60_000) / 1000, links: ['https://docs.google.com/document/d/agenda', 'https://meet.google.com/abc-defg-hij'] })
 
-  // The shortcut's function: it opens, grows out of the pill, and takes the island's toolbox mode.
+  // The shortcut opens the dashboard (the toolbox and the dashboard are one panel); the tools are pages in its dock.
+  const opened = app.waitForEvent('window', { timeout: 10_000 })
   await app.evaluate(() => globalThis.__watsonToolbox())
-  await overlay.waitForSelector('.island[data-mode="toolbox"] .toolbox', { timeout: 4000 })
-  assert((await state()).toolbox === true, 'state.toolbox not set')
+  const home = await opened
+  await home.waitForSelector('.home-dock', { timeout: 10_000 })
+  assert(!(await state()).toolbox, 'the old toolbox opened on the island')
   const alerts = (await overlay.evaluate(() => window.watson.alerts())).recent.length
   const rems = (await overlay.evaluate(() => window.watson.todayReminders())).items.length
-  const badge = async (tab) => overlay.evaluate((t) => document.querySelector(`.tb-tab[data-tab="${t}"] .tb-count`)?.textContent ?? '', tab)
-  await until(async () => (await badge('clipboard')) === '3' && (await badge('shelf')) === '3' && (await badge('alerts')) === String(alerts), 5000).catch(async () => {
-    throw new Error(`badges: clipboard ${await badge('clipboard')}, shelf ${await badge('shelf')}, alerts ${await badge('alerts')} (expected ${alerts})`)
-  })
-  assert(alerts >= 3, `only ${alerts} notifications kept`)
-  assert((await badge('ai')) === '1', `ai badge ${await badge('ai')}`)
-  assert(rems === 0 || (await badge('reminders')) === (rems > 99 ? '99+' : String(rems)), `reminders badge ${await badge('reminders')} vs ${rems}`)
-  assert((await badge('home')) === '', 'Home has a badge')
-  assert(Number(await badge('calendar')) >= 1, `calendar badge ${await badge('calendar')}`)
-  // Home: four cards, the song with its controls, the coding agent, weather, the clock.
-  await overlay.waitForSelector('.tb-music .tb-song:has-text("Harvest Moon")', { timeout: 3000 })
-  await overlay.waitForSelector('.tb-ai-card .tb-task:has-text("Tidy the toolbox spacing")', { timeout: 3000 })
-  await overlay.waitForSelector('.tb-weather .tb-temp', { timeout: 6000 })
-  assert((await overlay.$$('.tb-home > .tb-card')).length === 4, 'Home has not four cards')
-  const heights = await overlay.$$eval('.tb-home > .tb-card', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
-  assert(new Set(heights).size === 1, `card heights differ: ${heights}`)
-  // Nothing clipped: no card's words run past its edge.
-  const over = await overlay.evaluate(() => [...document.querySelectorAll('.toolbox .tb-card')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => `${c.className} ${c.scrollWidth}>${c.clientWidth}`))
-  assert(over.length === 0, `cards overflow sideways: ${over.join('; ')}`)
-  // At rest nothing animates (no endless CSS animation anywhere in it).
-  await sleep(700)
-  const running = await overlay.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.toolbox') && a.playState === 'running' && a.effect.getTiming().iterations === Infinity).length)
-  assert(running === 0, `${running} endless animations in the toolbox`)
-  await shot('140-toolbox-home')
-  // Press and hold the clock, drag it to the first place: the others make room, the order is saved and kept.
-  const homeOrder = () => overlay.$$eval('.tb-home > .tb-card', (els) => els.map((e) => e.getAttribute('data-card')).join(','))
-  assert((await homeOrder()) === 'music,ai,weather,clock', `home order ${await homeOrder()}`)
-  // A press goes to the card under the point; in a hidden test window the island's grow spring can stall short and clip
-  // it (hit-testing then finds the page), so fall back to the card whose box holds the point.
-  const ptr = (type, x, y) => overlay.evaluate(([t, px, py]) => {
-    const inBox = () => [...document.querySelectorAll('.tb-home > .tb-card')].find((c) => { const r = c.getBoundingClientRect(); return px >= r.left && px <= r.right && py >= r.top && py <= r.bottom })
-    const hit = document.elementFromPoint(px, py)
-    const el = t === 'pointerdown' ? (hit?.closest('.tb-home') ? hit : inBox() ?? hit) : window
-    el.dispatchEvent(new PointerEvent(t, { clientX: px, clientY: py, pointerId: 7, button: 0, buttons: t === 'pointerup' ? 0 : 1, bubbles: true }))
-  }, [type, x, y])
-  const box = async (k) => overlay.evaluate((kk) => { const r = document.querySelector(`.tb-home > .tb-card[data-card="${kk}"]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 30 } }, k)
-  const c0 = await box('clock')
-  const m0 = await box('music')
-  await ptr('pointerdown', c0.x, c0.y)
-  await sleep(150)
-  await ptr('pointerup', c0.x, c0.y)
-  assert((await homeOrder()) === 'music,ai,weather,clock', 'a short press moved a card')
-  await ptr('pointerdown', c0.x, c0.y)
-  await sleep(500)
-  assert(await overlay.$('.tb-card.lifted[data-card="clock"]'), 'holding did not lift the card')
-  for (let i = 1; i <= 6; i++) await ptr('pointermove', c0.x + ((m0.x - c0.x) * i) / 6, c0.y)
-  await shot('140b-toolbox-arranging')
-  await ptr('pointerup', m0.x, c0.y)
-  await until(async () => (await homeOrder()) === 'clock,music,ai,weather', 2000)
-  await until(async () => JSON.stringify((await overlay.evaluate(() => window.watson.getSettings())).toolboxCards) === JSON.stringify(['clock', 'music', 'ai', 'weather']), 2000)
-  // Esc mid-drag puts it back.
-  const w0 = await box('weather')
-  await ptr('pointerdown', w0.x, w0.y)
-  await sleep(500)
-  await ptr('pointermove', w0.x - 200, w0.y)
-  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-  await ptr('pointerup', w0.x - 200, w0.y)
-  assert((await homeOrder()) === 'clock,music,ai,weather', `Esc moved it: ${await homeOrder()}`)
-  assert(!(await overlay.$('.toolbox')) || (await state()).toolbox, 'Esc mid-drag closed the toolbox')
-  await overlay.evaluate(() => window.watson.setSettings({ toolboxCards: undefined }))
-  // Measured once the island has finished opening (its spring runs slowly in a hidden test window).
-  const islandNow = () => overlay.evaluate(() => Math.round(document.querySelector('.island').getBoundingClientRect().height))
-  let islandH = 0
-  await until(async () => {
-    const h = await islandNow()
-    const settled = h > 100 && h === islandH
-    islandH = h
-    return settled
-  }, 6000, 250).catch(() => {})
-
-  const key = (k) => overlay.evaluate((kk) => window.dispatchEvent(new KeyboardEvent('keydown', { key: kk, bubbles: true })), k)
-  const onTab = () => overlay.evaluate(() => document.querySelector('.toolbox')?.getAttribute('data-tab'))
-  // → goes to AI work: the session's newest step is bold; no Stop for your own coding agents.
-  await key('ArrowRight')
-  await until(async () => (await onTab()) === 'ai', 2000)
-  await overlay.waitForSelector('.tb-ai-row[data-kind="coding"] .tb-steps li.new', { timeout: 3000 })
-  assert(!(await overlay.$('.tb-ai-row[data-kind="coding"] .tb-stop')), 'a Stop button on the user’s own coding agent')
-  assert((await overlay.$$eval('.tb-ai-row[data-kind="coding"] .tb-steps li', (l) => l.length)) <= 3, 'more than 3 steps')
-  await shot('141-toolbox-ai')
-  // 3 = Alerts: the summary's count, chips per app, a filter.
-  await key('3')
-  await until(async () => (await onTab()) === 'alerts', 2000)
-  await overlay.waitForSelector('.tb-summary .tb-big-n', { timeout: 2000 })
-  assert((await overlay.textContent('.tb-summary .tb-big-n')) === String(alerts), 'summary count')
-  await overlay.click('.tb-chip:has-text("Slack")')
-  const slackRows = await overlay.$$eval('.tb-alert .tb-line', (els) => els.map((e) => e.textContent))
+  // Clicks wait for the dashboard to finish growing out of the notch (until then its lower edge is still clipped).
+  await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 })
+  const page = async (name, tab) => {
+    await home.click(`.home-dock button[aria-label="${name}"]`)
+    await home.waitForSelector(`.tool-page[data-tab="${tab}"]`, { timeout: 4000 })
+    assert((await home.textContent('.home-top-title b')) === name, `the top bar does not say ${name}`)
+  }
+  // Notifications: the summary's count, chips per app, a filter.
+  await page('Notifications', 'alerts')
+  await home.waitForSelector('.tb-summary .tb-big-n', { timeout: 3000 })
+  assert((await home.textContent('.tb-summary .tb-big-n')) === String(alerts), 'summary count')
+  await home.click('.tb-chip:has-text("Slack")')
+  const slackRows = await home.$$eval('.tb-alert .tb-line', (els) => els.map((e) => e.textContent))
   assert(slackRows.length >= 2 && slackRows.every((t) => t.startsWith('Slack')) && slackRows.some((t) => t.includes('Ravi')) && slackRows.some((t) => t.includes('Dana')), `Slack filter: ${slackRows}`)
-  await overlay.click('.tb-chip:has-text("All")')
-  await shot('142-toolbox-alerts')
-  // Clipboard: All 3 / Text 2 / Links 1; the link opens; Copy puts it back (as Watson's own copy, not a new clip).
-  await key('4')
-  await until(async () => (await onTab()) === 'clipboard', 2000)
-  const chipText = await overlay.$$eval('.tb-chip', (els) => els.map((e) => e.textContent).join(' '))
+  await home.click('.tb-chip:has-text("All")')
+  await winShot(home, '142-panel-notifications')
+  // Clipboard: All 3 / Text 2 / Links 1; Copy puts one back (as Watson's own copy, not a new clip).
+  await page('Clipboard', 'clipboard')
+  await until(async () => (/All3/.test(await home.$$eval('.tb-chip', (els) => els.map((e) => e.textContent).join(' '))) ? true : null), 4000)
+  const chipText = await home.$$eval('.tb-chip', (els) => els.map((e) => e.textContent).join(' '))
   assert(/All3/.test(chipText) && /Text2/.test(chipText) && /Links1/.test(chipText), `chips: ${chipText}`)
-  await overlay.click('.tb-clip:has-text("example.com/report/q4")')
-  await overlay.waitForSelector('.tb-clip-sel .tb-clip-preview.link', { timeout: 2000 })
-  await shot('143-toolbox-clipboard')
-  await overlay.click('.tb-clip:has-text("Meeting notes")')
-  await overlay.click('.tb-clip-sel button[aria-label="Copy again"]')
+  await home.click('.tb-clip:has-text("example.com/report/q4")')
+  await home.waitForSelector('.tb-clip-sel .tb-clip-preview.link', { timeout: 2000 })
+  await winShot(home, '143-panel-clipboard')
+  await home.click('.tb-clip:has-text("Meeting notes")')
+  await home.click('.tb-clip-sel button[aria-label="Copy again"]')
   await until(async () => /^Meeting notes/.test(await app.evaluate(({ clipboard }) => clipboard.readText())), 3000)
-  // Shelf: the summary says what's there; chips split images and documents.
-  await key('5')
-  await until(async () => (await onTab()) === 'shelf', 2000)
-  assert((await overlay.textContent('.tb-summary .tb-big-n')) === '3', 'shelf count')
-  assert(/1 image · 2 documents/.test(await overlay.textContent('.tb-shelf-line')), `shelf line: ${await overlay.textContent('.tb-shelf-line')}`)
-  await overlay.click('.tb-chip:has-text("Images")')
-  assert((await overlay.$$('.tb-file')).length === 1, 'image filter')
-  await overlay.click('.tb-chip:has-text("All")')
-  await shot('144-toolbox-shelf')
-  await key('6')
-  await until(async () => (await onTab()) === 'reminders', 2000)
-  // + adds one: it shows at once, and the count follows.
-  await overlay.click('.tb-add-open')
-  await overlay.fill('.tb-add-input', 'Pick up the dry cleaning')
-  await overlay.press('.tb-add-input', 'Enter')
-  await overlay.waitForSelector('.tb-reminder:has-text("Pick up the dry cleaning")', { timeout: 4000 })
+  // Shelf: what's there; chips split images and documents.
+  await page('Shelf', 'shelf')
+  assert((await home.textContent('.tb-summary .tb-big-n')) === '3', 'shelf count')
+  assert(/1 image · 2 documents/.test(await home.textContent('.tb-shelf-line')), `shelf line: ${await home.textContent('.tb-shelf-line')}`)
+  await home.click('.tb-chip:has-text("Images")')
+  assert((await home.$$('.tb-file')).length === 1, 'image filter')
+  await home.click('.tb-chip:has-text("All")')
+  await winShot(home, '144-panel-shelf')
+  // Reminders: + adds one; it shows at once.
+  await page('Reminders', 'reminders')
+  await home.click('.tb-add-open')
+  await home.fill('.tb-add-input', 'Pick up the dry cleaning')
+  await home.press('.tb-add-input', 'Enter')
+  await home.waitForSelector('.tb-reminder:has-text("Pick up the dry cleaning")', { timeout: 4000 })
   const added = (await overlay.evaluate(() => window.watson.todayReminders())).items.find((r) => r.title === 'Pick up the dry cleaning')
   assert(added, 'the reminder was not added')
-  // Typing in the box never switched tabs (digits and arrows are the tab keys elsewhere).
-  assert((await onTab()) === 'reminders', 'typing switched the tab')
-  await sleep(300)
-  await shot('145-toolbox-reminders')
+  await winShot(home, '145-panel-reminders')
   await overlay.evaluate((r) => window.watson.completeReminder(r.title, r.id), added)
-  await key('7')
-  await until(async () => (await onTab()) === 'calendar', 2000)
-  // Calendar: the month with today marked, today's events; the call on now says Live and has Join (its Meet link, not the agenda).
-  await overlay.waitForSelector('.tb-day.today.on', { timeout: 3000 })
-  await overlay.waitForSelector('.tb-event.live:has-text("Design sync") .tb-live', { timeout: 5000 })
-  await overlay.click('.tb-event.live button.join')
+  // Calendar: the month with today marked; the call on now says Live and has Join (its Meet link, not the agenda).
+  await page('Calendar', 'calendar')
+  await home.waitForSelector('.tb-day.today.on', { timeout: 3000 })
+  await home.waitForSelector('.tb-event.live:has-text("Design sync") .tb-live', { timeout: 5000 })
+  await home.click('.tb-event.live button.join')
   await until(async () => (await app.evaluate(() => globalThis.__watsonOpened ?? [])).some((u) => String(u) === 'url:https://meet.google.com/abc-defg-hij'), 3000)
-  await shot('146-toolbox-calendar')
-  await overlay.click('.tb-month-head button[aria-label="Next month"]')
-  await overlay.waitForSelector('.tb-agenda-head button:has-text("Today")', { timeout: 2000 })
-  await overlay.click('.tb-agenda-head button:has-text("Today")')
-  await overlay.waitForSelector('.tb-day.today.on', { timeout: 2000 })
-  // ← from Home wraps round to Timer; a quick 5 minutes starts one.
-  await key('8')
-  await until(async () => (await onTab()) === 'timer', 2000)
-  // The dial: pick 5 minutes, then Start.
-  await overlay.click('.tb-preset:has(b:text-is("5"))')
-  await overlay.click('.tb-dial-go')
+  await winShot(home, '146-panel-calendar')
+  await home.click('.tb-month-head button[aria-label="Next month"]')
+  await home.waitForSelector('.tb-agenda-head button:has-text("Today")', { timeout: 2000 })
+  await home.click('.tb-agenda-head button:has-text("Today")')
+  await home.waitForSelector('.tb-day.today.on', { timeout: 2000 })
+  // Timer: pick 5 minutes, then Start.
+  await page('Timer', 'timer')
+  await home.click('.tb-preset:has(b:text-is("5"))')
+  await home.click('.tb-dial-go')
   await until(async () => (await state()).timers.length === 1, 3000)
-  // The state is pushed to the page a moment after it changes.
-  await until(async () => (await badge('timer')) === '1', 2000).catch(async () => { throw new Error(`timer badge ${await badge('timer')}`) })
-  await shot('147-toolbox-timer')
-  // Switching tabs never changed the island's size.
-  let h2 = 0
-  await until(async () => Math.abs((h2 = await islandNow()) - islandH) <= 1, 3000, 200).catch(() => {})
-  assert(Math.abs(h2 - islandH) <= 1, `island height changed: ${islandH} → ${h2}`)
-  // Esc closes it; the shortcut again opens it on the same tab; pressed again, it closes.
-  await overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-  await until(async () => !(await state()).toolbox && (await overlay.$('.pill')) !== null, 3000)
+  await winShot(home, '147-panel-timer')
+  // The shortcut again puts the panel away.
   await app.evaluate(() => globalThis.__watsonToolbox())
-  await overlay.waitForSelector('.toolbox[data-tab="timer"]', { timeout: 3000 })
-  await app.evaluate(() => globalThis.__watsonToolbox())
-  await until(async () => !(await state()).toolbox, 3000)
-  // Notch shape: it opens under the notch the same way.
-  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch' }))
-  await sleep(600)
-  await app.evaluate(() => globalThis.__watsonToolbox(true))
-  await overlay.waitForSelector('.island.notch[data-mode="toolbox"] .toolbox', { timeout: 3000 })
-  await key('1')
-  await shot('148-toolbox-notch')
-  // Under a real camera notch (a MacBook's): the tabs start below the camera, nothing hides behind it, it stays on screen.
-  await app.evaluate(() => globalThis.__watsonHousing(32, 185))
-  await until(async () => (await overlay.evaluate(() => window.watson.getState())).layout.housing === 185, 4000)
-  const fitNow = () => overlay.evaluate(() => {
-    const t = document.querySelector('.tb-tabs').getBoundingClientRect()
-    const i = document.querySelector('.island').getBoundingClientRect()
-    return { tabsTop: Math.round(t.top - i.top), left: Math.round(i.left), right: Math.round(window.innerWidth - i.right) }
-  })
-  await until(async () => (await fitNow()).tabsTop >= 32, 4000).catch(() => {})
-  const fit = await fitNow()
-  assert(fit.tabsTop >= 32 && fit.left >= 0 && fit.right >= 0, `under the camera: ${JSON.stringify(fit)}`)
-  await shot('148b-toolbox-camera-notch')
-  await app.evaluate(() => globalThis.__watsonHousing(0, 0))
-  await app.evaluate(() => globalThis.__watsonToolbox(false))
+  await until(async () => (home.isClosed() ? true : null), 4000)
   await overlay.evaluate((sh) => window.watson.setSettings({ pillShape: sh }), shape0)
   await overlay.evaluate((ids) => ids.forEach((id) => window.watson.cancelTimer(id)), (await state()).timers.map((t) => t.id))
   await overlay.evaluate(() => window.watson.shelfClear())
   await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
   await helper('/event', { remove: call?.id })
   fs.rmSync(proj, { recursive: true, force: true })
-  assert((await apiRequests()).length === before, 'the toolbox called the model')
-  return `badges: alerts ${alerts}, clipboard 3, shelf 3, AI 1, reminders ${rems || 'none'}; keys switched all 8 tabs; the call on now had Join; filters worked; Copy put a clip back; Esc and the shortcut closed it; the last tab came back; notch too; no model call`
+  assert((await apiRequests()).length === before, 'the panel called the model')
+  return `the shortcut opened the dashboard; dock pages: notifications ${alerts}, clipboard 3, shelf 3, reminders ${rems || 'none'} (+1 added), calendar Join, a 5-minute timer; the shortcut put it away; no model call`
 })
 
 await scenario('Teleprompter: a script with two headings under the pill, Space plays and pauses, → next section, speed, wheel, Esc closes; a note by name and close with no model call', async () => {

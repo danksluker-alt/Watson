@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
@@ -16,7 +16,7 @@ import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
 import { Mascot } from './components/Mascot'
 import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
-import { ViewToggle } from './ViewToggle'
+import { ToolPage, type ToolPageKey } from './Toolbox'
 import { TabDoors } from './TabDoors'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
@@ -274,11 +274,20 @@ function SectionHead({ icon, tone, title }: { icon: React.ReactNode; tone: strin
   )
 }
 
-const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', partners: 'Personal agents', skills: 'Skills', connections: 'Connections', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes' }
+const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', handoffs: 'AI agents', partners: 'Personal agents', skills: 'Skills', connections: 'Connections', library: 'Library', files: 'Files', widgets: 'Widgets', automations: 'Automations', brain: 'Brain', modes: 'Modes', calendar: 'Calendar', reminders: 'Reminders', alerts: 'Notifications', clipboard: 'Clipboard', shelf: 'Shelf', timer: 'Timer', prompter: 'Teleprompter' }
 
-/** Five places in the sidebar. AI agents and Library each hold a few sections, picked in the page's header. Widgets live
- *  on Today now (any widget, any size, in sections of your own), so the old Widgets place is Automations. */
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'automations', 'library']
+/**
+ * The dock at the bottom: every place of the one panel (the dashboard and the old toolbox are one now). Watson's own
+ * pages first, then the tools, then what you keep. AI agents and Library each hold a few sections, picked in the
+ * page's header. Widgets live on Today.
+ */
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter', 'automations', 'library']
+/** Where the dock puts a quiet divider: before the tools, and before what you keep. */
+const DOCK_BREAK = new Set<Tab>(['calendar', 'automations'])
+/** The tools (pages drawn by Toolbox.tsx's ToolPage). */
+const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter'])
+/** Pages with something to search. */
+const SEARCHED = new Set<Tab>(['chat', 'library', 'files', 'handoffs'])
 const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'connections'], library: ['library', 'files', 'brain'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
@@ -627,52 +636,36 @@ export function HomePage() {
         {!tabRound && tabFace && !(tabNotch && !tabRealNotch) && <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={24} still={Boolean(st?.faceStill)} trick={st?.trick} />}
       </button>
       <div className={`home${animClass}`}>
-      {/* Part of the notch: no window buttons; a small switch to the toolbox and a fold-away button sit in the band at the
-          top right, beside the menu bar. */}
-      {shape.attached.on && shape.attached.mode === 'notch' && (
-        <div className="home-notch-bar">
-          <ViewToggle current="dashboard" />
-          <button className="home-notch-fold" onClick={() => window.close()} aria-label="Put the dashboard away" title="Put away (Esc)">
-            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
-              <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </div>
-      )}
-      <aside className="home-side">
-        <div className="home-brand">
-          <Orb phase={s?.phase ?? 'idle'} size={24} />
-          <span>Watson</span>
-        </div>
-        <label className="home-search">
-          <Search size={13} />
-          <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {query && (
-            <button aria-label="Clear search" onClick={() => setQuery('')}>
-              <Close size={10} />
-            </button>
-          )}
-        </label>
-        <nav>
-          {NAV.map((n) => (
-            <button key={n} className={placeOf(tab) === n ? 'on' : ''} aria-current={placeOf(tab) === n ? 'page' : undefined} onClick={() => setTab(n)}>
-              <TabIcon tab={n} />
-              <span className="nav-label">{TITLES[n]}</span>
-              {n === 'handoffs' && waiting.length > 0 && <span className="count attention">{waiting.length}</span>}
-              {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="count live">{activeJobs.length}</span>}
-              {n === 'automations' && scheduled > 0 && <span className="count">{scheduled}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="home-side-foot">
-          <button className="foot-btn" aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
-            <Gear size={15} />
-          </button>
-        </div>
-      </aside>
-
       {/* Files or pictures dropped anywhere on the page go with the next question (chips in the Ask box). */}
       <main className="home-main" data-tab={tab} data-dir={tabDir} {...attach.dropProps}>
+        {/* The top bar: where you are on the left; search (where there's something to search) and, as part of the notch,
+            the fold-away button on the right. The notch itself (Watson and your agents) sits in the middle of it. */}
+        <div className="home-top">
+          <span className="home-top-title">
+            <TabGlyph tab={tab} size={14} />
+            <b>{TITLES[placeOf(tab)]}</b>
+          </span>
+          <span className="home-top-right">
+            {SEARCHED.has(placeOf(tab)) && (
+              <label className="home-search">
+                <Search size={12} />
+                <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                {query && (
+                  <button aria-label="Clear search" onClick={() => setQuery('')}>
+                    <Close size={9} />
+                  </button>
+                )}
+              </label>
+            )}
+            {notchBody && (
+              <button className="home-notch-fold" onClick={() => window.close()} aria-label="Put the dashboard away" title="Put away (Esc)">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
+                  <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
+          </span>
+        </div>
         {s?.confirm && (
           <div className="needs-you">
             <div className="needs-title">
@@ -697,10 +690,8 @@ export function HomePage() {
           </div>
         )}
 
-        <header className={tab === 'today' ? 'home-head today-head' : 'home-head'}>
-          <TabIcon tab={tab} large />
+        <header className={tab === 'today' ? 'home-head today-head' : TOOL_PAGES.has(tab) ? 'home-head toolpage-head' : 'home-head'}>
           <div className="home-head-titles">
-            <h2>{TITLES[tab]}</h2>
             {tab === 'chat' && <TodayLine s={s} />}
             {OPENED_FROM[tab] && (
               <button className="head-back" onClick={() => setTab(OPENED_FROM[tab]!)}>
@@ -738,7 +729,11 @@ export function HomePage() {
           )}
         </header>
 
-        {tab === 'today' ? (
+        {TOOL_PAGES.has(tab) ? (
+          <div key={tab} className="home-scroll tool-scroll">
+            {s && <ToolPage s={s} tab={tab as ToolPageKey} />}
+          </div>
+        ) : tab === 'today' ? (
           <div key={tab} className="home-scroll">
             <TodayPage s={s} h={h} onOpen={setTab} onSuggestions={setTodayAsks} focus={todayFocus} />
           </div>
@@ -861,6 +856,24 @@ export function HomePage() {
             <ArrowUp size={15} />
           </button>
         </form>
+        {/* The dock: one small icon per place, the one you're on lit; counts as quiet dots. Settings at the end. */}
+        <nav className="home-dock" aria-label="Places">
+          {NAV.map((n) => (
+            <Fragment key={n}>
+              {DOCK_BREAK.has(n) && <span className="dock-sep" aria-hidden />}
+              <button className={placeOf(tab) === n ? 'on' : ''} aria-current={placeOf(tab) === n ? 'page' : undefined} aria-label={TITLES[n]} title={TITLES[n]} onClick={() => setTab(n)}>
+                <TabGlyph tab={n} size={16} />
+                {n === 'handoffs' && waiting.length > 0 && <span className="dock-dot attention" aria-hidden />}
+                {n === 'handoffs' && !waiting.length && activeJobs.length > 0 && <span className="dock-dot live" aria-hidden />}
+                {n === 'automations' && scheduled > 0 && <span className="dock-dot" aria-hidden />}
+              </button>
+            </Fragment>
+          ))}
+          <span className="dock-sep" aria-hidden />
+          <button aria-label="Settings" title="Settings" onClick={() => window.watson.openSettings()}>
+            <Gear size={16} />
+          </button>
+        </nav>
       </main>
       </div>
     </div>

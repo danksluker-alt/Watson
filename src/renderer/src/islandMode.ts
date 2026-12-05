@@ -3,7 +3,7 @@
 import type { UIState } from '@shared/types'
 import { blockWaits } from '@shared/waiting'
 
-export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, toolbox: 640, prompter: 680, agents: 420, agentTalk: 440 }
+export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, prompter: 680, agents: 420, agentTalk: 440 }
 export type Mode = keyof typeof WIDTH
 
 export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
@@ -16,8 +16,6 @@ export function modeOf(s: UIState): Mode {
   const t = s.agentTalk
   if (t && !s.confirm && !s.ringing && !s.dropTarget && ((t.step === 'listening' && s.phase === 'listening') || (s.phase === 'idle' && t.step === 'sending'))) return 'agentTalk'
   if (isReviewing(s) && !s.confirm && !s.ringing) return 'dictate'
-  // The toolbox (its shortcut): its tabs, unless a card asks for an OK, a timer rings or Watson is busy talking.
-  if (s.toolbox && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'toolbox'
   // "Add an agent" (the + beside the agents): a small picker in the island, unless something needs an answer.
   if (s.agentPicker && s.phase === 'idle' && !s.confirm && !s.ringing && !s.dropTarget) return 'agents'
   // The teleprompter stays open while the script is read: only an OK card or a ringing timer (or Watson busy, which the

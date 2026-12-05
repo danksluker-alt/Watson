@@ -12,7 +12,7 @@ import { Buddy } from './components/Buddy'
 import { Plus } from './components/Icons'
 import { AgentEditor } from './AgentEditor'
 
-const SIZE = 40
+const SIZE = 34
 /** A buddy's body fills about 70% of its drawing (the rest is room for hats), so its box is bigger to match a logo. */
 const BUDDY_BOX = Math.round(SIZE / 0.7)
 

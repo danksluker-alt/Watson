@@ -1534,12 +1534,6 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     homeFocus = opts.focus
     if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:focus', opts.focus)
   }
-  // From the toolbox (its view switch): the toolbox folds back into the notch, then the dashboard grows out of it.
-  if (!opts.quiet && store.state.toolbox) {
-    toggleToolbox(false)
-    setTimeout(() => openWindow(opts), 320)
-    return
-  }
   if (!opts.quiet) {
     store.set({ tucked: true })
     // Going to the dashboard ends a live conversation: no follow-up listening afterwards.
@@ -2147,8 +2141,7 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
       ? { label: 'Finish recording', click: () => void finishRecording() }
       : { label: 'Record…', click: () => void askRecordKind() },
     { type: 'separator' },
-    { label: 'Dashboard', click: () => openWindow() },
-    { label: 'Toolbox', ...(s.toolboxHotkey ? { accelerator: s.toolboxHotkey, registerAccelerator: false } : {}), click: () => toggleToolbox(true) },
+    { label: 'Dashboard', ...(s.toolboxHotkey ? { accelerator: s.toolboxHotkey, registerAccelerator: false } : {}), click: () => openWindow() },
     store.state.prompter ? { label: 'Close the teleprompter', click: () => closePrompter() } : { label: 'Teleprompter', click: () => openPrompter() },
     { label: 'Mute', type: 'checkbox', checked: s.muted, click: () => setMuted(!getSettings().muted) },
     { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
@@ -2482,32 +2475,18 @@ function registerHotkeys() {
 // ---------------- Toolbox ----------------
 
 /**
- * The toolbox (its shortcut, the menus): the island opens into a tabbed panel of live tools (src/renderer/src/Toolbox.tsx,
- * rules in shared/toolbox.ts). Local reads only, never a model call. No argument = toggle. It takes keyboard focus so
- * ←/→, 1–9 and Esc work at once; it stays open when you click elsewhere, and Esc, its ×, the shortcut again, the talk
- * shortcut or a dismiss close it. A hidden Watson comes down for it (veil.ts atRest).
+ * The toolbox shortcut (⌥T, ⌥⌘, the menu): the toolbox and the dashboard are one panel now, so it opens the dashboard
+ * (the tools are pages in its dock), and puts it away again when it's the window in front. `open` forces one way.
  */
-function toggleToolbox(open = !store.state.toolbox, afterFold = false) {
-  if (!open) {
-    if (store.state.toolbox) store.set({ toolbox: false })
+function toggleToolbox(open?: boolean) {
+  const home = homeWin && !homeWin.isDestroyed() && homeWin.isVisible() ? homeWin : null
+  const shown = Boolean(home && (home.isFocused() || INVISIBLE))
+  if (open === false || (open === undefined && shown)) {
+    if (home) home.close()
     return
   }
-  // From the dashboard (its view switch, or the shortcut while it's open): it folds into the notch first, then the
-  // toolbox comes down from that same notch. One motion after the other.
-  if (!afterFold && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) {
-    homeWin.close()
-    setTimeout(() => toggleToolbox(true, true), 440)
-    return
-  }
-  foldAgentTalk()
-  if (store.state.ringing) stopRinging()
-  if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
-  // Unsent words go to the pill (as when clicking away): the toolbox never covers a draft being written.
-  if (store.state.draft) parkDraft()
-  store.set({ toolbox: true, tucked: false, shelfOpen: false })
-  if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
-  liveOverlay()?.focus()
-  console.log('[watson] toolbox opened')
+  if (store.state.toolbox) store.set({ toolbox: false })
+  openWindow()
 }
 // The e2e run opens it the way the shortcut does.
 if (INVISIBLE) Object.assign(globalThis, { __watsonToolbox: (open?: boolean) => toggleToolbox(open), __watsonAgentKey: (i: number) => { const id = chosenPartners(getSettings())[i]; if (id) onAgentKey(id) } })

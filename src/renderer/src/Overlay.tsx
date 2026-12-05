@@ -34,7 +34,6 @@ import { FileChip, KindBadge } from './components/FileChip'
 import { SpokenLine, Words } from './components/Words'
 import { canDismiss, hoverLine, pillWidth, useHoldToMove, useLive } from './pill'
 import { Light } from './light/Light'
-import { Toolbox } from './Toolbox'
 import { Prompter } from './Prompter'
 import { lightMode } from '@shared/light'
 
@@ -790,9 +789,6 @@ export function Overlay() {
     return () => window.removeEventListener('keydown', onKey)
   }, [boxMic])
   const { item: live, dismiss: dismissLive } = useLive(s)
-  // Esc with the toolbox open closes only the toolbox (an answer under it stays).
-  const toolboxShown = useRef(false)
-  toolboxShown.current = Boolean(s && modeOf(s) === 'toolbox')
   const pickerShown = useRef(false)
   pickerShown.current = Boolean(s && modeOf(s) === 'agents')
   // The same for the teleprompter: Esc closes only it.
@@ -800,15 +796,13 @@ export function Overlay() {
   prompterShown.current = Boolean(s && modeOf(s) === 'prompter')
   useEffect(() => {
     const escape = () => {
-      if (toolboxShown.current) return window.watson.toolbox.open(false)
       if (pickerShown.current) return window.watson.agentPicker(false)
       if (prompterShown.current) return window.watson.prompter.close()
       flushOpenDraft?.()
       window.watson.setArranging(false)
       window.watson.dismiss()
     }
-    // Esc while a toolbox card is being dragged only puts the card back (the toolbox's own handler).
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.tb-home.arranging') && escape()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && escape()
     window.addEventListener('keydown', onKey)
     // Esc while another app is in front (Watson holds a global Esc only while it's busy).
     const off = window.watson.onEscape(escape)
@@ -1044,7 +1038,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'toolbox' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1707,12 +1701,6 @@ export function Overlay() {
                     </div>
                   ))}
                 </div>
-              </motion.div>
-            )}
-
-            {mode === 'toolbox' && (
-              <motion.div key="toolbox" data-layer="toolbox" ref={contentRef} style={layer(WIDTH.toolbox)} {...contentMotion}>
-                <Toolbox s={s} />
               </motion.div>
             )}
 

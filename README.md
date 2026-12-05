@@ -116,13 +116,13 @@ types into your other AIs (that stays in your own words).
   when you let go, choose **Circle** or **Pill** (a pill that says "Watson" at rest), or **Reset** it
   to the top centre. Near an edge or
   the bottom of the screen the panel shifts or opens upward so it's never cut off.
-- **The dashboard** (right-click the circle → Dashboard, the ⤢ button in the panel, or the
-  menu-bar icon) has your recent requests as a chat (✎ starts a new conversation; earlier ones fold under
-  **Earlier conversations**, and search still finds everything), **AI agents** (what
-  Claude and Grok are working on and every answer and comparison), **Widgets** (Watson's own widgets, which
-  you arrange, and your Mac's desktop widgets, live), **Automations**, and
-  anything waiting for your OK. It comes forward on its own when something needs confirming. History stays
-  on this Mac (`history.json`); the trash button clears it.
+- **The dashboard** (⌥T, right-click the circle → Dashboard, the ⤢ button in the panel, or the menu-bar icon) is
+  one panel for everything; the old toolbox is part of it. In notch style it is part of the notch: black, flush with
+  the top of the screen, Watson and your agents in its top band; Esc or ˄ puts it away. A dock at the bottom has every
+  place: **Today** (your agents, the now playing / AI work / weather / clock cards, your views and cards),
+  **Conversation**, **AI agents**, then the tools (**Calendar**, **Reminders**, **Notifications**, **Clipboard**,
+  **Shelf**, **Timer**, **Teleprompter**), then **Automations**, **Library** and Settings. Anything waiting for your OK
+  shows at the top. History stays on this Mac (`history.json`); Settings → Advanced → History clears it.
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
   its screen, toward the camera, and disappears. The hotkey, "Hey Watson", a timer, a confirmation or an
   answer bring it down; when that's done it goes back up. **Show Watson** brings the pill back.

@@ -1757,3 +1757,12 @@
   (open, afterFold)` closes a visible dashboard, `openWindow` closes the toolbox, then opens after the fold). Buddies:
   box = size / 0.7 (the body is ~70% of the drawing), lifted 13% (6% with an extra) via `.buddy[data-extra]`. Today's +
   (`.tstack-add`) is a bare plus. e2e "Dashboard in the notch: …" (178/179 shots).
+- One panel (owner's pick, Dec 5): the toolbox and the dashboard are one window. No sidebar: `.home-top` (title = the
+  place, search on chat/library/files/AI agents, fold ˄ when part of the notch; a drag area) + the page + the Ask box +
+  `.home-dock` (`NAV` in Home.tsx: today, chat, handoffs | calendar, reminders, alerts, clipboard, shelf, timer, prompter
+  | automations, library | Settings; `DOCK_BREAK` dividers, `.dock-dot` counts). The tools are pages drawn by
+  `ToolPage` (Toolbox.tsx, `.tool-page`, its scroll is `.home-scroll.tool-scroll`: `.tool` was already a button class);
+  the toolbox's Home cards are `HomeCards` at the top of Today (`.toolbox.home-cards`). The island has no toolbox mode
+  any more: `toggleToolbox` (⌥T, ⌥⌘, menu) opens the dashboard, or puts it away when it's in front. Page headers show
+  only sections/back links (`.home-head` hides when empty). e2e: `goTab` clicks `.home-dock button[aria-label=…]`;
+  `openHome` waits for `.home:not(.emerge)` (until then the lower edge, where the dock is, is clipped).
