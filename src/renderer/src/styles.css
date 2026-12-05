@@ -29368,12 +29368,16 @@ button.tb-card.hg-card {
   animation: home-content-in 0.36s 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .home-frame[data-attached='notch'] > .home.fold {
+  /* A calm close: an even ease in and out (the same both ways), height first, the width a beat behind, ~0.5 s. */
   animation:
-    home-h 0.32s cubic-bezier(0.55, 0, 0.3, 1) reverse both,
-    home-w 0.32s 0.05s cubic-bezier(0.55, 0, 0.3, 1) reverse both;
+    home-h 0.46s cubic-bezier(0.65, 0, 0.35, 1) reverse both,
+    home-w 0.42s 0.1s cubic-bezier(0.65, 0, 0.35, 1) reverse both;
 }
 .home-frame[data-attached='notch'] > .home.fold > .home-main > * {
-  animation: home-content-out 0.14s cubic-bezier(0.4, 0, 1, 1) both;
+  animation: home-content-out 0.2s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+.home-frame[data-attached='notch'].fold .home-tab {
+  animation: home-tab-in-notch 0.24s 0.3s cubic-bezier(0.65, 0, 0.35, 1) reverse both;
 }
 .home-frame[data-attached='notch'] .home-tab {
   border-radius: 0 0 var(--tr) var(--tr);
@@ -29826,4 +29830,82 @@ button.tb-card.hg-card {
 /* The full gallery opened from Today sits above the panel's bottom row. */
 .wg-back {
   z-index: 90;
+}
+/* The AI team row: every desk the same size (a long status line never widens its card), none stretched taller. */
+.room-floor {
+  align-items: flex-start;
+}
+.room-floor > .desk {
+  flex: 0 0 250px;
+  width: 250px;
+  min-width: 0;
+  max-width: 250px;
+}
+.room-floor > .desk * {
+  min-width: 0;
+}
+.room-floor > .desk .desk-status,
+.room-floor > .desk .desk-name,
+.room-floor > .desk .desk-plate span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Personal agents, in proportion: your agents on the left (equal cards), "Add another" as a compact list on the right. */
+.pa-page {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(200px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.pa-page > .pa-empty,
+.pa-page > .pa-cards {
+  grid-column: 1;
+}
+.pa-page > .pa-add {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+}
+.pa-page .pa-cards {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.pa-page .pa-card {
+  align-content: start;
+}
+.pa-page .pa-add-row {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.pa-page .pa-add-tile {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  justify-items: start;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 0;
+  padding: 9px 10px;
+  border-radius: 12px;
+  text-align: left;
+}
+.pa-page .pa-add-tile > :first-child {
+  grid-row: 1 / span 2;
+}
+.pa-page .pa-add-name {
+  grid-column: 2;
+  font-size: 13px;
+}
+.pa-page .pa-add-maker {
+  grid-column: 2;
+  font-size: 11.5px;
+}
+.pa-page .pa-plus {
+  position: static;
+  grid-column: 3;
+  grid-row: 1 / span 2;
 }

@@ -1799,3 +1799,7 @@
   event); Focus is indigo with a ring. "All widgets…" in Add opens the old `WidgetGallery`: any `DASH_KINDS` widget joins
   as a gallery item `{id: 'w:…', span, widget: {kind, params}}` (`addGalleryWidget`, `isGallery`), drawn by `WidgetCard`.
   No glow at the panel's top (`.toolbox::before` off in pages; no ring in the notch tab's grow keyframe).
+- Polish (Dec 5): Today's hero is the greeting and date only (no glance line). Desks in the AI team row are a fixed 250 px
+  (min-width 0, ellipsis: a long coding step once widened one desk), not stretched. Personal agents: two columns (cards |
+  a compact "Add another" list). Closing in notch style: an even ease-in-out fold (~0.54 s); main hands back to the resting
+  notch at 560 ms and hides at 620 ms (an agent's chat waits 580 ms for the fold).

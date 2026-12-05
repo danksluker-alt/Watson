@@ -443,12 +443,6 @@ export function TodayPage({
     return () => clearTimeout(t)
   }, [penShown, reaction])
 
-  // The day at a glance, under the greeting: what's left, what's due, who's working.
-  const left = (viewEvents ?? []).filter((e) => !e.allDay && e.end > now.getTime()).length
-  const working = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status)).length + (s?.coding?.sessions ?? []).filter((c) => c.working).length
-  const glance = [left ? `${left} event${left === 1 ? '' : 's'} left` : viewEvents?.length ? 'Done with today’s events' : '', working ? `${working} AI${working === 1 ? '' : 's'} working` : ''].filter(
-    Boolean,
-  )
 
   // The one suggestion that fits now ("Record HIST 201", "Any homework?") lives in the AI work card, not a pill.
   const top = part === 'home' && !editing ? daySuggestions[0] : undefined
@@ -519,11 +513,6 @@ export function TodayPage({
           <h1>{greeting(now, settings)}</h1>
           <p>
             {now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-            {glance.map((g) => (
-              <span key={g} className="hero-glance">
-                {g}
-              </span>
-            ))}
           </p>
         </div>
         {/* Focus, notifications and Edit (the widget grid): three quiet round icons; the words are in their tooltips. */}
