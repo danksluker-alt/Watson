@@ -6,6 +6,7 @@
 // name ("Hey Claude"): then those words are sent and only the answer after them is read, for the notch.
 // Loaded only while used: hidden for IDLE_MS = the page is dropped (the sign-in stays in the partition).
 import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
+import fs from 'node:fs'
 import path from 'node:path'
 import { partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
 
@@ -125,8 +126,90 @@ const SUBMIT = (text: string) => `(async () => {
   return 'sent'
 })()`
 
-/** The page's words for reading the answer (its main area when it has one). */
-const PAGE_TEXT = `(document.querySelector('main') || document.body).innerText`
+/**
+ * The page's words for reading the answer, kept in Markdown so the notch can show it as the agent wrote it: headings,
+ * numbered steps, bold, code, tables, pictures, and math (KaTeX's own TeX, from its annotation) as $…$ / $$…$$.
+ */
+const PAGE_TEXT = `(() => {
+  const root = document.querySelector('main') || document.body
+  const BLOCK = /^(P|DIV|LI|H[1-6]|PRE|TR|TABLE|UL|OL|BLOCKQUOTE|SECTION|ARTICLE|HEADER|FOOTER|FIGURE|HR)$/
+  const out = []
+  let line = ''
+  const flush = () => { if (line.trim()) out.push(line.replace(/\\s+$/, '')); line = '' }
+  const walk = (n) => {
+    if (n.nodeType === 3) { line += n.nodeValue; return }
+    if (n.nodeType !== 1) return
+    const el = n
+    const tag = el.tagName
+    if (el.classList.contains('katex-display') || (el.classList.contains('katex') && !el.closest('.katex-display'))) {
+      const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent
+      if (tex) {
+        if (el.classList.contains('katex-display')) { flush(); out.push('$$' + tex.trim() + '$$') } else line += '$' + tex.trim() + '$'
+        return
+      }
+    }
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|BUTTON|TEXTAREA|INPUT)$/.test(tag) || el.hidden || el.getAttribute('aria-hidden') === 'true') return
+    if (tag === 'BR') { flush(); return }
+    if (tag === 'HR') { flush(); out.push('---'); return }
+    if (tag === 'PRE') { flush(); out.push('\\u0060\\u0060\\u0060'); out.push(...el.innerText.replace(/\\n$/, '').split('\\n')); out.push('\\u0060\\u0060\\u0060'); return }
+    if (tag === 'TABLE') {
+      flush()
+      const rows = [...el.querySelectorAll('tr')]
+      rows.forEach((r, i) => {
+        const cells = [...r.children].map((c) => c.innerText.replace(/\\s+/g, ' ').replace(/\\|/g, '/').trim())
+        out.push('| ' + cells.join(' | ') + ' |')
+        if (i === 0) out.push('|' + cells.map(() => ' --- |').join(''))
+      })
+      return
+    }
+    if (tag === 'IMG') {
+      const src = el.currentSrc || el.src
+      if (/^https:/.test(src) && (el.naturalWidth || el.width) >= 120) { flush(); out.push('![' + (el.alt || 'image').replace(/[\\[\\]]/g, '') + '](' + src + ')') }
+      return
+    }
+    const block = BLOCK.test(tag)
+    if (block) flush()
+    if (/^H[1-6]$/.test(tag)) line += '#'.repeat(Math.min(3, Number(tag[1]))) + ' '
+    if (tag === 'LI') line += el.parentElement && el.parentElement.tagName === 'OL' ? ([...el.parentElement.children].indexOf(el) + 1) + '. ' : '- '
+    if (tag === 'STRONG' || tag === 'B') { line += '**'; el.childNodes.forEach(walk); line += '**'; return }
+    if (tag === 'CODE') { line += '\\u0060' + el.textContent + '\\u0060'; return }
+    el.childNodes.forEach(walk)
+    if (block) flush()
+  }
+  walk(root)
+  flush()
+  return out.join('\\n')
+})()`
+
+/**
+ * A picture (or PDF) into the agent's own message box, the way the site takes one: its file input when it has one (the
+ * page's own upload), else a paste into the box. Only the file the user dropped; nothing else is read or sent.
+ */
+const ATTACH = (name: string, mime: string, b64: string) => `(async () => {
+  const bin = atob(${JSON.stringify(b64)})
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  const file = new File([bytes], ${JSON.stringify(name)}, { type: ${JSON.stringify(mime)} })
+  const dt = new DataTransfer()
+  dt.items.add(file)
+  const inputs = [...document.querySelectorAll('input[type="file"]')].filter((i) => !i.disabled)
+  const input = inputs.find((i) => !i.accept || i.accept.split(',').some((a) => { a = a.trim(); return a === '*' || a === '*/*' || a === ${JSON.stringify(mime)} || (a.endsWith('/*') && ${JSON.stringify(mime)}.startsWith(a.slice(0, -1))) || ${JSON.stringify(name.toLowerCase())}.endsWith(a.toLowerCase()) }))
+  if (input) {
+    input.files = dt.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    return 'input'
+  }
+  const all = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')].filter((el) => el.getBoundingClientRect().width > 120)
+  all.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)
+  const box = all[0]
+  if (!box) return 'nobox'
+  box.focus()
+  box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  return 'paste'
+})()`
+
+/** How many pictures the page shows as previews (an upload adds one). */
+const PREVIEWS = `document.querySelectorAll('img[src^="blob:"], img[src^="data:image"]').length`
 
 export type AskStep = 'sending' | 'working'
 export type AskResult = { ok: true; reply: string } | { ok: false; why: 'signin' | 'nosend' | 'noanswer' | 'gone' }
@@ -528,7 +611,7 @@ export class PartnerPanel {
    * as it is) and Send is pressed; then the page is read until the answer after those words stops changing and its Stop
    * button is gone. Only that answer is returned; nothing else on the page is kept.
    */
-  async ask(p: Partner, text: string, onStep: (s: AskStep) => void, signal?: AbortSignal): Promise<AskResult> {
+  async ask(p: Partner, text: string, onStep: (s: AskStep) => void, signal?: AbortSignal, opts: { files?: string[]; newChat?: boolean } = {}): Promise<AskResult> {
     const win = this.ensureWin(p)
     // A panel that was opened and folded away is left notch-sized and hidden: give the hidden page its phone size back,
     // or it has no room for its message box (it read as "sign in first"). Checked again before each try: a panel still
@@ -557,12 +640,43 @@ export class PartnerPanel {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     try {
       onStep('sending')
-      if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
+      const loaded = () => new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
+      // A new subject (a picture, or after a quiet while) starts a fresh chat; a follow-up stays in the one it's in.
+      if (opts.newChat && wc.getURL() && !wc.isLoading()) {
+        void wc.loadURL(this.urlFor(p)).catch(() => null)
+        await loaded()
+        await wait(800)
+      } else if (wc.isLoading() || !wc.getURL()) await loaded()
+      // The dropped pictures go in first, then we wait (up to 15 s) for the page to show them before typing.
+      for (const f of opts.files ?? []) {
+        if (!alive()) break
+        const file = readAttachment(f)
+        if (!file) continue
+        const before = Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0))
+        let how: unknown = 'nobox'
+        for (let i = 0; i < 6 && alive(); i++) {
+          roomy()
+          how = await wc.executeJavaScript(ATTACH(file.name, file.mime, file.b64), true).catch(() => 'nobox')
+          if (how !== 'nobox') break
+          await wait(600)
+        }
+        if (how === 'nobox') return { ok: false, why: 'signin' }
+        for (let i = 0; i < 30 && alive(); i++) {
+          await wait(500)
+          if (Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0)) > before) break
+        }
+        await wait(900)
+      }
       let sent: unknown = 'nobox'
       // A page that just loaded may draw its box a moment later.
       for (let i = 0; i < 8 && alive(); i++) {
         roomy()
         sent = await wc.executeJavaScript(SUBMIT(text), true).catch(() => 'nobox')
+        // Still uploading a picture: its Send button waits; try again in a moment rather than pressing Return.
+        if (sent === 'nosend' && opts.files?.length && i < 7) {
+          await wait(1500)
+          continue
+        }
         if (sent !== 'nobox') break
         await wait(600)
       }
@@ -842,3 +956,18 @@ const VOICE_END = `(() => {
   if (W) { W.on = false; setTimeout(() => { for (const s of W.streams) for (const t of s.getTracks()) t.stop(); W.streams = [] }, 400) }
   return end ? 'ended' : 'stopped'
 })()`
+
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv' }
+/** A dropped file for an agent's chat: pictures, PDFs and plain text only, at most 20 MB. */
+function readAttachment(file: string): { name: string; mime: string; b64: string } | null {
+  try {
+    const ext = path.extname(file).slice(1).toLowerCase()
+    const mime = MIME[ext]
+    if (!mime) return null
+    const st = fs.statSync(file)
+    if (!st.isFile() || st.size > 20 * 1024 * 1024) return null
+    return { name: path.basename(file), mime, b64: fs.readFileSync(file).toString('base64') }
+  } catch {
+    return null
+  }
+}

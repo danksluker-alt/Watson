@@ -30832,3 +30832,47 @@ button.tb-card.hg-card {
 .pa-add-tile .agent-mark {
   border-radius: 50% !important;
 }
+/* What went with a question to an agent (a screenshot, a file): a small chip before the words. */
+.at-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 6px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11.5px;
+  vertical-align: 1px;
+}
+/* An agent's answer has room to read: steps, math and tables as the agent wrote them. */
+.agent-talk .at-reply {
+  max-height: 380px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.agent-talk .at-reply img {
+  max-width: 100%;
+  border-radius: 10px;
+}
+.agent-talk .at-reply table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.agent-talk .at-reply th,
+.agent-talk .at-reply td {
+  padding: 4px 8px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+.md-img {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  margin: 8px 0;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.at-files {
+  margin: 4px 0 0;
+}

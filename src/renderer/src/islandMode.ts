@@ -3,7 +3,7 @@
 import type { UIState } from '@shared/types'
 import { blockWaits } from '@shared/waiting'
 
-export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, prompter: 680, agents: 420, agentTalk: 440, agentCall: 400 }
+export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 360, shelf: 460, prompter: 680, agents: 420, agentTalk: 520, agentCall: 400 }
 export type Mode = keyof typeof WIDTH
 
 export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))

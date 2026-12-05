@@ -308,6 +308,13 @@ function blocks(lines: string[], prefix: string): ReactNode[] {
       else out.push(<CodeBlock key={key} code={src} lang={lang} />)
       continue
     }
+    // A picture on its own line (an agent's answer can carry one): shown, never fetched by anything but the page itself.
+    const img = /^\s*!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)\s*$/.exec(line)
+    if (img) {
+      out.push(<img key={key} className="md-img" src={img[2]} alt={img[1]} loading="lazy" referrerPolicy="no-referrer" />)
+      i++
+      continue
+    }
     const dm = readDisplay(lines, i)
     if (dm) {
       out.push(<Tex key={key} tex={dm.tex} display />)

@@ -773,7 +773,15 @@ export function startMockApi(port) {
     if (url.pathname === '/partner') {
       res.setHeader('content-type', 'text/html')
       // A chat like the agents' own: Send puts your words in the conversation, a Stop button while it "thinks", then the answer.
-      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px;overflow:auto"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></main><form style="padding:12px;display:flex;gap:8px"><textarea aria-label="Message" style="flex:1;height:44px"></textarea><button type="button" aria-label="Microphone">mic</button><button type="button" id="talk" aria-label="Talk with Claude">talk</button><button type="submit" aria-label="Send message">Send</button></form><script>
+      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px;overflow:auto"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></main><form style="padding:12px;display:flex;gap:8px"><textarea aria-label="Message" style="flex:1;height:44px"></textarea><input type="file" id="up" accept="image/*,.pdf" style="display:none"><button type="button" aria-label="Microphone">mic</button><button type="button" id="talk" aria-label="Talk with Claude">talk</button><button type="submit" aria-label="Send message">Send</button></form><script>
+        // A picture comes in through the page's own file input and shows as a preview, like the agents' sites.
+        window.__files = []
+        document.querySelector('#up').addEventListener('change', (e) => {
+          for (const f of e.target.files) {
+            window.__files.push({ name: f.name, type: f.type, size: f.size })
+            const img = document.createElement('img'); img.src = URL.createObjectURL(f); img.width = 40; document.querySelector('form').prepend(img)
+          }
+        })
         // Voice mode, like the sites': "Talk with …" starts a call that shows an end control; ending it takes it away.
         window.__calls = 0
         document.querySelector('#talk').addEventListener('click', () => {

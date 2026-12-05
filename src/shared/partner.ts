@@ -223,7 +223,8 @@ const squash = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
  * labels and message box. '' = no answer yet (or the words weren't found: never a guess at another message).
  */
 export function replyAfterPrompt(pageText: string, prompt: string): string {
-  const lines = pageText.split('\n').map((l) => l.replace(/\s+/g, ' ').trim())
+  // Trailing spaces go; a code line keeps its indent (the answer is Markdown now).
+  const lines = pageText.split('\n').map((l) => (/^\s{2,}\S/.test(l) ? l.replace(/\s+$/, '') : l.replace(/\s+/g, ' ').trim()))
   const want = squash(prompt)
   if (!want) return ''
   const head = want.slice(0, 48)
@@ -242,12 +243,14 @@ export function replyAfterPrompt(pageText: string, prompt: string): string {
   const out: string[] = []
   for (; i < lines.length; i++) {
     const l = lines[i]
-    if (BOX.test(l)) break
+    // The page is read as Markdown: a label like "### ChatGPT said:" is still a label.
+    const bare = l.trim().replace(/^#{1,3}\s+/, '').replace(/\*\*/g, '').replace(/[:：]$/, '').trim()
+    if (BOX.test(bare)) break
     if (!l) {
       if (out.length && out[out.length - 1] !== '') out.push('')
       continue
     }
-    if (CHROME.test(l) || l.length <= 1) continue
+    if (CHROME.test(bare) || l.length <= 1) continue
     out.push(l)
   }
   while (out.length && out[out.length - 1] === '') out.pop()

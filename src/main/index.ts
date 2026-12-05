@@ -2082,9 +2082,14 @@ const AGENT_WHY: Record<'signin' | 'nosend' | 'noanswer' | 'gone', (n: string) =
  * Your words to an agent: sent in its own chat in the background (its panel isn't opened), with an OK card first only
  * when they ask it to act (send, buy, delete…), like any hand-off. The answer comes back to the notch.
  */
-async function askPartner(id: PartnerId, words: string, keepOpen = false, reviewed = false) {
+/** When each agent was last asked something (memory only): a follow-up soon after stays in the same chat. */
+const lastAskAt: Record<string, number> = {}
+const SAME_CHAT_MS = 20 * 60_000
+
+async function askPartner(id: PartnerId, words: string, keepOpen = false, reviewed = false, files: string[] = []) {
   const p = PARTNERS[id]
-  const text = withoutSecrets(words.replace(/\s+/g, ' ').trim())
+  // A picture with no words still gets a question.
+  const text = withoutSecrets(words.replace(/\s+/g, ' ').trim()) || (files.length ? (files.length > 1 ? 'Please look at these and help me with them.' : 'Please look at this and help me with it.') : '')
   agentAsking?.abort()
   if (!text) {
     setAgentTalk(null)
@@ -2093,7 +2098,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   const ctl = new AbortController()
   agentAsking = ctl
   // A reply typed in the open answer stays open (its dots, then the new answer, in place); a spoken one folds to the pill.
-  const base = { id, name: p.name, mark: p.mark, tint: p.tint, asked: text, at: Date.now(), ...(keepOpen ? { open: true } : {}) }
+  const base = { id, name: p.name, mark: p.mark, tint: p.tint, asked: text, at: Date.now(), ...(keepOpen ? { open: true } : {}), ...(files.length ? { attached: files.map((f) => path.basename(f)) } : {}) }
   setAgentTalk({ ...base, step: 'sending' })
   store.set({ transcript: '' })
   if (!reviewed && handoffLooksRisky(text)) {
@@ -2116,9 +2121,13 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   handedAt[id] = Date.now()
   syncPartnerState()
   console.log('[watson] asking a personal agent')
+  // Which chat: a picture is a new subject (a fresh chat), so is a question after a quiet while; a reply or a quick
+  // follow-up stays in the chat it's in, so the agent keeps the context.
+  const newChat = files.length > 0 || (!keepOpen && Date.now() - (lastAskAt[id] ?? 0) > SAME_CHAT_MS)
+  lastAskAt[id] = Date.now()
   const r = await partnerPanel.ask(p, text, (step) => {
     if (agentAsking === ctl && step === 'working' && store.state.agentTalk?.at === base.at) setAgentTalk({ ...store.state.agentTalk, step: 'working' })
-  }, ctl.signal)
+  }, ctl.signal, { files, newChat })
   if (agentAsking !== ctl) return
   agentAsking = null
   const open = store.state.agentTalk?.at === base.at && Boolean(store.state.agentTalk.open)
@@ -7246,9 +7255,12 @@ function registerIpc() {
   ipcMain.on('partner:level', (e, you: unknown, agent: unknown) => typeof you === 'number' && typeof agent === 'number' && partnerPanel.levelFrom(e.sender.id, you, agent))
   // The typing box with an agent picked: typed words go to it (the box closes), or the notch listens for it.
   ipcMain.on('draft:toAgent', (_e, id: unknown, text: unknown) => {
-    if (typeof id !== 'string' || !(id in PARTNERS) || typeof text !== 'string' || !text.trim()) return
+    // The box's pictures and files (dropped on the notch) go along into the agent's own chat.
+    const files = (store.state.draft?.files ?? []).map((f) => f.path).filter((f) => fs.existsSync(f)).slice(0, 4)
+    if (typeof id !== 'string' || !(id in PARTNERS) || typeof text !== 'string' || (!text.trim() && !files.length)) return
     store.set({ draft: null, expanded: false, parked: null })
-    void askPartner(id as PartnerId, text.slice(0, 4000))
+    console.log(`[watson] typed to a personal agent${files.length ? ` with ${files.length} file(s)` : ''}`)
+    void askPartner(id as PartnerId, text.slice(0, 4000), false, false, files)
   })
   ipcMain.on('agent:warm', (_e, id: unknown) => typeof id === 'string' && id in PARTNERS && void warmAgent(id as PartnerId))
   ipcMain.on('agent:listen', (_e, id: unknown) => {

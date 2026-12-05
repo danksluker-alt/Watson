@@ -63,6 +63,16 @@ export function AgentTalkView({ s }: { s: UIState }) {
           {t.asked}
         </p>
       )}
+      {!listening && Boolean(t.attached?.length) && (
+        <p className="at-files">
+          {t.attached!.map((f) => (
+            <span key={f} className="at-file" title={f}>
+              <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><circle cx="6" cy="6.8" r="1.2" fill="currentColor" /><path d="M3 12l3.5-3.2L9 11l2-1.6 2.2 2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
+              {/^screen ?shot/i.test(f) ? 'Screenshot' : f.replace(/\.[a-z0-9]+$/i, '')}
+            </span>
+          ))}
+        </p>
+      )}
 
       {busy && (
         <div className="at-busy" aria-live="polite">

@@ -1900,3 +1900,13 @@
   box; key numbers while arranging; wiggle/bob CSS; a drag swallows its click), saving through `setAgents` (doors first,
   the rest after); no hover ring on doors. AI agents → Personal (`Partners.tsx`): even cards (face = open/close chat, name on
   one line + `PARTNER_KIND`, look and remove; message box; key + ‹ › in the footer), no Open chat button.
+- Screenshots to agents: the drop zone's left half is "Ask about it"; the box then sends to the picked agent with its files
+  (IPC `draft:toAgent` takes `draft.files`, ≤4; a picture alone is allowed for an agent). `askPartner(..., files)` →
+  `PartnerPanel.ask` `opts.files`: `ATTACH` puts each file (png/jpg/gif/webp/heic/pdf/txt/csv, ≤20 MB, `readAttachment`)
+  into the page's own file input (else a paste), waits for a new blob preview (`PREVIEWS`), then SUBMIT (retried while the
+  Send button waits for the upload). Chat choice: `newChat` = files, or the last ask to that agent > 20 min ago
+  (`lastAskAt`, `SAME_CHAT_MS`); a reply in the open answer stays. Answers are read as Markdown (`PAGE_TEXT`: headings,
+  lists, bold, code with indent, tables, https images, KaTeX TeX from its annotation) and `replyAfterPrompt` checks
+  labels on the bare line; `Markdown` shows `![](https://…)` lines as pictures. Helper `DragWatch` takes the drag
+  pasteboard's count only while the button is up and keeps looking while it's held (a screenshot thumbnail's contents
+  arrive late, which once meant the drop zone never opened); it logs "A drag started (…)".

@@ -5387,12 +5387,17 @@ enum DragWatch {
     static var active = false
 
     /// With the button held, a new drag pasteboard holding files (or a promised file, or an image) = something to drop.
+    /// The drag's contents can arrive a moment after it starts (a screenshot's floating thumbnail especially), so while the
+    /// button stays down it keeps looking; the count it compares with is only taken while the button is up. (Taking it at
+    /// the first look once lost every drag whose contents weren't there yet: the drop zone never opened.)
     static func tick() {
         let down = NSEvent.pressedMouseButtons & 1 == 1
+        if !down {
+            lastChange = NSPasteboard(name: .drag).changeCount
+        }
         if down && !active {
             let pb = NSPasteboard(name: .drag)
             guard pb.changeCount != lastChange else { return }
-            lastChange = pb.changeCount
             // Files from Finder, and also a screenshot dragged straight from its floating thumbnail (a file promise, not
             // saved yet) or an image dragged out of an app: those once never woke the drop zone, so the drop was lost.
             let types = pb.types ?? []
@@ -5400,6 +5405,8 @@ enum DragWatch {
             let image = types.contains(.png) || types.contains(.tiff)
             guard pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || promised || image else { return }
             active = true
+            lastChange = pb.changeCount
+            log("A drag started (\(promised ? "promised file" : image ? "image" : "file"))")
             emit(["ev": "drag", "state": "start"])
         } else if !down && active {
             active = false

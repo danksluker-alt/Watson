@@ -1529,6 +1529,8 @@ export interface AgentTalk {
   asked: string
   /** It needs you to sign in (the notch shows a Sign in button). */
   signin?: boolean
+  /** Files that went with it (names only, shown as chips). */
+  attached?: string[]
   reply?: string
   /** Why it didn't go (plain words). */
   why?: string

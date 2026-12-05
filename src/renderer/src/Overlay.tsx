@@ -417,9 +417,11 @@ function DraftEditor({ s }: { s: UIState }) {
   }
   const valid = target === 'watson' || target === 'insert' || s.agents.some((a) => a.id === target)
   const to = valid ? target : 'watson'
+  const hasFiles = Boolean(s.draft?.files?.length)
   const send = () => {
+    // A picture alone can go to an agent ("help me with this"); Watson still needs a few words.
+    if (agentTo && (text.trim() || hasFiles)) return window.watson.draftToAgent(agentTo.id, text)
     if (!text.trim()) return
-    if (agentTo) return window.watson.draftToAgent(agentTo.id, text)
     window.watson.submitDraft(text, to)
   }
   const agent = s.agents.find((a) => a.id === to)
@@ -506,7 +508,7 @@ function DraftEditor({ s }: { s: UIState }) {
               send()
             }
           }}
-          placeholder={agentTo ? `Ask ${agentTo.name.split(' ')[0]} anything…` : 'Ask me anything…'}
+          placeholder={hasFiles ? (agentTo ? `Ask ${agentTo.name.split(' ')[0]} about it…` : 'Ask about it…') : agentTo ? `Ask ${agentTo.name.split(' ')[0]} anything…` : 'Ask me anything…'}
           spellCheck
         />
         {slash.items.length > 0 && (
@@ -591,9 +593,9 @@ function DraftEditor({ s }: { s: UIState }) {
             )}
           </AnimatePresence>
           <button
-            className={text.trim() ? 'send-round send-btn ready' : 'send-round send-btn'}
+            className={text.trim() || (agentTo && hasFiles) ? 'send-round send-btn ready' : 'send-round send-btn'}
             onClick={send}
-            disabled={!text.trim()}
+            disabled={!text.trim() && !(agentTo && hasFiles)}
             aria-label={label}
             title={`${label} (Return)`}
           >
@@ -1735,7 +1737,7 @@ export function Overlay() {
                     <Sparkle size={15} />
                   </span>
                   <span className="drop-text">
-                    <span className="drop-title">Ask Watson</span>
+                    <span className="drop-title">Ask about it</span>
                   </span>
                 </span>
                 {face ? (

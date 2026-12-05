@@ -2496,6 +2496,28 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await until(async () => !(await overlay.evaluate(() => window.watson.getState())).agentCall, 4000)
     const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
     assert(ended === 1, "the site's call wasn't ended")
+    // A screenshot dropped on the notch ("Ask about it"), then Claude Duet picked: the real picture goes into its own chat
+    // with the question, in the background, and its answer comes back to the notch.
+    {
+      const pic = path.join(os.tmpdir(), `Screenshot ${Date.now()}.png`)
+      fs.writeFileSync(pic, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+      await overlay.evaluate((p) => window.watson.dropFiles([p]), pic)
+      await overlay.waitForSelector('.composer textarea[placeholder="Ask Claude about it…"]', { timeout: 5000 })
+      await overlay.fill('.composer textarea', 'Solve problem 2')
+      await overlay.click('.composer .send-btn')
+      const asked = await until(async () => {
+        const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return t?.step === 'answered' ? t : null
+      }, 20_000)
+      assert(asked.attached?.length === 1 && asked.asked === 'Solve problem 2', `asked ${JSON.stringify(asked)}`)
+      const files = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'JSON.stringify(window.__files)'))
+      assert(/"type":"image\/png"/.test(files ?? ''), `the picture didn't reach the agent's page: ${files}`)
+      await overlay.evaluate(() => window.watson.agentTalk('open'))
+      await overlay.waitForSelector('.agent-talk .at-file', { timeout: 3000 })
+      await sleep(400)
+      await shot('182-agent-screenshot-answer')
+      await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+    }
     // Asking Watson something beyond the Mac: he connects ChatGPT, which gets the user's own words (never a rewrite).
     await overlay.evaluate(() => window.watson.dismiss())
     await overlay.evaluate(() => window.watson.ask('Explain how derivatives work, step by step'))
@@ -2513,7 +2535,7 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.waitForSelector('.composer textarea', { timeout: 5000 })
     await overlay.evaluate(() => globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     await until(async () => !(await overlay.$('.composer textarea')), 3000)
-    return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; Watson handed "Explain how derivatives work" to ChatGPT word for word and its answer came back; Esc closed the box'
+    return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; a dropped screenshot went into Claude Duet’s chat as a real picture with "Solve problem 2" and its answer came back; Watson handed "Explain how derivatives work" to ChatGPT word for word and its answer came back; Esc closed the box'
   } finally {
     await overlay.evaluate(() => window.watson.agentCall('end')).catch(() => {})
     await overlay.evaluate(() => { try { localStorage.removeItem('watson.recipient') } catch {} }).catch(() => {})
