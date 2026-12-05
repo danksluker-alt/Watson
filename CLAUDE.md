@@ -1851,3 +1851,7 @@
   `window.close()` skipped that handler on the frameless window: it vanished in ~40 ms. While it's the window in front a
   notch's panel sits above the menu bar (`aboveMenuBar`: level `status` = 25, back to normal on blur): at a normal level
   the desktop's menu bar was drawn over its top band and it looked like a loose window under a gap.
+- Notes on the notch and the panel: main measures the overlay island's real width (`notchWidthNow`, executeJavaScript,
+  40 ms cap) and sends it with `home:fold` (the fold lands on it) and as `home:tabWidth` when opening (the tab takes it
+  while the note's words are unchanged). The tab shows the note's flash icon too and has the notch's tighter padding, so
+  the hand-over never shifts or cuts the words. The tab's outward shoulders (`--sh`) are off while growing/folding.

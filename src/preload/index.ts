@@ -372,14 +372,17 @@ const api: WatsonAPI = {
   homeFocus: () => ipcRenderer.invoke('home:focus'),
   homeEmerging: () => ipcRenderer.send('home:emerging'),
   prewarmHome: () => ipcRenderer.send('home:prewarm'),
-  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => {
+  onHomeShape: (cb: (e: { kind: 'emerge' } | { kind: 'fold'; to?: number } | { kind: 'tabWidth'; w: number } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => {
     const emerge = () => cb({ kind: 'emerge' })
-    const fold = () => cb({ kind: 'fold' })
+    const fold = (_e: unknown, to?: number) => cb({ kind: 'fold', ...(typeof to === 'number' ? { to } : {}) })
     const attached = (_e: unknown, a: { on: boolean; neck: number; mode: 'tab' | 'notch' }) => cb({ kind: 'attached', ...a })
     ipcRenderer.on('home:emerge', emerge)
     ipcRenderer.on('home:fold', fold)
+    const tabWidth = (_e: unknown, w: number) => cb({ kind: 'tabWidth', w })
+    ipcRenderer.on('home:tabWidth', tabWidth)
     ipcRenderer.on('home:attached', attached)
     return () => {
+      ipcRenderer.removeListener('home:tabWidth', tabWidth)
       ipcRenderer.removeListener('home:emerge', emerge)
       ipcRenderer.removeListener('home:fold', fold)
       ipcRenderer.removeListener('home:attached', attached)

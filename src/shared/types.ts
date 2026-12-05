@@ -1196,7 +1196,7 @@ export type WatsonAPI = {
   homeEmerging: () => void
   /** Builds the dashboard hidden ahead of a click (the pointer rests on the pill). */
   prewarmHome: () => void
-  onHomeShape: (cb: (e: { kind: 'emerge' | 'fold' } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => () => void
+  onHomeShape: (cb: (e: { kind: 'emerge' } | { kind: 'fold'; to?: number } | { kind: 'tabWidth'; w: number } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => () => void
   resetPillPlace: () => void
   setArranging: (on: boolean) => void
   cancelTimer: (id: string) => void

@@ -30169,3 +30169,15 @@ button.tb-card.hg-card {
   animation: none;
   --tr: var(--tab-r, 14px);
 }
+/* While the panel grows or folds, the notch's tab has no outward shoulders (they showed as little flares at its corners
+   when the fold handed back to the notch). */
+.home-frame[data-attached='notch'].emerge .home-tab,
+.home-frame[data-attached='notch'].fold .home-tab {
+  --sh: 0;
+}
+/* A note in the notch's tab gets the notch's own room (its words were cut off by the tab's wider inner padding). */
+.home-frame[data-attached='notch'] .home-tab:not(.round) {
+  padding-left: 8px;
+  padding-right: 8px;
+  gap: 8px;
+}

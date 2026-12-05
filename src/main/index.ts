@@ -418,6 +418,17 @@ function aboveMenuBar(win: BrowserWindow, front: boolean) {
   else if (win.isAlwaysOnTop()) win.setAlwaysOnTop(false)
 }
 
+/** The notch island's width on screen right now (a note makes it wider); undefined when it can't be read in 40 ms. */
+async function notchWidthNow(): Promise<number | undefined> {
+  const ov = liveOverlay()
+  if (!ov || ov.isDestroyed() || getSettings().pillShape !== 'notch') return undefined
+  const w = await Promise.race([
+    ov.webContents.executeJavaScript("Math.round(document.querySelector('.island')?.getBoundingClientRect().width ?? 0)").catch(() => 0),
+    new Promise((r) => setTimeout(() => r(0), 40)),
+  ])
+  return typeof w === 'number' && w > 40 ? w : undefined
+}
+
 /** Tells the dashboard whether it hangs from the pill (and how), and the overlay whether to step aside. */
 function sendAttached(win: BrowserWindow) {
   if (win.isDestroyed()) return
@@ -1618,6 +1629,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
         aboveMenuBar(win, true)
         attachHome(win)
         win.webContents.send('home:emerge')
+        // The tab takes the notch's exact width (with a note on it) for this opening.
+        void notchWidthNow().then((w) => w && !win.isDestroyed() && win.webContents.send('home:tabWidth', w))
         emergeHome(win, front)
       } else front()
     }
@@ -1664,7 +1677,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     const win = homeWin
     if (deskSites.hostWindow === win) deskSites.hide()
     homeFoldingUntil = Date.now() + 800
-    win.webContents.send('home:fold')
+    // The notch's width as it will be shown again (a note makes it wider): the panel folds onto exactly that.
+    void notchWidthNow().then((w) => !win.isDestroyed() && win.webContents.send('home:fold', w))
     reshadow(win, 800)
     // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
 import { describeSchedule } from '@shared/schedule'
-import { ArrowUp, Bolt, Clock, Close, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
+import { ArrowUp, Bell, Bolt, Check, Clock, Close, Crop, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { ConnectionsPage } from './Connections'
 import { PartnersPage } from './Partners'
 import { SkillsPage, type SkillSeed } from './Skills'
@@ -310,12 +310,16 @@ export function TabIcon({ tab, large }: { tab: Tab; large?: boolean }) {
 /** The dashboard's outline: hanging under the pill (with a neck as wide as the pill), growing out of it, folding back. */
 function useHomeShape() {
   const [attached, setAttached] = useState<{ on: boolean; neck: number; mode: 'tab' | 'notch' }>({ on: false, neck: 0, mode: 'tab' })
-  const [anim, setAnim] = useState<{ kind: 'emerge' | 'fold' | null; n: number }>({ kind: 'emerge', n: 0 })
+  const [anim, setAnim] = useState<{ kind: 'emerge' | 'fold' | null; n: number; to?: number }>({ kind: 'emerge', n: 0 })
+  // The notch's measured width when this opening began (a note on it makes it wider than the resting notch).
+  const [tabWidth, setTabWidth] = useState<{ w: number; at: number } | null>(null)
   useEffect(
     () =>
       window.watson.onHomeShape((e) => {
         if (e.kind === 'attached') setAttached({ on: e.on, neck: e.neck, mode: e.mode })
-        else setAnim((a) => ({ kind: e.kind, n: a.n + 1 }))
+        else if (e.kind === 'tabWidth') setTabWidth({ w: e.w, at: Date.now() })
+        // A fold lands on the notch's width as it will be shown (wider while it carries a note), told by main.
+        else setAnim((a) => ({ kind: e.kind, n: a.n + 1, ...(e.kind === 'fold' && e.to ? { to: e.to } : {}) }))
       }),
     [],
   )
@@ -329,7 +333,7 @@ function useHomeShape() {
     const t = setTimeout(() => setAnim((a) => (a.kind === 'emerge' ? { ...a, kind: null } : a)), 820)
     return () => clearTimeout(t)
   }, [anim])
-  return { attached, anim }
+  return { attached, anim, tabWidth }
 }
 
 /** Today, under the Conversation title: the date, and the next event when there is one today. */
@@ -390,7 +394,7 @@ export function HomePage() {
   // The notch's own depth (the tab is drawn exactly as deep, so the hand-over from the notch never changes its height).
   const tabDepth = notchDepth(st?.layout.bar).rest
   const tabDoorSize = Math.round((tabRealNotch ? 22 : notchFace(notchDepth(st?.layout.bar).rest)) * 0.9)
-  const tabW = tabNotch && tabRound ? tabWidths.rest + tabDoors : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? tabWidths.rest : 0)
+  const tabW = tabNotch && tabRound ? tabWidths.rest + tabDoors : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0) + (tabLive?.tone === 'flash' && tabLive.icon !== 'headphones' ? 20 : 0), tabRealNotch ? tabWidths.rest : 0)
   // You tapped the tab (or called Watson) with the dashboard open: the island opens from the tab's own spot, so the
   // tab keeps its shape under it (still joined to the dashboard) and lets its contents go, so nothing shows through.
   const tabTalking = Boolean(st?.homeAttached) && st != null && modeOf(st) !== 'pill'
@@ -605,13 +609,22 @@ export function HomePage() {
   // its own (fixed numbers, set from here). The old one moved CSS variables, which the page had to redraw every frame;
   // about one frame in five reached the screen without its update, which read as choppy.
   const homeRef = useRef<HTMLDivElement>(null)
+  // The tab is as wide as the notch it stands for: its measured width while opening (a note is wider), the width it folds
+  // onto while closing, else the computed one.
+  const [measured, setMeasured] = useState<{ w: number; text: string } | null>(null)
+  useEffect(() => {
+    if (shape.tabWidth) setMeasured({ w: shape.tabWidth.w, text: tabText })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shape.tabWidth])
+  const tabShown = shape.anim.kind === 'fold' && shape.anim.to ? shape.anim.to : measured && measured.text === tabText ? measured.w : tabW
   const notchShape = shape.attached.on && shape.attached.mode === 'notch'
   const tabR = st ? notchCorners(notchBase(st.layout)).rest : 14
   useLayoutEffect(() => {
     const el = homeRef.current
     if (!el || !notchShape || !shape.anim.kind) return
     for (const a of el.getAnimations()) if (a.id === 'notch-shape') a.cancel()
-    const side = Math.max(0, Math.round((el.offsetWidth - tabW) / 2))
+    const to = shape.anim.kind === 'fold' && shape.anim.to ? shape.anim.to : tabW
+    const side = Math.max(0, Math.round((el.offsetWidth - to) / 2))
     const folded = `inset(0px ${side}px ${el.offsetHeight}px ${side}px round 0px 0px ${tabR}px ${tabR}px)`
     const open = 'inset(0px 0px 0px 0px round 0px 0px 28px 28px)'
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -630,7 +643,7 @@ export function HomePage() {
     <div
       className={`home-frame${animClass}${tabTalking ? ' talking' : ''}`}
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
-      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px`, '--ph': `${panelH}px`, '--page-h': `${targetH}px`, '--tab-h': `${tabDepth}px`, '--tab-r': `${st ? notchCorners(notchBase(st.layout)).rest : 14}px` } as React.CSSProperties}
+      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabShown}px`, '--ph': `${panelH}px`, '--page-h': `${targetH}px`, '--tab-h': `${tabDepth}px`, '--tab-r': `${st ? notchCorners(notchBase(st.layout)).rest : 14}px` } as React.CSSProperties}
     >
       {/* A notch's flared shoulders where it meets the screen's top edge. */}
       <span className="home-notch-flare left" aria-hidden />
@@ -668,6 +681,11 @@ export function HomePage() {
           </>
         ) : (
           <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />
+        )}
+        {/* The same little icon the notch shows beside a note ("Copied", "Screenshot saved"…), so the hand-over back to the
+            notch doesn't shift the words. */}
+        {!tabRound && tabLive?.tone === 'flash' && tabLive.icon !== 'headphones' && (
+          <span className={`pill-flash-icon ${tabLive.icon ?? ''}`}>{tabLive.icon === 'charging' ? <Bolt size={11} /> : tabLive.icon === 'screenshot' ? <Crop size={11} /> : tabLive.icon === 'note' ? <Bell size={11} /> : tabLive.icon === 'delight' ? <Sparkle size={11} /> : <Check size={11} />}</span>
         )}
         {!tabRound && <span className="home-tab-text">{tabText}</span>}
         {!tabRound && tabFace && !(tabNotch && !tabRealNotch) && <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={24} still={Boolean(st?.faceStill)} trick={st?.trick} />}
