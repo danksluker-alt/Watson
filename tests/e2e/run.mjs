@@ -824,6 +824,39 @@ await scenario('Live caption: the sentence being said, its words at the voice’
   }
 })
 
+await scenario('Minimize: the panel folds into the pill while Watson keeps talking; Stop talking keeps the answer', async () => {
+  await helper('/slow-speech', { scale: 12 })
+  try {
+    await talk("What's the weather in Lisbon this weekend?")
+    await overlay.waitForSelector('.panel .icon-btn.minimize', { timeout: 10_000 })
+    await until(async () => ((await helper('/state')).speakingText ? true : null), 8000, 30)
+    const stopsBefore = (await helper('/state')).spoken.length
+    await overlay.click('.panel .icon-btn.minimize')
+    // The island is a pill that says Watson is talking, and the voice goes on (no stop).
+    await overlay.waitForSelector('.pill:has-text("talking")', { timeout: 4000 })
+    assert(await until(async () => ((await overlay.$('.panel')) ? null : true), 3000).catch(() => false), 'the panel stayed open')
+    assert((await helper('/state')).speakingText, 'minimizing stopped the voice')
+    await shot('03m-minimized-talking')
+    // A tap brings the same panel back, still talking. (Hovered, the pill grows its Stop and × buttons: click where it is.)
+    await sleep(400)
+    await overlay.click('.pill', { force: true })
+    await overlay.waitForSelector('.panel .icon-btn.hush', { timeout: 4000 })
+    // Stop talking: the voice stops, the answer stays on screen.
+    await overlay.click('.panel .icon-btn.hush')
+    await until(async () => ((await helper('/state')).speakingText ? null : true), 4000, 30)
+    await sleep(800)
+    assert(await overlay.$('.panel'), 'stop talking closed the panel')
+    const said = (await helper('/state')).spoken.length
+    await sleep(1200)
+    assert((await helper('/state')).spoken.length === said, 'it kept talking after Stop talking')
+    assert(said >= stopsBefore, 'spoken log went backwards')
+    return 'minimized mid-answer: a "talking" pill while the voice went on; a tap reopened it; Stop talking stopped the voice and kept the panel'
+  } finally {
+    await helper('/slow-speech', { scale: 1 })
+    await overlay.evaluate(() => window.watson.dismiss())
+  }
+})
+
 await scenario("Watson hearing its own voice doesn't interrupt it or answer itself", async () => {
   await helper('/slow-speech', { scale: 4 })
   const before = (await apiRequests()).length

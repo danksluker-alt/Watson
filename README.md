@@ -137,6 +137,11 @@ types into your other AIs (that stays in your own words).
   brings them back), and an empty listen leaves nothing. While a card waits for your OK, Esc typed in another
   app only stops Watson talking or listening: the card stays until you answer it on screen.
 
+- **Minimize, keep listening.** A big answer (an AI's report, a routine) in the way? Press **–** in the panel's
+  corner: it folds into the pill ("Watson is talking · tap to show") and Watson keeps talking. Tap the pill to bring
+  the same panel back. **■** (beside – while Watson speaks, or on the pill when you hover it) stops the voice but
+  keeps the answer on screen; **×** closes it all.
+
 After it answers, Watson listens for a few seconds so you can just keep talking ("and tomorrow?"). When it has
 just asked you something ("Who is it for?"), it gives you a longer pause to think.
 If what it hears isn't meant for it, like you talking to someone else or thinking aloud, it stays quiet

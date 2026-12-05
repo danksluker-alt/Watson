@@ -596,6 +596,8 @@ export type UIState = {
   tucked: boolean
   /** The user closed a panel that waits for them (an OK, a pick, a box): it waits folded in the pill; a tap opens it again. */
   held?: boolean
+  /** The user minimized the panel: it folds into the pill while Watson goes on (talking, working); a tap opens it again. */
+  minimized?: boolean
   /** "Hide Watson" is on and nothing needs the user: the island is tucked into the top of the screen. */
   veiled: boolean
   /** Watson's natural voice: downloading (with percent), ready, or failed (the Apple voice speaks meanwhile). */
@@ -885,6 +887,10 @@ export type WatsonAPI = {
   onDeskEscape: (fn: () => void) => () => void
   /** The panel's ×: puts a waiting card away in the pill, else closes. */
   close: () => void
+  /** Folds the panel into the pill; Watson keeps talking. */
+  minimize: () => void
+  /** Stops Watson's voice only: the panel stays. */
+  stopTalking: () => void
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => void
   previewCharacter: (character: string) => void

@@ -27434,3 +27434,14 @@ html[data-appearance='glass'] .satellite {
     animation: none;
   }
 }
+
+/* The panel's stop-talking button (only while Watson speaks): the voice stops, the answer stays. */
+.icon-btn.hush {
+  color: #ff8a80;
+}
+.icon-btn.hush:hover {
+  background: rgba(255, 69, 58, 0.2);
+}
+.pill-hush:hover {
+  background: rgba(255, 69, 58, 0.3);
+}

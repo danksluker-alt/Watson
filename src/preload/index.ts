@@ -58,6 +58,8 @@ const api: WatsonAPI = {
   },
   /** The panel's ×: puts a waiting card away in the pill, else closes. */
   close: () => ipcRenderer.send('ui:close'),
+  minimize: () => ipcRenderer.send('ui:minimize'),
+  stopTalking: () => ipcRenderer.send('ui:stopTalking'),
   /** An AI's Connectors page (only the known ones open). */
   openConnect: (url: string) => ipcRenderer.send('connect:open', url),
   /** Setup: hear a voice character's sample. */

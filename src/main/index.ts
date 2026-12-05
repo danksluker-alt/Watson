@@ -2271,7 +2271,7 @@ let sendAfterFinal = false
 function openComposer() {
   foldAgentTalk()
   void rememberInsertTarget()
-  store.set({ draft: { id: ++draftSeq, text: '' }, expanded: true, tucked: false, held: false, toolbox: false, capture: 'review', panel: null, reply: '' })
+  store.set({ draft: { id: ++draftSeq, text: '' }, expanded: true, tucked: false, held: false, minimized: false, toolbox: false, capture: 'review', panel: null, reply: '' })
   if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
   liveOverlay()?.focus()
   console.log('[watson] typing box opened')
@@ -2532,7 +2532,9 @@ function clearTimer(name: keyof typeof timers) {
 }
 
 /** Watson speaks unless muted; a Live talk conversation always speaks (it's a call). */
-const voiceOn = () => !getSettings().muted || liveTalk
+/** "Stop talking" on the panel: the rest of this answer is shown, not said (cleared when Watson goes idle or listens). */
+let hushed = false
+const voiceOn = () => !hushed && (!getSettings().muted || liveTalk)
 
 /**
  * Muted: something Watson would have said on its own (an AI's answer, a timer, a routine) also comes as a
@@ -2708,6 +2710,7 @@ const ANSWER_SILENCE = 2.5
 /** This listen began with "Hey Watson": a rewritten wake phrase is taken off every partial and the final. */
 let adoptedWake = false
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
+  hushed = false
   // On the Claude plan, the next run loads while you talk (about a second off the answer).
   brain.prewarm(voiceOn())
   foldAgentTalk()
@@ -2785,6 +2788,7 @@ function stopListening(cancel: boolean) {
 }
 
 function goIdle() {
+  hushed = false
   captureNow = null
   // A listen for an agent that ended with nothing said: the notch goes back up.
   agentListen = null
@@ -2934,7 +2938,7 @@ function armCollapse() {
   timers.collapse = setTimeout(() => {
     // A card put away in the pill (an ask box, a server's question) waits for the user, however long.
     if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft() || setup.active || store.state.held || waitsForUser()) return armCollapse()
-    store.set({ panel: null, reply: '', expanded: false, activity: [] })
+    store.set({ panel: null, reply: '', expanded: false, activity: [], minimized: false })
   }, 90_000)
 }
 
@@ -4840,7 +4844,7 @@ function onHotkey(mode: InputMode) {
   if (store.state.ringing) return stopRinging()
   const sinceLast = Date.now() - lastHotkeyAt
   lastHotkeyAt = Date.now()
-  store.set({ tucked: false, held: false, toolbox: false }) // you called Watson: show it, even over the dashboard (and a card put away)
+  store.set({ tucked: false, held: false, minimized: false, toolbox: false }) // you called Watson: show it, even over the dashboard (and a card put away)
   console.log(`[watson] hotkey (${mode}) while ${store.state.phase}`)
   if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
   switch (store.state.phase) {
@@ -4929,6 +4933,7 @@ function dismiss() {
   clearTimer('followUp')
   store.set({
     held: false,
+    minimized: false,
     phase: 'idle',
     panel: null,
     reply: '',
@@ -6597,6 +6602,8 @@ function registerIpc() {
   ipcMain.on('ui:toggleListen', () => {
     // A panel put away while it waits: a tap brings the same card back.
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
+    // A minimized panel: a tap opens it again, with Watson still talking.
+    if (store.state.minimized) return void store.set({ minimized: false, expanded: true, tucked: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
     // An agent's answer (or its work) on the island: a click opens it in the notch to read.
@@ -6680,6 +6687,23 @@ function registerIpc() {
     if (store.state.toolbox) store.set({ toolbox: false })
     if (waitsForUser()) return holdPanel()
     dismiss()
+  })
+  // The panel's –: it folds into the pill and Watson keeps going (the voice isn't cut); a tap brings it back.
+  ipcMain.on('ui:minimize', () => {
+    if (store.state.confirm) return
+    store.set({ minimized: true })
+    console.log('[watson] panel minimized')
+  })
+  // Stop talking: the voice stops, the answer stays on screen (and live talk listens again as after any answer).
+  ipcMain.on('ui:stopTalking', () => {
+    if (store.state.phase !== 'speaking' && !speakingActive) return
+    hushed = true
+    stopSpeech()
+    speakingActive = false
+    store.set({ expanded: true })
+    console.log('[watson] stopped talking (panel kept)')
+    // A turn still writing finishes on screen and calls afterSpeech itself; a finished one carries on now.
+    if (!responding) afterSpeech()
   })
   ipcMain.on('ui:openWindow', (_e, tab?: HomeFocus['tab']) => openWindow(tab ? { focus: { tab } } : {}))
   ipcMain.on('companion:open', (e, from?: { x: number; y: number; width: number; height: number }) => {

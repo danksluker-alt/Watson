@@ -7,6 +7,7 @@ import { pickLive, takesTurns, type Tone } from '@shared/livePriority'
 import { useEffect, useRef, useState } from 'react'
 import type { DelegationData, Glance, TimerItem, UIState } from '@shared/types'
 import { countdown } from './widgets/Timers'
+import { blockWaits } from '@shared/waiting'
 
 // ---------------- Live status ----------------
 //
@@ -31,7 +32,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready' }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -115,7 +116,7 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
 // Music isn't hidden with ×: its hover has play/pause and next instead (pausing is how it goes away).
 /** A paused song can be put away (×); a playing one can't. */
-export const canDismiss = (i: LiveItem | null) => Boolean(i && i.tone !== 'attention' && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf' && (i.tone !== 'music' || i.music?.playing === false))
+export const canDismiss = (i: LiveItem | null) => Boolean(i && (i.min || i.tone !== 'attention') && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf' && (i.tone !== 'music' || i.music?.playing === false))
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -159,6 +160,14 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const mode = s.mode && now - s.mode.startedAt < 6000 ? [{ key: `mode-${s.mode.id}`, text: s.mode.name, tone: 'mode' as const }] : []
   // A panel put away while it waits for the user: it stays here until they open it again.
   // (Answers that came in meanwhile wait behind it: the note says so, and they're read once the card is dealt with.)
+  // The panel the user minimized: Watson goes on talking (stop ■ and × on hover); a tap opens it again.
+  if (s.minimized) {
+    const waits = Boolean(s.panel?.blocks?.some(blockWaits))
+    if (s.phase === 'speaking') return [{ key: 'min-speaking', text: 'Watson is talking · tap to show', tone: 'job', min: 'speaking' }]
+    if (s.phase === 'thinking') return [{ key: 'min-busy', text: 'Watson is working · tap to show', tone: 'job', min: 'busy' }]
+    if (s.phase === 'listening') return [{ key: 'min-busy', text: 'Listening · tap to show', tone: 'job', min: 'busy' }]
+    return [{ key: 'min-ready', text: waits ? 'Waiting for you · tap to open' : 'Answer ready · tap to show', tone: waits ? 'attention' : 'done', min: 'ready' }]
+  }
   if (s.held) {
     const more = s.queued ? ` · ${s.queuedFrom ? `${s.queuedFrom} answered` : `${s.queued} more`}` : ''
     return [{ key: 'held', text: `${s.confirm ? 'Needs your OK' : 'Waiting for you'}${more || ' · tap to open'}`, tone: 'attention' }]

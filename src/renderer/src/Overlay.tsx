@@ -984,7 +984,7 @@ export function Overlay() {
   const faceAside = quick && shown?.tone === 'music'
   const faceW = face && mode === 'pill' && !circle && !faceAside && !faceOnly ? 32 : 0
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
-  const quickExtra = s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
+  const quickExtra = shown?.min === 'speaking' ? 78 : s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
   // The words need more room than the widest pill gives (pillWidth stops at 360).
   let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
   // Agents in the notch take room: beside a camera the right wing holds them (both wings grow alike, so the notch stays
@@ -1496,6 +1496,24 @@ export function Overlay() {
                       <span className="stop-square" />
                     </motion.button>
                   )}
+                  {quick && !circle && shown?.min === 'speaking' && (
+                    <motion.button
+                      key="stop-talking"
+                      className="pill-dismiss pill-resume pill-hush"
+                      initial={{ opacity: 0, scale: 0.4, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.26, delay: 0.1, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.4, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.watson.stopTalking()
+                      }}
+                      aria-label="Stop talking"
+                      title="Stop talking (the answer stays)"
+                    >
+                      <span className="stop-square" />
+                    </motion.button>
+                  )}
                   {quick && !circle && shown?.tone === 'shelf' && (
                     <motion.button
                       key="open-shelf"
@@ -1525,7 +1543,7 @@ export function Overlay() {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1, transition: { duration: 0.22 } }}
                         exit={{ opacity: 0, transition: { duration: 0.3 } }}
-                        style={{ '--solid': `${s.recording?.state === 'paused' ? 88 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 66 : 38}px` } as CSSProperties}
+                        style={{ '--solid': `${s.recording?.state === 'paused' || shown?.min === 'speaking' ? 88 : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 66 : 38}px` } as CSSProperties}
                       />
                     )}
                   </AnimatePresence>
@@ -1539,10 +1557,12 @@ export function Overlay() {
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation()
-                        dismissLive()
+                        // The minimized panel: × closes it for real (voice and all), like the panel's own ×.
+                        if (shown?.min) window.watson.dismiss()
+                        else dismissLive()
                       }}
-                      aria-label="Hide this note"
-                      title="Hide"
+                      aria-label={shown?.min ? 'Close' : 'Hide this note'}
+                      title={shown?.min ? 'Close' : 'Hide'}
                     >
                       <Close size={9} />
                     </motion.button>
@@ -1753,6 +1773,18 @@ export function Overlay() {
                     <button className="icon-btn" onClick={() => window.watson.openWindow()} aria-label="Open the dashboard" title="Dashboard">
                       <Grid size={15} />
                     </button>
+                    {s.phase === 'speaking' && (
+                      <button className="icon-btn hush" onClick={() => window.watson.stopTalking()} aria-label="Stop talking" title="Stop talking · the answer stays">
+                        <span className="stop-square" />
+                      </button>
+                    )}
+                    {!s.confirm && (
+                      <button className="icon-btn minimize" onClick={() => window.watson.minimize()} aria-label="Minimize" title="Minimize · Watson keeps talking">
+                        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+                          <path d="M4 8h8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                        </svg>
+                      </button>
+                    )}
                     <button
                       className="icon-btn"
                       onClick={() => window.watson.close()}

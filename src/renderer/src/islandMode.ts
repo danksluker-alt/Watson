@@ -28,6 +28,9 @@ export function modeOf(s: UIState): Mode {
   // The dashboard is in front and shows the same things: stay a pill instead of covering it.
   if (s.tucked && s.phase === 'idle' && !s.ringing) return 'pill'
   if (s.held && s.phase === 'idle' && !s.ringing) return 'pill'
+  // Minimized: the panel waits in the pill while Watson goes on talking or working. An OK card, an error or a ringing
+  // timer still opens.
+  if (s.minimized && !s.confirm && !s.ringing && !s.error && !s.dropTarget) return 'pill'
   const hasPanel = Boolean(s.panel || s.confirm || s.error || s.notice || s.ringing || (s.expanded && s.reply))
   if (s.dropTarget && !s.confirm) return 'drop'
   if (s.shelfOpen && s.shelf?.length && !s.panel && !s.confirm && !s.draft && s.phase === 'idle') return 'shelf'

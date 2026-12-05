@@ -840,6 +840,11 @@
   Fake helper POST `/front {browser}` puts Safari on a Google Calendar page in front.
 - Island height (`useMeasuredHeight` in Overlay.tsx): a removed layer reads 0 px; measuring falls back to the newest layer still
   on the page (a brief layer that came and went once folded the panel to its header while an OK card waited).
+- Minimize (`ui:minimize` → `UIState.minimized`): the panel's – folds it into the pill (`modeOf`: pill unless a confirm,
+  error, ringing timer or drop) and nothing stops; the pill note (`min` in pill.tsx: talking/working/listening/ready)
+  has hover ■ (`ui:stopTalking`) and × (= dismiss); a tap restores (`ui:toggleListen`). Cleared by the hotkey, the
+  composer, dismiss and the 90 s collapse. Stop talking (`ui:stopTalking`, also the panel's ■ while speaking) sets
+  `hushed` (voiceOn false for the rest of the turn; reset in goIdle/startListening): the voice stops, the answer stays.
 - Put away, not lost: the panel's × (`window.watson.close()` → `ui:close`) on a panel that waits for the user (`waitsForUser`:
   an OK, a pick, an ask box, an AI's question, a form not yet submitted) calls `holdPanel()` → `UIState.held` (voice/mic stop,
   nothing declined); the island is a pill with an attention note "Needs your OK · tap to open"; a tap (`ui:toggleListen`) or the
