@@ -1824,3 +1824,5 @@
   full"), then every `DASH_KINDS` widget and the websites. A place's sections (`.sub-tabs`) sit at the page's top left.
 - Calendar, Reminders, Notifications and Clipboard share one panel height (`LIST_H` 470 in panelSize.ts), so moving between
   them the panel stays put.
+- AI agents: Choose AIs is a small round sliders icon (`.head-icon.team-btn`) at the end of the section row in Home's
+  header (only on Hand-offs); it fires `agents:choose`, which AgentRoom listens for to open TeamSheet. No "Your AI team" title.

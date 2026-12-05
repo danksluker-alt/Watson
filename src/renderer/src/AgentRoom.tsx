@@ -965,30 +965,21 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   }
   const linksOf = (id: string) => cx?.agents.find((a) => a.id === id || a.id === id.replace(/-duet$/, ''))?.links
 
-  const teamButton = (
-    <button className="team-btn" onClick={() => setTeamOpen(true)} title="Choose which AIs Watson uses and which show here">
-      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
-        <path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        <circle cx="11" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <circle cx="5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-      Choose AIs
-      <span className="team-btn-n">{agents.length}</span>
-    </button>
-  )
+  // Choose AIs is the small sliders icon on the page's section row (Home.tsx); it asks the room to open the sheet.
+  useEffect(() => {
+    const open = () => setTeamOpen(true)
+    window.addEventListener('agents:choose', open)
+    return () => window.removeEventListener('agents:choose', open)
+  }, [])
   if (!room.length)
     return (
       <section className="agent-room" aria-label="Your AI team">
-        <h3 className="agents-title">
-          Your AI team {teamButton}
-        </h3>
         <p className="room-empty">No AIs on this page.</p>
         {teamOpen && <TeamSheet onClose={closeTeam} />}
       </section>
     )
   return (
     <section className={`agent-room${awake ? ' room-awake' : ''}`} aria-label="Your AI team">
-      <h3 className="agents-title">Your AI team {teamButton}</h3>
       {(working.length > 0 || needs.length > 0 || doneToday > 0) && (
         <div className="room-summary" aria-label="The team right now">
           {needs.length > 0 && (

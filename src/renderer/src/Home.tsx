@@ -724,6 +724,16 @@ export function HomePage() {
               ))}
             </nav>
           )}
+          {tab === 'handoffs' && (
+            // Choose which AIs Watson uses and which show here: one small icon at the end of the section row.
+            <button className="team-btn head-icon" onClick={() => window.dispatchEvent(new CustomEvent('agents:choose'))} aria-label="Choose AIs" title="Choose AIs">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                <circle cx="11" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </button>
+          )}
           {tab === 'chat' && (
             <button
               className="glass-btn round chat-pop"
