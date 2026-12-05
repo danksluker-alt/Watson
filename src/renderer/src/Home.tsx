@@ -875,6 +875,19 @@ export function HomePage() {
               spellCheck={false}
             />
             <AttachChips files={attach.files} onRemove={attach.remove} />
+            <button
+              type="button"
+              className={`ask-mic${s?.phase === 'listening' ? ' on' : ''}`}
+              aria-label={s?.phase === 'listening' ? 'Stop listening' : 'Speak'}
+              title={s?.phase === 'listening' ? 'Stop listening' : 'Speak'}
+              // Your words so far go along; what you say joins them in the notch's box (Enter there sends it all).
+              onClick={() => {
+                window.watson.dictate(text)
+                setText('')
+              }}
+            >
+              <Mic size={13} />
+            </button>
             <button type="submit" className="send" disabled={!text.trim() && !attach.files.length} aria-label="Send">
               <ArrowUp size={15} />
             </button>

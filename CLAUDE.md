@@ -1776,3 +1776,9 @@
   `TodayPage part="widgets"` on the dock's Widgets page (homeFocus 'widgets' opens it). Tool pages are cards: Calendar a
   big month + the day, Reminders a summary + two columns. A tap on a pill/notch note opens its page (`pageFor` in pill.tsx:
   timer, event → calendar, shelf, AI work → handoffs, a Reminders/Calendar notification). Empty states are one quiet line.
+- Today's widget grid (`HomeTab` in Toolbox.tsx, pure rules `src/shared/homeGrid.ts` + tests/homeGrid.test.ts, setting
+  `homeGrid` {id, span}[]; an old `toolboxCards` order seeds it): 4 columns × 2 equal rows, ≤8 squares, a widget is a square
+  or wide (`HOME_WIDGETS[id].spans`). Default `DEFAULT_GRID`: music, ai, weather, clock / agenda (wide), reminders, focus.
+  Catalog adds shelf, clipboard, alerts. Edit = the corner "Edit" (on hover) or hold a card 480 ms: − removes, Square/Wide,
+  drag (pointer capture, `nearestCard`, motion `layout` reflow), "Add widget" opens `.hg-picker`; Esc leaves. A card click
+  opens its page (`watson:open-tab`). The Ask box has a quiet mic (`.ask-mic` → `dictate(text)`: words join in the notch box).

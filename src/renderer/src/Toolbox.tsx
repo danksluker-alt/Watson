@@ -1,8 +1,9 @@
 // Watson's tools as pages of the one notch panel (the dashboard's dock: Calendar, Reminders, Notifications, Clipboard,
 // Shelf, Timer, Prompter). Everything here is read locally; nothing calls the model. Pure rules (filters, groupings) are
 // in shared/toolbox.ts.
-import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
-import { flushSync } from 'react-dom'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { addable, addWidget, canWiden, cleanGrid, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
 import type { CalEvent, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
@@ -13,9 +14,6 @@ import {
   recentAi,
   aiItems,
   busyDays,
-  cardOrder,
-  moveCard,
-  nearestSlot,
   alertChips,
   clipCounts,
   clipKind,
@@ -37,10 +35,9 @@ import {
   type ClipFilter,
   type FileFilter,
   type ToolboxAlert,
-  type ToolboxCard,
   type ToolboxClip,
 } from '@shared/toolbox'
-import { ArrowOut, Check, Chevron, Clipboard, Close, LinkIcon, Next, Pause, Play, Prev, ShelfTray, Sparkle, TextLines, WeatherIcon } from './components/Icons'
+import { ArrowOut, Check, Chevron, Clipboard, Close, LinkIcon, Minus, Next, Pause, Play, Plus, Prev, ShelfTray, Sparkle, TextLines, WeatherIcon } from './components/Icons'
 import { AgentMark } from './components/AgentMark'
 import { MusicMark } from './components/MusicMark'
 import { useCover } from './components/Cover'
@@ -93,10 +90,7 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
   )
 }
 
-/**
- * The toolbox's Home cards (now playing, your AIs at work, the weather, the clock), kept as the top row of the panel's
- * Home page: the same cards, drag to reorder (saved as toolboxCards).
- */
+/** Today's widget grid (HomeTab below): up to 8 widgets, edit to move, add, remove and resize them. */
 export function HomeCards({ s, idea }: { s: UIState; idea?: HomeIdea | null }) {
   return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} idea={idea ?? null} />
 }
@@ -151,9 +145,26 @@ function MusicCard({ s }: { s: UIState }) {
 }
 
 
+/**
+ * Today's widget grid: up to 8 widgets on 4 columns × 2 rows (squares, or wide ones over two columns; rules in
+ * shared/homeGrid.ts, saved as settings.homeGrid). Edit (on hover, or press and hold a card) lets you drag cards to a new
+ * place, remove them (−), switch square/wide, and add from the catalog. A click on a card opens its page.
+ */
 function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | null }) {
   const [weather, setWeather] = useState<WeatherData | null | 'none'>(null)
+  const [grid, setGrid] = useState<GridItem[] | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [picking, setPicking] = useState(false)
   useEffect(() => {
+    let on = true
+    void window.watson.getSettings().then((st) => on && setGrid(cleanGrid(st.homeGrid, st.toolboxCards)))
+    return () => {
+      on = false
+    }
+  }, [])
+  const has = (id: HomeWidget) => Boolean(grid?.some((g) => g.id === id))
+  useEffect(() => {
+    if (!has('weather')) return
     let on = true
     void window.watson
       .dashPreview('weather', {})
@@ -162,235 +173,399 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
     return () => {
       on = false
     }
-  }, [])
-  const now = useNow(true, ai.length ? 1000 : 15_000)
+  }, [has('weather')])
+  const save = (g: GridItem[]) => {
+    setGrid(g)
+    void window.watson.setSettings({ homeGrid: g })
+  }
+  const now = useNow(true, ai.length || s.timers.length ? 1000 : 15_000)
   const first = ai[0]
   const done = first ? [] : recentAi(s.jobs, s.coding?.sessions ?? [], 3)
   const d = new Date(now)
-  const homeRef = useRef<HTMLDivElement>(null)
-  const [order, setOrder] = useState<ToolboxCard[]>(savedCards)
+  const open = (tab: string) => window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: tab }))
+
+  // What the other widgets show (read only when that widget is on the grid).
+  const [events, setEvents] = useState<CalEvent[] | null>(null)
+  const [rems, setRems] = useState<Reminder[] | null>(null)
+  const [clips, setClips] = useState<ToolboxClip[] | null>(null)
+  const [alerts, setAlerts] = useState<ToolboxAlert[] | null>(null)
+  const loadRems = useCallback(() => void window.watson.todayReminders().then((r) => setRems(r.items)).catch(() => setRems([])), [])
+  useEffect(() => void (has('agenda') && window.watson.todayEvents(2).then((r) => setEvents(r.events)).catch(() => setEvents([]))), [has('agenda')])
+  useEffect(() => void (has('reminders') && loadRems()), [has('reminders'), loadRems])
+  useEffect(() => void (has('clipboard') && window.watson.toolbox.clips().then((c) => setClips(c.clips)).catch(() => setClips([]))), [has('clipboard'), s.flash?.kind === 'copy' ? s.flash.until : 0])
+  useEffect(() => void (has('alerts') && window.watson.alerts().then((a) => setAlerts(a.recent)).catch(() => setAlerts([]))), [has('alerts'), s.alertsAt])
+
+  // Esc leaves editing (and closes the picker first).
   useEffect(() => {
-    let on = true
-    void window.watson.getSettings().then((st) => {
-      savedCards = cardOrder(st.toolboxCards)
-      if (on) setOrder(savedCards)
-    })
-    return () => {
-      on = false
+    if (!editing) return
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (picking) setPicking(false)
+      else setEditing(false)
     }
-  }, [])
-  useCardDrag(homeRef, (next) => {
-    savedCards = next
-    flushSync(() => setOrder(next))
-    void window.watson.setSettings({ toolboxCards: next })
-  })
-  const cards: Record<ToolboxCard, ReactNode> = {
-    music: <MusicCard s={s} />,
-    ai: (
-      <div className="tb-card tb-ai-card" data-card="ai">
-        <div className="tb-cap">AI work{ai.length > 1 ? <span className="tb-cap-n">{ai.length}</span> : null}</div>
-        {first ? (
-          <>
-            <div className="tb-card-main">
-              <div className="tb-who">
-                <AgentMark name={first.mark} size={18} />
-                <span>{first.agent}</span>
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [editing, picking])
+
+  // Dragging while editing: the card follows the pointer; let go over another card's place and it moves there.
+  const gridRef = useRef<HTMLDivElement>(null)
+  const dragging = useRef<{ id: HomeWidget; x: number; y: number; el: HTMLElement } | null>(null)
+  const [dragId, setDragId] = useState<HomeWidget | null>(null)
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const down = (e: React.PointerEvent, id: HomeWidget) => {
+    if ((e.target as HTMLElement).closest('button, input, a')) return
+    if (!editing) {
+      // Press and hold a card: editing starts (like the Home Screen).
+      hold.current = setTimeout(() => setEditing(true), 480)
+      return
+    }
+    const el = e.currentTarget as HTMLElement
+    el.setPointerCapture?.(e.pointerId)
+    dragging.current = { id, x: e.clientX, y: e.clientY, el }
+    setDragId(id)
+  }
+  const move = (e: React.PointerEvent) => {
+    const g = dragging.current
+    if (!g) return
+    g.el.style.transform = `translate(${e.clientX - g.x}px, ${e.clientY - g.y}px) scale(1.03)`
+  }
+  const up = (e: React.PointerEvent) => {
+    if (hold.current) clearTimeout(hold.current)
+    hold.current = null
+    const g = dragging.current
+    dragging.current = null
+    setDragId(null)
+    if (!g || !grid) return
+    g.el.style.transform = ''
+    const cells = [...(gridRef.current?.querySelectorAll<HTMLElement>('.hg-cell') ?? [])]
+    const centres = cells.map((c) => {
+      const r = c.getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    const to = nearestCard(centres, { x: e.clientX, y: e.clientY })
+    const from = grid.findIndex((x) => x.id === g.id)
+    if (to !== from) save(moveWidget(grid, g.id, to))
+  }
+
+  const card = (id: HomeWidget, span: 1 | 2): ReactNode => {
+    switch (id) {
+      case 'music':
+        return <MusicCard s={s} />
+      case 'ai':
+        return (
+          <div className="tb-card tb-ai-card" data-card="ai">
+            <div className="tb-cap">AI work{ai.length > 1 ? <span className="tb-cap-n">{ai.length}</span> : null}</div>
+            {first ? (
+              <>
+                <div className="tb-card-main">
+                  <div className="tb-who">
+                    <AgentMark name={first.mark} size={18} />
+                    <span>{first.agent}</span>
+                  </div>
+                  <div className="tb-task">{first.task}</div>
+                </div>
+                <div className="tb-foot">
+                  <span className="tb-step">{first.steps[first.steps.length - 1] ?? 'Working'}</span>
+                  {first.startedAt ? <span className="tb-time">{elapsed(now - first.startedAt)}</span> : null}
+                </div>
+              </>
+            ) : (
+              // Nothing running: what your AIs finished lately, then one suggestion that fits now.
+              <div className="tb-card-main tb-ai-recent">
+                {done.length ? (
+                  <ul className="tb-done-list">
+                    {done.slice(0, span === 2 ? 3 : 2).map((x) => (
+                      <li key={x.key} className={x.ok ? '' : 'failed'} title={x.line ? `${x.task}\n${x.line}` : x.task}>
+                        <AgentMark name={x.mark} size={14} />
+                        <span className="tb-done-task">{x.task}</span>
+                        <span className="tb-time">{agoShort(x.at, now)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="tb-quiet">Nothing handed off yet</div>
+                )}
               </div>
-              <div className="tb-task">{first.task}</div>
+            )}
+            {!first && idea && (
+              <div className="tb-idea" key={idea.key}>
+                <button className="tb-idea-go" onClick={idea.act} title={idea.text}>
+                  <Sparkle size={11} />
+                  <span>{idea.text}</span>
+                </button>
+                <button className="tb-idea-x" onClick={idea.dismiss} aria-label="Not now" title="Not now">
+                  <Close size={7} />
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      case 'weather':
+        return weather && weather !== 'none' ? (
+          // Like the Mac's own weather widget: the sky's colour, the place, a big temperature, the sky and today's range.
+          <div className="tb-card tb-weather" data-card="weather" data-sky={skyOf(weather.now.code)} data-day={weather.now.isDay ? 'day' : 'night'}>
+            <div className="tb-wx-place">{weather.place}</div>
+            <div className="tb-temp">{Math.round(weather.now.temp)}°</div>
+            <div className="tb-wx-foot">
+              <WeatherIcon code={weather.now.code} isDay={weather.now.isDay} size={16} />
+              <span className="tb-wx-sky">{skyLabel(weather.now.code, weather.now.isDay)}</span>
+              <span className="tb-wx-range" aria-label={`High ${Math.round(weather.today.high)}°, low ${Math.round(weather.today.low)}°`}>
+                H:{Math.round(weather.today.high)}° L:{Math.round(weather.today.low)}°
+              </span>
             </div>
-            <div className="tb-foot">
-              <span className="tb-step">{first.steps[first.steps.length - 1] ?? 'Working'}</span>
-              {first.startedAt ? <span className="tb-time">{elapsed(now - first.startedAt)}</span> : null}
-            </div>
-          </>
+          </div>
         ) : (
-          // Nothing running: what your AIs finished lately, one line each (newest first), then one suggestion that fits now.
-          <div className="tb-card-main tb-ai-recent">
-            {done.length ? (
-              <ul className="tb-done-list">
-                {done.map((x) => (
-                  <li key={x.key} className={x.ok ? '' : 'failed'} title={x.line ? `${x.task}\n${x.line}` : x.task}>
-                    <AgentMark name={x.mark} size={14} />
-                    <span className="tb-done-task">{x.task}</span>
-                    <span className="tb-time">{agoShort(x.at, now)}</span>
+          <div className="tb-card tb-weather" data-card="weather">
+            <div className="tb-cap">Weather</div>
+            <div className="tb-card-main tb-quiet">{weather === 'none' ? 'Weather isn’t available' : ' '}</div>
+          </div>
+        )
+      case 'clock':
+        return (
+          <div className="tb-card tb-clock" data-card="clock">
+            <div className="tb-cap">{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
+            <div className="tb-card-main">
+              <div className="tb-clock-time">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}</div>
+              <div className="tb-sub">{d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}</div>
+            </div>
+          </div>
+        )
+      case 'agenda': {
+        const next = (events ?? []).filter((e) => e.end > now).sort((a, b) => a.start - b.start).slice(0, span === 2 ? 3 : 2)
+        return (
+          <button className="tb-card hg-card" data-card="agenda" onClick={() => open('calendar')}>
+            <div className="tb-cap">Up next</div>
+            {next.length ? (
+              <ul className="hg-rows">
+                {next.map((e) => (
+                  <li key={`${e.id ?? e.title}-${e.start}`}>
+                    <i style={{ background: e.color || 'var(--accent)' }} aria-hidden />
+                    <span className="hg-row-main">{e.title || 'Event'}</span>
+                    <span className="tb-time">{e.allDay ? 'All day' : new Date(e.start).toDateString() === d.toDateString() ? clockTime(e.start) : `Tmrw ${clockTime(e.start)}`}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <div className="tb-quiet">Nothing handed off yet</div>
+              <div className="tb-card-main tb-quiet">{events ? 'Nothing coming up' : ' '}</div>
+            )}
+          </button>
+        )
+      }
+      case 'reminders': {
+        const end = new Date(now)
+        end.setHours(23, 59, 59, 999)
+        const list = [...(rems ?? [])].sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity)).slice(0, span === 2 ? 4 : 3)
+        const due = (rems ?? []).filter((r) => r.due && r.due <= end.getTime()).length
+        return (
+          <div className="tb-card hg-card" data-card="reminders">
+            <button className="tb-cap hg-cap-btn" onClick={() => open('reminders')}>
+              Reminders{due ? <span className="tb-cap-n">{due}</span> : null}
+            </button>
+            {list.length ? (
+              <ul className="hg-rows">
+                {list.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      className="hg-check"
+                      style={{ color: r.color || undefined }}
+                      aria-label={`Done: ${r.title}`}
+                      title="Mark done"
+                      onClick={() => void window.watson.completeReminder(r.title, r.id).then(loadRems)}
+                    />
+                    <span className="hg-row-main">{r.title}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="tb-card-main tb-quiet">{rems ? 'All done' : ' '}</div>
             )}
           </div>
-        )}
-        {!first && idea && (
-          <div className="tb-idea" key={idea.key}>
-            <button className="tb-idea-go" onClick={idea.act} title={idea.text}>
-              <Sparkle size={11} />
-              <span>{idea.text}</span>
-            </button>
-            <button className="tb-idea-x" onClick={idea.dismiss} aria-label="Not now" title="Not now">
-              <Close size={7} />
-            </button>
+        )
+      }
+      case 'focus': {
+        const t = s.timers.find((x) => x.kind === 'timer' && x.endsAt > now)
+        return (
+          <div className="tb-card hg-card hg-focus" data-card="focus">
+            <div className="tb-cap">{t ? (t.label ? t.label : 'Timer') : 'Focus'}</div>
+            {t ? (
+              <>
+                <div className="tb-card-main">
+                  <div className="tb-clock-time">{countdownText(t.endsAt - now)}</div>
+                </div>
+                <div className="hg-actions">
+                  <button className="tb-btn wide small" onClick={() => window.watson.cancelTimer(t.id)}>
+                    Stop
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="tb-card-main tb-quiet">One tap to focus</div>
+                <div className="hg-actions">
+                  <button className="tb-btn wide small main" onClick={() => window.watson.toolbox.startTimer(25)}>
+                    25 min
+                  </button>
+                  <button className="tb-btn wide small" onClick={() => window.watson.toolbox.startTimer(5)}>
+                    5
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-        )}
-      </div>
-    ),
-    weather:
-      weather && weather !== 'none' ? (
-        // Like the Mac's own weather widget: the sky's colour, the place, a big temperature, the sky and today's range.
-        <div className="tb-card tb-weather" data-card="weather" data-sky={skyOf(weather.now.code)} data-day={weather.now.isDay ? 'day' : 'night'}>
-          <div className="tb-wx-place">{weather.place}</div>
-          <div className="tb-temp">{Math.round(weather.now.temp)}°</div>
-          <div className="tb-wx-foot">
-            <WeatherIcon code={weather.now.code} isDay={weather.now.isDay} size={16} />
-            <span className="tb-wx-sky">{skyLabel(weather.now.code, weather.now.isDay)}</span>
-            <span className="tb-wx-range" aria-label={`High ${Math.round(weather.today.high)}°, low ${Math.round(weather.today.low)}°`}>
-              H:{Math.round(weather.today.high)}° L:{Math.round(weather.today.low)}°
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div className="tb-card tb-weather" data-card="weather">
-          <div className="tb-cap">Weather</div>
-          <div className="tb-card-main tb-quiet">{weather === 'none' ? 'Weather isn’t available' : ' '}</div>
-        </div>
-      ),
-    clock: (
-      <div className="tb-card tb-clock" data-card="clock">
-        <div className="tb-cap">{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
-        <div className="tb-card-main">
-          <div className="tb-clock-time">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}</div>
-          <div className="tb-sub">{d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}</div>
-        </div>
-        <div className="tb-foot">
-          <span className="tb-step">{s.glance.nextEvent && s.glance.nextEvent.start > now ? `${s.glance.nextEvent.title} · ${new Date(s.glance.nextEvent.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Nothing else today'}</span>
-        </div>
-      </div>
-    ),
+        )
+      }
+      case 'shelf': {
+        const files = s.shelf ?? []
+        return (
+          <button className="tb-card hg-card" data-card="shelf" onClick={() => open('shelf')}>
+            <div className="tb-cap">Shelf{files.length ? <span className="tb-cap-n">{files.length}</span> : null}</div>
+            {files.length ? (
+              <ul className="hg-rows">
+                {files.slice(0, span === 2 ? 3 : 2).map((f) => (
+                  <li key={f.path}>
+                    <KindBadge kind={f.kind} />
+                    <span className="hg-row-main">{f.name}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="tb-card-main tb-quiet">Drop files on the notch to keep them here</div>
+            )}
+          </button>
+        )
+      }
+      case 'clipboard': {
+        const c = clips?.[0]
+        return (
+          <button className="tb-card hg-card" data-card="clipboard" onClick={() => open('clipboard')}>
+            <div className="tb-cap">Clipboard</div>
+            <div className={`tb-card-main hg-clip${c ? '' : ' tb-quiet'}`}>{c ? c.text : 'Nothing copied yet'}</div>
+            {c && <div className="tb-foot"><span className="tb-time">{c.app ? `${c.app} · ` : ''}{agoShort(c.at, now)}</span></div>}
+          </button>
+        )
+      }
+      case 'alerts': {
+        const list = (alerts ?? []).slice(0, span === 2 ? 3 : 2)
+        return (
+          <button className="tb-card hg-card" data-card="alerts" onClick={() => open('alerts')}>
+            <div className="tb-cap">Notifications</div>
+            {list.length ? (
+              <ul className="hg-rows">
+                {list.map((a) => (
+                  <li key={a.key}>
+                    <AgentMark name={`src:${a.source}|${a.label}`} size={14} />
+                    <span className="hg-row-main">
+                      <b>{a.from || a.label}</b> {a.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="tb-card-main tb-quiet">{alerts ? 'Nothing new' : ' '}</div>
+            )}
+          </button>
+        )
+      }
+    }
   }
+
+  if (!grid) return <div className="hg" />
+  const free = GRID_UNITS - unitsOf(grid)
   return (
-    <div className="tb-home" ref={homeRef} title="Press and hold a card to move it">
-      {order.map((k) => (
-        <Fragment key={k}>{cards[k]}</Fragment>
-      ))}
+    <div className={`hg${editing ? ' editing' : ''}`}>
+      <button className="hg-edit" onClick={() => (setEditing((x) => !x), setPicking(false))}>
+        {editing ? 'Done' : 'Edit'}
+      </button>
+      <div className="hg-grid" ref={gridRef}>
+        {grid.map((g) => (
+          <motion.div
+            layout
+            key={g.id}
+            data-id={g.id}
+            className={`hg-cell span-${g.span}${dragId === g.id ? ' dragging' : ''}`}
+            transition={{ type: 'spring', visualDuration: 0.32, bounce: 0.12 }}
+            onPointerDown={(e) => down(e, g.id)}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+            onPointerLeave={() => hold.current && (clearTimeout(hold.current), (hold.current = null))}
+          >
+            {card(g.id, g.span)}
+            {editing && (
+              <>
+                <button className="hg-remove" aria-label={`Remove ${HOME_WIDGETS[g.id].name}`} title="Remove" onClick={() => save(removeWidget(grid, g.id))}>
+                  <Minus size={10} />
+                </button>
+                {canWiden(grid, g.id) && (
+                  <button className="hg-size" onClick={() => save(resizeWidget(grid, g.id))} title={g.span === 2 ? 'Make it a square' : 'Make it wide'}>
+                    {g.span === 2 ? 'Square' : 'Wide'}
+                  </button>
+                )}
+              </>
+            )}
+          </motion.div>
+        ))}
+        {editing && free > 0 && (
+          <button className="hg-add" onClick={() => setPicking(true)}>
+            <Plus size={14} />
+            <span>Add widget</span>
+          </button>
+        )}
+      </div>
+      {picking && (
+        <div className="hg-picker" role="dialog" aria-label="Add a widget">
+          <div className="hg-picker-head">
+            <b>Add a widget</b>
+            <button className="tb-btn small" onClick={() => setPicking(false)} aria-label="Close" title="Close">
+              <Close size={8} />
+            </button>
+          </div>
+          <div className="hg-picker-list">
+            {addable(grid).map((id) => (
+              <button
+                key={id}
+                className="hg-pick"
+                data-id={id}
+                onClick={() => {
+                  save(addWidget(grid, id, id === 'agenda' ? 2 : 1))
+                  setPicking(false)
+                }}
+              >
+                <b>{HOME_WIDGETS[id].name}</b>
+                <span>{WIDGET_ABOUT[id]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
+/** One line under each widget's name in the Add picker. */
+const WIDGET_ABOUT: Record<HomeWidget, string> = {
+  music: 'What’s playing, with controls',
+  ai: 'What your AIs are doing or just did',
+  weather: 'Here, now, and today’s high and low',
+  clock: 'The time and the date',
+  agenda: 'Your next events',
+  reminders: 'What’s due, to tick off',
+  focus: 'A 25-minute focus timer in one tap',
+  shelf: 'Files you kept on the shelf',
+  clipboard: 'The last thing you copied',
+  alerts: 'The latest notifications',
+}
 
-/** The Home cards' order (kept here between openings; settings are the saved copy). */
-let savedCards: ToolboxCard[] = cardOrder(undefined)
-
-/**
- * Press and hold a Home card (not on its buttons) for a moment, then drag it sideways: the others make room, and on
- * release it settles into its new place (saved). Esc while dragging puts everything back. DOM transforms only while
- * dragging, so nothing re-renders per move and nothing runs at rest.
- */
-function useCardDrag(ref: RefObject<HTMLDivElement | null>, onDrop: (order: ToolboxCard[]) => void) {
-  const drop = useRef(onDrop)
-  drop.current = onDrop
-  useEffect(() => {
-    const home = ref.current
-    if (!home) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let drag: { card: HTMLElement; key: ToolboxCard; x0: number; y0: number; id: number; lifted: boolean; cards: HTMLElement[]; lefts: number[]; centres: number[]; from: number; live: ToolboxCard[]; to: number; dx: number } | null = null
-    const keyOf = (el: HTMLElement) => el.dataset.card as ToolboxCard
-    const clear = () => {
-      for (const c of drag?.cards ?? []) {
-        c.style.transform = ''
-        c.classList.remove('lifted')
-      }
-      home.classList.remove('arranging')
-    }
-    const end = (commit: boolean) => {
-      clearTimeout(timer)
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('keydown', key, true)
-      const d = drag
-      drag = null
-      if (!d?.lifted) return
-      const changed = commit && d.live.join() !== d.cards.map(keyOf).join()
-      // No sliding back for the others: they already stand where the new order puts them.
-      home.classList.add('settling')
-      for (const c of d.cards) c.style.transform = ''
-      if (changed) drop.current(d.live)
-      // The dragged card glides from where it was let go into its slot.
-      const off = commit ? d.dx - (d.lefts[d.to] - d.lefts[d.from]) : d.dx
-      d.card.style.transform = `translateX(${off}px)`
-      void d.card.offsetWidth
-      home.classList.remove('settling', 'arranging')
-      d.card.classList.remove('lifted')
-      d.card.style.transform = ''
-    }
-    const lift = () => {
-      if (!drag) return
-      const cards = [...home.querySelectorAll<HTMLElement>(':scope > .tb-card[data-card]')]
-      const rects = cards.map((c) => c.getBoundingClientRect())
-      drag.cards = cards
-      drag.lefts = rects.map((r) => r.left)
-      drag.centres = rects.map((r) => r.left + r.width / 2)
-      drag.from = cards.indexOf(drag.card)
-      drag.to = drag.from
-      drag.live = cards.map(keyOf)
-      drag.lifted = true
-      home.classList.add('arranging')
-      drag.card.classList.add('lifted')
-      try {
-        drag.card.setPointerCapture(drag.id)
-      } catch {
-        /* a synthetic pointer (tests) can't be captured */
-      }
-    }
-    const move = (e: PointerEvent) => {
-      const d = drag
-      if (!d || e.pointerId !== d.id) return
-      const dx = e.clientX - d.x0
-      const dy = e.clientY - d.y0
-      if (!d.lifted) {
-        if (Math.hypot(dx, dy) > 6) end(false)
-        return
-      }
-      e.preventDefault()
-      // The card stays within the row (past either end it would be clipped by the island).
-      const dxIn = Math.max(d.lefts[0] - d.lefts[d.from], Math.min(d.lefts[d.lefts.length - 1] - d.lefts[d.from], dx))
-      d.dx = dxIn
-      d.to = nearestSlot(d.centres, d.centres[d.from] + dxIn)
-      d.live = moveCard(d.cards.map(keyOf), d.key, d.to)
-      d.card.style.transform = `translate(${dxIn}px, ${Math.max(-6, Math.min(6, dy * 0.15))}px)`
-      d.cards.forEach((c, i) => {
-        if (c === d.card) return
-        c.style.transform = `translateX(${d.lefts[d.live.indexOf(keyOf(c))] - d.lefts[i]}px)`
-      })
-    }
-    const up = (e: PointerEvent) => drag && e.pointerId === drag.id && end(true)
-    const cancel = () => end(false)
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !drag?.lifted) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      end(false)
-    }
-    const down = (e: PointerEvent) => {
-      if (e.button !== 0 || drag) return
-      const t = e.target as HTMLElement
-      if (t.closest('button, a, input, textarea, select, [role="button"]')) return
-      const card = t.closest<HTMLElement>('.tb-card[data-card]')
-      if (!card || card.parentElement !== home) return
-      drag = { card, key: keyOf(card), x0: e.clientX, y0: e.clientY, id: e.pointerId, lifted: false, cards: [], lefts: [], centres: [], from: 0, live: [], to: 0, dx: 0 }
-      timer = setTimeout(lift, 380)
-      window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', up)
-      window.addEventListener('pointercancel', cancel)
-      window.addEventListener('keydown', key, true)
-    }
-    home.addEventListener('pointerdown', down)
-    return () => {
-      home.removeEventListener('pointerdown', down)
-      clear()
-      end(false)
-    }
-  }, [ref])
+const clockTime = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+/** "24:59" / "1:02:03" for a running timer. */
+function countdownText(ms: number): string {
+  const t = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  const sec = String(t % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
 
 // ---------- AI work ----------

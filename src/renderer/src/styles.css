@@ -22878,11 +22878,6 @@ html[data-appearance='glass'] .island:not(.notch)[data-mode='toolbox'] {
 }
 
 /* Home: four cards in a row. */
-.tb-home {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
 .tb-controls {
   display: flex;
   align-items: center;
@@ -24014,39 +24009,6 @@ button.tb-row:hover,
 }
 .tb-wx-range {
   font-variant-numeric: tabular-nums;
-}
-
-/* Toolbox Home: press and hold a card, then drag it sideways. The others slide to make room; the card settles on
-   release. Transitions only (nothing runs at rest). */
-.tb-home > .tb-card {
-  transition:
-    transform 0.26s cubic-bezier(0.32, 0.72, 0, 1),
-    scale 0.2s ease,
-    box-shadow 0.2s ease;
-  touch-action: none;
-}
-.tb-home.arranging > .tb-card {
-  cursor: grabbing;
-  user-select: none;
-}
-.tb-home > .tb-card.lifted {
-  z-index: 2;
-  scale: 1.04;
-  cursor: grabbing;
-  transition:
-    scale 0.2s ease,
-    box-shadow 0.2s ease;
-  box-shadow:
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
-    0 12px 28px rgba(0, 0, 0, 0.5);
-}
-.tb-home.settling > .tb-card {
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tb-home > .tb-card {
-    transition: none;
-  }
 }
 
 /* ---- Today: any widget at any size, and sections of your own ---- */
@@ -28844,9 +28806,6 @@ html[data-appearance='glass'] .satellite {
 .toolbox.home-cards::before {
   display: none;
 }
-.toolbox.home-cards .tb-home {
-  height: 200px;
-}
 
 /* The panel, well framed: a narrow even margin on every page (the old column math was for a big resizable window and
    left wide empty borders), the bottom row (dock + Ask) as one strip, and no scrolling on pages that fit. */
@@ -28941,9 +28900,6 @@ html[data-appearance='glass'] .satellite {
 .tb-rem-counts .late b {
   color: #ff9f0a;
 }
-.toolbox.home-cards .tb-home {
-  height: 214px;
-}
 .home-main[data-tab='handoffs'] .home-empty {
   padding: 8px 0 4px;
 }
@@ -28959,9 +28915,7 @@ html[data-appearance='glass'] .satellite {
   min-height: 0;
   margin: 14px 0 4px;
 }
-.home-scroll.fit .toolbox.home-cards .tb-home {
-  height: 100%;
-}
+
 /* The AI work card when nothing runs: the last few things your AIs finished, then one suggestion that fits now. */
 .tb-ai-recent {
   justify-content: flex-start;
@@ -29061,4 +29015,308 @@ html[data-appearance='glass'] .satellite {
 .home-main .home-empty .empty-hint {
   font-size: 12px;
   color: var(--label-3);
+}
+
+/* Today's widget grid (HomeTab in Toolbox.tsx, rules in shared/homeGrid.ts): 4 columns × 2 equal rows filling the page,
+   squares and wide ones. Edit: a quiet "Edit" in the corner (or hold a card); cards then show − and Square/Wide, can be
+   dragged, and empty room shows "Add widget". */
+.hg {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+.hg-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 10px;
+  height: 100%;
+}
+.hg-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  touch-action: none;
+}
+.hg-cell.span-2 {
+  grid-column: span 2;
+}
+.hg-cell > .tb-card {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+}
+button.tb-card.hg-card {
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.hg-card {
+  gap: 6px;
+}
+.hg-cap-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.hg-rows {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+  overflow: hidden;
+}
+.hg-rows li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--label);
+}
+.hg-rows li > i {
+  flex: none;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+}
+.hg-row-main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hg-row-main b {
+  font-weight: 600;
+}
+.hg-check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.hg-check:hover {
+  background: color-mix(in srgb, currentColor 30%, transparent);
+}
+.hg-clip {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.4;
+  justify-content: flex-start;
+}
+.hg-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.hg-focus .tb-clock-time {
+  font-variant-numeric: tabular-nums;
+}
+/* Edit: a quiet word in the corner above the grid (shown on hover), "Done" while editing. */
+.hg-edit {
+  position: absolute;
+  top: -24px;
+  right: 2px;
+  z-index: 2;
+  height: 20px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--label-2);
+  font: 600 11px/20px var(--font, inherit);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s, background 0.2s, color 0.2s;
+}
+.hg:hover .hg-edit,
+.hg.editing .hg-edit,
+.hg-edit:focus-visible {
+  opacity: 1;
+}
+.hg-edit:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--label);
+}
+.hg.editing .hg-edit {
+  background: rgba(var(--accent-rgb), 0.85);
+  color: #fff;
+}
+.hg.editing .hg-cell {
+  cursor: grab;
+}
+.hg.editing .hg-cell > .tb-card {
+  pointer-events: none;
+  animation: hg-jiggle 0.5s ease-in-out 1;
+}
+.hg-cell.dragging {
+  z-index: 10;
+  cursor: grabbing;
+  transition: none;
+}
+.hg-cell.dragging > .tb-card {
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5);
+}
+@keyframes hg-jiggle {
+  30% {
+    transform: rotate(-0.8deg);
+  }
+  70% {
+    transform: rotate(0.8deg);
+  }
+}
+.hg-remove {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #3a3a3e;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), inset 0 0 0 0.5px rgba(255, 255, 255, 0.2);
+  color: #fff;
+  cursor: pointer;
+}
+.hg-remove:hover {
+  background: #ff453a;
+}
+.hg-size {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font: 600 10.5px/20px var(--font, inherit);
+  cursor: pointer;
+}
+.hg-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--label-2);
+  font: 500 12px/1 var(--font, inherit);
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+.hg-add:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--label);
+}
+/* The Add picker: a small sheet over the grid, one row per widget not on it yet. */
+.hg-picker {
+  position: absolute;
+  inset: 8% 18%;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(28, 28, 31, 0.97);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+.hg-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.hg-picker-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.hg-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.hg-pick:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.hg-pick b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.hg-pick span {
+  font-size: 11.5px;
+  color: var(--label-2);
+}
+/* The Ask box's mic: small and quiet beside Send; lit while it listens. */
+.ask-mic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.42);
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.ask-mic:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+}
+.ask-mic.on {
+  background: rgba(var(--accent-rgb), 0.22);
+  color: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hg.editing .hg-cell > .tb-card {
+    animation: none;
+  }
 }

@@ -662,6 +662,8 @@ export type Settings = {
   clickOpens?: 'type' | 'talk'
   /** The toolbox's Home cards in the order you put them (long-press and drag). */
   toolboxCards?: string[]
+  /** Today's widget grid (shared/homeGrid.ts): up to 8 squares, each widget a square or wide. Replaces toolboxCards. */
+  homeGrid?: { id: string; span: number }[]
   /** The teleprompter's reading speed (1.0× ≈ 140 words a minute; 0.5–3). */
   prompterSpeed: number
   inputMode: InputMode
