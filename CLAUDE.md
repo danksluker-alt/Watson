@@ -1803,3 +1803,15 @@
   (min-width 0, ellipsis: a long coding step once widened one desk), not stretched. Personal agents: two columns (cards |
   a compact "Add another" list). Closing in notch style: an even ease-in-out fold (~0.54 s); main hands back to the resting
   notch at 560 ms and hides at 620 ms (an agent's chat waits 580 ms for the fold).
+- Panel height per page (`src/shared/panelSize.ts` `pageHeight`, tests/panelSize.test.ts; PANEL_W/PANEL_H live there): Home
+  sets `--ph`; growing = IPC `home:height` first (main `homePageH`, `attachHome`, `reshadow`) then the CSS height glide
+  (0.46 s); shrinking = the glide first, the window after 470 ms. A new dashboard starts at PANEL_H. The notch's tab is
+  exactly the notch's depth (`--tab-h` = `notchDepth(bar).rest`) and its grow keyframe starts at the hovered notch's size.
+  `sendAttached` lays the page out by position even while hidden (a prewarmed panel was laid out as a pill and switched
+  mid-open = the jump); `on` for the overlay still needs it visible. ⌥T/openWindow on a visible but unfocused panel only
+  brings it forward (replaying the grow was a blink). Inside the panel opening/closing/page switches only fade (no slide,
+  blur or scale: the grid's `layout` motion read the in-between boxes and hopped; `layoutDependency` = the grid's ids/spans).
+  Today's grid: press and hold (420 ms, anywhere, even a button card) = `.hg-menu` (Change… for gallery widgets, Wide/
+  Square, Move and edit, Add, Remove), the pointer is captured at the hold so moving on drags; right-click = the menu; a hold
+  swallows only its own click. Soft light: plain cards get a top radial light, the lit dock item a glow, the notch panel a
+  hairline on its lower rim (never the top).

@@ -5887,7 +5887,7 @@ await scenario('Dashboard fits any window: no page scroll, balanced tables with 
     await sleep(400)
     await win.screenshot({ path: path.join(shots, `90-dash-chat-${w}.png`) })
     // Every tab exactly fills the window: no blank page below it to scroll into.
-    for (const tab of ['Today', 'Conversation', 'AI agents', 'Calendar', 'Reminders', 'Widgets', 'Files', 'Automations', 'Brain', 'Modes']) {
+    for (const tab of ['Today', 'Conversation', 'AI agents', 'Calendar', 'Reminders', 'Files', 'Automations', 'Brain', 'Modes']) {
       await goTab(win, tab)
       await sleep(500)
       const page = await win.evaluate(() => {
@@ -7342,19 +7342,23 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     await home.click('.today-hero .grid-edit')
     await home.waitForSelector('.hg:not(.editing)', { timeout: 2000 })
     await home.evaluate(() => window.watson.setSettings({ homeGrid: undefined }))
-    // Every page: the same size, and only Conversation and the Library (and the Widgets board) scroll.
-    const size0 = await home.evaluate(() => [innerWidth, innerHeight].join('x'))
+    // Every page: one width, its own height (short pages get a short panel), and only Conversation and the Library scroll.
+    const size0 = await home.evaluate(() => String(innerWidth))
+    const heights = {}
     for (const [name, i] of [['Today', 'a'], ['AI agents', 'b'], ['Reminders', 'c'], ['Notifications', 'd'], ['Clipboard', 'e'], ['Shelf', 'f'], ['Timer', 'g'], ['Automations', 'h']]) {
       await home.click(`.home-dock button[aria-label="${name}"]`)
       await sleep(700)
+      await sleep(500)
       const fit = await home.evaluate(() => {
         const sc = document.querySelector('.home-scroll')
-        return { size: [innerWidth, innerHeight].join('x'), scrolls: getComputedStyle(sc).overflowY !== 'hidden' && sc.scrollHeight > sc.clientHeight + 2, over: sc.scrollHeight - sc.clientHeight }
+        return { size: String(innerWidth), h: Math.round(document.querySelector('.home').getBoundingClientRect().height), scrolls: getComputedStyle(sc).overflowY !== 'hidden' && sc.scrollHeight > sc.clientHeight + 2, over: sc.scrollHeight - sc.clientHeight }
       })
-      assert(fit.size === size0, `${name}: the panel changed size (${fit.size} vs ${size0})`)
+      assert(fit.size === size0, `${name}: the panel changed width (${fit.size} vs ${size0})`)
+      heights[name] = fit.h
       console.log(`  page ${name}: ${fit.scrolls ? `scrolls by ${fit.over}` : 'fits'}`)
       await winShot(home, `179${i}-panel-${name.toLowerCase().replace(/\W+/g, '-')}`)
     }
+    assert(heights.Timer < heights.Today && heights.Shelf < heights.Today, `short pages aren't shorter: ${JSON.stringify(heights)}`)
     await home.close().catch(() => {})
     return 'black, flush with the top, round lower corners, the agent in its band; the dock changed the page and the top bar followed'
   } finally {

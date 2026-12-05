@@ -16,6 +16,7 @@ import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
 import { Mascot } from './components/Mascot'
 import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
+import { pageHeight } from '@shared/panelSize'
 import { ToolPage, type ToolPageKey } from './Toolbox'
 import { TabDoors } from './TabDoors'
 import { pillWidth, useLive } from './pill'
@@ -388,6 +389,8 @@ export function HomePage() {
   // is exactly as wide (doorRoom), so the hand-over between the two never changes the notch's width.
   const tabAgents = tabNotch && tabRound ? (st?.partners ?? []) : []
   const tabDoors = st ? doorRoom(tabAgents.length, tabRealNotch, tabWidths.rest, tabHousing, notchCorners(notchBase(st.layout)).rest) : 0
+  // The notch's own depth (the tab is drawn exactly as deep, so the hand-over from the notch never changes its height).
+  const tabDepth = notchDepth(st?.layout.bar).rest
   const tabDoorSize = Math.round((tabRealNotch ? 22 : notchFace(notchDepth(st?.layout.bar).rest)) * 0.9)
   const tabW = tabNotch && tabRound ? tabWidths.rest + tabDoors : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0), tabRealNotch ? tabWidths.rest : 0)
   // You tapped the tab (or called Watson) with the dashboard open: the island opens from the tab's own spot, so the
@@ -396,6 +399,22 @@ export function HomePage() {
   const [h, setH] = useState<HistoryData>({ turns: [], jobs: [] })
   const [s, setS] = useState<UIState | null>(null)
   const [tab, setTabRaw] = useState<Tab>('today')
+  // The panel's height follows the page (short pages get a short panel). Taller: the window grows first, then the
+  // panel glides down to it; shorter: the panel glides up first, then the window shrinks (nothing ever clips or jumps).
+  const targetH = pageHeight(tab)
+  const [panelH, setPanelH] = useState(targetH)
+  useEffect(() => {
+    if (targetH === panelH) return
+    if (targetH > panelH) {
+      window.watson.homeHeight(targetH)
+      const r = requestAnimationFrame(() => requestAnimationFrame(() => setPanelH(targetH)))
+      return () => cancelAnimationFrame(r)
+    }
+    setPanelH(targetH)
+    const t = setTimeout(() => window.watson.homeHeight(targetH), 470)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetH])
   // Widgets live on Today now: "widgets" (Watson's words, an old link) opens Today with its grid in edit.
   const setTab = (t: Tab) => {
     if (t !== 'widgets') return setTabRaw(t)
@@ -590,7 +609,7 @@ export function HomePage() {
     <div
       className={`home-frame${animClass}${tabTalking ? ' talking' : ''}`}
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
-      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px` } as React.CSSProperties}
+      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px`, '--ph': `${panelH}px`, '--tab-h': `${tabDepth}px` } as React.CSSProperties}
     >
       {/* A notch's flared shoulders where it meets the screen's top edge. */}
       <span className="home-notch-flare left" aria-hidden />

@@ -245,6 +245,8 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   }, [editing, picking, gallery, editingWidget])
 
   const [menu, setMenu] = useState<{ id: GridItem['id']; x: number; y: number } | null>(null)
+  // A press still waiting to become a hold never fires after the grid is gone.
+  useEffect(() => () => void (hold.current && clearTimeout(hold.current)), [])
   // Esc closes a card's menu.
   useEffect(() => {
     if (!menu) return
@@ -322,6 +324,8 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   const up = (e: React.PointerEvent) => {
     if (hold.current) clearTimeout(hold.current)
     hold.current = null
+    // A hold swallows the click it ends with; if no click comes, the next real one isn't swallowed by mistake.
+    if (press.current?.held) setTimeout(() => (swallowClick.current = false), 60)
     press.current = null
     const g = dragging.current
     dragging.current = null

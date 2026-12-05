@@ -29948,3 +29948,90 @@ button.tb-card.hg-card {
     animation: none;
   }
 }
+
+/* The panel's height follows the page (Home.tsx --ph): it glides, calmly, to the new height. */
+.home-frame > .home {
+  height: var(--ph, 580px);
+  max-height: var(--ph, 580px);
+  transition: height 0.46s cubic-bezier(0.32, 0.72, 0, 1), max-height 0.46s cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* The notch's tab is exactly as deep as the notch (no change of height when the notch hands over to it), and it starts
+   at the hovered notch's size (you click a hovered notch), easing to rest as the panel grows under it. */
+.home-frame[data-attached='notch'] .home-tab {
+  height: var(--tab-h, 32px);
+  padding-bottom: 0;
+}
+@keyframes home-tab-in-notch {
+  from {
+    --tr: 15px;
+    --sh: 0;
+    --tab-bg: #000;
+    width: calc(var(--tab) + 12px);
+    height: calc(var(--tab-h, 32px) + 4px);
+  }
+}
+/* Opening, the Apple way: one smooth curve, wide and tall together (height a beat behind). */
+.home-frame[data-attached='notch'] > .home.emerge {
+  animation:
+    home-w 0.52s cubic-bezier(0.32, 0.72, 0, 1) both,
+    home-h 0.6s 0.04s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.home-frame[data-attached='notch'].emerge .home-tab {
+  animation: home-tab-in-notch 0.36s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* Switching pages: a quiet cross-fade (no slide, no blur, so nothing seems to blink or jump). */
+@keyframes page-fade-in {
+  from {
+    opacity: 0.25;
+  }
+}
+.home-main .home-scroll,
+.home-main[data-dir='prev'] .home-scroll {
+  animation: page-fade-in 0.22s cubic-bezier(0.33, 0, 0.2, 1);
+}
+.today-hero h1,
+.today-hero p {
+  animation: page-fade-in 0.3s cubic-bezier(0.33, 0, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-frame > .home {
+    transition: none;
+  }
+  .home-main .home-scroll,
+  .today-hero h1,
+  .today-hero p {
+    animation: none;
+  }
+}
+
+/* Premium, softly lit: a gentle light from above inside every plain card (coloured ones keep their own), a faint glow
+   on the dock's lit place, and a hairline of light along the panel's lower rim (never at its top: it's the screen's edge). */
+.home-main .tb-card:not(.tb-weather):not(.hg-news):not(.hg-focus):not(.tb-music) {
+  background-image: radial-gradient(130% 90% at 50% -10%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 60%);
+}
+.home-dock button.on {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 0 14px rgba(var(--accent-rgb), 0.28);
+}
+.home-frame[data-attached='notch'] > .home {
+  box-shadow: inset 0 -0.5px 0 rgba(255, 255, 255, 0.1);
+}
+.home-bottom .home-ask:focus-within {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 0 18px rgba(var(--accent-rgb), 0.22);
+}
+.hg-cell > .tb-card {
+  transition: box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hg:not(.editing) .hg-cell:hover > .tb-card {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.home-frame[data-attached] > .home,
+.home-frame[data-attached='notch'] > .home {
+  height: var(--ph, 580px);
+  max-height: var(--ph, 580px);
+}

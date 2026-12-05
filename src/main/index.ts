@@ -75,6 +75,7 @@ import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
 import { routines } from './routines'
 import { runRoutineSteps } from './brief'
+import { PANEL_H, PANEL_MIN_H, PANEL_W } from '@shared/panelSize'
 import { headlines } from './news'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
 import { applyFixes, healthBlock } from './tuneup'
@@ -300,9 +301,9 @@ const HOME_TOP = 30
  * The panel's one size, the same on every page (owner's ask: well framed, no empty space, no jumping between pages).
  * A notch's window is 28 pt wider for its shoulders; a pill's is HOME_TOP taller for its tab.
  */
-const PANEL_W = 820
-const PANEL_H = 580
-const panelSize = (notch: boolean) => ({ width: PANEL_W + (notch ? 28 : 0), height: PANEL_H + (notch ? 0 : HOME_TOP) })
+/** The page's own height (shared/panelSize.ts pageHeight), told by the page as you switch: the window follows it. */
+let homePageH = PANEL_H
+const panelSize = (notch: boolean) => ({ width: PANEL_W + (notch ? 28 : 0), height: homePageH + (notch ? 0 : HOME_TOP) })
 
 /**
  * Where the dashboard hangs from the pill. A pill or circle: the dashboard's top edge lines up with the
@@ -1564,7 +1565,9 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
         win.focus()
         if (!INVISIBLE) app.focus({ steal: true })
       }
-      if (!win.isVisible() || !win.isFocused()) {
+      // Hidden: it grows out of the notch again. Already showing (just not in front): it only comes forward; replaying the
+      // grow there folded it to the notch for a frame (a blink).
+      if (!win.isVisible()) {
         attachHome(win)
         win.webContents.send('home:emerge')
         emergeHome(win, front)
@@ -1572,6 +1575,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     }
     return
   }
+  // A new dashboard opens on Today: full height.
+  homePageH = PANEL_H
   homeWin = makeWindow('home', {
     ...panelSize(getSettings().pillShape === 'notch'),
     // One size for every page: not resizable (it's part of the notch, or hangs from the pill).
@@ -7988,6 +7993,15 @@ function registerIpc() {
     } catch {
       return []
     }
+  })
+  // The page changed height (a shorter page, or back to a tall one): the window grows before the page's own glide, or
+  // shrinks after it (the page times that), its top staying on the notch or under the pill.
+  ipcMain.on('home:height', (e, h: unknown) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win || win !== homeWin || win.isDestroyed() || typeof h !== 'number') return
+    homePageH = Math.max(PANEL_MIN_H, Math.min(PANEL_H, Math.round(h)))
+    attachHome(win)
+    reshadow(win, 520)
   })
   ipcMain.on('desk:window', (_e, deskId: unknown) => typeof deskId === 'string' && deskId && openComputer(deskId.slice(0, 80)))
   ipcMain.on('desk:show', (e, deskId: unknown, r: unknown) => {

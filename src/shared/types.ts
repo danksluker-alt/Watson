@@ -1157,6 +1157,8 @@ export type WatsonAPI = {
   openComputer: (desk: string) => void
   /** A few top headlines for Today's News widget. */
   homeNews: () => Promise<{ title: string; url: string; source: string; at: number }[]>
+  /** The dashboard page's height (the window follows it). */
+  homeHeight: (h: number) => void
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void
