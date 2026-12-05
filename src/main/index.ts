@@ -75,6 +75,7 @@ import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
 import { routines } from './routines'
 import { runRoutineSteps } from './brief'
+import { headlines } from './news'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
 import { applyFixes, healthBlock } from './tuneup'
 // ---- Reliability and interaction: approvals, outcomes, modes, hold to talk, durable hand-offs ----
@@ -300,7 +301,7 @@ const HOME_TOP = 30
  * A notch's window is 28 pt wider for its shoulders; a pill's is HOME_TOP taller for its tab.
  */
 const PANEL_W = 820
-const PANEL_H = 520
+const PANEL_H = 580
 const panelSize = (notch: boolean) => ({ width: PANEL_W + (notch ? 28 : 0), height: PANEL_H + (notch ? 0 : HOME_TOP) })
 
 /**
@@ -7976,6 +7977,14 @@ function registerIpc() {
     const rect = o && { x: n(o.x), y: n(o.y), width: n(o.width), height: n(o.height) }
     return rect && Object.values(rect).every((v) => !Number.isNaN(v)) && rect.width > 40 && rect.height > 40 ? rect : null
   }
+  // Today's News widget: a few top headlines from the free newsroom feeds (the same as the daily brief's), no model call.
+  ipcMain.handle('home:news', async () => {
+    try {
+      return (await headlines(['top'], ['bbc', 'npr', 'guardian'], 4)).map((h) => ({ title: h.title, url: h.url, source: h.source, at: h.at }))
+    } catch {
+      return []
+    }
+  })
   ipcMain.on('desk:window', (_e, deskId: unknown) => typeof deskId === 'string' && deskId && openComputer(deskId.slice(0, 80)))
   ipcMain.on('desk:show', (e, deskId: unknown, r: unknown) => {
     const rect = deskRect(r)

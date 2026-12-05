@@ -29139,7 +29139,7 @@ button.tb-card.hg-card {
 .hg.editing .hg-cell {
   cursor: grab;
 }
-.hg.editing .hg-cell > .tb-card {
+.hg.editing .hg-cell > :not(button) {
   pointer-events: none;
   animation: hg-jiggle 0.5s ease-in-out 1;
 }
@@ -29605,4 +29605,225 @@ button.tb-card.hg-card {
 }
 .today-hero .hero-tools + .tstack {
   margin-left: 6px;
+}
+/* The grid fills the rest of Today (no empty band under it), so its cards come out close to square. */
+.home-scroll.fit .toolbox.home-cards {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+.home-scroll.fit .toolbox.home-cards > .hg {
+  flex: 1;
+  height: auto;
+}
+/* Now playing: the title and artist keep their own room under the cover (the cover never covers them). */
+.hg .tb-music-text {
+  flex: none;
+  min-height: 36px;
+  overflow: hidden;
+}
+.hg .tb-song,
+.hg .tb-music-text .tb-sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A gallery widget (stocks, notes, a website…) in a grid cell: its own card, filling the cell. */
+.hg-cell > :not(button):not(.tb-card) {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.hg-cell .today-widget,
+.hg-cell .widget-card {
+  height: 100%;
+}
+.hg-pick.more {
+  grid-column: 1 / -1;
+  background: rgba(var(--accent-rgb), 0.14);
+}
+.hg-pick.more:hover {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+/* No glow under the panel's top edge: as part of the notch it must read as one piece with the screen's edge. */
+.tool-page.toolbox::before,
+.toolbox.home-cards::before {
+  display: none;
+}
+.home-frame[data-attached='notch'] .home-top,
+.home-frame[data-attached='notch'] .home-main {
+  box-shadow: none;
+  border: 0;
+}
+.home-frame[data-attached='notch'] .home-head::after {
+  display: none;
+}
+/* The notch's tab while the panel grows: no ring around it (it read as a lit seam at the top). */
+.home-frame[data-attached='notch'].emerge .home-tab,
+.home-frame[data-attached='notch'].fold .home-tab {
+  animation-name: home-tab-in-notch;
+}
+@keyframes home-tab-in-notch {
+  from {
+    --tr: 14px;
+    --sh: 0;
+    --tab-bg: #000;
+  }
+}
+
+/* The day card: the weekday in red, a big date, the time beside it, and what's next today with its colour. */
+.hg-day {
+  gap: 0;
+}
+.hg-day-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.hg-day-name {
+  color: #ff453a;
+  font: 700 11.5px/1.2 var(--font, inherit);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.hg-day-time {
+  color: var(--label-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.hg-day-num {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  font: 300 64px/1 var(--display);
+  letter-spacing: -2px;
+  color: #fff;
+}
+.hg-day-next {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--label);
+}
+.hg-day-next i {
+  flex: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #ff453a;
+}
+.hg-day-next span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hg-day-next b {
+  font-weight: 600;
+  color: var(--label-2);
+}
+/* The News card: Apple-News-like warm red, the top headline big and white, its source below. */
+.tb-card.hg-news {
+  background: linear-gradient(155deg, #ff375f 0%, #e0203f 45%, #9c1530 100%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  gap: 8px;
+}
+.hg-news-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 12px/1 var(--font, inherit);
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.92);
+}
+.hg-news-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: #fff;
+  color: #e0203f;
+  font: 800 11px/1 var(--font, inherit);
+}
+.hg-news-top {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  text-align: left;
+  font: 650 15px/1.3 var(--display);
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hg-news-top:hover {
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.5);
+}
+.hg-news-more {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hg-news-more button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 12px/1.3 var(--font, inherit);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.hg-news-src {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+}
+.hg-news-quiet {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12.5px;
+}
+/* Focus: a deep indigo card with a soft ring; while a timer runs, its time in big numbers. */
+.tb-card.hg-focus {
+  background: linear-gradient(160deg, #2b2f6b 0%, #1a1c45 60%, #121330 100%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+}
+.tb-card.hg-focus .tb-cap {
+  color: rgba(200, 205, 255, 0.85);
+}
+.hg-focus-ring {
+  display: grid;
+  place-items: center;
+}
+.hg-focus-ring span {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 4px solid rgba(140, 150, 255, 0.35);
+  border-top-color: #8c96ff;
+}
+.tb-card.hg-focus .tb-btn.main {
+  background: #6e78ff;
+  color: #fff;
+}
+/* The full gallery opened from Today sits above the panel's bottom row. */
+.wg-back {
+  z-index: 90;
 }

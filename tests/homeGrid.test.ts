@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addable, addWidget, canWiden, cleanGrid, DEFAULT_GRID, GRID_UNITS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf } from '../src/shared/homeGrid.ts'
+import { addable, addGalleryWidget, addWidget, canWiden, cleanGrid, DEFAULT_GRID, GRID_UNITS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf } from '../src/shared/homeGrid.ts'
 
 test('the default fills two rows of four', () => {
   assert.equal(unitsOf(DEFAULT_GRID), GRID_UNITS)
@@ -34,4 +34,15 @@ test('add, remove, resize and move', () => {
   assert.ok(canWiden(g, 'music') && !canWiden(g, 'focus'))
   assert.deepEqual(moveWidget(g, 'clock', 0).map((x) => x.id).slice(0, 2), ['clock', 'music'])
   assert.equal(nearestCard([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }], { x: 10, y: 90 }), 2)
+})
+
+test('any gallery widget (a stock, a note…) joins the grid with its settings', () => {
+  let g = removeWidget(DEFAULT_GRID, 'agenda')
+  g = addGalleryWidget(g, { kind: 'stock', params: { symbol: 'AAPL' } }, 2, 'w:1')
+  assert.deepEqual(g.at(-1), { id: 'w:1', span: 2, widget: { kind: 'stock', params: { symbol: 'AAPL' } } })
+  assert.equal(addGalleryWidget(g, { kind: 'notes', params: {} }, 1, 'w:2'), g)
+  const kept = cleanGrid([...g, { id: 'w:bad' }, { id: 'w:3', span: 1, widget: { kind: 'notes', params: { note: 'x', n: 4 } } }])
+  assert.deepEqual(kept.find((x) => x.id === 'w:1')?.widget, { kind: 'stock', params: { symbol: 'AAPL' } })
+  assert.ok(!kept.some((x) => x.id === 'w:bad' || x.id === 'w:3'))
+  assert.ok(canWiden(removeWidget(g, 'w:1'), 'news'))
 })

@@ -2,8 +2,10 @@
 // Shelf, Timer, Prompter). Everything here is read locally; nothing calls the model. Pure rules (filters, groupings) are
 // in shared/toolbox.ts.
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { WidgetCard } from './TodayCards'
+import { WidgetGallery } from './WidgetGallery'
 import { motion } from 'motion/react'
-import { addable, addWidget, canWiden, cleanGrid, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
+import { addable, addGalleryWidget, addWidget, canWiden, cleanGrid, isGallery, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
 import type { CalEvent, HistoryData, HistoryTurn, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
@@ -154,6 +156,8 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
   const [grid, setGrid] = useState<GridItem[] | null>(null)
   const [editing, setEditing] = useState(false)
   const [picking, setPicking] = useState(false)
+  // The full widget gallery (every widget the old Widgets page had: stocks, notes, websites, desktop widgets…).
+  const [gallery, setGallery] = useState(false)
   useEffect(() => {
     let on = true
     void window.watson.getSettings().then((st) => on && setGrid(cleanGrid(st.homeGrid, st.toolboxCards)))
@@ -188,6 +192,15 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
   const [rems, setRems] = useState<Reminder[] | null>(null)
   const [clips, setClips] = useState<ToolboxClip[] | null>(null)
   const [alerts, setAlerts] = useState<ToolboxAlert[] | null>(null)
+  const [news, setNews] = useState<{ title: string; url: string; source: string; at: number }[] | null>(null)
+  useEffect(() => {
+    if (!has('news')) return
+    const load = () => void window.watson.homeNews().then(setNews).catch(() => setNews([]))
+    load()
+    // Fresh headlines every 15 minutes while Today is open.
+    const t = setInterval(load, 15 * 60_000)
+    return () => clearInterval(t)
+  }, [has('news')])
   const loadRems = useCallback(() => void window.watson.todayReminders().then((r) => setRems(r.items)).catch(() => setRems([])), [])
   useEffect(() => void (has('agenda') && window.watson.todayEvents(2).then((r) => setEvents(r.events)).catch(() => setEvents([]))), [has('agenda')])
   useEffect(() => void (has('reminders') && loadRems()), [has('reminders'), loadRems])
@@ -208,19 +221,20 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      if (picking) setPicking(false)
+      if (gallery) setGallery(false)
+      else if (picking) setPicking(false)
       else setEditing(false)
     }
     window.addEventListener('keydown', k, true)
     return () => window.removeEventListener('keydown', k, true)
-  }, [editing, picking])
+  }, [editing, picking, gallery])
 
   // Dragging while editing: the card follows the pointer; let go over another card's place and it moves there.
   const gridRef = useRef<HTMLDivElement>(null)
-  const dragging = useRef<{ id: HomeWidget; x: number; y: number; el: HTMLElement } | null>(null)
-  const [dragId, setDragId] = useState<HomeWidget | null>(null)
+  const dragging = useRef<{ id: GridItem['id']; x: number; y: number; el: HTMLElement } | null>(null)
+  const [dragId, setDragId] = useState<GridItem['id'] | null>(null)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const down = (e: React.PointerEvent, id: HomeWidget) => {
+  const down = (e: React.PointerEvent, id: GridItem['id']) => {
     if ((e.target as HTMLElement).closest('button, input, a')) return
     if (!editing) {
       // Press and hold a card: editing starts (like the Home Screen).
@@ -328,16 +342,30 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
             <div className="tb-card-main tb-quiet">{weather === 'none' ? 'Weather isn’t available' : ' '}</div>
           </div>
         )
-      case 'clock':
+      case 'clock': {
+        // The day, like the Calendar app's icon: the weekday in red, a big date, the time, and what's next today.
+        const ne = s.glance.nextEvent && s.glance.nextEvent.start > now ? s.glance.nextEvent : null
         return (
-          <div className="tb-card tb-clock" data-card="clock">
-            <div className="tb-cap">{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
-            <div className="tb-card-main">
-              <div className="tb-clock-time">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}</div>
-              <div className="tb-sub">{d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}</div>
+          <button className="tb-card hg-card hg-day" data-card="clock" onClick={() => open('calendar')}>
+            <div className="hg-day-top">
+              <span className="hg-day-name">{d.toLocaleDateString(undefined, { weekday: 'long' })}</span>
+              <span className="hg-day-time">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
             </div>
-          </div>
+            <div className="hg-day-num">{d.getDate()}</div>
+            <div className="hg-day-next">
+              {ne ? (
+                <>
+                  <i aria-hidden />
+                  <span>{ne.title}</span>
+                  <b>{clockTime(ne.start)}</b>
+                </>
+              ) : (
+                <span className="tb-quiet">{d.toLocaleDateString(undefined, { month: 'long' })} · nothing else today</span>
+              )}
+            </div>
+          </button>
         )
+      }
       case 'agenda': {
         const next = (events ?? []).filter((e) => e.end > now).sort((a, b) => a.start - b.start).slice(0, span === 2 ? 3 : 2)
         return (
@@ -393,7 +421,7 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
       case 'focus': {
         const t = s.timers.find((x) => x.kind === 'timer' && x.endsAt > now)
         return (
-          <div className="tb-card hg-card hg-focus" data-card="focus">
+          <div className="tb-card hg-card hg-focus" data-card="focus" data-on={t ? 'yes' : 'no'}>
             <div className="tb-cap">{t ? (t.label ? t.label : 'Timer') : 'Focus'}</div>
             {t ? (
               <>
@@ -408,7 +436,9 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
               </>
             ) : (
               <>
-                <div className="tb-card-main tb-quiet">One tap to focus</div>
+                <div className="tb-card-main hg-focus-ring" aria-hidden>
+                  <span />
+                </div>
                 <div className="hg-actions">
                   <button className="tb-btn wide small main" onClick={() => window.watson.toolbox.startTimer(25)}>
                     25 min
@@ -450,6 +480,42 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
             <div className={`tb-card-main hg-clip${c ? '' : ' tb-quiet'}`}>{c ? c.text : 'Nothing copied yet'}</div>
             {c && <div className="tb-foot"><span className="tb-time">{c.app ? `${c.app} · ` : ''}{agoShort(c.at, now)}</span></div>}
           </button>
+        )
+      }
+      case 'news': {
+        const [top, ...more] = news ?? []
+        return (
+          <div className="tb-card hg-card hg-news" data-card="news">
+            <div className="hg-news-head">
+              <span className="hg-news-mark" aria-hidden>
+                N
+              </span>
+              News
+            </div>
+            {top ? (
+              <>
+                <button className="hg-news-top" onClick={() => window.watson.openExternal(top.url)} title={top.title}>
+                  {top.title}
+                </button>
+                {span === 2 && more.length > 0 && (
+                  <ul className="hg-news-more">
+                    {more.slice(0, 2).map((h) => (
+                      <li key={h.url}>
+                        <button onClick={() => window.watson.openExternal(h.url)} title={h.title}>
+                          {h.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="hg-news-src">
+                  {top.source} · {agoShort(top.at, now)}
+                </div>
+              </>
+            ) : (
+              <div className="tb-card-main hg-news-quiet">{news ? 'No headlines right now' : ' '}</div>
+            )}
+          </div>
         )
       }
       case 'alerts': {
@@ -495,10 +561,10 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
             onPointerCancel={up}
             onPointerLeave={() => hold.current && (clearTimeout(hold.current), (hold.current = null))}
           >
-            {card(g.id, g.span)}
+            {isGallery(g) ? <WidgetCard c={{ id: g.id, kind: 'widget', size: g.span === 2 ? 'half' : 'quarter', tile: g.span === 2 ? 'medium' : 'small', widget: g.widget }} editing={editing} /> : card(g.id as HomeWidget, g.span)}
             {editing && (
               <>
-                <button className="hg-remove" aria-label={`Remove ${HOME_WIDGETS[g.id].name}`} title="Remove" onClick={() => save(removeWidget(grid, g.id))}>
+                <button className="hg-remove" aria-label={`Remove ${isGallery(g) ? g.widget.kind : HOME_WIDGETS[g.id as HomeWidget].name}`} title="Remove" onClick={() => save(removeWidget(grid, g.id))}>
                   <Minus size={10} />
                 </button>
                 {canWiden(grid, g.id) && (
@@ -517,6 +583,18 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
           </button>
         )}
       </div>
+      {gallery && (
+        <WidgetGallery
+          looks
+          label="Add to Today"
+          onAdd={(pick) => {
+            save(addGalleryWidget(grid, { kind: pick.kind, params: pick.params }, pick.size === 'small' ? 1 : 2, `w:${Date.now().toString(36)}`))
+            setGallery(false)
+          }}
+          onSave={() => setGallery(false)}
+          onClose={() => setGallery(false)}
+        />
+      )}
       {picking && (
         <div className="hg-picker" role="dialog" aria-label="Add a widget">
           <div className="hg-picker-head">
@@ -526,6 +604,10 @@ function HomeTab({ s, ai, idea }: { s: UIState; ai: AiItem[]; idea: HomeIdea | n
             </button>
           </div>
           <div className="hg-picker-list">
+            <button className="hg-pick more" onClick={() => (setPicking(false), setGallery(true))}>
+              <b>All widgets…</b>
+              <span>Stocks, notes, mail, calendar, battery, websites, your Mac’s desktop widgets</span>
+            </button>
             {addable(grid).map((id) => (
               <button
                 key={id}
@@ -559,6 +641,7 @@ const WIDGET_ABOUT: Record<HomeWidget, string> = {
   shelf: 'Files you kept on the shelf',
   clipboard: 'The last thing you copied',
   alerts: 'The latest notifications',
+  news: 'Top headlines, a tap opens the story',
 }
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

@@ -1793,3 +1793,9 @@
   board code is removed or its widgets join the grid. Notifications page = "Done for you" (Watson's answers + `recentAi`)
   beside the notifications. Timer page: 280 px dial card, presets 4×2 filling, Focus/Break 38%. Teleprompter page: editor
   card + a 4-step guide. Notch style: no shoulders on the panel, its clip keeps a square top and grows from the notch.
+- Today's grid, round 2: panel `PANEL_H` 580 so the cards come out square; the grid fills the page. Default ends with
+  `news` (Apple-News-like red card: top headlines from `headlines()` (BBC/NPR/Guardian, news.ts) via IPC `home:news`, 15 min
+  refresh, a click opens the story; Apple News has no API). The clock is a day card (red weekday, big date, time, next
+  event); Focus is indigo with a ring. "All widgets…" in Add opens the old `WidgetGallery`: any `DASH_KINDS` widget joins
+  as a gallery item `{id: 'w:…', span, widget: {kind, params}}` (`addGalleryWidget`, `isGallery`), drawn by `WidgetCard`.
+  No glow at the panel's top (`.toolbox::before` off in pages; no ring in the notch tab's grow keyframe).

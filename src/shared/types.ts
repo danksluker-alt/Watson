@@ -1155,6 +1155,8 @@ export type WatsonAPI = {
   partnerToggle: (id?: string) => void
   /** An AI's computer in a window of its own (its desk's click). */
   openComputer: (desk: string) => void
+  /** A few top headlines for Today's News widget. */
+  homeNews: () => Promise<{ title: string; url: string; source: string; at: number }[]>
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void
