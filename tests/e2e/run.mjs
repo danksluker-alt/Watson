@@ -857,6 +857,48 @@ await scenario('Minimize: the panel folds into the pill while Watson keeps talki
   }
 })
 
+await scenario('Mac muted: a report shows as a small note to tap and read (headphones: said aloud; notifications off: nothing pops up)', async () => {
+  try {
+    await overlay.evaluate(() => window.watson.dismiss())
+    await helper('/output', { silent: true })
+    await sleep(300)
+    const said = (await helper('/state')).spoken.length
+    await app.evaluate(() => globalThis.__watsonAnnounce('Claude finished your trip plan. It found three flights under 400 dollars.'))
+    const note = await until(async () => {
+      const t = (await overlay.textContent('.pill').catch(() => '')) ?? ''
+      return /Claude finished your trip plan/.test(t) ? t : null
+    }, 6000)
+    assert(/tap to read/.test(note), `pill: ${note}`)
+    // The panel the dismiss put away may still be leaving; nothing new may open.
+    assert(await until(async () => ((await overlay.$('.panel')) ? null : true), 2000).catch(() => false), 'a panel opened over the screen')
+    await sleep(500)
+    assert((await helper('/state')).spoken.length === said, 'Watson talked with the Mac muted')
+    await shot('03n-muted-report')
+    await sleep(400)
+    await overlay.click('.pill', { force: true })
+    await overlay.waitForSelector('.panel :text("three flights")', { timeout: 4000 })
+    await overlay.evaluate(() => window.watson.dismiss())
+    // AirPods on: reading aloud is fine.
+    await helper('/output', { silent: true, headphones: true })
+    await sleep(300)
+    await app.evaluate(() => globalThis.__watsonAnnounce('Grok found the article you wanted.'))
+    await until(async () => ((await spokenText()).includes('Grok found the article') ? true : null), 6000)
+    await overlay.evaluate(() => window.watson.dismiss())
+    // Notifications off (Today's bell): nothing pops up.
+    await helper('/output', { silent: true })
+    await overlay.evaluate(() => window.watson.setSettings({ alertMode: 'off' }))
+    await app.evaluate(() => globalThis.__watsonAnnounce('Gemini answered your question about tides.'))
+    await sleep(1500)
+    assert(!/tides/.test((await overlay.textContent('.pill').catch(() => '')) ?? ''), 'a note popped up with notifications off')
+    assert(!(await overlay.$('.panel')), 'a panel opened with notifications off')
+    return 'muted Mac: a "tap to read" note and no voice, a tap opened it; with headphones it was said; notifications off: nothing popped up'
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ alertMode: 'on' }))
+    await helper('/output', { silent: false })
+    await overlay.evaluate(() => window.watson.dismiss())
+  }
+})
+
 await scenario("Watson hearing its own voice doesn't interrupt it or answer itself", async () => {
   await helper('/slow-speech', { scale: 4 })
   const before = (await apiRequests()).length

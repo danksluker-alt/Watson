@@ -600,6 +600,8 @@ export type UIState = {
   held?: boolean
   /** The user minimized the panel: it folds into the pill while Watson goes on (talking, working); a tap opens it again. */
   minimized?: boolean
+  /** A quiet report while notifications are off: minimized with no note on the pill. */
+  minimizedSilent?: boolean
   /** "Hide Watson" is on and nothing needs the user: the island is tucked into the top of the screen. */
   veiled: boolean
   /** Watson's natural voice: downloading (with percent), ready, or failed (the Apple voice speaks meanwhile). */

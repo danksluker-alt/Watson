@@ -2510,6 +2510,10 @@ let attentionTimer: NodeJS.Timeout | null = null
 let echoCancel: boolean | null = null
 /** Watson's voice goes to headphones (helper `{ev:"output"}`): talking over it is safe even without echo cancellation. */
 let headphones = false
+/** The Mac's own sound is muted or at zero (helper `output.silent`; Watson's dictation mute doesn't count). */
+let macSilent = false
+/** Nobody would hear Watson: the Mac is muted and no headphones are on (headphones = speaking is fine). */
+const soundOff = () => macSilent && !headphones
 /** Can the mic be open while Watson speaks without hearing it? */
 const talkOverOK = () => echoCancel === true || headphones
 /** What Watson said lately: words heard while its voice can reach the mic are compared with these. */
@@ -2536,14 +2540,14 @@ function clearTimer(name: keyof typeof timers) {
 /** Watson speaks unless muted; a Live talk conversation always speaks (it's a call). */
 /** "Stop talking" on the panel: the rest of this answer is shown, not said (cleared when Watson goes idle or listens). */
 let hushed = false
-const voiceOn = () => !hushed && (!getSettings().muted || liveTalk)
+const voiceOn = () => !hushed && !soundOff() && (!getSettings().muted || liveTalk)
 
 /**
  * Muted: something Watson would have said on its own (an AI's answer, a timer, a routine) also comes as a
  * notification, unless Watson's own window is in front (the panel shows it there).
  */
 function mutedNotice(text: string) {
-  if (voiceOn() || !text.trim() || !Notification.isSupported()) return
+  if (voiceOn() || !text.trim() || !Notification.isSupported() || getSettings().alertMode === 'off') return
   if (BrowserWindow.getFocusedWindow()) return
   const body = readable(text).replace(/\s+/g, ' ').trim()
   // A finished hand-off already posted its own notification with these words: not a second one.
@@ -2908,7 +2912,10 @@ function deliverWaiting(force = false): boolean {
   }
   attention.delivering = true
   inputMode = 'voice'
-  store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}) })
+  // Nobody would hear it (Watson muted, or the Mac's sound off without headphones): a small note on the pill to tap
+  // and read instead of a panel over your work; with notifications off nothing pops up (it's in the Conversation).
+  const quiet = !voiceOn() ? { minimized: true, minimizedSilent: getSettings().alertMode === 'off' } : {}
+  store.set({ phase: 'thinking', reply: next.spoken, ...(next.panel ? { panel: next.panel, expanded: true } : {}), ...quiet })
   mutedNotice(next.spoken)
   // Muted, nothing is spoken: the next waiting answer still waits its usual gap, so each one stays on screen long
   // enough to read (they used to replace each other within milliseconds).
@@ -2940,7 +2947,7 @@ function armCollapse() {
   timers.collapse = setTimeout(() => {
     // A card put away in the pill (an ask box, a server's question) waits for the user, however long.
     if (hovered || store.state.phase !== 'idle' || store.state.confirm || chatPicks.size || activeDraft() || setup.active || store.state.held || waitsForUser()) return armCollapse()
-    store.set({ panel: null, reply: '', expanded: false, activity: [], minimized: false })
+    store.set({ panel: null, reply: '', expanded: false, activity: [], minimized: false, minimizedSilent: false })
   }, 90_000)
 }
 
@@ -3304,6 +3311,8 @@ function onHelperEvent(e: HelperEvent) {
     case 'output':
       if (headphones !== e.headphones) console.log(`[watson] voice on ${e.headphones ? 'headphones: talking over Watson works' : 'speakers'}`)
       headphones = e.headphones
+      if (Boolean(e.silent) !== macSilent) console.log(`[watson] the Mac's sound is ${e.silent ? 'off: reports show instead of being said (unless headphones are on)' : 'on'}`)
+      macSilent = Boolean(e.silent)
       break
     case 'mic':
       if (echoCancel !== e.echo) console.log(`[watson] echo cancellation ${e.echo ? 'on' : 'off'}${e.echo ? '' : ': only the hotkey or a click interrupts Watson'}`)
@@ -4846,7 +4855,7 @@ function onHotkey(mode: InputMode) {
   if (store.state.ringing) return stopRinging()
   const sinceLast = Date.now() - lastHotkeyAt
   lastHotkeyAt = Date.now()
-  store.set({ tucked: false, held: false, minimized: false, toolbox: false }) // you called Watson: show it, even over the dashboard (and a card put away)
+  store.set({ tucked: false, held: false, minimized: false, minimizedSilent: false, toolbox: false }) // you called Watson: show it, even over the dashboard (and a card put away)
   console.log(`[watson] hotkey (${mode}) while ${store.state.phase}`)
   if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
   switch (store.state.phase) {
@@ -4936,6 +4945,7 @@ function dismiss() {
   store.set({
     held: false,
     minimized: false,
+    minimizedSilent: false,
     phase: 'idle',
     panel: null,
     reply: '',
@@ -6605,7 +6615,8 @@ function registerIpc() {
     // A panel put away while it waits: a tap brings the same card back.
     if (store.state.held) return void store.set({ held: false, expanded: true, tucked: false })
     // A minimized panel: a tap opens it again, with Watson still talking.
-    if (store.state.minimized) return void store.set({ minimized: false, expanded: true, tucked: false })
+    if (store.state.minimized && !store.state.minimizedSilent) return void store.set({ minimized: false, expanded: true, tucked: false })
+    if (store.state.minimized) store.set({ minimized: false, minimizedSilent: false, panel: null, reply: '', expanded: false })
     // A click on the pill with a put-away draft opens it.
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
     // An agent's answer (or its work) on the island: a click opens it in the notch to read.
@@ -8219,6 +8230,8 @@ if (process.env.WATSON_FAKE_OS) {
       if (r) routines.emit('run', r)
       return Boolean(r)
     },
+    // A report Watson would say on its own (an AI's answer, a routine).
+    __watsonAnnounce: (spoken: string) => announce(spoken, null, 'answer'),
     __watsonAttentionQuiet: (ms: number) => {
       attention.quietMs = ms
       attention.answerQuietMs = Math.min(ms, attention.answerQuietMs)

@@ -1146,6 +1146,10 @@ http
       messagesReadable = body.readable !== false
       return res.end('{}')
     }
+    if (req.url === '/output') {
+      out({ ev: 'output', headphones: body.headphones === true, silent: body.silent === true })
+      return res.end('{}')
+    }
     if (req.url === '/accessory') {
       out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro', ...(typeof body.battery === 'number' ? { battery: body.battery } : {}) })
       return res.end('{}')

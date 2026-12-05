@@ -210,6 +210,7 @@ off your last word: Watson listens a moment longer and waits for the final words
 
 ## Doing things for you in other apps
 
+- **Mac muted? Watson writes instead.** When your Mac's sound is off, a report shows as a small note on the pill ("Claude finished… · tap to read"); tap it to read the whole thing. With AirPods or headphones on, Watson reads it aloud as usual. If notifications are off (the bell on Today), nothing pops up at all.
 - **Fill a form** ("fill out this form for me"): Watson reads the form in front of you, fills what it knows,
   asks you once for the rest, and never touches passwords, card numbers or one-time codes. The whole form
   shows on a card; it's submitted only when you press Submit there, and only if the page still matches.

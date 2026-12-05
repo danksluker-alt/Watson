@@ -5206,11 +5206,40 @@ enum AccessoryWatch {
     }
 
     static var headphonesReported: Bool?
+    static var silentReported: Bool?
+    static var watched = Set<AudioObjectID>()
+
+    /// The user's own sound is off: the output in use is muted or its volume is at zero. Watson's own dictation
+    /// mute doesn't count (the last value stands while it's on).
+    static func outputSilent() -> Bool {
+        guard let device = SystemMute.systemDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return false }
+        if SystemMute.isMuted(device) { return true }
+        let volumes = SystemMute.volumeElements(device).compactMap { SystemMute.volume(device, $0) }
+        return !volumes.isEmpty && volumes.allSatisfy { $0 <= 0.001 }
+    }
+
+    /// Follows the mute switch and the volume of the output in use (registered once per device).
+    static func watchVolume() {
+        guard let device = SystemMute.systemDevice(kAudioHardwarePropertyDefaultOutputDevice), !watched.contains(device) else { return }
+        watched.insert(device)
+        for selector in [kAudioDevicePropertyMute, kAudioDevicePropertyVolumeScalar] {
+            for element in [kAudioObjectPropertyElementMain, 1, 2] as [UInt32] {
+                var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeOutput, mElement: element)
+                if AudioObjectHasProperty(device, &addr) {
+                    AudioObjectAddPropertyListenerBlock(device, &addr, DispatchQueue.main) { _, _ in reportOutput() }
+                }
+            }
+        }
+    }
+
     static func reportOutput() {
+        watchVolume()
         let on = headphonesOut()
-        if headphonesReported == on { return }
+        let silent = SystemMute.shared.engaged ? (silentReported ?? false) : outputSilent()
+        if headphonesReported == on && silentReported == silent { return }
         headphonesReported = on
-        emit(["ev": "output", "headphones": on])
+        silentReported = silent
+        emit(["ev": "output", "headphones": on, "silent": silent])
     }
 
     static func start() {
@@ -5633,6 +5662,8 @@ final class SystemMute {
 
     private var changes: [Change]?
     private var pending: DispatchWorkItem?
+    /// Watson muted the Mac for a dictation right now (that silence isn't the user's).
+    var engaged: Bool { changes != nil }
 
     /// Mutes in `delay` seconds (Watson's own start sound is heard first). A release still waiting is
     /// called off, so a listen that follows another keeps the silence.

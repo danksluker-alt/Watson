@@ -1674,3 +1674,9 @@
   kept 5 min. Personal agents' buddies sit at their desk (`.desk-buddy`) with the key on the plate and in the title bar.
   Screenshots can't see native views: e2e `withDeskSite` draws `__watsonDesk.picture()` into the page first. The e2e
   runner (`$S/e2e.sh`) does not build: always `npm run build` in the test copy first.
+- Muted Mac: helper `{ev:"output", headphones, silent}` (`AccessoryWatch.outputSilent`: default output muted or every
+  volume ≤0.001; property listeners on mute/volume; while `SystemMute` itself has muted the Mac the last value is kept) →
+  `macSilent`; `soundOff()` = silent and no headphones, and `voiceOn()` is false then (headphones = speak as usual).
+  `deliverWaiting` then delivers quietly: `minimized` (a "tap to read" pill note with the first sentence) and, when Today's
+  notifications switch (`alertMode`) is off, `minimizedSilent` (no note at all; `mutedNotice` skips too). A tap on the
+  note opens the panel. Seams: `__watsonAnnounce(spoken)`, fake helper POST `/output {silent, headphones}`.

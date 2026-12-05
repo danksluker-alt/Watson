@@ -161,11 +161,14 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   // A panel put away while it waits for the user: it stays here until they open it again.
   // (Answers that came in meanwhile wait behind it: the note says so, and they're read once the card is dealt with.)
   // The panel the user minimized: Watson goes on talking (stop ■ and × on hover); a tap opens it again.
-  if (s.minimized) {
+  if (s.minimized && !s.minimizedSilent) {
     const waits = Boolean(s.panel?.blocks?.some(blockWaits))
     if (s.phase === 'speaking') return [{ key: 'min-speaking', text: 'Watson is talking · tap to show', tone: 'job', min: 'speaking' }]
     if (s.phase === 'thinking') return [{ key: 'min-busy', text: 'Watson is working · tap to show', tone: 'job', min: 'busy' }]
     if (s.phase === 'listening') return [{ key: 'min-busy', text: 'Listening · tap to show', tone: 'job', min: 'busy' }]
+    // A report Watson didn't say out loud (muted, or the Mac's sound off): its first words, a tap to read it all.
+    const gist = readable(s.reply ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? ''
+    if (!waits && gist) return [{ key: `min-ready-${gist.length}`, text: short(gist, 40), sub: 'tap to read', tone: 'done', min: 'ready' }]
     return [{ key: 'min-ready', text: waits ? 'Waiting for you · tap to open' : 'Answer ready · tap to show', tone: waits ? 'attention' : 'done', min: 'ready' }]
   }
   if (s.held) {
