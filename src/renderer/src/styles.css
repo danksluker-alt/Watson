@@ -30107,3 +30107,35 @@ button.tb-card.hg-card {
 .home-head {
   align-items: center;
 }
+
+/* Closing, calm (owner: "too fast, it jumps back"): the page fades first, then the panel folds up into the notch over
+   ~0.7 s on an even ease (slow start, slow landing), its width a beat behind, and the notch's tab ends exactly at the
+   resting notch's shape (its corners; no growing back to the hovered size), so the notch taking over is seamless. */
+@keyframes home-tab-fold-notch {
+  to {
+    --tr: var(--tab-r, 14px);
+    --sh: 0;
+    --tab-bg: #000;
+  }
+}
+.home-frame[data-attached='notch'] > .home.fold {
+  animation:
+    home-h 0.62s 0.06s cubic-bezier(0.6, 0, 0.3, 1) reverse both,
+    home-w 0.52s 0.18s cubic-bezier(0.6, 0, 0.3, 1) reverse both;
+}
+.home-frame[data-attached='notch'] > .home.fold > .home-main > * {
+  animation: home-content-fade-out 0.24s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+.home-frame[data-attached='notch'].fold .home-tab {
+  animation: home-tab-fold-notch 0.3s 0.4s cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+/* Opening, polished: the notch's tab settles first, the panel grows from it on one long soft curve, and the page fades
+   in once there's room for it. */
+.home-frame[data-attached='notch'] > .home.emerge {
+  animation:
+    home-w 0.56s cubic-bezier(0.25, 0.8, 0.25, 1) both,
+    home-h 0.64s 0.05s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+}
+.home-frame[data-attached='notch'] > .home.emerge > .home-main > * {
+  animation: home-content-fade-in 0.34s 0.22s cubic-bezier(0.33, 0, 0.2, 1) both;
+}

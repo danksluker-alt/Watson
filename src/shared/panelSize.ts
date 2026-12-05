@@ -15,7 +15,7 @@ const PAGE_H: Record<string, number> = {
   reminders: LIST_H,
   alerts: LIST_H,
   clipboard: LIST_H,
-  shelf: 460,
+  shelf: 400,
   timer: 430,
   prompter: 480,
   automations: 470,

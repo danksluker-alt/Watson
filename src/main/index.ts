@@ -1613,21 +1613,21 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     const win = homeWin
     if (deskSites.hostWindow === win) deskSites.hide()
     win.webContents.send('home:fold')
-    reshadow(win, 600)
-    // Folded into the pill or the notch (≈0.54 s, a calm close): the floating one takes over on that spot, then the
+    reshadow(win, 760)
+    // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.
     setTimeout(() => {
       homeFolded = true
       homeEmergingUntil = 0
       store.set({ homeAttached: false })
-    }, 560)
+    }, 720)
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
     setTimeout(() => {
       folding = false
       if (win.isDestroyed()) return
       win.hide()
       keepHomeWarm(win)
-    }, 620)
+    }, 780)
   })
   homeWin.once('ready-to-show', () => {
     // Built ahead of a click: stays hidden, drawn and ready.
@@ -1942,7 +1942,7 @@ function togglePartner(id?: string, afterFold = false, keepHome = false) {
   // the notch: one motion after the other, never the chat appearing behind or under the folding dashboard.
   if (!afterFold && !keepHome && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) {
     homeWin.close()
-    setTimeout(() => togglePartner(want, true), 580)
+    setTimeout(() => togglePartner(want, true), 740)
     return
   }
   const switching = partnerPanel.isOpen

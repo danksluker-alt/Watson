@@ -326,7 +326,7 @@ function useHomeShape() {
   // The class comes off once the animation is over, so the next show can play it again.
   useEffect(() => {
     if (anim.kind !== 'emerge') return
-    const t = setTimeout(() => setAnim((a) => (a.kind === 'emerge' ? { ...a, kind: null } : a)), 700)
+    const t = setTimeout(() => setAnim((a) => (a.kind === 'emerge' ? { ...a, kind: null } : a)), 820)
     return () => clearTimeout(t)
   }, [anim])
   return { attached, anim }
@@ -609,7 +609,7 @@ export function HomePage() {
     <div
       className={`home-frame${animClass}${tabTalking ? ' talking' : ''}`}
       data-attached={shape.attached.on ? shape.attached.mode : undefined}
-      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px`, '--ph': `${panelH}px`, '--page-h': `${targetH}px`, '--tab-h': `${tabDepth}px` } as React.CSSProperties}
+      style={{ '--neck': `${Math.max(24, shape.attached.neck)}px`, '--tab': `${tabW}px`, '--ph': `${panelH}px`, '--page-h': `${targetH}px`, '--tab-h': `${tabDepth}px`, '--tab-r': `${st ? notchCorners(notchBase(st.layout)).rest : 14}px` } as React.CSSProperties}
     >
       {/* A notch's flared shoulders where it meets the screen's top edge. */}
       <span className="home-notch-flare left" aria-hidden />

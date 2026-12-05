@@ -1826,3 +1826,8 @@
   them the panel stays put.
 - AI agents: Choose AIs is a small round sliders icon (`.head-icon.team-btn`) at the end of the section row in Home's
   header (only on Hand-offs); it fires `agents:choose`, which AgentRoom listens for to open TeamSheet. No "Your AI team" title.
+- Close (notch): page fades (0.24 s), the panel folds over ~0.7 s (`home-h` 0.62 s +0.06, `home-w` 0.52 s +0.18, ease
+  `cubic-bezier(0.6, 0, 0.3, 1)`), and the tab ends at the resting notch's corners (`home-tab-fold-notch`, `--tab-r`): it
+  never grows back to the hovered size (that was the jump). Main hands back at 720 ms, hides at 780 ms (an agent chat waits
+  740 ms). Open: 0.56/0.64 s on `cubic-bezier(0.25, 0.8, 0.25, 1)`, page fades in after 0.22 s; the emerge class stays 820 ms.
+  Shelf page height 400 (two rows of files).
