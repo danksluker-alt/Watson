@@ -1841,3 +1841,9 @@
   setAnimationBehavior: None) turns it off. `keepOnNotch` puts a notch's panel back whenever anything moves it (logged
   "moved off the notch"). `watson://dashboard` opens the panel, `?close` puts it away (Shortcuts; also how to test motion
   on the real Mac: sample the window with CGWindowListCopyWindowInfo while opening/closing).
+- Notch grow/fold = one WAAPI clip animation from Home.tsx (`notch-shape`: literal px `inset()` keyframes; open 560 ms
+  `cubic-bezier(0.32, 0.72, 0, 1)`, fold 560 ms +80 `cubic-bezier(0.55, 0, 0.25, 1)`, fill forwards). Traced on the M1:
+  clip-path keyframes with literal values run on the compositor; anything with `var()`/`calc(%)` (and the old registered
+  `--hw/--hh` way) runs on the main thread, and ~1 frame in 5 reached the screen without its update (choppy). The CSS
+  turns the old notch animations off; the tab keeps the resting corners during both. How to check: launch with
+  `--remote-debugging-port=9334`, `watson://dashboard` / `?close`, trace `benchmark,cc` and count PipelineReporter states.

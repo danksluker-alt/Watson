@@ -601,6 +601,29 @@ export function HomePage() {
   )
 
   const animClass = shape.anim.kind ? ` ${shape.anim.kind}` : ''
+  // Part of the notch: the panel grows out of it and folds back into it with a clip animation the graphics layer runs on
+  // its own (fixed numbers, set from here). The old one moved CSS variables, which the page had to redraw every frame;
+  // about one frame in five reached the screen without its update, which read as choppy.
+  const homeRef = useRef<HTMLDivElement>(null)
+  const notchShape = shape.attached.on && shape.attached.mode === 'notch'
+  const tabR = st ? notchCorners(notchBase(st.layout)).rest : 14
+  useLayoutEffect(() => {
+    const el = homeRef.current
+    if (!el || !notchShape || !shape.anim.kind) return
+    for (const a of el.getAnimations()) if (a.id === 'notch-shape') a.cancel()
+    const side = Math.max(0, Math.round((el.offsetWidth - tabW) / 2))
+    const folded = `inset(0px ${side}px ${el.offsetHeight}px ${side}px round 0px 0px ${tabR}px ${tabR}px)`
+    const open = 'inset(0px 0px 0px 0px round 0px 0px 28px 28px)'
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const a =
+      shape.anim.kind === 'emerge'
+        ? el.animate([{ clipPath: folded }, { clipPath: open }], { duration: reduce ? 1 : 560, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' })
+        : el.animate([{ clipPath: open }, { clipPath: folded }], { duration: reduce ? 1 : 560, delay: reduce ? 0 : 80, easing: 'cubic-bezier(0.55, 0, 0.25, 1)', fill: 'forwards' })
+    a.id = 'notch-shape'
+    // Opened: the clip goes (the panel's own rounded corners take over). Folded: it stays folded until it's shown again.
+    if (shape.anim.kind === 'emerge') a.onfinish = () => a.cancel()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shape.anim, notchShape])
   return (
     // The frame holds the tab (the pill, or the notch) and the body below it as separate layers: the tab
     // morphs from the pill into a tab while the body grows out under it with its own rounded corners.
@@ -649,7 +672,7 @@ export function HomePage() {
         {!tabRound && <span className="home-tab-text">{tabText}</span>}
         {!tabRound && tabFace && !(tabNotch && !tabRealNotch) && <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={24} still={Boolean(st?.faceStill)} trick={st?.trick} />}
       </button>
-      <div className={`home${animClass}`}>
+      <div ref={homeRef} className={`home${animClass}`}>
       {/* Files or pictures dropped anywhere on the page go with the next question (chips in the Ask box). */}
       <main className="home-main" data-tab={tab} data-dir={tabDir} {...attach.dropProps}>
         {/* The top bar: where you are on the left; search (where there's something to search) and, as part of the notch,

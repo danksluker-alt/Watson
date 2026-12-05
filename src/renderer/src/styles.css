@@ -30154,3 +30154,18 @@ button.tb-card.hg-card {
   animation-name: page-fade-in;
   animation-duration: 0s;
 }
+
+/* Part of the notch: the grow and fold are a clip animation started from Home.tsx (it runs on the graphics layer, smooth
+   at 60 fps). None of the older CSS ones (they moved variables the page had to redraw every frame). The tab keeps the
+   resting notch's corners while the panel grows or folds (black on black: they only show at the very start and end). */
+.home-frame[data-attached='notch'] > .home.emerge,
+.home-frame[data-attached='notch'] > .home.fold {
+  clip-path: none;
+  animation: none;
+  will-change: auto;
+}
+.home-frame[data-attached='notch'].emerge .home-tab,
+.home-frame[data-attached='notch'].fold .home-tab {
+  animation: none;
+  --tr: var(--tab-r, 14px);
+}
