@@ -719,6 +719,9 @@ export function Overlay() {
   const [hover, setHover] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
+  // A file over the drop catcher (its own window over the island) lights the half it's over, like one over the island.
+  const litDrop = dropOver || Boolean(s?.dropHover)
+  const litSide = s?.dropHover ?? dropSide
   // Files dropped (on the island or anywhere around it while the drop zone is open): asked about, or kept on the shelf.
   const dropIn = (files: File[], side: 'ask' | 'shelf') => {
     void (async () => {
@@ -1757,8 +1760,8 @@ export function Overlay() {
             )}
 
             {mode === 'drop' && (
-              <motion.div key="drop" data-layer="drop" ref={contentRef} style={layer(WIDTH.drop)} className={dropOver ? 'drop-zone over' : 'drop-zone'} data-side={dropSide} {...contentMotion}>
-                <span className={dropOver && dropSide === 'ask' ? 'drop-half on' : 'drop-half'}>
+              <motion.div key="drop" data-layer="drop" ref={contentRef} style={layer(WIDTH.drop)} className={litDrop ? 'drop-zone over' : 'drop-zone'} data-side={litSide} {...contentMotion}>
+                <span className={litDrop && litSide === 'ask' ? 'drop-half on' : 'drop-half'}>
                   <span className="drop-icon" aria-hidden>
                     <Sparkle size={15} />
                   </span>
@@ -1768,12 +1771,12 @@ export function Overlay() {
                 </span>
                 {face ? (
                   <span className="drop-face" aria-hidden>
-                    <Mascot finish={s.faceFinish ?? 'phosphor'} mood={dropOver ? 'hello' : 'eager'} size={34} still={faceStill} lookAt={dropOver ? { x: dropSide === 'ask' ? -1 : 1, y: 0.2 } : { x: 0, y: -0.6 }} />
+                    <Mascot finish={s.faceFinish ?? 'phosphor'} mood={litDrop ? 'hello' : 'eager'} size={34} still={faceStill} lookAt={litDrop ? { x: litSide === 'ask' ? -1 : 1, y: 0.2 } : { x: 0, y: -0.6 }} />
                   </span>
                 ) : (
                   <span className="drop-divider" aria-hidden />
                 )}
-                <span className={dropOver && dropSide === 'shelf' ? 'drop-half on' : 'drop-half'}>
+                <span className={litDrop && litSide === 'shelf' ? 'drop-half on' : 'drop-half'}>
                   <span className="drop-icon" aria-hidden>
                     <Plus size={15} />
                   </span>

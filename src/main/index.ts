@@ -1192,6 +1192,50 @@ async function watchScreenshots() {
 let dropPoll: NodeJS.Timeout | null = null
 
 /** A file drag is going on: while the pointer is near the pill, its window catches the drop. */
+/**
+ * The drop catcher: macOS's drag and drop never looks for a drop target in the island's own Space (the one that keeps it
+ * still across desktops), so a file let go over the notch fell through to the app under it. While the drop zone is open
+ * an invisible window in the normal desktop (1% drawn, over everything, no focus) lies over the island's area and takes
+ * the drop; the island only shows it.
+ */
+let dropCatcher: BrowserWindow | null = null
+function showDropCatcher() {
+  const ov = liveOverlay()
+  if (!ov) return
+  const b = ov.getBounds()
+  if (!dropCatcher || dropCatcher.isDestroyed()) {
+    dropCatcher = makeWindow('dropcatch', {
+      ...b,
+      show: false,
+      frame: false,
+      transparent: true,
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      focusable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      enableLargerThanScreen: true,
+      backgroundColor: '#00000000',
+    })
+    dropCatcher.setAlwaysOnTop(true, 'screen-saver')
+    dropCatcher.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    dropCatcher.on('closed', () => (dropCatcher = null))
+  }
+  dropCatcher.setBounds(b)
+  if (!dropCatcher.isVisible()) dropCatcher.showInactive()
+}
+function hideDropCatcher() {
+  if (dropCatcher && !dropCatcher.isDestroyed() && dropCatcher.isVisible()) dropCatcher.hide()
+  if (store.state.dropHover) store.set({ dropHover: null })
+}
+/** Which half of the island a point on screen is over: left = ask about it, right = the shelf. */
+function dropSideAt(screenX: number): 'ask' | 'shelf' {
+  const ov = liveOverlay()
+  const cx = ov ? ov.getBounds().x + store.state.layout.centerX : screen.getCursorScreenPoint().x
+  return screenX > cx ? 'shelf' : 'ask'
+}
+
 function startDropWatch() {
   if (dropPoll || store.state.veiled) return
   dropPoll = setInterval(() => {
@@ -1212,6 +1256,8 @@ function startDropWatch() {
     if (near !== Boolean(store.state.dropTarget)) {
       store.set({ dropTarget: near })
       win.setIgnoreMouseEvents(!near && !hovered, { forward: true })
+      if (near) showDropCatcher()
+      else hideDropCatcher()
       console.log(`[watson] drop zone ${near ? 'open' : 'closed'}`)
     }
   }, 60)
@@ -1224,6 +1270,7 @@ function endDropWatch() {
   setTimeout(() => {
     if (dropPoll) return
     if (store.state.dropTarget) store.set({ dropTarget: false })
+    hideDropCatcher()
     liveOverlay()?.setIgnoreMouseEvents(!hovered, { forward: true })
   }, 400)
 }
@@ -7721,7 +7768,23 @@ function registerIpc() {
     }
   })
   // The shelf on the pill.
-  ipcMain.on('shelf:add', async (_e, paths: unknown) => {
+  ipcMain.on('shelf:add', (_e, paths: unknown) => void shelfAddPaths(paths))
+  // The drop catcher took the drop: the half of the island it was let go over decides (ask about it, or the shelf).
+  ipcMain.on('dropCatch:over', (_e, x: unknown) => {
+    const side = typeof x === 'number' && Number.isFinite(x) ? dropSideAt(x) : null
+    if (side !== (store.state.dropHover ?? null)) store.set({ dropHover: side })
+  })
+  ipcMain.on('dropCatch:drop', (_e, paths: unknown, x: unknown) => {
+    const list = Array.isArray(paths) ? paths.map(String).slice(0, 12) : []
+    const side = typeof x === 'number' && Number.isFinite(x) ? dropSideAt(x) : 'ask'
+    // The drag is over: the watch stops now rather than reopening the zone until the helper says the button is up.
+    endDropWatch()
+    hideDropCatcher()
+    console.log(`[watson] drop caught (${side})`)
+    if (side === 'shelf' && list.length) void shelfAddPaths(list)
+    else dropFiles(list)
+  })
+  async function shelfAddPaths(paths: unknown) {
     store.set({ dropTarget: false })
     const list = Array.isArray(paths) ? paths.map(String).slice(0, 12) : []
     const n = await shelf.add(list)
@@ -7732,7 +7795,7 @@ function registerIpc() {
       libraryChanged()
       offerVault(list)
     }
-  })
+  }
   // The toolbox's Shelf: "Add files…" picks them with the Mac's own Open panel (references only, as with a drop).
   ipcMain.handle('shelf:pick', async (_e, what: unknown) => {
     if (process.env.WATSON_FAKE_OS) return 0

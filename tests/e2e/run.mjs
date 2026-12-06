@@ -5287,8 +5287,25 @@ await scenario('Files without aiming: the drop zone opens 220 px below the top; 
     return { full: r.width >= window.innerWidth && r.height >= window.innerHeight, bg: getComputedStyle(el).backgroundColor }
   })
   assert(cover?.full && cover.bg !== 'rgba(0, 0, 0, 0)', `the window isn't covered for the drop: ${JSON.stringify(cover)}`)
+  // macOS never offers a drop to the island's own Space: a catcher window in the normal desktop lies over it and takes it.
+  const caught = await until(async () => {
+    const v = await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('#dropcatch'))
+      return w ? { shown: w.isVisible(), top: w.isAlwaysOnTop() } : null
+    })
+    return v?.shown ? v : null
+  }, 3000)
+  assert(caught?.top, `no drop catcher over the island: ${JSON.stringify(caught)}`)
+  const catcher = app.windows().find((w) => w.url().endsWith('#dropcatch'))
+  const dropped = path.join(userData, 'Docs', 'caught.txt')
+  fs.mkdirSync(path.dirname(dropped), { recursive: true })
+  fs.writeFileSync(dropped, 'hello')
+  await catcher.evaluate(({ p, x }) => { window.watson.dropCatchOver(x); window.watson.dropCatchDrop([p], x) }, { p: dropped, x: low.x - 300 })
+  await overlay.waitForSelector('.draft-files .file-chip:has-text("caught")', { timeout: 3000 })
+  assert(!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('#dropcatch'))?.isVisible())), 'the catcher stayed up after the drop')
   await helper('/drag', { state: 'end' })
   await overlay.waitForSelector('.drop-catch', { state: 'detached', timeout: 3000 })
+  await overlay.evaluate(() => window.watson.cancelDraft?.())
   await pointer('away')
   await overlay.evaluate(() => window.watson.dismiss())
   // Typed with a file (the Conversation's or the side panel's box): the path goes with the request to the model.
@@ -5299,7 +5316,7 @@ await scenario('Files without aiming: the drop zone opens 220 px below the top; 
   await overlay.evaluate((p) => window.watson.askFiles('What does this say?', [p]), file)
   const sent = await until(async () => (await apiRequests()).slice(before).find((r) => `${r.text} ${r.note ?? ''}`.includes('lab-results.txt')), 15_000)
   assert(`${sent.text} ${sent.note ?? ''}`.includes(file), 'the file path did not reach the model')
-  return 'the zone opened 220 px down; a typed question carried lab-results.txt to Watson'
+  return 'the zone opened 220 px down with a drop catcher over it (a drop on it reached the box); a typed question carried lab-results.txt to Watson'
 })
 
 await scenario('Drop a screenshot on Watson and say “send it to my wife”: her card from Contacts, the picture on the Send card, sent with Messages', async () => {

@@ -9,7 +9,7 @@ import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'
 
 const hash = location.hash.replace('#', '')
 const widgetId = hash.startsWith('widget=') ? hash.slice('widget='.length) : null
-const view = hash === 'workers' ? 'workers' : hash === 'buddies' ? 'buddies' : hash.startsWith('lights') ? 'lights' : hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash === 'companion' ? 'companion' : hash === 'partner' ? 'partner' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : hash.startsWith('computer=') ? 'computer' : widgetId ? 'widget' : 'overlay'
+const view = hash === 'workers' ? 'workers' : hash === 'buddies' ? 'buddies' : hash.startsWith('lights') ? 'lights' : hash === 'settings' ? 'settings' : hash === 'home' ? 'home' : hash === 'sheet' ? 'sheet' : hash === 'companion' ? 'companion' : hash === 'partner' ? 'partner' : hash.startsWith('tray') ? 'tray' : hash === 'webclip' ? 'webclip' : hash.startsWith('computer=') ? 'computer' : hash === 'dropcatch' ? 'dropcatch' : widgetId ? 'widget' : 'overlay'
 document.documentElement.dataset.view = view
 
 // The look chosen in Settings (accent colour, glass or dark) applies to every Watson window.
@@ -48,6 +48,10 @@ async function page(): Promise<ReactElement> {
     case 'companion': {
       const { CompanionView } = await import('./Companion')
       return <CompanionView />
+    }
+    case 'dropcatch': {
+      const { DropCatch } = await import('./DropCatch')
+      return <DropCatch />
     }
     case 'tray': {
       const { TrayPage } = await import('./Tray')

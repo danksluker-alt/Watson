@@ -550,6 +550,8 @@ export type UIState = {
   homeAttached?: boolean
   /** Files are being dragged near the pill: it opens up to catch them. */
   dropTarget?: boolean
+  /** The drop catcher has a file over this half of the island (it lights up). */
+  dropHover?: 'ask' | 'shelf' | null
   /** Files kept on the pill's shelf, and whether the shelf is open. */
   shelf?: ShelfItem[]
   /** When something was last added to the shelf: the pill's note shows for a few seconds after it. */
@@ -1013,6 +1015,9 @@ export type WatsonAPI = {
   removeDraftFile: (path: string) => void
   /** The shelf: keep dropped files, open or close it, drag a file out, take one off, empty it, ask about them. */
   shelfAdd: (paths: string[]) => void
+  /** The drop catcher window: a file is over this point on screen (null = it left). */
+  dropCatchOver: (x: number | null) => void
+  dropCatchDrop: (paths: string[], x: number) => void
   shelfOpen: (open: boolean) => void
   shelfDrag: (path: string) => void
   shelfRemove: (path: string) => void

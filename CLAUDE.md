@@ -1941,3 +1941,8 @@
 - Drops need drawn pixels: macOS hands a drag to a window only where it has drawn something, so while `dropTarget` is on the
   overlay draws `.drop-catch` (a fixed, full-window rgba(0,0,0,0.01) layer). Without it, letting go just below the notch gave
   the file to the browser's address bar under it. e2e "Files without aiming" checks the layer covers the window.
+- Drop catcher (`showDropCatcher` in index.ts, page `#dropcatch` = `DropCatch.tsx`): macOS's drag and drop never offers a drop
+  to a window in the island's own CGS Space, so files fell through the notch to the app under it. While `dropTarget` is on, a
+  normal-desktop window (transparent, 1% drawn, `screen-saver` level, all Spaces, unfocusable) lies over the overlay's bounds;
+  `dropCatch:over` (screenX → `dropSideAt`) sets `UIState.dropHover` so the island lights that half, `dropCatch:drop` ends the
+  drop watch and sends the paths to `dropFiles` or `shelfAddPaths`. e2e "Files without aiming" drops on it.
