@@ -1938,3 +1938,6 @@
   is in the row's flex flow (a transform-centred title was moved by its fade-in). Hotkey: a second press within a second of
   a listen starting, with nothing heard, is ignored; a fresh listen starts on the running mic (echo cancellation only while
   Watson speaks or for a watch listen).
+- Drops need drawn pixels: macOS hands a drag to a window only where it has drawn something, so while `dropTarget` is on the
+  overlay draws `.drop-catch` (a fixed, full-window rgba(0,0,0,0.01) layer). Without it, letting go just below the notch gave
+  the file to the browser's address bar under it. e2e "Files without aiming" checks the layer covers the window.

@@ -5278,7 +5278,17 @@ await scenario('Files without aiming: the drop zone opens 220 px below the top; 
   await pointer(low)
   await helper('/drag', { state: 'start' })
   await overlay.waitForSelector('.drop-zone', { timeout: 3000 })
+  // The whole window has something drawn while the zone is open: macOS gives a drag only to drawn pixels, and the browser
+  // under the notch used to get the file.
+  const cover = await overlay.evaluate(() => {
+    const el = document.querySelector('.drop-catch')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { full: r.width >= window.innerWidth && r.height >= window.innerHeight, bg: getComputedStyle(el).backgroundColor }
+  })
+  assert(cover?.full && cover.bg !== 'rgba(0, 0, 0, 0)', `the window isn't covered for the drop: ${JSON.stringify(cover)}`)
   await helper('/drag', { state: 'end' })
+  await overlay.waitForSelector('.drop-catch', { state: 'detached', timeout: 3000 })
   await pointer('away')
   await overlay.evaluate(() => window.watson.dismiss())
   // Typed with a file (the Conversation's or the side panel's box): the path goes with the request to the model.
@@ -5328,11 +5338,13 @@ await scenario('Drop a screenshot with no file behind it: Watson keeps it, it su
   await overlay.waitForSelector('.draft-files .file-chip:has-text("Screenshot")', { timeout: 3000 })
   // "Copy the text from this screenshot": read on the Mac, put on the clipboard.
   await overlay.evaluate(() => window.watson.submitDraft('Copy the text from this screenshot to my clipboard', 'watson'))
+  // The picture is read first (on a Mac the clipboard may already hold matching words from earlier).
+  await until(async () => ((await helper('/state')).ocr?.length ? true : null), 10_000)
   const clip = await until(async () => {
     const t = await app.evaluate(({ clipboard }) => clipboard.readText())
     return t.includes('43821/callback') ? t : null
   }, 10_000)
-  assert((await helper('/state')).ocr?.at(-1) === saved, 'read another image')
+  { const ocr = (await helper('/state')).ocr ?? []; assert(ocr.at(-1) === saved, `read another image: ${JSON.stringify(ocr)} vs ${saved}`) }
   // An empty drop never vanishes silently: Watson says what happened.
   await overlay.evaluate(() => window.watson.dropFiles([]))
   await until(async () => /didn’t come through|screenshot/i.test((await overlay.evaluate(() => window.watson.getState())).notice ?? '') || null, 3000)

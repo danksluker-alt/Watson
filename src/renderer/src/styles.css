@@ -31145,3 +31145,10 @@ button.tb-card.hg-card {
   background: #fff;
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12);
 }
+/* Invisible, but not fully clear: macOS gives a drag to a window only where it has drawn something. */
+.drop-catch {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.01);
+  z-index: 0;
+}

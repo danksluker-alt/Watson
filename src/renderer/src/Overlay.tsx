@@ -1157,6 +1157,9 @@ export function Overlay() {
 
   return (
     <div className="stage">
+      {/* While the drop zone is open the whole window takes the drop. macOS passes a drag straight through the fully
+          see-through parts of a window, so they get an invisible 1% layer (the browser under the notch got the file). */}
+      {s.dropTarget && <div className="drop-catch" aria-hidden />}
       <motion.div
         className={`island${hold.holding ? ' lifted' : ''}${circle && !notch ? ' circle' : ''}${notch ? ' notch' : ''}${notch && circle ? ' notch-rest' : ''}${wings ? ' notch-wings' : ''}${s.homeAttached && mode !== 'pill' ? ' over-home' : ''}`}
         data-mode={mode}
