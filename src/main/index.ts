@@ -3169,9 +3169,10 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
   adoptedWake = opts.adopt !== undefined
-  // Echo cancellation only when Watson may be talking while you do (live talk, a listen during its voice): a plain request
-  // starts on the running mic at once instead of waiting ~1.5 s for it to be rebuilt.
-  const echo = liveTalk || speakingActive || kind === 'watch'
+  // A fresh listen while Watson is quiet (the start of live talk too) uses the running plain mic, so the first words aren't
+  // lost while the engine is rebuilt with echo cancellation (1–2.7 s on the owner's M1); listens that may overlap Watson's
+  // voice (follow-ups, talking over it) still get echo cancellation.
+  const echo = speakingActive || kind === 'watch'
   if (opts.adopt === undefined) helper.request<{ session?: number } | undefined>('listen.start', { silence, echo, ...(opts.punctuation === false ? { punctuation: false } : {}) }).then((r) => {
     if (typeof (r as { echo?: unknown } | undefined)?.echo === 'boolean') echoCancel = (r as { echo: boolean }).echo
     if (seq !== listenSeq) return
@@ -5324,6 +5325,9 @@ function onHotkey(mode: InputMode) {
     case 'listening':
       // Typing into an app hands-free: the hotkey ends it (what was heard is still typed).
       if (dictateApp) dictateApp.handsFree = false
+      // A second press within a second of starting, before a word was heard, is a double press (or "are you there?"),
+      // not "stop": the log showed listens cut off 0.3–0.9 s in, before the mic had even caught the first word.
+      if (!store.state.transcript && sinceLast < 1000 && Date.now() - listenStartedAt < 1000) return console.log('[watson] ignored a quick second press while listening')
       return store.state.transcript ? stopListening(false) : stopListening(true)
     case 'thinking':
       // A second press right after the one that sent the request is almost always a double
