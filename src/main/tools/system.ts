@@ -4,14 +4,18 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { siteFor } from '@shared/quick'
 
 const RUNNABLE = /\.(command|sh|zsh|bash|tool|terminal|workflow|scpt|applescript|scptd|pkg|mpkg|app)$/i
 
 export function openApp(name: string): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('/usr/bin/open', ['-a', name], (err) => {
-      if (err) reject(new Error(`I couldn't find an app called "${name}".`))
-      else resolve(`Opened ${name}.`)
+      if (!err) return resolve(`Opened ${name}.`)
+      // No such app, but a well-known site by that name ("ChatGPT" with no ChatGPT app): open the site instead.
+      const site = siteFor(name)
+      if (site) return void openUrl(site.url).then(() => resolve(`Opened ${site.name} in the browser (no ${name} app on this Mac).`), reject)
+      reject(new Error(`I couldn't find an app called "${name}".`))
     })
   })
 }

@@ -320,7 +320,11 @@ function useHomeShape() {
         if (e.kind === 'attached') setAttached({ on: e.on, neck: e.neck, mode: e.mode })
         else if (e.kind === 'tabWidth') setTabWidth({ w: e.w, at: Date.now() })
         // A fold lands on the notch's width as it will be shown (wider while it carries a note), told by main.
-        else setAnim((a) => ({ kind: e.kind, n: a.n + 1, ...(e.kind === 'fold' && e.to ? { to: e.to } : {}) }))
+        else {
+          // Put away: the grid's edit mode, menus and gallery don't wait there for the next opening.
+          if (e.kind === 'fold') window.dispatchEvent(new Event('home:folded'))
+          setAnim((a) => ({ kind: e.kind, n: a.n + 1, ...(e.kind === 'fold' && e.to ? { to: e.to } : {}) }))
+        }
       }),
     [],
   )
@@ -426,10 +430,11 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetH])
   // Widgets live on Today now: "widgets" (Watson's words, an old link) opens Today with its grid in edit.
-  const setTab = (t: Tab) => {
+  const setTab = (t: Tab, gallery = false) => {
     if (t !== 'widgets') return setTabRaw(t)
     setTabRaw('today')
-    setTimeout(() => window.dispatchEvent(new CustomEvent('today:grid-edit')), 350)
+    // Always on (never a toggle, which turned an open edit off); "the widget gallery" opens the gallery too.
+    setTimeout(() => window.dispatchEvent(new CustomEvent('today:grid-edit', { detail: gallery ? 'gallery' : 'on' })), 350)
   }
   // The talk shortcut as the user set it (it was always drawn as ⌥ Space).
   const [hotkey, setHotkey] = useState('Alt+Space')
@@ -485,7 +490,7 @@ export function HomePage() {
     // Opened for something ("add my Canvas widget to the dashboard"): show that tab.
     const show = (f: HomeFocus | null) => {
       if (!f) return
-      if (f.tab === 'widgets') setTab('widgets')
+      if (f.tab === 'widgets') setTab('widgets', Boolean(f.gallery))
       else setTabRaw(f.tab)
     }
     void window.watson.homeFocus().then(show)
@@ -954,7 +959,8 @@ export function HomePage() {
               title={s?.phase === 'listening' ? 'Stop listening' : 'Speak'}
               // Your words so far go along; what you say joins them in the notch's box (Enter there sends it all).
               onClick={() => {
-                window.watson.dictate(text)
+                // Stopping keeps the words already in the notch's box (sending '' there wiped what you'd typed).
+                window.watson.dictate(s?.phase === 'listening' ? (s.draft?.text ?? '') + (text ? ` ${text}` : '') : text)
                 setText('')
               }}
             >

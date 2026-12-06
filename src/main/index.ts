@@ -400,7 +400,10 @@ function attachHome(win: BrowserWindow) {
   const t = homeTarget(win)
   if (t) {
     const wa = screen.getDisplayNearestPoint({ x: t.x + size.width / 2, y: t.y }).workArea
-    win.setBounds({ x: t.x, y: t.y, width: size.width, height: Math.min(size.height, wa.y + wa.height - t.y) })
+    // A pill set low on the screen: the panel rides up so its dock and Ask box stay on screen (it was cut off).
+    // (A notch's panel starts at the screen's very top, above the work area: never moved.)
+    const y = getSettings().pillShape === 'notch' ? t.y : Math.max(wa.y, Math.min(t.y, wa.y + wa.height - size.height))
+    win.setBounds({ x: t.x, y, width: size.width, height: Math.min(size.height, wa.y + wa.height - y) })
   }
   sendAttached(win)
 }
@@ -503,6 +506,9 @@ function watchSpaces() {
 let homeFolded = false
 /** Until when the dashboard is folding back into the pill or notch (it stays the notch meanwhile). */
 let homeFoldingUntil = 0
+/** The panel is folding away (its two timers, so opening it again can call the fold off). */
+let homeFoldingNow = false
+let homeFoldTimers: ReturnType<typeof setTimeout>[] = []
 /**
  * The see-through window's macOS shadow follows the page's shape. Redrawing it every frame while the panel grows or
  * folds made the motion stutter (the window server rebuilds it from the whole window each time), so it's off while the
@@ -1253,7 +1259,10 @@ function dropBounds(): Electron.Rectangle {
 function startDropWatch() {
   // Hidden too: a file brought to the top of the screen brings Watson down (an open drop zone isn't "at rest").
   if (dropPoll) return
+  const startedAt = Date.now()
   dropPoll = setInterval(() => {
+    // A drag's end that never came (the helper restarted mid-drag) must not leave the top of the screen unclickable.
+    if (Date.now() - startedAt > 120_000) return endDropWatch()
     const win = liveOverlay()
     if (!win) return
     const p = screen.getCursorScreenPoint()
@@ -1341,6 +1350,8 @@ let draggedTried = false
 /** Dropped files open the text box with them attached: say what to do with them. */
 function dropFiles(paths: string[]) {
   lastDropAt = Date.now()
+  // The drop landed: stop watching, or the next tick reopened the zone and its catcher over the new box.
+  if (dropPoll) endDropWatch()
   const files = paths.map((p) => attachedFile(String(p))).filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir)).map(({ isDir: _d, ...f }) => f)
   store.set({ dropTarget: false })
   if (!files.length && !paths.length && !draggedTried) {
@@ -1363,7 +1374,7 @@ function dropFiles(paths: string[]) {
   const cur = store.state.draft
   const all = [...(cur?.files ?? []), ...files].filter((f, i, a) => a.findIndex((x) => x.path === f.path) === i).slice(0, 5)
   if (store.state.phase !== 'idle') goIdle()
-  store.set({ draft: { id: ++draftSeq, text: cur?.text ?? '', files: all }, tucked: false, panel: null })
+  store.set({ draft: { id: ++draftSeq, text: cur?.text ?? '', files: all }, tucked: false, held: false, panel: null, expanded: true })
   // Dragged from another app: Watson comes forward so the box keeps its focus (and the draft isn't put away at once).
   if (process.platform === 'darwin' && !process.env.WATSON_INVISIBLE) app.focus({ steal: true })
   liveOverlay()?.focus()
@@ -1660,6 +1671,8 @@ function createOverlay() {
       if (overlay && !overlay.isDestroyed() && !overlay.isFocused() && !hovered) {
         parkDraft()
         if (store.state.shelfOpen) store.set({ shelfOpen: false })
+        // "Move or reshape" left on (a hold that opened the picker, then a click elsewhere) hid everything on the island.
+        if (store.state.arranging && !dragging) store.set({ arranging: false })
         // The toolbox stays open when you click elsewhere (to copy something, to look): Esc, its ×, or the shortcut
         // again closes it.
       }
@@ -1744,8 +1757,24 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (store.state.phase === 'listening' && !store.state.transcript) stopListening(true)
   }
   if (homeWin && !homeWin.isDestroyed()) {
-    if (opts.quiet) homeWin.showInactive()
-    else {
+    // Opened again while it was folding away: the fold is called off and it grows back out (the open used to be lost).
+    const refolding = homeFoldingNow
+    if (refolding) {
+      for (const t of homeFoldTimers) clearTimeout(t)
+      homeFoldTimers = []
+      homeFoldingNow = false
+      homeFolded = false
+      homeFoldingUntil = 0
+    }
+    if (opts.quiet) {
+      // Hidden (warm, drawn folded): it must grow out, or a card arriving showed an empty, folded window.
+      const win = homeWin
+      if (!win.isVisible() || refolding) {
+        attachHome(win)
+        win.webContents.send('home:emerge')
+        emergeHome(win, () => !win.isDestroyed() && win.showInactive())
+      } else win.showInactive()
+    } else {
       // Hidden or behind other windows: it grows out of the pill again.
       const win = homeWin
       const front = () => {
@@ -1755,7 +1784,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
       }
       // Hidden: it grows out of the notch again. Already showing (just not in front): it only comes forward; replaying the
       // grow there folded it to the notch for a frame (a blink).
-      if (!win.isVisible()) {
+      if (!win.isVisible() || refolding) {
         aboveMenuBar(win, true)
         attachHome(win)
         win.webContents.send('home:emerge')
@@ -1799,11 +1828,12 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) homeWin.on(ev as 'show', () => homeWin && !keepOnNotch(homeWin) && sendAttached(homeWin))
   homeWin.on('resized', () => homeWin && sendAttached(homeWin))
   // Closing folds it back into the pill first.
-  let folding = false
   homeWin.on('close', (e) => {
-    if (folding || quitting || INVISIBLE || !homeWin || homeWin.isDestroyed()) return
+    // A second close while it folds (Esc twice, ⌥T again): it's already on its way; never close it for real.
+    if (homeFoldingNow && !quitting) return void e.preventDefault()
+    if (quitting || INVISIBLE || !homeWin || homeWin.isDestroyed()) return
     e.preventDefault()
-    folding = true
+    homeFoldingNow = true
     const win = homeWin
     if (deskSites.hostWindow === win) deskSites.hide()
     homeFoldingUntil = Date.now() + 800
@@ -1812,18 +1842,19 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     reshadow(win, 800)
     // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.
-    setTimeout(() => {
+    homeFoldTimers.push(setTimeout(() => {
       homeFolded = true
       homeEmergingUntil = 0
       store.set({ homeAttached: false })
-    }, 720)
+    }, 720))
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
-    setTimeout(() => {
-      folding = false
+    homeFoldTimers.push(setTimeout(() => {
+      homeFoldingNow = false
+      homeFoldTimers = []
       if (win.isDestroyed()) return
       win.hide()
       keepHomeWarm(win)
-    }, 780)
+    }, 780))
   })
   homeWin.once('ready-to-show', () => {
     // Built ahead of a click: stays hidden, drawn and ready.
@@ -2080,7 +2111,18 @@ function agentNoted(id: string, note: PartnerNote) {
   const shown = { id, name: p.name, mark: p.mark, text: text.slice(0, 60), ...(sub ? { sub } : {}), at, until: at + AGENT_NOTE_MS }
   if (where === 'island') showAgentNote(shown)
   // Busy: the newest one waits for Watson to be free (goIdle), and is dropped if it's gone stale by then.
-  else if (where === 'hold') heldAgentNote = shown
+  else if (where === 'hold') {
+    heldAgentNote = shown
+    // "Busy" may be a card or an open box that never passes through goIdle(): look again now and then (2 minutes at most).
+    const at = shown.at
+    const again = () => {
+      if (heldAgentNote?.at !== at) return
+      if (Date.now() - at > 120_000) return void (heldAgentNote = null)
+      if (watsonBusy()) return void setTimeout(again, 3000)
+      flushAgentNote()
+    }
+    setTimeout(again, 3000)
+  }
   // Hidden: the island can't show it, so the Mac does (once; a click opens the agent).
   else if (where === 'mac' && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
     const n = new Notification({ title: note.kind === 'note' ? p.name : text, body: note.kind === 'note' ? text + (sub ? ` · ${sub}` : '') : 'Click to open', silent: true })
@@ -2095,16 +2137,37 @@ function agentNoted(id: string, note: PartnerNote) {
  * "<Agent> needs you" (its logo), a tap opens the question with the agent's own buttons. Read from its page, no model
  * call. Hidden Watson: a Mac notification instead. `null`: the question went away (answered in its own window).
  */
+/** Agents' questions waiting for the island to be free (the newest read per agent; gone when the question goes). */
+const pendingAsk: Record<string, AskRead> = {}
 function agentAsked(id: string, read: AskRead | null) {
   const t = store.state.agentTalk
   if (!read) {
+    delete pendingAsk[id]
     if (t?.id === id && t.step === 'asking') setAgentTalk(null)
     return
   }
   const p = partnerOf(id)
   if (!p || !partnersNow().includes(id as PartnerId)) return
-  // You're talking to an agent right now: this waits a moment rather than replacing your words.
-  if (t && (t.step === 'listening' || t.step === 'sending')) return void setTimeout(() => agentAsked(id, read), 3000)
+  // You're talking to an agent, or another agent's answer, question or work is on the island: this waits rather than
+  // replacing it (and is asked again only while the agent still asks it).
+  const busy = t && (t.step === 'listening' || t.step === 'sending' || (t.id !== id && (t.step === 'working' || t.step === 'asking' || t.open)))
+  if (busy) {
+    const first = !pendingAsk[id]
+    pendingAsk[id] = read
+    if (first) {
+      const retry = () => {
+        const r = pendingAsk[id]
+        if (!r) return
+        const now = store.state.agentTalk
+        if (now && (now.step === 'listening' || now.step === 'sending' || (now.id !== id && (now.step === 'working' || now.step === 'asking' || now.open)))) return void setTimeout(retry, 3000)
+        delete pendingAsk[id]
+        agentAsked(id, r)
+      }
+      setTimeout(retry, 3000)
+    }
+    return
+  }
+  delete pendingAsk[id]
   const clean = (x: string) => withoutSecrets(x).replace(/\s+/g, ' ').trim()
   const ask = {
     kind: read.kind,
@@ -2284,8 +2347,11 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
     }
   }
   // Signed out: nothing is typed into a page that can't answer; the notch offers its sign-in instead.
-  if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) {
-    if (agentAsking === ctl) agentAsking = null
+  const signedIn = process.env.WATSON_PARTNER_URL ? true : await agentSignedIn(p)
+  // Replaced or put away while that was checked: nothing more happens for this one.
+  if (agentAsking !== ctl || ctl.signal.aborted) return
+  if (signedIn === false) {
+    agentAsking = null
     setAgentTalk({ ...base, step: 'failed', why: AGENT_WHY.signin(p.name), open: true, signin: true })
     console.log('[watson] personal agent ask: signed out')
     return
@@ -2303,6 +2369,16 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   if (agentAsking !== ctl) return
   agentAsking = null
   const open = store.state.agentTalk?.at === base.at && Boolean(store.state.agentTalk.open)
+  // Another agent's question is on the island now: it stays; this answer waits on its door (dot + line) instead.
+  const cur = store.state.agentTalk
+  if (cur && cur.id !== id && cur.step === 'asking') {
+    if (r.ok) {
+      unreadOf[id] = (unreadOf[id] ?? 0) + 1
+      lastOf[id] = { text: `${p.name} · ${replyGist(withoutSecrets(r.reply), 120)}`, at: Date.now() }
+      syncPartnerState()
+    }
+    return
+  }
   if (r.ok) {
     const reply = withoutSecrets(r.reply)
     setAgentTalk({ ...base, step: 'answered', reply, ...(r.charts && Object.keys(r.charts).length ? { charts: r.charts } : {}), open })
@@ -2387,6 +2463,8 @@ function agentTalkAction(what: string, arg?: unknown, hash?: unknown) {
     setAgentTalk(null)
   } else if (what === 'reply') {
     if (agentAsking) return
+    // Watson busy (talking, a card, a box open): keep the answer on screen rather than clear it and listen to nothing.
+    if (store.state.phase !== 'idle' || store.state.confirm || activeDraft()) return
     setAgentTalk(null)
     startAgentListen(id)
   } else if (what === 'send' && typeof arg === 'string' && arg.trim()) void askPartner(id, arg.slice(0, 4000), Boolean(t.open))
@@ -2469,8 +2547,11 @@ async function startAgentCall(id: PartnerId) {
     const mic = systemPreferences.getMediaAccessStatus('microphone')
     if (mic === 'denied' || mic === 'restricted') return fail('mic')
     if (mic !== 'granted' && !(await systemPreferences.askForMediaAccess('microphone'))) return fail('mic')
+    // Hung up (or switched) while macOS asked about the mic: don't go on to start a call nobody can see.
+    if (store.state.agentCall?.at !== at) return
   }
   if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) return fail('signin')
+  if (store.state.agentCall?.at !== at) return
   const r = await partnerPanel.startCall(p, (step) => {
     const c = store.state.agentCall
     if (c?.at !== at) return
@@ -2484,6 +2565,8 @@ async function startAgentCall(id: PartnerId) {
       syncWake()
     }
   })
+  // Hung up while it was connecting: the hidden page's voice mode (and its mic) stops too.
+  if (r.ok && store.state.agentCall?.at !== at) return void partnerPanel.endCall()
   if (!r.ok) {
     if (r.why === 'novoice') noteVoice(id, false)
     fail(r.why)
@@ -2492,7 +2575,7 @@ async function startAgentCall(id: PartnerId) {
 
 async function endAgentCall() {
   const c = store.state.agentCall
-  if (!c) return
+  if (!c) return void partnerPanel.endCall() // nothing on screen, but a call may still be starting in its page
   store.set({ agentCall: null })
   await partnerPanel.endCall()
   console.log('[watson] agent call ended')
@@ -2536,7 +2619,11 @@ function armCallPick() {
   callPickTimer = setTimeout(() => {
     callPickTimer = null
     const p = store.state.callPick
-    if (p) callWith(p.sel)
+    if (!p) return
+    // Something else came up meanwhile (an OK card, a drop, you started talking or typing): no call under it.
+    const st = store.state
+    if (st.confirm || st.ringing || st.dropTarget || st.phase !== 'idle' || st.draft) return closeCallPick()
+    callWith(p.sel)
   }, CALL_PICK_MS)
 }
 function closeCallPick() {
@@ -2923,6 +3010,7 @@ let sendAfterFinal = false
 /** An empty typing box, focused, with the app you were in remembered (for "type it there"). */
 function openComposer() {
   foldAgentTalk()
+  closeCallPick()
   void rememberInsertTarget()
   store.set({ draft: { id: ++draftSeq, text: '' }, expanded: true, tucked: false, held: false, minimized: false, toolbox: false, capture: 'review', panel: null, reply: '' })
   if (process.platform === 'darwin' && !INVISIBLE) app.focus({ steal: true })
@@ -5531,7 +5619,11 @@ function onHotkey(mode: InputMode) {
   if (store.state.ringing) return stopRinging()
   const sinceLast = Date.now() - lastHotkeyAt
   lastHotkeyAt = Date.now()
-  store.set({ tucked: false, held: false, minimized: false, minimizedSilent: false, toolbox: false }) // you called Watson: show it, even over the dashboard (and a card put away)
+  // A listen for an agent or a capture routine that was cancelled never carries into this request.
+  agentListen = null
+  captureNow = null
+  closeCallPick()
+  store.set({ tucked: false, held: false, minimized: false, minimizedSilent: false, toolbox: false, arranging: false }) // you called Watson: show it, even over the dashboard (and a card put away)
   console.log(`[watson] hotkey (${mode}) while ${store.state.phase}`)
   if (liveOverlay() && store.state.phase === 'idle') placeOverlay()
   switch (store.state.phase) {
@@ -5581,7 +5673,10 @@ function holdPanel() {
   listening = false
   liveTalk = false
   clearTimer('followUp')
+  agentListen = null
+  captureNow = null
   store.set({ held: true, phase: 'idle', transcript: '' })
+  syncWake()
   console.log('[watson] a waiting card was put away in the pill')
 }
 
@@ -5602,6 +5697,11 @@ function dismiss() {
   // Dictated words heard so far are kept like a draft; a listen with no words leaves nothing.
   const heard = listening && store.state.capture === 'review' ? store.state.transcript.trim() : ''
   abortTurn()
+  // Esc during "Hey Claude" or a capture listen: the next request goes to Watson, not to that agent or routine.
+  agentListen = null
+  captureNow = null
+  if (store.state.agentTalk?.step === 'listening') setAgentTalk(null)
+  closeCallPick()
   stopSpeech()
   if (listening) helper.send('listen.cancel')
   listening = false
@@ -7901,6 +8001,7 @@ function registerIpc() {
   shelfAddPathsNow = shelfAddPaths
   async function shelfAddPaths(paths: unknown) {
     lastDropAt = Date.now()
+    if (dropPoll) endDropWatch()
     store.set({ dropTarget: false })
     const list = Array.isArray(paths) ? paths.map(String).slice(0, 12) : []
     const n = await shelf.add(list)
@@ -9285,6 +9386,7 @@ app.whenReady().then(() => {
   helper.on('exit', (code) => {
     if (quitting) return
     console.warn('[watson] helper exited with code', code)
+    if (dropPoll) endDropWatch()
     // Whatever it was doing is gone: don't stay "listening" or "speaking" waiting for it.
     listening = false
     speakingActive = false

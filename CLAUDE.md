@@ -1965,3 +1965,18 @@
   window sits up in the edge). The poll also sets `UIState.dropNear` (0–1, 320 px falloff from the zone) and `dropHover`
   (the half under the pointer): the zone's `.drop-glow` brightens as a file comes closer (`data-near`), and the half
   under it lights with a lifted icon, a soft pulse ring and "Let go to ask" / "Let go to keep".
+- Audit (Dec 6): island — `arranging` only hides an idle island and clears on blur/hotkey; Esc/dismiss/holdPanel reset
+  `agentListen`/`captureNow` (a cancelled "Hey Claude" no longer swallowed the next request); the drop watch caps at 2 min
+  and stops on helper exit and on any landed drop (`dropFiles`/`shelfAddPaths`), a drop opens the box `expanded`; drops win
+  over tucked/held/agentCall in `modeOf`; the call picker yields to listening/typing/cards and its timer never calls under
+  them. Agents — `startAgentCall` re-checks `at` after each await and hangs up a call that came up after you hung up;
+  `endAgentCall` always calls `partnerPanel.endCall`; `Page.asking` is a count, pages with an ask/call are never dropped,
+  `drop()` ends its call (`onStep('ended')`), a call stuck on "Calling…" ends after 25 s; `pressAsk` keeps `askKey`; agents'
+  questions wait in `pendingAsk` while another agent's work/answer/question shows, and an answer never replaces another
+  agent's question (it goes to the door); a new chat never reloads the page you're looking at; SUBMIT never presses Stop;
+  held agent notes retry every 3 s. Dashboard — a second close while folding is ignored, opening mid-fold calls the fold
+  off (`homeFoldingNow`/`homeFoldTimers`), a quiet open of a warm hidden panel emerges it, a low pill's panel rides up to
+  stay on screen (not in notch style), `today:grid-edit` detail 'on'|'gallery' (none = toggle), `home:folded` resets the
+  grid (edit, menu, gallery, drag), pointer cancel never moves a card, Today's cards/Calendar/Reminders reload on
+  `dash:changed`, the Ask box mic keeps typed words. Brain digest failures wait 6 h (`DIGEST_RETRY_MS`; a plan at its limit
+  was retried every 30 min); `openApp` falls back to `siteFor`'s website.

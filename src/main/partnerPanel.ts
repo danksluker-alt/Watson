@@ -149,7 +149,7 @@ const askPress = (label: string, question: string) => `(() => {
 /** What an agent told you while its panel was closed. */
 export type PartnerNote = { kind: 'answered' | 'note' | 'unread'; title?: string; body?: string }
 
-type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: boolean; askKey?: string; askEnded?: number }
+type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: number; askKey?: string; askEnded?: number }
 
 /** Puts the words in the message box and presses the page's own Send. 'sent' | 'nobox' (signed out?) | 'nosend'. */
 const SUBMIT = (text: string) => `(async () => {
@@ -169,7 +169,8 @@ const SUBMIT = (text: string) => `(async () => {
   }
   await new Promise((r) => setTimeout(r, 350))
   const near = (box.closest('form') || box.parentElement?.parentElement?.parentElement || document)
-  const pick = (root) => [...root.querySelectorAll('button[aria-label*="send" i], button[data-testid*="send" i], button[type="submit"]')].filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true')
+  // Never its Stop button (while it still answers, the send slot often holds Stop).
+  const pick = (root) => [...root.querySelectorAll('button[aria-label*="send" i], button[data-testid*="send" i], button[type="submit"]')].filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !/stop/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-testid') || '')))
   const send = pick(near)[0] || pick(document)[0]
   if (!send) return 'nosend'
   send.click()
@@ -477,7 +478,7 @@ export class PartnerPanel {
     }
     const view = new WebContentsView({ webPreferences: { partition: partition(p), sandbox: true, contextIsolation: true, preload: path.join(__dirname, '../preload/partner.js') } })
     view.setBorderRadius?.(14)
-    this.pages.set(p.id, { view, idle: null, watch: null, busy: false, unread: 0, asking: false })
+    this.pages.set(p.id, { view, idle: null, watch: null, busy: false, unread: 0, asking: 0 })
     win.contentView.addChildView(view)
     if (!show) {
       view.setVisible(this.shownId === null && !this.isOpen)
@@ -547,7 +548,7 @@ export class PartnerPanel {
       pg.idle = null
       return
     }
-    if (!pg.idle) this.dropLater(id)
+    if (!pg.idle && !pg.asking) this.dropLater(id)
     if (pg.watch) return
     pg.watch = setInterval(() => {
       const wc = pg.view.webContents
@@ -587,7 +588,7 @@ export class PartnerPanel {
     if (!pg || !wc || wc.isDestroyed()) return 'gone'
     const r = await wc.executeJavaScript(askPress(label, question), true).catch(() => 'gone')
     if (r === 'pressed') {
-      pg.askKey = ''
+      // The key stays: buttons still fading out on the next scan mustn't raise the same question again.
       // It carries on: the watcher sees it working (its Stop button) and tells you when it's done.
       this.dropLater(id)
       return 'pressed'
@@ -602,7 +603,8 @@ export class PartnerPanel {
     if (pg.idle) clearTimeout(pg.idle)
     pg.idle = setTimeout(() => {
       pg.idle = null
-      if (pg.busy && this.pages.get(id) === pg) this.dropLater(id)
+      // Still working, or an ask or a call of ours is going on in it: never closed under it.
+      if ((pg.busy || pg.asking) && this.pages.get(id) === pg) this.dropLater(id)
       else this.drop(id)
     }, IDLE_MS)
   }
@@ -613,6 +615,14 @@ export class PartnerPanel {
     if (!pg) return
     if (pg.watch) clearInterval(pg.watch)
     if (pg.idle) clearTimeout(pg.idle)
+    // A call in this page ends with it (its poll would otherwise spin on a closed page and the bar stay "live").
+    const c = this.call
+    if (c?.id === id) {
+      this.call = null
+      if (c.poll) clearInterval(c.poll)
+      micPages.delete(c.wc.id)
+      c.onStep('ended')
+    }
     this.pages.delete(id)
     if (removeFromWindow && this.win && !this.win.isDestroyed()) this.win.contentView.removeChildView(pg.view)
     if (!pg.view.webContents.isDestroyed()) pg.view.webContents.close()
@@ -780,7 +790,7 @@ export class PartnerPanel {
     const pg = this.pages.get(p.id)
     const wc = pg?.view.webContents
     if (!pg || !wc || wc.isDestroyed()) return { ok: false, why: 'gone' }
-    pg.asking = true
+    pg.asking++
     if (pg.idle) clearTimeout(pg.idle)
     pg.idle = null
     wc.setBackgroundThrottling(false)
@@ -799,7 +809,8 @@ export class PartnerPanel {
       onStep('sending')
       const loaded = () => new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
       // A new subject (a picture, or after a quiet while) starts a fresh chat; a follow-up stays in the one it's in.
-      if (opts.newChat && wc.getURL() && !wc.isLoading()) {
+      // Never reload a chat you have open in front of you (you may be mid-conversation there).
+      if (opts.newChat && !this.looking(p.id) && wc.getURL() && !wc.isLoading()) {
         void wc.loadURL(this.urlFor(p)).catch(() => null)
         await loaded()
         await wait(800)
@@ -868,7 +879,8 @@ export class PartnerPanel {
       }
       return last && alive() ? { ok: true, reply: last, charts: await chartsOf(last) } : { ok: false, why: alive() ? 'noanswer' : 'gone' }
     } finally {
-      pg.asking = false
+      // A count, not a flag: a second ask to the same agent starting before this one wound down stays "ours".
+      pg.asking = Math.max(0, pg.asking - 1)
       // Its answer was already read here: the watcher mustn't count the same finish as news.
       pg.busy = false
       pg.askEnded = Date.now()
@@ -878,7 +890,7 @@ export class PartnerPanel {
   }
 
   /** The call going on (one at a time). */
-  private call: { id: string; wc: Electron.WebContents; poll: ReturnType<typeof setInterval> | null; live: boolean; lostAt: number } | null = null
+  private call: { id: string; wc: Electron.WebContents; poll: ReturnType<typeof setInterval> | null; live: boolean; lostAt: number; onStep: (step: 'live' | 'ended') => void } | null = null
   /** The call's sound for the notch (set by index.ts). */
   levelHandler: ((l: { you: number; agent: number }) => void) | null = null
 
@@ -906,11 +918,12 @@ export class PartnerPanel {
     if (!pg || !wc || wc.isDestroyed()) return { ok: false, why: 'gone' }
     if (pg.idle) clearTimeout(pg.idle)
     pg.idle = null
-    pg.asking = true
+    pg.asking++
     wc.setBackgroundThrottling(false)
     wc.setAudioMuted(false)
     micPages.add(wc.id)
-    this.call = { id: p.id, wc, poll: null, live: false, lostAt: 0 }
+    this.call = { id: p.id, wc, poll: null, live: false, lostAt: 0, onStep }
+    const startedAt = Date.now()
     const mine = this.call
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
@@ -929,6 +942,11 @@ export class PartnerPanel {
     // Watch the call: live once the site shows its end control; over when that control goes for good.
     mine.poll = setInterval(async () => {
       if (this.call !== mine || wc.isDestroyed()) return
+      // Pressed its voice button but the call never came up (a stalled voice mode): don't sit on "Calling…" forever.
+      if (!mine.live && Date.now() - startedAt > 25_000) {
+        void this.endCall()
+        return onStep('ended')
+      }
       const inCall = (await wc.executeJavaScript(VOICE_STATE, true).catch(() => false)) === true
       if (inCall) {
         mine.lostAt = 0
@@ -995,7 +1013,7 @@ export class PartnerPanel {
     }
     const pg = this.pages.get(c.id)
     if (pg) {
-      pg.asking = false
+      pg.asking = Math.max(0, pg.asking - 1)
       if (!this.looking(c.id)) this.dropLater(c.id)
     }
   }

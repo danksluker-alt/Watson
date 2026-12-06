@@ -241,8 +241,12 @@ export class Profile extends EventEmitter {
     return this.running
   }
 
+  /** When the last automatic digest failed (memory only): a plan at its limit was retried every 30 minutes all day. */
+  private failedAt = 0
+
   private async doDigest(turns: HistoryTurn[], run: DigestRunner, force: boolean) {
     const t = now()
+    if (!force && t - this.failedAt < DIGEST_RETRY_MS) return { ok: true, changed: 0, usd: 0, message: 'Not due yet.' }
     const fresh = digestTurns(turns, this.p.digestedThrough)
     if (!fresh.count) return { ok: true, changed: 0, usd: 0, message: 'Nothing new to learn from yet.' }
     if (!force && !digestDue(this.p, fresh.count, t)) return { ok: true, changed: 0, usd: 0, message: 'Not due yet.' }
@@ -261,11 +265,15 @@ export class Profile extends EventEmitter {
       console.log(`[watson] brain: digest of ${fresh.count} turns, ${changed} changes, ${skipped} skipped, $${usd.toFixed(5)}`)
       return { ok: true, changed, usd, message: changed ? `Learned ${changed} thing${changed === 1 ? '' : 's'}.` : 'Nothing new worth keeping.' }
     } catch (e) {
+      this.failedAt = t
       console.warn('[watson] brain: digest failed:', e instanceof Error ? e.message.slice(0, 200) : e)
       return { ok: false, changed: 0, usd: 0, message: e instanceof Error && /budget/i.test(e.message) ? e.message : 'Couldn’t update just now.' }
     }
   }
 }
+
+/** A failed automatic digest waits this long before trying again (Update now still runs at once). */
+const DIGEST_RETRY_MS = 6 * 3600_000
 
 export const profile = new Profile()
 

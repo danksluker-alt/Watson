@@ -76,7 +76,10 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
   const copyAt = s.flash?.kind === 'copy' ? s.flash.until : 0
   useEffect(() => void (tab === 'clipboard' && loadClips()), [tab, loadClips, copyAt])
   useEffect(() => void (tab === 'alerts' && loadAlerts()), [tab, loadAlerts, s.alertsAt])
-  useEffect(() => void (tab === 'reminders' && loadReminders()), [tab, loadReminders])
+  // Changed by voice or in Reminders/Calendar: the page follows.
+  const [changed, setChanged] = useState(0)
+  useEffect(() => window.watson.onDashboard(() => setChanged((n) => n + 1)), [])
+  useEffect(() => void (tab === 'reminders' && loadReminders()), [tab, loadReminders, changed])
   return (
     <div className="toolbox tool-page" data-tab={tab}>
       <div className="tb-body" role="region" aria-label={TAB_LABEL[tab]}>
@@ -84,7 +87,7 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
         {tab === 'clipboard' && <ClipsTab data={clips} />}
         {tab === 'shelf' && <ShelfTab s={s} />}
         {tab === 'reminders' && <RemindersTab data={reminders} reload={loadReminders} />}
-        {tab === 'calendar' && <CalendarTab />}
+        {tab === 'calendar' && <CalendarTab changed={changed} />}
         {tab === 'timer' && <TimerTab s={s} />}
         {tab === 'prompter' && <PrompterTab />}
       </div>
@@ -213,15 +216,31 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
     const t = setInterval(load, 15 * 60_000)
     return () => clearInterval(t)
   }, [has('news')])
+  const [remError, setRemError] = useState('')
   const loadRems = useCallback(() => void window.watson.todayReminders().then((r) => setRems(r.items)).catch(() => setRems([])), [])
-  useEffect(() => void (has('agenda') && window.watson.todayEvents(2).then((r) => setEvents(r.events)).catch(() => setEvents([]))), [has('agenda')])
-  useEffect(() => void (has('reminders') && loadRems()), [has('reminders'), loadRems])
+  useEffect(() => {
+    if (!remError) return
+    const t = setTimeout(() => setRemError(''), 5000)
+    return () => clearTimeout(t)
+  }, [remError])
+  // Calendar or Reminders changed (by voice, or in their apps): the cards follow, even while the panel waits hidden.
+  const [changed, setChanged] = useState(0)
+  useEffect(() => window.watson.onDashboard(() => setChanged((n) => n + 1)), [])
+  useEffect(() => void (has('agenda') && window.watson.todayEvents(2).then((r) => setEvents(r.events)).catch(() => setEvents([]))), [has('agenda'), changed])
+  useEffect(() => void (has('reminders') && loadRems()), [has('reminders'), loadRems, changed])
   useEffect(() => void (has('clipboard') && window.watson.toolbox.clips().then((c) => setClips(c.clips)).catch(() => setClips([]))), [has('clipboard'), s.flash?.kind === 'copy' ? s.flash.until : 0])
   useEffect(() => void (has('alerts') && window.watson.alerts().then((a) => setAlerts(a.recent)).catch(() => setAlerts([]))), [has('alerts'), s.alertsAt])
 
   // The header's Edit toggles editing; the header hears back when it starts or ends.
   useEffect(() => {
-    const t = () => setEditing((x) => !x)
+    // No detail = the header's Edit (a toggle); 'on' / 'gallery' = Watson opening it (always on).
+    const t = (e: Event) => {
+      const d = (e as CustomEvent).detail
+      if (d === 'on' || d === 'gallery') {
+        setEditing(true)
+        if (d === 'gallery') setGallery(true)
+      } else setEditing((x) => !x)
+    }
     window.addEventListener('today:grid-edit', t)
     return () => window.removeEventListener('today:grid-edit', t)
   }, [])
@@ -318,6 +337,28 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
     if (!g) return
     g.el.style.transform = `translate(${e.clientX - g.x}px, ${e.clientY - g.y}px) scale(1.03)`
   }
+  // Cancelled (focus lost, a system gesture): the card goes back where it was, never to whatever spot 0,0 is nearest.
+  const cancel = () => {
+    if (hold.current) clearTimeout(hold.current)
+    hold.current = null
+    press.current = null
+    const g = dragging.current
+    dragging.current = null
+    setDragId(null)
+    if (g) g.el.style.transform = ''
+  }
+  // Put away (the panel only hides): editing, menus, the gallery and a half-done drag don't wait for the next opening.
+  useEffect(() => {
+    const f = () => {
+      cancel()
+      setEditing(false)
+      setMenu(null)
+      setGallery(false)
+      setEditingWidget(null)
+    }
+    window.addEventListener('home:folded', f)
+    return () => window.removeEventListener('home:folded', f)
+  }, [])
   const up = (e: React.PointerEvent) => {
     if (hold.current) clearTimeout(hold.current)
     hold.current = null
@@ -465,14 +506,24 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
                       style={{ color: r.color || undefined }}
                       aria-label={`Done: ${r.title}`}
                       title="Mark done"
-                      onClick={() => void window.watson.completeReminder(r.title, r.id).then(loadRems)}
+                      onClick={() => {
+                        // Gone at once; back (with the reason) if it didn't go through.
+                        setRems((x) => x?.filter((y) => y.id !== r.id) ?? x)
+                        void window.watson
+                          .completeReminder(r.title, r.id)
+                          .catch(() => ({ ok: false, error: 'Couldn’t check it off.' }))
+                          .then((res) => {
+                            if (!res.ok) setRemError(res.error ?? 'Couldn’t check it off.')
+                            loadRems()
+                          })
+                      }}
                     />
                     <span className="hg-row-main">{r.title}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <div className="tb-card-main tb-quiet">{rems ? 'All done' : ' '}</div>
+              <div className="tb-card-main tb-quiet">{remError || (rems ? 'All done' : ' ')}</div>
             )}
           </div>
         )
@@ -693,7 +744,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
             onPointerDown={(e) => down(e, g.id)}
             onPointerMove={move}
             onPointerUp={up}
-            onPointerCancel={up}
+            onPointerCancel={cancel}
             onContextMenu={(e) => {
               e.preventDefault()
               setMenu({ id: g.id, x: e.clientX, y: e.clientY })
@@ -1321,7 +1372,7 @@ function RemindersTab({ data, reload }: { data: { items: Reminder[]; note?: stri
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 
-function CalendarTab() {
+function CalendarTab({ changed = 0 }: { changed?: number }) {
   const today = new Date()
   const [month, setMonth] = useState({ y: today.getFullYear(), m: today.getMonth() })
   const [day, setDay] = useState(today.getDate())
@@ -1342,7 +1393,7 @@ function CalendarTab() {
     return () => {
       on = false
     }
-  }, [month.y, month.m])
+  }, [month.y, month.m, changed])
   const cells = monthCells(month.y, month.m)
   const busy = busyDays(events ?? [], month.y, month.m)
   const isThisMonth = month.y === today.getFullYear() && month.m === today.getMonth()
