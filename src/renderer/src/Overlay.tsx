@@ -1015,7 +1015,10 @@ export function Overlay() {
   // is chosen) opens its web app beside it. Hovering keeps them as they are (no dashboard/live swap on a real notch).
   // The agents ride along while a hidden notch slides up into the edge (and back down): taking them out as it starts
   // moving changed its width mid-slide.
-  const doors = notch && mode === 'pill' && circle && !peek && !s.arranging
+  // While a song plays in a notch without a camera, your agents stay beside it (after the bars at rest, after Watson's face
+  // when hovered), so they're one click away even with music on.
+  const musicDoors = notch && !realNotch && mode === 'pill' && shown?.tone === 'music' && !s.arranging
+  const doors = (notch && mode === 'pill' && circle && !peek && !s.arranging) || musicDoors
   // The first few of your agents sit beside Watson in the notch.
   const agents = arrange.order.map((id) => s.partners?.find((p) => p.id === id)).filter((p): p is PartnerDoorState => Boolean(p))
   const doorAgents = doors ? agents : []
@@ -1063,7 +1066,7 @@ export function Overlay() {
   // centred on the camera); without one they sit in a row after Watson's face.
   // As big as Watson's head (it fills 90% of the face's box), so face and agents read as one row of equals.
   const doorSize = Math.round((realNotch ? 22 : notchFace(nd.rest)) * 0.9)
-  const doorExtra = doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
+  const doorExtra = musicDoors ? (doorAgents.length ? doorAgents.length * (doorSize + 6) + 10 : 0) : doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
   width += doorExtra
   const restWidth = width - doorExtra - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
@@ -1297,7 +1300,19 @@ export function Overlay() {
                         )}
                       </AnimatePresence>
                       {shown.music ? (
-                        <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />
+                        <span className="peek-right-music">
+                          <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />
+                          {/* Your agents at the notch's right end, after the bars: one click away while a song plays. */}
+                          {musicDoors && doorAgents.length > 0 && (
+                            <span className="door-row peek-doors" data-door-row>
+                              {doorAgents.map((p) => (
+                                <span key={p.id} data-door className="door-slot">
+                                  <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
+                                </span>
+                              ))}
+                            </span>
+                          )}
+                        </span>
                       ) : (
                         <span className="peek-right">
                           {shown.battery != null && <BatteryBars level={shown.battery} />}
@@ -1488,7 +1503,7 @@ export function Overlay() {
                       <>
                         {!partner && ends}
                         <AnimatePresence initial={false}>
-                          {partner && (
+                          {partner && !peek && (
                             <motion.span
                               key="doors"
                               className={`door-row${realNotch ? ' wing' : ''}${arrange.lifted ? ' arranging' : ''}`}

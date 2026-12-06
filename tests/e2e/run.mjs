@@ -3278,7 +3278,26 @@ await scenario('Now playing in the notch: a new song shows its title, the bars m
     // Playing again brings it back.
     await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Midnight City', artist: 'M83' })
     await overlay.waitForSelector('.notch-peek .peek-eq:not(.paused)', { timeout: 3000 })
+    // Your agents stay in the notch beside the song (at rest and hovered), one click away.
+    await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['duet', 'chatgpt'] }))
+    await overlay.waitForSelector('.island .door-row [data-door] >> nth=1', { timeout: 4000 })
+    await sleep(700)
+    const inside = await overlay.evaluate(() => {
+      const isl = document.querySelector('.island').getBoundingClientRect()
+      return [...document.querySelectorAll('.island .door-row [data-door]')].every((d) => {
+        const r = d.getBoundingClientRect()
+        return r.width > 10 && r.left >= isl.left - 1 && r.right <= isl.right + 1
+      })
+    })
+    assert(inside, 'the agents are not inside the notch beside the song')
+    await shot('104g-notch-song-agents')
+    await overlay.mouse.move(box.x, box.y, { steps: 3 })
+    await sleep(700)
+    assert((await overlay.$$('.island .door-row [data-door]')).length === 2, 'hovering the song hid the agents')
+    await shot('104h-notch-song-agents-hover')
+    await overlay.mouse.move(5, 700)
   } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: [] })).catch(() => {})
     await overlay.evaluate(() => window.watson.setPillShape('circle'))
     await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
   }

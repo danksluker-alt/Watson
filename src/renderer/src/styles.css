@@ -31052,3 +31052,17 @@ button.tb-card.hg-card {
   cursor: default;
   transform: none;
 }
+
+/* A song in a notch without a camera: the bars, then your agents at the right end (clickable inside the peek). */
+.peek-right-music {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.notch-peek .peek-doors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  pointer-events: auto;
+}
