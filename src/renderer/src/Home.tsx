@@ -404,7 +404,14 @@ export function HomePage() {
   const [tab, setTabRaw] = useState<Tab>('today')
   // The panel's height follows the page (short pages get a short panel). Taller: the window grows first, then the
   // panel glides down to it; shorter: the panel glides up first, then the window shrinks (nothing ever clips or jumps).
-  const targetH = pageHeight(tab)
+  // Today's grid says how many rows of widgets it shows (four or fewer = one row, so the panel frames just those).
+  const [todayRows, setTodayRows] = useState(2)
+  useEffect(() => {
+    const f = (e: Event) => setTodayRows((e as CustomEvent<number>).detail)
+    window.addEventListener('today:rows', f)
+    return () => window.removeEventListener('today:rows', f)
+  }, [])
+  const targetH = pageHeight(tab, todayRows)
   const [panelH, setPanelH] = useState(targetH)
   useEffect(() => {
     if (targetH === panelH) return

@@ -7496,7 +7496,28 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     await until(async () => ((await grid())?.[0]?.id === 'news' ? true : null), 3000)
     await home.click('.today-hero .grid-edit')
     await home.waitForSelector('.hg:not(.editing)', { timeout: 2000 })
+    // Four widgets: one row, and the panel frames just those (a row shorter); the music widget wears its cover.
+    {
+      const tall = await home.$eval('.home', (e) => e.getBoundingClientRect().height)
+      await home.evaluate(() => window.watson.setSettings({ homeGrid: [{ id: 'music', span: 1 }, { id: 'weather', span: 1 }, { id: 'agenda', span: 2 }] }))
+      await home.reload()
+      await home.waitForSelector('.hg-grid .hg-cell', { timeout: 8000 })
+      await sleep(900)
+      const short = await home.$eval('.home', (e) => e.getBoundingClientRect().height)
+      assert(tall - short > 150, `the panel didn't shrink to one row: ${Math.round(tall)} → ${Math.round(short)}`)
+      const geo1 = await home.evaluate(() => {
+        const c = document.querySelector('.hg-cell:not(.span-2)').getBoundingClientRect()
+        const g = document.querySelector('.hg-grid').getBoundingClientRect()
+        const p = document.querySelector('.home-scroll').getBoundingClientRect()
+        return { off: Math.abs(c.width - c.height), spare: Math.round(p.bottom - g.bottom) }
+      })
+      assert(geo1.off <= 1 && geo1.spare >= 0, `one row: ${JSON.stringify(geo1)}`)
+      await winShot(home, '179x-today-one-row')
+    }
     await home.evaluate(() => window.watson.setSettings({ homeGrid: undefined }))
+    await home.reload()
+    await home.waitForSelector('.hg-grid .hg-cell', { timeout: 8000 })
+    await sleep(900)
     // Every page: one width, its own height (short pages get a short panel), and only Conversation and the Library scroll.
     const size0 = await home.evaluate(() => String(innerWidth))
     const heights = {}
@@ -7519,7 +7540,7 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
   } finally {
     await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
   }
-})
+}, { limit: 150_000 })
 
 await scenario('One panel: the toolbox shortcut opens the dashboard, every tool is a page in its dock (live data, no model call)', async () => {
   await closeHome()

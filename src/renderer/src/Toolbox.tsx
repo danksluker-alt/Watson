@@ -6,6 +6,7 @@ import { WidgetCard } from './TodayCards'
 import { WidgetGallery, type GalleryExtra, type GalleryPick } from './WidgetGallery'
 import { motion } from 'motion/react'
 import { addable, addGalleryWidget, addWidget, canWiden, cleanGrid, isGallery, GRID_UNITS, HOME_WIDGETS, moveWidget, nearestCard, removeWidget, resizeWidget, unitsOf, type GridItem, type HomeWidget } from '@shared/homeGrid'
+import { gridRows } from '@shared/panelSize'
 import type { CalEvent, HistoryData, HistoryTurn, UIState, WeatherData } from '@shared/types'
 import { joinWindow } from '@shared/meeting'
 import { sizeLabel } from '@shared/files'
@@ -96,47 +97,45 @@ export function HomeCards({ s }: { s: UIState }) {
   return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} />
 }
 
-function MusicCard({ s }: { s: UIState }) {
+function MusicCard({ s, span = 1 }: { s: UIState; span?: 1 | 2 }) {
   const np = s.nowPlaying?.title ? s.nowPlaying : null
   const song = np ?? (s.lastSong?.title ? { ...s.lastSong, playing: false } : null)
   const cover = useCover(s.lastSong?.art)
   const same = Boolean(song && s.lastSong && s.lastSong.title === song.title && s.lastSong.artist === song.artist)
   const art = same ? cover : null
+  // Square: the cover fills the card, the song and the controls sit on a soft shade at its foot (like the iPhone's
+  // Now Playing widget). Wide: the cover on the left, the words and controls beside it on a wash of the cover.
   return (
-    <div className="tb-card tb-music" data-card="music" data-playing={np?.playing ? 'yes' : 'no'}>
-      {art && <div className="tb-music-tint" style={{ backgroundImage: `url("${art}")` }} aria-hidden />}
-      <div className="tb-music-top">
-        <div className="tb-cover">
-          {art ? <img src={art} alt="" draggable={false} /> : <span className="tb-cover-empty">{song ? <MusicMark app={song.app} size={20} /> : <MusicMark app="music" size={20} />}</span>}
-          {song && art && (
-            <span className="tb-cover-app">
-              <MusicMark app={song.app} size={12} />
-            </span>
+    <div className={`tb-card tb-music${art ? ' has-art' : ''}${span === 2 ? ' wide' : ''}`} data-card="music" data-playing={np?.playing ? 'yes' : 'no'}>
+      {art && span === 2 && <div className="tb-music-tint" style={{ backgroundImage: `url("${art}")` }} aria-hidden />}
+      <div className="tb-cover">
+        {art ? <img src={art} alt="" draggable={false} /> : <span className="tb-cover-empty"><MusicMark app={song?.app ?? 'music'} size={span === 2 ? 30 : 34} /></span>}
+      </div>
+      {song && <span className="tb-cover-app" title={song.app === 'spotify' ? 'Spotify' : 'Music'}><MusicMark app={song.app} size={13} /></span>}
+      <div className="tb-music-body">
+        <div className="tb-music-text">
+          {song ? (
+            <>
+              <div className="tb-song" title={song.title}>
+                {song.title}
+              </div>
+              <div className="tb-sub">{song.artist || (np ? '' : 'Last played')}</div>
+            </>
+          ) : (
+            <div className="tb-quiet">Nothing played yet</div>
           )}
         </div>
-      </div>
-      <div className="tb-card-main tb-music-text">
-        {song ? (
-          <>
-            <div className="tb-song" title={song.title}>
-              {song.title}
-            </div>
-            <div className="tb-sub">{song.artist || (np ? '' : 'Last played')}</div>
-          </>
-        ) : (
-          <div className="tb-quiet">Nothing played yet</div>
-        )}
-      </div>
-      <div className="tb-controls">
-        <button className="tb-btn" disabled={!song} onClick={() => song && window.watson.music(song.app, 'previous')} aria-label="Previous" title="Previous">
-          <Prev size={11} />
-        </button>
-        <button className="tb-btn main" disabled={!song} onClick={() => song && window.watson.music(song.app, 'playpause')} aria-label={song?.playing ? 'Pause' : 'Play'} title={song?.playing ? 'Pause' : 'Play'}>
-          {song?.playing ? <Pause size={12} /> : <Play size={12} />}
-        </button>
-        <button className="tb-btn" disabled={!song} onClick={() => song && window.watson.music(song.app, 'next')} aria-label="Next" title="Next">
-          <Next size={11} />
-        </button>
+        <div className="tb-controls">
+          <button className="tb-btn" disabled={!song} onClick={() => song && window.watson.music(song.app, 'previous')} aria-label="Previous" title="Previous">
+            <Prev size={11} />
+          </button>
+          <button className="tb-btn main" disabled={!song} onClick={() => song && window.watson.music(song.app, 'playpause')} aria-label={song?.playing ? 'Pause' : 'Play'} title={song?.playing ? 'Pause' : 'Play'}>
+            {song?.playing ? <Pause size={12} /> : <Play size={12} />}
+          </button>
+          <button className="tb-btn" disabled={!song} onClick={() => song && window.watson.music(song.app, 'next')} aria-label="Next" title="Next">
+            <Next size={11} />
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -343,7 +342,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
   const card = (id: HomeWidget, span: 1 | 2): ReactNode => {
     switch (id) {
       case 'music':
-        return <MusicCard s={s} />
+        return <MusicCard s={s} span={span} />
       case 'ai':
         return (
           <div className="tb-card tb-ai-card" data-card="ai">
@@ -618,11 +617,35 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
             save(addWidget(grid, id, span))
             setGallery(false)
           }
+          const canAdd = !on && free >= 1
+          // The real widget, live, in each size it comes in: a click on one adds it in that size.
+          const preview = (span: 1 | 2) => (
+            <button
+              className={`hw-prev span-${span}`}
+              disabled={!canAdd || (span === 2 && free < 2)}
+              onClick={() => add(span)}
+              aria-label={`Add ${HOME_WIDGETS[id].name}${span === 2 ? ' wide' : ''}`}
+              title={canAdd ? (span === 2 ? 'Add wide' : 'Add') : undefined}
+            >
+              <span className="hw-prev-card" aria-hidden>
+                {card(id, span)}
+              </span>
+              <span className="hw-prev-size">{span === 2 ? 'Wide' : 'Square'}</span>
+            </button>
+          )
           return (
             <div className="hw-pane">
-              <span className={`hw-icon big hw-${id}`}>{WIDGET_GLYPH[id]}</span>
-              <h3>{HOME_WIDGETS[id].name}</h3>
-              <p>{WIDGET_ABOUT[id]}</p>
+              <header className="hw-head">
+                <span className={`hw-icon hw-${id}`}>{WIDGET_GLYPH[id]}</span>
+                <span>
+                  <h3>{HOME_WIDGETS[id].name}</h3>
+                  <p>{WIDGET_ABOUT[id]}</p>
+                </span>
+              </header>
+              <div className="hw-previews">
+                {preview(1)}
+                {wide && preview(2)}
+              </div>
               {on ? (
                 <span className="hw-note">Already on Today</span>
               ) : free < 1 ? (
@@ -644,12 +667,19 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
         },
       }))
     : []
+  // The panel frames the widgets: one row of them = a shorter panel (Home listens).
+  const rowsNow = grid ? gridRows(unitsOf(grid), editing && GRID_UNITS - unitsOf(grid) > 0) : 2
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('today:rows', { detail: rowsNow }))
+  }, [rowsNow])
+  useEffect(() => () => void window.dispatchEvent(new CustomEvent('today:rows', { detail: 2 })), [])
   if (!grid) return <div className="hg" />
   const free = GRID_UNITS - unitsOf(grid)
+  const rows = gridRows(unitsOf(grid), editing && free > 0)
   const layoutKey = grid.map((g) => `${g.id}:${g.span}`).join(',')
   return (
     <div className={`hg${editing ? ' editing' : ''}`}>
-      <div className="hg-grid" ref={gridRef}>
+      <div className="hg-grid" ref={gridRef} style={{ "--rows": rows } as React.CSSProperties}>
         {grid.map((g) => (
           <motion.div
             layout
@@ -755,6 +785,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
         <WidgetGallery
           looks
           extras={watsonExtras}
+          hideKinds={['weather', 'nowPlaying', 'reminders']}
           start={`hw:${(addable(grid)[0] ?? 'news') as string}`}
           label="Add to Today"
           onAdd={(pick) => {

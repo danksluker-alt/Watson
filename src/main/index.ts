@@ -543,6 +543,9 @@ function emergeHome(win: BrowserWindow, show: () => void) {
   ipcMain.on('home:emerging', ready)
   setTimeout(go, 150)
 }
+ipcMain.on('home:askAttached', (e) => {
+  if (homeWin && !homeWin.isDestroyed() && e.sender === homeWin.webContents) sendAttached(homeWin)
+})
 
 // ---------------- Where the pill sits ----------------
 

@@ -2,6 +2,7 @@
 // in each size on the right. A click on a preview adds it; so does dragging it onto the dashboard.
 // A kind that needs one thing (a city, a symbol, cities, an address) asks for it in one field.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Block, DashKind, DashWidget, TileSize } from '@shared/types'
 import { DASH_KINDS, kindInfo, SPAN } from '@shared/tiles'
 import { hostName, normalizeUrl, presetOf, presetUrl, WEB_PRESETS, type WebPreset } from '@shared/webclips'
@@ -48,6 +49,7 @@ export function WidgetGallery({
   extras = [],
   start,
   label,
+  hideKinds = [],
 }: {
   edit?: DashWidget
   onAdd: (p: GalleryPick) => void
@@ -59,6 +61,8 @@ export function WidgetGallery({
   /** What opens first: an extra's id, or a widget kind. */
   start?: string
   label?: string
+  /** Kinds already offered by an extra (Watson's own weather, music, reminders): left out so nothing shows twice. */
+  hideKinds?: DashKind[]
 }) {
   const [sel, setSel] = useState<Sel>(() =>
     edit && edit.kind !== 'web'
@@ -80,7 +84,7 @@ export function WidgetGallery({
   }, [onClose])
 
   const q = search.trim().toLowerCase()
-  const kinds = DASH_KINDS.filter((k) => k.kind !== 'web' && (!q || k.name.toLowerCase().includes(q)))
+  const kinds = DASH_KINDS.filter((k) => k.kind !== 'web' && !hideKinds.includes(k.kind) && (!q || k.name.toLowerCase().includes(q)))
   const presets = WEB_PRESETS.filter((p) => (!q || p.name.toLowerCase().includes(q)) && (q || more || !p.more || p.id === 'any'))
   const hiddenMore = !q && !more ? WEB_PRESETS.filter((p) => p.more).length : 0
   // An address typed in the search ("hills.app", "https://…"): offered as a website right away.
@@ -90,7 +94,8 @@ export function WidgetGallery({
   const extraGroups = [...new Set(shownExtras.map((x) => x.group))]
   const extra = sel.kind === 'extra' ? extras.find((x) => x.id === sel.id) : undefined
 
-  return (
+  // On document.body: inside the dashboard's page the hero (Watson's face, your agents) was drawn over it.
+  return createPortal(
     <div className={dragging ? 'wg-back dragging' : 'wg-back'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`${edit ? 'wg editing' : 'wg'}${looks ? ' with-looks' : ''}`} role="dialog" aria-label={edit ? 'Edit widget' : (label ?? 'Widget gallery')}>
         {!edit && (
@@ -119,7 +124,7 @@ export function WidgetGallery({
                     ))}
                 </div>
               ))}
-              {kinds.length > 0 && <div className="wg-group">{looks ? 'Widgets' : 'Watson'}</div>}
+              {kinds.length > 0 && <div className="wg-group">{looks ? 'More widgets' : 'Watson'}</div>}
               {kinds.map((k) => (
                 <button key={k.kind} className={isSel({ kind: k.kind as Exclude<DashKind, 'web'> }) ? 'wg-kind on' : 'wg-kind'} data-kind={k.kind} onClick={() => setSel({ kind: k.kind as Exclude<DashKind, 'web'> })}>
                   <KindIcon kind={k.kind} size={22} />
@@ -161,7 +166,8 @@ export function WidgetGallery({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

@@ -11,3 +11,13 @@ test('a height per page: full for big pages, less for small ones, never below th
   assert.ok(pageHeight('timer') >= PANEL_MIN_H)
   assert.equal(pageHeight('anything-else'), PANEL_H)
 })
+
+test('Today frames its widgets: four or fewer = one row shorter', async () => {
+  const { gridRows, GRID_ROW } = await import('../src/shared/panelSize.ts')
+  assert.equal(gridRows(4, false), 1)
+  assert.equal(gridRows(4, true), 2)
+  assert.equal(gridRows(3, true), 1)
+  assert.equal(gridRows(5, false), 2)
+  assert.equal(pageHeight('today', 1), PANEL_H - GRID_ROW)
+  assert.equal(pageHeight('today', 2), PANEL_H)
+})

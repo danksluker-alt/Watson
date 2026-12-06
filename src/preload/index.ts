@@ -393,6 +393,8 @@ const api: WatsonAPI = {
     const tabWidth = (_e: unknown, w: number) => cb({ kind: 'tabWidth', w })
     ipcRenderer.on('home:tabWidth', tabWidth)
     ipcRenderer.on('home:attached', attached)
+    // Main may have told the page where it hangs before this listener was there: ask again now that it listens.
+    ipcRenderer.send('home:askAttached')
     return () => {
       ipcRenderer.removeListener('home:tabWidth', tabWidth)
       ipcRenderer.removeListener('home:emerge', emerge)
