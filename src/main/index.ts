@@ -1199,10 +1199,11 @@ let dropPoll: NodeJS.Timeout | null = null
  * the drop; the island only shows it.
  */
 let dropCatcher: BrowserWindow | null = null
+let dropCatcherSeen = false
 function showDropCatcher() {
   const ov = liveOverlay()
   if (!ov) return
-  const b = ov.getBounds()
+  const b = dropBounds()
   if (!dropCatcher || dropCatcher.isDestroyed()) {
     dropCatcher = makeWindow('dropcatch', {
       ...b,
@@ -1230,22 +1231,33 @@ function showDropCatcher() {
 }
 function hideDropCatcher() {
   if (dropCatcher && !dropCatcher.isDestroyed() && dropCatcher.isVisible()) dropCatcher.hide()
-  if (store.state.dropHover) store.set({ dropHover: null })
+  dropCatcherSeen = false
+  if (store.state.dropHover || store.state.dropNear) store.set({ dropHover: null, dropNear: 0 })
 }
 /** Which half of the island a point on screen is over: left = ask about it, right = the shelf. */
 function dropSideAt(screenX: number): 'ask' | 'shelf' {
   const ov = liveOverlay()
-  const cx = ov ? ov.getBounds().x + store.state.layout.centerX : screen.getCursorScreenPoint().x
+  const cx = ov ? dropBounds().x + store.state.layout.centerX : screen.getCursorScreenPoint().x
   return screenX > cx ? 'shelf' : 'ask'
 }
 
+/**
+ * Where the overlay sits when it's down: the geometry the drop zone is measured from. A hidden Watson's window is up out of
+ * sight (or gliding), so its own bounds would put the zone above the screen; a drag brings it down to here.
+ */
+function dropBounds(): Electron.Rectangle {
+  const win = liveOverlay()
+  return store.state.veiled || !win ? overlayPlacement().bounds : win.getBounds()
+}
+
 function startDropWatch() {
-  if (dropPoll || store.state.veiled) return
+  // Hidden too: a file brought to the top of the screen brings Watson down (an open drop zone isn't "at rest").
+  if (dropPoll) return
   dropPoll = setInterval(() => {
     const win = liveOverlay()
     if (!win) return
     const p = screen.getCursorScreenPoint()
-    const b = win.getBounds()
+    const b = dropBounds()
     const cx = b.x + store.state.layout.centerX
     const top = b.y + 4
     // Opens early: anywhere in the upper part of the screen around the notch, so the zone hangs ready well below the
@@ -1263,6 +1275,14 @@ function startDropWatch() {
       else hideDropCatcher()
       console.log(`[watson] drop zone ${near ? 'open' : 'closed'}`)
     }
+    // How it answers the pointer: over the zone = that half lit ("let go"); coming closer = the zone glows more.
+    if (near) {
+      const side = overDropZone(p) ? dropSideAt(p.x) : null
+      const zoneBottom = b.y + (4 + 154) * scaleNow() + menubarDown
+      const dist = Math.max(0, p.y - zoneBottom) + Math.max(0, Math.abs(p.x - cx) - 250 * scaleNow())
+      const close = side ? 1 : Math.round(Math.max(0, 1 - dist / 320) * 10) / 10
+      if (side !== (store.state.dropHover ?? null) || close !== (store.state.dropNear ?? 0)) store.set({ dropHover: side, dropNear: close })
+    }
   }, 60)
 }
 
@@ -1279,7 +1299,7 @@ let shelfAddPathsNow: (paths: string[]) => Promise<void> = async () => {}
 function overDropZone(p: Electron.Point): boolean {
   const ov = liveOverlay()
   if (!ov || !store.state.dropTarget) return false
-  const b = ov.getBounds()
+  const b = dropBounds()
   const k = scaleNow()
   const cx = b.x + store.state.layout.centerX
   return Math.abs(p.x - cx) <= 250 * k && p.y >= b.y - 4 && p.y <= b.y + (4 + 150) * k + menubarDown
@@ -7863,9 +7883,8 @@ function registerIpc() {
   ipcMain.on('shelf:add', (_e, paths: unknown) => void shelfAddPaths(paths))
   // The drop catcher took the drop: the half of the island it was let go over decides (ask about it, or the shelf).
   ipcMain.on('dropCatch:over', (_e, x: unknown) => {
-    if (typeof x === 'number' && !store.state.dropHover) console.log('[watson] drop catcher: a drag is over it')
-    const side = typeof x === 'number' && Number.isFinite(x) ? dropSideAt(x) : null
-    if (side !== (store.state.dropHover ?? null)) store.set({ dropHover: side })
+    if (typeof x === 'number' && !dropCatcherSeen) console.log('[watson] drop catcher: a drag is over it')
+    dropCatcherSeen = typeof x === 'number'
   })
   // A page took a drop and is reading it (its bytes can take a moment): the rescue from the drag stays out of it.
   ipcMain.on('drop:started', () => (lastDropAt = Date.now()))

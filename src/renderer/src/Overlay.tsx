@@ -1761,13 +1761,14 @@ export function Overlay() {
             )}
 
             {mode === 'drop' && (
-              <motion.div key="drop" data-layer="drop" ref={contentRef} style={layer(WIDTH.drop)} className={litDrop ? 'drop-zone over' : 'drop-zone'} data-side={litSide} {...contentMotion}>
+              <motion.div key="drop" data-layer="drop" ref={contentRef} style={layer(WIDTH.drop)} className={litDrop ? 'drop-zone over' : 'drop-zone'} data-side={litSide} {...contentMotion} data-near={(s.dropNear ?? 0) > 0 ? '' : undefined}>
+                <span className="drop-glow" aria-hidden style={{ opacity: litDrop ? 1 : Math.min(0.85, s.dropNear ?? 0) }} />
                 <span className={litDrop && litSide === 'ask' ? 'drop-half on' : 'drop-half'}>
                   <span className="drop-icon" aria-hidden>
                     <Sparkle size={15} />
                   </span>
                   <span className="drop-text">
-                    <span className="drop-title">Ask about it</span>
+                    <span className="drop-title">{litDrop && litSide === 'ask' ? 'Let go to ask' : 'Ask about it'}</span>
                   </span>
                 </span>
                 {face ? (
@@ -1782,7 +1783,7 @@ export function Overlay() {
                     <Plus size={15} />
                   </span>
                   <span className="drop-text">
-                    <span className="drop-title">Shelf</span>
+                    <span className="drop-title">{litDrop && litSide === 'shelf' ? 'Let go to keep' : 'Shelf'}</span>
                   </span>
                 </span>
               </motion.div>

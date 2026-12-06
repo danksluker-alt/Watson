@@ -554,6 +554,8 @@ export type UIState = {
   dropTarget?: boolean
   /** The drop catcher has a file over this half of the island (it lights up). */
   dropHover?: 'ask' | 'shelf' | null
+  /** How close a dragged file is to the drop zone (0 far … 1 over it), so the zone can glow as it comes. */
+  dropNear?: number
   /** Files kept on the pill's shelf, and whether the shelf is open. */
   shelf?: ShelfItem[]
   /** When something was last added to the shelf: the pill's note shows for a few seconds after it. */

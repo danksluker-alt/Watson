@@ -5345,6 +5345,34 @@ await scenario('Files without aiming: the drop zone opens 220 px below the top; 
     await sleep(900)
     assert(!(await overlay.evaluate(() => Boolean(document.querySelector('.draft-files .file-chip')))), 'a drop let go away from the zone was taken')
   }
+  // Hidden: a file brought up still brings Watson down; the zone glows as it comes closer and lights the half under it.
+  {
+    await sleep(1600)
+    // Where the zone opens when Watson is down (taken before hiding: a hidden island's window sits up in the edge).
+    const zone2 = await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds()
+      return { x: w.x + Math.round(w.width / 2) - 80, y: w.y + 60 }
+    })
+    await overlay.evaluate(() => window.watson.setSettings({ hidden: true }))
+    await until(async () => ((await overlay.evaluate(() => window.watson.getState())).veiled ? true : null), 4000)
+    await pointer({ x: zone2.x, y: zone2.y + 220 })
+    const f = path.join(userData, 'Docs', 'hidden-drop.txt')
+    fs.writeFileSync(f, 'h')
+    await helper('/drag', { state: 'start', files: [f] })
+    const down = await until(async () => { const x = await overlay.evaluate(() => window.watson.getState()); return !x.veiled && x.dropTarget ? x : null }, 4000)
+    assert(down, 'a hidden Watson didn’t come down for the drag')
+    await overlay.waitForSelector('.drop-zone[data-near]', { timeout: 3000 })
+    await sleep(700)
+    await shot('100a-drop-near')
+    await pointer(zone2)
+    await overlay.waitForSelector('.drop-half.on .drop-title:has-text("Let go to ask")', { timeout: 3000 })
+    await sleep(400)
+    await shot('100b-drop-over')
+    await helper('/drag', { state: 'end' })
+    await overlay.waitForSelector('.draft-files .file-chip:has-text("hidden-drop")', { timeout: 4000 })
+    await overlay.evaluate(() => window.watson.cancelDraft?.())
+    await overlay.evaluate(() => window.watson.setSettings({ hidden: false }))
+  }
   await pointer('away')
   await overlay.evaluate(() => window.watson.dismiss())
   // Typed with a file (the Conversation's or the side panel's box): the path goes with the request to the model.

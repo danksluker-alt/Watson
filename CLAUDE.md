@@ -1960,3 +1960,8 @@
   straight to live talk. Mid-call switching stays `CallSwitch`.
 - A hidden Watson stays down while an agent's answer/question is open, during a call, the call or agent picker, or a drop
   (`agentOnScreen` in veil.ts).
+- Drops while hidden: the drop watch runs whether or not Watson is hidden (an open drop zone isn't `atRest`, so a hidden
+  Watson comes down); its pointer maths use `dropBounds()` (`overlayPlacement().bounds` while veiled, since the hidden
+  window sits up in the edge). The poll also sets `UIState.dropNear` (0–1, 320 px falloff from the zone) and `dropHover`
+  (the half under the pointer): the zone's `.drop-glow` brightens as a file comes closer (`data-near`), and the half
+  under it lights with a lifted icon, a soft pulse ring and "Let go to ask" / "Let go to keep".
