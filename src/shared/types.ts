@@ -1190,7 +1190,7 @@ export type WatsonAPI = {
   agentPicker: (open: boolean) => void
   pickAgent: (id: string) => void
   /** Talking to a personal agent in the notch: open / fold / dismiss / reply (voice) / send (typed) / full (its app). */
-  agentTalk: (what: 'open' | 'fold' | 'dismiss' | 'reply' | 'send' | 'full', arg?: string) => void
+  agentTalk: (what: 'open' | 'fold' | 'dismiss' | 'reply' | 'send' | 'full' | 'press', arg?: string, hash?: string) => void
   partnerAction: (what: 'reload' | 'back' | 'browser' | 'close') => void
   /** Puts text (or Watson's last answer when empty) into the agent's message box; never sends it. */
   handToPartner: (text: string, id?: string) => Promise<boolean>
@@ -1528,7 +1528,12 @@ export interface AgentTalk {
   name: string
   mark: string
   tint: string
-  step: 'listening' | 'sending' | 'working' | 'answered' | 'failed'
+  step: 'listening' | 'sending' | 'working' | 'answered' | 'failed' | 'asking'
+  /**
+   * It waits on you (step 'asking'): a permission with its own buttons (pressed in its page, only while the same question
+   * still shows: `hash`), a pick among options, a yes/no, or a question to answer in words.
+   */
+  ask?: { kind: import('./agentAsk').AskKind; question: string; buttons?: string[]; options?: string[]; command?: string; hash: string }
   /** What you said (or typed) to it. */
   asked: string
   /** It needs you to sign in (the notch shows a Sign in button). */
@@ -1536,6 +1541,8 @@ export interface AgentTalk {
   /** Files that went with it (names only, shown as chips). */
   attached?: string[]
   reply?: string
+  /** Pictures of the charts in its answer (PNG data URLs by their "[[chart N]]" line); shown in the notch only, never kept. */
+  charts?: Record<number, string>
   /** Why it didn't go (plain words). */
   why?: string
   /** The answer is open in the notch for reading. */

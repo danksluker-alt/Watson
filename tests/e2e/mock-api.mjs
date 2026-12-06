@@ -806,6 +806,13 @@ export function startMockApi(port) {
             add('p', '• 9:00 Standup with the design team (Zoom)')
             add('p', '• 11:30 Lunch with Sam at Café Rio')
             add('p', '• 3:00 Dentist, Dr. Patel. Leave by 2:35 to be on time.')
+            // Asked for a chart: it draws one (an SVG, like the sites' charts) and links its source.
+            if (/chart/i.test(words)) {
+              const p = add('p', 'Source: '); const a = document.createElement('a'); a.href = 'https://example.com/sales'; a.textContent = 'Sales report'; p.append(a)
+              const fig = document.createElement('div')
+              fig.innerHTML = '<svg width="320" height="160" viewBox="0 0 320 160">' + [40, 90, 60, 130, 110, 70].map((h, i) => '<rect x="' + (20 + i * 50) + '" y="' + (150 - h) + '" width="30" height="' + h + '" fill="#4f7cff"/>').join('') + '</svg>'
+              main.append(fig)
+            }
             add('p', 'Copy')
           }, 1800)
         })

@@ -295,6 +295,10 @@ or meeting name from your calendar, and the time.
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
   itself after 10 minutes unused to save memory (never while the agent is still working); you stay signed in.
+  - **When an agent needs you:** if an agent stops to ask (permission to upload a file, to sign, a question), the notch
+    says "Claude Duet needs you" with its logo. Click it to read the question with the agent's own buttons (Deny, Allow
+    once…); a click presses that exact button in the agent's page, and only if the same question is still there. Its
+    answers keep their links, and charts it draws show as pictures in the notch.
   - **A key for each agent:** **⌥1** talks to the first agent beside Watson, **⌥2** the second, **⌥3** the third (works
     in any app). Press it, say what you want, press it again to send (or just stop talking). The key shows on each
     agent's card and in its door's tooltip. Turn them off in Settings → Advanced → Shortcuts → Agent shortcuts.

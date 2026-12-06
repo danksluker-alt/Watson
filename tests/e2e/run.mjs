@@ -2544,6 +2544,52 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       await shot('182-agent-screenshot-answer')
       await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
     }
+    // Claude Duet stops to ask permission in its hidden page: the notch says it needs you, opens to its question with its own
+    // buttons, and Allow presses exactly that button in the page.
+    {
+      await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', `(() => {
+        window.__pressed = ''
+        const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.style.cssText = 'padding:20px;width:320px'
+        d.innerHTML = '<p>Claude wants to upload resume.pdf to the job application on greenhouse.io.</p><button id="dn">Deny</button><button id="al">Allow once</button>'
+        document.body.appendChild(d)
+        d.querySelector('#dn').onclick = () => { window.__pressed = 'Deny'; d.remove() }
+        d.querySelector('#al').onclick = () => { window.__pressed = 'Allow once'; d.remove() }
+        return 1
+      })()`))
+      const asking = await until(async () => {
+        const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return t?.step === 'asking' && t.ask ? t : null
+      }, 10_000)
+      assert(asking && /upload resume\.pdf/.test(asking.ask.question), `ask ${JSON.stringify(asking?.ask)}`)
+      await overlay.waitForSelector('.pill-note', { timeout: 3000 }).catch(() => null)
+      await sleep(500)
+      await shot('185-agent-needs-you')
+      await overlay.evaluate(() => window.watson.agentTalk('open'))
+      await overlay.waitForSelector('.agent-talk .at-ask .at-choice', { timeout: 3000 })
+      await sleep(400)
+      await shot('186-agent-ask-open')
+      await overlay.click('.agent-talk .at-choice:has-text("Allow once")')
+      const pressed = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__pressed || null')), 5000)
+      assert(pressed === 'Allow once', `pressed ${pressed}`)
+      await until(async () => ((await overlay.evaluate(() => window.watson.getState())).agentTalk?.step !== 'asking' ? true : null), 4000)
+      await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+    }
+    // An answer with a chart and a link: the chart comes across as a picture where the agent drew it, the link stays a link.
+    {
+      await overlay.evaluate(() => window.watson.draftToAgent('duet', 'Make a chart of our sales'))
+      const t = await until(async () => {
+        const x = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return x?.step === 'answered' && x.asked === 'Make a chart of our sales' ? x : null
+      }, 20_000)
+      assert(t && /\[\[chart \d+\]\]/.test(t.reply) && Object.values(t.charts ?? {}).some((u) => u.startsWith('data:image/png')), `no chart: ${t?.reply}`)
+      assert(/\[Sales report\]\(https:\/\/example\.com\/sales\)/.test(t.reply), `link lost: ${t.reply}`)
+      await overlay.evaluate(() => window.watson.agentTalk('open'))
+      await overlay.waitForSelector('.agent-talk .at-reply img.at-chart', { timeout: 3000 })
+      await overlay.evaluate(() => document.querySelector('.agent-talk .at-reply')?.scrollTo(0, 9999))
+      await sleep(400)
+      await shot('187-agent-chart-answer')
+      await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+    }
     // Asking Watson something beyond the Mac: he connects ChatGPT, which gets the user's own words (never a rewrite).
     await overlay.evaluate(() => window.watson.dismiss())
     await overlay.evaluate(() => window.watson.ask('Explain how derivatives work, step by step'))

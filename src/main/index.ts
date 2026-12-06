@@ -80,7 +80,7 @@ import { headlines } from './news'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
 import { applyFixes, healthBlock } from './tuneup'
 // ---- Reliability and interaction: approvals, outcomes, modes, hold to talk, durable hand-offs ----
-import { Approvals } from './approval'
+import { Approvals, payloadHash } from './approval'
 import { modes } from './modes'
 import { exportMode, matchModeCommand } from '@shared/modes'
 import { pttIdle, pttStep, type PttEvent } from '@shared/holdToTalk'
@@ -124,7 +124,7 @@ import { accountOnScreen, connectCard, connectorPrompt, CONNECTOR_AIS, isConnect
 import { attachedFile, FileLibrary, openFile, pickFiles, revealFile } from './library'
 import { resolveAttachments } from './attachFiles'
 import { AgentAsks } from './agentAsks'
-import { cleanAnswer, parseAskAnswer } from '@shared/agentAsk'
+import { cleanAnswer, parseAskAnswer, type AskRead } from '@shared/agentAsk'
 import { kindOf as kindOfName, OTHER, type AttachedFile } from '@shared/files'
 import type { CategoryEdit } from '@shared/types'
 import os from 'node:os'
@@ -1920,6 +1920,7 @@ const partnerPanel = new PartnerPanel(
   (p) => process.env.WATSON_PARTNER_URL || p.url,
 )
 partnerPanel.onNote(agentNoted)
+partnerPanel.onAsk(agentAsked)
 
 /** An AI's real website inside its computer on the AI agents page (src/main/deskSites.ts). */
 const deskSites = new DeskSites(
@@ -1977,7 +1978,47 @@ function agentNoted(id: string, note: PartnerNote) {
     n.on('click', () => togglePartner(id))
     n.show()
   }
-  console.log(`[watson] personal agent note (${note.kind}, ${where})`)
+  console.log(`[watson] personal agent note (${note.kind}, ${where}, ${id})`)
+}
+
+/**
+ * A personal agent waits on you (Claude Duet asking to upload your résumé, to sign, which option…): the notch shows
+ * "<Agent> needs you" (its logo), a tap opens the question with the agent's own buttons. Read from its page, no model
+ * call. Hidden Watson: a Mac notification instead. `null`: the question went away (answered in its own window).
+ */
+function agentAsked(id: string, read: AskRead | null) {
+  const t = store.state.agentTalk
+  if (!read) {
+    if (t?.id === id && t.step === 'asking') setAgentTalk(null)
+    return
+  }
+  const p = partnerOf(id)
+  if (!p || !partnersNow().includes(id as PartnerId)) return
+  // You're talking to an agent right now: this waits a moment rather than replacing your words.
+  if (t && (t.step === 'listening' || t.step === 'sending')) return void setTimeout(() => agentAsked(id, read), 3000)
+  const clean = (x: string) => withoutSecrets(x).replace(/\s+/g, ' ').trim()
+  const ask = {
+    kind: read.kind,
+    question: clean(read.question),
+    ...(read.buttons?.length ? { buttons: read.buttons.map(clean) } : {}),
+    ...(read.options?.length ? { options: read.options.map((o) => clean(o.title)) } : {}),
+    ...(read.command ? { command: clean(read.command) } : {}),
+  }
+  const hash = payloadHash({ id, ...ask })
+  if (t?.id === id && t.ask?.hash === hash) return
+  setAgentTalk({ id, name: p.name, mark: p.mark, tint: p.tint, step: 'asking', asked: t?.id === id ? t.asked : '', ask: { ...ask, hash }, at: Date.now(), open: false })
+  unreadOf[id] = (unreadOf[id] ?? 0) + 1
+  lastOf[id] = { text: `Needs you · ${ask.question}`.slice(0, 140), at: Date.now() }
+  syncPartnerState()
+  if (getSettings().hidden && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
+    const n = new Notification({ title: `${p.name} needs you`, body: ask.question, silent: false })
+    n.on('click', () => {
+      if (store.state.agentTalk?.ask?.hash === hash) agentTalkAction('open')
+      else togglePartner(id)
+    })
+    n.show()
+  }
+  console.log(`[watson] personal agent asks (${read.kind})`)
 }
 
 type AgentNoteShown = NonNullable<typeof store.state.agentNote>
@@ -2154,7 +2195,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   const open = store.state.agentTalk?.at === base.at && Boolean(store.state.agentTalk.open)
   if (r.ok) {
     const reply = withoutSecrets(r.reply)
-    setAgentTalk({ ...base, step: 'answered', reply, open })
+    setAgentTalk({ ...base, step: 'answered', reply, ...(r.charts && Object.keys(r.charts).length ? { charts: r.charts } : {}), open })
     lastOf[id] = { text: `${p.name} · ${replyGist(reply, 120)}`, at: Date.now() }
     syncPartnerState()
     console.log('[watson] personal agent answered')
@@ -2199,10 +2240,30 @@ function foldAgentTalk() {
 }
 
 /** The answer's buttons in the notch. */
-function agentTalkAction(what: string, arg?: unknown) {
+function agentTalkAction(what: string, arg?: unknown, hash?: unknown) {
   const t = store.state.agentTalk
   if (!t) return
   const id = t.id as PartnerId
+  if (what === 'press') {
+    // One of the agent's own buttons, for exactly the question on the card: pressed in its page only while that same
+    // question still shows there. An option or yes/no is typed into its chat as your answer.
+    const ask = t.ask
+    const label = typeof arg === 'string' ? arg : ''
+    if (!ask || t.step !== 'asking' || hash !== ask.hash || !label) return
+    if (ask.buttons?.includes(label)) {
+      setAgentTalk({ ...t, step: 'working', asked: label, ask: undefined, at: Date.now() })
+      void partnerPanel.pressAsk(id, label, ask.question).then((r) => {
+        console.log(`[watson] personal agent ask answered (${r})`)
+        const now = store.state.agentTalk
+        if (r === 'gone' && now?.id === id && now.step === 'working') setAgentTalk({ ...now, step: 'failed', why: `That question isn’t showing in ${t.name} any more, so nothing was pressed.` })
+        // Pressed: it carries on in its page; its finished answer comes back as a note like any other.
+        else if (r === 'pressed' && now?.id === id && now.step === 'working') setAgentTalk(null)
+      })
+      return
+    }
+    if (ask.options?.includes(label) || (ask.kind === 'yesno' && /^(yes|no)$/i.test(label))) return void askPartner(id, label, Boolean(t.open))
+    return
+  }
   if (what === 'open') {
     // Opening the agent's answer puts away a finished answer from Watson (never a card that waits for you).
     if (!waitsForUser() && (store.state.panel || store.state.reply || store.state.error || store.state.notice)) store.set({ panel: null, reply: '', expanded: false, error: null, notice: null })
@@ -7320,7 +7381,7 @@ function registerIpc() {
     stopListening(true)
     if (store.state.phase !== 'idle') goIdle() // a cancelled answer must not leave Watson "thinking"
   })
-  ipcMain.on('agentTalk', (_e, what: unknown, arg?: unknown) => typeof what === 'string' && agentTalkAction(what, arg))
+  ipcMain.on('agentTalk', (_e, what: unknown, arg?: unknown, hash?: unknown) => typeof what === 'string' && agentTalkAction(what, arg, hash))
   ipcMain.on('agentCall', (_e, what: unknown, id?: unknown) => typeof what === 'string' && agentCallAction(what, id))
   ipcMain.on('partner:level', (e, you: unknown, agent: unknown) => typeof you === 'number' && typeof agent === 'number' && partnerPanel.levelFrom(e.sender.id, you, agent))
   // The typing box with an agent picked: typed words go to it (the box closes), or the notch listens for it.

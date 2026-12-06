@@ -259,7 +259,7 @@ export function replyAfterPrompt(pageText: string, prompt: string): string {
 
 /** The first words of an answer for the notch's note (one line). */
 export function replyGist(reply: string, max = 90): string {
-  const one = reply.replace(/[#*_`>]+/g, '').replace(/\s+/g, ' ').trim()
+  const one = withoutCharts(reply).replace(/[#*_`>]+/g, '').replace(/\s+/g, ' ').trim()
   if (one.length <= max) return one
   const cut = one.slice(0, max)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 12)).replace(/[,;:.\s]+$/, '')}…`
@@ -325,3 +325,16 @@ export function moveAgent(list: readonly PartnerId[], id: PartnerId, to: number)
 const SAME_SITE: Record<string, string> = { claude: 'duet', dots: 'chatgpt' }
 /** The private browser partition an agent's page (and its desk's computer) signs in with. */
 export const partitionOf = (id: string) => `persist:partner-${SAME_SITE[id] ?? id}`
+
+/** A chart in an agent's answer is a line "[[chart N]]" (N = its number on the page); its picture comes separately. */
+export const CHART_LINE = /^\[\[chart (\d{1,3})\]\]$/
+export function chartNumbers(reply: string): number[] {
+  const out: number[] = []
+  for (const line of reply.split('\n')) {
+    const m = CHART_LINE.exec(line.trim())
+    if (m && !out.includes(Number(m[1]))) out.push(Number(m[1]))
+  }
+  return out
+}
+/** The answer without its chart lines: for speaking it, a gist, or anywhere the pictures can't go. */
+export const withoutCharts = (reply: string) => reply.split('\n').filter((l) => !CHART_LINE.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim()

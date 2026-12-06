@@ -8,7 +8,8 @@
 import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+import { askKey, classifyPageAsk, WEB_ALLOW, WEB_DENY, type AskRead } from '../shared/agentAsk'
 
 const squashed = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -96,10 +97,56 @@ const FOCUS_BOX = `(() => {
 /** An agent still at work: its own Stop button shows (claude.ai, chatgpt.com, grok.com all show one while answering). */
 const BUSY = `!!document.querySelector('button[aria-label*="stop" i], button[data-testid*="stop" i], [aria-label="Stop generating" i]')`
 
+/**
+ * What the agent waits on you for, read from its page (no model call): its own go-ahead and no buttons (both must show;
+ * a dialog's first), with the text around them, else the last lines of its newest message. Labels and text only.
+ */
+const ASK_SCAN = `(() => {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 4 && r.height > 4 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('[aria-hidden="true"]') }
+  const name = (b) => (b.innerText || b.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()
+  const allow = new RegExp(${JSON.stringify(WEB_ALLOW.source)}, 'i')
+  const deny = new RegExp(${JSON.stringify(WEB_DENY.source)}, 'i')
+  const busy = ${BUSY}
+  const all = [...document.querySelectorAll('button, [role="button"]')].filter((b) => vis(b) && !b.disabled && !b.closest('nav, aside, header, [role="navigation"]'))
+  const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].filter(vis)
+  const inDialog = dialogs.length ? all.filter((b) => dialogs[dialogs.length - 1].contains(b)) : []
+  const pool = inDialog.length ? inDialog : all
+  const yes = pool.filter((b) => allow.test(name(b)) && name(b).length <= 40)
+  const no = pool.filter((b) => deny.test(name(b)) && name(b).length <= 40)
+  const linesOf = (el) => (el ? (el.innerText || '') : '').split('\\n').map((s) => s.trim()).filter(Boolean).slice(-14)
+  if (yes.length && no.length) {
+    let group = yes[yes.length - 1].parentElement
+    for (let i = 0; group && i < 6 && !no.some((x) => group.contains(x)); i++) group = group.parentElement
+    let ctx = group
+    for (let i = 0; ctx && i < 3 && (ctx.innerText || '').replace(/\\s+/g, ' ').length < 40; i++) ctx = ctx.parentElement
+    const buttons = group ? [...group.querySelectorAll('button, [role="button"]')].filter(vis).map(name) : [...yes, ...no].map(name)
+    return { busy, lines: linesOf(ctx), buttons: buttons.filter(Boolean).slice(0, 8) }
+  }
+  const msgs = [...document.querySelectorAll('[data-message-author-role="assistant"], .font-claude-response, .font-claude-message, [data-testid="assistant-message"], message-content, .agent-message')].filter(vis)
+  return { busy, lines: linesOf(msgs[msgs.length - 1]), buttons: [] }
+})()`
+
+/** Presses the agent's own button with exactly this label, only if the same question still shows (else nothing). */
+const askPress = (label: string, question: string) => `(() => {
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && !el.closest('[aria-hidden="true"]') }
+  const name = (b) => (b.innerText || b.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()
+  const flat = (s) => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase()
+  const q = flat(${JSON.stringify(question)}).replace(/…$/, '')
+  const label = ${JSON.stringify(label)}
+  const btns = [...document.querySelectorAll('button, [role="button"]')].filter((b) => vis(b) && !b.disabled && name(b) === label)
+  for (const b of btns) {
+    let p = b.parentElement
+    for (let i = 0; p && i < 9; i++, p = p.parentElement) {
+      if (flat(p.innerText).includes(q.slice(0, 80))) { b.click(); return 'pressed' }
+    }
+  }
+  return 'gone'
+})()`
+
 /** What an agent told you while its panel was closed. */
 export type PartnerNote = { kind: 'answered' | 'note' | 'unread'; title?: string; body?: string }
 
-type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: boolean }
+type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: boolean; askKey?: string; askEnded?: number }
 
 /** Puts the words in the message box and presses the page's own Send. 'sent' | 'nobox' (signed out?) | 'nosend'. */
 const SUBMIT = (text: string) => `(async () => {
@@ -130,6 +177,57 @@ const SUBMIT = (text: string) => `(async () => {
  * The page's words for reading the answer, kept in Markdown so the notch can show it as the agent wrote it: headings,
  * numbered steps, bold, code, tables, pictures, and math (KaTeX's own TeX, from its annotation) as $…$ / $$…$$.
  */
+/** The charts on the page (big enough to be one, not an icon), in page order: PAGE_TEXT and CHARTS agree on the numbers. */
+const CHART_LIST = `[...(document.querySelector('main') || document.body).querySelectorAll('svg, canvas')].filter((c) => {
+  if (c.closest('button, [role="button"]') || (c.parentElement && c.parentElement.closest('svg'))) return false
+  const r = c.getBoundingClientRect()
+  if (r.width < 200 || r.height < 120) return false
+  return c.tagName === 'CANVAS' || c.querySelectorAll('path, rect, circle, line, polyline, polygon').length >= 6
+})`
+
+/**
+ * Pictures of the charts with these numbers: a canvas as PNG, an SVG copied with the styles it's drawn with, then drawn
+ * to PNG. Each ≤ 900 KB; one that can't be read (a foreign canvas) is left out.
+ */
+const CHARTS = (nums: number[]) => `(async () => {
+  const list = ${CHART_LIST}
+  const out = {}
+  const PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'opacity', 'font-size', 'font-family', 'font-weight', 'text-anchor', 'dominant-baseline', 'visibility', 'display']
+  for (const n of ${JSON.stringify(nums)}) {
+    const el = list[n]
+    if (!el) continue
+    try {
+      const r = el.getBoundingClientRect()
+      const scale = Math.min(2, 1400 / Math.max(1, r.width))
+      const cv = document.createElement('canvas')
+      cv.width = Math.round(r.width * scale); cv.height = Math.round(r.height * scale)
+      const g = cv.getContext('2d')
+      g.fillStyle = getComputedStyle(document.body).backgroundColor || '#fff'
+      if (g.fillStyle === 'rgba(0, 0, 0, 0)') g.fillStyle = '#fff'
+      g.fillRect(0, 0, cv.width, cv.height)
+      if (el.tagName === 'CANVAS') g.drawImage(el, 0, 0, cv.width, cv.height)
+      else {
+        const copy = el.cloneNode(true)
+        const from = [el, ...el.querySelectorAll('*')]
+        const to = [copy, ...copy.querySelectorAll('*')]
+        from.slice(0, 4000).forEach((a, i) => {
+          const cs = getComputedStyle(a)
+          to[i].setAttribute('style', PROPS.map((p) => p + ':' + cs.getPropertyValue(p)).join(';'))
+        })
+        copy.setAttribute('width', r.width); copy.setAttribute('height', r.height)
+        copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+        const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy))
+        const img = new Image()
+        await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url })
+        g.drawImage(img, 0, 0, cv.width, cv.height)
+      }
+      const png = cv.toDataURL('image/png')
+      if (png.length < 900_000) out[n] = png
+    } catch {}
+  }
+  return out
+})()`
+
 const PAGE_TEXT = `(() => {
   const root = document.querySelector('main') || document.body
   const BLOCK = /^(P|DIV|LI|H[1-6]|PRE|TR|TABLE|UL|OL|BLOCKQUOTE|SECTION|ARTICLE|HEADER|FOOTER|FIGURE|HR)$/
@@ -148,7 +246,18 @@ const PAGE_TEXT = `(() => {
         return
       }
     }
+    // A chart the agent drew (an SVG or a canvas of some size): a marker the answer's picture is fetched for afterwards.
+    if ((tag === 'svg' || tag === 'SVG' || tag === 'CANVAS') && !el.closest('button')) {
+      const i = ${CHART_LIST}.indexOf(el)
+      if (i >= 0) { flush(); out.push('[[chart ' + i + ']]') }
+      return
+    }
     if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|BUTTON|TEXTAREA|INPUT)$/.test(tag) || el.hidden || el.getAttribute('aria-hidden') === 'true') return
+    // A link keeps where it goes (https only), so the notch can open it.
+    if (tag === 'A' && /^https:/.test(el.href || '') && (el.innerText || '').trim()) {
+      line += '[' + el.innerText.replace(/\\s+/g, ' ').replace(/[\\[\\]]/g, '').trim() + '](' + el.href.replace(/[()\\s]/g, encodeURIComponent) + ')'
+      return
+    }
     if (tag === 'BR') { flush(); return }
     if (tag === 'HR') { flush(); out.push('---'); return }
     if (tag === 'PRE') { flush(); out.push('\\u0060\\u0060\\u0060'); out.push(...el.innerText.replace(/\\n$/, '').split('\\n')); out.push('\\u0060\\u0060\\u0060'); return }
@@ -212,7 +321,7 @@ const ATTACH = (name: string, mime: string, b64: string) => `(async () => {
 const PREVIEWS = `document.querySelectorAll('img[src^="blob:"], img[src^="data:image"]').length`
 
 export type AskStep = 'sending' | 'working'
-export type AskResult = { ok: true; reply: string } | { ok: false; why: 'signin' | 'nosend' | 'noanswer' | 'gone' }
+export type AskResult = { ok: true; reply: string; charts?: Record<number, string> } | { ok: false; why: 'signin' | 'nosend' | 'noanswer' | 'gone' }
 const ASK_MS = 15 * 60_000
 
 export class PartnerPanel {
@@ -223,6 +332,11 @@ export class PartnerPanel {
   /** Open (or opening) as far as the user is concerned: set on open, cleared the moment it starts folding away. */
   private opened = false
   private noteHandler: ((id: string, note: PartnerNote) => void) | null = null
+  private askHandler: ((id: string, read: AskRead | null) => void) | null = null
+  /** The agent waits on you (its own buttons, or a question once it has finished); null = that question went away. */
+  onAsk(fn: (id: string, read: AskRead | null) => void): void {
+    this.askHandler = fn
+  }
   private glideTimer: ReturnType<typeof setInterval> | null = null
   private closing = false
 
@@ -435,16 +549,47 @@ export class PartnerPanel {
     pg.watch = setInterval(() => {
       const wc = pg.view.webContents
       if (wc.isDestroyed()) return
-      void wc.executeJavaScript(BUSY, true).then((busy: unknown) => {
+      void wc.executeJavaScript(ASK_SCAN, true).then((r: unknown) => {
+        const scan = (r ?? {}) as { busy?: boolean; lines?: string[]; buttons?: string[] }
         const was = pg.busy
-        pg.busy = busy === true
+        // During our own ask (and a scan that started before it ended) the answer is read by the ask, never as news.
+        const ours = pg.asking || Date.now() - (pg.askEnded ?? 0) < 6000
+        pg.busy = scan.busy === true && !ours
+        const finished = was && !pg.busy
+        // What it waits on you for: its own buttons at any time; a question in words only once it has finished (an old
+        // question further up the chat never counts), kept while it stays the last thing it said.
+        const read = classifyPageAsk({ lines: (scan.lines ?? []).map(String), buttons: (scan.buttons ?? []).map(String), idle: !pg.busy && (finished || Boolean(pg.askKey)) })
+        const key = read ? askKey(read) : ''
+        // A question in words during your own ask comes back as that ask's answer instead.
+        if (key !== (pg.askKey ?? '') && !(read && read.kind !== 'approval' && pg.asking)) {
+          pg.askKey = key
+          if (!this.looking(id)) this.askHandler?.(id, read)
+        }
         // It finished: the idle clock starts over so the answer is still there when you open it.
-        if (was && !pg.busy && !this.looking(id) && !pg.asking) {
+        if (finished && !this.looking(id) && !pg.asking) {
           this.dropLater(id)
-          this.noteHandler?.(id, { kind: 'answered' })
+          if (!read) this.noteHandler?.(id, { kind: 'answered' })
         }
       }, () => {})
     }, 2000)
+  }
+
+  /**
+   * Presses the agent's own button (exactly that label) in its page, only while the same question still shows there.
+   * 'gone': the page or the question isn't there any more, so nothing was pressed.
+   */
+  async pressAsk(id: string, label: string, question: string): Promise<'pressed' | 'gone'> {
+    const pg = this.pages.get(id)
+    const wc = pg?.view.webContents
+    if (!pg || !wc || wc.isDestroyed()) return 'gone'
+    const r = await wc.executeJavaScript(askPress(label, question), true).catch(() => 'gone')
+    if (r === 'pressed') {
+      pg.askKey = ''
+      // It carries on: the watcher sees it working (its Stop button) and tells you when it's done.
+      this.dropLater(id)
+      return 'pressed'
+    }
+    return 'gone'
   }
 
   /** The idle clock: a page whose agent is still working (Duet can browse for half an hour) is never dropped. */
@@ -638,6 +783,15 @@ export class PartnerPanel {
     wc.setBackgroundThrottling(false)
     const alive = () => !wc.isDestroyed() && this.pages.get(p.id) === pg && !signal?.aborted
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    // The answer's charts, as pictures (at most 3); shown in the notch only, never sent anywhere or kept.
+    const chartsOf = async (reply: string): Promise<Record<number, string>> => {
+      const nums = chartNumbers(reply).slice(0, 3)
+      if (!nums.length || wc.isDestroyed()) return {}
+      const got = await wc.executeJavaScript(CHARTS(nums), true).catch(() => ({}))
+      const out: Record<number, string> = {}
+      for (const [k, v] of Object.entries((got ?? {}) as Record<string, unknown>)) if (typeof v === 'string' && v.startsWith('data:image/png;base64,')) out[Number(k)] = v
+      return out
+    }
     try {
       onStep('sending')
       const loaded = () => new Promise<void>((r) => { const t = setTimeout(r, 20_000); wc.once('did-stop-loading', () => { clearTimeout(t); r() }) })
@@ -702,16 +856,19 @@ export class PartnerPanel {
         if (busy || reply !== last) changed = Date.now()
         last = reply
         // Done: the Stop button went away (or never showed) and the answer sat still for a moment.
-        if (reply && !busy && Date.now() - changed > (sawBusy ? 1500 : 5000)) return { ok: true, reply }
+        if (reply && !busy && Date.now() - changed > (sawBusy ? 1500 : 5000)) return { ok: true, reply, charts: await chartsOf(reply) }
         // The words never showed up and nothing is working on them: the send didn't take.
         if (!sawBusy && !reply && Date.now() - t0 > 45_000) {
           const shown = squashed(typeof page === 'string' ? page : '').includes(squashed(text).slice(0, 40))
           if (!shown) return { ok: false, why: 'nosend' }
         }
       }
-      return last && alive() ? { ok: true, reply: last } : { ok: false, why: alive() ? 'noanswer' : 'gone' }
+      return last && alive() ? { ok: true, reply: last, charts: await chartsOf(last) } : { ok: false, why: alive() ? 'noanswer' : 'gone' }
     } finally {
       pg.asking = false
+      // Its answer was already read here: the watcher mustn't count the same finish as news.
+      pg.busy = false
+      pg.askEnded = Date.now()
       if (!wc.isDestroyed()) wc.setBackgroundThrottling(true)
       if (this.pages.get(p.id) === pg && !this.looking(p.id)) this.dropLater(p.id)
     }

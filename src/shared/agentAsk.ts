@@ -294,3 +294,35 @@ export const REMIND_AFTER_MS = 10 * 60_000
 export function needsReminder(a: Pick<AgentAsk, 'at' | 'reminded' | 'state'>, now: number): boolean {
   return a.state === 'open' && !a.reminded && now - a.at >= REMIND_AFTER_MS
 }
+
+// ---- Personal agents' web pages (Claude Duet, ChatGPT…): what they wait on you for ----
+// A web agent asks with its own buttons ("Allow" / "Deny", "Continue" / "Cancel", "Upload" / "Not now", "Sign" /
+// "Decline"). Both kinds must show, so a lone Send or Cancel in the page's chrome never counts.
+export const WEB_ALLOW = /^(allow|always allow|allow once|approve|continue|confirm|proceed|yes|accept|agree|grant|upload|attach|submit|sign|ok|okay|go ahead|apply|take control|let claude)\b/i
+export const WEB_DENY = /^(deny|don'?t allow|do not allow|decline|reject|cancel|no|not now|skip|dismiss|take over)\b/i
+
+/** The agent's own choice buttons on a web page, when it shows both a go-ahead and a no. */
+export function webApprovalButtons(buttons: string[]): string[] | null {
+  const labels = [...new Set(buttons.map((b) => b.replace(/\s+/g, ' ').trim()).filter((b) => b && b.length <= 40))]
+  const mine = labels.filter((b) => WEB_ALLOW.test(b) || WEB_DENY.test(b))
+  if (!mine.some((b) => WEB_ALLOW.test(b)) || !mine.some((b) => WEB_DENY.test(b))) return null
+  return mine.slice(0, 4)
+}
+
+/**
+ * What a web agent waits on you for: its own buttons (an approval, the question being the prompt's line that asks), else a
+ * question asked in words at the end of its newest message (only once it has finished: `idle`).
+ */
+export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idle: boolean }): AskRead | null {
+  const buttons = webApprovalButtons(input.buttons)
+  const lines = input.lines.map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l && !input.buttons.some((b) => b.trim() === l))
+  if (buttons) {
+    const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|upload|sign|submit|confirm|continue|proceed|share|send|pay)\b/i.test(l) && l.length <= 300
+    const q = [...lines].reverse().find((l) => /\?\s*$/.test(l) && l.length <= 300) ?? [...lines].reverse().find(asks) ?? lines[0]
+    const command = askCommand(lines.slice(-8))
+    return { kind: 'approval', question: clip(q ?? 'It is asking for your OK.', 220), buttons, ...(command ? { command } : {}) }
+  }
+  if (!input.idle) return null
+  const read = classifyAsk({ lines })
+  return read && read.kind !== 'approval' && read.kind !== 'file' ? read : null
+}

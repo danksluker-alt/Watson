@@ -1920,3 +1920,21 @@
   agents whose `agentVoice` isn't false; a tap = `agentCall('switch', id)` → `switchCall`: the new bar is set before the old
   one goes (startAgentCall sets `agentCall` first; to Watson, `goLive` before `endAgentCall`), so the island only cross-fades.
   Both bars are 500 wide.
+- Your agents asking you (Dec 6): every 2 s while its page is hidden, `ASK_SCAN` (partnerPanel.ts) reads the agent's own allow/deny
+  buttons (dialog first; `WEB_ALLOW`/`WEB_DENY`) and the question near them, or the last lines of its newest message; pure
+  `classifyPageAsk` (shared/agentAsk.ts, tests/pageAsk.test.ts) → `onAsk` → `agentAsked` (index.ts): `agentTalk` step `asking`
+  with `ask {kind, question, buttons|options, command, hash}` (`payloadHash`), pill note "X needs you" (tone attention), a Mac
+  notification only when Watson is hidden. The open card (`.at-ask`, AgentTalk.tsx) shows the question and the agent's own
+  buttons (no-ish first, quiet; the go-ahead filled white); a click = `agentTalk('press', label, hash)` → `pressAsk` presses
+  exactly that label only while the same question still shows (`askPress`), else says nothing was pressed. Word questions
+  and options are answered by sending the pick to its chat. A finished ask of ours never counts again as "answered" news
+  (`askEnded`, 6 s); a press doesn't mark the page busy (the watcher sees it work).
+- Agents' answers keep links (`[text](https://…)` from `<a>`) and charts: `CHART_LIST` (SVG ≥200×120 with ≥6 shapes, or a
+  canvas) → a `[[chart N]]` line in the text; `CHARTS(nums)` draws each (canvas, or the SVG with its computed styles) to a PNG
+  ≤900 KB → `AgentTalk.charts` (≤3, shown only, never kept); `replyParts` places them; `withoutCharts` keeps them out of gists.
+- The Today grid frames its widgets: 4 squares or fewer = one row (`gridRows`, panel `PANEL_H − GRID_ROW`, `today:rows`
+  event). Music widget: full-bleed album cover with a shade (square) or cover beside the words (wide). While a song plays in
+  a notch without a camera, your agents sit in the song's peek after the bars (`musicDoors`). The song's title in the notch
+  is in the row's flex flow (a transform-centred title was moved by its fade-in). Hotkey: a second press within a second of
+  a listen starting, with nothing heard, is ignored; a fresh listen starts on the running mic (echo cancellation only while
+  Watson speaks or for a watch listen).

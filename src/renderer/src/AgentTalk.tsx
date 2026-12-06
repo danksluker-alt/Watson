@@ -6,9 +6,30 @@ import type { UIState } from '@shared/types'
 import { AgentMark } from './components/AgentMark'
 import { ArrowOut, ArrowUp, Close, Mic } from './components/Icons'
 import { Markdown } from './components/Markdown'
+import { CHART_LINE } from '@shared/partner'
+
+/** The answer in pieces: Markdown text, and chart numbers where the agent drew a chart. */
+function replyParts(reply: string): (string | number)[] {
+  const out: (string | number)[] = []
+  let text: string[] = []
+  for (const line of reply.split('\n')) {
+    const m = CHART_LINE.exec(line.trim())
+    if (!m) {
+      text.push(line)
+      continue
+    }
+    if (text.join('').trim()) out.push(text.join('\n'))
+    text = []
+    out.push(Number(m[1]))
+  }
+  if (text.join('').trim()) out.push(text.join('\n'))
+  return out
+}
 import { Bars } from './components/Orb'
 
-const STATUS = { listening: 'Listening', sending: 'Sending', working: 'Working on it', answered: 'Answered', failed: 'Didn’t go through' } as const
+const STATUS = { listening: 'Listening', sending: 'Sending', working: 'Working on it', answered: 'Answered', failed: 'Didn’t go through', asking: 'Needs you' } as const
+/** Allow-ish or no-ish: how an agent's own button is drawn (its label is what gets pressed). */
+const NO = /^(deny|don'?t allow|do not allow|decline|reject|cancel|no|not now|skip|dismiss|take over)\b/i
 
 export function AgentTalkView({ s }: { s: UIState }) {
   const t = s.agentTalk
@@ -21,6 +42,9 @@ export function AgentTalkView({ s }: { s: UIState }) {
   const listening = t.step === 'listening'
   const busy = t.step === 'sending' || t.step === 'working'
   const done = t.step === 'answered' || t.step === 'failed'
+  const ask = t.step === 'asking' ? t.ask : undefined
+  // Its question can be answered in words too (a question, or anything besides its buttons): the reply box shows.
+  const replyable = done || (ask && ask.kind !== 'approval')
   const act = window.watson.agentTalk
   const send = () => {
     const words = text.trim()
@@ -59,9 +83,32 @@ export function AgentTalkView({ s }: { s: UIState }) {
       {listening ? (
         <p className={`at-heard${s.transcript ? '' : ' empty'}`}>{s.transcript || `Talk to ${t.name.split(' ')[0]}…`}</p>
       ) : (
-        <p className="at-asked" title={t.asked}>
-          {t.asked}
-        </p>
+        !ask && (
+          <p className="at-asked" title={t.asked}>
+            {t.asked}
+          </p>
+        )
+      )}
+      {ask && (
+        // What it waits on you for, and its own answers: one tap presses that button in its page (only while the same
+        // question still shows there), or sends that option as your answer.
+        <div className="at-ask">
+          <p className="at-question">{ask.question}</p>
+          {ask.command && <code className="at-command">{ask.command}</code>}
+          {(() => {
+            const choices = ask.buttons?.length ? [...ask.buttons].sort((a, b) => Number(!NO.test(a)) - Number(!NO.test(b))) : ask.options?.length ? ask.options : ask.kind === 'yesno' ? ['No', 'Yes'] : []
+            if (!choices.length) return null
+            return (
+              <div className={`at-choices${ask.options?.length ? ' list' : ''}`}>
+                {choices.map((c) => (
+                  <button key={c} className={`at-choice${ask.options?.length ? '' : NO.test(c) ? ' no' : ' go'}`} onClick={() => act('press', c, ask.hash)}>
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )
+          })()}
+        </div>
       )}
       {!listening && Boolean(t.attached?.length) && (
         <p className="at-files">
@@ -86,7 +133,13 @@ export function AgentTalkView({ s }: { s: UIState }) {
 
       {t.step === 'answered' && t.reply && (
         <div className="at-reply">
-          <Markdown text={t.reply} />
+          {replyParts(t.reply).map((part, i) =>
+            typeof part === 'number' ? (
+              t.charts?.[part] ? <img key={i} className="md-img at-chart" src={t.charts[part]} alt="Chart" /> : null
+            ) : (
+              <Markdown key={i} text={part} />
+            ),
+          )}
         </div>
       )}
       {t.step === 'failed' && <p className="at-why">{t.why}</p>}
@@ -103,7 +156,7 @@ export function AgentTalkView({ s }: { s: UIState }) {
         </button>
       )}
 
-      {done && (
+      {replyable && (
         <footer className="at-foot">
           <input
             ref={boxRef}

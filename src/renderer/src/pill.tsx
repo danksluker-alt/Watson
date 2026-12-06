@@ -220,7 +220,9 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const first = at ? at.name.split(' ')[0].slice(0, 9) : ''
   const agentTalk = !at
     ? []
-    : at.step === 'answered'
+    : at.step === 'asking'
+      ? [{ key: `agenttalk-${at.at}-q`, text: `${first} needs you`, ...(at.ask ? { sub: replyGist(at.ask.question) } : {}), tone: 'attention' as const, agents: [at.mark], peek: 'Needs you' }]
+      : at.step === 'answered'
       ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, agents: [at.mark], peek: 'Answered' }]
       : at.step === 'failed'
         ? [{ key: `agenttalk-${at.at}-f`, text: `${first} · didn’t go through`, tone: 'attention' as const, agents: [at.mark], peek: first }]
