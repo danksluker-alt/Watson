@@ -1946,3 +1946,17 @@
   normal-desktop window (transparent, 1% drawn, `screen-saver` level, all Spaces, unfocusable) lies over the overlay's bounds;
   `dropCatch:over` (screenX → `dropSideAt`) sets `UIState.dropHover` so the island lights that half, `dropCatch:drop` ends the
   drop watch and sends the paths to `dropFiles` or `shelfAddPaths`. e2e "Files without aiming" drops on it.
+- Drop rescue: macOS may hand a drag to no Watson window at all. When the helper says the button came up (`drag` end) with the
+  pointer over the drawn drop zone (`overDropZone`: ±250 around the island's centre, top 150 pt; never the wider area that
+  only opens it) and no page took a drop in the last 1.5 s (`lastDropAt`, set at once by `drop:started` from a page's drop),
+  `rescueDrop` reads the drag itself: helper `drag.save` (all file paths, else the picture saved, else the last screenshot)
+  → `dropFiles` or the shelf by the half. Fake helper: POST `/drag {files}`.
+- Agents' questions carry their context: `ASK_SCAN` also reads the agent's newest message (`lines`) and the words by its buttons
+  (`near`); `classifyPageAsk` looks for the question in the message first (hints under buttons like "Sends it as your reply"
+  are skipped) and adds up to three lines before it as `context` (`.at-context`).
+- The live button opens a picker first (`callPick` {sel, at}, island mode `callPick`, `CallPicker` in AgentCall.tsx, width
+  `callPickWidth`): Watson + your agents, `liveAgent` (the last one called) picked with a ring that fills; it calls by itself
+  after `CALL_PICK_MS` 1.6 s; a tap on a face calls it now; ←/→ move, Enter calls, Esc closes (`callPickAction`). Only Watson =
+  straight to live talk. Mid-call switching stays `CallSwitch`.
+- A hidden Watson stays down while an agent's answer/question is open, during a call, the call or agent picker, or a drop
+  (`agentOnScreen` in veil.ts).

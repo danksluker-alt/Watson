@@ -23,6 +23,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], calendarUpdates: [], calendarDeletes: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
+/** What the drag in progress carries (POST /drag {files}). */
+let dragFiles = []
 let spotifyTrack = null
 // The Play buttons on the Spotify app's search page (POST /spotifyResults); null = one titled like the search.
 let spotifyResults = null
@@ -890,6 +892,10 @@ async function handle(msg) {
     case 'pdf.text':
       log.pdfReads = [...(log.pdfReads ?? []), msg.path]
       return reply(id, { text: /passport/i.test(msg.path) ? 'PASSPORT\nUNITED STATES OF AMERICA\nP<USASMITH<<DANA<<<<<<<<<<<<<<<<<<<<<<<<<<<<<\nX123456781USA9504123F3107159<<<<<<<<<<<<<<04' : '' })
+    case 'drag.save': {
+      const here = dragFiles.filter((f) => fs.existsSync(f))
+      return here.length ? reply(id, { path: here[0], paths: here }) : reply(id, undefined, false, 'nothing to save')
+    }
     case 'ocr.file':
       log.ocr = [...(log.ocr ?? []), msg.path]
       return reply(id, { text: 'Spotify connection\nRedirect URI: http://127.0.0.1:43821/callback' })
@@ -1114,6 +1120,8 @@ http
       return res.end('{}')
     }
     if (req.url === '/drag') {
+      // What the drag carries (the real helper reads the drag pasteboard): files, for drag.save.
+      if (Array.isArray(body.files)) dragFiles = body.files.map(String)
       out({ ev: 'drag', state: body.state === 'end' ? 'end' : 'start' })
       return res.end('{}')
     }

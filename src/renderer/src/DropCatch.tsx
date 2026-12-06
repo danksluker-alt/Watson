@@ -26,6 +26,7 @@ export function DropCatch() {
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer) return
       e.preventDefault()
+      window.watson.dropStarted()
       const x = e.screenX
       const files = Array.from(e.dataTransfer.files)
       void (async () => {

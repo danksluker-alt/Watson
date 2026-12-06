@@ -1223,7 +1223,10 @@ function showDropCatcher() {
     dropCatcher.on('closed', () => (dropCatcher = null))
   }
   dropCatcher.setBounds(b)
-  if (!dropCatcher.isVisible()) dropCatcher.showInactive()
+  if (!dropCatcher.isVisible()) {
+    dropCatcher.showInactive()
+    console.log(`[watson] drop catcher shown (${b.width}×${b.height} at ${b.x},${b.y})`)
+  }
 }
 function hideDropCatcher() {
   if (dropCatcher && !dropCatcher.isDestroyed() && dropCatcher.isVisible()) dropCatcher.hide()
@@ -1263,22 +1266,61 @@ function startDropWatch() {
   }, 60)
 }
 
+/** When a drop last reached Watson (a page's drop, the catcher's, or the shelf): a rescue never takes the same drag twice. */
+let lastDropAt = 0
+/** The shelf's add (set where the IPC handlers are registered). */
+let shelfAddPathsNow: (paths: string[]) => Promise<void> = async () => {}
+
+/**
+ * The button came up with the pointer over the open drop zone itself: the drop is Watson's even if macOS never handed it
+ * to a Watson window. Only over the drawn zone (the island's own area), never the wider area that merely opens it, so a
+ * file dragged to a page's upload box near the top of the screen is left alone.
+ */
+function overDropZone(p: Electron.Point): boolean {
+  const ov = liveOverlay()
+  if (!ov || !store.state.dropTarget) return false
+  const b = ov.getBounds()
+  const k = scaleNow()
+  const cx = b.x + store.state.layout.centerX
+  return Math.abs(p.x - cx) <= 250 * k && p.y >= b.y - 4 && p.y <= b.y + (4 + 150) * k + menubarDown
+}
+
 function endDropWatch() {
   if (dropPoll) clearInterval(dropPoll)
   dropPoll = null
+  const p = screen.getCursorScreenPoint()
+  const rescue = overDropZone(p) ? dropSideAt(p.x) : null
   // A beat later, after the drop itself has landed.
   setTimeout(() => {
     if (dropPoll) return
     if (store.state.dropTarget) store.set({ dropTarget: false })
     hideDropCatcher()
     liveOverlay()?.setIgnoreMouseEvents(!hovered, { forward: true })
+    if (rescue && Date.now() - lastDropAt > 1500) void rescueDrop(rescue)
   }, 400)
+}
+
+/** Let go over the zone and no drop reached Watson: what was dragged is read from the drag itself (paths, or a picture saved). */
+async function rescueDrop(side: 'ask' | 'shelf') {
+  lastDropAt = Date.now()
+  const r = await helper.request<{ path?: string; paths?: string[] }>('drag.save', { dir: path.join(app.getPath('userData'), 'drops') }, 4000).catch(() => null)
+  const list = (r?.paths?.length ? r.paths : r?.path ? [r.path] : []).filter((x) => fs.existsSync(x))
+  if (!list.length) {
+    // A screenshot's thumbnail that never became a file: the one just saved stands in, as with a drop.
+    const shot = lastScreenshot && Date.now() - lastScreenshot.at < 3 * 60_000 && fs.existsSync(lastScreenshot.path) ? lastScreenshot.path : null
+    if (!shot) return console.log('[watson] let go over the drop zone, nothing to take from the drag')
+    list.push(shot)
+  }
+  console.log(`[watson] drop taken from the drag (${side}, ${list.length})`)
+  if (side === 'shelf') void shelfAddPathsNow(list)
+  else dropFiles(list)
 }
 
 /** A drop that came with no file: the helper's read of the drag is tried once. */
 let draggedTried = false
 /** Dropped files open the text box with them attached: say what to do with them. */
 function dropFiles(paths: string[]) {
+  lastDropAt = Date.now()
   const files = paths.map((p) => attachedFile(String(p))).filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir)).map(({ isDir: _d, ...f }) => f)
   store.set({ dropTarget: false })
   if (!files.length && !paths.length && !draggedTried) {
@@ -2047,6 +2089,7 @@ function agentAsked(id: string, read: AskRead | null) {
   const ask = {
     kind: read.kind,
     question: clean(read.question),
+    ...(read.context ? { context: clean(read.context) } : {}),
     ...(read.buttons?.length ? { buttons: read.buttons.map(clean) } : {}),
     ...(read.options?.length ? { options: read.options.map((o) => clean(o.title)) } : {}),
     ...(read.command ? { command: clean(read.command) } : {}),
@@ -2450,13 +2493,60 @@ function goLive(draft: string) {
 }
 
 /** The notch's live button: a call with the agent you chose for it (Settings → Your agents), else Watson's live talk. */
+/**
+ * The live button: who to talk with. With agents beside Watson a small picker comes first, the last one you called already
+ * picked; it calls that one by itself after `CALL_PICK_MS` (so you can just start talking), a tap on another face calls
+ * that one at once, ←/→ move the pick and Enter calls now. With only Watson it goes straight to live talk.
+ */
+const CALL_PICK_MS = 1600
+let callPickTimer: NodeJS.Timeout | null = null
+const callChoices = () => ['watson', ...partnersNow()]
 function liveButton() {
-  const id = getSettings().liveAgent
-  if (id && id !== 'watson' && id in PARTNERS && partnersNow().includes(id as PartnerId)) {
+  const list = callChoices()
+  if (list.length <= 1) return void callWith('watson')
+  if (store.state.callPick) return void callWith(store.state.callPick.sel)
+  const last = getSettings().liveAgent ?? 'watson'
+  foldAgentTalk()
+  setAgentPicker(false)
+  store.set({ callPick: { sel: list.includes(last) ? last : 'watson', at: Date.now() }, expanded: false })
+  armCallPick()
+}
+function armCallPick() {
+  if (callPickTimer) clearTimeout(callPickTimer)
+  callPickTimer = setTimeout(() => {
+    callPickTimer = null
+    const p = store.state.callPick
+    if (p) callWith(p.sel)
+  }, CALL_PICK_MS)
+}
+function closeCallPick() {
+  if (callPickTimer) clearTimeout(callPickTimer)
+  callPickTimer = null
+  if (store.state.callPick) store.set({ callPick: null })
+}
+function callWith(id: string) {
+  closeCallPick()
+  if (!callChoices().includes(id)) id = 'watson'
+  if (getSettings().liveAgent !== id) setSettings({ liveAgent: id })
+  console.log(`[watson] live button calls ${id === 'watson' ? 'Watson' : 'an agent'}`)
+  if (id !== 'watson') {
     if (store.state.agentVoice?.[id] === false) return void startAgentListen(id as PartnerId)
     return void startAgentCall(id as PartnerId)
   }
   goLive('')
+}
+function callPickAction(what: unknown, id?: unknown) {
+  const p = store.state.callPick
+  if (!p) return
+  if (what === 'close') return closeCallPick()
+  const list = callChoices()
+  if (what === 'choose' && typeof id === 'string' && list.includes(id)) return callWith(id)
+  if (what === 'call') return callWith(p.sel)
+  if (what === 'move' && (id === 1 || id === -1)) {
+    const i = (list.indexOf(p.sel) + id + list.length) % list.length
+    store.set({ callPick: { sel: list[i], at: Date.now() } })
+    armCallPick()
+  }
 }
 
 /**
@@ -2688,7 +2778,7 @@ store.on('change', pushState)
 let escHeld = false
 function syncEscape(s: UIState) {
   // Also while the typing box is open ("Ask me anything…"): Esc closes it even when another app still has the keys.
-  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker) || (Boolean(s.draft) && s.expanded)) && app.isReady()
+  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker) || Boolean(s.callPick) || (Boolean(s.draft) && s.expanded)) && app.isReady()
   if (want === escHeld) return
   escHeld = want
   if (!want) return globalShortcut.unregister('Escape')
@@ -2749,6 +2839,7 @@ const cardsWaiting = () => Boolean(store.state.confirm) || confirmQueue.length >
  * Otherwise the same as Esc in the overlay: its newest draft text is kept first, then everything is dismissed.
  */
 function globalEscape() {
+  if (store.state.callPick) return closeCallPick()
   if (cardsWaiting()) {
     console.log('[watson] Esc in another app: voice and mic off, cards kept')
     liveTalk = false
@@ -7558,6 +7649,7 @@ function registerIpc() {
   ipcMain.on('pill:arranging', (_e, on: boolean) => store.set({ arranging: Boolean(on) }))
   ipcMain.on('ui:talkLive', (_e, draft: string) => goLive(String(draft ?? '')))
   ipcMain.on('ui:liveButton', () => liveButton())
+  ipcMain.on('callPick', (_e, what: unknown, id?: unknown) => callPickAction(what, id))
   ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
   ipcMain.handle('agent:chats', async (_e, agentId: unknown) => {
     const id = String(agentId)
@@ -7771,9 +7863,12 @@ function registerIpc() {
   ipcMain.on('shelf:add', (_e, paths: unknown) => void shelfAddPaths(paths))
   // The drop catcher took the drop: the half of the island it was let go over decides (ask about it, or the shelf).
   ipcMain.on('dropCatch:over', (_e, x: unknown) => {
+    if (typeof x === 'number' && !store.state.dropHover) console.log('[watson] drop catcher: a drag is over it')
     const side = typeof x === 'number' && Number.isFinite(x) ? dropSideAt(x) : null
     if (side !== (store.state.dropHover ?? null)) store.set({ dropHover: side })
   })
+  // A page took a drop and is reading it (its bytes can take a moment): the rescue from the drag stays out of it.
+  ipcMain.on('drop:started', () => (lastDropAt = Date.now()))
   ipcMain.on('dropCatch:drop', (_e, paths: unknown, x: unknown) => {
     const list = Array.isArray(paths) ? paths.map(String).slice(0, 12) : []
     const side = typeof x === 'number' && Number.isFinite(x) ? dropSideAt(x) : 'ask'
@@ -7784,7 +7879,9 @@ function registerIpc() {
     if (side === 'shelf' && list.length) void shelfAddPaths(list)
     else dropFiles(list)
   })
+  shelfAddPathsNow = shelfAddPaths
   async function shelfAddPaths(paths: unknown) {
+    lastDropAt = Date.now()
     store.set({ dropTarget: false })
     const list = Array.isArray(paths) ? paths.map(String).slice(0, 12) : []
     const n = await shelf.add(list)

@@ -492,6 +492,8 @@ export type UIState = {
   agentCall?: AgentCall | null
   /** The island's "add an agent" picker is open (the + beside the agents). */
   agentPicker?: boolean
+  /** The live button's "who to talk with": the pick (watson or an agent id) and when it was made (it calls by itself soon after). */
+  callPick?: { sel: string; at: number } | null
   /** The Brain area this turn is about (picked locally): the orb takes its shape and colour until idle. */
   turnArea?: { name: string; shape: import('./orbShapes').OrbShape; color: string } | null
   expanded: boolean
@@ -1016,6 +1018,8 @@ export type WatsonAPI = {
   /** The shelf: keep dropped files, open or close it, drag a file out, take one off, empty it, ask about them. */
   shelfAdd: (paths: string[]) => void
   /** The drop catcher window: a file is over this point on screen (null = it left). */
+  /** A drop landed on a Watson page (sent at once, before its files are read). */
+  dropStarted: () => void
   dropCatchOver: (x: number | null) => void
   dropCatchDrop: (paths: string[], x: number) => void
   shelfOpen: (open: boolean) => void
@@ -1193,6 +1197,7 @@ export type WatsonAPI = {
   islandMode: (mode: string) => void
   /** The island's "add an agent" picker (open/close), and adding or taking away one agent there. */
   agentPicker: (open: boolean) => void
+  callPick: (what: 'choose' | 'call' | 'move' | 'close', id?: string | number) => void
   pickAgent: (id: string) => void
   /** Talking to a personal agent in the notch: open / fold / dismiss / reply (voice) / send (typed) / full (its app). */
   agentTalk: (what: 'open' | 'fold' | 'dismiss' | 'reply' | 'send' | 'full' | 'press', arg?: string, hash?: string) => void
@@ -1538,7 +1543,7 @@ export interface AgentTalk {
    * It waits on you (step 'asking'): a permission with its own buttons (pressed in its page, only while the same question
    * still shows: `hash`), a pick among options, a yes/no, or a question to answer in words.
    */
-  ask?: { kind: import('./agentAsk').AskKind; question: string; buttons?: string[]; options?: string[]; command?: string; hash: string }
+  ask?: { kind: import('./agentAsk').AskKind; question: string; context?: string; buttons?: string[]; options?: string[]; command?: string; hash: string }
   /** What you said (or typed) to it. */
   asked: string
   /** It needs you to sign in (the notch shows a Sign in button). */

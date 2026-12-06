@@ -113,6 +113,7 @@ const ASK_SCAN = `(() => {
   const pool = inDialog.length ? inDialog : all
   const yes = pool.filter((b) => allow.test(name(b)) && name(b).length <= 40)
   const no = pool.filter((b) => deny.test(name(b)) && name(b).length <= 40)
+  const newest = () => [...document.querySelectorAll('[data-message-author-role="assistant"], .font-claude-response, .font-claude-message, [data-testid="assistant-message"], message-content, .agent-message')].filter(vis).pop()
   const linesOf = (el) => (el ? (el.innerText || '') : '').split('\\n').map((s) => s.trim()).filter(Boolean).slice(-14)
   if (yes.length && no.length) {
     let group = yes[yes.length - 1].parentElement
@@ -120,10 +121,12 @@ const ASK_SCAN = `(() => {
     let ctx = group
     for (let i = 0; ctx && i < 3 && (ctx.innerText || '').replace(/\\s+/g, ' ').length < 40; i++) ctx = ctx.parentElement
     const buttons = group ? [...group.querySelectorAll('button, [role="button"]')].filter(vis).map(name) : [...yes, ...no].map(name)
-    return { busy, lines: linesOf(ctx), buttons: buttons.filter(Boolean).slice(0, 8) }
+    // The agent's newest message too: the question and what led to it are usually there, not by the buttons.
+    const msg = newest()
+    const own = msg && !(ctx && msg.contains(ctx)) ? linesOf(msg) : []
+    return { busy, lines: [...own, ...linesOf(ctx)], near: linesOf(ctx), buttons: buttons.filter(Boolean).slice(0, 8) }
   }
-  const msgs = [...document.querySelectorAll('[data-message-author-role="assistant"], .font-claude-response, .font-claude-message, [data-testid="assistant-message"], message-content, .agent-message')].filter(vis)
-  return { busy, lines: linesOf(msgs[msgs.length - 1]), buttons: [] }
+  return { busy, lines: linesOf(newest()), buttons: [] }
 })()`
 
 /** Presses the agent's own button with exactly this label, only if the same question still shows (else nothing). */
@@ -550,7 +553,7 @@ export class PartnerPanel {
       const wc = pg.view.webContents
       if (wc.isDestroyed()) return
       void wc.executeJavaScript(ASK_SCAN, true).then((r: unknown) => {
-        const scan = (r ?? {}) as { busy?: boolean; lines?: string[]; buttons?: string[] }
+        const scan = (r ?? {}) as { busy?: boolean; lines?: string[]; buttons?: string[]; near?: string[] }
         const was = pg.busy
         // During our own ask (and a scan that started before it ended) the answer is read by the ask, never as news.
         const ours = pg.asking || Date.now() - (pg.askEnded ?? 0) < 6000
@@ -558,7 +561,7 @@ export class PartnerPanel {
         const finished = was && !pg.busy
         // What it waits on you for: its own buttons at any time; a question in words only once it has finished (an old
         // question further up the chat never counts), kept while it stays the last thing it said.
-        const read = classifyPageAsk({ lines: (scan.lines ?? []).map(String), buttons: (scan.buttons ?? []).map(String), idle: !pg.busy && (finished || Boolean(pg.askKey)) })
+        const read = classifyPageAsk({ lines: (scan.lines ?? []).map(String), near: (scan.near ?? []).map(String), buttons: (scan.buttons ?? []).map(String), idle: !pg.busy && (finished || Boolean(pg.askKey)) })
         const key = read ? askKey(read) : ''
         // A question in words during your own ask comes back as that ask's answer instead.
         if (key !== (pg.askKey ?? '') && !(read && read.kind !== 'approval' && pg.asking)) {

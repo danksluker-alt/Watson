@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { MAX_DOORS, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
-import { AgentCallView, CallSwitch } from './AgentCall'
+import { AgentCallView, CallPicker, CallSwitch, callPickWidth } from './AgentCall'
 import { useArrange } from './useArrange'
 import { Buddy } from './components/Buddy'
 import type { PartnerDoorState, UIState } from '@shared/types'
@@ -724,6 +724,7 @@ export function Overlay() {
   const litSide = s?.dropHover ?? dropSide
   // Files dropped (on the island or anywhere around it while the drop zone is open): asked about, or kept on the shelf.
   const dropIn = (files: File[], side: 'ask' | 'shelf') => {
+    window.watson.dropStarted()
     void (async () => {
       const paths: string[] = []
       for (const f of files) {
@@ -1064,7 +1065,7 @@ export function Overlay() {
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = shown?.min === 'speaking' ? 78 : s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
   // The words need more room than the widest pill gives (pillWidth stops at 360).
-  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : WIDTH[mode]
+  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : mode === 'callPick' ? callPickWidth(1 + (s.partners?.length ?? 0)) : WIDTH[mode]
   // Agents in the notch take room: beside a camera the right wing holds them (both wings grow alike, so the notch stays
   // centred on the camera); without one they sit in a row after Watson's face.
   // As big as Watson's head (it fills 90% of the face's box), so face and agents read as one row of equals.
@@ -1137,7 +1138,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'agentCall' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'agentCall' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'agentCall' || mode === 'callPick' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'agentCall' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1835,6 +1836,12 @@ export function Overlay() {
             {mode === 'agentTalk' && (
               <motion.div key="agentTalk" data-layer="agentTalk" ref={contentRef} style={layer(WIDTH.agentTalk)} {...contentMotion}>
                 <AgentTalkView s={s} />
+              </motion.div>
+            )}
+
+            {mode === 'callPick' && (
+              <motion.div key="callPick" data-layer="callPick" ref={contentRef} style={layer(WIDTH.callPick)} {...contentMotion}>
+                <CallPicker s={s} />
               </motion.div>
             )}
 

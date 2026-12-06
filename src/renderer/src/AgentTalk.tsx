@@ -93,6 +93,7 @@ export function AgentTalkView({ s }: { s: UIState }) {
         // What it waits on you for, and its own answers: one tap presses that button in its page (only while the same
         // question still shows there), or sends that option as your answer.
         <div className="at-ask">
+          {ask.context && <p className="at-context">{ask.context}</p>}
           <p className="at-question">{ask.question}</p>
           {ask.command && <code className="at-command">{ask.command}</code>}
           {(() => {

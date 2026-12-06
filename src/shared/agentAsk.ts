@@ -34,7 +34,7 @@ export type AgentAsk = {
   reminded?: boolean
 }
 
-export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string }
+export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string }
 
 const ALLOW = /^(allow|always allow|approve|allow once|allow always|allow for this (chat|session|conversation))\b/i
 const DENY = /^(deny|don'?t allow|do not allow|decline|reject)\b/i
@@ -313,14 +313,26 @@ export function webApprovalButtons(buttons: string[]): string[] | null {
  * What a web agent waits on you for: its own buttons (an approval, the question being the prompt's line that asks), else a
  * question asked in words at the end of its newest message (only once it has finished: `idle`).
  */
-export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idle: boolean }): AskRead | null {
+export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idle: boolean; near?: string[] }): AskRead | null {
   const buttons = webApprovalButtons(input.buttons)
-  const lines = input.lines.map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l && !input.buttons.some((b) => b.trim() === l))
+  const flat = (l: string) => l.replace(/\s+/g, ' ').trim()
+  const isButton = (l: string) => input.buttons.some((b) => flat(b) === l)
+  const lines = input.lines.map(flat).filter((l) => l && !isButton(l))
   if (buttons) {
+    // The words right by the buttons are often only their hints ("Sends it as your reply"): the question is looked for in
+    // the agent's own message first, and the hints are used only when that has none.
+    const near = (input.near ?? []).map(flat).filter((l) => l && !isButton(l))
+    const hint = (l: string) => near.includes(l) && !/\?\s*$/.test(l)
+    const own = lines.filter((l) => !hint(l))
     const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|upload|sign|submit|confirm|continue|proceed|share|send|pay)\b/i.test(l) && l.length <= 300
-    const q = [...lines].reverse().find((l) => /\?\s*$/.test(l) && l.length <= 300) ?? [...lines].reverse().find(asks) ?? lines[0]
+    const qOf = (pool: string[]) => [...pool].reverse().find((l) => /\?\s*$/.test(l) && l.length <= 300) ?? [...pool].reverse().find(asks)
+    const q = qOf(own) ?? qOf(near) ?? own[own.length - 1] ?? near[0]
+    // What came just before the question in the same message (up to three lines, ~360 characters).
+    const at = q ? own.lastIndexOf(q) : -1
+    const before = at > 0 ? own.slice(Math.max(0, at - 3), at) : []
+    const context = clip(before.join(' '), 360)
     const command = askCommand(lines.slice(-8))
-    return { kind: 'approval', question: clip(q ?? 'It is asking for your OK.', 220), buttons, ...(command ? { command } : {}) }
+    return { kind: 'approval', question: clip(q ?? 'It is asking for your OK.', 260), buttons, ...(command ? { command } : {}), ...(context ? { context } : {}) }
   }
   if (!input.idle) return null
   const read = classifyAsk({ lines })

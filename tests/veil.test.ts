@@ -39,6 +39,10 @@ test('at rest only when nothing needs the user', () => {
   const idle = { phase: 'idle', panel: null, confirm: null, error: null, notice: null, ringing: null, draft: null, expanded: false, reply: '', arranging: false } as never
   assert.equal(atRest(idle), true)
   assert.equal(atRest({ ...(idle as object), phase: 'listening' } as never), false)
+  // An agent's answer open in the notch is being read: a hidden Watson stays down.
+  assert.equal(atRest({ ...(idle as object), agentTalk: { step: 'answered', open: true } } as never), false)
+  assert.equal(atRest({ ...(idle as object), agentTalk: { step: 'answered', open: false } } as never), true)
+  assert.equal(atRest({ ...(idle as object), agentCall: { step: 'live' } } as never), false)
   assert.equal(atRest({ ...(idle as object), confirm: { id: '1' } } as never), false)
   assert.equal(atRest({ ...(idle as object), ringing: { id: 't' } } as never), false)
 })

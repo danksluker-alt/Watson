@@ -3,7 +3,7 @@
 import type { UIState } from '@shared/types'
 import { blockWaits } from '@shared/waiting'
 
-export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 460, shelf: 460, prompter: 680, agents: 420, agentTalk: 520, agentCall: 500 }
+export const WIDTH = { pill: 168, compact: 500, dictate: 560, panel: 680, drop: 460, shelf: 460, prompter: 680, agents: 420, agentTalk: 520, agentCall: 500, callPick: 420 }
 export type Mode = keyof typeof WIDTH
 
 export const isReviewing = (s: UIState) => Boolean(s.draft) || (s.capture === 'review' && s.phase === 'listening' && Boolean(s.transcript))
@@ -13,6 +13,8 @@ export function modeOf(s: UIState): Mode {
   if (s.arranging) return 'pill'
   // A live call with a personal agent: its call bar stays up for the whole call (an OK card or a ringing timer comes first).
   if (s.agentCall && !s.confirm && !s.ringing) return 'agentCall'
+  // The live button's "who to talk with" (it calls by itself a moment later).
+  if (s.callPick && !s.confirm && !s.ringing && !s.dropTarget) return 'callPick'
   // Talking to a personal agent ("Hey Claude"): its own small view while it listens and sends. An OK card or a ringing
   // timer comes first.
   const t = s.agentTalk

@@ -2502,8 +2502,14 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       const st = () => overlay.evaluate(() => window.watson.getState())
       await overlay.evaluate(() => window.watson.setSettings({ liveAgent: 'duet' }))
       await sleep(300)
+      // The live button first shows who to talk with, the last one called already picked; it calls by itself a moment later.
       await overlay.evaluate(() => window.watson.liveButton())
+      await overlay.waitForSelector('.island .call-pick .cp-who.on[aria-label="Talk with Claude Duet"]', { timeout: 3000 })
+      await overlay.waitForSelector('.call-pick .cp-who[aria-label="Talk with Watson"]', { timeout: 1000 })
+      await sleep(300)
+      await shot('183a-call-pick')
       assert(await until(async () => ((await st()).agentCall?.step === 'live' ? true : null), 25_000), 'the live button didn’t call Claude Duet')
+      assert(!(await st()).callPick, 'the picker stayed after the call started')
       await overlay.waitForSelector('.agent-call .call-switch .cs-face.on', { timeout: 4000 })
       await sleep(400)
       await shot('183-call-switch')
@@ -2520,6 +2526,13 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       assert(await until(async () => ((await st()).agentCall?.id === 'duet' ? true : null), 5000), 'the call didn’t move back to Claude Duet')
       await overlay.evaluate(() => window.watson.agentCall('end'))
       await until(async () => !(await st()).agentCall, 4000)
+      // A tap on Watson in the picker goes straight to Watson's live talk, and is remembered for next time.
+      await overlay.evaluate(() => window.watson.liveButton())
+      await overlay.waitForSelector('.call-pick .cp-who.on[aria-label="Talk with Claude Duet"]', { timeout: 3000 })
+      await overlay.click('.call-pick .cp-who[aria-label="Talk with Watson"]')
+      assert(await until(async () => { const x = await st(); return x.phase === 'listening' && x.capture === 'live' && !x.callPick ? true : null }, 5000), 'Watson wasn’t called from the picker')
+      assert((await overlay.evaluate(() => window.watson.getSettings())).liveAgent === 'watson', 'the pick wasn’t remembered')
+      await overlay.evaluate(() => window.watson.dismiss())
       await overlay.evaluate(() => window.watson.setSettings({ liveAgent: 'watson' }))
     }
     // A screenshot dropped on the notch ("Ask about it"), then Claude Duet picked: the real picture goes into its own chat
@@ -5306,6 +5319,32 @@ await scenario('Files without aiming: the drop zone opens 220 px below the top; 
   await helper('/drag', { state: 'end' })
   await overlay.waitForSelector('.drop-catch', { state: 'detached', timeout: 3000 })
   await overlay.evaluate(() => window.watson.cancelDraft?.())
+  // Let go over the zone and macOS gave the drop to no Watson window: the file is read from the drag itself.
+  {
+    const rescued = path.join(userData, 'Docs', 'rescued.txt')
+    fs.writeFileSync(rescued, 'hi')
+    const zone = await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds()
+      return { x: w.x + Math.round(w.width / 2) - 80, y: w.y + 60 }
+    })
+    await sleep(1600)
+    await pointer(zone)
+    await helper('/drag', { state: 'start', files: [rescued] })
+    await overlay.waitForSelector('.drop-zone', { timeout: 3000 })
+    await sleep(300)
+    await helper('/drag', { state: 'end' })
+    await overlay.waitForSelector('.draft-files .file-chip:has-text("rescued")', { timeout: 4000 })
+    await overlay.evaluate(() => window.watson.cancelDraft?.())
+    // Let go well away from the zone (a page's upload box lower down): Watson leaves it alone.
+    const far = path.join(userData, 'Docs', 'not-mine.txt')
+    fs.writeFileSync(far, 'x')
+    await pointer({ x: zone.x, y: zone.y + 260 })
+    await helper('/drag', { state: 'start', files: [far] })
+    await sleep(400)
+    await helper('/drag', { state: 'end', files: [far] })
+    await sleep(900)
+    assert(!(await overlay.evaluate(() => Boolean(document.querySelector('.draft-files .file-chip')))), 'a drop let go away from the zone was taken')
+  }
   await pointer('away')
   await overlay.evaluate(() => window.watson.dismiss())
   // Typed with a file (the Conversation's or the side panel's box): the path goes with the request to the model.

@@ -118,3 +118,59 @@ export function AgentCallView({ s }: { s: UIState }) {
     </div>
   )
 }
+
+/** The picker's island: snug around its faces (84 each, 6 apart, 16 in from each side), never narrower than a call bar's half. */
+export const callPickWidth = (n: number) => Math.max(260, Math.min(720, n * 84 + (n - 1) * 6 + 32))
+
+/**
+ * The live button's first step: who to talk with. Watson and your agents in a row, the last one you called already picked
+ * with a ring that fills while it waits; when it's full the call starts, so you can just start talking. A tap on another
+ * face calls that one at once; ←/→ move the pick, Enter calls now, Esc closes.
+ */
+export function CallPicker({ s }: { s: UIState }) {
+  const p = s.callPick
+  const people = [{ id: 'watson', name: 'Watson' }, ...(s.partners ?? []).map((a) => ({ id: a.id, name: a.name }))]
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') window.watson.callPick('move', 1)
+      else if (e.key === 'ArrowLeft') window.watson.callPick('move', -1)
+      else if (e.key === 'Enter') window.watson.callPick('call')
+      else if (e.key === 'Escape') window.watson.callPick('close')
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [])
+  if (!p) return null
+  return (
+    <div className="call-pick" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="cp-row" role="radiogroup" aria-label="Talk with">
+        {people.map((who) => {
+          const a = s.partners?.find((x) => x.id === who.id)
+          const on = p.sel === who.id
+          return (
+            <button key={who.id} className={on ? 'cp-who on' : 'cp-who'} role="radio" aria-checked={on} aria-label={`Talk with ${who.name}`} onClick={() => window.watson.callPick('choose', who.id)}>
+              <span className="cp-face">
+                {on && (
+                  <svg className="cp-ring" key={p.at} viewBox="0 0 52 52" aria-hidden>
+                    <circle cx="26" cy="26" r="24" />
+                  </svg>
+                )}
+                {who.id === 'watson' ? (
+                  <Mascot finish={s.faceFinish ?? 'phosphor'} mood={on ? 'listen' : 'rest'} size={30} still />
+                ) : a?.look?.style === 'buddy' ? (
+                  <Buddy look={a.look} size={38} />
+                ) : (
+                  <AgentMark name={a?.mark ?? who.name} size={26} />
+                )}
+              </span>
+              <span className="cp-name">{who.name}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

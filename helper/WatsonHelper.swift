@@ -4492,9 +4492,12 @@ func handle(_ msg: [String: Any]) {
         // file that has landed by now = its path. Nothing else is read.
         let dir = msg["dir"] as? String ?? ""
         let pb = NSPasteboard(name: .drag)
-        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], let first = urls.first, FileManager.default.fileExists(atPath: first.path) {
-            reply(id, data: ["path": first.path])
-            break
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+            let here = urls.map { $0.path }.filter { FileManager.default.fileExists(atPath: $0) }
+            if let first = here.first {
+                reply(id, data: ["path": first, "paths": Array(here.prefix(10))])
+                break
+            }
         }
         if let s = pb.string(forType: NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")), let u = URL(string: s), u.isFileURL, FileManager.default.fileExists(atPath: u.path) {
             reply(id, data: ["path": u.path])
