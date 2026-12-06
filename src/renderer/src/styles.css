@@ -14210,12 +14210,14 @@ html[data-appearance='glass'] .card {
 .peek-eq:not(.paused) i {
   height: 100%;
 }
+/* In the row between the cover and the bars (never absolutely centred: its fade-in animates a transform, which replaced
+   a translate(-50%, -50%) centring and dropped the title low and to the right). */
 .peek-title {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  max-width: calc(100% - 96px);
-  transform: translate(-50%, -50%);
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 10px;
+  text-align: center;
+  line-height: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -31065,4 +31067,8 @@ button.tb-card.hg-card {
   gap: 6px;
   margin: 0;
   pointer-events: auto;
+}
+/* A hovered song: the agents keep a little room from the song's words. */
+.pill.music-on .pill-core > .door-row {
+  margin-left: 6px;
 }
