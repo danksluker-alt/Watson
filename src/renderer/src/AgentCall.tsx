@@ -6,6 +6,32 @@ import type { UIState } from '@shared/types'
 import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
 import { Close, Mic } from './components/Icons'
+import { Mascot } from './components/Mascot'
+
+/**
+ * Who you can talk to live: Watson and each of your agents whose site has a voice mode (or isn't checked yet). The one on
+ * the line is lit; a tap on another goes straight over to it (the island cross-fades, no pill in between).
+ */
+export function CallSwitch({ s, current }: { s: UIState; current: string }) {
+  const agents = (s.partners ?? []).filter((p) => s.agentVoice?.[p.id] !== false)
+  if (!agents.length) return null
+  const go = (id: string) => (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (id !== current) window.watson.agentCall('switch', id)
+  }
+  return (
+    <span className="call-switch" onPointerDown={(e) => e.stopPropagation()}>
+      <button className={current === 'watson' ? 'cs-face on' : 'cs-face'} onClick={go('watson')} aria-label={current === 'watson' ? 'Talking with Watson' : 'Talk with Watson instead'} title="Watson">
+        <Mascot finish={s.faceFinish ?? 'phosphor'} mood={current === 'watson' ? 'listen' : 'rest'} size={20} still />
+      </button>
+      {agents.map((p) => (
+        <button key={p.id} className={current === p.id ? 'cs-face on' : 'cs-face'} onClick={go(p.id)} aria-label={current === p.id ? `Talking with ${p.name}` : `Talk with ${p.name} instead`} title={p.name}>
+          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} /> : <AgentMark name={p.mark} size={18} />}
+        </button>
+      ))}
+    </span>
+  )
+}
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -62,6 +88,7 @@ export function AgentCallView({ s }: { s: UIState }) {
           ))}
         </span>
       )}
+      <CallSwitch s={s} current={c.id} />
       <span className="ac-tools">
         {c.step === 'failed' && /sign in/i.test(c.why ?? '') && (
           <button

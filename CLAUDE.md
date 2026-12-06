@@ -1910,3 +1910,13 @@
   labels on the bare line; `Markdown` shows `![](https://…)` lines as pictures. Helper `DragWatch` takes the drag
   pasteboard's count only while the button is up and keeps looking while it's held (a screenshot thumbnail's contents
   arrive late, which once meant the drop zone never opened); it logs "A drag started (…)".
+- Drops that reach the browser instead (Dec 6): the drop zone opens early and wide (`startDropWatch`: ±420 px around the
+  island, down to 40% of the screen, wider once open) so nobody has to push to the top edge (Mission Control); the overlay
+  takes any drag while it's open (screenshot thumbnails are file promises, not "Files"), and an empty drop asks helper
+  `drag.save {dir}` (drag pasteboard: file URL, promised file, else png/tiff bytes → a PNG) once before giving up.
+- The notch's live button (`ui:liveButton` → `liveButton()`) calls setting `liveAgent` (Settings → Your agents → "Live button
+  calls"; 'watson' default; an agent with no voice mode gets the notch's ear). `goLive` is Watson's live talk. Mid-call
+  `CallSwitch` (AgentCall.tsx; in the agent call bar and in Watson's live compact bar instead of its face) lists Watson + your
+  agents whose `agentVoice` isn't false; a tap = `agentCall('switch', id)` → `switchCall`: the new bar is set before the old
+  one goes (startAgentCall sets `agentCall` first; to Watson, `goLive` before `endAgentCall`), so the island only cross-fades.
+  Both bars are 500 wide.

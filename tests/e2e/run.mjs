@@ -2496,6 +2496,32 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await until(async () => !(await overlay.evaluate(() => window.watson.getState())).agentCall, 4000)
     const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
     assert(ended === 1, "the site's call wasn't ended")
+    // The notch's live button calls the agent chosen in Settings; mid-call a tap on Watson's face moves the call to Watson's
+    // live talk (no pill in between), and a tap on the agent's face moves it back.
+    {
+      const st = () => overlay.evaluate(() => window.watson.getState())
+      await overlay.evaluate(() => window.watson.setSettings({ liveAgent: 'duet' }))
+      await sleep(300)
+      await overlay.evaluate(() => window.watson.liveButton())
+      assert(await until(async () => ((await st()).agentCall?.step === 'live' ? true : null), 25_000), 'the live button didn’t call Claude Duet')
+      await overlay.waitForSelector('.agent-call .call-switch .cs-face.on', { timeout: 4000 })
+      await sleep(400)
+      await shot('183-call-switch')
+      await overlay.click('.agent-call .cs-face[aria-label="Talk with Watson instead"]')
+      const toWatson = await until(async () => {
+        const x = await st()
+        return !x.agentCall && x.phase === 'listening' && x.capture === 'live' ? x : null
+      }, 5000)
+      assert(toWatson, 'the call didn’t move to Watson')
+      await overlay.waitForSelector('.island .compact .call-switch .cs-face.on[aria-label="Talking with Watson"]', { timeout: 4000 })
+      await sleep(400)
+      await shot('184-watson-live-switch')
+      await overlay.click('.compact .cs-face[aria-label="Talk with Claude Duet instead"]')
+      assert(await until(async () => ((await st()).agentCall?.id === 'duet' ? true : null), 5000), 'the call didn’t move back to Claude Duet')
+      await overlay.evaluate(() => window.watson.agentCall('end'))
+      await until(async () => !(await st()).agentCall, 4000)
+      await overlay.evaluate(() => window.watson.setSettings({ liveAgent: 'watson' }))
+    }
     // A screenshot dropped on the notch ("Ask about it"), then Claude Duet picked: the real picture goes into its own chat
     // with the question, in the background, and its answer comes back to the notch.
     {

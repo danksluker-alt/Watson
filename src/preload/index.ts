@@ -32,6 +32,7 @@ const api: WatsonAPI = {
   focus: () => ipcRenderer.send('ui:focus'),
   toggleListen: () => ipcRenderer.send('ui:toggleListen'),
   talkLive: (draft?: string) => ipcRenderer.send('ui:talkLive', draft ?? ''),
+  liveButton: () => ipcRenderer.send('ui:liveButton'),
   pillMenu: () => ipcRenderer.send('pill:menu'),
   openVideo: (id) => ipcRenderer.send('video:open', String(id)),
   pickPlace: (id, index) => ipcRenderer.send('place:pick', String(id), Number(index)),

@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { MAX_DOORS, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
-import { AgentCallView } from './AgentCall'
+import { AgentCallView, CallSwitch } from './AgentCall'
 import { useArrange } from './useArrange'
 import { Buddy } from './components/Buddy'
 import type { PartnerDoorState, UIState } from '@shared/types'
@@ -744,8 +744,10 @@ export function Overlay() {
     // The island's centre in page pixels (main gives window points; a big display zooms the page by layout.scale).
     const mid = (s.layout?.centerX ?? window.innerWidth / 2) / (s.layout?.scale ?? 1)
     const side = (x: number) => (x > mid ? 'shelf' : 'ask')
+    // Any drag counts while the zone is open: a screenshot's floating thumbnail is a promised file that the page may not
+    // see as "Files", and refusing it let the window under Watson (a browser's address bar) take the drop instead.
     const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return
+      if (!e.dataTransfer) return
       e.preventDefault()
       e.dataTransfer.dropEffect = 'copy'
       setDropOver(true)
@@ -753,7 +755,7 @@ export function Overlay() {
       setDropSide((cur) => (cur === sd ? cur : sd))
     }
     const drop = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return
+      if (!e.dataTransfer) return
       e.preventDefault()
       setDropOver(false)
       dropIn(Array.from(e.dataTransfer.files), side(e.clientX))
@@ -957,6 +959,7 @@ export function Overlay() {
     if (pillHovered) window.watson.prewarmHome?.()
   }, [pillHovered])
   if (!s) return null
+  const liveSwitchable = (s.partners ?? []).some((p) => s.agentVoice?.[p.id] !== false)
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
   const waitingCount = (s.asks ?? []).filter((a) => a.state === 'open').length
@@ -1453,7 +1456,7 @@ export function Overlay() {
                                 onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
                                 onClick: (e: { stopPropagation(): void }) => {
                                   e.stopPropagation()
-                                  window.watson.talkLive('')
+                                  window.watson.liveButton()
                                 },
                               }
                             : {})}
@@ -1468,7 +1471,7 @@ export function Overlay() {
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation()
-                            window.watson.talkLive('')
+                            window.watson.liveButton()
                           }}
                           aria-label="Talk live"
                           title="Talk live"
@@ -1671,7 +1674,7 @@ export function Overlay() {
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation()
-                        window.watson.talkLive('')
+                        window.watson.liveButton()
                       }}
                       aria-label="Talk live"
                       title="Talk live"
@@ -1726,7 +1729,12 @@ export function Overlay() {
                 {s.phase === 'listening' && <Bars />}
                 {s.phase === 'listening' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
-                {face && <Mascot finish={s.faceFinish ?? 'phosphor'} className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} trick={faceTrick} />}
+                {/* Live talk: Watson's face sits in the row of who you can talk to, so a tap moves the call to an agent. */}
+                {s.capture === 'live' && liveSwitchable ? (
+                  <CallSwitch s={s} current="watson" />
+                ) : (
+                  face && <Mascot finish={s.faceFinish ?? 'phosphor'} className="compact-face" mood={mood} size={28} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} trick={faceTrick} />
+                )}
               </motion.div>
             )}
 

@@ -4486,6 +4486,32 @@ func handle(_ msg: [String: Any]) {
                 return ["name": n, "bundleId": b]
             }
         reply(id, data: apps)
+    case "drag.save":
+        // A drop that reached Watson's page with no file (a screenshot's floating thumbnail is only a promised file): what
+        // was dragged, read from the drag itself. A real file = its path; a picture = saved as a PNG in `dir`; a promised
+        // file that has landed by now = its path. Nothing else is read.
+        let dir = msg["dir"] as? String ?? ""
+        let pb = NSPasteboard(name: .drag)
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], let first = urls.first, FileManager.default.fileExists(atPath: first.path) {
+            reply(id, data: ["path": first.path])
+            break
+        }
+        if let s = pb.string(forType: NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")), let u = URL(string: s), u.isFileURL, FileManager.default.fileExists(atPath: u.path) {
+            reply(id, data: ["path": u.path])
+            break
+        }
+        let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff)
+        guard let raw, !dir.isEmpty, let rep = NSBitmapImageRep(data: raw), let png = rep.representation(using: .png, properties: [:]) else { reply(id, ok: false, error: "nothing to save"); break }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let out = (dir as NSString).appendingPathComponent("Screenshot \(fmt.string(from: Date())).png")
+        do {
+            try png.write(to: URL(fileURLWithPath: out))
+            reply(id, data: ["path": out])
+        } catch {
+            reply(id, ok: false, error: "couldn't save")
+        }
     case "app.icon":
         // An app's own icon as a small PNG (read only). NSWorkspace knows the new layered app icons; Electron's
         // getFileIcon returned the blank generic app icon for the system apps on macOS 26+.

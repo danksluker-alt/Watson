@@ -1198,13 +1198,18 @@ function startDropWatch() {
     const b = win.getBounds()
     const cx = b.x + store.state.layout.centerX
     const top = b.y + 4
-    // Opens well before the very top (where macOS slides menu bars and tabs down), and once open stays open over a wider
-    // area around the zone, so a file can be brought in and let go without aiming at the screen's edge.
+    // Opens early: anywhere in the upper part of the screen around the notch, so the zone hangs ready well below the
+    // menu bar (never at the very top, where macOS shows Mission Control's Spaces and slides menu bars down). Once open it
+    // stays open over a wide area, and the whole overlay window takes the drop, so nothing under it (a browser's address
+    // bar) gets the file instead.
     const open = Boolean(store.state.dropTarget)
-    const near = Math.abs(p.x - cx) < (open ? 340 : 260) && p.y >= top - 30 && p.y <= top + (open ? 330 : 260)
+    const display = screen.getDisplayNearestPoint(p)
+    const reach = Math.max(300, Math.round(display.workArea.height * 0.4))
+    const near = Math.abs(p.x - cx) < (open ? 520 : 420) && p.y >= display.bounds.y - 4 && p.y <= top + (open ? reach + 120 : reach)
     if (near !== Boolean(store.state.dropTarget)) {
       store.set({ dropTarget: near })
       win.setIgnoreMouseEvents(!near && !hovered, { forward: true })
+      console.log(`[watson] drop zone ${near ? 'open' : 'closed'}`)
     }
   }, 60)
 }
@@ -1220,10 +1225,23 @@ function endDropWatch() {
   }, 400)
 }
 
+/** A drop that came with no file: the helper's read of the drag is tried once. */
+let draggedTried = false
 /** Dropped files open the text box with them attached: say what to do with them. */
 function dropFiles(paths: string[]) {
   const files = paths.map((p) => attachedFile(String(p))).filter((f): f is NonNullable<typeof f> => Boolean(f && !f.isDir)).map(({ isDir: _d, ...f }) => f)
   store.set({ dropTarget: false })
+  if (!files.length && !paths.length && !draggedTried) {
+    // The page got no file (a promised one, or a picture): the helper reads it straight off the drag (its picture, or the
+    // file it names) and saves it, so the screenshot always comes through.
+    draggedTried = true
+    void helper
+      .request<{ path?: string }>('drag.save', { dir: path.join(app.getPath('userData'), 'drops') }, 4000)
+      .then((r) => (r?.path && fs.existsSync(r.path) ? dropFiles([r.path]) : dropFiles([])))
+      .catch(() => dropFiles([]))
+      .finally(() => (draggedTried = false))
+    return
+  }
   if (!files.length) {
     // A screenshot dragged from its floating thumbnail isn't a file yet: the one just saved stands in for it.
     const shot = lastScreenshot && Date.now() - lastScreenshot.at < 3 * 60_000 && fs.existsSync(lastScreenshot.path) ? attachedFile(lastScreenshot.path) : null
@@ -2245,7 +2263,16 @@ let callFailTimer: ReturnType<typeof setTimeout> | null = null
 async function startAgentCall(id: PartnerId) {
   const p = PARTNERS[id]
   if (!p) return
-  if (store.state.agentCall) await endAgentCall()
+  const look = cleanLook(getSettings().partnerLooks?.[id], id)
+  const at = Date.now()
+  // The call bar first, so switching from Watson's live talk (or another call) cross-fades without a pill in between.
+  const switching = store.state.agentCall
+  store.set({ agentCall: { id, name: p.name, mark: p.mark, tint: p.tint, look, step: 'connecting', at }, draft: null, expanded: false, tucked: false, panel: null, reply: '' })
+  if (switching) {
+    if (callFailTimer) clearTimeout(callFailTimer)
+    await partnerPanel.endCall()
+    if (store.state.agentCall?.at !== at) return
+  }
   // Watson steps aside: no listening, talking, typing box or open answer while you're on the call.
   turnAbort?.abort('stop')
   if (listening) stopListening(true)
@@ -2255,9 +2282,6 @@ async function startAgentCall(id: PartnerId) {
   agentAsking = null
   if (store.state.agentTalk) setAgentTalk(null)
   if (callFailTimer) clearTimeout(callFailTimer)
-  const look = cleanLook(getSettings().partnerLooks?.[id], id)
-  const at = Date.now()
-  store.set({ agentCall: { id, name: p.name, mark: p.mark, tint: p.tint, look, step: 'connecting', at }, draft: null, expanded: false, tucked: false, panel: null, reply: '' })
   syncWake()
   console.log('[watson] calling a personal agent')
   const fail = (why: keyof typeof CALL_WHY) => {
@@ -2301,8 +2325,47 @@ async function endAgentCall() {
   syncWake()
 }
 
+/** Watson's own live talk (the typed words, if any, go first). */
+function goLive(draft: string) {
+  const text = draft.trim().slice(0, 8000)
+  if (listening) helper.send('listen.cancel')
+  listening = false
+  // Words not being sent along stay safe in the pill.
+  if (!text) parkDraftNow()
+  store.set({ draft: null, error: null, capture: 'live' })
+  liveTalk = true
+  if (text) return void handleUtterance(text, 'voice')
+  startListening('fresh')
+}
+
+/** The notch's live button: a call with the agent you chose for it (Settings → Your agents), else Watson's live talk. */
+function liveButton() {
+  const id = getSettings().liveAgent
+  if (id && id !== 'watson' && id in PARTNERS && partnersNow().includes(id as PartnerId)) {
+    if (store.state.agentVoice?.[id] === false) return void startAgentListen(id as PartnerId)
+    return void startAgentCall(id as PartnerId)
+  }
+  goLive('')
+}
+
+/**
+ * A tap on another face during a call: straight over to that one, with no resting pill in between (the new call bar or
+ * Watson's listening bar is up before the old one goes, so the island only cross-fades).
+ */
+function switchCall(id: string) {
+  if (id === 'watson') {
+    if (!store.state.agentCall && liveTalk) return
+    goLive('')
+    void endAgentCall()
+    return
+  }
+  if (!(id in PARTNERS) || store.state.agentCall?.id === id) return
+  void startAgentCall(id as PartnerId)
+}
+
 function agentCallAction(what: string, id?: unknown) {
   if (what === 'start' && typeof id === 'string' && id in PARTNERS) return void startAgentCall(id as PartnerId)
+  if (what === 'switch' && typeof id === 'string') return switchCall(id)
   if (what === 'end') return void endAgentCall()
   if (what === 'mute') {
     const c = store.state.agentCall
@@ -7378,17 +7441,8 @@ function registerIpc() {
     placeOverlay()
   })
   ipcMain.on('pill:arranging', (_e, on: boolean) => store.set({ arranging: Boolean(on) }))
-  ipcMain.on('ui:talkLive', (_e, draft: string) => {
-    const text = String(draft ?? '').trim().slice(0, 8000)
-    if (listening) helper.send('listen.cancel')
-    listening = false
-    // Words not being sent along stay safe in the pill.
-    if (!text) parkDraftNow()
-    store.set({ draft: null, error: null, capture: 'live' })
-    liveTalk = true
-    if (text) return void handleUtterance(text, 'voice')
-    startListening('fresh')
-  })
+  ipcMain.on('ui:talkLive', (_e, draft: string) => goLive(String(draft ?? '')))
+  ipcMain.on('ui:liveButton', () => liveButton())
   ipcMain.on('ask:answer', (_e, id: unknown, value: unknown) => void answerAsk(String(id), typeof value === 'string' ? value : null))
   ipcMain.handle('agent:chats', async (_e, agentId: unknown) => {
     const id = String(agentId)

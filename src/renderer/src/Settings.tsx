@@ -5,7 +5,7 @@ import { SPOTIFY_CHANGED, SpotifyConnect, SpotifyOverride } from './widgets/Spot
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addAppAgent, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf, chooseAssistant, isAiApp, modesOf, type InstalledApp } from '@shared/aiApps'
 import type { AgentTarget, LocationInfo, NeuralStatus, PermissionStatus, SecretName, SecretStatus, Settings, VoiceInfo } from '@shared/types'
-import { chosenPartners, DESK_OF } from '@shared/partner'
+import { chosenPartners, DESK_OF, PARTNERS, type PartnerId } from '@shared/partner'
 import { AgentsList } from './AgentsList'
 import { LightPreview } from './light/LightPreview'
 import { Calendar, Check, Checklist, Chevron, Globe, Grid, Hand, Key, Location, Lock, Mic, Monitor, Person, Sparkle, Speaker, Warning, Wave } from './components/Icons'
@@ -815,6 +815,16 @@ export function SettingsPage() {
       <Group title="Your agents" icon={<Sparkle size={11} />} tone="purple">
         {/* The one list: the same agents (and order, and keys) as Today, the typing box and the AI agents page. */}
         <AgentsList list={chosenPartners(s)} />
+        <Row label="Live button calls" hint="The live talk button on the notch. During a call, tap another face to switch.">
+          <select value={chosenPartners(s).includes(s.liveAgent as PartnerId) ? s.liveAgent : 'watson'} onChange={(e) => save({ liveAgent: e.target.value })}>
+            <option value="watson">Watson</option>
+            {chosenPartners(s).map((id) => (
+              <option key={id} value={id}>
+                {PARTNERS[id].name}
+              </option>
+            ))}
+          </select>
+        </Row>
       </Group>
 
       <Group title="Other AI apps" icon={<Monitor size={11} />} tone="purple">

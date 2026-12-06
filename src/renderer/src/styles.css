@@ -30876,3 +30876,56 @@ button.tb-card.hg-card {
 .at-files {
   margin: 4px 0 0;
 }
+/* The drop zone is a big, easy target hanging below the notch (never needs the screen's top edge). */
+.drop-zone {
+  height: 150px;
+  padding: 9px;
+  gap: 8px;
+}
+.drop-half .drop-title {
+  font-size: 14px;
+}
+
+/* Who you're talking to live (Watson's live talk and agent calls): a tap on another face moves the call there. */
+.call-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  flex: none;
+}
+.compact > .call-switch {
+  margin-left: 6px;
+}
+.cs-face {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.45;
+  filter: saturate(0.6);
+  transition: opacity 0.2s, filter 0.2s, background 0.2s, transform 0.25s cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+.cs-face:hover {
+  opacity: 0.9;
+  filter: none;
+  transform: scale(1.08);
+}
+.cs-face:active {
+  transform: scale(0.92);
+}
+.cs-face.on {
+  opacity: 1;
+  filter: none;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: default;
+  transform: none;
+}

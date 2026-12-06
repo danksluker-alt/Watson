@@ -663,6 +663,8 @@ export type Settings = {
   toolboxOptCmd?: boolean
   /** Option+1/2/3 talk to the agents beside Watson, in their order. */
   agentKeys?: boolean
+  /** Who the notch's live button calls: 'watson' (default, Watson's live talk) or one of your agents. */
+  liveAgent?: string
   /** What a click on the resting notch or pill does: open the typing box (default) or start talking. */
   clickOpens?: 'type' | 'talk'
   /** The toolbox's Home cards in the order you put them (long-press and drag). */
@@ -1161,7 +1163,9 @@ export type WatsonAPI = {
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
   /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
-  agentCall: (what: 'start' | 'end' | 'mute', id?: string) => void
+  agentCall: (what: 'start' | 'end' | 'mute' | 'switch', id?: string) => void
+  /** The notch's live button: a call with the chosen agent, else Watson's live talk. */
+  liveButton: () => void
   /** The call's sound, ~12 times a second: your voice and the agent's (0–1, already eased). */
   onAgentCallLevel: (cb: (l: { you: number; agent: number }) => void) => () => void
   /** Typed in the box with an agent picked: sent to that agent (its answer comes back to the notch). */
