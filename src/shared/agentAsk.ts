@@ -34,7 +34,7 @@ export type AgentAsk = {
   reminded?: boolean
 }
 
-export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string }
+export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string; /** Its whole newest message, for "More". */ message?: string }
 
 const ALLOW = /^(allow|always allow|approve|allow once|allow always|allow for this (chat|session|conversation))\b/i
 const DENY = /^(deny|don'?t allow|do not allow|decline|reject)\b/i
@@ -322,7 +322,7 @@ export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idl
   const labels = input.buttons.map((b) => flat(b).toLowerCase()).filter((b) => b.length > 1)
   const howTo = (t: string) => {
     const low = t.toLowerCase()
-    return /(?:one|a single) tap|tap (?:one|an?|the) (?:button|option|answer)|(?:answer|reply|respond|choose|pick)(?: below| with (?:one|a) (?:tap|click|button))/i.test(t) || labels.filter((b) => low.includes(b)).length >= 2
+    return /\bsends? (?:it|this|that) as (?:your|a) (?:reply|answer|message)\b|\b(?:one|a single) tap\b|\btap (?:one|an?|the) (?:button|option|answer)|\b(?:answer|reply|respond|choose|pick)(?: below| with (?:one|a) (?:tap|click|button))\b/i.test(t) || labels.filter((b) => low.includes(b)).length >= 2
   }
   const withoutHowTo = (l: string) => {
     const kept = l.split(/(?<=[.?!])\s+(?=[A-Z])/).filter((x) => !howTo(x)).join(' ').trim()
@@ -337,13 +337,19 @@ export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idl
     const own = lines.filter((l) => !hint(l))
     const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|upload|sign|submit|confirm|continue|proceed|share|send|pay)\b/i.test(l) && l.length <= 300
     const qOf = (pool: string[]) => [...pool].reverse().find((l) => /\?\s*$/.test(l) && l.length <= 300) ?? [...pool].reverse().find(asks)
-    const q = qOf(own) ?? qOf(near) ?? own[own.length - 1] ?? near[0]
+    // Its own message's last line before any words by the buttons (those are hints: "Sends it as your reply" was once
+    // read as a request to send).
+    const q = qOf(own) ?? own[own.length - 1] ?? qOf(near) ?? near[0]
     // What came just before the question in the same message (up to three lines, ~360 characters).
     const at = q ? own.lastIndexOf(q) : -1
     const before = at > 0 ? own.slice(Math.max(0, at - 3), at) : []
     const context = clip(before.join(' '), 360)
     const command = askCommand(lines.slice(-8))
-    return { kind: 'approval', question: clip(q ?? 'It is asking for your OK.', 260), buttons, ...(command ? { command } : {}), ...(context ? { context } : {}) }
+    // The whole newest message (its lines as written), for the card's More.
+    // Everything it says there: its message and the words by the buttons (never the buttons or how-to-answer hints).
+    const all = lines.filter((l, i) => lines.indexOf(l) === i)
+    const message = clip(all.join('\n'), 2400)
+    return { kind: 'approval', question: clip(q ?? 'It is asking for your OK.', 260), buttons, ...(command ? { command } : {}), ...(context ? { context } : {}), ...(all.length > 1 ? { message } : {}) }
   }
   if (!input.idle) return null
   const read = classifyAsk({ lines })

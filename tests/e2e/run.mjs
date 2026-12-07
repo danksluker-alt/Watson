@@ -2577,7 +2577,7 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', `(() => {
         window.__pressed = ''
         const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.style.cssText = 'padding:20px;width:320px'
-        d.innerHTML = '<p>Claude wants to upload resume.pdf to the job application on greenhouse.io.</p><button id="dn">Deny</button><button id="al">Allow once</button>'
+        d.innerHTML = '<p>The application asks for a resume and a cover letter; I wrote the cover letter in the form already.</p><p>Claude wants to upload resume.pdf to the job application on greenhouse.io.</p><button id="dn">Deny</button><button id="al">Allow once</button>'
         document.body.appendChild(d)
         d.querySelector('#dn').onclick = () => { window.__pressed = 'Deny'; d.remove() }
         d.querySelector('#al').onclick = () => { window.__pressed = 'Allow once'; d.remove() }
@@ -2595,6 +2595,11 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       await overlay.waitForSelector('.agent-talk .at-ask .at-choice', { timeout: 3000 })
       await sleep(400)
       await shot('186-agent-ask-open')
+      // "Full message": the agent's whole message behind its question.
+      await overlay.click('.agent-talk .at-more')
+      await overlay.waitForSelector('.agent-talk .at-message:has-text("cover letter")', { timeout: 3000 })
+      await sleep(400)
+      await shot('186b-agent-ask-more')
       await overlay.click('.agent-talk .at-choice:has-text("Allow once")')
       const pressed = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__pressed || null')), 5000)
       assert(pressed === 'Allow once', `pressed ${pressed}`)

@@ -1990,3 +1990,6 @@
   `homeDir()`/Downloads (`freePath`: a free name, "Resume (2).pdf") only when the page is in a visible window (`onScreen`)
   and the file isn't a program/script/installer (`RISKY_DOWNLOAD`); `downloads.done` → pill note "Downloaded · name" and a
   Mac notification whose click shows it in Finder. Hidden pages (background asks) never download.
+- Agent question cards: "Sends it as your reply"-style hints are how-to lines too (`howTo`); the question is the agent's
+  own last line before any words by the buttons. `AskRead.message` (everything readable: its message + words by the buttons,
+  no buttons/hints, ≤2400 chars) → `agentTalk.ask.message` → the card's "Full message" toggle (`.at-more`, `.at-message`).

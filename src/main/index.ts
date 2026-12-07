@@ -2185,6 +2185,7 @@ function agentAsked(id: string, read: AskRead | null) {
     kind: read.kind,
     question: clean(read.question),
     ...(read.context ? { context: clean(read.context) } : {}),
+    ...(read.message ? { message: withoutSecrets(read.message).trim() } : {}),
     ...(read.buttons?.length ? { buttons: read.buttons.map(clean) } : {}),
     ...(read.options?.length ? { options: read.options.map((o) => clean(o.title)) } : {}),
     ...(read.command ? { command: clean(read.command) } : {}),

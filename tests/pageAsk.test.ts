@@ -48,3 +48,17 @@ test('"Answer with one tap: Yes, No, Not now" is never shown as the question', (
   const b = classifyPageAsk({ lines: ['Want me to add it to your calendar? Answer with one tap: Yes, No, Not now'], buttons, idle: true })
   assert.equal(b?.question, 'Want me to add it to your calendar?')
 })
+
+test('"Sends it as your reply" under the buttons is never the question, and the whole message comes along for More', () => {
+  const r = classifyPageAsk({
+    lines: ['Two of your background jobs stopped overnight: the photo backup and the calendar sync.', 'Restarting them takes about a minute.', 'Do you want me to restart them now?', 'Not now', 'Sends it as your reply', 'Yes, restart them', 'Sends it as your reply'],
+    near: ['Not now', 'Sends it as your reply', 'Yes, restart them', 'Sends it as your reply'],
+    buttons: ['Not now', 'Yes, restart them'],
+    idle: true,
+  })
+  assert.equal(r?.question, 'Do you want me to restart them now?')
+  assert.ok(r?.message?.includes('photo backup') && !r.message.includes('Sends it as your reply'), r?.message)
+  // Only the hints near the buttons, no question in its message: still never the hint.
+  const q = classifyPageAsk({ lines: ['I can restart the two jobs that stopped.', 'Sends it as your reply'], near: ['Sends it as your reply'], buttons: ['Not now', 'Yes, restart them'], idle: true })
+  assert.equal(q?.question, 'I can restart the two jobs that stopped.')
+})

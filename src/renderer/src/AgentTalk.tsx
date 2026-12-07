@@ -38,6 +38,9 @@ export function AgentTalkView({ s }: { s: UIState }) {
   const sentAt = useRef(0)
   // A new exchange starts with an empty reply box.
   useEffect(() => setText(''), [t?.at])
+  // "More": the agent's whole message behind its question (folded again for each new question).
+  const [more, setMore] = useState(false)
+  useEffect(() => setMore(false), [t?.ask?.hash])
   if (!t) return null
   const listening = t.step === 'listening'
   const busy = t.step === 'sending' || t.step === 'working'
@@ -95,6 +98,21 @@ export function AgentTalkView({ s }: { s: UIState }) {
         <div className="at-ask">
           {ask.context && <p className="at-context">{ask.context}</p>}
           <p className="at-question">{ask.question}</p>
+          {ask.message && (
+            <>
+              <button type="button" className={`at-more${more ? ' open' : ''}`} aria-expanded={more} onClick={() => setMore((x) => !x)}>
+                {more ? 'Less' : 'Full message'}
+                <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden>
+                  <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {more && (
+                <div className="at-message">
+                  <Markdown text={ask.message} />
+                </div>
+              )}
+            </>
+          )}
           {ask.command && <code className="at-command">{ask.command}</code>}
           {(() => {
             const choices = ask.buttons?.length ? [...ask.buttons].sort((a, b) => Number(!NO.test(a)) - Number(!NO.test(b))) : ask.options?.length ? ask.options : ask.kind === 'yesno' ? ['No', 'Yes'] : []
