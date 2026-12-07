@@ -252,8 +252,10 @@ if (TEST_MOTION) {
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   app.commandLine.appendSwitch('disable-background-timer-throttling')
-  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 }
+// Pages in Watson (an agent's site, a chirp) never take the Mac's media keys or the AirPods' presses: those stay with
+// Spotify / Music. (Chromium otherwise registers as the Now Playing app while a page plays sound.)
+app.commandLine.appendSwitch('disable-features', ['HardwareMediaKeyHandling', ...(TEST_MOTION ? ['CalculateNativeWinOcclusion'] : [])].join(','))
 
 function makeWindow(hash: string, opts: Electron.BrowserWindowConstructorOptions): BrowserWindow {
   const win = new BrowserWindow({

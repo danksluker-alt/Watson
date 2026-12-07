@@ -438,7 +438,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     /// played quieter until Watson quit. It's on only for a real listen, and released as soon as that ends.
     func ensureEngine(idle: Bool = false) throws {
         stopEngineWork?.cancel()
-        let wantVP = !idle && echoCancellation && !voiceProcessingFailed
+        // With AirPods as the default mic, Watson's voice is in your ears (no echo to cancel) and voice processing would
+        // open the AirPods' mic (call mode): the plain built-in mic instead.
+        let wantVP = !idle && echoCancellation && !voiceProcessingFailed && AccessoryWatch.builtInMicInstead() == nil
         if engineRunning && engine.isRunning {
             let hasVP = engine.inputNode.isVoiceProcessingEnabled
             // The running mic is the wrong kind: a plain one (from "Hey Watson") for a real listen that wants echo
@@ -478,6 +480,12 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             }
         } else if input.isVoiceProcessingEnabled {
             try? input.setVoiceProcessingEnabled(false)
+        }
+        // AirPods as the default mic: the plain mic listens through the Mac's own instead (see builtInMicInstead), so
+        // the AirPods stay in music mode and their stem presses keep pausing and skipping songs.
+        if !input.isVoiceProcessingEnabled, var mic = AccessoryWatch.builtInMicInstead(), let unit = input.audioUnit {
+            let st = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &mic, UInt32(MemoryLayout<AudioObjectID>.size))
+            log(st == noErr ? "Listening through the Mac's microphone (the default one is Bluetooth headphones)." : "Couldn't switch to the Mac's microphone (\(st)).")
         }
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
@@ -5226,6 +5234,35 @@ enum AccessoryWatch {
         if n.contains("airpods") { return "airpods" }
         if n.contains("beats") { return "beats" }
         return "headphones"
+    }
+
+    /// The Mac's own microphone, when the default mic is a Bluetooth one (AirPods). Opening a Bluetooth mic puts the
+    /// headphones in phone-call mode: music drops to call quality and a press on the stem mutes the mic instead of
+    /// pausing or skipping the song. So Watson listens through the built-in mic then. nil = use the default.
+    static func builtInMicInstead() -> AudioObjectID? {
+        func transport(_ id: AudioObjectID) -> UInt32 {
+            var a = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var t: UInt32 = 0
+            var sz = UInt32(MemoryLayout<UInt32>.size)
+            _ = AudioObjectGetPropertyData(id, &a, 0, nil, &sz, &t)
+            return t
+        }
+        var dAddr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var def = AudioObjectID(0)
+        var dsz = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &dAddr, 0, nil, &dsz, &def) == noErr, def != 0 else { return nil }
+        let t = transport(def)
+        guard t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE else { return nil }
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return nil }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return nil }
+        return ids.first { id in
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+            var n: UInt32 = 0
+            return transport(id) == kAudioDeviceTransportTypeBuiltIn && AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &n) == noErr && n > 0
+        }
     }
 
     /// Is Watson's voice going to headphones (Bluetooth, AirPods, USB headset, or the headphone jack)? Then the mic

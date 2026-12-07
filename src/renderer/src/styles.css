@@ -31039,8 +31039,7 @@ button.tb-card.hg-card {
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  opacity: 0.45;
-  filter: saturate(0.6);
+  opacity: 0.6;
   transition: opacity 0.2s, filter 0.2s, background 0.2s, transform 0.25s cubic-bezier(0.34, 1.4, 0.5, 1);
 }
 .cs-face:hover {
@@ -31385,4 +31384,36 @@ button.tb-card.hg-card {
   .drop-half.on::after {
     animation: none;
   }
+}
+
+/* A song with your agents at the notch's right end: the bars sit beside the cover, so each side carries a mark. */
+.peek-left .peek-eq {
+  margin-left: 9px;
+}
+
+/* Watson's face as the first of the faces in the agents' row (a hovered song). */
+.door-row .row-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.door-row .row-face .pill-face {
+  flex: none;
+}
+
+/* A real camera notch with your agents, hovered: the dashboard and live buttons take the wings' outer ends (the island
+   grows by their room), and Watson's face and the agents step inward beside them, never under them. */
+.island.notch-wings .pill.wing-quick .pill-core.pair {
+  padding: 0 44px;
+}
+
+/* The agents in the call switch are round, like their doors in the notch (an app icon's square corners looked grey). */
+.cs-face > .agent-mark,
+.cs-face > img,
+.cs-face > svg {
+  border-radius: 50%;
+  overflow: hidden;
 }

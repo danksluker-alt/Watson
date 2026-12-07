@@ -582,3 +582,11 @@
     transform: scale(1.12);
   }
 }
+
+/* In a notch the island's top is the screen's edge: the badge goes to the face's lower corner, where it stays seen. */
+.island.notch .m-badge {
+  top: auto;
+  bottom: -10%;
+  left: auto;
+  right: -12%;
+}

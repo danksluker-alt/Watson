@@ -1934,7 +1934,7 @@
   ≤900 KB → `AgentTalk.charts` (≤3, shown only, never kept); `replyParts` places them; `withoutCharts` keeps them out of gists.
 - The Today grid frames its widgets: 4 squares or fewer = one row (`gridRows`, panel `PANEL_H − GRID_ROW`, `today:rows`
   event). Music widget: full-bleed album cover with a shade (square) or cover beside the words (wide). While a song plays in
-  a notch without a camera, your agents sit in the song's peek after the bars (`musicDoors`). The song's title in the notch
+  a notch without a camera, your agents sit at the song peek's right end and the bars move beside the cover (`barsLeft`), one mark each side (`musicDoors`). The song's title in the notch
   is in the row's flex flow (a transform-centred title was moved by its fade-in). Hotkey: a second press within a second of
   a listen starting, with nothing heard, is ignored; a fresh listen starts on the running mic (echo cancellation only while
   Watson speaks or for a watch listen).
@@ -2017,3 +2017,13 @@
   title words. (The quick path searched "up theme song" and played "Up Next Intro".)
 - Quitting puts dipped music back first (`before-quit`: `unduckMusic` on `musicDucked`, inside the 1.5 s keepSignedIn wait):
   reinstalls mid-dip had left Spotify at 26/100 for good.
+- Notch balance (e2e "Notch gallery": rest, hover, song, song hovered, AirPods, listening on a Mac without a camera and two
+  camera sizes; shots g-*.png + notch-gallery.json, fails if a mark leaves the island): a song with agents puts cover + bars
+  on the left and the agents on the right, on every Mac (`musicDoors`, `barsLeft`); a hovered song moves Watson's face into
+  the agents' row (`faceInRow`, `.row-face`) instead of hiding it; a camera notch with agents, hovered (`.wing-quick`),
+  pads the face and agents inward so the dashboard and live buttons at the ends never cover them; the face's status badge
+  sits low in a notch (its top is the screen's edge). Call switch agents are round.
+- AirPods as the default mic: opening a Bluetooth mic puts them in call mode (music at call quality, a stem press mutes
+  instead of pause/next). The helper's plain mic uses the built-in mic then (`AccessoryWatch.builtInMicInstead`, set on the
+  input unit's CurrentDevice) and voice processing is skipped (Watson's voice is in your ears). Chromium's
+  `HardwareMediaKeyHandling` is off, so Watson's pages never take the media keys or AirPods presses.

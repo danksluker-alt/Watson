@@ -26,7 +26,7 @@ export function CallSwitch({ s, current }: { s: UIState; current: string }) {
       </button>
       {agents.map((p) => (
         <button key={p.id} className={current === p.id ? 'cs-face on' : 'cs-face'} onClick={go(p.id)} aria-label={current === p.id ? `Talking with ${p.name}` : `Talk with ${p.name} instead`} title={p.name}>
-          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} /> : <AgentMark name={p.mark} size={18} />}
+          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} /> : <AgentMark name={p.mark} size={22} />}
         </button>
       ))}
     </span>

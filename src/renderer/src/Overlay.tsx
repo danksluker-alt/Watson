@@ -1021,11 +1021,12 @@ export function Overlay() {
   // moving changed its width mid-slide.
   // While a song plays in a notch without a camera, your agents stay beside it (after the bars at rest, after Watson's face
   // when hovered), so they're one click away even with music on.
-  const musicDoors = notch && !realNotch && mode === 'pill' && shown?.tone === 'music' && !s.arranging
+  const musicDoors = notch && mode === 'pill' && shown?.tone === 'music' && !s.arranging
   const doors = (notch && mode === 'pill' && circle && !peek && !s.arranging) || musicDoors
   // The first few of your agents sit beside Watson in the notch.
   const agents = arrange.order.map((id) => s.partners?.find((p) => p.id === id)).filter((p): p is PartnerDoorState => Boolean(p))
   const doorAgents = doors ? agents : []
+  const barsLeft = musicDoors && doorAgents.length > 0
   const partner = doorAgents.length > 0
   // Agents are added from the dashboard (Today's team, AI agents → Personal), never with a + on the island.
   // Beside a pill or circle the agents are islands of their own: they stay whenever Watson's is a pill (words or not).
@@ -1070,7 +1071,9 @@ export function Overlay() {
   // centred on the camera); without one they sit in a row after Watson's face.
   // As big as Watson's head (it fills 90% of the face's box), so face and agents read as one row of equals.
   const doorSize = Math.round((realNotch ? 22 : notchFace(nd.rest)) * 0.9)
-  const doorExtra = musicDoors ? (doorAgents.length ? doorAgents.length * (doorSize + 6) + 10 : 0) : doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
+  // A hovered song: Watson's face joins the agents' row (first) instead of stepping out of sight.
+  const faceInRow = faceAside && face && partner && !peek
+  const doorExtra = musicDoors ? (doorAgents.length ? (doorAgents.length + (faceInRow ? 1 : 0)) * (doorSize + 6) + 10 : 0) : doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
   width += doorExtra
   const restWidth = width - doorExtra - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
@@ -1241,7 +1244,7 @@ export function Overlay() {
                   // Only the pill itself: Enter on one of its own buttons (dashboard, live, ×) must not also start the mic.
                   if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) window.watson.toggleListen()
                 }}
-                className={`pill${notch && circle && !wings ? ' rest-layer' : ''}${quick ? ' quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
+                className={`pill${notch && circle && !wings ? ' rest-layer' : ''}${quick ? ' quick' : ''}${quick && realNotch && partner && circle && !peek ? ' wing-quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
                 {...hold.handlers}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -1286,7 +1289,11 @@ export function Overlay() {
                             <BudsGlyph />
                           </span>
                         ) : shown.music ? (
-                          <SongCover app={shown.music.app} title={shown.music.title} last={s.lastSong} size={notch ? Math.min(18, nd.rest - 6) : 18} />
+                          <>
+                            <SongCover app={shown.music.app} title={shown.music.title} last={s.lastSong} size={notch ? Math.min(18, nd.rest - 6) : 18} />
+                            {/* With your agents at the right end, the bars sit beside the cover: one mark each side. */}
+                            {barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />}
+                          </>
                         ) : shown.agents?.length ? (
                           shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
                         ) : (
@@ -1308,7 +1315,7 @@ export function Overlay() {
                       </AnimatePresence>
                       {shown.music ? (
                         <span className="peek-right-music">
-                          <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />
+                          {!barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />}
                           {/* Your agents at the notch's right end, after the bars: one click away while a song plays. */}
                           {/* They arrive like the wing's row leaves (it used to be a jump when a song started). */}
                           <AnimatePresence initial={false}>
@@ -1364,7 +1371,7 @@ export function Overlay() {
                     >
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood={faceMood} size={notch ? (circle ? notchFace(nd.rest) : 24) : 26} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
                     </motion.span>
-                  ) : partner && realNotch && face ? (
+                  ) : partner && realNotch && face && !faceInRow ? (
                     // Beside a camera: Watson's face in the left wing, the agent in the right one.
                     <span {...(faceDoor ?? {})} className="pill-face-slot face-door">
                       <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={22} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} badge trick={faceTrick} />
@@ -1530,6 +1537,22 @@ export function Overlay() {
                               exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
                             >
                               <AnimatePresence initial={false} mode="popLayout">
+                                {/* A hovered song moves Watson's face into this row, first of the faces, so it never vanishes. */}
+                                {faceInRow && (
+                                  <motion.span
+                                    key="watson-face"
+                                    className="door-slot row-face"
+                                    style={{ width: doorSize, height: doorSize }}
+                                    layout="position"
+                                    initial={{ opacity: 0, scale: 0.6, x: 10 }}
+                                    animate={{ opacity: 1, scale: 1, x: 0 }}
+                                    exit={{ opacity: 0, scale: 0.6 }}
+                                    transition={{ type: 'spring', visualDuration: 0.36, bounce: 0.15 }}
+                                    {...(faceDoor ?? {})}
+                                  >
+                                    <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={Math.round(doorSize / 0.9)} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} trick={faceTrick} />
+                                  </motion.span>
+                                )}
                                 {doorAgents.map((p, i) => (
                                   <motion.span
                                     key={p.id}

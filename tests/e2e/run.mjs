@@ -3131,7 +3131,7 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
         const i = document.querySelector('.island').getBoundingClientRect()
         const r = (sel) => document.querySelector(sel)?.getBoundingClientRect()
         const l = r('.notch-peek .peek-left')
-        const right = r('.notch-peek .peek-eq, .notch-peek .peek-right')
+        const right = r('.notch-peek .peek-right-music, .notch-peek .peek-right')
         return { c: i.left + i.width / 2, h: Math.round(i.height), lr: l?.right, rl: right?.left }
       })
       await shot('98k-notch-housing-peek')
@@ -3227,6 +3227,70 @@ await scenario('Notch style: hangs from the top edge, grows down from it', async
     await overlay.evaluate(() => window.watson.setPillShape('circle'))
   }
   return 'flush with the top edge at rest; the answer panel grows down from it; a timer peeks sideways at the resting depth'
+})
+
+await scenario('Notch gallery: every resting state on Macs with and without a camera notch, balanced and inside the island', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt'] }))
+  const out = {}
+  const away = () => overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+  const hover = () => overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+  // Where each visible mark sits, from the island's centre; anything poking out of the island is a fault.
+  const measure = () => overlay.evaluate(() => {
+    const isl = document.querySelector('.island')
+    const i = isl.getBoundingClientRect()
+    const c = i.left + i.width / 2
+    const marks = [...isl.querySelectorAll('.mascot, .porb, .door, .partner-door, .song-cover, .peek-eq, .peek-right, .pill-flash-icon, .pill-text, .pill-quick, .pair-btn, .bars, .peek-title, .battery-bars, .dot-clock')]
+      .filter((e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && Number(st.opacity) > 0.05 })
+      .map((e) => { const r = e.getBoundingClientRect(); return { k: (e.getAttribute('class') || '').split(' ')[0], l: Math.round(r.left - c), r: Math.round(r.right - c), t: Math.round(r.top - i.top), b: Math.round(r.bottom - i.top) } })
+    const out = marks.filter((m) => m.l < -i.width / 2 - 1 || m.r > i.width / 2 + 1 || m.t < -1 || m.b > i.height + 1)
+    return { w: Math.round(i.width), h: Math.round(i.height), mode: isl.getAttribute('data-mode'), marks, out }
+  })
+  const take = async (key, name) => {
+    await sleep(900)
+    await shot(name)
+    out[key] = await measure()
+  }
+  const macs = [['plain', 0, 0], ['notch', 32, 185], ['deep', 38, 200]]
+  try {
+    for (const [mac, top, width] of macs) {
+      await app.evaluate((_e, a) => globalThis.__watsonHousing(a[0], a[1]), [top, width])
+      await until(async () => ((await overlay.evaluate(() => window.watson.getState())).layout.housing ?? 0) === width, 4000)
+      await away()
+      await overlay.waitForSelector('.island.notch-rest', { timeout: 10_000 })
+      await take(`${mac}-rest`, `g-${mac}-1-rest`)
+      await hover()
+      await take(`${mac}-hover`, `g-${mac}-2-hover`)
+      await away()
+      await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Married Life', artist: 'Michael Giacchino' })
+      await overlay.waitForSelector('.notch-peek .peek-left', { timeout: 6000 })
+      await sleep(3200) // the new song's title has gone
+      await take(`${mac}-music`, `g-${mac}-3-music`)
+      await hover()
+      await take(`${mac}-music-hover`, `g-${mac}-4-music-hover`)
+      await away()
+      await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
+      await sleep(600)
+      await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro', battery: 74 })
+      await take(`${mac}-airpods`, `g-${mac}-5-airpods`)
+      await sleep(4500)
+      await overlay.evaluate(() => window.watson.toggleListen())
+      await until(async () => (await helper('/state')).listening, 4000)
+      await take(`${mac}-listen`, `g-${mac}-6-listen`)
+      await overlay.evaluate(() => window.watson.dismiss())
+      await sleep(500)
+      await away()
+      await overlay.waitForSelector('.island.notch-rest', { timeout: 10_000 })
+    }
+  } finally {
+    await helper('/nowPlaying', { app: 'spotify', state: 'stopped' }).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonHousing(0, 0))
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] }))
+  }
+  fs.writeFileSync(path.join(shots, 'notch-gallery.json'), JSON.stringify(out, null, 1))
+  const bad = Object.entries(out).filter(([, v]) => v.out.length)
+  assert(!bad.length, `marks outside the island: ${JSON.stringify(bad.map(([k, v]) => [k, v.out]))}`)
+  return `${Object.keys(out).length} states photographed`
 })
 
 await scenario('AirPods connecting: a quiet note on the resting pill (icon, Connected, battery); a notch never grows', async () => {

@@ -210,6 +210,8 @@ off your last word: Watson listens a moment longer and waits for the final words
 
 ## Doing things for you in other apps
 
+- **AirPods keep their controls.** With AirPods as your Mac's microphone, Watson listens through the Mac's own mic instead, so your AirPods stay in music mode: a press pauses or skips the song, and music keeps its full quality.
+- **A balanced notch.** While a song plays, the cover and the dancing bars sit on the left and your agents on the right; hover and Watson's face joins your agents. On Macs with a camera notch, everything sits in the wings beside the camera.
 - **Mac muted? Watson writes instead.** When your Mac's sound is off, a report shows as a small note on the pill ("Claude finished… · tap to read"); tap it to read the whole thing. With AirPods or headphones on, Watson reads it aloud as usual. If notifications are off (the bell on Today), nothing pops up at all.
 - **Fill a form** ("fill out this form for me"): Watson reads the form in front of you, fills what it knows,
   asks you once for the rest, and never touches passwords, card numbers or one-time codes. The whole form
