@@ -71,7 +71,37 @@ const short = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 
  * "tonight" or "tomorrow" when none is dated today or tomorrow are replaced by what the dates say.
  * Returns the reply unchanged when there is nothing to check.
  */
-export function holdWidgetDates(reply: string, dates: Date[], now: Date): string {
+export function holdWidgetDates(reply: string, dates: Date[], now: Date, warnStale = true): string {
+  reply = fixWeekdays(reply, now)
+  const today0 = startOfDay(now).getTime()
+  // Every item weeks old: the widget itself hasn't refreshed (seen: a Canvas widget still showing November in December).
+  const stale = warnStale && dates.length > 0 && dates.every((d) => today0 - startOfDay(d).getTime() >= 14 * DAY_MS)
+  // "No homework is due today" next to a stale widget is kept (the warning goes first); "tonight"/"tomorrow" claims are fixed.
+  const fixed = stale && !/\b(tonight|tomorrow|this evening|later today)\b/i.test(reply) ? reply : relativeFixed(reply, dates, now)
+  // Said first, so "No homework is due today" isn't taken as the truth.
+  return stale && !/out of date/i.test(fixed) ? `Heads up: this widget hasn't refreshed since about ${short(dates.reduce((a, b) => (a > b ? a : b)))}, so it's out of date. ${fixed}` : fixed
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/**
+ * "due this Monday, the 9th" when Monday the 9th was last month: the weekday and day are placed on the real calendar
+ * (the nearest date with both); one that has passed is said with its month and as past ("Monday, Nov 9, already past").
+ */
+export function fixWeekdays(reply: string, now: Date): string {
+  const today = startOfDay(now).getTime()
+  return reply.replace(
+    /\b(?:(this|next|on|coming)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday),?\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*[:/])/gi,
+    (all, lead: string | undefined, wd: string, n: string) => {
+      const d = resolveWeekdayDay(WEEKDAYS.findIndex((w) => w.toLowerCase() === wd.toLowerCase()), Number(n), now)
+      if (!d || startOfDay(d).getTime() >= today) return all
+      const name = WEEKDAYS[d.getDay()]
+      return `${lead && lead.toLowerCase() === 'on' ? 'on ' : ''}${name}, ${short(d)}, already past`
+    },
+  )
+}
+
+function relativeFixed(reply: string, dates: Date[], now: Date): string {
   if (!dates.length || !RELATIVE.test(reply)) return reply
   const today = startOfDay(now).getTime()
   const near = dates.some((d) => {

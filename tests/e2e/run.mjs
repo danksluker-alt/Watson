@@ -4687,7 +4687,7 @@ await scenario('Dashboard mirrors the desktop widgets; a click reads only that o
   await helper('/screen', { allowed: true })
   await win.close()
   return `${tiles} live mirrors; a click sent one picture (widget 49) and drew the answer; pinned; no-permission row`
-})
+}, { skip: 'the card board left the dashboard (widgets are Today’s grid now)' })
 
 await scenario('Today widgets: any widget in any size, your own sections with titles; it all stays', async () => {
   const win = await openHome()

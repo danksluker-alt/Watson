@@ -1390,6 +1390,7 @@ export class Brain {
     let gating = false
     let heldTail = ''
     let widgetRead = false
+    let desktopWidgets = false
     let panelText = ''
     let said = ''
     const deliver = (d: string) => {
@@ -1409,7 +1410,15 @@ export class Brain {
       try {
         const result = await abortable(this.runTool(name, input, settings, opts.host, outcomes), opts.signal)
         if (Date.now() - t0 > 3000) console.log(`[watson] tool ${name} took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
-        return { type: 'tool_result', content: hideInResult(name, result) }
+        const content = hideInResult(name, result)
+        // The widget's own words (its dates) are what the reply is checked against, card or not.
+        // (Only a widget read: a page read with `look` has old dates that are just history.)
+        if (name === 'desktop_widgets') {
+          desktopWidgets = true
+          const words = typeof content === 'string' ? content : (content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('\n')
+          panelText += `\n${words.slice(0, 20_000)}`
+        }
+        return { type: 'tool_result', content }
       } catch (e) {
         console.warn(`[watson] tool ${name} failed:`, (e instanceof Error ? e.message : String(e)).slice(0, 300))
         // Reading notes isn't an action: a failed search mustn't make the reply say "That didn't go through".
@@ -1542,8 +1551,8 @@ export class Brain {
       if (tail !== heldTail) console.log(`[watson] wording held to the outcome: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)
       if (widgetRead) {
         const now = new Date()
-        const checked = holdWidgetDates(tail, widgetDates(panelText, now), now)
-        if (checked !== tail) console.log('[watson] widget dates: "tonight/tomorrow" replaced by the dates shown')
+        const checked = holdWidgetDates(tail, widgetDates(panelText, now), now, desktopWidgets)
+        if (checked !== tail) console.log('[watson] widget dates: checked against the calendar (old or past items)')
         tail = checked
       }
       deliver(said && tail && !/\s$/.test(said) && !/^\s/.test(tail) ? ` ${tail}` : tail)

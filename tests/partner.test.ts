@@ -102,6 +102,8 @@ test('the agent name said to wake it is never sent to it', () => {
   assert.equal(withoutAgentWake("hey Claude what's on my list"), "What's on my list")
   assert.equal(withoutAgentWake('Hey cloud, book a table'), 'Book a table')
   assert.equal(withoutAgentWake('ok Grok bot tell me a joke'), 'Tell me a joke')
+  assert.equal(withoutAgentWake('Hey ChatGPT, plan my week'), 'Plan my week')
+  assert.equal(withoutAgentWake('hey Gemini what is a quark'), 'What is a quark')
   assert.equal(withoutAgentWake('Hey Claude'), '')
   assert.equal(withoutAgentWake('Clouds are grey today'), 'Clouds are grey today')
 })

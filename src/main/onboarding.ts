@@ -189,7 +189,7 @@ export class Setup {
           max: 3,
           options: [
             ...PARTNER_IDS.map((id) => ({ value: id, label: PARTNERS[id].name, sub: PARTNERS[id].pitch, mark: PARTNERS[id].mark })),
-            { value: 'none', label: 'Just you, Watson', sub: 'Add them any time with the + beside me' },
+            { value: 'none', label: 'Just you, Watson', sub: 'Add them any time from the dashboard' },
           ],
         }
       case 'music':

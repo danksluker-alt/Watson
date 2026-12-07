@@ -74,7 +74,7 @@ function AgentCard({ p, index, count, settings, save }: { p: PartnerDoorState; i
         }}
       >
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message ${p.name}…`} aria-label={`Message ${p.name}`} spellCheck={false} />
-        <button type="submit" className={`pa-send${text.trim() ? ' ready' : ''}`} disabled={!text.trim()} title={`Type it into ${p.name}’s chat (you press Send there)`} aria-label={`Type into ${p.name}’s chat`}>
+        <button type="submit" className={`pa-send${text.trim() ? ' ready' : ''}`} disabled={!text.trim()} title={`Type into ${p.name}’s chat`} aria-label={`Type into ${p.name}’s chat`}>
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden><path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       </form>

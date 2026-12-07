@@ -701,7 +701,7 @@ function PartnerDoor({ partner, size, press }: { partner: PartnerDoorState; size
         window.watson.partnerToggle(partner.id)
       }}
       aria-label={partner.open ? `Close ${partner.name}` : `Open ${partner.name}`}
-      title={`${partner.name}${partner.unread ? ` · ${partner.unread} new` : ''}${partner.key ? ` · ${partner.key} to talk` : ''}`}
+      title={`${partner.name}${partner.unread ? ` · ${partner.unread} new` : ''}${partner.key ? ` · ${partner.key} to call` : ''}`}
     >
       {Boolean(partner.unread) && !partner.open && <span className="door-dot" key={`dot${partner.unread}`} aria-hidden />}
       <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>
@@ -1138,7 +1138,7 @@ export function Overlay() {
   const startTyping = () => window.watson.takeOver('')
 
   // A notch's lower corners: fully round at rest (half its depth), generous when it opens.
-  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'agentCall' || mode === 'callPick' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'agentCall' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
+  const radius = notch ? (mode === 'pill' ? (notchHover ? NOTCH_RADIUS.hover : NOTCH_RADIUS.rest) : mode === 'compact' || mode === 'agentCall' || mode === 'callPick' || mode === 'drop' || mode === 'shelf' ? NOTCH_RADIUS.compact : NOTCH_RADIUS.open) : circle ? 19 : mode === 'pill' ? 19 : mode === 'compact' || mode === 'agentCall' || mode === 'callPick' || mode === 'drop' ? 31 : mode === 'dictate' || mode === 'shelf' || mode === 'prompter' || mode === 'agents' || mode === 'agentTalk' ? 26 : 28
   // A notch is flat where it meets the screen's edge and rounded below.
   const corners = notch
     ? { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
@@ -1310,15 +1310,25 @@ export function Overlay() {
                         <span className="peek-right-music">
                           <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />
                           {/* Your agents at the notch's right end, after the bars: one click away while a song plays. */}
-                          {musicDoors && doorAgents.length > 0 && (
-                            <span className="door-row peek-doors" data-door-row>
-                              {doorAgents.map((p) => (
-                                <span key={p.id} data-door className="door-slot">
-                                  <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
-                                </span>
-                              ))}
-                            </span>
-                          )}
+                          {/* They arrive like the wing's row leaves (it used to be a jump when a song started). */}
+                          <AnimatePresence initial={false}>
+                            {musicDoors && doorAgents.length > 0 && (
+                              <motion.span
+                                key="peek-doors"
+                                className="door-row peek-doors"
+                                data-door-row
+                                initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
+                                animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.06, ease: EASE_OUT } }}
+                                exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+                              >
+                                {doorAgents.map((p) => (
+                                  <span key={p.id} data-door className="door-slot">
+                                    <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
+                                  </span>
+                                ))}
+                              </motion.span>
+                            )}
+                          </AnimatePresence>
                         </span>
                       ) : (
                         <span className="peek-right">
@@ -1517,7 +1527,7 @@ export function Overlay() {
                               data-door-row
                               initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
                               animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.06, ease: EASE_OUT } }}
-                              exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: EASE_OUT } }}
+                              exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
                             >
                               <AnimatePresence initial={false} mode="popLayout">
                                 {doorAgents.map((p, i) => (

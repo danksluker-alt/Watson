@@ -282,10 +282,10 @@ or meeting name from your calendar, and the time.
   reminders on Today, blushes when you just say "thanks", celebrates days in a row (3, 7, 14, 30…), wears a Santa
   hat in Christmas week and a top hat at New Year (if you haven't picked a hat), and yawns if you come by late at
   night. Each plays once, nothing is spoken and no AI is used. Off in Settings → On the pill → Little surprises.
-- **Personal agents beside Watson (up to three):** by default it's just Watson. Point at Watson and a small **+** appears
-  beside the face; click it to pick Claude Duet, Dots (OpenAI), Grok Bot or Muse (Meta), in the order you want them,
-  then Done. Also in setup (any shape: up to three, or "Just you, Watson"), Settings → AI apps → Personal agents, the
-  dashboard (AI agents → Personal), or right-click Watson → Personal agents.
+- **Your agents (up to eight):** by default it's just Watson. Add them with the **+** beside your agents on Today, in
+  setup, Settings → Your agents, the dashboard (AI agents → Personal), or right-click Watson → Personal agents (all the same
+  list). The first three sit in the notch. Say "show ChatGPT my screen" (or drop a file on the notch and ask) and the agent
+  gets a picture of the window you're in along with your words.
   Where they sit: in a notch without a camera, after Watson's face; on a Mac with a camera notch, in the wing to the
   right of the camera (Watson's face keeps the left); with the pill or circle, each agent is its own little black island
   beside Watson's, like a split Dynamic Island. Each logo opens its own agent; clicking another switches the panel. The logo

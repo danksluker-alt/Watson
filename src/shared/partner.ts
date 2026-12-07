@@ -161,7 +161,7 @@ export function partnerLine(ids: string | string[] | null | undefined): string {
   if (!list.length) return ''
   const names = list.map((p) => `${p.name} (${p.maker}, id ${p.id})`).join(', ')
   const who = list.length === 1 ? `The user's personal agent is ${names}` : `The user's personal agents are ${names}`
-  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (after the user's OK on a Send card it goes into the agent's own chat in the background, and the answer comes back in the notch) and say so in one short line, instead of doing them yourself. When the user names one of them, use hand_to_agent, never delegate (delegate is for the AI apps on the Mac). You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
+  return `${who}, one click away beside you in the notch. They are better than you at ${PARTNER_DOES.slice(0, 4).join(', ')}: hand those to ${list.length === 1 ? 'it' : 'the one the user names (else the first)'} with hand_to_agent (after the user's OK on a Send card it goes into the agent's own chat in the background, and the answer comes back in the notch) and say so in one short line, instead of doing them yourself. When the user asks one of them something in their own words ("ask ChatGPT …", "show Claude my screen"), use connect_agent: it sends their words (and a picture of their window when they ask to show it); hand_to_agent is for text you wrote. Never delegate to them (delegate is for the AI apps on the Mac). You stay best at everything on this Mac: ${WATSON_DOES.slice(0, 4).join('; ')}.`
 }
 
 /** The text that goes into the agent's message box: the user's words, else Watson's latest answer, trimmed. */
@@ -181,7 +181,7 @@ export const WAKE_NAMES: Record<PartnerId, string[]> = {
   grok: ['grok bot', 'grok', 'grock'],
   muse: ['muse'],
   chatgpt: ['chatgpt', 'chat gpt'],
-  claude: [],
+  claude: ['claude', 'claude ai'],
   gemini: ['gemini'],
   perplexity: ['perplexity'],
 }
@@ -202,7 +202,7 @@ export function partnerForWake(name: string | undefined, ids: readonly string[])
 // "Hey Claude, what's…" carried on into the request: the agent's name (or how the recognizer revised it a moment later:
 // "Hey cloud", "Hey clawed", "Hey do it") is never part of what's sent to the agent.
 const AGENT_WAKE =
-  /^\s*(?:(?:um|uh|so|oh|and)[ ,]+)?(?:hey|hi|okay|ok|hello|he|hay|a)[ ,.]+(?:claude(?:[ ,]+(?:duet|do it))?|claud|cloud|clawed|clod|duet|do it|due it|dots?|grok(?:[ ,]+bot)?|grock|grog|muse|mews)\b[\s,.!?]*/i
+  /^\s*(?:(?:um|uh|so|oh|and)[ ,]+)?(?:hey|hi|okay|ok|hello|he|hay|a)[ ,.]+(?:claude(?:[ ,]+(?:duet|do it))?|claud|cloud|clawed|clod|duet|do it|due it|dots?|grok(?:[ ,]+bot)?|grock|grog|muse|mews|chat ?gpt|gemini|perplexity)\b[\s,.!?]*/i
 
 /** The words after an agent's wake phrase at the start ('' when that was all). */
 export function withoutAgentWake(text: string): string {

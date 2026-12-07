@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { holdWidgetDates, nowLine, resolveWeekdayDay, widgetDates } from '../src/shared/widgetDates.ts'
+import { fixWeekdays, holdWidgetDates, nowLine, resolveWeekdayDay, widgetDates } from '../src/shared/widgetDates.ts'
 
 // Sunday, November 29, 2026, 3 pm: the day the owner asked about Canvas.
 const now = new Date(2026, 10, 29, 15, 0)
@@ -41,4 +41,17 @@ test('real "tonight" and "tomorrow" stay', () => {
 
 test('the widget read says what day it is', () => {
   assert.match(nowLine(now), /Sunday, November 29, 2026, 3:00/)
+})
+
+test('a widget still showing November in December: "this Monday, the 9th" becomes Nov 9, past, and the reply opens with a warning', () => {
+  const dec7 = new Date(2026, 11, 7, 11, 0) // Monday, Dec 7
+  assert.equal(fixWeekdays('HW #51 is due this Monday, the 9th, at 11:59 PM.', dec7), 'HW #51 is due Monday, Nov 9, already past, at 11:59 PM.')
+  // A real date coming up stays as it is.
+  assert.equal(fixWeekdays('Quiz on Wednesday the 9th.', dec7), 'Quiz on Wednesday the 9th.')
+  const items = 'HW #51 - 4.7 Optimization Problems · Mon 9, 11:59 PM\nAttendance - 11/09/26'
+  const out = holdWidgetDates('No homework is due today, sir. Your Canvas widget shows HW #51 due this Monday, the 9th, at 11:59 PM.', widgetDates(items, dec7), dec7)
+  assert.match(out, /^Heads up: this widget hasn't refreshed since about Nov 9, so it's out of date\. No homework/)
+  assert.match(out, /Monday, Nov 9, already past/)
+  // A widget with something recent gets no warning.
+  assert.ok(!/Heads up/.test(holdWidgetDates('Your essay is due Dec 8.', widgetDates('Essay · Dec 8', dec7), dec7)))
 })

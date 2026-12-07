@@ -68,7 +68,7 @@ import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
-import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
+import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -2810,6 +2810,31 @@ function trayAction(action: TrayAction) {
 }
 
 /** One short menu for the menu bar icon and the pill's right-click (the rest lives in Settings and the dashboard). */
+/** Your agents, in order (Today's row, the typing box, the notch, the keys): one save path, so a desk shows (and its AI is
+ * turned on) for each agent added and hides when the last agent at it goes. */
+async function setAgentList(list: unknown): Promise<void> {
+  if (!Array.isArray(list)) return
+  const next = chosenPartners({ partnerAgents: list })
+  const before = chosenPartners(getSettings())
+  let s = getSettings()
+  let hidden = s.hiddenDesks ?? []
+  for (const id of next.filter((x) => !before.includes(x))) {
+    const desk = DESK_OF[id]
+    const base = desk === 'claude-duet' ? 'claude' : desk
+    if (s.agents.some((a) => a.id === base) && !s.agents.find((a) => a.id === base)?.enabled) {
+      setSettings(setUsed(s.agents, s.defaultAgent, base, true, await installedAssistants()))
+      s = getSettings()
+    }
+    hidden = setShown(hidden, desk, true)
+  }
+  for (const id of before.filter((x) => !next.includes(x))) {
+    const desk = DESK_OF[id]
+    if (!next.some((x) => DESK_OF[x] === desk)) hidden = setShown(hidden, desk, false)
+  }
+  setSettings({ partnerAgents: next, hiddenDesks: hidden })
+  console.log(`[watson] your agents: ${next.length}`)
+}
+
 function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions[] {
   const s = getSettings()
   const items: Electron.MenuItemConstructorOptions[] = [
@@ -2826,17 +2851,17 @@ function watsonMenu(where: 'tray' | 'pill'): Electron.MenuItemConstructorOptions
     { label: s.hidden ? 'Show Watson' : 'Hide Watson', click: () => setHidden(!getSettings().hidden) },
   ]
   if (where === 'pill') items.push({ label: 'Move or reshape', click: () => store.set({ arranging: true }) })
-  // Personal agents beside Watson in the notch (up to three): tick them on or off right here.
+  // Your agents: tick them on or off right here (the same list as Today's row).
   const chosen = chosenPartners(s)
   items.push({
     label: 'Personal agents',
     submenu: [
-      ...Object.values(PARTNERS).map((p) => ({
+      ...PARTNER_IDS.map((id) => PARTNERS[id]).map((p) => ({
         label: `${p.name} · ${p.maker}`,
         type: 'checkbox' as const,
         checked: chosen.includes(p.id),
-        enabled: chosen.includes(p.id) || chosen.length < 3,
-        click: () => setSettings({ partnerAgents: toggledList(chosen, p.id) }),
+        enabled: chosen.includes(p.id) || chosen.length < MAX_PARTNERS,
+        click: () => void setAgentList(toggledList(chosen, p.id)),
       })),
       { type: 'separator' as const },
       { label: 'Open in Dashboard…', click: () => openWindow({ focus: { tab: 'partners' } }) },
@@ -4609,13 +4634,29 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       }
       // The user's own words from this turn, as they said them (never Watson's rewrite); the answer comes back in the notch.
       const words = withoutSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 4000)
-      if (!words) return 'Nothing to send.'
-      void askPartner(id, words)
-      return `Passed to ${p.name} with the user's own words; its answer will show in the notch. Say one short line (e.g. "One moment, sir: ${p.name} is better for this."), and don't answer it yourself.`
+      // Files dropped on the notch this turn go along, and "show ChatGPT my screen" sends a picture of the window they're in.
+      const files = droppedForTurn.map((f) => f.path).slice(0, 4)
+      let shot = ''
+      if (asksForScreenshot(text) || /\b(show|send|give)\b.{0,30}\b(my|the|this) (screen|window|page)\b/i.test(text)) {
+        try {
+          const pic = await captureUserWindow()
+          const dir = path.join(app.getPath('userData'), 'drops')
+          fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+          const file = path.join(dir, `screen-${Date.now()}.jpg`)
+          fs.writeFileSync(file, Buffer.from(pic.image.replace(/^data:image\/\w+;base64,/, ''), 'base64'), { mode: 0o600 })
+          files.unshift(file)
+          shot = ` with a picture of ${pic.of}`
+        } catch (e) {
+          return `Couldn't take the picture: ${(e as Error).message} Say so in one line.`
+        }
+      }
+      if (!words && !files.length) return 'Nothing to send.'
+      void askPartner(id, words, false, false, files)
+      return `Passed to ${p.name} with the user's own words${shot}; its answer will show in the notch. Say one short line (e.g. "One moment, sir: ${p.name} is better for this."), and don't answer it yourself.`
     },
     handToAgent: async (text, agent) => {
       const list = chosenPartners(getSettings())
-      if (!list.length) return 'No personal agent is set up: tell the user they can add one with the + beside Watson in the notch.'
+      if (!list.length) return 'No personal agent is set up: tell the user to open the dashboard and press the + beside their agents on Today (or AI agents → Personal).'
       const p = PARTNERS[agent && list.includes(agent as PartnerId) ? (agent as PartnerId) : list[0]]
       // The same way as "Hey Claude": Watson wrote the words, so they show on a Send card first (editable); once sent they
       // go into the agent's own chat in the background and its answer comes back in the notch. Nothing opens.
@@ -7719,7 +7760,7 @@ function registerIpc() {
   ipcMain.on('agents:picker', (_e, open: unknown) => setAgentPicker(Boolean(open)))
   ipcMain.on('agents:pick', (_e, id: unknown) => {
     if (typeof id !== 'string' || !partnerOf(id)) return
-    setSettings({ partnerAgents: toggledList(chosenPartners(getSettings()), id as PartnerId) })
+    void setAgentList(toggledList(chosenPartners(getSettings()), id as PartnerId))
   })
   ipcMain.on('partner:action', (_e, what: string) => {
     if (what === 'reload') partnerPanel.reload()
@@ -7797,28 +7838,7 @@ function registerIpc() {
   const team = () => teamRows(getSettings().agents, getSettings().hiddenDesks ?? [])
   // Your agents (one ordered list): Today's row, the typing box, Settings and the AI agents page all save it here. An agent
   // added shows its desk on the AI agents page (and Watson may hand work to that AI); one taken away hides its desk.
-  ipcMain.handle('agents:set', async (_e, list: unknown) => {
-    if (!Array.isArray(list)) return
-    const next = chosenPartners({ partnerAgents: list })
-    const before = chosenPartners(getSettings())
-    let s = getSettings()
-    let hidden = s.hiddenDesks ?? []
-    for (const id of next.filter((x) => !before.includes(x))) {
-      const desk = DESK_OF[id]
-      const base = desk === 'claude-duet' ? 'claude' : desk
-      if (s.agents.some((a) => a.id === base) && !s.agents.find((a) => a.id === base)?.enabled) {
-        setSettings(setUsed(s.agents, s.defaultAgent, base, true, await installedAssistants()))
-        s = getSettings()
-      }
-      hidden = setShown(hidden, desk, true)
-    }
-    for (const id of before.filter((x) => !next.includes(x))) {
-      const desk = DESK_OF[id]
-      if (!next.some((x) => DESK_OF[x] === desk)) hidden = setShown(hidden, desk, false)
-    }
-    setSettings({ partnerAgents: next, hiddenDesks: hidden })
-    console.log(`[watson] your agents: ${next.length}`)
-  })
+  ipcMain.handle('agents:set', (_e, list: unknown) => setAgentList(list))
   ipcMain.handle('team:get', () => team())
   ipcMain.handle('team:use', async (_e, id: unknown, on: unknown) => {
     const s = getSettings()

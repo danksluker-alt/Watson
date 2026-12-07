@@ -1993,3 +1993,14 @@
 - Agent question cards: "Sends it as your reply"-style hints are how-to lines too (`howTo`); the question is the agent's
   own last line before any words by the buttons. `AskRead.message` (everything readable: its message + words by the buttons,
   no buttons/hints, ≤2400 chars) → `agentTalk.ask.message` → the card's "Full message" toggle (`.at-more`, `.at-message`).
+- Polish (Dec 7): `connect_agent` ask sends this turn's dropped files and, when the words ask to show/send the screen
+  (`asksForScreenshot` or "show/send … my screen/window/page"), a picture of the user's window (`captureUserWindow` →
+  userData/drops/screen-*.jpg) into the agent's chat; `partnerLine` says connect_agent for the user's own words,
+  hand_to_agent for Watson's text. One save path for your agents: `setAgentList` (index.ts) behind `agents:set`, the
+  right-click Personal agents menu (`PARTNER_IDS`, `MAX_PARTNERS`) and `agents:pick`. "Hey ChatGPT/Gemini/Perplexity" are
+  stripped by `withoutAgentWake`; `WAKE_NAMES.claude` = claude / claude ai (list order decides against Duet). Notch song
+  peek's doors fade in/out (AnimatePresence); leaving doors ease in; the call picker uses the pill's 31 px corners.
+- Stale desktop widgets (seen: the Canvas widget still showing November on Dec 7 while Canvas had HW due today): a
+  `desktop_widgets` read's own text joins `panelText`, and `holdWidgetDates(reply, dates, now, warnStale)` opens with
+  "Heads up: this widget hasn't refreshed since about <date>…" when every dated item is ≥14 days old; `fixWeekdays` turns
+  "this Monday, the 9th" into "Monday, Nov 9, already past" when that weekday+day is behind us. `look` reads never warn.
