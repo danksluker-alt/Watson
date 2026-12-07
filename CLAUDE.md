@@ -1470,8 +1470,8 @@
   videos, games or "on YouTube") goes straight to `playSpotifyNow` (index.ts) with no model call when the music app is
   Spotify. `playSpotifyNow` first sends helper `front.guard {bundleId, seconds}`: for those seconds, if Spotify comes to the
   front, the app you were in is activated again and Spotify hidden if it was out of sight.
-- Music is turned down to a third (`duckMusic`), never silenced, whenever Watson listens/thinks/talks or the typing box is
-  open (`syncMusicDuck`); `syncMacMute` mutes the Mac for dictation only when no song is playing.
+- Music dips to 60% (`duckMusic`), never silenced, only while the mic listens, Watson speaks or live talk is on
+  (`syncMusicDuck`; the typing box and a typed request leave it alone: a third sounded muted to the owner); `syncMacMute` mutes the Mac for dictation only when no song is playing.
 - "Hey Watson" over music: `syncWakeMusic` sends helper `wake.music {on}` while a song plays; the gate then opens wake
   recognition straight away and keeps it open (`gateBypass`), since a voice is never 5× louder than a song.
 - Second language (`speechLocale2`, Settings → Voice → Also understand): helper runs a second recognizer (`startAlt`) on the

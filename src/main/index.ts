@@ -2971,10 +2971,10 @@ store.on('change', syncEscape)
 let musicDucked: Promise<string> | null = null
 let unduckTimer: NodeJS.Timeout | null = null
 function syncMusicDuck(s: UIState) {
-  // Music keeps playing, quieter, whenever Watson is listening, thinking or talking (live talk, a dictation, a click on
-  // the notch to type) and while the typing box is open; full volume again 1.5 s after.
-  const composing = Boolean(s.draft) && s.expanded && s.phase === 'idle'
-  const want = (getSettings().muteWhileDictating ?? true) && helper.ready && (s.phase !== 'idle' || composing) && !macMuted
+  // Music dips a little (to 60%) only while the mic is listening, Watson's voice is speaking, or a live talk is on; typing
+  // in the box or a typed request being worked on leaves it alone (a third, even while typing, sounded muted). Full
+  // volume again 1.5 s after.
+  const want = (getSettings().muteWhileDictating ?? true) && helper.ready && (s.phase === 'listening' || s.phase === 'speaking' || liveTalk) && !macMuted
   if (want) {
     if (unduckTimer) clearTimeout(unduckTimer)
     unduckTimer = null
