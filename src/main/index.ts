@@ -63,7 +63,7 @@ import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
-import { agentSignedIn, PartnerPanel, type PartnerNote } from './partnerPanel'
+import { agentSignedIn, downloads as agentDownloads, PartnerPanel, type PartnerNote } from './partnerPanel'
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
@@ -1063,6 +1063,18 @@ async function openAppNow(name: string): Promise<{ said: string; panel: Panel | 
 // ---------------- Little moments on the pill ----------------
 
 /** A short note on the pill (2.4 s), only when Watson isn't showing anything else. */
+/** A file an agent made, downloaded from its page: a note on the pill and the Mac's own notification (a click shows it in
+ * Finder). A program is never saved: said so. */
+agentDownloads.done = (d) => {
+  if (!d.ok) return void flashPill('note', d.path ? `Download didn’t finish · ${d.name}` : 'Watson doesn’t download programs', 4200)
+  flashPill('note', `Downloaded · ${d.name}`, 4200)
+  if (!process.env.WATSON_FAKE_OS && Notification.isSupported()) {
+    const n = new Notification({ title: 'Downloaded', body: `${d.name} is in your Downloads folder.`, silent: true })
+    n.on('click', () => shell.showItemInFolder(d.path))
+    n.show()
+  }
+}
+
 function flashPill(kind: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight', text: string, ms = 2400) {
   const st = store.state
   if (st.phase !== 'idle' || st.panel || st.confirm || st.draft || st.veiled) return

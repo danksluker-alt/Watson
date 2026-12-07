@@ -2198,6 +2198,20 @@ async function partnerDoors() {
   await app.evaluate(() => globalThis.__watsonPartner.select())
   await pb.click('.pb-btn[aria-label^="Ask Watson"]')
   await until(async () => ((await cp.inputValue('.cp-ask input')) === 'Your flight to Lisbon leaves Friday at 9:40.' ? true : null), 4000)
+  // A file the agent made downloads from its open window (a resume): into Downloads, never replacing one already there.
+  {
+    const dl = path.join(userData, 'fake-home', 'Downloads')
+    fs.mkdirSync(dl, { recursive: true })
+    fs.writeFileSync(path.join(dl, 'Resume.pdf'), 'older')
+    await app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['%PDF-1.4 resume'], { type: 'application/pdf' })); a.download = 'Resume.pdf'; document.body.append(a); a.click(); return true })()`)
+    const got = await until(() => (fs.existsSync(path.join(dl, 'Resume (2).pdf')) && fs.readFileSync(path.join(dl, 'Resume (2).pdf'), 'utf8').startsWith('%PDF') ? true : null), 8000)
+    assert(got, `the download didn't land in Downloads: ${fs.readdirSync(dl).join(', ')}`)
+    assert(fs.readFileSync(path.join(dl, 'Resume.pdf'), 'utf8') === 'older', 'the older Resume.pdf was replaced')
+    // A program is never saved.
+    await app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'])); a.download = 'Setup.pkg'; document.body.append(a); a.click(); return true })()`)
+    await sleep(1500)
+    assert(!fs.readdirSync(dl).some((f) => f.endsWith('.pkg')), 'a program was downloaded')
+  }
   // Esc on the agent's bar folds it back; Watson's chat moves back under the notch's centre.
   await pb.press('.pb-head', 'Escape')
   await until(async () => (!(await open()).partner ? true : null), 4000)

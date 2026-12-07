@@ -1986,3 +1986,7 @@
 - Quitting mid-answer: `before-quit` saves a question still being answered (phase thinking/speaking, `transcript` not the
   last turn) as a turn "⚠︎ Watson closed before it could answer. Ask again." and calls `history.flush()` (the 500 ms save
   wait could lose the last turn). `askTyped` logs "typed request (N characters)" (never the words).
+- Agent downloads: `sitePartition` (partnerPanel.ts; the agent panel and the desks' computers) saves a download to
+  `homeDir()`/Downloads (`freePath`: a free name, "Resume (2).pdf") only when the page is in a visible window (`onScreen`)
+  and the file isn't a program/script/installer (`RISKY_DOWNLOAD`); `downloads.done` → pill note "Downloaded · name" and a
+  Mac notification whose click shows it in Finder. Hidden pages (background asks) never download.

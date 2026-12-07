@@ -295,6 +295,9 @@ or meeting name from your calendar, and the time.
   selected there into Watson's box. Nothing is sent until you press Send. Watson stays on the Mac (screen, Reminders,
   Notes, Calendar, Messages, files); the agent does email, research, bookings and its own accounts. The page closes
   itself after 10 minutes unused to save memory (never while the agent is still working); you stay signed in.
+  Files the agent makes for you (a resume, a PDF, a spreadsheet) download from its open window into your Downloads folder
+  (never over a file already there); Watson says "Downloaded · Resume.pdf" and a click on the notification shows it in
+  Finder. Programs and installers are never downloaded, and an agent working out of sight can't download anything.
   - **When an agent needs you:** if an agent stops to ask (permission to upload a file, to sign, a question), the notch
     says "Claude Duet needs you" with its logo. Click it to read the question with the agent's own buttons (Deny, Allow
     once…); a click presses that exact button in the agent's page, and only if the same question is still there. Its

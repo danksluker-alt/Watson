@@ -9,6 +9,7 @@ import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferen
 import fs from 'node:fs'
 import path from 'node:path'
 import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+import { homeDir } from './tuneup'
 import { askKey, classifyPageAsk, WEB_ALLOW, WEB_DENY, type AskRead } from '../shared/agentAsk'
 
 const squashed = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
@@ -32,6 +33,25 @@ const audioOnly = (d: unknown) => {
   if (x?.mediaTypes) return x.mediaTypes.length > 0 && x.mediaTypes.every((t) => t === 'audio')
   return x?.mediaType === 'audio'
 }
+/** A finished (or failed) download from an agent's page: Watson says where it went. */
+export const downloads: { done: ((d: { name: string; path: string; ok: boolean }) => void) | null } = { done: null }
+/** Never saved, whatever the page offers: programs, scripts and installers. */
+const RISKY_DOWNLOAD = /\.(app|pkg|mpkg|dmg|command|sh|zsh|bash|tool|exe|msi|bat|cmd|scpt|applescript|workflow|jar|terminal)$/i
+/** A name that's safe and doesn't replace a file already in Downloads ("Resume (2).pdf"). */
+function freePath(dir: string, raw: string): string {
+  const clean = path.basename(raw).replace(/[\u0000-\u001f/\\:]+/g, ' ').replace(/^\.+/, '').trim().slice(0, 120) || 'Download'
+  const ext = path.extname(clean)
+  const stem = clean.slice(0, clean.length - ext.length)
+  let p = path.join(dir, clean)
+  for (let i = 2; fs.existsSync(p) && i < 200; i++) p = path.join(dir, `${stem} (${i})${ext}`)
+  return p
+}
+/** Only a page you can see (the agent's open panel, a desk's computer on screen) may download: never one working hidden. */
+function onScreen(wc: Electron.WebContents | null | undefined): boolean {
+  if (!wc || wc.isDestroyed()) return false
+  return BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isVisible() && w.contentView.children.some((v) => (v as WebContentsView).webContents?.id === wc.id))
+}
+
 /** Pages shown inside the dashboard's AI computers: no preload there, so the page's own notifications stay off. */
 export const deskContents = new Set<number>()
 /** A private partition for an AI's site (the personal agent's panel, or a desk's computer), set up once. */
@@ -47,7 +67,27 @@ export function sitePartition(name: string): string {
     (perm === 'media' && Boolean(wc && micPages.has(wc.id)) && audioOnly(d))
   s.setPermissionRequestHandler((wc, perm, cb, d) => cb(ok(wc, perm, d)))
   s.setPermissionCheckHandler((wc, perm, _origin, d) => ok(wc, perm, d))
-  s.on('will-download', (e) => e.preventDefault())
+  // Downloads you start in a page on screen (the resume an agent made) go to Downloads; nothing that runs, nothing from a
+  // page working out of sight.
+  s.on('will-download', (e, item, wc) => {
+    const name = item.getFilename()
+    if (!onScreen(wc) || RISKY_DOWNLOAD.test(name)) {
+      e.preventDefault()
+      console.log(`[watson] an agent page's download was refused (${onScreen(wc) ? 'a program' : 'not on screen'})`)
+      if (onScreen(wc)) downloads.done?.({ name, path: '', ok: false })
+      return
+    }
+    // (Tests: the profile's own fake home, never the real Downloads.)
+    const dir = path.join(homeDir(), 'Downloads')
+    fs.mkdirSync(dir, { recursive: true })
+    const to = freePath(dir, name)
+    item.setSavePath(to)
+    console.log('[watson] an agent page is downloading a file')
+    item.once('done', (_e, state) => {
+      console.log(`[watson] agent download ${state}`)
+      downloads.done?.({ name: path.basename(to), path: to, ok: state === 'completed' })
+    })
+  })
   ready.add(name)
   return name
 }
