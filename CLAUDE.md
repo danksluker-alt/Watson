@@ -1980,3 +1980,6 @@
   grid (edit, menu, gallery, drag), pointer cancel never moves a card, Today's cards/Calendar/Reminders reload on
   `dash:changed`, the Ask box mic keeps typed words. Brain digest failures wait 6 h (`DIGEST_RETRY_MS`; a plan at its limit
   was retried every 30 min); `openApp` falls back to `siteFor`'s website.
+- Agents' how-to-answer lines ("Answer with one tap: Yes, No, Not now", "Tap one below", or any sentence naming 2+ of the
+  buttons) are dropped from every line `classifyPageAsk` reads (`howTo`/`withoutHowTo`, also when trailing the question on
+  the same line), so the card shows the agent's real question.

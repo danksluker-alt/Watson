@@ -317,11 +317,22 @@ export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idl
   const buttons = webApprovalButtons(input.buttons)
   const flat = (l: string) => l.replace(/\s+/g, ' ').trim()
   const isButton = (l: string) => input.buttons.some((b) => flat(b) === l)
-  const lines = input.lines.map(flat).filter((l) => l && !isButton(l))
+  // A sentence that only tells you how to answer ("Answer with one tap: Yes, No, Not now", "Tap one below"): it names the
+  // buttons or a tap, never the question. Dropped from every line (it can trail the question on the same line).
+  const labels = input.buttons.map((b) => flat(b).toLowerCase()).filter((b) => b.length > 1)
+  const howTo = (t: string) => {
+    const low = t.toLowerCase()
+    return /(?:one|a single) tap|tap (?:one|an?|the) (?:button|option|answer)|(?:answer|reply|respond|choose|pick)(?: below| with (?:one|a) (?:tap|click|button))/i.test(t) || labels.filter((b) => low.includes(b)).length >= 2
+  }
+  const withoutHowTo = (l: string) => {
+    const kept = l.split(/(?<=[.?!])\s+(?=[A-Z])/).filter((x) => !howTo(x)).join(' ').trim()
+    return kept
+  }
+  const lines = input.lines.map(flat).filter((l) => l && !isButton(l)).map(withoutHowTo).filter(Boolean)
   if (buttons) {
     // The words right by the buttons are often only their hints ("Sends it as your reply"): the question is looked for in
     // the agent's own message first, and the hints are used only when that has none.
-    const near = (input.near ?? []).map(flat).filter((l) => l && !isButton(l))
+    const near = (input.near ?? []).map(flat).filter((l) => l && !isButton(l)).map(withoutHowTo).filter(Boolean)
     const hint = (l: string) => near.includes(l) && !/\?\s*$/.test(l)
     const own = lines.filter((l) => !hint(l))
     const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|upload|sign|submit|confirm|continue|proceed|share|send|pay)\b/i.test(l) && l.length <= 300

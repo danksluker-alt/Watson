@@ -32,3 +32,19 @@ test("hints under the buttons aren't the question: the agent's own message is", 
   assert.equal(r?.context, 'I found a degree on your resume from 2019. The form asks where you studied.')
   assert.deepEqual(r?.buttons, ['Yes, it was BYU', 'No, not BYU'])
 })
+
+test('"Answer with one tap: Yes, No, Not now" is never shown as the question', () => {
+  const buttons = ['No', 'Not now', 'Yes']
+  // On its own line, under the agent's real question.
+  const a = classifyPageAsk({
+    lines: ['I found two flights to Provo on Friday.', 'Should I book the 9:40 one for $212?', 'Answer with one tap: Yes, No, Not now', 'No', 'Not now', 'Yes'],
+    near: ['Answer with one tap: Yes, No, Not now'],
+    buttons,
+    idle: true,
+  })
+  assert.equal(a?.question, 'Should I book the 9:40 one for $212?')
+  assert.equal(a?.context, 'I found two flights to Provo on Friday.')
+  // Trailing the question on the same line.
+  const b = classifyPageAsk({ lines: ['Want me to add it to your calendar? Answer with one tap: Yes, No, Not now'], buttons, idle: true })
+  assert.equal(b?.question, 'Want me to add it to your calendar?')
+})
