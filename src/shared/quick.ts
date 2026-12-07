@@ -207,6 +207,10 @@ export function matchPlay(text: string): PlayRequest | null {
     t = t.slice(0, on.index)
   } else if (/\s(?:on|in)\s+\S+$/.test(t) && !/\s(?:on|in)\s+(?:repeat|shuffle)$/.test(t)) return null
   if (/\b(video|videos|youtube|game|games|chess|podcast|episode|movie|show|trailer)\b|\bwith (?:me|you|us)\b/.test(t)) return null
+  // A song described rather than named ("the Up theme song", "the song from Frozen", "the soundtrack", "that song that goes…")
+  // and "play X next" (the queue) are for the model: it names the real track and composer first ("Up" + "theme song" searched
+  // as words once played "Up Next Intro").
+  if (/\b(theme|themes|soundtrack|score|ost|intro|opening|ending|credits|cartoon|disney|pixar|anime|musical|film|series|that goes|the one|from the|song from|music from)\b|\bnext$/.test(t)) return null
   // Picking from something shown ("the TED one", "the second one", "the last one") is for the model, which knows what's on screen.
   if (/\bone$|^(?:the )?(?:first|second|third|fourth|fifth|last|other)\b/.test(t)) return null
   t = t.replace(/^(?:some|a little|a bit of)\s+/, '').replace(/\s+(?:on repeat|on shuffle)$/, '').trim()

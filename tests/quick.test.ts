@@ -94,3 +94,10 @@ test('"play X" goes straight to the music app; videos, games and other apps do n
   for (const t of ['play', 'play next', 'pause the music', 'play a video about cats', 'play Clair de Lune on YouTube', 'play it again', 'play chess with me', 'play the TED one', 'play the second one', 'listen to me', 'play along', 'put on my jacket', 'put on the kettle'])
     assert.equal(matchPlay(t), null, t)
 })
+
+test('matchPlay leaves described songs and "next" to the model, plain names stay local', () => {
+  for (const t of ['can you play up theme song next?', 'play the Up theme song', 'play the song from Frozen', 'play the Interstellar soundtrack', 'play the Disney cartoon theme', 'play Clair de Lune next'])
+    assert.equal(matchPlay(t), null, t)
+  assert.equal(matchPlay('play Clair de Lune')?.query, 'Clair de Lune')
+  assert.equal(matchPlay('play songs by Hans Zimmer')?.kind, 'artist')
+})

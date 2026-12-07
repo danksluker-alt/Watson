@@ -2011,3 +2011,7 @@
   (`agentCall('screen')` → `showScreenInCall` → `PartnerPanel.showInCall`: ATTACH + SUBMIT "Here's my screen (App).")
   puts it into the agent's chat while the voice goes on; `AgentCall.showing` sending/sent/failed (+ `showWhy`) is the bar's
   status for 3.2 s. Whether a site's voice mode reads a picture sent mid-call is the site's: check on the real Mac.
+- Songs described, not named: `matchPlay` returns null for theme/soundtrack/score/intro/credits/cartoon/Disney/Pixar/
+  anime/musical/"from the"/"song from"/"that goes"/"the one" and a trailing "next", so the model answers; the `music` tool
+  tells it to name the real track + artist/composer ("Married Life Michael Giacchino" for the Up theme) and keep short
+  title words. (The quick path searched "up theme song" and played "Up Next Intro".)

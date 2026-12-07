@@ -435,7 +435,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     },
     {
       name: 'music',
-      description: `Play and control Spotify or Apple Music in the background (the app never comes forward) and show what's playing. "Play music"/"play something" with nothing named = play with no query (resumes what was playing). Only fill query when the user names a song, artist, album, playlist or genre. Default app: ${settings.musicApp === 'music' ? 'apple_music' : 'spotify'}.`,
+      description: `Play and control Spotify or Apple Music in the background (the app never comes forward) and show what's playing. "Play music"/"play something" with nothing named = play with no query (resumes what was playing). Only fill query when the user names a song, artist, album, playlist or genre. A song described rather than named (a movie or show's theme, "the song from X", words they remember): put the real track and its artist or composer in query from what you know (the Up theme → "Married Life Michael Giacchino"), and never drop a short word of a title ("Up"). Default app: ${settings.musicApp === 'music' ? 'apple_music' : 'spotify'}.`,
       input_schema: {
         type: 'object',
         properties: {
