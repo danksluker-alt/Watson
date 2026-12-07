@@ -9608,7 +9608,12 @@ app.on('before-quit', (e) => {
   // Website widgets stay signed in after the restart: their session cookies are kept and written to disk before the
   // quit goes on (at most 1.5 s).
   e.preventDefault()
-  void Promise.race([keepSignedIn().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit())
+  // Music Watson turned down goes back to its volume first (a quit mid-dip once left Spotify at a quarter for good).
+  const ducked = musicDucked
+  musicDucked = null
+  if (unduckTimer) clearTimeout(unduckTimer)
+  const unduck = ducked ? ducked.then((v) => music.unduckMusic(v)).catch(() => {}) : Promise.resolve()
+  void Promise.race([Promise.all([keepSignedIn().catch(() => {}), unduck]), new Promise((r) => setTimeout(r, 1500))]).then(() => app.quit())
 })
 app.on('will-quit', () => {
   quitting = true

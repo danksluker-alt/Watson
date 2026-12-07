@@ -2015,3 +2015,5 @@
   anime/musical/"from the"/"song from"/"that goes"/"the one" and a trailing "next", so the model answers; the `music` tool
   tells it to name the real track + artist/composer ("Married Life Michael Giacchino" for the Up theme) and keep short
   title words. (The quick path searched "up theme song" and played "Up Next Intro".)
+- Quitting puts dipped music back first (`before-quit`: `unduckMusic` on `musicDucked`, inside the 1.5 s keepSignedIn wait):
+  reinstalls mid-dip had left Spotify at 26/100 for good.
