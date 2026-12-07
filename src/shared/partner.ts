@@ -338,3 +338,17 @@ export function chartNumbers(reply: string): number[] {
 }
 /** The answer without its chart lines: for speaking it, a gist, or anywhere the pictures can't go. */
 export const withoutCharts = (reply: string) => reply.split('\n').filter((l) => !CHART_LINE.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+
+/**
+ * The words ask the agent to see the screen ("show ChatGPT my screen", "look at my screen", "what's on my screen",
+ * "here's a screenshot"): a picture of the window the user is in goes along. Nothing else ever sends one.
+ */
+export function wantsScreen(text: string): boolean {
+  const t = text.toLowerCase()
+  return (
+    /\b(screen ?shots?|screen ?grab|screen ?cap(ture)?)\b/.test(t) ||
+    /\b(show|send|share|give)\b.{0,30}\b(my|the|this) (screen|window|page|tab)\b/.test(t) ||
+    /\b(look at|see|check|read|on) (my|the|this) (screen|window)\b/.test(t) ||
+    /\bwhat('?s| is) on (my|the) screen\b/.test(t)
+  )
+}

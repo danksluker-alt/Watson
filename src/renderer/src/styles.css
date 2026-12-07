@@ -30460,6 +30460,10 @@ button.tb-card.hg-card {
   background: #fff;
   color: #000;
 }
+.ac-btn.busy {
+  opacity: 0.55;
+  cursor: default;
+}
 .ac-slash {
   position: absolute;
   width: 18px;

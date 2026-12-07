@@ -68,7 +68,7 @@ import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
-import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, togglePartner as toggledList, type PartnerId } from '@shared/partner'
+import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -2336,6 +2336,14 @@ const SAME_CHAT_MS = 20 * 60_000
 
 async function askPartner(id: PartnerId, words: string, keepOpen = false, reviewed = false, files: string[] = []) {
   const p = PARTNERS[id]
+  // "Show ChatGPT my screen", said or typed straight to the agent: a picture of the window you're in goes along.
+  if (wantsScreen(words) && !files.some((f) => path.basename(f).startsWith('screen-'))) {
+    try {
+      files = [(await screenPicture()).file, ...files].slice(0, 4)
+    } catch (e) {
+      flashPill('note', (e as Error).message, 4200)
+    }
+  }
   // A picture with no words still gets a question.
   const text = withoutSecrets(words.replace(/\s+/g, ' ').trim()) || (files.length ? (files.length > 1 ? 'Please look at these and help me with them.' : 'Please look at this and help me with it.') : '')
   agentAsking?.abort()
@@ -2684,10 +2692,35 @@ function switchCall(id: string) {
   void startAgentCall(id as PartnerId)
 }
 
+/** The call bar's screen button: a picture of the window you're in goes into the agent's chat while you keep talking. */
+async function showScreenInCall() {
+  const c = store.state.agentCall
+  if (!c || c.step !== 'live') return
+  store.set({ agentCall: { ...c, showing: 'sending' } })
+  const done = (showing: 'sent' | 'failed', why?: string) => {
+    const now = store.state.agentCall
+    if (now?.at !== c.at) return
+    store.set({ agentCall: { ...now, showing, ...(why ? { showWhy: why } : { showWhy: undefined }) } })
+    setTimeout(() => {
+      const later = store.state.agentCall
+      if (later?.at === c.at && later.showing === showing) store.set({ agentCall: { ...later, showing: undefined, showWhy: undefined } })
+    }, 3200)
+  }
+  try {
+    const pic = await screenPicture()
+    const ok = await partnerPanel.showInCall(pic.file, `Here's my screen (${pic.of}).`)
+    console.log(`[watson] call: screen ${ok ? 'shown' : 'not shown'}`)
+    done(ok ? 'sent' : 'failed', ok ? undefined : "Its chat didn't take the picture")
+  } catch (e) {
+    done('failed', (e as Error).message)
+  }
+}
+
 function agentCallAction(what: string, id?: unknown) {
   if (what === 'start' && typeof id === 'string' && id in PARTNERS) return void startAgentCall(id as PartnerId)
   if (what === 'switch' && typeof id === 'string') return switchCall(id)
   if (what === 'end') return void endAgentCall()
+  if (what === 'screen') return void showScreenInCall()
   if (what === 'mute') {
     const c = store.state.agentCall
     if (!c || c.step !== 'live') return
@@ -4634,22 +4667,9 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       }
       // The user's own words from this turn, as they said them (never Watson's rewrite); the answer comes back in the notch.
       const words = withoutSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 4000)
-      // Files dropped on the notch this turn go along, and "show ChatGPT my screen" sends a picture of the window they're in.
+      // Files dropped on the notch this turn go along ("show ChatGPT my screen" adds a picture in askPartner).
       const files = droppedForTurn.map((f) => f.path).slice(0, 4)
-      let shot = ''
-      if (asksForScreenshot(text) || /\b(show|send|give)\b.{0,30}\b(my|the|this) (screen|window|page)\b/i.test(text)) {
-        try {
-          const pic = await captureUserWindow()
-          const dir = path.join(app.getPath('userData'), 'drops')
-          fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-          const file = path.join(dir, `screen-${Date.now()}.jpg`)
-          fs.writeFileSync(file, Buffer.from(pic.image.replace(/^data:image\/\w+;base64,/, ''), 'base64'), { mode: 0o600 })
-          files.unshift(file)
-          shot = ` with a picture of ${pic.of}`
-        } catch (e) {
-          return `Couldn't take the picture: ${(e as Error).message} Say so in one line.`
-        }
-      }
+      const shot = wantsScreen(text) ? ' with a picture of their window' : ''
       if (!words && !files.length) return 'Nothing to send.'
       void askPartner(id, words, false, false, files)
       return `Passed to ${p.name} with the user's own words${shot}; its answer will show in the notch. Say one short line (e.g. "One moment, sir: ${p.name} is better for this."), and don't answer it yourself.`
@@ -5620,6 +5640,23 @@ async function pinMacWidget(app: string | undefined, where: ScreenWhere | 'dashb
 type ScreenWhere = Parameters<PinnedWidgets['add']>[2]
 
 /** A screenshot of the window the user was looking at, to paste into an AI's message box. */
+/**
+ * A picture of the window the user is in, saved for an agent's chat (only when their words ask to show it: `wantsScreen`).
+ * A private window (mail, messages, a bank, a password manager…) is never pictured.
+ */
+async function screenPicture(): Promise<{ file: string; of: string }> {
+  const target = await userApp()
+  if (!target) throw new Error("I couldn't tell which window to show. Click into it, then ask again.")
+  if (privateScreen({ bundleId: target.bundleId, app: target.name })) throw new Error(`${target.name} looks private, so I didn't take a picture of it.`)
+  const pic = await captureUserWindow()
+  if (privateScreen({ bundleId: target.bundleId, app: pic.of })) throw new Error(`${pic.of} looks private, so I didn't take a picture of it.`)
+  const dir = path.join(app.getPath('userData'), 'drops')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = path.join(dir, `screen-${Date.now()}.jpg`)
+  fs.writeFileSync(file, Buffer.from(pic.image.replace(/^data:image\/\w+;base64,/, ''), 'base64'), { mode: 0o600 })
+  return { file, of: pic.of }
+}
+
 async function captureUserWindow(): Promise<{ image: string; of: string }> {
   const target = await userApp()
   if (!target) throw new Error("I don't know which window to take a picture of. Click into it, then ask again.")

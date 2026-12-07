@@ -119,3 +119,11 @@ test('your agents: one list made from the old two, reordered by dragging; keys f
   assert.deepEqual(moveAgent(['duet', 'chatgpt', 'grok'], 'grok', 0), ['grok', 'duet', 'chatgpt'])
   assert.equal(agentKeyLabel(0), '⌥2')
 })
+
+test('wantsScreen: only words that ask the agent to see the screen', async () => {
+  const { wantsScreen } = await import('../src/shared/partner.ts')
+  for (const yes of ['Show ChatGPT my screen', 'look at my screen and tell me what is wrong', "what's on my screen?", 'here is a screenshot', 'share this window with Claude', 'can you see my screen'])
+    assert.ok(wantsScreen(yes), yes)
+  for (const no of ['what is a screen reader', 'plan my week', 'the window seat is booked', 'show me the weather'])
+    assert.ok(!wantsScreen(no), no)
+})

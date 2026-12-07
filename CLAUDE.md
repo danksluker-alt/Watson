@@ -2004,3 +2004,10 @@
   `desktop_widgets` read's own text joins `panelText`, and `holdWidgetDates(reply, dates, now, warnStale)` opens with
   "Heads up: this widget hasn't refreshed since about <date>…" when every dated item is ≥14 days old; `fixWeekdays` turns
   "this Monday, the 9th" into "Monday, Nov 9, already past" when that weekday+day is behind us. `look` reads never warn.
+- Showing an agent your screen without Watson's model: `wantsScreen` (shared/partner.ts: screenshot / show|send|share …
+  my screen|window|page|tab / look at|see my screen / what's on my screen) in `askPartner` adds `screenPicture()` (index.ts:
+  the window you're in via `captureUserWindow`, refused for `privateScreen` apps, userData/drops/screen-*.jpg) to the files,
+  so typing in the box, ⌥-key listens, "Hey ChatGPT" and connect_agent all carry it. In a live call the bar's screen button
+  (`agentCall('screen')` → `showScreenInCall` → `PartnerPanel.showInCall`: ATTACH + SUBMIT "Here's my screen (App).")
+  puts it into the agent's chat while the voice goes on; `AgentCall.showing` sending/sent/failed (+ `showWhy`) is the bar's
+  status for 3.2 s. Whether a site's voice mode reads a picture sent mid-call is the site's: check on the real Mac.

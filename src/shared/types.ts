@@ -1174,7 +1174,7 @@ export type WatsonAPI = {
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
   /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
-  agentCall: (what: 'start' | 'end' | 'mute' | 'switch', id?: string) => void
+  agentCall: (what: 'start' | 'end' | 'mute' | 'switch' | 'screen', id?: string) => void
   /** The notch's live button: a call with the chosen agent, else Watson's live talk. */
   liveButton: () => void
   /** The call's sound, ~12 times a second: your voice and the agent's (0–1, already eased). */
@@ -1532,6 +1532,9 @@ export interface AgentCall {
   /** When it went live (the call's clock). */
   since?: number
   why?: string
+  /** The screen button: a picture of your window going into the agent's chat, then sent or not (`showWhy`). */
+  showing?: 'sending' | 'sent' | 'failed'
+  showWhy?: string
   at: number
 }
 

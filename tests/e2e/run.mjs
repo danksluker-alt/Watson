@@ -2506,6 +2506,17 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     assert(!(await overlay.evaluate(() => window.watson.getState())).partners.some((p) => p.open), "the agent's page came up")
     await sleep(500)
     await shot('181-agent-call')
+    // The call bar's screen button: a picture of your window goes into its chat while the call goes on.
+    await overlay.click('.agent-call .ac-btn[aria-label="Show Claude your screen"]')
+    const showed = await until(async () => {
+      const c = (await overlay.evaluate(() => window.watson.getState())).agentCall
+      return c?.showing === 'sent' || c?.showing === 'failed' ? c : null
+    }, 20_000)
+    assert(showed?.showing === 'sent', `screen not shown in the call: ${JSON.stringify(showed)}`)
+    const callPics = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'JSON.stringify(window.__files)'))
+    assert(/"type":"image\/jpeg"/.test(callPics ?? ''), `the call's screen picture didn't reach the page: ${callPics}`)
+    await overlay.waitForSelector('.agent-call:has-text("has your screen")', { timeout: 3000 })
+    await shot('181b-agent-call-screen')
     await overlay.click('.agent-call .ac-btn.end')
     await until(async () => !(await overlay.evaluate(() => window.watson.getState())).agentCall, 4000)
     const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
@@ -2569,6 +2580,16 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       await overlay.waitForSelector('.agent-talk .at-file', { timeout: 3000 })
       await sleep(400)
       await shot('182-agent-screenshot-answer')
+      await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+      // Straight to the agent, no Watson turn: "look at my screen" takes a picture of the window you're in along.
+      await overlay.evaluate(() => window.watson.draftToAgent('duet', 'Look at my screen, what is this error?'))
+      const shown = await until(async () => {
+        const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return t?.step === 'answered' && t.asked.startsWith('Look at my screen') ? t : null
+      }, 20_000)
+      assert(/^screen-\d+\.jpg$/.test(shown.attached?.[0] ?? ''), `no screen picture went along: ${JSON.stringify(shown.attached)}`)
+      const pics = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'JSON.stringify(window.__files)'))
+      assert(/"type":"image\/jpeg"/.test(pics ?? ''), `the screen picture didn't reach the agent's page: ${pics}`)
       await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
     }
     // Claude Duet stops to ask permission in its hidden page: the notch says it needs you, opens to its question with its own

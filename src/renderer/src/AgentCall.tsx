@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
 import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
-import { Close, Mic } from './components/Icons'
+import { Close, Mic, Monitor } from './components/Icons'
 import { Mascot } from './components/Mascot'
 
 /**
@@ -69,7 +69,8 @@ export function AgentCallView({ s }: { s: UIState }) {
   }, [])
   if (!c) return null
   const first = c.name.split(' ')[0]
-  const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at))
+  const shown = c.showing === 'sending' ? 'Showing your screen…' : c.showing === 'sent' ? `${first} has your screen` : c.showing === 'failed' ? (c.showWhy ?? 'Couldn’t show your screen') : ''
+  const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
   return (
     <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
       <span className="ac-face" aria-hidden>
@@ -99,6 +100,17 @@ export function AgentCallView({ s }: { s: UIState }) {
             }}
           >
             Sign in
+          </button>
+        )}
+        {c.step === 'live' && (
+          <button
+            className={`ac-btn${c.showing === 'sending' ? ' busy' : c.showing === 'sent' ? ' on' : ''}`}
+            disabled={c.showing === 'sending'}
+            onClick={() => window.watson.agentCall('screen')}
+            aria-label={`Show ${first} your screen`}
+            title={`Show ${first} the window you’re in`}
+          >
+            <Monitor size={14} />
           </button>
         )}
         {c.step === 'live' && (

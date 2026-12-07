@@ -285,7 +285,10 @@ or meeting name from your calendar, and the time.
 - **Your agents (up to eight):** by default it's just Watson. Add them with the **+** beside your agents on Today, in
   setup, Settings → Your agents, the dashboard (AI agents → Personal), or right-click Watson → Personal agents (all the same
   list). The first three sit in the notch. Say "show ChatGPT my screen" (or drop a file on the notch and ask) and the agent
-  gets a picture of the window you're in along with your words.
+  gets a picture of the window you're in along with your words. This works talking or typing straight to the agent too
+  (the typing box with ChatGPT picked, its Option key, "Hey ChatGPT, look at my screen"), and in a live call the screen
+  button on the call bar puts a picture of your window into its chat while you keep talking. Private windows (mail,
+  messages, banks, password managers) are never pictured.
   Where they sit: in a notch without a camera, after Watson's face; on a Mac with a camera notch, in the wing to the
   right of the camera (Watson's face keeps the left); with the pill or circle, each agent is its own little black island
   beside Watson's, like a split Dynamic Island. Each logo opens its own agent; clicking another switches the panel. The logo

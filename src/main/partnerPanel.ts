@@ -1059,6 +1059,44 @@ export class PartnerPanel {
   }
 
   /** Mutes or unmutes your mic in the call (the tracks Watson saw the site open). */
+  /**
+   * During a call: a picture into the agent's own chat (its file input, then Send with one short line), so it can see
+   * what you're talking about. The voice keeps going; nothing is read back. False when its page shows no box for it.
+   */
+  async showInCall(file: string, text: string): Promise<boolean> {
+    const c = this.call
+    if (!c || c.wc.isDestroyed()) return false
+    const wc = c.wc
+    const pic = readAttachment(file)
+    if (!pic) return false
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const alive = () => !wc.isDestroyed() && this.call === c
+    const before = Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0))
+    let how: unknown = 'nobox'
+    for (let i = 0; i < 4 && alive(); i++) {
+      how = await wc.executeJavaScript(ATTACH(pic.name, pic.mime, pic.b64), true).catch(() => 'nobox')
+      if (how !== 'nobox') break
+      await wait(500)
+    }
+    if (how === 'nobox' || !alive()) return false
+    for (let i = 0; i < 30 && alive(); i++) {
+      await wait(500)
+      if (Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0)) > before) break
+    }
+    await wait(700)
+    let sent: unknown = 'nobox'
+    for (let i = 0; i < 8 && alive(); i++) {
+      sent = await wc.executeJavaScript(SUBMIT(text), true).catch(() => 'nobox')
+      if (sent === 'nosend' && i < 7) {
+        await wait(1500)
+        continue
+      }
+      if (sent !== 'nobox') break
+      await wait(500)
+    }
+    return alive() && sent !== 'nobox' && sent !== 'nosend'
+  }
+
   async muteCall(on: boolean): Promise<void> {
     const c = this.call
     if (c && !c.wc.isDestroyed()) await c.wc.executeJavaScript(`window.__wv && window.__wv.mute(${on ? 'true' : 'false'})`, true).catch(() => null)
