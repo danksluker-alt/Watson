@@ -1983,3 +1983,6 @@
 - Agents' how-to-answer lines ("Answer with one tap: Yes, No, Not now", "Tap one below", or any sentence naming 2+ of the
   buttons) are dropped from every line `classifyPageAsk` reads (`howTo`/`withoutHowTo`, also when trailing the question on
   the same line), so the card shows the agent's real question.
+- Quitting mid-answer: `before-quit` saves a question still being answered (phase thinking/speaking, `transcript` not the
+  last turn) as a turn "⚠︎ Watson closed before it could answer. Ask again." and calls `history.flush()` (the 500 ms save
+  wait could lose the last turn). `askTyped` logs "typed request (N characters)" (never the words).

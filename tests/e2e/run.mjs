@@ -2917,6 +2917,23 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   return 'mic only, nothing spoken, no API call to start or stop; key points written in the background (no app opened, no Send card) and saved as a formatted note, listed in the Library; "summarize today’s lecture" found it by itself'
 })
 
+await scenario('Ask while recording: a question typed in the dashboard during a lecture recording is answered and shows in the Conversation', async () => {
+  await reset()
+  await talk('Start recording')
+  await overlay.waitForSelector('.rec-ask .rq-option', { timeout: 8000 })
+  await overlay.click('.rec-ask .rq-option:has-text("The room around me")')
+  await until(async () => ((await overlay.evaluate(() => window.watson.getState())).recording?.state === 'recording' ? true : null), 8000)
+  const win = await openHome()
+  await goTab(win, 'Conversation')
+  await win.fill('.home-ask input', 'How tall is the Eiffel Tower?')
+  await win.press('.home-ask input', 'Enter')
+  // The question shows at once, then the answer.
+  await win.waitForSelector('.bubble.you:has-text("Eiffel Tower")', { timeout: 4000 })
+  await win.waitForSelector('.bubble.watson:has-text("330 meters")', { timeout: 15_000 })
+  await talk('Stop recording')
+  return 'typed during a recording: asked, shown and answered'
+})
+
 await scenario('Record a Zoom call: both sides, and one sentence picks the summary and the place', async () => {
   await reset()
   await talk('Record the Zoom call')

@@ -7551,6 +7551,8 @@ function askTyped(text: string, about?: unknown) {
     return a && typeof a.id === 'string' && typeof a.title === 'string' ? [{ kind: String(a.kind ?? 'item').slice(0, 20), id: a.id.slice(0, 80), title: a.title.slice(0, 120) }] : []
   })
   aboutForTurn = picks.length ? picks : null
+  // States only, never the words: makes a typed question that "never came" easy to find in the log.
+  console.log(`[watson] typed request (${String(text).trim().length} characters)`)
   if (listening) helper.send('listen.cancel')
   listening = false
   // A Library pick belongs to this one request only (never a later spoken one).
@@ -9517,6 +9519,14 @@ app.on('before-quit', (e) => {
   quitting = true
   if (quitSaved) return
   quitSaved = true
+  // A question still waiting for its answer isn't lost: it goes into the Conversation with a note (it used to vanish).
+  const asked = store.state.transcript.trim()
+  const lastTurn = history.get().turns.at(-1)
+  if (asked && store.state.phase !== 'idle' && store.state.phase !== 'listening' && lastTurn?.you !== withoutSecrets(asked)) {
+    history.addTurn({ mode: inputMode, you: asked, watson: '⚠︎ Watson closed before it could answer. Ask again.' })
+    console.log('[watson] a question still being answered was saved as unanswered (quit)')
+  }
+  history.flush()
   // A recording going on is finished and saved now (its transcript and sound), not lost.
   recordings.saveNow()
   stopAwake(true)

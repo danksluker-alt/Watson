@@ -66,10 +66,24 @@ export class History extends EventEmitter {
     this.changed()
   }
 
+  /** Writes now (on quit: the half-second wait for a quiet moment could lose the last turn). */
+  flush() {
+    if (!this.saveTimer) return
+    clearTimeout(this.saveTimer)
+    this.saveTimer = null
+    try {
+      fs.mkdirSync(path.dirname(file()), { recursive: true })
+      fs.writeFileSync(file(), JSON.stringify(this.data), { mode: 0o600 })
+    } catch (e) {
+      console.warn('[watson] could not save history:', e instanceof Error ? e.message : e)
+    }
+  }
+
   private changed() {
     this.emit('change', this.data)
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
       try {
         fs.mkdirSync(path.dirname(file()), { recursive: true })
         fs.writeFileSync(file(), JSON.stringify(this.data), { mode: 0o600 })
