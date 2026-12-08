@@ -2069,3 +2069,7 @@
   edge, scaled); once open it holds over the zone plus a margin (330 wide, 90 below). It used to open anywhere in the upper
   40% of the screen, over windows the user meant to drop on. e2e: "Drop a screenshot with no file…" and "File shelf" time
   out when run right after "Files without aiming" (at the previous commit too); each passes alone.
+- Website pictures: `python3 scripts/website/desktop.py screenshots/website/desktop.png` (a desktop + menu bar with the Mac's
+  time), then `ONLY='website pictures' node tests/e2e/run.mjs` (stages each moment with the test seam `__watsonShow(patch)`
+  on a fake camera notch, photographs the overlay/dashboard with that desktop behind them → screenshots/website/raw), then
+  `python3 scripts/website/compose.py` → screen/ (2880×1800), macbook/ (framed, transparent) and closeup/. Skipped in normal runs.

@@ -8119,6 +8119,141 @@ await scenario('Teleprompter: a script with two headings under the pill, Space p
   return `Intro 1/2 → The demo 2/2; played ${p1.toFixed(2)} lines and stopped; speed 1.0→1.2→1.0× saved; wheel paused it; R, Esc, notch, Hide; a note by name; no model call`
 })
 
+// Pictures for the website (ONLY='website pictures'): the notch, the agents and the dashboard on a MacBook with a camera notch,
+// over the desktop drawn by scripts/website/desktop.py. Each moment is set on the island directly (`__watsonShow`); the
+// windows are photographed with that desktop behind them and scripts/website/compose.py puts them together.
+await scenario('Website pictures: the notch, agents and the dashboard on a MacBook with a camera notch', async () => {
+  const site = path.join(root, 'screenshots/website')
+  const raw = path.join(site, 'raw')
+  fs.rmSync(raw, { recursive: true, force: true })
+  fs.mkdirSync(raw, { recursive: true })
+  const desk = fs.readFileSync(path.join(site, 'desktop.png')).toString('base64')
+  const manifest = []
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  const show = (patch) => app.evaluate((_e, p) => globalThis.__watsonShow(p), patch)
+  const bounds = (home) =>
+    app.evaluate(({ BrowserWindow, screen }, isHome) => {
+      const w = BrowserWindow.getAllWindows().find((x) => (isHome ? x.webContents.getURL().includes('#home') : !x.webContents.getURL().includes('#')))
+      if (!w) return null
+      const wb = w.getBounds()
+      const d = screen.getDisplayMatching(wb).bounds
+      return { x: wb.x - d.x, y: wb.y - d.y, w: wb.width, h: wb.height, dw: d.width, dh: d.height }
+    }, home)
+  const backdrop = async (page, view, b) =>
+    page.addStyleTag({ content: `html[data-view='${view}'] body { background: url(data:image/png;base64,${desk}) ${-b.x}px ${-b.y}px / ${b.dw}px ${b.dh}px no-repeat !important; }` })
+  const settle = async () => {
+    await sleep(500)
+    let last = ''
+    for (let i = 0; i < 25; i++) {
+      const r = await overlay.evaluate(() => {
+        const b = document.querySelector('.island')?.getBoundingClientRect()
+        return b ? `${Math.round(b.width)}x${Math.round(b.height)}` : ''
+      })
+      if (r === last) break
+      last = r
+      await sleep(140)
+    }
+    await sleep(400)
+  }
+  const snap = async (name, home = null) => {
+    await settle()
+    const ob = await bounds(false)
+    await backdrop(overlay, 'overlay', ob)
+    await sleep(150)
+    const layers = []
+    const f = path.join(raw, `${name}.png`)
+    await overlay.screenshot({ path: f, timeout: 15_000 })
+    layers.push({ file: f, x: ob.x, y: ob.y })
+    if (home) {
+      const hb = await bounds(true)
+      await backdrop(home, 'home', hb)
+      await sleep(200)
+      const hf = path.join(raw, `${name}-home.png`)
+      await home.screenshot({ path: hf, timeout: 15_000 })
+      layers.push({ file: hf, x: hb.x, y: hb.y })
+    }
+    manifest.push({ name, display: { w: ob.dw, h: ob.dh }, layers })
+    fs.writeFileSync(path.join(raw, 'manifest.json'), JSON.stringify(manifest, null, 1))
+  }
+  const now = Date.now()
+  const duet = { id: 'duet', name: 'Claude Duet', mark: 'Claude Duet', tint: '#D97757' }
+  const gpt = { id: 'chatgpt', name: 'ChatGPT', mark: 'ChatGPT', tint: '#10A37F' }
+  try {
+    await reset()
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt', 'gemini'], mascot: true, hidden: false, clickOpens: 'type', homeGrid: [{ id: 'music', span: 1 }, { id: 'weather', span: 1 }, { id: 'clock', span: 1 }, { id: 'focus', span: 1 }, { id: 'agenda', span: 2 }, { id: 'reminders', span: 1 }, { id: 'news', span: 1 }] }))
+    await app.evaluate(() => globalThis.__watsonHousing(32, 185))
+    await until(async () => ((await overlay.$$('.island .door-row .partner-door')).length === 3 ? true : null), 6000).catch(() => null)
+    await sleep(800)
+    await snap('01-notch-rest')
+    // A song playing: its cover and bars on the left, your agents on the right.
+    await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Golden Hour', artist: 'JVKE' })
+    await sleep(1800)
+    await snap('02-notch-music')
+    await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
+    await sleep(800)
+    // Its answer, open in the notch.
+    await show({
+      agentTalk: {
+        ...duet,
+        step: 'answered',
+        open: true,
+        asked: 'Plan a weekend in Lisbon for two, mid-range budget',
+        reply:
+          '**Friday**: arrive, check in at Memmo Alfama, sunset at Miradouro de Santa Luzia, dinner at Taberna Sal Grosso.\n\n**Saturday**: tram 28 to Belém, pastéis at Pastéis de Belém, LX Factory in the afternoon, fado in Alfama at night.\n\n**Sunday**: Sintra day trip (Pena Palace, then Quinta da Regaleira), back for a late dinner in Príncipe Real.\n\nEstimated total: about €850 for two, flights not included.',
+        at: now,
+      },
+    })
+    await snap('04-agent-answer')
+    // It needs your OK.
+    await show({
+      agentTalk: {
+        ...duet,
+        step: 'asking',
+        open: true,
+        asked: 'Book a table for two at Taberna Sal Grosso on Friday',
+        ask: { kind: 'permission', question: 'Reserve a table for 2 on Friday at 8:30 PM at Taberna Sal Grosso?', context: 'I found a table for two on Friday evening. The restaurant holds it for 15 minutes.', buttons: ['Not now', 'Reserve'], hash: 'site-demo' },
+        at: now,
+      },
+    })
+    await snap('05-agent-asks')
+    await show({ agentTalk: null })
+    // The live button: who to talk with.
+    await show({ callPick: { sel: 'duet', at: Date.now() + 60_000 } })
+    await snap('06-call-pick')
+    await show({ callPick: null })
+    // A live voice call with ChatGPT.
+    await show({ agentCall: { ...gpt, step: 'live', since: Date.now() - 83_000, at: now } })
+    await snap('07-agent-call')
+    await show({ agentCall: null })
+    await sleep(600)
+    // Watson's own answer, with a weather card.
+    await overlay.evaluate(() => window.watson.ask('What’s the weather in Lisbon this weekend?'))
+    await until(async () => ((await state()).panel ? true : null), 15_000)
+    await until(async () => ((await state()).phase === 'idle' || (await state()).phase === 'speaking' ? true : null), 15_000).catch(() => null)
+    await sleep(1200)
+    await snap('08-watson-answer')
+    await overlay.evaluate(() => window.watson.dismiss?.())
+    await sleep(800)
+    // A file brought up to the notch.
+    await show({ dropTarget: true, dropHover: 'ask', dropNear: 1 })
+    await snap('09-drop')
+    await show({ dropTarget: false, dropHover: null, dropNear: 0 })
+    await sleep(800)
+    // The dashboard, part of the notch.
+    const existing = app.windows().find((w) => w.url().includes('#home'))
+    const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
+    await overlay.evaluate(() => window.watson.openWindow())
+    const home = existing ?? (await opened)
+    await home.waitForSelector('.home:not(.emerge)', { timeout: 10_000 })
+    await sleep(1500)
+    await snap('10-dashboard-today', home)
+    return `${manifest.length} moments photographed into ${raw}`
+  } finally {
+    await app.evaluate(() => globalThis.__watsonHousing(0, 0)).catch(() => {})
+    await show({ agentTalk: null, agentCall: null, callPick: null, dropTarget: false }).catch(() => {})
+  }
+}, { limit: 240_000, skip: process.env.ONLY?.toLowerCase().includes('website pictures') ? '' : 'ONLY="website pictures" takes them' })
+
 const reqs = await apiRequests()
 const models = reqs.reduce((m, r) => ({ ...m, [r.model]: (m[r.model] ?? 0) + 1 }), {})
 console.log(`\nAPI calls: ${reqs.length} (${Object.entries(models).map(([k, v]) => `${k} ×${v}`).join(', ')})`)

@@ -9558,6 +9558,8 @@ if (process.env.WATSON_FAKE_OS) {
         if (companion.isOpen) companion.back()
       },
     },
+    // Website pictures (scripts/website-shots): show a moment on the island exactly as given (test runs only).
+    __watsonShow: (patch: Partial<UIState>) => store.set(patch),
     __watsonHousing: (top: number, width: number) => {
       for (const d of screen.getAllDisplays()) {
         notchInsets.set(d.id, top)
