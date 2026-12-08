@@ -1319,6 +1319,11 @@ function dropBounds(): Electron.Rectangle {
   return store.state.veiled || !win ? overlayPlacement().bounds : win.getBounds()
 }
 
+/** How close a dragged file must come to the notch before the drop zone opens: within this far either side of its centre… */
+const DROP_OPEN_X = 200
+/** …and this far below its lower edge. */
+const DROP_OPEN_Y = 56
+
 function startDropWatch() {
   // Hidden too: a file brought to the top of the screen brings Watson down (an open drop zone isn't "at rest").
   if (dropPoll) return
@@ -1332,14 +1337,17 @@ function startDropWatch() {
     const b = dropBounds()
     const cx = b.x + store.state.layout.centerX
     const top = b.y + 4
-    // Opens early: anywhere in the upper part of the screen around the notch, so the zone hangs ready well below the
-    // menu bar (never at the very top, where macOS shows Mission Control's Spaces and slides menu bars down). Once open it
-    // stays open over a wide area, and the whole overlay window takes the drop, so nothing under it (a browser's address
-    // bar) gets the file instead.
+    // Opens only when the file comes right up to the notch (a little under it, about the notch's width either side): a
+    // file dragged to another window near the top of the screen stays free (the zone used to come down anywhere in the
+    // upper 40% and sat over the windows you meant). Once open it holds over the zone and a margin around it, and the
+    // whole overlay window takes the drop, so nothing under it (a browser's address bar) gets the file instead.
     const open = Boolean(store.state.dropTarget)
     const display = screen.getDisplayNearestPoint(p)
-    const reach = Math.max(300, Math.round(display.workArea.height * 0.4))
-    const near = Math.abs(p.x - cx) < (open ? 520 : 420) && p.y >= display.bounds.y - 4 && p.y <= top + (open ? reach + 120 : reach)
+    const k = scaleNow()
+    const depth = (store.state.layout.cap ?? 32) + menubarDown
+    const near = open
+      ? Math.abs(p.x - cx) < 330 * k && p.y >= display.bounds.y - 4 && p.y <= top + (4 + 154 + 90) * k + menubarDown
+      : Math.abs(p.x - cx) < DROP_OPEN_X * k && p.y >= display.bounds.y - 4 && p.y <= top + depth + DROP_OPEN_Y * k
     if (near !== Boolean(store.state.dropTarget)) {
       store.set({ dropTarget: near })
       win.setIgnoreMouseEvents(!near && !hovered, { forward: true })

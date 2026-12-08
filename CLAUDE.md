@@ -2065,3 +2065,7 @@
   prefix's; a guess sharing none is all request. (It used to drop as many words as the whole prefix had: "Play … on
   Spotify please" became "Spotify please".) `plain()` in shared/quick.ts also takes "Hey/OK/so, can you…", so polite plays
   go straight to Spotify with no model call.
+- Drop zone opens only close to the notch (`DROP_OPEN_X` 200 either side of its centre, `DROP_OPEN_Y` 56 below its lower
+  edge, scaled); once open it holds over the zone plus a margin (330 wide, 90 below). It used to open anywhere in the upper
+  40% of the screen, over windows the user meant to drop on. e2e: "Drop a screenshot with no file…" and "File shelf" time
+  out when run right after "Files without aiming" (at the previous commit too); each passes alone.

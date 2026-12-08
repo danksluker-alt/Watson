@@ -5451,15 +5451,18 @@ await scenario('Drop a file on the pill: it opens for the drop, the text box car
   return 'opened for the drag, the file rode in the text box, and the hand-off showed it on the Send card'
 })
 
-await scenario('Files without aiming: the drop zone opens 220 px below the top; a question typed in the Conversation or side panel carries a file', async () => {
+await scenario('Files without aiming: the drop zone opens only near the notch, never over windows lower down; a question typed in the Conversation or side panel carries a file', async () => {
   await reset()
-  // A file brought toward Watson opens the zone well before the screen's top edge.
+  // A file dragged 220 px below the top (another window there) leaves Watson alone; brought up to the notch, it opens.
   const low = await app.evaluate(({ BrowserWindow }) => {
     const b = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#')).getBounds()
     return { x: b.x + 380, y: b.y + 220 }
   })
   await pointer(low)
   await helper('/drag', { state: 'start' })
+  await sleep(700)
+  assert(!(await overlay.evaluate(() => window.watson.getState())).dropTarget, 'the drop zone came down over the windows below the notch')
+  await pointer({ x: low.x, y: low.y - 160 })
   await overlay.waitForSelector('.drop-zone', { timeout: 3000 })
   // The whole window has something drawn while the zone is open: macOS gives a drag only to drawn pixels, and the browser
   // under the notch used to get the file.
@@ -5525,7 +5528,7 @@ await scenario('Files without aiming: the drop zone opens 220 px below the top; 
     })
     await overlay.evaluate(() => window.watson.setSettings({ hidden: true }))
     await until(async () => ((await overlay.evaluate(() => window.watson.getState())).veiled ? true : null), 4000)
-    await pointer({ x: zone2.x, y: zone2.y + 220 })
+    await pointer({ x: zone2.x, y: zone2.y + 30 })
     const f = path.join(userData, 'Docs', 'hidden-drop.txt')
     fs.writeFileSync(f, 'h')
     await helper('/drag', { state: 'start', files: [f] })
