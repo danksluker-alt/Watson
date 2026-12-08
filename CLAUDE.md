@@ -2081,3 +2081,8 @@
   and the song view is pinned to its final width (stretching with the island moved their targets mid-glide). Sounds:
   `warmAudio()` makes the AudioContext while idle and suspends it between sounds (`new AudioContext()` blocked the page
   0.7 s: the sleep chirp froze the notch as it hid).
+- Agent pages and the mic: `sitePartition` allows `media` (audio only) to a page in a voice call (`micPages`, even hidden)
+  or to a page on screen (`onScreen`: its window visible AND its own view visible; other agents' pages wait hidden in the
+  same panel window), so a site's own dictation button works in the open panel or a desk's computer. Hidden background
+  pages never get it; no page gets the camera. e2e "Personal agent: two doors…" checks `navigator.permissions` both ways
+  (its later buddy step already failed at f43bf1b).

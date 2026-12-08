@@ -2213,9 +2213,16 @@ async function partnerDoors() {
     await sleep(1500)
     assert(!fs.readdirSync(dl).some((f) => f.endsWith('.pkg')), 'a program was downloaded')
   }
+  // The site's own dictation: the page you're looking at may use the mic (sound only); the camera never.
+  const micState = (kind = 'microphone') =>
+    app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `navigator.permissions.query({ name: '${kind}' }).then((r) => r.state)`)
+  assert((await micState()) === 'granted', `the open agent page can't use the mic: ${await micState()}`)
+  assert((await micState('camera')) !== 'granted', 'the agent page got the camera')
   // Esc on the agent's bar folds it back; Watson's chat moves back under the notch's centre.
   await pb.press('.pb-head', 'Escape')
   await until(async () => (!(await open()).partner ? true : null), 4000)
+  // Put away, its page keeps working out of sight, without the mic.
+  await until(async () => ((await micState()) !== 'granted' ? true : null), 3000)
   assert(!(await overlay.evaluate(() => window.watson.getState())).partners?.[0]?.open, 'the state still says open')
   await cp.press('.cp-ask input', 'Escape')
   await until(async () => (!(await open()).watson ? true : null), 4000)

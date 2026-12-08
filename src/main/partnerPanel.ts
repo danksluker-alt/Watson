@@ -24,8 +24,9 @@ const easeBack = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - Math.pow(-2 * t + 2,
 
 const ready = new Set<string>()
 /**
- * Pages in a voice call right now (webContents ids): the only ones that may use the microphone, audio only, and only until
- * the call ends. No page ever gets the camera, screen or location.
+ * Pages in a voice call right now (webContents ids): they may use the microphone (audio only) even while hidden, until the
+ * call ends. Otherwise only a page you can see on screen gets it (the site's own dictation button). No page ever gets the
+ * camera, screen or location.
  */
 export const micPages = new Set<number>()
 const audioOnly = (d: unknown) => {
@@ -49,7 +50,13 @@ function freePath(dir: string, raw: string): string {
 /** Only a page you can see (the agent's open panel, a desk's computer on screen) may download: never one working hidden. */
 function onScreen(wc: Electron.WebContents | null | undefined): boolean {
   if (!wc || wc.isDestroyed()) return false
-  return BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isVisible() && w.contentView.children.some((v) => (v as WebContentsView).webContents?.id === wc.id))
+  // The view itself must be shown too: other agents' pages wait hidden in the same panel window.
+  return BrowserWindow.getAllWindows().some(
+    (w) =>
+      !w.isDestroyed() &&
+      w.isVisible() &&
+      w.contentView.children.some((v) => (v as WebContentsView).webContents?.id === wc.id && v.getVisible()),
+  )
 }
 
 /** Pages shown inside the dashboard's AI computers: no preload there, so the page's own notifications stay off. */
@@ -58,13 +65,13 @@ export const deskContents = new Set<number>()
 export function sitePartition(name: string): string {
   if (ready.has(name)) return name
   const s = session.fromPartition(name)
-  // Nothing beyond a web page: no camera, mic, location, notifications or downloads (the agent's phone app has its own).
+  // Nothing beyond a web page: no camera, location or screen; the mic only for a call or a page on screen.
   // Notifications are allowed only in the panel, whose preload (preload/partner.ts) turns them into Watson's island notes.
   const ok = (wc: Electron.WebContents | null, perm: string, d?: unknown) =>
     perm === 'clipboard-sanitized-write' ||
     (perm === 'notifications' && !(wc && deskContents.has(wc.id))) ||
-    // A voice call: the mic, for the page in the call only.
-    (perm === 'media' && Boolean(wc && micPages.has(wc.id)) && audioOnly(d))
+    // The mic, sound only: the page in a voice call, or a page on screen (you pressed its dictation button).
+    (perm === 'media' && audioOnly(d) && Boolean(wc && (micPages.has(wc.id) || onScreen(wc))))
   s.setPermissionRequestHandler((wc, perm, cb, d) => cb(ok(wc, perm, d)))
   s.setPermissionCheckHandler((wc, perm, _origin, d) => ok(wc, perm, d))
   // Downloads you start in a page on screen (the resume an agent made) go to Downloads; nothing that runs, nothing from a
