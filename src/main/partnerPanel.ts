@@ -996,7 +996,7 @@ export class PartnerPanel {
         }
       } else if (mine.live) {
         if (!mine.lostAt) mine.lostAt = Date.now()
-        else if (Date.now() - mine.lostAt > 2500) {
+        else if (Date.now() - mine.lostAt > 1500) {
           void this.endCall()
           onStep('ended')
         }
@@ -1131,7 +1131,7 @@ export { partnerOf }
  */
 const VOICE_PREP = `(() => {
   if (window.__wv) return 'ok'
-  const W = window.__wv = { on: false, muted: false, streams: [], you: 0, agent: 0 }
+  const W = window.__wv = { on: false, muted: false, streams: [], you: 0, agent: 0, pcs: [], pcSeen: false }
   try {
     Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true })
     Object.defineProperty(document, 'hidden', { get: () => false, configurable: true })
@@ -1155,7 +1155,7 @@ const VOICE_PREP = `(() => {
   }
   const PC = window.RTCPeerConnection
   if (PC) {
-    const Wrapped = function (...a) { const pc = new PC(...a); pc.addEventListener('track', (e) => { if (e.track && e.track.kind === 'audio') tap(e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]), 'agent') }); return pc }
+    const Wrapped = function (...a) { const pc = new PC(...a); W.pcs.push(pc); pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') W.pcSeen = true }); pc.addEventListener('track', (e) => { if (e.track && e.track.kind === 'audio') tap(e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]), 'agent') }); return pc }
     Wrapped.prototype = PC.prototype
     Object.setPrototypeOf(Wrapped, PC)
     window.RTCPeerConnection = Wrapped
@@ -1181,7 +1181,8 @@ const VOICE_START = `(() => {
   const all = buttons()
   const want = all.find((b) => { const l = label(b); return /(speech-button|voice[- ]?mode|start voice|use voice|enter voice|voice chat|talk (to|with)|start (a )?call|voice conversation)/.test(l) && !/(dictat|transcri|end|stop|exit|close)/.test(l) })
   if (!want) return box ? 'nobutton' : 'nobox'
-  window.__wv.on = true
+  const W = window.__wv
+  W.on = true; W.pcs = []; W.pcSeen = false; W.endSeen = false
   want.click()
   return 'clicked'
 })()`
@@ -1198,8 +1199,15 @@ const VOICE_FIND = `(() => {
 const VOICE_STATE = `(() => {
   ${VOICE_LABEL}
   const W = window.__wv
+  // The call's own connection closed (the agent hung up, or the site ended voice mode): over, even if a mic track lingers.
+  const pcs = (W && W.pcs) || []
+  if (W && W.pcSeen && !pcs.some((pc) => pc.connectionState === 'connected' || pc.connectionState === 'connecting')) return false
+  const end = buttons().some((b) => END.test(label(b)) || END.test((b.textContent || '').toLowerCase().trim()))
+  if (end && W) W.endSeen = true
+  // Its end control went and its start-voice button is back: the site left voice mode.
+  if (!end && W && W.endSeen && buttons().some((b) => { const l = label(b); return /(speech-button|voice[- ]?mode|start voice|use voice|enter voice|voice chat|talk (to|with)|start (a )?call|voice conversation)/.test(l) && !/(dictat|transcri|end|stop|exit|close)/.test(l) })) return false
   const mic = Boolean(W && W.on && W.streams.some((s) => s.active && s.getAudioTracks().some((t) => t.readyState === 'live')))
-  return mic || buttons().some((b) => END.test(label(b)) || END.test((b.textContent || '').toLowerCase().trim()))
+  return mic || end
 })()`
 
 /** Hang up: the site's end control, then any mic track the site opened is stopped (the mic light goes off). */

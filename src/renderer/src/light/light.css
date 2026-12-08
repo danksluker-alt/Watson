@@ -389,6 +389,9 @@
 }
 .light-shoulder,
 .light-edgeline {
+  /* Above the island's own black shoulders: the right one (::after) is painted after the light and used to cover
+     the right-hand curve and the start of the edge line, so that corner looked broken. */
+  z-index: 1;
   transition:
     opacity var(--light-crossfade-ms) var(--light-ease-out),
     --rim-color var(--light-crossfade-ms) var(--light-ease-out);

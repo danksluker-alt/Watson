@@ -45,6 +45,7 @@ test('at rest only when nothing needs the user', () => {
   assert.equal(atRest({ ...(idle as object), agentCall: { step: 'live' } } as never), false)
   assert.equal(atRest({ ...(idle as object), confirm: { id: '1' } } as never), false)
   assert.equal(atRest({ ...(idle as object), ringing: { id: 't' } } as never), false)
+  assert.equal(atRest({ ...(idle as object), homeAttached: true } as never), false)
 })
 
 test('a hidden Watson comes down for the toolbox and the teleprompter', () => {

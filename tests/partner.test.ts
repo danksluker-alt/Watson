@@ -127,3 +127,14 @@ test('wantsScreen: only words that ask the agent to see the screen', async () =>
   for (const no of ['what is a screen reader', 'plan my week', 'the window seat is booked', 'show me the weather'])
     assert.ok(!wantsScreen(no), no)
 })
+
+test('the week is planned by the agent that reaches a calendar, else Claude Duet', async () => {
+  const { plannerAgent, PLAN_WEEK, planRequest } = await import('../src/shared/partner.ts')
+  assert.equal(plannerAgent([], []), null)
+  assert.equal(plannerAgent(['chatgpt', 'duet'], []), 'duet')
+  assert.equal(plannerAgent(['duet', 'chatgpt'], [{ agentId: 'chatgpt', service: 'Google Calendar' }]), 'chatgpt')
+  assert.equal(plannerAgent(['grok'], []), 'grok')
+  for (const yes of ['Plan my week', 'help me plan my study time', 'organize my week please', 'Can you plan next week?']) assert.ok(PLAN_WEEK.test(yes), yes)
+  for (const no of ['what is on my calendar this week', 'plan a trip to Paris', 'my weekly plan note']) assert.ok(!PLAN_WEEK.test(no), no)
+  assert.match(planRequest('Plan my week'), /^Plan my week\. Look at my calendar for the next 7 days/)
+})

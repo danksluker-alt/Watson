@@ -82,7 +82,7 @@ export const CHORE_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'plan_week',
     description:
-      '"Plan my week", "help me fit in study time": reads the next 7 days of the user\'s calendar and dated reminders on this Mac and proposes a few time blocks around them (shown on a card; nothing is added until the user picks). Do this yourself; never hand it to another AI. plan: goals = what the user wants to fit in, in their words. edit: changes to proposed blocks by id ("move the gym to Thursday": new start/end "YYYY-MM-DDTHH:mm", or remove). add: block ids or ["all"] the user chose (Watson confirms, then adds them to a "Watson" calendar). undo: removes the blocks just added.',
+      '"Plan my week", "help me fit in study time": reads the next 7 days of the user\'s calendar and dated reminders on this Mac and proposes a few time blocks around them (shown on a card; nothing is added until the user picks). Only for a user with no personal agent: with one, planning goes to the agent that sees their calendar. plan: goals = what the user wants to fit in, in their words. edit: changes to proposed blocks by id ("move the gym to Thursday": new start/end "YYYY-MM-DDTHH:mm", or remove). add: block ids or ["all"] the user chose (Watson confirms, then adds them to a "Watson" calendar). undo: removes the blocks just added.',
     input_schema: {
       type: 'object',
       properties: {

@@ -352,3 +352,25 @@ export function wantsScreen(text: string): boolean {
     /\bwhat('?s| is) on (my|the) screen\b/.test(t)
   )
 }
+
+/**
+ * Who plans the week (and study time): the agent of yours whose AI app reaches a calendar (its connectors), else Claude
+ * Duet, then Claude, then ChatGPT, then your first agent. null = none chosen (Watson's own plan_week then).
+ * `links` = connector links by AI app id (Connections), e.g. { agentId: 'claude', service: 'Google Calendar' }.
+ */
+export function plannerAgent(chosen: readonly PartnerId[], links: readonly { agentId: string; service: string }[]): PartnerId | null {
+  if (!chosen.length) return null
+  const hasCalendar = (id: PartnerId) => links.some((l) => l.agentId === PARTNER_HOME[id] && /calendar/i.test(l.service))
+  const withCal = chosen.find(hasCalendar)
+  if (withCal) return withCal
+  for (const id of ['duet', 'claude', 'chatgpt'] as PartnerId[]) if (chosen.includes(id)) return id
+  return chosen[0]
+}
+
+/** "Plan my week", "help me plan my study time", "organize my week": planning that needs the calendar and some thinking. */
+export const PLAN_WEEK = /\b(plan|organi[sz]e|schedule|map out)\b.{0,20}\b(my|the|this|next)\s+(week|study time|days)\b|\bplan (some )?study time\b/i
+
+/** What goes to the planner with the user's own words: what a good week plan covers, so it doesn't stop to ask. */
+export function planRequest(words: string): string {
+  return `${words.trim().replace(/[.!?]*$/, '.')} Look at my calendar for the next 7 days (and my tasks or reminders if you can reach them). Suggest focused blocks around what's already there, point out busy days, clashes and deadlines, and keep it short. Ask before adding anything to my calendar.`
+}

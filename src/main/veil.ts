@@ -18,7 +18,9 @@ export function veilBounds(display: Rect, win: Rect, layout: { centerX: number; 
 /** Nothing on screen for the user: no listening, answer, card, draft or alert. */
 export function atRest(s: UIState): boolean {
   // The toolbox and the teleprompter are on screen too: a hidden Watson comes down for them and stays down while they're open.
-  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter && !agentOnScreen(s)
+  // The dashboard hanging from the notch counts too: the notch stays down under it, so closing folds the panel into a
+  // real notch, which then glides up into the edge (folding into a hidden one landed on nothing: the notch jumped).
+  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter && !s.homeAttached && !agentOnScreen(s)
 }
 
 /**

@@ -70,7 +70,8 @@ export function AgentCallView({ s }: { s: UIState }) {
   if (!c) return null
   const first = c.name.split(' ')[0]
   const shown = c.showing === 'sending' ? 'Showing your screen…' : c.showing === 'sent' ? `${first} has your screen` : c.showing === 'failed' ? (c.showWhy ?? 'Couldn’t show your screen') : ''
-  const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
+  const ended = c.step === 'ended'
+  const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : ended ? (c.since ? `Call ended · ${clock(Date.now() - c.since)}` : 'Call ended') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
   return (
     <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
       <span className="ac-face" aria-hidden>
@@ -89,7 +90,7 @@ export function AgentCallView({ s }: { s: UIState }) {
           ))}
         </span>
       )}
-      <CallSwitch s={s} current={c.id} />
+      {!ended && <CallSwitch s={s} current={c.id} />}
       <span className="ac-tools">
         {c.step === 'failed' && /sign in/i.test(c.why ?? '') && (
           <button
@@ -119,8 +120,8 @@ export function AgentCallView({ s }: { s: UIState }) {
             {c.muted && <span className="ac-slash" aria-hidden />}
           </button>
         )}
-        <button className="ac-btn end" onClick={() => window.watson.agentCall('end')} aria-label={c.step === 'failed' ? 'Close' : `End the call with ${first}`} title={c.step === 'failed' ? 'Close' : 'End call'}>
-          {c.step === 'failed' ? <Close size={11} /> : (
+        <button className="ac-btn end" onClick={() => window.watson.agentCall('end')} aria-label={c.step === 'failed' || ended ? 'Close' : `End the call with ${first}`} title={c.step === 'failed' || ended ? 'Close' : 'End call'}>
+          {c.step === 'failed' || ended ? <Close size={11} /> : (
             <svg viewBox="2 4 20 16" width="20" height="16" aria-hidden>
               <path d="M3.5 14.2c4.6-4.3 12.4-4.3 17 0l-1.9 2.6a1.2 1.2 0 0 1-1.6.3l-2.3-1.5a1.2 1.2 0 0 1-.5-1.1l.2-1.6a12 12 0 0 0-4.8 0l.2 1.6a1.2 1.2 0 0 1-.5 1.1L7 17.1a1.2 1.2 0 0 1-1.6-.3z" fill="currentColor" />
             </svg>

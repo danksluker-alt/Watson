@@ -210,6 +210,9 @@ off your last word: Watson listens a moment longer and waits for the final words
 
 ## Doing things for you in other apps
 
+- **Watson does the Mac, your agents do the thinking.** Watson opens apps, plays music, runs automations, tunes up and tidies the Mac, handles reminders, calendar, notes and notifications, and reads you what your agents answered. Anything that needs real thinking, research or planning goes to your agents. **"Plan my week"** goes to the agent that can see your calendar (Claude Duet first), which asks before adding anything.
+- **Calls with your agents end cleanly.** If the agent hangs up on its side, the notch says "Call ended" for a moment and goes back to rest.
+- **The notch dashboard behaves like a notch.** Click into another app and it folds back into the notch (it stays while you're in Settings or another Watson window). With Watson hidden, closing it folds into the notch, which then slides up out of sight.
 - **Reminder heads-ups.** Watson gives you a quiet note 6 hours and again 1 hour before a reminder is due (if it isn't done yet). They stay on the dashboard's Notifications page for 12 hours: tick one off there with ✓, or put it away with ×. Mark the reminder done anywhere and its notes disappear.
 - **AirPods keep their controls.** With AirPods as your Mac's microphone, Watson listens through the Mac's own mic instead, so your AirPods stay in music mode: a press pauses or skips the song, and music keeps its full quality.
 - **A balanced notch.** While a song plays, the cover and the dancing bars sit on the left and your agents on the right; hover and Watson's face joins your agents. On Macs with a camera notch, everything sits in the wings beside the camera.

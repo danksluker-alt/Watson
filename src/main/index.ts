@@ -68,7 +68,7 @@ import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
-import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, togglePartner as toggledList, type PartnerId } from '@shared/partner'
+import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
@@ -92,6 +92,7 @@ import { dialog } from 'electron'
 import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
+import { connectData } from './connectStore'
 import { codingAgents, codingHistory } from './codingAgents'
 import { coverDataUrl, loadLastSong, refreshCover } from './albumArt'
 import { displayOf, layoutFrames, layoutKey, LAYOUTS, pickDisplay, windowsFor, type Display, type Layout, type SavedLayout, type WindowInfo } from '@shared/windowLayout'
@@ -395,6 +396,39 @@ function homeAttachedNow(): boolean {
   return Boolean(t && b && Math.abs(b.x - t.x) < 6 && Math.abs(b.y - t.y) < 6)
 }
 
+/** Open Mac dialogs (Open/Save panels, alerts): while one is up, a dashboard that lost focus to it stays open. */
+let dialogsOpen = 0
+for (const k of ['showOpenDialog', 'showSaveDialog', 'showMessageBox'] as const) {
+  const orig = dialog[k].bind(dialog) as (...a: unknown[]) => Promise<unknown>
+  ;(dialog as unknown as Record<string, unknown>)[k] = async (...a: unknown[]) => {
+    dialogsOpen++
+    try {
+      return await orig(...a)
+    } finally {
+      dialogsOpen--
+    }
+  }
+}
+
+let homeFocusHooked = false
+
+/**
+ * Part of the notch, the dashboard folds away when you click into another app, the way a notch's panel does. Left open
+ * behind that app, the floating notch came back on top of its band (deeper than the band, over its content). It stays
+ * while another Watson window has focus (Settings, an AI's computer, the notch itself), a Mac dialog is up, or files are
+ * being dragged.
+ */
+function foldOnClickAway(win: BrowserWindow) {
+  if (INVISIBLE || getSettings().pillShape !== 'notch') return
+  setTimeout(() => {
+    if (win.isDestroyed() || !win.isVisible() || win.isFocused() || win !== homeWin) return
+    if (BrowserWindow.getFocusedWindow() || dialogsOpen > 0 || store.state.dropTarget) return
+    if (Date.now() < homeEmergingUntil || Date.now() < homeFoldingUntil) return
+    console.log('[watson] dashboard folded away (clicked into another app)')
+    win.close()
+  }, 220)
+}
+
 /** Puts the dashboard under the pill, centred on it. */
 function attachHome(win: BrowserWindow) {
   // Its one size first (the shape decides the shoulders/tab room), then where it hangs.
@@ -451,7 +485,11 @@ function sendAttached(win: BrowserWindow) {
   // While it opens or folds away it stays the notch, focused or not (a blur mid-fold once brought the floating notch
   // back on top of the folding panel: the close looked abrupt).
   const moving = Date.now() < homeEmergingUntil || Date.now() < homeFoldingUntil
-  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || moving) && !homeFolded
+  // A notch's panel also keeps the notch while another Watson window is in front (Settings, an AI's computer): the
+  // floating notch drawn over its band covered the panel's content.
+  const front = BrowserWindow.getFocusedWindow()
+  const watsonFront = Boolean(t?.notch && front && front !== liveOverlay())
+  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || moving || watsonFront) && !homeFolded
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
 }
 
@@ -736,6 +774,14 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     clipboard.writeText((ownClip = withoutSecrets(words)))
     console.log('[watson] copied the last answer')
     return done(`Copied. With Handoff on, you can paste it on your iPhone too.`, null)
+  }
+  // "Plan my week": your calendar-connected agent plans it (it sees the calendar and thinks it through), no model call here.
+  // Without an agent, Watson's own plan_week runs through the model as before.
+  const planner = PLAN_WEEK.test(text) ? plannerAgent(chosenPartners(getSettings()), connectData().agentLinks) : null
+  if (planner) {
+    const p = PARTNERS[planner]
+    void askPartner(planner, withoutSecrets(planRequest(text)).slice(0, 4000), true)
+    return done(`Asking ${p.name} to plan your week. It can see your calendar.`, null)
   }
   // The teleprompter: open (the last script), a note by name, close. Nothing is said: the script is the answer.
   const tp = matchPrompter(text)
@@ -1861,6 +1907,11 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     homeFoldTimers.push(setTimeout(() => {
       homeFolded = true
       homeEmergingUntil = 0
+      // Hidden: the notch it folded into rests a moment (the panel's window goes at 780 ms), then glides up into the edge.
+      if (getSettings().hidden) {
+        peekUntil = Math.max(peekUntil, Date.now() + 320)
+        setTimeout(syncVeil, 340)
+      }
       store.set({ homeAttached: false })
     }, 720))
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
@@ -1901,8 +1952,16 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (homeWin) {
       aboveMenuBar(homeWin, false)
       sendAttached(homeWin)
+      foldOnClickAway(homeWin)
     }
   })
+  // Another Watson window coming forward keeps (or gives back) the notch's hand-over to the panel.
+  if (!homeFocusHooked) {
+    homeFocusHooked = true
+    app.on('browser-window-focus', () => {
+      if (homeWin && !homeWin.isDestroyed()) sendAttached(homeWin)
+    })
+  }
   homeWin.on('closed', () => {
     if (!computerWin) deskSites.dropAll()
     homeWin = null
@@ -2621,9 +2680,14 @@ async function startAgentCall(id: PartnerId) {
       store.set({ agentCall: { ...c, step: 'live', since: Date.now() } })
       console.log('[watson] agent call live')
     } else {
-      store.set({ agentCall: null })
+      // The agent hung up (or its voice mode closed): say so on the notch for a moment, then rest.
+      store.set({ agentCall: { ...c, step: 'ended', muted: false, showing: undefined } })
       console.log('[watson] agent call ended by the agent')
       syncWake()
+      setTimeout(() => {
+        const now = store.state.agentCall
+        if (now?.at === at && now.step === 'ended') store.set({ agentCall: null })
+      }, CALL_ENDED_MS)
     }
   })
   // Hung up while it was connecting: the hidden page's voice mode (and its mic) stops too.
@@ -2633,6 +2697,9 @@ async function startAgentCall(id: PartnerId) {
     fail(r.why)
   }
 }
+
+/** How long "Call ended" stays on the notch after the agent hangs up. */
+const CALL_ENDED_MS = 1800
 
 async function endAgentCall() {
   const c = store.state.agentCall

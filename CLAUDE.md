@@ -2040,3 +2040,19 @@
   `__watsonReminderCheck`).
 - e2e "Now playing in the notch" is timing-flaky on the owner's busy Mac at HEAD too (title/× stability); it passes on a
   quiet run.
+- Watson's own job vs agents (system prompt opening in brain.ts): Watson does the Mac work itself (apps, music, automations,
+  tune-ups, files, reminders/calendar/notes, notifications, reading out agents' answers) and hands anything needing more
+  thinking, research or planning to the user's agents (`connect_agent`); an "Accuracy comes first" line forbids inventing
+  or adding to what was asked. "Plan my week" (`PLAN_WEEK` in shared/partner.ts) goes to `plannerAgent` (the agent whose
+  app reaches a calendar, else Duet → Claude → ChatGPT) with `planRequest` (ask before adding anything); `plan_week` only
+  when the user has no agent.
+- Notch light: `.light-shoulder`/`.light-edgeline` have z-index 1, above the island's own black shoulders (the right one,
+  `::after`, painted over the right curve and the edge line's start: that corner looked broken).
+- Agent hangs up: the call watch (`VOICE_STATE`) also ends on the call's own RTCPeerConnection closing (`W.pcs`, `pcSeen`)
+  or the site's start-voice button coming back after its end control went (`endSeen`), 1.5 s after; `agentCall.step`
+  'ended' shows "Call ended · m:ss" (`ac-ended`) for `CALL_ENDED_MS` (1.8 s), then the notch rests.
+- Notch-style dashboard folds away when another app takes focus (`foldOnClickAway`: not while a Watson window is focused,
+  a Mac dialog is up (`dialogsOpen`, counted by wrapping `dialog.show*`) or files are dragged); while another Watson window
+  is in front it keeps the notch handed over (`watsonFront` in `sendAttached`, re-sent on `browser-window-focus`). The
+  floating notch drawn over an unfocused panel covered its content. A hidden Watson stays down while the dashboard hangs
+  from it (`atRest` counts `homeAttached`), so a close folds into a real notch that rests ~0.3 s, then glides up.

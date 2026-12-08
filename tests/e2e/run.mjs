@@ -2518,8 +2518,13 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     assert(/"type":"image\/jpeg"/.test(callPics ?? ''), `the call's screen picture didn't reach the page: ${callPics}`)
     await overlay.waitForSelector('.agent-call:has-text("has your screen")', { timeout: 3000 })
     await shot('181b-agent-call-screen')
-    await overlay.click('.agent-call .ac-btn.end')
-    await until(async () => !(await overlay.evaluate(() => window.watson.getState())).agentCall, 4000)
+    // The agent hangs up on its side: the notch says the call ended, then goes back to resting.
+    await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', "document.querySelector('#end').click()"))
+    const over = await until(async () => ((await overlay.evaluate(() => window.watson.getState())).agentCall?.step === 'ended' ? true : null), 6000)
+    assert(over, 'the notch didn’t notice the agent hang up')
+    await overlay.waitForSelector('.island .agent-call.ac-ended:has-text("Call ended")', { timeout: 3000 })
+    await shot('181c-agent-hung-up')
+    assert(await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).agentCall ? true : null), 5000), 'the ended call stayed on the notch')
     const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
     assert(ended === 1, "the site's call wasn't ended")
     // The notch's live button calls the agent chosen in Settings; mid-call a tap on Watson's face moves the call to Watson's

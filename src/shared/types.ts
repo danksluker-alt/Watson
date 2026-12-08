@@ -1531,7 +1531,8 @@ export interface AgentCall {
   mark: string
   tint: string
   look?: import('./buddy').BuddyLook
-  step: 'connecting' | 'live' | 'failed'
+  /** 'ended' = the agent hung up: shown as "Call ended" for a moment, then the notch rests. */
+  step: 'connecting' | 'live' | 'failed' | 'ended'
   muted?: boolean
   /** When it went live (the call's clock). */
   since?: number

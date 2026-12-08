@@ -30482,6 +30482,25 @@ button.tb-card.hg-card {
 .ac-failed .ac-btn.end {
   background: rgba(255, 255, 255, 0.1);
 }
+/* The agent hung up: the bar settles (face dims, no live parts) for a moment before the notch rests. */
+.ac-ended .ac-btn.end {
+  background: rgba(255, 255, 255, 0.1);
+}
+.ac-ended .ac-mark,
+.ac-ended .ac-halo,
+.ac-ended .ac-ring {
+  animation: none !important;
+}
+.ac-ended .ac-face {
+  opacity: 0.55;
+  filter: saturate(0.4);
+  transition: opacity 0.4s ease, filter 0.4s ease;
+}
+.ac-ended .ac-halo,
+.ac-ended .ac-ring {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
 @media (prefers-reduced-motion: reduce) {
   .ac-mark,
   .ac-ring,
