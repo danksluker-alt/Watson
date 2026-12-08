@@ -164,7 +164,7 @@ const amount = (w: string) => (Number.isFinite(n(w)) ? n(w) : (MORE[w] ?? NaN))
 /** Polite openers and endings dropped: "can you please pause the music for me" → "pause the music". */
 const plain = (text: string) =>
   clean(text)
-    .replace(/^(?:(?:can|could|would|will) you |please |just |go ahead and )+/, '')
+    .replace(/^(?:(?:hey|ok|okay|so|um|uh) )?(?:(?:can|could|would|will) you |please |just |go ahead and )+/, '')
     .replace(/ (?:please|for me|now|thanks|thank you)$/, '')
     .trim()
 

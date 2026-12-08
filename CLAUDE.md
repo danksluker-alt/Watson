@@ -2059,3 +2059,9 @@
 - Coding agents' reports: `finishedLine` is only who/where/how long (the request is the user's own words and was read back);
   the session keeps its last message in full (`final`, ≤6000, never published) and a tap on the news (`sayNews`) speaks the
   line plus `summarizeReport` (one Haiku `oneShot`, `REPORT_SYSTEM`, 9 s cap; else `clipSpoken` of the message).
+- "Hey Watson, …" carried into a request: `wakePrefix` holds everything heard up to the wake words (music or talk before them
+  included). When a later guess no longer starts with it, helper `afterWake` cuts after a wake-like pair (`wakeLike`: "he
+  wasn't", "a watson"…) found no further in than the prefix reached, else drops only the opening words that equal the
+  prefix's; a guess sharing none is all request. (It used to drop as many words as the whole prefix had: "Play … on
+  Spotify please" became "Spotify please".) `plain()` in shared/quick.ts also takes "Hey/OK/so, can you…", so polite plays
+  go straight to Spotify with no model call.

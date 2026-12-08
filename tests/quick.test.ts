@@ -87,6 +87,9 @@ test('names, dates and ranges written with / or - are not sums unless asked to c
 
 test('"play X" goes straight to the music app; videos, games and other apps do not', () => {
   assert.deepEqual(matchPlay('Play Clair de Lune on Spotify'), { query: 'Clair de Lune', kind: 'track', app: 'spotify' })
+  // Said the polite way, the instant path still plays it (no model call).
+  assert.deepEqual(matchPlay('Play Hello by Adele on Spotify please'), { query: 'Hello by Adele', kind: 'track', app: 'spotify' })
+  assert.deepEqual(matchPlay('Hey, can you play Hello by Adele?'), { query: 'Hello by Adele', kind: 'track' })
   assert.deepEqual(matchPlay('play the album Abbey Road'), { query: 'Abbey Road', kind: 'album' })
   assert.deepEqual(matchPlay('play my workout playlist'), { query: 'workout', kind: 'playlist' })
   assert.deepEqual(matchPlay('play songs by Coldplay'), { query: 'Coldplay', kind: 'artist' })

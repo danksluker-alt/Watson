@@ -878,17 +878,40 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         return Range(last.range, in: text)
     }
 
+    /// A rewritten "Hey Watson" as two lower-case words: "he wasn't", "hey what's on", "a watson".
+    static let wakeLike = try! NSRegularExpression(pattern: "^(hey|hi|okay|ok|hello|he|hay|a) (watson|watsons|watsen|wattson|what'?son|wasn'?t|watts|what's|walton)$")
+
     /// The request after the wake phrase ("Hey Watson, what's the weather" → "What's the weather").
     static func afterWake(_ text: String, prefix: String) -> String {
         var rest: String
         if text.hasPrefix(prefix) { rest = String(text.dropFirst(prefix.count)) }
         else if let m = lastWakeMatch(text) { rest = String(text[m.upperBound...]) }
         else {
-            // The recognizer rewrote the wake words ("Hey Watson" → "He wasn't"): drop as many words as the phrase had,
-            // never take the rewrite as the request.
-            let n = prefix.split(whereSeparator: { $0 == " " || $0 == "," }).count
-            let words = text.split(separator: " ", omittingEmptySubsequences: true)
-            rest = words.count > n ? words.dropFirst(n).joined(separator: " ") : ""
+            // The recognizer rewrote the wake words ("Hey Watson" → "He wasn't"), or started over without them. The
+            // prefix can hold more than the wake words (music or talk heard before "Hey Watson"): dropping as many
+            // words as the whole prefix had once cut "Play … on Spotify please" down to "Spotify please".
+            let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            let before = heardWords(prefix)
+            let lower = words.map { heardWords($0).joined(separator: " ") }
+            // A wake-like pair ("he wasn't", "hey what's on") no further in than the prefix reached: the request follows it.
+            var cut = -1
+            if !before.isEmpty {
+                for i in 0..<min(words.count, before.count + 1) {
+                    let pair = i + 1 < words.count ? lower[i] + " " + lower[i + 1] : lower[i]
+                    if wakeLike.firstMatch(in: pair, range: NSRange(pair.startIndex..., in: pair)) != nil {
+                        cut = min(words.count, i + 2)
+                        break
+                    }
+                }
+            }
+            if cut < 0 {
+                // Otherwise drop only the opening words that are the same as what came before the wake phrase (an
+                // unchanged guess); a guess that shares none is new words after a pause: all of it is the request.
+                var same = 0
+                while same < words.count, same < before.count, lower[same] == before[same] { same += 1 }
+                cut = same
+            }
+            rest = words.dropFirst(cut).joined(separator: " ")
         }
         rest = rest.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",.!?")))
         return rest.prefix(1).uppercased() + rest.dropFirst()
