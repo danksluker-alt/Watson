@@ -38,7 +38,7 @@ test('Claude Code: a request opens a turn, end_turn closes it; tokens counted on
   assert.ok(isWorking(s, T0 + 4000))
   const e2 = applyLine(s, { type: 'assistant', requestId: 'r2', timestamp: iso(200_000), message: { id: 'm2', stop_reason: 'end_turn', usage: { output_tokens: 1 } } }, T0)
   assert.deepEqual(e2.events, [{ type: 'ended', at: T0 + 200_000, aborted: false }])
-  assert.equal(finishedLine(s, e2.events[0], T0, T0 + 201_000), 'Claude Code finished in Watson after 3 minutes: Fix the failing setup test.')
+  assert.equal(finishedLine(s, e2.events[0], T0, T0 + 201_000), 'Claude Code finished in Watson after 3 minutes.')
   // Too old to be news, or too short:
   assert.equal(finishedLine(s, e2.events[0], T0, T0 + 20 * 60_000), null)
   assert.equal(finishedLine(s, e2.events[0], T0 + 190_000, T0 + 201_000), null)

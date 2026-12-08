@@ -37,6 +37,8 @@ export type CodingSession = {
   steps?: Step[]
   /** The last thing it wrote (clipped): what you'd read in its chat right now. */
   said?: string
+  /** Its last message in full (≤6000 chars): what a report summarizes. Never published to the UI. */
+  final?: string
 }
 
 export type Step = { at: number; text: string }
@@ -209,6 +211,7 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
       // A new request: a new feed.
       s.steps = []
       s.said = undefined
+      s.final = undefined
     }
     if (!s.working) {
       s.working = true
@@ -248,7 +251,7 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
         for (const b of m.content as Record<string, unknown>[]) {
           if (!b || typeof b !== 'object') continue
           if (b.type === 'thinking') addStep(s, at, 'Thinking')
-          else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) s.said = clip(b.text, 280)
+          else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) (s.said = clip(b.text, 280)), (s.final = clip(b.text, 6000))
           else if (b.type === 'tool_use' && typeof b.name === 'string') addStep(s, at, describeTool(b.name, b.input))
         }
       const key = `${m.id ?? ''}:${o.requestId ?? ''}`
@@ -282,7 +285,7 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
     if (o.type !== 'event_msg') return { events }
     if (p.type === 'user_message' && typeof p.message === 'string' && requestText(p.message)) {
       begin(requestText(p.message))
-    } else if (p.type === 'agent_message' && typeof p.message === 'string' && p.message.trim()) s.said = clip(p.message, 280)
+    } else if (p.type === 'agent_message' && typeof p.message === 'string' && p.message.trim()) (s.said = clip(p.message, 280)), (s.final = clip(p.message, 6000))
     else if (p.type === 'agent_reasoning') addStep(s, at, 'Thinking')
     else if (p.type === 'task_started') begin()
     else if (p.type === 'task_complete') end(false)
@@ -358,7 +361,8 @@ export function finishedLine(s: CodingSession, e: CodingEvent, startedAt: number
   if (e.type !== 'ended' || e.aborted || !startedAt) return null
   const took = e.at - startedAt
   if (took < NOTICE_MIN_MS || now - e.at > 5 * 60_000) return null
-  return `${CODING_NAMES[s.kind]} finished in ${s.project} after ${duration(took)}${s.task ? `: ${s.task.replace(/[.…]+$/, '')}` : ''}.`
+  // Only who, where and how long: the request was the user's own words (reading it back sounded like Watson repeating them).
+  return `${CODING_NAMES[s.kind]} finished in ${s.project} after ${duration(took)}.`
 }
 
 export function duration(ms: number): string {

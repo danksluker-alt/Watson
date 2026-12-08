@@ -89,6 +89,7 @@ import { applyWordbook, prepareText, wordbookVocabulary } from '@shared/wordbook
 import { AwakeClock, PendingHandoffs } from './durableHandoffs'
 import { capabilities } from './capabilities'
 import { dialog } from 'electron'
+import { clipSpoken } from '@shared/handoffReport'
 import fs from 'node:fs'
 import { resolveRecipient, startConnect, stopConnect } from './connect'
 import { connectionsNote, learnAgentLink } from './connections'
@@ -1446,10 +1447,10 @@ function dropFiles(paths: string[]) {
 /** Files that go along with the next request to Watson (said once, in that turn's note). */
 let droppedForTurn: AttachedFile[] = []
 
-/** Hidden, but the pointer came to the top: Watson stays down until this time (7 s after it left). */
+/** Hidden, but the pointer came to the top: Watson stays down until this time (4 s after it left). */
 let peekUntil = 0
 let peekPoll: NodeJS.Timeout | null = null
-const PEEK_MS = 7000
+const PEEK_MS = 4000
 
 /** The pointer near where the hidden island sleeps (top centre of its display), or over the island now. */
 function pointerNearPill(): boolean {
@@ -1469,7 +1470,7 @@ function startPeek() {
   peekUntil = Date.now() + PEEK_MS
   syncVeil()
   if (peekPoll) return
-  // While it peeks: the pointer near it (or the menu bar down) keeps it out; 7 s after, it hides again.
+  // While it peeks: the pointer near it (or the menu bar down) keeps it out; 4 s after, it hides again.
   peekPoll = setInterval(() => {
     // The pointer itself, not the hover flag (which can be left set when the island changes under it).
     if (pointerNearPill() || menubarDown > 0) peekUntil = Date.now() + PEEK_MS
@@ -3773,11 +3774,11 @@ function syncAttention() {
  * click has Watson say it, with the panel. A newer one replaces it.
  */
 const NEWS_MS = 15_000
-let newsItem: { id: string; spoken: string; panel: Panel | null } | null = null
+let newsItem: { id: string; spoken: string; panel: Panel | null; report?: string } | null = null
 let newsTimer: ReturnType<typeof setTimeout> | null = null
-function quietNews(from: string, spoken: string, panel: Panel | null) {
+function quietNews(from: string, spoken: string, panel: Panel | null, report?: string) {
   const id = `n${Date.now().toString(36)}`
-  newsItem = { id, spoken, panel }
+  newsItem = { id, spoken, panel, ...(report ? { report } : {}) }
   store.set({ news: { id, from, until: Date.now() + NEWS_MS } })
   if (newsTimer) clearTimeout(newsTimer)
   newsTimer = setTimeout(() => {
@@ -3794,8 +3795,38 @@ function sayNews(): boolean {
   newsTimer = null
   store.set({ news: null })
   if (!n) return false
+  if (n.report) {
+    // A coding agent's report: what it did, summed up when you tap (one short Haiku call), never your own request read back.
+    store.set({ phase: 'thinking' })
+    void summarizeReport(n.report).then((sum) => {
+      if (store.state.phase !== 'thinking' || listening || responding) return
+      attention.pushFirst(sum ? `${n.spoken} ${sum}` : n.spoken, n.panel, 'turn')
+      deliverWaiting(true)
+    })
+    return true
+  }
   attention.pushFirst(n.spoken, n.panel, 'turn')
   return deliverWaiting(true)
+}
+
+const REPORT_SYSTEM =
+  'You turn a coding agent’s final message into what a busy person hears aloud. Say only what it did and what it found: ' +
+  'the main changes, whether tests passed, and anything it needs from the user. Two or three short plain sentences, at most ' +
+  '45 words, past tense, no Markdown, no code, no file paths unless one matters. Never add anything the message doesn’t say.'
+
+/** The agent's last message summed up for speaking: one short model call, else the message's own first sentences. */
+async function summarizeReport(report: string): Promise<string> {
+  const local = clipSpoken(report, 45, 3)
+  try {
+    const r = await Promise.race([
+      brain.oneShot(REPORT_SYSTEM, report.slice(0, 6000), 160),
+      new Promise<null>((ok) => setTimeout(() => ok(null), 9000)),
+    ])
+    const text = r?.text.trim()
+    return text ? clipSpoken(text, 60, 4) : local
+  } catch {
+    return local
+  }
 }
 
 /**
@@ -9561,7 +9592,7 @@ app.whenReady().then(() => {
   startConnections()
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
   // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
-  codingAgents.start({ announce: (said, from) => quietNews(from ?? 'Claude Code', said, null), changed: (coding) => store.set({ coding }) })
+  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => store.set({ coding }) })
   // How much you code with each AI (for its role): counted in the background now, so the first read has it.
   if (!process.env.WATSON_FAKE_OS) codingHistory()
   store.set({ lastSong: loadLastSong() })

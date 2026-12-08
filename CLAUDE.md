@@ -582,7 +582,7 @@
   has no NSApplication event loop, so global NSEvent monitors never fire there) emits `{ev:"topedge"}` when the pointer rests at
   the top edge → `startPeek` (pointer within 170 px of the sleeping island) sets `peekUntil`; `syncVeil` stays
   down until it passes; a 250 ms poll keeps extending it while the pointer is near, the island hovered or
-  the menu bar down, then hides 7 s after. A full-screen menu bar offsets pill and notch (`menubarDown`).
+  the menu bar down, then hides 4 s after. A full-screen menu bar offsets pill and notch (`menubarDown`).
   Fake helper POST `/topedge`, `/menubar`.
 - Drop files on the pill: the overlay window ignores the mouse, so drags pass through it. Helper `DragWatch`
   (`PointerWatch` timer: button down + a new drag pasteboard changeCount with file URLs) → `{ev:"drag"}` → main polls
@@ -2056,3 +2056,6 @@
   is in front it keeps the notch handed over (`watsonFront` in `sendAttached`, re-sent on `browser-window-focus`). The
   floating notch drawn over an unfocused panel covered its content. A hidden Watson stays down while the dashboard hangs
   from it (`atRest` counts `homeAttached`), so a close folds into a real notch that rests ~0.3 s, then glides up.
+- Coding agents' reports: `finishedLine` is only who/where/how long (the request is the user's own words and was read back);
+  the session keeps its last message in full (`final`, ≤6000, never published) and a tap on the news (`sayNews`) speaks the
+  line plus `summarizeReport` (one Haiku `oneShot`, `REPORT_SYSTEM`, 9 s cap; else `clipSpoken` of the message).

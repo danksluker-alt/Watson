@@ -5679,7 +5679,7 @@ await scenario('Hidden: the pointer at the top brings it down, it follows the me
     await sleep(2500)
     assert(!(await state()).veiled, 'hid again right away')
     await until(async () => (await state()).veiled, 9000)
-    return 'came down for the pointer, rode with the menu bar, hid again ~7 s after the pointer left'
+    return 'came down for the pointer, rode with the menu bar, hid again ~4 s after the pointer left'
   } finally {
     await overlay.evaluate(() => window.watson.setHidden(false))
     await pointer('away')
@@ -7405,6 +7405,9 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   await Promise.race([shot('126a-quiet-news'), sleep(3000)])
   await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => (await spokenText()).slice(before).includes('Claude Code finished in Watson after 4 minutes'), 8000)
+  // What it did, summed up from its own last message; never your request read back.
+  await until(async () => (await spokenText()).slice(before).includes('It fixed the flaky notch test'), 12_000)
+  assert(!(await spokenText()).slice(before).includes('Fix the flaky notch test'), 'Watson read the request back instead of what Claude did')
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).news, 4000)
   // Codex near its 5-hour limit: the next turn's note says so (and nothing is added when plans are fine).
   // Codex files its sessions by local date: today's folder.

@@ -357,6 +357,7 @@ export function startMockApi(port) {
   })
 
   function respond(body) {
+    if (typeof body.system === 'string' && body.system.startsWith('You turn a coding agent')) return { text: 'It fixed the flaky notch test, and the tests pass.', tools: [] }
     if (typeof body.system === 'string' && body.system.startsWith('You keep a small private profile')) return { text: DIGEST, tools: [] }
     // Recording notes written in the background by Watson's own model (no AI app opened).
     if (typeof body.system === 'string' && body.system.startsWith('You write clear, well organised notes')) {
