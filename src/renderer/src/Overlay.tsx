@@ -1782,7 +1782,8 @@ export function Overlay() {
                     ))}
                 </div>
                 {s.phase === 'listening' && <Bars />}
-                {s.phase === 'listening' && <LiveSwitch s={s} />}
+                {/* Live talk has no off switch here (Esc ends it); dictating still gets the switch that turns live talk on. */}
+                {s.phase === 'listening' && s.capture !== 'live' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
                 {/* Live talk: Watson's face sits in the row of who you can talk to, so a tap moves the call to an agent. */}
                 {s.capture === 'live' && liveSwitchable ? (

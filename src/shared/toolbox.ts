@@ -118,7 +118,7 @@ export const KIND_WORD: Record<FileKind, string> = { pdf: 'PDF', doc: 'Document'
 
 // ---------- Alerts ----------
 
-export type ToolboxAlert = { key: string; source: string; label: string; from: string; text: string; at: number }
+export type ToolboxAlert = { key: string; source: string; label: string; from: string; text: string; at: number; reminder?: { id: string; due: number } }
 
 /** The chips over the list: All, then each place by how many it sent (most first; ties by the newest). */
 export function alertChips(list: ToolboxAlert[]): { id: string; label: string; count: number }[] {

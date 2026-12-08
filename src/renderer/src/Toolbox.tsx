@@ -993,21 +993,34 @@ function AlertsTab({ list, s }: { list: ToolboxAlert[] | null; s: UIState }) {
             <Chips items={chips} value={source} onPick={setSource} />
             <div className="tb-scroll tb-rows">
               {shown.map((a) => (
-                <button key={a.key} className="tb-row tb-alert" onClick={() => window.watson.openAlert(a.key)} title="Open">
-                  <AgentMark name={`src:${a.source}|${a.label}`} size={22} />
-                  <span className="tb-row-text">
-                    <span className="tb-line">
-                      {a.label}
-                      {a.from ? ` · ${a.from}` : ''} · {agoShort(a.at, now)}
+                <div key={a.key} className={`tb-row tb-alert${a.reminder ? ' rem' : ''}`}>
+                  <button className="tb-alert-open" onClick={() => window.watson.openAlert(a.key)} title={a.reminder ? 'Open Reminders' : 'Open'}>
+                    <AgentMark name={`src:${a.source}|${a.label}`} size={22} />
+                    <span className="tb-row-text">
+                      <span className="tb-line">
+                        {a.reminder ? 'Reminder' : a.label}
+                        {!a.reminder && a.from ? ` · ${a.from}` : ''} · {agoShort(a.at, now)}
+                      </span>
+                      <span className="tb-row-main">{a.reminder ? a.from : readable(a.text) || ' '}</span>
+                      {a.reminder && <span className="tb-row-sub">{a.text}</span>}
                     </span>
-                    <span className="tb-row-main">{readable(a.text) || ' '}</span>
+                  </button>
+                  <span className="tb-alert-acts">
+                    {a.reminder && (
+                      <button className="tb-btn small tb-alert-done" onClick={() => void window.watson.alertDone(a.key)} aria-label={`Mark “${a.from}” done`} title="Mark done">
+                        <Check size={11} />
+                      </button>
+                    )}
+                    <button className="tb-btn small tb-alert-x" onClick={() => window.watson.dismissAlert(a.key)} aria-label="Dismiss" title="Dismiss">
+                      <Close size={9} />
+                    </button>
                   </span>
-                </button>
+                </div>
               ))}
             </div>
           </>
         ) : (
-          <Empty>Nothing in the last 2 hours</Empty>
+          <Empty>No notifications</Empty>
         )}
       </section>
     </div>

@@ -140,6 +140,8 @@ import { readable } from '@shared/linkText'
 import { VIDEO_ID, watchUrl } from '@shared/youtube'
 import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
+import { ReminderAlerts } from './reminderAlerts'
+import { noteLine as reminderLine, shortLine as reminderShort } from '../shared/reminderAlerts'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type RecordPeople, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
@@ -1991,6 +1993,42 @@ const skillsTurnNote = (text: string) => {
 // shelf itself is always in the toolbox.
 // (The count is kept apart: the shelf changes its list in place, so the store's copy already has the new length.)
 let shelfCount = -1
+// Reminder heads-ups (6 h and 1 h before a reminder is due): a pill note like any notification, and a list on the
+// dashboard's Notifications page for 12 hours (shared/reminderAlerts.ts). Checked every 5 minutes, when Reminders change,
+// and right after Watson ticks one off.
+let reminderAlertsStore: ReminderAlerts | null = null
+const reminderAlerts = () => (reminderAlertsStore ??= new ReminderAlerts(app.getPath('userData')))
+let reminderCheckTimer: ReturnType<typeof setTimeout> | null = null
+let reminderChecking = false
+async function checkReminderAlerts(): Promise<number> {
+  if (!helper.ready || reminderChecking) return 0
+  reminderChecking = true
+  try {
+    const open = await getReminders(helper).catch(() => null)
+    if (!open) return 0
+    const before = reminderAlerts().list().length
+    const fresh = reminderAlerts().check(open.items.map((i) => ({ id: i.id, title: i.title, due: i.due, list: i.list })))
+    for (const n of fresh) showAlert({ app: 'Reminders', title: n.title, body: reminderShort(n) }, n.key)
+    // A ticked-off reminder's note leaves the pill too.
+    const live = store.state.alert && alertShown?.key.startsWith('rem:') ? alertShown.key : null
+    if (live && !reminderAlerts().noteFor(live)) store.set({ alert: null })
+    if (fresh.length || reminderAlerts().list().length !== before) store.set({ alertsAt: Date.now() })
+    if (fresh.length) console.log(`[watson] reminder heads-up: ${fresh.length}`)
+    return fresh.length
+  } finally {
+    reminderChecking = false
+  }
+}
+/** Soon (debounced): Reminders changed or one was ticked off. */
+function recheckReminders(ms = 1500) {
+  if (reminderCheckTimer) clearTimeout(reminderCheckTimer)
+  reminderCheckTimer = setTimeout(() => {
+    reminderCheckTimer = null
+    void checkReminderAlerts()
+  }, ms)
+}
+setInterval(() => void checkReminderAlerts(), 5 * 60_000).unref?.()
+
 const shelf = new Shelf((items) => {
   const grew = shelfCount >= 0 && items.length > shelfCount
   shelfCount = items.length
@@ -3823,6 +3861,8 @@ function onHelperEvent(e: HelperEvent) {
     case 'calendarChanged':
       // Calendar changed (here, in the Calendar app, or synced from a phone): Today reads it again.
       dashboardChanged()
+      // Reminders share the store: one ticked off on the phone takes its heads-up off the Notifications page.
+      recheckReminders()
       break
     case 'nowPlaying': {
       const app: MusicApp = e.app === 'spotify' ? 'spotify' : 'music'
@@ -3847,6 +3887,7 @@ function onHelperEvent(e: HelperEvent) {
       void maybeRequestPermissions()
       setTimeout(syncWake, 1500)
       void locator.refresh()
+      recheckReminders(8000)
       break
     case 'accessory': {
       // A quiet "connected" note on the resting pill/notch (icon + battery), only when Watson isn't busy showing
@@ -6419,6 +6460,8 @@ type AlertEntry = { key: string; source: Source; from: string; text: string; at:
 let alertLog: AlertEntry[] = []
 let alertTimer: ReturnType<typeof setTimeout> | null = null
 let alertShown: { key: string; source: Source; at: number; count: number } | null = null
+/** Banners put away on the Notifications page (keys; they'd age out of the 2-hour list anyway). */
+const dismissedAlerts = new Set<string>()
 const isAtWork = () => {
   const focus = store.state.focus?.name ?? null
   const today = getSettings().today ? cleanToday(getSettings().today) : null
@@ -8429,6 +8472,8 @@ function registerIpc() {
   ipcMain.handle('today:complete', async (_e, title: unknown, id: unknown) => {
     try {
       await completeReminder(helper, String(title ?? '').slice(0, 300), typeof id === 'string' ? id.slice(0, 200) : undefined)
+      if (typeof id === 'string' && reminderAlerts().done(id)) store.set({ alertsAt: Date.now() })
+      recheckReminders(300)
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -8860,13 +8905,41 @@ function registerIpc() {
     for (const [id, label] of [['app:messages', 'Messages'], ['app:mail', 'Mail'], ['app:calendar', 'Calendar']]) add(id, label)
     return {
       sources: [...by.values()].sort((a, b) => b.last - a.last || a.label.localeCompare(b.label)),
-      recent: recent.slice(0, 6).map((x) => ({ key: x.key, source: x.source.id, label: x.source.label, from: x.from, text: x.text, at: x.at, shown: x.shown })),
+      // Banners (2 h), then reminder heads-ups that stay 12 h unless dismissed here or the reminder is ticked off.
+      recent: [
+        ...recent.filter((x) => !x.key.startsWith('rem:') && !dismissedAlerts.has(x.key)).slice(0, 12).map((x) => ({ key: x.key, source: x.source.id, label: x.source.label, from: x.from, text: x.text, at: x.at, shown: x.shown })),
+        ...reminderAlerts().list(now).map((n) => ({ key: n.key, source: 'app:reminders', label: 'Reminders', from: n.title, text: reminderLine(n), at: n.at, shown: true, reminder: { id: n.reminderId, due: n.due } })),
+      ].sort((a, b) => b.at - a.at),
+    }
+  })
+  // The page's ×: a banner leaves the list; a reminder's heads-up too (the reminder itself stays in Reminders).
+  ipcMain.on('alerts:dismiss', (_e, key: unknown) => {
+    if (typeof key !== 'string') return
+    if (key.startsWith('rem:')) reminderAlerts().dismiss(key)
+    else dismissedAlerts.add(key)
+    if (alertShown?.key === key && store.state.alert) store.set({ alert: null })
+    store.set({ alertsAt: Date.now() })
+  })
+  // The page's ✓ on a reminder's heads-up: ticks the reminder off in Reminders (and the heads-up goes with it).
+  ipcMain.handle('alerts:done', async (_e, key: unknown) => {
+    const n = typeof key === 'string' ? reminderAlerts().noteFor(key) : undefined
+    if (!n) return { ok: false, error: 'That reminder is gone.' }
+    try {
+      await completeReminder(helper, n.title, n.reminderId)
+      reminderAlerts().done(n.reminderId)
+      if (alertShown?.key === key && store.state.alert) store.set({ alert: null })
+      store.set({ alertsAt: Date.now() })
+      dashboardChanged()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   })
   ipcMain.handle('alerts:icon', (_e, id: unknown) => (typeof id === 'string' && /^(app|site):/.test(id) ? sourceIcon(id) : null))
   ipcMain.on('alerts:open', (_e, key: unknown) => {
     const x = alertLog.find((a) => a.key === key)
     if (x) void openAlert(x.key, x.source)
+    else if (typeof key === 'string' && key.startsWith('rem:')) void openAlert(null, { id: 'app:reminders', label: 'Reminders', kind: 'app', work: false })
   })
   ipcMain.on('alerts:mute', (_e, id: unknown, muted: unknown) => {
     if (typeof id !== 'string' || !/^(app|site):/.test(id)) return
@@ -9365,6 +9438,8 @@ if (process.env.WATSON_FAKE_OS) {
       placeOverlay()
     },
     // The personal agent's panel: its page's message box and both panels' places (test page only).
+    // Reminder heads-ups now (instead of the 5-minute check).
+    __watsonReminderCheck: () => checkReminderAlerts(),
     __watsonPartner: {
       box: () => partnerPanel.contents?.executeJavaScript('document.querySelector("textarea")?.value ?? null', true) ?? null,
       select: () => partnerPanel.contents?.executeJavaScript('(() => { const p = document.querySelector("#answer"); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true })()', true),

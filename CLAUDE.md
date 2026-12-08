@@ -2027,3 +2027,16 @@
   instead of pause/next). The helper's plain mic uses the built-in mic then (`AccessoryWatch.builtInMicInstead`, set on the
   input unit's CurrentDevice) and voice processing is skipped (Watson's voice is in your ears). Chromium's
   `HardwareMediaKeyHandling` is off, so Watson's pages never take the media keys or AirPods presses.
+- Live talk has no off switch in its listening bar (Esc ends it); the dictation view keeps the switch that turns live
+  talk on (`LiveSwitch` only when `capture !== 'live'`).
+- Reminder heads-ups (`src/shared/reminderAlerts.ts` pure + tests/reminderAlerts.test.ts; `src/main/reminderAlerts.ts`
+  = reminder-alerts.json, 0600, fired keys + notes): 6 h and 1 h before a reminder is due, while it's open (`dueNow`: the
+  closest lead whose time has come, once per reminder + lead + due time; none once due). Checked every 5 min, on helper
+  ready, on `calendarChanged` (EventKit's change covers Reminders) and after a tick-off (`recheckReminders`). Shown through
+  `showAlert` (app "Reminders", body = `shortLine` "in 3 hours"), so the notification rules apply. The Notifications page
+  (`alerts:get`) lists banners (2 h) plus reminder notes (`KEEP_MS` 12 h, one per reminder, `noteLine` "Due in 3 hours ·
+  8:17 PM"); a row's ✓ (`alerts:done`) ticks the reminder off, × (`alerts:dismiss`) puts it away for good (banners:
+  `dismissedAlerts`). A reminder done anywhere drops its notes on the next check. e2e "Reminder heads-ups" (seam
+  `__watsonReminderCheck`).
+- e2e "Now playing in the notch" is timing-flaky on the owner's busy Mac at HEAD too (title/× stability); it passes on a
+  quiet run.

@@ -31039,7 +31039,7 @@ button.tb-card.hg-card {
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  opacity: 0.6;
+  opacity: 0.7;
   transition: opacity 0.2s, filter 0.2s, background 0.2s, transform 0.25s cubic-bezier(0.34, 1.4, 0.5, 1);
 }
 .cs-face:hover {
@@ -31411,9 +31411,84 @@ button.tb-card.hg-card {
 }
 
 /* The agents in the call switch are round, like their doors in the notch (an app icon's square corners looked grey). */
-.cs-face > .agent-mark,
-.cs-face > img,
-.cs-face > svg {
-  border-radius: 50%;
+.cs-face > .agent-mark {
+  border-radius: 50% !important;
   overflow: hidden;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+/* Notifications page rows: the row opens it; ✓ (a reminder: mark done) and × (put away) show on hover, never jostling it. */
+.tb-row.tb-alert {
+  position: relative;
+  padding: 0;
+  gap: 0;
+}
+.tb-row.tb-alert:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.tb-alert-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.tb-row-sub {
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-alert.rem .tb-row-sub {
+  color: color-mix(in srgb, #ff9f0a 80%, var(--label));
+}
+.tb-alert-acts {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  display: flex;
+  gap: 6px;
+  transform: translateY(-50%) translateX(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tb-alert:hover .tb-alert-acts,
+.tb-alert:focus-within .tb-alert-acts {
+  opacity: 1;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+/* A reminder's ✓ stays faintly visible: it's the one thing you'd do there. */
+.tb-alert.rem .tb-alert-acts {
+  opacity: 0.55;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+.tb-alert.rem .tb-alert-acts .tb-alert-x {
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+.tb-alert.rem:hover .tb-alert-acts {
+  opacity: 1;
+}
+.tb-alert.rem:hover .tb-alert-acts .tb-alert-x {
+  opacity: 1;
+}
+.tb-alert-done:hover {
+  color: #30d158;
+}
+.tb-alert:hover .tb-alert-open {
+  padding-right: 76px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-alert-acts {
+    transition: none;
+  }
 }

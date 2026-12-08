@@ -627,7 +627,8 @@ await scenario('Switch from dictating to live talk while speaking', async () => 
     assert((await overlay.getAttribute('.island', 'data-capture')) === 'review', 'not dictating at first')
     await overlay.click('.live-switch')
     await until(async () => (await overlay.getAttribute('.island', 'data-capture')) === 'live', 3000)
-    await overlay.waitForSelector('.live-switch.on', { timeout: 3000 })
+    // Live talk shows no off switch (Esc ends it).
+    await overlay.waitForSelector('.live-switch', { state: 'detached', timeout: 3000 })
     await shot('01g-live-glow')
     await helper('/say', { text: 'How tall is the Eiffel Tower?' })
     await until(async () => (await spokenText()).includes('330 meters'), 10_000)
@@ -3291,6 +3292,49 @@ await scenario('Notch gallery: every resting state on Macs with and without a ca
   const bad = Object.entries(out).filter(([, v]) => v.out.length)
   assert(!bad.length, `marks outside the island: ${JSON.stringify(bad.map(([k, v]) => [k, v.out]))}`)
   return `${Object.keys(out).length} states photographed`
+})
+
+await scenario('Reminder heads-ups: a note before a reminder is due, kept on the Notifications page, gone once it is done', async () => {
+  await reset()
+  const pad = (n) => String(n).padStart(2, '0')
+  const at = new Date(Date.now() + 3 * 3600_000)
+  const due = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+  const r = await overlay.evaluate((d) => window.watson.addTodayReminder('Return the library books', undefined, d), due)
+  assert(r.ok, `couldn't add the reminder: ${JSON.stringify(r)}`)
+  assert((await app.evaluate(() => globalThis.__watsonReminderCheck())) === 1, 'no heads-up 3 hours before')
+  // On the pill, like any notification from Reminders.
+  const alert = await until(async () => (await overlay.evaluate(() => window.watson.getState())).alert, 4000)
+  assert(alert.from === 'Return the library books' && /^in 3 hours$/.test(alert.text), `the pill note: ${JSON.stringify(alert)}`)
+  assert((await app.evaluate(() => globalThis.__watsonReminderCheck())) === 0, 'the same heads-up fired twice')
+  // Closing the pill's note keeps it on the Notifications page.
+  await overlay.evaluate(() => window.watson.dismiss())
+  const home = await openHome()
+  try {
+    await goTab(home, 'Notifications')
+    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { timeout: 5000 })
+    assert(/Due in 3 hours/.test(await home.textContent('.tb-alert.rem')), 'no “Due in 3 hours” line')
+    await shot('190-reminder-headsup')
+    await winShot(home, '191-notifications-reminder')
+    // ✓ ticks it off in Reminders, and the heads-up goes with it.
+    await home.hover('.tb-alert.rem')
+    await home.click('.tb-alert.rem .tb-alert-done')
+    await home.waitForSelector('.tb-alert.rem', { state: 'detached', timeout: 5000 })
+    assert((await helper('/state')).reminderDone?.includes('Return the library books'), 'the reminder was not ticked off')
+    // A second one: × on the page puts it away for good (it never comes back on the next check).
+    const r2 = await overlay.evaluate((d) => window.watson.addTodayReminder('Pay the phone bill', undefined, d), due)
+    assert(r2.ok, 'second reminder')
+    await app.evaluate(() => globalThis.__watsonReminderCheck())
+    await home.waitForSelector('.tb-alert.rem:has-text("Pay the phone bill")', { timeout: 5000 })
+    await home.hover('.tb-alert.rem')
+    await home.click('.tb-alert.rem .tb-alert-x')
+    await home.waitForSelector('.tb-alert.rem', { state: 'detached', timeout: 5000 })
+    await app.evaluate(() => globalThis.__watsonReminderCheck())
+    await sleep(400)
+    assert(!(await home.$('.tb-alert.rem')), 'a dismissed heads-up came back')
+  } finally {
+    await home.close().catch(() => {})
+  }
+  return 'a heads-up on the pill 3 hours before; it stays on the Notifications page; ✓ ticks the reminder off and × puts it away'
 })
 
 await scenario('AirPods connecting: a quiet note on the resting pill (icon, Connected, battery); a notch never grows', async () => {

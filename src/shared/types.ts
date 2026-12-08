@@ -934,9 +934,13 @@ export type WatsonAPI = {
   /** A Mac app's own icon (Calendar, Outlook…) as a data URL, or undefined (not installed, tests). */
   appIcon: (name: AppMarkName) => Promise<string | undefined>
   /** Today's Notifications card: places seen (2 h) and the newest banners (memory only). */
-  alerts: () => Promise<{ sources: { id: string; label: string; kind: string; count: number; last: number; muted: boolean }[]; recent: { key: string; source: string; label: string; from: string; text: string; at: number; shown: boolean }[] }>
+  alerts: () => Promise<{ sources: { id: string; label: string; kind: string; count: number; last: number; muted: boolean }[]; recent: { key: string; source: string; label: string; from: string; text: string; at: number; shown: boolean; reminder?: { id: string; due: number } }[] }>
   alertIcon: (id: string) => Promise<string | null>
   openAlert: (key: string) => void
+  /** The Notifications page's ×: off the list (a reminder's heads-up for good). */
+  dismissAlert: (key: string) => void
+  /** The ✓ on a reminder's heads-up: ticks the reminder off. */
+  alertDone: (key: string) => Promise<{ ok: boolean; error?: string }>
   muteAlerts: (id: string, muted: boolean) => void
   todayCalendars: () => Promise<{ apple: { name: string; color: string }[]; feeds: CalendarFeedInfo[] }>
   /** Today's events from every calendar (the page filters them per view). */
