@@ -1,10 +1,31 @@
 // Interface sounds, synthesized with Web Audio so there are no audio files.
 // Soft and short, in the spirit of macOS system sounds.
 let ctx: AudioContext | null = null
+let rest: ReturnType<typeof setTimeout> | undefined
+
+// Opening the Mac's sound output (new AudioContext) blocks the page for ~0.7 s the first time: it froze the notch
+// right as it slid up to hide (the sleep chirp). So the context is made ahead of time, while the page is idle, and kept
+// suspended between sounds (resuming is asynchronous and costs nothing while silent).
+export function warmAudio() {
+  const make = () => {
+    if (ctx) return
+    try {
+      ctx = new AudioContext()
+      void ctx.suspend()
+    } catch {
+      ctx = null
+    }
+  }
+  if ('requestIdleCallback' in window) requestIdleCallback(make, { timeout: 4000 })
+  else setTimeout(make, 1500)
+}
 
 function audio(): AudioContext {
   if (!ctx) ctx = new AudioContext()
   if (ctx.state === 'suspended') void ctx.resume()
+  // Quiet again after a few seconds: a running context keeps the sound hardware busy.
+  clearTimeout(rest)
+  rest = setTimeout(() => void ctx?.suspend(), 4000)
   return ctx
 }
 

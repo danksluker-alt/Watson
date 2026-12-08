@@ -3299,6 +3299,89 @@ await scenario('Notch gallery: every resting state on Macs with and without a ca
   return `${Object.keys(out).length} states photographed`
 })
 
+await scenario('Song in the notch, hovered: Watson’s face and the agents glide to their places and back, and hiding keeps the song view', async () => {
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt'] }))
+  const away = () => overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+  const hover = () => overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+  // Every few ms for `ms`: where Watson's face is (each visible copy), the agents, and the island.
+  const sample = (ms) => overlay.evaluate((ms) => new Promise((done) => {
+    const rows = []
+    const t0 = performance.now()
+    const tick = () => {
+      const isl = document.querySelector('.island').getBoundingClientRect()
+      const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && Number(getComputedStyle(e).opacity) > 0.3 }
+      const faces = [...document.querySelectorAll('.island .mascot')].filter(seen).map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.left + r.width / 2 - (isl.left + isl.width / 2)) })
+      const doors = [...document.querySelectorAll('.island [data-door]')].filter(seen).map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.left + r.width / 2 - (isl.left + isl.width / 2)) })
+      rows.push({ t: Math.round(performance.now() - t0), faces, doors, w: Math.round(isl.width), top: Math.round(isl.top), peek: Boolean(document.querySelector('.notch-peek')) })
+      if (performance.now() - t0 < ms) setTimeout(tick, 8)
+      else done(rows)
+    }
+    tick()
+  }), ms)
+  const jumps = (rows, pick) => {
+    let worst = 0
+    for (let i = 1; i < rows.length; i++) {
+      const a = pick(rows[i - 1])
+      const b = pick(rows[i])
+      if (a != null && b != null) worst = Math.max(worst, Math.abs(a - b))
+    }
+    return worst
+  }
+  try {
+    await away()
+    await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Married Life', artist: 'Michael Giacchino' })
+    await overlay.waitForSelector('.notch-peek .peek-left', { timeout: 6000 })
+    await sleep(3200)
+    const restFace = (await sample(50))[0].faces
+    assert(restFace.length === 1 && Math.abs(restFace[0]) <= 2, `the face isn't alone in the centre at rest: ${JSON.stringify(restFace)}`)
+    const inRows = (await Promise.all([hover(), sample(1100)]))[1]
+    const outRows = (await Promise.all([away(), sample(1400)]))[1]
+    const file = path.join(shots, 'song-hover-motion.json')
+    fs.writeFileSync(file, JSON.stringify({ inRows, outRows }, null, 1))
+    for (const [name, rows] of [['hovering', inRows], ['letting go', outRows]]) {
+      const twice = rows.filter((r) => r.faces.length > 1)
+      assert(!twice.length, `${name}: Watson's face showed in two places at once (${twice.length} samples)`)
+      const gone = rows.filter((r) => r.faces.length === 0)
+      assert(gone.length <= 2, `${name}: Watson's face vanished for ${gone.length} samples`)
+      // One way only: the face may not set off in the wrong direction first.
+      const xs = rows.map((r) => r.faces[0]).filter((x) => x != null)
+      const end = xs.at(-1)
+      const back = Math.max(...xs.map((x) => (end > xs[0] ? xs[0] - x : x - xs[0])))
+      assert(back <= 2, `${name}: the face went ${back} px the wrong way before gliding`)
+      const noDoors = rows.filter((r) => r.doors.length < 2).length
+      assert(!noDoors, `${name}: your agents blinked out for ${noDoors} samples`)
+      const step = jumps(rows, (r) => r.faces[0])
+      assert(step <= 24, `${name}: the face jumped ${step} px between two samples`)
+      // How the island's shape changed: once (one smooth spring), not in two steps.
+      const widths = rows.map((r) => r.w)
+      const turns = widths.slice(2).filter((w, i) => Math.sign(widths[i + 2] - widths[i + 1]) !== 0 && Math.sign(widths[i + 2] - widths[i + 1]) !== Math.sign(widths[i + 1] - widths[i]) && Math.sign(widths[i + 1] - widths[i]) !== 0).length
+      assert(turns <= 1, `${name}: the island changed direction ${turns} times (${widths.join(',')})`)
+    }
+    const endFace = inRows.at(-1).faces[0]
+    assert(endFace > 0, `hovered, the face didn't move beside the agents: ${endFace}`)
+    // Hiding: the song view stays while the notch slides up, its width never changing.
+    await sleep(300)
+    const before = (await sample(30))[0]
+    await overlay.evaluate(() => { window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: 'longtask', buffered: false }) })
+    const hideRows = (await Promise.all([overlay.evaluate(() => window.watson.setSettings({ hidden: true })), sample(900)]))[1]
+    // Nothing may hold the page up while it slides (opening the sound output for the sleep chirp froze it for 0.7 s).
+    const long = await overlay.evaluate(() => window.__long)
+    assert(!long.some((ms) => ms > 120), `the page froze while hiding: ${long.join(', ')} ms`)
+    const slide = jumps(hideRows, (r) => r.top)
+    assert(slide <= 12, `the notch slid up in a jump of ${slide} px`)
+    fs.writeFileSync(path.join(shots, 'song-hide-motion.json'), JSON.stringify(hideRows, null, 1))
+    const changed = hideRows.filter((r) => Math.abs(r.w - before.w) > 1 || !r.peek)
+    assert(!changed.length, `the song view changed while hiding: ${JSON.stringify(changed[0])}`)
+    assert(hideRows.at(-1).top < before.top - 10, `the notch didn't slide up: ${before.top} → ${hideRows.at(-1).top}`)
+    return `hover ${inRows.length} samples, face ${restFace[0]} → ${endFace}; hide ${hideRows.length} samples`
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ hidden: false })).catch(() => {})
+    await helper('/nowPlaying', { app: 'spotify', state: 'stopped' }).catch(() => {})
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] }))
+  }
+})
+
 await scenario('Reminder heads-ups: a note before a reminder is due, kept on the Notifications page, gone once it is done', async () => {
   await reset()
   const pad = (n) => String(n).padStart(2, '0')

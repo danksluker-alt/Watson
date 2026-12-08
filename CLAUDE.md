@@ -2073,3 +2073,11 @@
   time), then `ONLY='website pictures' node tests/e2e/run.mjs` (stages each moment with the test seam `__watsonShow(patch)`
   on a fake camera notch, photographs the overlay/dashboard with that desktop behind them → screenshots/website/raw), then
   `python3 scripts/website/compose.py` → screen/ (2880×1800), macbook/ (framed, transparent) and closeup/. Skipped in normal runs.
+- Song + agents in the notch, hovered (e2e "Song in the notch, hovered…", samples every ~9 ms): the peek ends with `hoverLong`
+  (one change, not two) and holds while hiding (`veiled`; its bars stop). Watson's face and each agent are one element across
+  both places (`layoutId` `watson-face` / `door-<id>` while `doorTravel`, `layoutCrossfade={false}`), so they glide; the row
+  face sits outside the fading door-row, the door-row AnimatePresence is `popLayout` (a leaving row held its room a frame and
+  pushed the face 26 px), the song row's max-width is from the final width and `.pill.travel` drops the 0.3 s margin slide,
+  and the song view is pinned to its final width (stretching with the island moved their targets mid-glide). Sounds:
+  `warmAudio()` makes the AudioContext while idle and suspends it between sounds (`new AudioContext()` blocked the page
+  0.7 s: the sleep chirp froze the notch as it hid).

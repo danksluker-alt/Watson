@@ -31511,3 +31511,35 @@ button.tb-card.hg-card {
     transition: none;
   }
 }
+
+/* A hovered song: Watson's face sits just before the agents' row (outside it, so the row's fade never blurs him). The
+   same 6 pt between the song's words and him, and between him and the first agent, as between agents. */
+.pill.music-on .pill-core > .row-face {
+  margin-left: 6px;
+}
+.pill.music-on .pill-core > .door-row.after-face {
+  margin-left: -3px;
+}
+.pill-core > .row-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  overflow: visible;
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Face and agents gliding beside a song: the song's room for its controls is made at once, inside their glide (the 0.3 s
+   margin slide moved their target while they travelled: the face set off 4 pt the wrong way). */
+.pill.travel .pill-core {
+  transition: none;
+}
+/* The song view coming back with agents gliding into it: only the cover (and bars) fade in. One-shot. */
+.peek-left.cover-in {
+  animation: peek-left-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+@keyframes peek-left-in {
+  from {
+    opacity: 0;
+  }
+}

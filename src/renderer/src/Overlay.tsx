@@ -28,7 +28,7 @@ import { SongCover } from './components/Cover'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
-import { play } from './sounds'
+import { play, warmAudio } from './sounds'
 import { Blocks } from './widgets/Blocks'
 import { AgentMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
@@ -911,6 +911,8 @@ export function Overlay() {
   // The hover lift waits until the island has finished folding into the pill: closing with the
   // pointer on it (Discard, Send) used to puff it up 4% while it shrank.
   const [pillSettled, setPillSettled] = useState(true)
+  // The sound output is opened while idle, never in the middle of a motion (see warmAudio).
+  useEffect(() => warmAudio(), [])
   useEffect(() => {
     if (mode !== 'pill') return setPillSettled(false)
     const t = setTimeout(() => setPillSettled(true), 600)
@@ -982,8 +984,10 @@ export function Overlay() {
   const cx = s.layout.centerX / (s.layout.scale ?? 1)
   // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
   // the camera, the time right of it. Hovering it opens the full note.
-  // Not while hidden or handed over to the dashboard (its song bars would keep ticking unseen).
-  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hover && !s.arranging && !s.veiled && !s.homeAttached
+  // Not while handed over to the dashboard. It ends with the hover's own shape (`hoverLong`), so hovering a song is one
+  // change, not two (the peek used to end the instant the pointer arrived and the buttons came 0.2 s later), and it
+  // holds while the notch slides up into hiding (switching layouts mid-slide looked choppy); its bars stop meanwhile.
+  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hoverLong && !s.arranging && !s.homeAttached
   // A new song's title shows in the notch's centre for a moment (not on a real notch: that's the camera).
   const songTitle = peek && shown?.music && songShown === songKey && !(s.layout.housing ?? 0) ? shown.text : null
   const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && (!shown || peek)
@@ -1073,6 +1077,12 @@ export function Overlay() {
   const doorSize = Math.round((realNotch ? 22 : notchFace(nd.rest)) * 0.9)
   // A hovered song: Watson's face joins the agents' row (first) instead of stepping out of sight.
   const faceInRow = faceAside && face && partner && !peek
+  // With a song and your agents, the face in the notch's centre and the one in the agents' row are one face: it glides
+  // from one place to the other (and back) instead of fading out here and popping in there.
+  // The agents do the same between the song's right end and their row beside the song's words: each is one element
+  // (layoutId) that glides, and the rows swap at once around them instead of fading and blurring them.
+  const doorTravel = musicDoors && !reduceMotion
+  const faceTravel = musicDoors && partner && face && !reduceMotion ? 'watson-face' : undefined
   const doorExtra = musicDoors ? (doorAgents.length ? (doorAgents.length + (faceInRow ? 1 : 0)) * (doorSize + 6) + 10 : 0) : doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
   width += doorExtra
@@ -1207,7 +1217,7 @@ export function Overlay() {
         transition={
           veiled
             ? notch
-              ? { type: 'spring', visualDuration: 0.55, bounce: 0.08 }
+              ? { type: 'spring', visualDuration: 0.5, bounce: 0 }
               : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
             : notch && !growing && moveKind.current === 'open'
               ? // A notch closes in one smooth motion (width and depth together), no folding in two steps, settling softly.
@@ -1244,7 +1254,7 @@ export function Overlay() {
                   // Only the pill itself: Enter on one of its own buttons (dashboard, live, ×) must not also start the mic.
                   if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) window.watson.toggleListen()
                 }}
-                className={`pill${notch && circle && !wings ? ' rest-layer' : ''}${quick ? ' quick' : ''}${quick && realNotch && partner && circle && !peek ? ' wing-quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}`}
+                className={`pill${notch && circle && !wings ? ' rest-layer' : ''}${quick ? ' quick' : ''}${quick && realNotch && partner && circle && !peek ? ' wing-quick' : ''}${songTitle ? ' song-title' : ''}${!circle && shown?.tone === 'music' ? ' music-on' : ''}${!circle && shown?.agents?.length ? ' logos-on' : ''}${quick && !circle && shown?.tone === 'music' ? ' music-quick' : ''}${shown?.music && !shown.music.playing ? ' music-paused' : ''}${doorTravel ? ' travel' : ''}`}
                 {...hold.handlers}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -1279,11 +1289,16 @@ export function Overlay() {
                       key="peek"
                       className={`notch-peek${shown.quiet ? ' quiet' : ''}`}
                       aria-label={pillText}
-                      initial={{ opacity: 0, filter: 'blur(4px)' }}
+                      // With agents gliding into it, the song view is laid out at the notch's final width from the start
+                      // (stretching with the island, their place at its right end moved while they travelled there).
+                      style={doorTravel ? { inset: 'auto', top: 0, bottom: 0, left: '50%', width, marginLeft: -width / 2 } : undefined}
+                      // With agents gliding into it, the song view itself is there at once (its fade dimmed them on their
+                      // way); only the cover fades in (`.peek-left.cover-in`).
+                      initial={doorTravel ? false : { opacity: 0, filter: 'blur(4px)' }}
                       animate={{ opacity: 1, filter: 'blur(0px)', transition: { duration: 0.3, delay: 0.12, ease: EASE_OUT } }}
                       exit={{ opacity: 0, filter: 'blur(4px)', transition: { duration: 0.12 } }}
                     >
-                      <span className="peek-left">
+                      <span className={`peek-left${doorTravel ? ' cover-in' : ''}`}>
                         {shown.icon === 'headphones' ? (
                           <span className="pill-flash-icon headphones">
                             <BudsGlyph />
@@ -1292,7 +1307,7 @@ export function Overlay() {
                           <>
                             <SongCover app={shown.music.app} title={shown.music.title} last={s.lastSong} size={notch ? Math.min(18, nd.rest - 6) : 18} />
                             {/* With your agents at the right end, the bars sit beside the cover: one mark each side. */}
-                            {barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />}
+                            {barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion || s.veiled)} />}
                           </>
                         ) : shown.agents?.length ? (
                           shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
@@ -1315,7 +1330,7 @@ export function Overlay() {
                       </AnimatePresence>
                       {shown.music ? (
                         <span className="peek-right-music">
-                          {!barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion)} />}
+                          {!barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion || s.veiled)} />}
                           {/* Your agents at the notch's right end, after the bars: one click away while a song plays. */}
                           {/* They arrive like the wing's row leaves (it used to be a jump when a song started). */}
                           <AnimatePresence initial={false}>
@@ -1324,14 +1339,15 @@ export function Overlay() {
                                 key="peek-doors"
                                 className="door-row peek-doors"
                                 data-door-row
-                                initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
+                                initial={doorTravel ? false : { opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
                                 animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.06, ease: EASE_OUT } }}
-                                exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+                                exit={doorTravel ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
                               >
                                 {doorAgents.map((p) => (
-                                  <span key={p.id} data-door className="door-slot">
+                                  <motion.span key={p.id} data-door className="door-slot" layoutId={doorTravel ? `door-${p.id}` : undefined}
+                                    layoutCrossfade={false} transition={{ type: 'spring', visualDuration: 0.46, bounce: 0 }}>
                                     <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
-                                  </span>
+                                  </motion.span>
                                 ))}
                               </motion.span>
                             )}
@@ -1356,10 +1372,14 @@ export function Overlay() {
                   // A note's words keep one width, in points, from the island's resting width: hovering (wider) or letting go
                   // (narrowing back) never re-measures them, so nothing re-truncates or re-centres while the island moves.
                   // (A limit relative to the island's width this frame cut the words the instant the pointer came or went.)
-                  style={!circle && shown?.tone !== 'music' ? { maxWidth: Math.max(60, restWidth - 28) } : undefined}
+                  // A song's row likewise takes its room from the island's final width (the CSS used a share of the island as it grew,
+                  // which shifted Watson's face and the agents a few points the wrong way at the start of their glide).
+                  style={!circle && shown?.tone !== 'music' ? { maxWidth: Math.max(60, restWidth - 28) } : !circle ? { maxWidth: Math.max(60, width - (quick ? (shown?.music && !shown.music.playing ? 180 : 154) : 24)) } : undefined}
                 >
-                  {realNotch && peek ? null : (face && circle && !notch) || faceOnly ? (
+                  {realNotch && peek ? null : (face && circle && !notch) || (faceOnly && !faceInRow) ? (
                     <motion.span
+                      layoutId={faceTravel}
+                      layoutCrossfade={false}
                       {...(toDash ?? {})}
                       {...(faceDoor ?? {})}
                       className={`pill-orb pill-mark${toDash ? ' to-dash' : ''}${faceDoor ? ' face-door' : ''}`}
@@ -1526,43 +1546,47 @@ export function Overlay() {
                     return (
                       <>
                         {!partner && ends}
-                        <AnimatePresence initial={false}>
+                        {/* A hovered song: Watson's face takes the first place in the agents' row. It's the same face
+                            as the centre's (shared layoutId), so it glides there and back, untouched by the row's fade. */}
+                        {faceInRow && (
+                          <motion.span
+                            className="door-slot row-face"
+                            style={{ width: doorSize, height: doorSize }}
+                            layoutId={faceTravel}
+                      layoutCrossfade={false}
+                            initial={faceTravel && faceOnly ? false : { opacity: 0, scale: 0.6 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ type: 'spring', visualDuration: 0.46, bounce: 0 }}
+                            {...(faceDoor ?? {})}
+                          >
+                            <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={Math.round(doorSize / 0.9)} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} trick={faceTrick} />
+                          </motion.span>
+                        )}
+                        {/* popLayout: a leaving row steps out of the line at once (while it fades), so it never pushes
+                            Watson's face aside for a frame (letting go of a hovered song started the face 26 px off). */}
+                        <AnimatePresence initial={false} mode="popLayout">
                           {partner && !peek && (
                             <motion.span
                               key="doors"
-                              className={`door-row${realNotch ? ' wing' : ''}${arrange.lifted ? ' arranging' : ''}`}
+                              className={`door-row${faceInRow ? ' after-face' : ''}${realNotch ? ' wing' : ''}${arrange.lifted ? ' arranging' : ''}`}
                               data-door-row
-                              initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
+                              initial={doorTravel ? false : { opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
                               animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.06, ease: EASE_OUT } }}
-                              exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+                              exit={doorTravel ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
                             >
                               <AnimatePresence initial={false} mode="popLayout">
-                                {/* A hovered song moves Watson's face into this row, first of the faces, so it never vanishes. */}
-                                {faceInRow && (
-                                  <motion.span
-                                    key="watson-face"
-                                    className="door-slot row-face"
-                                    style={{ width: doorSize, height: doorSize }}
-                                    layout="position"
-                                    initial={{ opacity: 0, scale: 0.6, x: 10 }}
-                                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                                    exit={{ opacity: 0, scale: 0.6 }}
-                                    transition={{ type: 'spring', visualDuration: 0.36, bounce: 0.15 }}
-                                    {...(faceDoor ?? {})}
-                                  >
-                                    <Mascot finish={s.faceFinish ?? 'phosphor'} className="pill-face" mood={faceMood} size={Math.round(doorSize / 0.9)} modeColor={s.mode?.color ?? s.turnArea?.color} still={faceStill} trick={faceTrick} />
-                                  </motion.span>
-                                )}
                                 {doorAgents.map((p, i) => (
                                   <motion.span
                                     key={p.id}
                                     data-door
                                     className={`door-slot${arrange.lifted === p.id ? ' lifted' : ''}`}
                                     layout="position"
+                                    layoutId={doorTravel ? `door-${p.id}` : undefined}
+                                    layoutCrossfade={false}
                                     initial={{ opacity: 0, scale: 0.6 }}
                                     animate={{ opacity: 1, scale: 1 }}
                                     exit={{ opacity: 0, scale: 0.6 }}
-                                    transition={{ type: 'spring', visualDuration: 0.36, bounce: 0.15 }}
+                                    transition={{ type: 'spring', visualDuration: doorTravel ? 0.46 : 0.36, bounce: doorTravel ? 0 : 0.15 }}
                                   >
                                     <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
                                     {arrange.lifted && <span className="door-key">{i + 2}</span>}
