@@ -2097,3 +2097,9 @@
   Home.tsx: open 340 ms after 220 ms, fold 160 ms ease-out; CSS fades on `.home-main > *` are off there. Checked on the M1
   with `screencapture -R` bursts: the CSS fade ran in the page (computed opacity fell) but never reached the screen while
   the clip moved (cut-off words mid-fold). Every opening cancels a held `notch-page` fade first (any shape).
+- Website (`website/`: index.html, styles.css, app.js, img/): static, no build. The MacBook is drawn in CSS; its screen
+  stacks the 2880×1800 JPEGs in img/ (from screenshots/website/screen) and zooms per moment (`SCENES` in app.js: `zoom`,
+  origin top centre; ×1.3 under 700 px). Feature crops `img/f-*.jpg` are cut from the same screens. To refresh: run the
+  "website pictures" scene (now also 11-tuneup, 12-dashboard-automations, 13-dashboard-agents; `alertMode: 'off'` so a
+  sample reminder's heads-up never takes the notch), `compose.py`, then re-export the JPEGs. Preview: .claude/launch.json
+  "website" (python http.server 4173). Automation icons use `act-<action>` classes (a bare `ask` picked up `.ask`).

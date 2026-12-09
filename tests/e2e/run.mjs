@@ -8295,14 +8295,18 @@ await scenario('Website pictures: the notch, agents and the dashboard on a MacBo
   const gpt = { id: 'chatgpt', name: 'ChatGPT', mark: 'ChatGPT', tint: '#10A37F' }
   try {
     await reset()
-    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt', 'gemini'], mascot: true, hidden: false, clickOpens: 'type', homeGrid: [{ id: 'music', span: 1 }, { id: 'weather', span: 1 }, { id: 'clock', span: 1 }, { id: 'focus', span: 1 }, { id: 'agenda', span: 2 }, { id: 'reminders', span: 1 }, { id: 'news', span: 1 }] }))
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt', 'gemini'], mascot: true, hidden: false, clickOpens: 'type', alertMode: 'off', homeGrid: [{ id: 'music', span: 1 }, { id: 'weather', span: 1 }, { id: 'clock', span: 1 }, { id: 'focus', span: 1 }, { id: 'agenda', span: 2 }, { id: 'reminders', span: 1 }, { id: 'news', span: 1 }] }))
     await app.evaluate(() => globalThis.__watsonHousing(32, 185))
     await until(async () => ((await overlay.$$('.island .door-row .partner-door')).length === 3 ? true : null), 6000).catch(() => null)
     await sleep(800)
     await snap('01-notch-rest')
     // A song playing: its cover and bars on the left, your agents on the right.
+    // (No heads-up or notification in the way: the sample reminders come due during the run.)
+    await show({ alert: null, news: null, flash: null })
     await helper('/nowPlaying', { app: 'spotify', state: 'playing', title: 'Golden Hour', artist: 'JVKE' })
     await sleep(1800)
+    await show({ alert: null, news: null, flash: null })
+    await sleep(400)
     await snap('02-notch-music')
     await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
     await sleep(800)
@@ -8354,6 +8358,45 @@ await scenario('Website pictures: the notch, agents and the dashboard on a MacBo
     await snap('09-drop')
     await show({ dropTarget: false, dropHover: null, dropNear: 0 })
     await sleep(800)
+    // A Mac tune-up: what it found and what it can fix, nothing done without a click.
+    await show({
+      expanded: true,
+      panel: {
+        title: 'Mac health',
+        blocks: [
+          {
+            type: 'health',
+            data: {
+              id: 'site-health',
+              at: now,
+              findings: [
+                { id: 'cpu', icon: 'cpu', title: 'Chrome Helper is using 64% of the processor', detail: 'For the last 12 minutes', level: 'warn' },
+                { id: 'mem', icon: 'memory', title: 'Memory is tight', detail: '7.1 of 8 GB in use', level: 'warn' },
+                { id: 'disk', icon: 'disk', title: '38 GB free on your disk', detail: 'Plenty of room', level: 'ok' },
+                { id: 'trash', icon: 'trash', title: 'The Trash holds 4.2 GB', detail: '1,204 items', level: 'warn' },
+                { id: 'up', icon: 'uptime', title: 'Last restart 9 days ago', detail: 'A restart clears memory', level: 'ok' },
+              ],
+              fixes: [
+                { id: 'f1', kind: 'quit_app', title: 'Quit Chrome Helper', detail: 'Frees about 1.2 GB', recommended: true, app: 'Google Chrome' },
+                { id: 'f2', kind: 'empty_trash', title: 'Empty the Trash', detail: 'Frees 4.2 GB', recommended: true },
+                { id: 'f3', kind: 'clear_caches', title: 'Clear old app caches', detail: 'Frees 2.8 GB from apps that aren’t running', recommended: false },
+              ],
+            },
+          },
+        ],
+      },
+    })
+    await snap('11-tuneup')
+    await show({ panel: null, expanded: false })
+    await sleep(800)
+    // A few automations, so the Automations page has something to show.
+    for (const a of [
+      { action: 'ask', value: 'Give me my daily brief: weather, calendar and headlines', time: '07:30', repeat: 'weekdays', label: 'Morning brief' },
+      { action: 'dark_mode', time: '20:00', repeat: 'daily', label: 'Dark mode at night' },
+      { action: 'quit_app', value: 'Slack', time: '18:30', repeat: 'weekdays', label: 'Close Slack after work' },
+      { action: 'ask', value: 'Clean up my Desktop into folders', time: '17:00', repeat: 'weekends', label: 'Tidy the Desktop' },
+    ])
+      await overlay.evaluate((x) => window.watson.addAutomation(x), a)
     // The dashboard, part of the notch.
     const existing = app.windows().find((w) => w.url().includes('#home'))
     const opened = existing ? null : app.waitForEvent('window', { timeout: 10_000 })
@@ -8362,8 +8405,15 @@ await scenario('Website pictures: the notch, agents and the dashboard on a MacBo
     await home.waitForSelector('.home:not(.emerge)', { timeout: 10_000 })
     await sleep(1500)
     await snap('10-dashboard-today', home)
+    // Two more of its pages: automations, and the AI agents at their desks.
+    for (const [label, name] of [['Automations', '12-dashboard-automations'], ['AI agents', '13-dashboard-agents']]) {
+      await home.click(`.home-dock button[aria-label="${label}"]`)
+      await sleep(1600)
+      await snap(name, home)
+    }
     return `${manifest.length} moments photographed into ${raw}`
   } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ alertMode: 'on' })).catch(() => {})
     await app.evaluate(() => globalThis.__watsonHousing(0, 0)).catch(() => {})
     await show({ agentTalk: null, agentCall: null, callPick: null, dropTarget: false }).catch(() => {})
   }

@@ -4836,14 +4836,14 @@ html[data-view='home'] body {
   background: linear-gradient(135deg, #5e5ce6, rgb(var(--accent-rgb)));
 }
 
-.auto-icon.shut_down,
-.auto-icon.restart,
-.auto-icon.sleep {
+.auto-icon.act-shut_down,
+.auto-icon.act-restart,
+.auto-icon.act-sleep {
   background: linear-gradient(135deg, #ff375f, #ff9f0a);
 }
 
-.auto-icon.dark_mode,
-.auto-icon.sleep_display {
+.auto-icon.act-dark_mode,
+.auto-icon.act-sleep_display {
   background: linear-gradient(135deg, #3a3a6a, #5e5ce6);
 }
 

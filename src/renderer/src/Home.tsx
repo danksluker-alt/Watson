@@ -221,7 +221,7 @@ function Automations({ s }: { s: UIState | null }) {
           <div className="auto-list">
             {list.map((a) => (
               <div key={a.id} className={a.enabled ? 'auto-row' : 'auto-row off'}>
-                <div className={`auto-icon ${a.action}`}>
+                <div className={`auto-icon act-${a.action}`}>
                   <AutomationIcon a={a} />
                 </div>
                 <div className="auto-main">

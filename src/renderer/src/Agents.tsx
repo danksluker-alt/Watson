@@ -293,7 +293,6 @@ export function AgentsPage({ h, s, query }: { h: HistoryData; s: UIState | null;
         <div className="home-empty agents-empty">
           <div className={`empty-icon ${query ? 'search' : 'handoffs'}`}>{query ? <Search size={20} /> : <Sparkle size={20} />}</div>
           <p>{query ? 'No matches' : 'No hand-offs yet'}</p>
-          {!query && <small>Say “ask Claude…” or “ask ChatGPT and Grok…” and the answers land here.</small>}
         </div>
       )}
       {entries.length > 0 && !shown.length && (

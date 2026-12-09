@@ -34,6 +34,13 @@ Watson does the running around for you:
 - **Cheap.** The AIs do the heavy work on your own subscriptions; Watson only spends a small Haiku
   call to summarize or compare.
 
+## Website
+
+`website/` is a one-page site for Watson: an interactive MacBook that plays Watson's real moments (the notch, agents,
+the dashboard, automations, a Mac tune-up), then a section for each. Open it with any static server, for example
+`python3 -m http.server 4173 --directory website`, then http://localhost:4173. Its pictures come from the "Website
+pictures" test scene (see CLAUDE.md).
+
 ## Install
 
 You need a Mac with Apple Silicon (M1 or newer) and an Anthropic API key
