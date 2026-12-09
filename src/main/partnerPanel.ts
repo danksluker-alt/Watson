@@ -156,38 +156,76 @@ const ASK_SCAN = `(() => {
   const busy = ${BUSY}
   const all = [...document.querySelectorAll('button, [role="button"]')].filter((b) => vis(b) && !b.disabled && !b.closest('nav, aside, header, [role="navigation"]'))
   const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].filter(vis)
-  const inDialog = dialogs.length ? all.filter((b) => dialogs[dialogs.length - 1].contains(b)) : []
+  const dialog = dialogs[dialogs.length - 1]
+  const inDialog = dialog ? all.filter((b) => dialog.contains(b)) : []
   const pool = inDialog.length ? inDialog : all
   const yes = pool.filter((b) => allow.test(name(b)) && name(b).length <= 40)
   const no = pool.filter((b) => deny.test(name(b)) && name(b).length <= 40)
-  const newest = () => [...document.querySelectorAll('[data-message-author-role="assistant"], .font-claude-response, .font-claude-message, [data-testid="assistant-message"], message-content, .agent-message')].filter(vis).pop()
-  const linesOf = (el) => (el ? (el.innerText || '') : '').split('\\n').map((s) => s.trim()).filter(Boolean).slice(-14)
+  const newest = () => [...document.querySelectorAll('[data-message-author-role="assistant"], .font-claude-response, .font-claude-message, [data-testid="assistant-message"], message-content, .agent-message, [data-is-streaming]')].filter(vis).pop()
+  const split = (t) => (t || '').split('\\n').map((s) => s.trim()).filter(Boolean)
+  const linesOf = (el) => split(el ? el.innerText : '').slice(-14)
+  const textLen = (el, btns) => { let n = (el.innerText || '').replace(/\\s+/g, ' ').length; for (const b of btns) n -= name(b).length + 1; return n }
   if (yes.length && no.length) {
     let group = yes[yes.length - 1].parentElement
     for (let i = 0; group && i < 6 && !no.some((x) => group.contains(x)); i++) group = group.parentElement
+    const gb = group ? [...group.querySelectorAll('button, [role="button"]')].filter(vis) : [...yes, ...no]
+    // The card the buttons sit in: climbed until it holds some words besides the buttons (Claude's agent mode draws its
+    // buttons in a bare row), never into the whole page.
     let ctx = group
-    for (let i = 0; ctx && i < 3 && (ctx.innerText || '').replace(/\\s+/g, ' ').length < 40; i++) ctx = ctx.parentElement
-    const buttons = group ? [...group.querySelectorAll('button, [role="button"]')].filter(vis).map(name) : [...yes, ...no].map(name)
+    for (let i = 0; ctx && ctx.parentElement && i < 8 && textLen(ctx, gb) < 60; i++) {
+      const up = ctx.parentElement
+      if ((up.innerText || '').length > 4000 || up === document.body) break
+      ctx = up
+    }
+    // What is drawn just above them (the request it is asking about): the nearest earlier block with words, read up the
+    // tree but never at the page's top level (old chat) and never for a dialog (it says it all itself).
+    const above = []
+    for (let el = group, i = 0; !inDialog.length && el && el.parentElement && el.parentElement !== document.body && i < 8 && !above.length; el = el.parentElement, i++) {
+      for (let sib = el.previousElementSibling; sib && !above.length; sib = sib.previousElementSibling) {
+        if (!vis(sib) || sib.matches('nav, aside, header, [role="navigation"]')) continue
+        above.push(...split(sib.innerText).slice(-6))
+      }
+    }
+    const labelled = dialog ? ['aria-labelledby', 'aria-describedby'].flatMap((a) => (dialog.getAttribute(a) || '').split(/\\s+/)).map((id) => id && document.getElementById(id)).filter(Boolean).flatMap((el) => split(el.innerText)) : []
+    const buttons = gb.map(name)
     // The agent's newest message too: the question and what led to it are usually there, not by the buttons.
     const msg = newest()
-    const own = msg && !(ctx && msg.contains(ctx)) ? linesOf(msg) : []
-    return { busy, lines: [...own, ...linesOf(ctx)], near: linesOf(ctx), buttons: buttons.filter(Boolean).slice(0, 8) }
+    const own = msg && !(ctx && msg.contains(ctx)) && !(ctx && ctx.contains(msg)) ? linesOf(msg) : []
+    const near = [...labelled, ...linesOf(ctx)]
+    const seen = new Set()
+    const lines = [...own, ...above, ...near].filter((l) => !seen.has(l) && seen.add(l))
+    return { busy, lines, near, buttons: buttons.filter(Boolean).slice(0, 8) }
   }
   return { busy, lines: linesOf(newest()), buttons: [] }
 })()`
 
-/** Presses the agent's own button with exactly this label, only if the same question still shows (else nothing). */
-const askPress = (label: string, question: string) => `(() => {
+/**
+ * Presses the agent's own button with exactly this label, only while the same ask still shows: the label sits in a row
+ * with every one of the ask's buttons, and the question it was read with (when it was read from the page) is still on
+ * the page. Pressed like a hand would (pointer down/up, then click), since some pages act on pointer events.
+ */
+const askPress = (label: string, buttons: string[], question: string) => `(() => {
   const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && !el.closest('[aria-hidden="true"]') }
   const name = (b) => (b.innerText || b.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()
   const flat = (s) => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase()
-  const q = flat(${JSON.stringify(question)}).replace(/…$/, '')
+  const q = flat(${JSON.stringify(question)}).replace(/…$/, '').slice(0, 80)
   const label = ${JSON.stringify(label)}
-  const btns = [...document.querySelectorAll('button, [role="button"]')].filter((b) => vis(b) && !b.disabled && name(b) === label)
+  const want = ${JSON.stringify(buttons)}
+  if (q && !flat(document.body.innerText).includes(q)) return 'gone'
+  const btns = [...document.querySelectorAll('button, [role="button"]')].filter((b) => vis(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && name(b) === label)
   for (const b of btns) {
     let p = b.parentElement
-    for (let i = 0; p && i < 9; i++, p = p.parentElement) {
-      if (flat(p.innerText).includes(q.slice(0, 80))) { b.click(); return 'pressed' }
+    for (let i = 0; p && i < 8; i++, p = p.parentElement) {
+      const names = [...p.querySelectorAll('button, [role="button"]')].filter(vis).map(name)
+      if (!want.every((w) => names.includes(w))) continue
+      const r = b.getBoundingClientRect()
+      const at = { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 }
+      b.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true }))
+      b.dispatchEvent(new MouseEvent('mousedown', at))
+      b.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
+      b.dispatchEvent(new MouseEvent('mouseup', at))
+      b.click()
+      return 'pressed'
     }
   }
   return 'gone'
@@ -629,11 +667,11 @@ export class PartnerPanel {
    * Presses the agent's own button (exactly that label) in its page, only while the same question still shows there.
    * 'gone': the page or the question isn't there any more, so nothing was pressed.
    */
-  async pressAsk(id: string, label: string, question: string): Promise<'pressed' | 'gone'> {
+  async pressAsk(id: string, label: string, buttons: string[], question: string): Promise<'pressed' | 'gone'> {
     const pg = this.pages.get(id)
     const wc = pg?.view.webContents
     if (!pg || !wc || wc.isDestroyed()) return 'gone'
-    const r = await wc.executeJavaScript(askPress(label, question), true).catch(() => 'gone')
+    const r = await wc.executeJavaScript(askPress(label, buttons, question), true).catch(() => 'gone')
     if (r === 'pressed') {
       // The key stays: buttons still fading out on the next scan mustn't raise the same question again.
       // It carries on: the watcher sees it working (its Stop button) and tells you when it's done.

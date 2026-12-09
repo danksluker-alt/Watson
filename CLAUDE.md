@@ -2131,3 +2131,11 @@
   feature lists: a 2–4 word title each), ribbons of drawn notch notes, AI logos orbiting Watson. Logos in
   `website/img/logos` (simple-icons CC0, OpenAI/Grok from AgentMark). Don't reuse a class name across sections (`.ring`
   was both the timer ring and the orbit's rings).
+- Agents' asks, made clear and pressable (Dec 9; a Duet ask showed only "It is asking for your OK." and Approve said "isn't
+  showing any more"): `ASK_SCAN` climbs from a bare button row to the card holding words (≥60 chars, ≤4000), reads the
+  nearest earlier block above it (never at body level, never for a dialog) and a dialog's aria-labelledby/-describedby.
+  `classifyPageAsk` prefers the asking words by the buttons, then the agent's own message; hints are only short (<40)
+  non-asking lines. `okLine` = the header's plain line (`summary`, amber `.at-summary`): "Wants to upload resume.pdf…"
+  (trailing "before I…" dropped) or from the go-ahead ("Yes, tailor it" → "Needs your OK to tailor it"); with no words
+  at all the question is that line and `guessed: true`. `askPress(label, buttons, question)` presses when the label sits in
+  one row with all the ask's buttons and the question (unless guessed) is anywhere on the page, with pointer events + click.

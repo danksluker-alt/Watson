@@ -34,7 +34,7 @@ export type AgentAsk = {
   reminded?: boolean
 }
 
-export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string; /** Its whole newest message, for "More". */ message?: string }
+export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string; /** Its whole newest message, for "More". */ message?: string; /** One plain line: what the go-ahead does ("Wants to upload resume.pdf"). */ summary?: string; /** No question was found on the page: `question` is Watson's own words, never checked against the page. */ guessed?: boolean }
 
 const ALLOW = /^(allow|always allow|approve|allow once|allow always|allow for this (chat|session|conversation))\b/i
 const DENY = /^(deny|don'?t allow|do not allow|decline|reject)\b/i
@@ -333,13 +333,13 @@ export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idl
     // The words right by the buttons are often only their hints ("Sends it as your reply"): the question is looked for in
     // the agent's own message first, and the hints are used only when that has none.
     const near = (input.near ?? []).map(flat).filter((l) => l && !isButton(l)).map(withoutHowTo).filter(Boolean)
-    const hint = (l: string) => near.includes(l) && !/\?\s*$/.test(l)
-    const own = lines.filter((l) => !hint(l))
     const asks = (l: string) => /\b(allow|permission|approve|wants? to|would like to|access|upload|sign|submit|confirm|continue|proceed|share|send|pay)\b/i.test(l) && l.length <= 300
+    const hint = (l: string) => near.includes(l) && l.length < 40 && !/\?\s*$/.test(l) && !asks(l)
+    const own = lines.filter((l) => !hint(l))
     const qOf = (pool: string[]) => [...pool].reverse().find((l) => /\?\s*$/.test(l) && l.length <= 300) ?? [...pool].reverse().find(asks)
-    // Its own message's last line before any words by the buttons (those are hints: "Sends it as your reply" was once
-    // read as a request to send).
-    const q = qOf(own) ?? own[own.length - 1] ?? qOf(near) ?? near[0]
+    // The words right by its buttons when they ask (a permission card, a dialog), else its own message's last asking line
+    // before any hints there ("Sends it as your reply" was once read as a request to send).
+    const q = qOf(near.filter((l) => !hint(l))) ?? qOf(own) ?? own[own.length - 1] ?? near[0]
     // What came just before the question in the same message (up to three lines, ~360 characters).
     const at = q ? own.lastIndexOf(q) : -1
     const before = at > 0 ? own.slice(Math.max(0, at - 3), at) : []
@@ -349,9 +349,28 @@ export function classifyPageAsk(input: { lines: string[]; buttons: string[]; idl
     // Everything it says there: its message and the words by the buttons (never the buttons or how-to-answer hints).
     const all = lines.filter((l, i) => lines.indexOf(l) === i)
     const message = clip(all.join('\n'), 2400)
-    return { kind: 'approval', question: clip(q ?? 'It is asking for your OK.', 260), buttons, ...(command ? { command } : {}), ...(context ? { context } : {}), ...(all.length > 1 ? { message } : {}) }
+    const summary = okLine(q, buttons)
+    const question = q ? clip(q, 260) : `${summary}.`
+    return { kind: 'approval', question, buttons, summary, ...(q ? {} : { guessed: true }), ...(command ? { command } : {}), ...(context ? { context } : {}), ...(all.length && message !== question ? { message } : {}) }
   }
   if (!input.idle) return null
   const read = classifyAsk({ lines })
   return read && read.kind !== 'approval' && read.kind !== 'file' ? read : null
+}
+
+/**
+ * One plain line saying what the agent's go-ahead does, for the card's header: from its question ("Can I upload
+ * resume.pdf to jobs.acme.com?" → "Wants to upload resume.pdf to jobs.acme.com"), else from its go-ahead button
+ * ("Yes, tailor it" → "Needs your OK to tailor it", "Upload" → "Needs your OK to upload", "Allow" → "Needs your permission").
+ */
+export function okLine(question: string | undefined, buttons: string[]): string {
+  const tidy = (t: string) => clip(t.replace(/\s+/g, ' ').replace(/[\s,.;:!?]+$/, '').trim(), 90)
+  const q = (question ?? '').replace(/\s+/g, ' ').trim()
+  const wants = q.match(/\b(?:wants?|would like|needs?|is (?:about|trying|ready)) to ((?:[^.?!]|\.(?=\S)){3,140})/i) ?? q.match(/\b(?:may|can|could|shall|should) I ((?:[^.?!]|\.(?=\S)){3,140})\?/i) ?? q.match(/\b(?:allow|let) (?:me|it|claude|grok|chatgpt|gemini|the agent) to ((?:[^.?!]|\.(?=\S)){3,140})/i)
+  if (wants) return `Wants to ${tidy(wants[1].replace(/^(?:go ahead and|please)\s+/i, '').replace(/,?\s+(?:before|after|so that|so|because|since|when|while|if|once|unless)\s+(?:I|we|it|you)\b.*$/i, ''))}`
+  const go = buttons.find((b) => WEB_ALLOW.test(b)) ?? ''
+  const rest = go.replace(/^(?:yes|ok(?:ay)?|sure|go ahead|confirm)\b[\s,!:-]*/i, '').trim()
+  if (rest && !/^(?:allow|always allow|allow once|approve|accept|agree|grant|ok|okay)\b/i.test(rest)) return `Needs your OK to ${tidy(rest.charAt(0).toLowerCase() + rest.slice(1))}`
+  if (/^(?:allow|always allow|allow once|approve|grant)\b/i.test(go)) return 'Needs your permission'
+  return 'Needs your OK'
 }

@@ -31648,3 +31648,10 @@ button.tb-card.hg-card {
 .pill-label.unread .pill-agents {
   overflow: visible;
 }
+/* An agent's ask: the header says in plain words what the go-ahead does. */
+.at-title small.at-summary {
+  color: #ffcf7a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

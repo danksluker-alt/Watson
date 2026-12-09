@@ -2299,6 +2299,8 @@ function agentAsked(id: string, read: AskRead | null) {
   const ask = {
     kind: read.kind,
     question: clean(read.question),
+    ...(read.summary ? { summary: clean(read.summary) } : {}),
+    ...(read.guessed ? { guessed: true } : {}),
     ...(read.context ? { context: clean(read.context) } : {}),
     ...(read.message ? { message: withoutSecrets(read.message).trim() } : {}),
     ...(read.buttons?.length ? { buttons: read.buttons.map(clean) } : {}),
@@ -2309,10 +2311,10 @@ function agentAsked(id: string, read: AskRead | null) {
   if (t?.id === id && t.ask?.hash === hash) return
   setAgentTalk({ id, name: p.name, mark: p.mark, tint: p.tint, step: 'asking', asked: t?.id === id ? t.asked : '', ask: { ...ask, hash }, at: Date.now(), open: false })
   unreadOf[id] = (unreadOf[id] ?? 0) + 1
-  lastOf[id] = { text: `Needs you · ${ask.question}`.slice(0, 140), at: Date.now() }
+  lastOf[id] = { text: `${ask.summary ?? 'Needs you'} · ${ask.question}`.slice(0, 140), at: Date.now() }
   syncPartnerState()
   if (getSettings().hidden && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
-    const n = new Notification({ title: `${p.name} needs you`, body: ask.question, silent: false })
+    const n = new Notification({ title: `${p.name} · ${ask.summary ?? 'needs you'}`, body: ask.question, silent: false })
     n.on('click', () => {
       if (store.state.agentTalk?.ask?.hash === hash) agentTalkAction('open')
       else togglePartner(id)
@@ -2574,7 +2576,7 @@ function agentTalkAction(what: string, arg?: unknown, hash?: unknown) {
     if (!ask || t.step !== 'asking' || hash !== ask.hash || !label) return
     if (ask.buttons?.includes(label)) {
       setAgentTalk({ ...t, step: 'working', asked: label, ask: undefined, at: Date.now() })
-      void partnerPanel.pressAsk(id, label, ask.question).then((r) => {
+      void partnerPanel.pressAsk(id, label, ask.buttons, ask.guessed ? '' : ask.question).then((r) => {
         console.log(`[watson] personal agent ask answered (${r})`)
         const now = store.state.agentTalk
         if (r === 'gone' && now?.id === id && now.step === 'working') setAgentTalk({ ...now, step: 'failed', why: `That question isn’t showing in ${t.name} any more, so nothing was pressed.` })

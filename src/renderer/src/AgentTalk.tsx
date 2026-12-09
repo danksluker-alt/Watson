@@ -65,7 +65,9 @@ export function AgentTalkView({ s }: { s: UIState }) {
         </button>
         <span className="at-title">
           <b>{t.name}</b>
-          <small className={busy ? 'at-shimmer' : undefined}>{STATUS[t.step]}</small>
+          <small className={busy ? 'at-shimmer' : ask?.summary && !ask.guessed ? 'at-summary' : undefined} title={ask?.summary}>
+            {ask?.summary && !ask.guessed ? ask.summary : STATUS[t.step]}
+          </small>
         </span>
         {listening ? (
           <span className="at-wave" aria-hidden>

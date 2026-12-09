@@ -1555,7 +1555,7 @@ export interface AgentTalk {
    * It waits on you (step 'asking'): a permission with its own buttons (pressed in its page, only while the same question
    * still shows: `hash`), a pick among options, a yes/no, or a question to answer in words.
    */
-  ask?: { kind: import('./agentAsk').AskKind; question: string; context?: string; message?: string; buttons?: string[]; options?: string[]; command?: string; hash: string }
+  ask?: { kind: import('./agentAsk').AskKind; question: string; summary?: string; guessed?: boolean; context?: string; message?: string; buttons?: string[]; options?: string[]; command?: string; hash: string }
   /** What you said (or typed) to it. */
   asked: string
   /** It needs you to sign in (the notch shows a Sign in button). */

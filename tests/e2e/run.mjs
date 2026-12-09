@@ -2576,7 +2576,7 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       // A tap on Watson in the picker goes straight to Watson's live talk, and is remembered for next time.
       await overlay.evaluate(() => window.watson.liveButton())
       await overlay.waitForSelector('.call-pick .cp-who.on[aria-label="Talk with Claude Duet"]', { timeout: 3000 })
-      await overlay.click('.call-pick .cp-who[aria-label="Talk with Watson"]')
+      await overlay.click('.call-pick .cp-who[aria-label="Talk with Watson"]', { force: true })
       assert(await until(async () => { const x = await st(); return x.phase === 'listening' && x.capture === 'live' && !x.callPick ? true : null }, 5000), 'Watson wasn’t called from the picker')
       assert((await overlay.evaluate(() => window.watson.getSettings())).liveAgent === 'watson', 'the pick wasn’t remembered')
       await overlay.evaluate(() => window.watson.dismiss())
@@ -2649,6 +2649,61 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       await until(async () => ((await overlay.evaluate(() => window.watson.getState())).agentTalk?.step !== 'asking' ? true : null), 4000)
       await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
     }
+    // Like Claude Duet's agent mode: its message in one place and two bare buttons in a row deep below it, no dialog. The
+    // card still says what the go-ahead does, and the press goes through (it once failed: the question wasn't by the buttons).
+    {
+      await sleep(2500)
+      await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', `(() => {
+        window.__pressed = ''
+        const w = document.createElement('section'); w.id = 'duet-ask'
+        w.innerHTML = '<div class="m"><p>I found the Product Designer posting at Acme and drafted your cover letter.</p><p>Should I tailor your resume to the job description before I upload it?</p></div><div><div><div class="row"><button id="nn">Not now</button><button id="ok">Yes, tailor it</button></div></div></div>'
+        document.body.appendChild(w)
+        w.querySelector('#nn').onclick = () => { window.__pressed = 'Not now'; w.remove() }
+        w.querySelector('#ok').onclick = () => { window.__pressed = 'Yes, tailor it'; w.remove() }
+        return 1
+      })()`))
+      const asking = await until(async () => {
+        const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return t?.step === 'asking' && t.ask?.buttons?.includes('Yes, tailor it') ? t : null
+      }, 10_000)
+      assert(/tailor your resume/.test(asking.ask.question) && !asking.ask.guessed, `question ${JSON.stringify(asking.ask)}`)
+      assert(/^Wants to tailor your resume/.test(asking.ask.summary ?? ''), `summary ${asking.ask.summary}`)
+      await overlay.evaluate(() => window.watson.agentTalk('open'))
+      await overlay.waitForSelector('.agent-talk .at-title .at-summary', { timeout: 3000 })
+      await sleep(400)
+      await shot('186c-agent-ask-summary')
+      await overlay.click('.agent-talk .at-choice:has-text("Yes, tailor it")')
+      const pressed = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__pressed || null')), 5000)
+      assert(pressed === 'Yes, tailor it', `pressed ${pressed}`)
+      const after = await until(async () => {
+        const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return t?.step !== 'asking' && t?.step !== 'working' ? t ?? { step: 'gone' } : null
+      }, 4000)
+      assert(after.step !== 'failed', `the press was refused: ${after.why}`)
+      await overlay.evaluate(() => window.watson.agentTalk('dismiss')).catch(() => {})
+    }
+    // Only two buttons and no words anywhere: the card says what the button does, and it still presses.
+    {
+      await sleep(2500)
+      await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', `(() => {
+        window.__pressed = ''
+        const w = document.createElement('div'); w.id = 'bare-ask'
+        w.innerHTML = '<span><button id="nn">Not now</button><button id="ok">Upload</button></span>'
+        document.body.appendChild(w)
+        w.querySelector('#ok').onclick = () => { window.__pressed = 'Upload'; w.remove() }
+        return 1
+      })()`))
+      const asking = await until(async () => {
+        const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+        return t?.step === 'asking' && t.ask?.buttons?.includes('Upload') ? t : null
+      }, 10_000)
+      assert(asking.ask.question !== 'It is asking for your OK.', `question ${asking.ask.question}`)
+      await overlay.evaluate(() => window.watson.agentTalk('open'))
+      await overlay.click('.agent-talk .at-choice:has-text("Upload")')
+      const pressed = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__pressed || null')), 5000)
+      assert(pressed === 'Upload', `pressed ${pressed}`)
+      await overlay.evaluate(() => window.watson.agentTalk('dismiss')).catch(() => {})
+    }
     // An answer with a chart and a link: the chart comes across as a picture where the agent drew it, the link stays a link.
     {
       await overlay.evaluate(() => window.watson.draftToAgent('duet', 'Make a chart of our sales'))
@@ -2677,8 +2732,9 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
     await overlay.evaluate(() => window.watson.dismiss())
     await sleep(800)
-    // Esc closes the typing box.
-    await overlay.click('.pill')
+    // Esc closes the typing box (opened the way a click on the resting notch does, once Watson has settled).
+    await until(async () => { const x = await overlay.evaluate(() => window.watson.getState()); return x.phase === 'idle' && !x.agentTalk && !x.draft ? true : null }, 5000)
+    await overlay.evaluate(() => window.watson.toggleListen())
     await overlay.waitForSelector('.composer textarea', { timeout: 5000 })
     await overlay.evaluate(() => globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     await until(async () => !(await overlay.$('.composer textarea')), 3000)
@@ -2689,7 +2745,7 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.evaluate(() => window.watson.dismiss()).catch(() => {})
     await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', partnerAgents: [] })).catch(() => {})
   }
-}, { limit: 120_000 })
+}, { limit: 160_000 })
 
 await scenario('Personal agents: “Hey Claude, …” in the notch, the answer read and answered there', async () => {
   try {

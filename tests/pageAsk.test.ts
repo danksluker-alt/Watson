@@ -62,3 +62,30 @@ test('"Sends it as your reply" under the buttons is never the question, and the 
   const q = classifyPageAsk({ lines: ['I can restart the two jobs that stopped.', 'Sends it as your reply'], near: ['Sends it as your reply'], buttons: ['Not now', 'Yes, restart them'], idle: true })
   assert.equal(q?.question, 'I can restart the two jobs that stopped.')
 })
+
+test('an ask with no words around it still says what the go-ahead does, and is never checked against the page', async () => {
+  const { okLine } = await import('../src/shared/agentAsk.ts')
+  const r = classifyPageAsk({ lines: [], near: [], buttons: ['Not now', 'Yes, tailor it'], idle: false })
+  assert.equal(r?.question, 'Needs your OK to tailor it.')
+  assert.equal(r?.guessed, true)
+  assert.equal(okLine('Can I upload resume.pdf to jobs.acme.com?', ['Upload', 'Cancel']), 'Wants to upload resume.pdf to jobs.acme.com')
+  assert.equal(okLine('', ['Allow', 'Deny']), 'Needs your permission')
+  assert.equal(okLine(undefined, ['Upload', 'Not now']), 'Needs your OK to upload')
+  assert.equal(okLine('Grok wants to send the email to Dana.', ['Send', 'Cancel']), 'Wants to send the email to Dana')
+})
+
+test('a question read from the page gets a summary and stays checkable', () => {
+  const r = classifyPageAsk({ lines: ['I drafted a cover letter for the Acme role.', 'Should I tailor it to the job post before submitting?'], near: [], buttons: ['Not now', 'Yes, tailor it'], idle: false })
+  assert.equal(r?.question, 'Should I tailor it to the job post before submitting?')
+  assert.equal(r?.guessed, undefined)
+  assert.equal(r?.summary, 'Wants to tailor it to the job post before submitting')
+  assert.equal(r?.context, 'I drafted a cover letter for the Acme role.')
+})
+
+test('the headline drops a trailing "before I…" clause and keeps the line that led up to the question', () => {
+  const r = classifyPageAsk({ lines: ['I found the posting at Acme and drafted your cover letter.', 'Should I tailor your resume to the job description before I upload it?'], near: ['I found the posting at Acme and drafted your cover letter.', 'Should I tailor your resume to the job description before I upload it?'], buttons: ['Not now', 'Yes, tailor it'], idle: false })
+  assert.equal(r?.summary, 'Wants to tailor your resume to the job description')
+  assert.equal(r?.context, 'I found the posting at Acme and drafted your cover letter.')
+  const hint = classifyPageAsk({ lines: ['Can I send the draft to Dana?', 'Sends it as your reply'], near: ['Sends it as your reply'], buttons: ['Confirm', 'Cancel'], idle: false })
+  assert.equal(hint?.question, 'Can I send the draft to Dana?')
+})
