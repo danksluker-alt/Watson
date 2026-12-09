@@ -8,6 +8,13 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- The moving light behind everything: three soft colour fields, a grid floor and a little grain. -->
+  <div class="sky" aria-hidden="true">
+    <i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
+    <div class="floor-grid"></div>
+    <div class="grain"></div>
+  </div>
+
   <header class="nav">
     <a class="brand" href="#top" aria-label="Watson">
       <span class="face" aria-hidden="true"><i></i><i></i></span>
@@ -15,9 +22,8 @@
     </a>
     <nav>
       <a href="#demo">Demo</a>
+      <a href="#moments">Moments</a>
       <a href="#agents">Agents</a>
-      <a href="#dashboard">Dashboard</a>
-      <a href="#automations">Automations</a>
       <a href="#private">Privacy</a>
     </nav>
     <a class="btn small" href="#get">Get Watson</a>
@@ -25,26 +31,53 @@
 
   <main id="top">
     <section class="hero">
-      <p class="eyebrow">For MacBooks with Apple silicon</p>
+      <p class="pill-tag"><span class="dot"></span> For MacBooks with Apple silicon</p>
       <h1>Your Mac’s assistant<br /><span class="grad">lives in the notch.</span></h1>
-      <p class="lede">Talk to Watson and it runs your Mac. When something needs real thinking, it hands it to Claude, ChatGPT or Gemini — and brings the answer back to the notch.</p>
+      <p class="lede">Talk to it. It runs your Mac — and hands the hard thinking to the AI you already use.</p>
       <div class="cta">
         <a class="btn" href="#get">Get Watson</a>
         <a class="btn ghost" href="#demo">See it work <span aria-hidden="true">↓</span></a>
       </div>
+      <div class="works">
+        <span>Works with</span>
+        <img src="img/logos/claude.svg" alt="Claude" title="Claude" />
+        <img src="img/logos/chatgpt.svg" alt="ChatGPT" title="ChatGPT" />
+        <img src="img/logos/gemini.svg" alt="Gemini" title="Gemini" />
+        <img src="img/logos/grok.svg" alt="Grok" title="Grok" />
+        <img src="img/logos/perplexity.svg" alt="Perplexity" title="Perplexity" />
+      </div>
     </section>
 
-    <!-- The demo: a MacBook whose screen plays Watson's real moments. -->
+    <!-- The demo: a MacBook in 3D whose screen plays Watson's real moments, with real panels floating around it. -->
     <section class="demo" id="demo" aria-label="Interactive demo">
-      <div class="mac" id="mac">
-        <div class="lid">
-          <div class="screen" id="screen" tabindex="0" aria-live="polite">
-            <div class="stage" id="stage"></div>
-            <div class="glare" aria-hidden="true"></div>
+      <div class="scene3d" id="scene3d">
+        <div class="rig" id="rig">
+          <div class="halo" aria-hidden="true"></div>
+          <div class="mac" id="mac">
+            <div class="lid">
+              <div class="screen" id="screen" tabindex="0" aria-live="polite">
+                <div class="stage" id="stage"></div>
+                <div class="glare" aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="deck" aria-hidden="true">
+              <div class="keys"></div>
+              <div class="pad"></div>
+            </div>
+            <div class="shadow" aria-hidden="true"></div>
+          </div>
+
+          <!-- Real Watson panels, floating at different depths. -->
+          <figure class="sat s-answer" data-depth="1.0"><img src="img/cut/answer.webp" alt="" /></figure>
+          <figure class="sat s-call" data-depth="1.4"><img src="img/cut/call.webp" alt="" /></figure>
+          <figure class="sat s-asks" data-depth="1.2"><img src="img/cut/asks.webp" alt="" /></figure>
+          <div class="sat s-notch" data-depth="1.7" aria-hidden="true">
+            <div class="notch n-music"><span class="cover"></span><span class="eq"><i></i><i></i><i></i><i></i></span><span class="nt">Golden Hour</span></div>
+          </div>
+          <div class="sat s-notch2" data-depth="1.5" aria-hidden="true">
+            <div class="notch n-agent"><img src="img/logos/grok.svg" alt="" /><span class="nt"><b>Grok</b> · 2 new</span><span class="ndot"></span></div>
           </div>
         </div>
-        <div class="base" aria-hidden="true"><span class="lip"></span></div>
-        <div class="floor" aria-hidden="true"></div>
       </div>
 
       <div class="caption" id="caption">
@@ -52,113 +85,113 @@
         <h2 id="capTitle"></h2>
         <p id="capText"></p>
       </div>
-
       <div class="scenes" id="scenes" role="tablist" aria-label="Choose a moment"></div>
-      <p class="demo-hint">Click a moment, tap the screen, or use ← →</p>
     </section>
 
-    <section class="strip">
-      <div><b>One notch.</b><span>Everything starts where your camera is.</span></div>
-      <div><b>Your agents.</b><span>Claude, ChatGPT, Gemini — side by side.</span></div>
-      <div><b>Your Mac.</b><span>Apps, files, music, calendar, reminders.</span></div>
-      <div><b>Your OK.</b><span>Nothing is sent or deleted without it.</span></div>
-    </section>
+    <!-- Moments: one look at each, no list. -->
+    <section class="moments" id="moments">
+      <header class="sec-head">
+        <p class="pill-tag">Little moments</p>
+        <h2>A lot happens<br /><span class="grad">in a little notch.</span></h2>
+      </header>
 
-    <section class="feature" id="agents">
-      <div class="copy">
-        <p class="eyebrow">Connect your AI agents</p>
-        <h2>Ask any agent.<br />The answer lands in the notch.</h2>
-        <p>Pick the agents you already use. Say <q>Hey Claude, plan a weekend in Lisbon</q> or press <kbd>⌥2</kbd>, and Watson types it into that agent’s own chat in the background. You keep working; the answer arrives in the notch.</p>
-        <ul class="ticks">
-          <li>When an agent needs your OK, its exact question shows with its own buttons.</li>
-          <li>Start a voice call with an agent, and switch between agents mid-call.</li>
-          <li>Drop a screenshot on the notch and ask about it.</li>
-        </ul>
+      <div class="bento">
+        <article class="tile t-big hue-violet" data-tilt>
+          <div class="tile-art"><img src="img/cut/answer.webp" alt="Claude’s answer, a weekend plan for Lisbon, open in the notch" loading="lazy" /></div>
+          <div class="tile-cap"><b>Ask any agent.</b><span>The answer lands here.</span></div>
+        </article>
+        <article class="tile hue-amber" data-tilt>
+          <div class="tile-art"><img src="img/cut/asks.webp" alt="Claude asks before reserving a table" loading="lazy" /></div>
+          <div class="tile-cap"><b>Asks first.</b><span>Its buttons, your tap.</span></div>
+        </article>
+        <article class="tile hue-teal" data-tilt>
+          <div class="tile-art stack"><img src="img/cut/pick.webp" alt="Pick who to call" loading="lazy" /><img src="img/cut/call.webp" alt="A live call with ChatGPT" loading="lazy" /></div>
+          <div class="tile-cap"><b>Call an agent.</b><span>Hands-free.</span></div>
+        </article>
+        <article class="tile t-wide hue-rose" data-tilt>
+          <div class="tile-art"><img src="img/cut/today.webp" alt="The dashboard grown out of the notch" loading="lazy" /></div>
+          <div class="tile-cap"><b>Your day, unfolded.</b><span>From the notch, and back.</span></div>
+        </article>
+        <article class="tile t-wide hue-blue" data-tilt>
+          <div class="tile-art live">
+            <div class="hey">
+              <span class="face huge" aria-hidden="true"><i></i><i></i></span>
+              <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="said">“Hey Watson, remind me at 5”</span>
+            </div>
+          </div>
+          <div class="tile-cap"><b>Just say it.</b><span>Heard on your Mac.</span></div>
+        </article>
+        <article class="tile t-wide hue-indigo" data-tilt>
+          <div class="tile-art"><img src="img/cut/drop.webp" alt="Dropping a file on the notch" loading="lazy" /></div>
+          <div class="tile-cap"><b>Drop it on the notch.</b><span>Ask, or shelve it.</span></div>
+        </article>
+        <article class="tile t-tall hue-sky" data-tilt>
+          <div class="tile-art"><img src="img/cut/weather.webp" alt="A weather answer with a forecast card" loading="lazy" /></div>
+          <div class="tile-cap"><b>Answers you can see.</b><span>Said and shown.</span></div>
+        </article>
+        <article class="tile t-tall hue-green" data-tilt>
+          <div class="tile-art"><img src="img/cut/tuneup.webp" alt="Mac health: what’s slowing the Mac down" loading="lazy" /></div>
+          <div class="tile-cap"><b>Keeps it fast.</b><span>Fixes what you tick.</span></div>
+        </article>
+        <article class="tile t-wide hue-plum" data-tilt>
+          <div class="tile-art live">
+            <div class="clock" aria-hidden="true">
+              <div class="notch n-timer"><span class="ring"></span><span class="led" id="led">24:59</span></div>
+              <div class="notch n-buds"><span class="buds"></span><span class="nt">AirPods</span><span class="bars"><i></i><i></i><i></i><i class="off"></i></span></div>
+            </div>
+          </div>
+          <div class="tile-cap"><b>Glanceable.</b><span>Timers, music, AirPods.</span></div>
+        </article>
+        <article class="tile t-wide hue-ember" data-tilt>
+          <div class="tile-art"><img src="img/cut/automations.webp" alt="Automations: routines and schedules" loading="lazy" /></div>
+          <div class="tile-cap"><b>Routines on autopilot.</b><span>Set up by voice.</span></div>
+        </article>
       </div>
-      <figure class="shot tilt-l">
-        <img src="img/f-agents.jpg" alt="Claude Duet’s answer — a weekend plan for Lisbon — open in the notch" loading="lazy" />
-        <img class="inset" src="img/f-call.jpg" alt="A live voice call with ChatGPT in the notch" loading="lazy" />
-      </figure>
     </section>
 
-    <section class="feature flip" id="dashboard">
-      <div class="copy">
-        <p class="eyebrow">The notch & dashboard</p>
-        <h2>It unfolds from the notch<br />and folds right back.</h2>
-        <p>At rest, Watson is a quiet face in your notch, with your agents beside it. Open the dashboard and your day is there: up next, reminders, weather, music, news and what your AIs are working on.</p>
-        <ul class="ticks">
-          <li>Calendar, reminders, notifications, clipboard and a file shelf — one dock.</li>
-          <li>Arrange the widgets by holding and dragging, like on your iPhone.</li>
-          <li>Hide Watson and it slips into the edge until you need it.</li>
-        </ul>
+    <!-- The notch's little notes, drifting by in 3D. -->
+    <section class="ribbons" aria-label="Notes the notch shows">
+      <div class="ribbon-tilt">
+        <div class="ribbon" id="ribbonA"></div>
+        <div class="ribbon rev" id="ribbonB"></div>
       </div>
-      <figure class="shot tilt-r">
-        <img src="img/f-dashboard.jpg" alt="Watson’s dashboard unfolded from the notch: music, weather, calendar, reminders, news" loading="lazy" />
-      </figure>
     </section>
 
-    <section class="feature" id="practical">
-      <div class="copy">
-        <p class="eyebrow">Makes things practical</p>
-        <h2>Say it once.<br />Watson does the Mac part.</h2>
-        <p>Weather, timers, music, messages, reminders and calendar events — Watson uses your Mac’s own apps, so the answer is right and nothing has to leave your computer.</p>
-        <div class="says">
-          <span>“Remind me to call the bank tomorrow at 5”</span>
-          <span>“Play Golden Hour on Spotify”</span>
-          <span>“Text Sam I’m running ten minutes late”</span>
-          <span>“What’s on my calendar this afternoon?”</span>
-          <span>“Read this PDF and tell me what to watch for”</span>
+    <!-- Agents: Watson in the middle, your AIs in orbit. -->
+    <section class="agents" id="agents">
+      <div class="orbit" aria-hidden="true">
+        <div class="orb-ring r1"></div>
+        <div class="orb-ring r2"></div>
+        <div class="carousel" id="carousel">
+          <img src="img/logos/claude.svg" alt="" />
+          <img src="img/logos/chatgpt.svg" alt="" />
+          <img src="img/logos/gemini.svg" alt="" />
+          <img src="img/logos/grok.svg" alt="" />
+          <img src="img/logos/perplexity.svg" alt="" />
         </div>
+        <span class="face giant"><i></i><i></i></span>
       </div>
-      <figure class="shot tilt-l">
-        <img src="img/f-practical.jpg" alt="Watson answering a weather question with a forecast card" loading="lazy" />
-      </figure>
-    </section>
-
-    <section class="feature flip" id="automations">
-      <div class="copy">
-        <p class="eyebrow">Automations</p>
-        <h2>Your routines,<br />on autopilot.</h2>
-        <p>A morning brief when you say good morning. Dark mode at eight. Slack closed after work. Set them up by voice — <q>every weekday at 7:30, give me my brief</q> — or in two clicks.</p>
-        <ul class="ticks">
-          <li>Routines run on a phrase; schedules run on time.</li>
-          <li>Messages can be sent later, approved now.</li>
-          <li>Each one is a switch: off in a click.</li>
-        </ul>
+      <div class="agents-copy">
+        <p class="pill-tag">Your agents</p>
+        <h2>Every AI you use.<br /><span class="grad">One notch.</span></h2>
+        <p class="lede">“Hey Claude…” or <kbd>⌥2</kbd> — it types into that agent’s own chat in the background. You keep working.</p>
       </div>
-      <figure class="shot tilt-r">
-        <img src="img/f-automations.jpg" alt="The Automations page: a daily brief routine and scheduled automations" loading="lazy" />
-      </figure>
-    </section>
-
-    <section class="feature" id="tuneup">
-      <div class="copy">
-        <p class="eyebrow">Keeps your Mac fast</p>
-        <h2>“Why is my Mac slow?”<br />Now you’ll know.</h2>
-        <p>Watson checks what’s using your processor and memory, how full your disk is, and what’s piling up in the Trash and caches. It explains it in plain words and fixes only what you tick.</p>
-        <ul class="ticks">
-          <li>Tidy a messy Desktop into folders — with undo.</li>
-          <li>Plan your week around what’s already on your calendar.</li>
-        </ul>
-      </div>
-      <figure class="shot tilt-l narrow">
-        <img src="img/f-tuneup.jpg" alt="Mac health: three things slowing the Mac down and suggested fixes" loading="lazy" />
-      </figure>
     </section>
 
     <section class="private" id="private">
-      <p class="eyebrow">Private by design</p>
-      <h2>Helpful, not nosy.</h2>
-      <div class="cards">
-        <article><b>Your OK first</b><p>Anything that sends, deletes, buys or publishes waits for you to approve it.</p></article>
-        <article><b>Hears you on your Mac</b><p>Speech is recognized on device. Screenshots go to a model only when you ask it to look.</p></article>
-        <article><b>Keys stay locked</b><p>Your keys live in the Mac’s secure storage, and secrets are masked before anything leaves.</p></article>
-        <article><b>Light on budget</b><p>Small, fast models by default — or use your Claude plan.</p></article>
+      <h2>Helpful, <span class="grad">not nosy.</span></h2>
+      <div class="chips">
+        <span><i class="ic ic-ok"></i>Your OK first</span>
+        <span><i class="ic ic-ear"></i>Hears you on device</span>
+        <span><i class="ic ic-key"></i>Keys stay locked</span>
+        <span><i class="ic ic-leaf"></i>Light on budget</span>
       </div>
     </section>
 
     <section class="get" id="get">
-      <span class="face big" aria-hidden="true"><i></i><i></i></span>
+      <div class="get-glow" aria-hidden="true"></div>
+      <span class="face giant" aria-hidden="true"><i></i><i></i></span>
       <h2>Meet Watson.</h2>
       <p>Your Mac, your agents, one notch.</p>
       <a class="btn" href="#demo">Watch the demo again</a>

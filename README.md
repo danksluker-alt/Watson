@@ -36,8 +36,9 @@ Watson does the running around for you:
 
 ## Website
 
-`website/` is a one-page site for Watson: an interactive MacBook that plays Watson's real moments (the notch, agents,
-the dashboard, automations, a Mac tune-up), then a section for each. Open it with any static server, for example
+`website/` is a one-page site for Watson: a 3D MacBook (it tilts with the pointer and straightens as you scroll) whose
+screen plays Watson's real moments, with real panels floating around it over a moving glow; then picture tiles that tilt
+under the pointer, the notch's little notes drifting by, and your AIs orbiting Watson. Open it with any static server, for example
 `python3 -m http.server 4173 --directory website`, then http://localhost:4173. Its pictures come from the "Website
 pictures" test scene (see CLAUDE.md).
 
