@@ -60,22 +60,26 @@
                 <div class="glare" aria-hidden="true"></div>
               </div>
             </div>
+            <div class="hinge" aria-hidden="true"></div>
             <div class="deck" aria-hidden="true">
-              <div class="keys"></div>
+              <div class="spk l"></div>
+              <div class="keys" id="keys"></div>
+              <div class="spk r"></div>
               <div class="pad"></div>
+              <div class="scoop"></div>
             </div>
             <div class="shadow" aria-hidden="true"></div>
           </div>
 
-          <!-- Real Watson panels, floating at different depths. -->
-          <figure class="sat s-answer" data-depth="1.0"><img src="img/cut/answer.webp" alt="" /></figure>
-          <figure class="sat s-call" data-depth="1.4"><img src="img/cut/call.webp" alt="" /></figure>
-          <figure class="sat s-asks" data-depth="1.2"><img src="img/cut/asks.webp" alt="" /></figure>
-          <div class="sat s-notch" data-depth="1.7" aria-hidden="true">
-            <div class="notch n-music"><span class="cover"></span><span class="eq"><i></i><i></i><i></i><i></i></span><span class="nt">Golden Hour</span></div>
+          <!-- Real Watson panels as Watson draws them in pill style: floating islands, rounded all round. -->
+          <figure class="sat s-answer" data-depth="1.0"><img src="img/cut/island-answer.webp" alt="" /></figure>
+          <figure class="sat s-call" data-depth="1.4"><img src="img/cut/island-call.webp" alt="" /></figure>
+          <figure class="sat s-asks" data-depth="1.2"><img src="img/cut/island-asks.webp" alt="" /></figure>
+          <div class="sat s-pill" data-depth="1.7" aria-hidden="true">
+            <div class="notch isl"><span class="cover"></span><span class="nt"><b>Golden Hour</b> <small>JVKE</small></span><span class="face"><i></i><i></i></span></div>
           </div>
-          <div class="sat s-notch2" data-depth="1.5" aria-hidden="true">
-            <div class="notch n-agent"><img src="img/logos/grok.svg" alt="" /><span class="nt"><b>Grok</b> · 2 new</span><span class="ndot"></span></div>
+          <div class="sat s-pill2" data-depth="1.5" aria-hidden="true">
+            <div class="notch isl"><span class="unread"><img src="img/logos/grok.svg" alt="" /><i></i></span><span class="nt"><b>Grok</b> · Found 3 flights under $400</span><span class="face"><i></i><i></i></span></div>
           </div>
         </div>
       </div>
@@ -105,7 +109,7 @@
           <div class="tile-cap"><b>Asks first.</b><span>Its buttons, your tap.</span></div>
         </article>
         <article class="tile hue-teal" data-tilt>
-          <div class="tile-art stack"><img src="img/cut/pick.webp" alt="Pick who to call" loading="lazy" /><img src="img/cut/call.webp" alt="A live call with ChatGPT" loading="lazy" /></div>
+          <div class="tile-art stack"><img src="img/cut/island-pick.webp" alt="Pick who to call" loading="lazy" /><img src="img/cut/island-call.webp" alt="A live call with ChatGPT" loading="lazy" /></div>
           <div class="tile-cap"><b>Call an agent.</b><span>Hands-free.</span></div>
         </article>
         <article class="tile t-wide hue-rose" data-tilt>

@@ -344,7 +344,8 @@ kbd {
   --w: min(900px, 80vw);
   width: var(--w);
   perspective: 2200px;
-  perspective-origin: 50% 20%;
+  /* Seen from a little above, like a product photo, so the keyboard reads. */
+  perspective-origin: 50% -60%;
   margin: 10px auto calc(var(--w) * 0.2);
 }
 .rig {
@@ -374,20 +375,23 @@ kbd {
 }
 .lid {
   position: relative;
-  padding: calc(var(--w) * 0.017) calc(var(--w) * 0.017) calc(var(--w) * 0.026);
-  border-radius: calc(var(--w) * 0.033) calc(var(--w) * 0.033) calc(var(--w) * 0.008) calc(var(--w) * 0.008);
-  background: #0b0b0d;
+  /* A MacBook Pro's bezel: thin and even on three sides, a little more at the bottom. */
+  padding: calc(var(--w) * 0.0125) calc(var(--w) * 0.0125) calc(var(--w) * 0.019);
+  border-radius: calc(var(--w) * 0.03) calc(var(--w) * 0.03) calc(var(--w) * 0.007) calc(var(--w) * 0.007);
+  background: #070708;
   box-shadow:
-    inset 0 0 0 1px #34343a,
-    inset 0 0 0 calc(var(--w) * 0.003) #131316,
-    0 0 0 1px rgba(0, 0, 0, 0.6);
+    inset 0 0 0 calc(var(--w) * 0.0032) #aeb0b6,
+    inset 0 0 0 calc(var(--w) * 0.0044) #4a4b50,
+    inset 0 0 0 calc(var(--w) * 0.006) #111113,
+    0 0 0 1px rgba(0, 0, 0, 0.5);
   transform-origin: 50% 100%;
   transform: rotateX(-82deg);
   transition: transform 1.8s var(--ease);
   transform-style: preserve-3d;
 }
 .mac.open .lid {
-  transform: rotateX(-4deg);
+  /* Open a little past upright, the way a MacBook usually sits. */
+  transform: rotateX(12deg);
 }
 /* The back of the lid, so a closed lid is aluminium, not a hole. */
 .lid::after {
@@ -434,18 +438,33 @@ kbd {
   background: linear-gradient(calc(110deg + var(--gl, 0deg)), rgba(255, 255, 255, 0.1) 0%, transparent 30%, transparent 70%, rgba(255, 255, 255, 0.04));
   pointer-events: none;
 }
-/* The keyboard deck lies flat in front of the lid. */
+/* The hinge: the dark band you see between the screen and the keyboard. */
+.hinge {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: calc(100% - var(--w) * 0.004);
+  height: calc(var(--w) * 0.011);
+  border-radius: 0 0 calc(var(--w) * 0.006) calc(var(--w) * 0.006);
+  background: linear-gradient(180deg, #0c0c0d, #2c2d31 55%, #141416);
+  transform: translateZ(1px);
+}
+/* The keyboard deck lies flat in front of the lid: brushed aluminium. */
 .deck {
   position: absolute;
-  left: -7%;
-  right: -7%;
+  left: -1.5%;
+  right: -1.5%;
   top: 100%;
   height: calc(var(--w) * 0.66);
   transform-origin: 50% 0;
   transform: rotateX(90deg);
-  border-radius: 6px 6px calc(var(--w) * 0.04) calc(var(--w) * 0.04);
-  background: linear-gradient(180deg, #a9abb1 0%, #c9cacf 30%, #d7d8dc 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  border-radius: 6px 6px calc(var(--w) * 0.035) calc(var(--w) * 0.035);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 .9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23b)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #9fa1a7 0%, #c4c6cb 22%, #d6d7db 70%, #cfd0d4 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08);
   transform-style: preserve-3d;
 }
 .deck::after {
@@ -455,34 +474,92 @@ kbd {
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(var(--w) * 0.02);
+  height: calc(var(--w) * 0.018);
   transform-origin: 50% 100%;
   transform: rotateX(-90deg);
   border-radius: 0 0 calc(var(--w) * 0.02) calc(var(--w) * 0.02);
-  background: linear-gradient(180deg, #b4b5ba, #77787d);
+  background: linear-gradient(180deg, #c9cace, #8b8c91 70%, #6c6d72);
+}
+/* The little scoop in the front edge that lifts the lid. */
+.scoop {
+  position: absolute;
+  left: 44%;
+  right: 44%;
+  bottom: 0;
+  height: 2.2%;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: linear-gradient(180deg, #a4a6ab, #c3c4c8);
+  box-shadow: inset 0 2px 2px rgba(0, 0, 0, 0.18);
 }
 .keys {
   position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 7%;
+  left: 14.5%;
+  right: 14.5%;
+  top: 6%;
   height: 46%;
-  border-radius: 8px;
-  background:
-    repeating-linear-gradient(90deg, transparent 0 calc(100% / 15 - 3px), #2b2c30 0 calc(100% / 15)),
-    repeating-linear-gradient(0deg, transparent 0 calc(100% / 6 - 3px), #2b2c30 0 calc(100% / 6)),
-    #121215;
-  box-shadow: inset 0 0 0 3px #2b2c30, inset 0 0 18px rgba(120, 110, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--w) * 0.0032);
+  padding: calc(var(--w) * 0.004);
+  border-radius: calc(var(--w) * 0.006);
+  background: #17171a;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.krow {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--w) * 0.0032);
+}
+.krow.fn {
+  flex: 0.6;
+}
+.krow i {
+  flex: var(--k, 1) 1 0;
+  border-radius: calc(var(--w) * 0.0022);
+  background: linear-gradient(180deg, #1e1e21, #0b0b0c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+}
+.krow i.touch {
+  background: radial-gradient(circle, #222226 50%, #0b0b0c 54%);
+}
+.krow .arrows {
+  flex: 3 1 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: calc(var(--w) * 0.0016);
+}
+.krow .arrows i:first-child {
+  grid-column: 2;
+}
+.krow .arrows i:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+/* Speaker grilles either side of the keyboard. */
+.spk {
+  position: absolute;
+  top: 6%;
+  height: 46%;
+  width: 9.5%;
+  background: radial-gradient(circle, rgba(30, 30, 34, 0.75) 0.9px, transparent 1.3px) 0 0 / 5px 5px;
+  opacity: 0.8;
+}
+.spk.l {
+  left: 3%;
+}
+.spk.r {
+  right: 3%;
 }
 .pad {
   position: absolute;
-  left: 32%;
-  right: 32%;
-  top: 60%;
-  height: 33%;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #c3c4c9, #cdced3);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  left: 29%;
+  right: 29%;
+  top: 57%;
+  height: 37%;
+  border-radius: calc(var(--w) * 0.01);
+  background: linear-gradient(180deg, #c7c8cc, #d2d3d7);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1), inset 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 .shadow {
   position: absolute;
@@ -553,20 +630,44 @@ kbd {
 .s-asks img {
   animation-delay: -4s;
 }
-.s-notch {
+.s-pill {
   --z: 180px;
   --ty: 10deg;
   left: -6%;
   top: 76%;
 }
-.s-notch2 {
+.s-pill2 {
   --z: 200px;
   --ty: -8deg;
-  left: 10%;
-  top: 4%;
+  left: 6%;
+  top: 2%;
 }
-.s-notch2 .notch {
+.s-pill2 .notch {
   animation-delay: -2.5s;
+}
+/* A pill note as Watson's pill style draws it: what it's about, the words, Watson's face at the end. */
+.notch.isl {
+  height: 44px;
+  gap: 10px;
+  padding: 0 9px 0 10px;
+  font-size: 13.5px;
+}
+.notch.isl .face {
+  margin-left: 4px;
+}
+.unread {
+  position: relative;
+  display: inline-flex;
+}
+.unread i {
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #0a84ff;
+  box-shadow: 0 0 0 2px #000;
 }
 
 /* ——— Notch notes (drawn, not pictures) ——— */
@@ -1304,12 +1405,16 @@ footer {
     top: -14%;
     width: 52%;
   }
-  .s-notch {
+  .s-pill {
     display: none;
   }
-  .s-notch2 {
-    left: 4%;
-    top: -16%;
+  .s-pill2 {
+    left: 3%;
+    top: -14%;
+    zoom: 0.74;
+  }
+  .s-call {
+    display: none;
   }
   .bento {
     grid-template-columns: 1fr;

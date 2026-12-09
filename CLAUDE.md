@@ -2139,3 +2139,12 @@
   (trailing "before I…" dropped) or from the go-ahead ("Yes, tailor it" → "Needs your OK to tailor it"); with no words
   at all the question is that line and `guessed: true`. `askPress(label, buttons, question)` presses when the label sits in
   one row with all the ask's buttons and the question (unless guessed) is anywhere on the page, with pointer events + click.
+- Website, round 3 (Dec 9): the screens are WebP on a real photo wallpaper (`scripts/website/wallpapers/night-peaks.jpg`,
+  Unsplash). Pipeline after compose.py: `python3 scripts/website-cuts.py` (cuts from screenshots/website/screen, the plain
+  gradient desktop), `python3 scripts/website/islands.py` (cut/island-*.webp: the same notch panels as Watson's pill style
+  draws them, rounded all round, no shoulders or camera band; used wherever a panel floats free), then
+  `python3 scripts/website/rewallpaper.py scripts/website/wallpapers/night-peaks.jpg screenshots/website/screen website/img`
+  (rebuilds desktop.py's gradient and mattes Watson's pixels onto the photo). Floating notes in the hero are pills
+  (`.notch.isl`: what it's about · words · Watson's face, like pill.tsx), never notch shapes. The MacBook is seen from
+  above (`perspective-origin: 50% -60%`, lid open at 12°): aluminium lid edge, hinge, real key rows built in app.js
+  (`KEY_ROWS`), speaker grilles, trackpad, front scoop.

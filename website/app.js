@@ -28,7 +28,7 @@ const cap = { kicker: document.getElementById('capKicker'), title: document.getE
 
 const pics = SCENES.map((s, i) => {
   const img = new Image()
-  img.src = `img/${s.img}.jpg`
+  img.src = `img/${s.img}.webp`
   img.alt = s.title
   img.decoding = 'async'
   if (i > 1) img.loading = 'lazy'
@@ -184,6 +184,19 @@ setInterval(() => {
   led.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
   led.parentElement.querySelector('.ring').style.setProperty('--p', `${((left / (25 * 60)) * 100).toFixed(1)}%`)
 }, 1000)
+
+// ——— The MacBook's keyboard: its real rows, key widths in units. ———
+const KEY_ROWS = [
+  [1.5, ...Array(12).fill(1), 'touch'],
+  [...Array(13).fill(1), 1.5],
+  [1.5, ...Array(12).fill(1), 1],
+  [1.8, ...Array(11).fill(1), 1.8],
+  [2.35, ...Array(10).fill(1), 2.35],
+  [1, 1, 1, 1.25, 5, 1.25, 1, 'arrows'],
+]
+document.getElementById('keys').innerHTML = KEY_ROWS.map((row, r) => `<div class="krow${r ? '' : ' fn'}">${row
+  .map((k) => (k === 'touch' ? '<i class="touch"></i>' : k === 'arrows' ? '<span class="arrows"><i></i><i></i><i></i><i></i></span>' : `<i style="--k:${k}"></i>`))
+  .join('')}</div>`).join('')
 
 // ——— Ribbons: the notch's notes. ———
 const logo = (k) => `<img src="img/logos/${k}.svg" alt="" />`
