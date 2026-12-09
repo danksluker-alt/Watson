@@ -634,6 +634,8 @@ export function HomePage() {
   const tabR = st ? notchCorners(notchBase(st.layout)).rest : 14
   useLayoutEffect(() => {
     const el = homeRef.current
+    // Every opening starts from a visible page (a fold's fade holds the page at 0 until then, whatever the shape is now).
+    if (el && shape.anim.kind === 'emerge') for (const f of el.querySelector('.home-main')?.getAnimations() ?? []) if (f.id === 'notch-page') f.cancel()
     if (!el || !notchShape || !shape.anim.kind) return
     for (const a of el.getAnimations()) if (a.id === 'notch-shape') a.cancel()
     const to = shape.anim.kind === 'fold' && shape.anim.to ? shape.anim.to : tabW
@@ -648,6 +650,18 @@ export function HomePage() {
     a.id = 'notch-shape'
     // Opened: the clip goes (the panel's own rounded corners take over). Folded: it stays folded until it's shown again.
     if (shape.anim.kind === 'emerge') a.onfinish = () => a.cancel()
+    // The page fades the same way (on the graphics layer, literal numbers): a CSS fade on its children ran in the page
+    // but never reached the screen while the clip moved, so the fold showed cut-off words and cards.
+    const main = el.querySelector<HTMLElement>('.home-main')
+    if (main) {
+      for (const f of main.getAnimations()) if (f.id === 'notch-page') f.cancel()
+      const f =
+        shape.anim.kind === 'emerge'
+          ? main.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 1 : 340, delay: reduce ? 0 : 220, easing: 'cubic-bezier(0.33, 0, 0.2, 1)', fill: 'both' })
+          : main.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 1 : 160, easing: 'cubic-bezier(0.2, 0, 0.4, 1)', fill: 'forwards' })
+      f.id = 'notch-page'
+      if (shape.anim.kind === 'emerge') f.onfinish = () => f.cancel()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shape.anim, notchShape])
   return (

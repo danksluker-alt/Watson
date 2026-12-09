@@ -2093,3 +2093,7 @@
   fold at 60 fps, ≤2 late frames, no long tasks. The fold's page fade is 0.16 s (ease-out) so the shape folds as one black
   piece. The News headline dims on hover (no underline). e2e "Live voice: weather" and "Dashboard in the notch" fail when
   run after "Click opens dictation"/hand-offs at HEAD~ too; each passes alone.
+- Notch panel page fade = WAAPI on `.home-main` (id `notch-page`, literal opacity keyframes) started with the clip in
+  Home.tsx: open 340 ms after 220 ms, fold 160 ms ease-out; CSS fades on `.home-main > *` are off there. Checked on the M1
+  with `screencapture -R` bursts: the CSS fade ran in the page (computed opacity fell) but never reached the screen while
+  the clip moved (cut-off words mid-fold). Every opening cancels a held `notch-page` fade first (any shape).

@@ -30250,10 +30250,11 @@ button.tb-card.hg-card {
     home-h 0.62s 0.06s cubic-bezier(0.6, 0, 0.3, 1) reverse both,
     home-w 0.52s 0.18s cubic-bezier(0.6, 0, 0.3, 1) reverse both;
 }
-/* The page is gone (mostly within 0.1 s) before the shape moves much: the fold reads as one clean black piece, never cut-off
-   words and the edge of a card sliding under it. */
-.home-frame[data-attached='notch'] > .home.fold > .home-main > * {
-  animation: home-content-fade-out 0.16s cubic-bezier(0.2, 0, 0.4, 1) both;
+/* Part of the notch, the page's fade in and out is a WAAPI animation on .home-main started with the clip (Home.tsx): the CSS
+   fades on its children never reached the screen while the clip moved. */
+.home-frame[data-attached='notch'] > .home.fold > .home-main > *,
+.home-frame[data-attached='notch'] > .home.emerge > .home-main > * {
+  animation: none;
 }
 .home-frame[data-attached='notch'].fold .home-tab {
   animation: home-tab-fold-notch 0.3s 0.4s cubic-bezier(0.6, 0, 0.3, 1) both;
