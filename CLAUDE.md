@@ -2119,6 +2119,15 @@
   filming (`screencapture -v`, frames pulled with AVAssetImageGenerator).
 - A personal agent's unread message (`PartnerDoorState.unread`) stays on the notch as a `chat` note (`unread-<id>-<n>`)
   once its own 9 s note has gone, only while nothing else (song included) is there; a tap opens that agent
-  (`partnerToggle`), × puts it away until another message comes.
+  (`partnerToggle`), × puts it away until another message comes. It reads name · its own first words (a leading repeat of
+  the name dropped: "Claude Duet answered" → "Answered"); `LiveItem.unread` draws `UnreadMark` (components/AgentMark.tsx:
+  the logo with a blue dot, or the count past one, z-index above the stacked logo's own; one pop + one ripple, then still),
+  and a resting notch's peek says "● New" / "● 2 new" (`.peek-new`), in the overlay and the dashboard's tab (TabPeek).
 - Helper mic tap: built from the hardware's rate (`inputFormat(forBus: 0)`): after switching from AirPods to the built-in
   mic the node's output format still said 24 kHz and `installTap` threw "format mismatch" (an uncaught crash loop).
+- Website (`website/`): a 3D MacBook (`.rig` with lid/deck in CSS 3D; scroll leans it, the pointer turns it, both
+  smoothed in app.js) with real panels cut out of the screen pictures floating at depth (`website/img/cut/*.webp`, made by
+  `python3 scripts/website-cuts.py`), a drifting sky (blobs, grid floor, grain), a bento of tilting picture tiles (no
+  feature lists: a 2–4 word title each), ribbons of drawn notch notes, AI logos orbiting Watson. Logos in
+  `website/img/logos` (simple-icons CC0, OpenAI/Grok from AgentMark). Don't reuse a class name across sections (`.ring`
+  was both the timer ring and the orbit's rings).

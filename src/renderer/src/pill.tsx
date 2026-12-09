@@ -32,7 +32,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready' }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -267,7 +267,12 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     const p = (s.partners ?? []).find((x) => (x.unread ?? 0) > 0)
     if (p) {
       const n = p.unread ?? 1
-      const item: LiveItem = { key: `unread-${p.id}-${n}`, text: n > 1 ? `${p.name} · ${n} new` : `${p.name} · new message`, ...(p.last?.text ? { sub: short(p.last.text, 30) } : {}), tone: 'chat', agents: [p.mark], peek: p.name.split(' ')[0].slice(0, 9) }
+      // Its name, then its own first words (what it's about at a glance); the count rides on its logo.
+      // ("Claude Duet answered" reads "Answered" after its name.)
+      const raw = p.last?.text ? readable(p.last.text).replace(/\s+/g, ' ').trim() : ''
+      const rest = raw.toLowerCase().startsWith(p.name.toLowerCase()) ? raw.slice(p.name.length).replace(/^[\s·:,-]+/, '') : raw
+      const said = rest ? rest[0].toUpperCase() + rest.slice(1) : ''
+      const item: LiveItem = { key: `unread-${p.id}-${n}`, text: p.name, sub: said ? short(said, 34) : n > 1 ? `${n} new messages` : 'New message', tone: 'chat', agents: [p.mark], peek: n > 1 ? `${n} new` : 'New', unread: n }
       if (!hidden.has(item.key)) list.push(item)
     }
   }

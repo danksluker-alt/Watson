@@ -30,7 +30,7 @@ import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
 import { play, warmAudio } from './sounds'
 import { Blocks } from './widgets/Blocks'
-import { AgentMark } from './widgets/Delegation'
+import { AgentMark, UnreadMark } from './widgets/Delegation'
 import { RingingCard } from './widgets/Timers'
 import { FileChip, KindBadge } from './components/FileChip'
 import { SpokenLine, Words } from './components/Words'
@@ -1314,7 +1314,7 @@ export function Overlay() {
                             {barsLeft && <EqBars key={songKey ?? shown.key} playing={shown.music.playing} still={Boolean(reduceMotion || s.veiled)} />}
                           </>
                         ) : shown.agents?.length ? (
-                          shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
+                          shown.unread ? <UnreadMark name={shown.agents[0]} count={shown.unread} /> : shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
                         ) : (
                           <span className="pill-timer-dot" />
                         )}
@@ -1362,7 +1362,7 @@ export function Overlay() {
                           {shown.battery != null && <BatteryBars level={shown.battery} />}
                           {/* A notch's wing (beside the camera, or beside the face at the resting width) has room for
                               the bars or the number, not both. */}
-                          {shown.battery != null && (realNotch || shown.quiet) ? null : shown.tone === 'timer' && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.peek}
+                          {shown.battery != null && (realNotch || shown.quiet) ? null : shown.tone === 'timer' && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.unread ? <span className="peek-new"><i aria-hidden />{shown.peek}</span> : shown.peek}
                         </span>
                       )}
                     </motion.span>
@@ -1467,7 +1467,7 @@ export function Overlay() {
                         // place with the island's spring instead of snapping there.
                         layout={glideFace ? 'position' : false}
                         layoutDependency={glideKey}
-                        className={`pill-label${shown ? ` live ${shown.tone}` : ''}${shown?.music && !shown.music.playing ? ' paused' : ''}`}
+                        className={`pill-label${shown ? ` live ${shown.tone}` : ''}${shown?.music && !shown.music.playing ? ' paused' : ''}${shown?.unread ? ' unread' : ''}`}
                         // A hello comes in from a soft blur and leaves the same way; other notes slide.
                         initial={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 0, filter: 'blur(8px)', x: -4 } : { opacity: 0, y: up ? -8 : 8 }}
                         animate={shown?.tone === 'greet' || shown?.tone === 'flash' ? { opacity: 1, filter: 'blur(0px)', x: 0, transition: { duration: shown.tone === 'flash' ? 0.4 : 0.6, delay: shown.tone === 'flash' ? 0.1 : 0.18, ease: EASE_OUT } } : { opacity: 1, y: 0 }}
@@ -1476,9 +1476,11 @@ export function Overlay() {
                       >
                         {Boolean(shown?.agents?.length) && (
                           <span className="pill-agents" aria-hidden>
-                            {shown!.agents!.slice(0, shown!.agents!.length > 3 ? 2 : 3).map((a) => (
-                              <AgentMark key={a} name={a} size={16} />
-                            ))}
+                            {shown!.unread ? (
+                              <UnreadMark name={shown!.agents![0]} count={shown!.unread} />
+                            ) : (
+                              shown!.agents!.slice(0, shown!.agents!.length > 3 ? 2 : 3).map((a) => <AgentMark key={a} name={a} size={16} />)
+                            )}
                             {shown!.agents!.length > 3 && <span className="more">+{shown!.agents!.length - 2}</span>}
                           </span>
                         )}

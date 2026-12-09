@@ -4,7 +4,7 @@ import type { LiveItem } from './pill'
 import type { PartnerDoorState, UIState } from '@shared/types'
 import { clockIn } from '@shared/dotMatrix'
 import { notchDepth, notchFace } from '@shared/notchSize'
-import { AgentMark } from './widgets/Delegation'
+import { AgentMark, UnreadMark } from './widgets/Delegation'
 import { SongCover } from './components/Cover'
 import { Mascot } from './components/Mascot'
 import { BatteryBars, BudsGlyph, DotClock, EqBars } from './components/Readouts'
@@ -27,7 +27,7 @@ export function TabPeek({ item, st, face, realNotch, agents, doorSize }: { item:
             {doors && <EqBars playing={item.music.playing} still={still} />}
           </>
         ) : item.agents?.length ? (
-          item.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
+          item.unread ? <UnreadMark name={item.agents[0]} count={item.unread} /> : item.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
         ) : (
           <span className="pill-timer-dot" />
         )}
@@ -45,7 +45,7 @@ export function TabPeek({ item, st, face, realNotch, agents, doorSize }: { item:
       ) : (
         <span className="peek-right">
           {item.battery != null && <BatteryBars level={item.battery} />}
-          {item.battery != null && (realNotch || item.quiet) ? null : item.tone === 'timer' && clockIn(item.peek ?? '') ? <DotClock text={clockIn(item.peek ?? '')!} /> : item.peek}
+          {item.battery != null && (realNotch || item.quiet) ? null : item.tone === 'timer' && clockIn(item.peek ?? '') ? <DotClock text={clockIn(item.peek ?? '')!} /> : item.unread ? <span className="peek-new"><i aria-hidden />{item.peek}</span> : item.peek}
         </span>
       )}
     </span>

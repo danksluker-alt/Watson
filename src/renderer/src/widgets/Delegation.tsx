@@ -4,7 +4,7 @@ import type { DelegationData } from '@shared/types'
 import { Check, Chevron, Warning } from '../components/Icons'
 import { Markdown } from '../components/Markdown'
 import { FileChip } from '../components/FileChip'
-import { AgentMark } from '../components/AgentMark'
+import { AgentMark, UnreadMark } from '../components/AgentMark'
 
 /** A hand-off's state in words: one set for the panel's card and the dashboard's AI agents tab. */
 export const STATUS: Record<DelegationData['status'], string> = {
@@ -17,7 +17,7 @@ export const STATUS: Record<DelegationData['status'], string> = {
   failed: 'Didn’t go through',
 }
 
-export { AgentMark }
+export { AgentMark, UnreadMark }
 
 export function DelegationCard({ data }: { data: DelegationData }) {
   const [open, setOpen] = useState(false)

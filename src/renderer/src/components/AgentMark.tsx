@@ -141,6 +141,21 @@ function useSiteIcon(url: string | undefined) {
   return src
 }
 
+/**
+ * An agent's logo with an unread badge (a blue dot, or the count past one), as on the notch's "new message" note. The
+ * badge pops and one ring ripples out when it arrives; after that nothing moves (no endless animation at rest).
+ */
+export function UnreadMark({ name, count, size = 16 }: { name: string; count: number; size?: number }) {
+  return (
+    <span className="unread-mark" key={`${name}-${count}`}>
+      <AgentMark name={name} size={size} />
+      <i className={`unread-badge${count > 1 ? ' count' : ''}`} aria-hidden>
+        {count > 1 ? (count > 9 ? '9+' : count) : null}
+      </i>
+    </span>
+  )
+}
+
 export function AgentMark({ name, small, size }: { name: string; small?: boolean; size?: number }) {
   // A notification's place ("src:<id>|<label>"): the app's or website's own icon.
   if (name.startsWith('src:')) return <SourceMark id={name.slice(4).split('|')[0]} label={name.split('|')[1] ?? ''} small={small} size={size} />

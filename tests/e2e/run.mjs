@@ -2366,7 +2366,7 @@ await scenario('Personal agents: their news on the island, a dot on the door, an
     await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [] })).catch(() => {})
     await app.evaluate(() => globalThis.__watsonPartner.close()).catch(() => {})
   }
-})
+}, { limit: 120_000 })
 async function agentNews() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   const run = (id, js) => app.evaluate((_e, { id, js }) => globalThis.__watsonPartner.run(id, js), { id, js })
@@ -2406,10 +2406,16 @@ async function agentNews() {
   await run('duet', 'document.getElementById("stop").outerHTML = ""; true')
   const done = await until(async () => ((await state()).agentNote?.id === 'duet' ? (await state()).agentNote : null), 6000)
   assert(/answer/i.test(`${done.text} ${done.sub ?? ''}`), `answered note ${JSON.stringify(done)}`)
-  // The doors step aside while a note shows; once it has gone, Duet's door carries a dot.
-  await overlay.waitForSelector('.island .partner-door[aria-label*="Claude Duet"] .door-dot', { timeout: 14000 })
-  await sleep(500)
-  await shot('169-agent-door-dot')
+  // Once its short note has gone, with nothing else on the notch, Duet's unread message stays there: its logo badged,
+  // "New" beside it (the door's own dot shows whenever another note takes the notch).
+  assert(((await state()).partners.find((p) => p.id === 'duet')?.unread ?? 0) >= 1, 'no unread count for Duet')
+  // (Here the note shows in full, as when hovered: the name, then what it said, without its name twice.)
+  await until(async () => (!(await state()).agentNote ? true : null), 14000)
+  await overlay.waitForSelector('.island .pill-label.unread .unread-mark .unread-badge', { timeout: 6000 })
+  await sleep(900)
+  const unreadText = (await overlay.textContent('.island .pill-label.unread')) ?? ''
+  assert(/^Claude Duet\s*Answered$/.test(unreadText.trim()), `unread note says ${unreadText}`)
+  await shot('169-agent-unread-note')
   // A page's title count ("(2) …") counts as news as well.
   await run('chatgpt', 'document.title = "(2) Agent"; true')
   await until(async () => (((await state()).partners.find((p) => p.id === 'chatgpt')?.unread ?? 0) >= 1 ? true : null), 5000)
@@ -2483,7 +2489,10 @@ async function agentNews() {
   const ring = await home.evaluate(() => getComputedStyle(document.querySelector('.tstack-slot:has([aria-label^="Open Claude Duet"]) .tstack-face')).boxShadow)
   assert(ring === 'none', `a buddy has a ring: ${ring}`)
   await winShot(home, '170b-today-team')
-  await home.click('.tstack-agent[aria-label^="Open Claude Duet"]')
+  // The click folds the dashboard at once (the page may be gone before the click call returns).
+  await home.click('.tstack-agent[aria-label^="Open Claude Duet"]').catch((e) => {
+    if (!/closed/.test(String(e))) throw e
+  })
   await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.open ? true : null), 6000)
   assert(await until(async () => (home.isClosed() ? true : null), 4000).catch(() => false), 'the dashboard stayed open over the agent’s chat')
   await app.evaluate(() => globalThis.__watsonPartner.close())
