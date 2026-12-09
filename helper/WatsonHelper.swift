@@ -487,7 +487,14 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
             let st = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &mic, UInt32(MemoryLayout<AudioObjectID>.size))
             log(st == noErr ? "Listening through the Mac's microphone (the default one is Bluetooth headphones)." : "Couldn't switch to the Mac's microphone (\(st)).")
         }
-        let inFormat = input.outputFormat(forBus: 0)
+        // The tap must match the hardware's rate. Right after the switch to the Mac's own mic the node's output format can
+        // still be the headphones' (24 kHz) while the hardware runs at 48 kHz: installTap then threw an uncaught
+        // "format mismatch" and the helper crashed in a loop. Build the tap format from the hardware side.
+        let hw = input.inputFormat(forBus: 0)
+        let out = input.outputFormat(forBus: 0)
+        let inFormat = hw.sampleRate > 0 && hw.sampleRate != out.sampleRate
+            ? (AVAudioFormat(commonFormat: out.commonFormat, sampleRate: hw.sampleRate, channels: max(1, min(out.channelCount, hw.channelCount)), interleaved: out.isInterleaved) ?? out)
+            : out
         guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
             throw NSError(domain: "watson", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input. Check Microphone permission in System Settings."])
         }

@@ -2112,3 +2112,13 @@
   “X”", `notesAsk`) with the notes: the panel alone was missed with the sound off or nothing saved.
 - A notch's dashboard keeps the floating notch handed over whenever it is open (not only while focused) and stays at the
   menu bar's level on blur, so two notches never draw over each other; clicking into another app folds it away.
+- Notch peek and the dashboard: the overlay keeps its peek while the dashboard hangs from it, and the tab draws the same
+  peek (`TabPeek.tsx`: dot/logos/cover left, face centred without a camera, DotClock/peek/bars/agents right; width
+  `notchWidths().peek`). The peek used to switch off at the hand-over while the tab drew the wide "Timer · 7:49" note: a
+  jump on every open and fold. `EqBars`/`BudsGlyph` live in components/Readouts.tsx (shared by both). Checked on the M1 by
+  filming (`screencapture -v`, frames pulled with AVAssetImageGenerator).
+- A personal agent's unread message (`PartnerDoorState.unread`) stays on the notch as a `chat` note (`unread-<id>-<n>`)
+  once its own 9 s note has gone, only while nothing else (song included) is there; a tap opens that agent
+  (`partnerToggle`), × puts it away until another message comes.
+- Helper mic tap: built from the hardware's rate (`inputFormat(forBus: 0)`): after switching from AirPods to the built-in
+  mic the node's output format still said 24 kHz and `installTap` threw "format mismatch" (an uncaught crash loop).

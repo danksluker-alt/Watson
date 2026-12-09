@@ -31548,3 +31548,16 @@ button.tb-card.hg-card {
     opacity: 0;
   }
 }
+
+/* The notch's peek as the dashboard's tab (TabPeek.tsx): laid out exactly like the overlay's, the face in the middle. */
+.home-tab .tab-peek {
+  position: absolute;
+  inset: 0;
+}
+.home-tab .tab-peek-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+}

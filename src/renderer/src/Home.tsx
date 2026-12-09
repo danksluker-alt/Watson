@@ -20,6 +20,7 @@ import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths }
 import { pageHeight } from '@shared/panelSize'
 import { ToolPage, type ToolPageKey } from './Toolbox'
 import { TabDoors } from './TabDoors'
+import { TabPeek } from './TabPeek'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
 import { Blocks, CardCopy } from './widgets/Blocks'
@@ -383,7 +384,10 @@ export function HomePage() {
   }, [])
   const tabLive = useLive(st).item
   const tabNotch = st?.pillShape === 'notch'
-  const tabRound = (st?.pillShape === 'circle' || tabNotch) && !tabLive
+  // A notch with a peek (a timer, an AI at work, a song) draws it as the tab too: the same look the notch had, so the
+  // hand-over in either direction changes nothing on screen.
+  const tabPeek = tabNotch && Boolean(tabLive?.peek) && !st?.arranging
+  const tabRound = (st?.pillShape === 'circle' || tabNotch) && (!tabLive || tabPeek)
   const tabText = tabLive?.text ?? 'Watson'
   // The tab is drawn like the overlay's pill: the same notch width (wings around a real camera), Watson's face where the
   // overlay shows it, and the face's room at the end of a pill with words.
@@ -394,12 +398,12 @@ export function HomePage() {
   // A real notch is never narrower than the camera housing plus its wings, even with words in it.
   // The personal agents stay in the notch while the dashboard hangs from it: the tab draws them where the overlay did and
   // is exactly as wide (doorRoom), so the hand-over between the two never changes the notch's width.
-  const tabAgents = tabNotch && tabRound ? (st?.partners ?? []).slice(0, MAX_DOORS) : []
+  const tabAgents = tabNotch && tabRound && !tabPeek ? (st?.partners ?? []).slice(0, MAX_DOORS) : []
   const tabDoors = st ? doorRoom(tabAgents.length, tabRealNotch, tabWidths.rest, tabHousing, notchCorners(notchBase(st.layout)).rest) : 0
   // The notch's own depth (the tab is drawn exactly as deep, so the hand-over from the notch never changes its height).
   const tabDepth = notchDepth(st?.layout.bar).rest
   const tabDoorSize = Math.round((tabRealNotch ? 22 : notchFace(notchDepth(st?.layout.bar).rest)) * 0.9)
-  const tabW = tabNotch && tabRound ? tabWidths.rest + tabDoors : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0) + (tabLive?.tone === 'flash' && tabLive.icon !== 'headphones' ? 20 : 0), tabRealNotch ? tabWidths.rest : 0)
+  const tabW = tabPeek ? tabWidths.peek : tabNotch && tabRound ? tabWidths.rest + tabDoors : tabRound ? 38 : Math.max(pillWidth(tabText) + (tabFace && !(tabNotch && !tabRealNotch) ? 32 : 0) + (tabLive?.tone === 'flash' && tabLive.icon !== 'headphones' ? 20 : 0), tabRealNotch ? tabWidths.rest : 0)
   // You tapped the tab (or called Watson) with the dashboard open: the island opens from the tab's own spot, so the
   // tab keeps its shape under it (still joined to the dashboard) and lets its contents go, so nothing shows through.
   const tabTalking = Boolean(st?.homeAttached) && st != null && modeOf(st) !== 'pill'
@@ -689,7 +693,9 @@ export function HomePage() {
         aria-label="Talk to Watson"
         tabIndex={shape.attached.on ? 0 : -1}
       >
-        {tabRound && tabRealNotch && tabAgents.length > 0 ? (
+        {tabPeek && tabLive ? (
+          <TabPeek item={tabLive} st={st!} face={tabFace && !tabRealNotch} realNotch={tabRealNotch} agents={(st?.partners ?? []).slice(0, MAX_DOORS)} doorSize={tabDoorSize} />
+        ) : tabRound && tabRealNotch && tabAgents.length > 0 ? (
           // A real notch with agents: Watson's face in the left wing, the agents in the right one (as the overlay has them).
           <span className="home-tab-pair">
             {tabFace ? <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={22} still={Boolean(st?.faceStill)} trick={st?.trick} /> : <Orb phase="idle" size={20} />}

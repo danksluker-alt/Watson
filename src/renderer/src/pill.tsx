@@ -261,6 +261,16 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     const song: LiveItem = { key: `music-${np.app}-${np.title}${np.playing ? '' : ':paused'}`, text: short(np.title, 26), sub: np.artist ? short(np.artist, 22) : undefined, tone: 'music', music: { app: np.app, playing: np.playing, title: np.title }, peek: 'music' }
     if (!hidden.has(song.key)) list.push(song)
   }
+  // A personal agent's message you haven't opened yet: once its own short note has gone, it stays on the notch while
+  // nothing else is there (its logo, its name and the first words). A tap opens that agent; × puts it away.
+  if (!list.length) {
+    const p = (s.partners ?? []).find((x) => (x.unread ?? 0) > 0)
+    if (p) {
+      const n = p.unread ?? 1
+      const item: LiveItem = { key: `unread-${p.id}-${n}`, text: n > 1 ? `${p.name} · ${n} new` : `${p.name} · new message`, ...(p.last?.text ? { sub: short(p.last.text, 30) } : {}), tone: 'chat', agents: [p.mark], peek: p.name.split(' ')[0].slice(0, 9) }
+      if (!hidden.has(item.key)) list.push(item)
+    }
+  }
   // No raw addresses in the pill: a link shows as its title or the site's name.
   return (list as LiveItem[]).map((i) => (/https?:\/\/|\]\(|\*\*|`/.test(i.text + (i.sub ?? '')) ? { ...i, text: readable(i.text), ...(i.sub ? { sub: readable(i.sub) } : {}) } : i))
 }

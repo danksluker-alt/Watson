@@ -22,7 +22,7 @@ import { WIDTH, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
 import { AppMark } from './components/AppMark'
 import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
-import { BatteryBars, DotClock } from './components/Readouts'
+import { BatteryBars, BudsGlyph, DotClock, EqBars } from './components/Readouts'
 import { clockIn } from '@shared/dotMatrix'
 import { SongCover } from './components/Cover'
 import { Markdown } from './components/Markdown'
@@ -904,6 +904,9 @@ export function Overlay() {
   const tap = () => {
     const page = mode === 'pill' ? pageFor(tappedNote.current) : null
     if (page) return window.watson.openWindow(page)
+    // An agent's unread message on the notch: a tap opens that agent.
+    const unread = mode === 'pill' ? /^unread-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
+    if (unread) return window.watson.partnerToggle(unread[1])
     window.watson.toggleListen()
   }
   const hold = useHoldToMove(tap, mode === 'pill', s?.pillShape !== 'notch')
@@ -984,10 +987,11 @@ export function Overlay() {
   const cx = s.layout.centerX / (s.layout.scale ?? 1)
   // Sideways peek: a notch with a hand-off or a timer running grows wide, never down: the AI's logo left of
   // the camera, the time right of it. Hovering it opens the full note.
-  // Not while handed over to the dashboard. It ends with the hover's own shape (`hoverLong`), so hovering a song is one
+  // It stays while handed over to the dashboard, which draws the same peek as its tab (switching layouts at the hand-over
+  // was a jump each time the dashboard opened or folded). It ends with the hover's own shape (`hoverLong`), so hovering a song is one
   // change, not two (the peek used to end the instant the pointer arrived and the buttons came 0.2 s later), and it
   // holds while the notch slides up into hiding (switching layouts mid-slide looked choppy); its bars stop meanwhile.
-  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hoverLong && !s.arranging && !s.homeAttached
+  const peek = notch && mode === 'pill' && Boolean(shown?.peek) && !hoverLong && !s.arranging
   // A new song's title shows in the notch's centre for a moment (not on a real notch: that's the camera).
   const songTitle = peek && shown?.music && songShown === songKey && !(s.layout.housing ?? 0) ? shown.text : null
   const circle = mode === 'pill' && (s.pillShape === 'circle' || notch) && (!shown || peek)
@@ -2166,56 +2170,3 @@ function ErrorCard({ message }: { message: string }) {
 
 /** Three bars beside the notch's camera while music plays: they rise into place once (on a new song) and then
  *  hold still (an endless animation here kept the GPU drawing every frame); paused, they lie low. */
-/**
- * The notch's music bars. While a song plays they dance to a beat (about 12 steps a second, set from a
- * timer, no CSS animation, so the window only redraws when a bar moves: the idle-cost rule). They follow
- * a beat pattern, not the actual sound (reading the sound would need Screen Recording). Paused: low and still.
- */
-const EQ_SHAPE = [0.55, 1, 0.75, 0.45]
-function EqBars({ playing, still }: { playing: boolean; still?: boolean }) {
-  const bars = useRef<(HTMLElement | null)[]>([])
-  useEffect(() => {
-    if (!playing || still) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const level = EQ_SHAPE.map((v) => v)
-    const started = performance.now()
-    const tick = () => {
-      if (!document.hidden) {
-        const t = (performance.now() - started) / 1000
-        // ~120 bpm: a kick every 0.5 s, decaying; each bar adds its own wobble.
-        const beat = Math.exp(-((t % 0.5) / 0.16))
-        level.forEach((_, i) => {
-          const wobble = 0.5 + 0.5 * Math.sin(t * (5.1 + i * 2.3) + i * 1.7)
-          const target = Math.min(1, 0.18 + EQ_SHAPE[i] * (0.35 * beat + 0.45 * wobble) + Math.random() * 0.18)
-          level[i] = level[i] * 0.35 + target * 0.65
-          const el = bars.current[i]
-          if (el) el.style.transform = `scaleY(${level[i].toFixed(2)})`
-        })
-      }
-      timer = setTimeout(tick, 83)
-    }
-    // After the bars' first rise.
-    timer = setTimeout(tick, 600)
-    return () => {
-      clearTimeout(timer)
-      bars.current.forEach((el) => el && (el.style.transform = ''))
-    }
-  }, [playing, still])
-  return (
-    <span className={playing ? 'peek-eq' : 'peek-eq paused'} aria-hidden>
-      {EQ_SHAPE.map((_, i) => (
-        <i key={i} ref={(el) => void (bars.current[i] = el)} />
-      ))}
-    </span>
-  )
-}
-
-/** Two little earbuds: headphones just connected (a quiet note; macOS shows its own). */
-function BudsGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
-      <path d="M4.2 2.5a2.3 2.3 0 0 1 2.3 2.4c0 1.2-.9 2-1.6 2.3v5.6a.9.9 0 0 1-1.8 0V6.9A2.3 2.3 0 0 1 4.2 2.5z" fill="currentColor" />
-      <path d="M11.8 2.5a2.3 2.3 0 0 0-2.3 2.4c0 1.2.9 2 1.6 2.3v5.6a.9.9 0 0 0 1.8 0V6.9a2.3 2.3 0 0 0-1.1-4.4z" fill="currentColor" />
-    </svg>
-  )
-}
