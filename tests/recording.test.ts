@@ -15,6 +15,16 @@ test('spoken record commands', () => {
   assert.equal(matchRecordCommand('record a reminder to call mom'), null)
   assert.deepEqual(matchRecordCommand('Pause the recording'), { action: 'pause' })
   assert.deepEqual(matchRecordCommand('Resume recording'), { action: 'resume' })
+  // Something playing on the Mac: only its sound (headphones would leave the mic hearing nothing).
+  assert.deepEqual(matchRecordCommand("record the lecture i'm watching now"), { action: 'start', kind: 'lecture', source: 'mac' })
+  assert.deepEqual(matchRecordCommand("Can you record this lecture I'm watching?"), { action: 'start', kind: 'lecture', source: 'mac' })
+  assert.deepEqual(matchRecordCommand("I'm watching a lecture, record it"), { action: 'start', kind: 'lecture', source: 'mac' })
+  assert.deepEqual(matchRecordCommand('record this YouTube video'), { action: 'start', kind: 'lecture', source: 'mac' })
+  assert.deepEqual(matchRecordCommand('please record my class'), { action: 'start', kind: 'lecture' })
+  assert.deepEqual(matchRecordCommand('record it'), { action: 'start' })
+  assert.equal(matchRecordCommand('summarize my last recording'), null)
+  assert.equal(matchRecordCommand('what did I record yesterday'), null)
+  assert.equal(matchRecordCommand('play my favorite record'), null)
 })
 
 test('summary style and place from words', () => {

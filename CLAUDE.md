@@ -2103,3 +2103,12 @@
   "website pictures" scene (now also 11-tuneup, 12-dashboard-automations, 13-dashboard-agents; `alertMode: 'off'` so a
   sample reminder's heads-up never takes the notch), `compose.py`, then re-export the JPEGs. Preview: .claude/launch.json
   "website" (python http.server 4173). Automation icons use `act-<action>` classes (a bare `ask` picked up `.ask`).
+- Recording by voice: `matchRecordCommand` takes "record" anywhere a request starts (after "can you", a comma, "and"), "…, record
+  it", and kinds course/seminar/presentation/webinar/video/podcast; asking about recordings ("my last recording", "what did I
+  record") and "record a reminder/player/label" are not starts. Something watched on the Mac ("I'm watching", video, YouTube,
+  webinar, podcast, "on my Mac") = `source: 'mac'` → helper `record.start {mic: false, system: true}` (`inputs` in recorder.ts;
+  headphones left the mic hearing nothing), kept in the meta for resume. The `recordings` tool also has `start` (kind, source
+  mac|room) and `stop`, so any other wording still works. Finished or failed notes add a Conversation turn ("Key points from
+  “X”", `notesAsk`) with the notes: the panel alone was missed with the sound off or nothing saved.
+- A notch's dashboard keeps the floating notch handed over whenever it is open (not only while focused) and stays at the
+  menu bar's level on blur, so two notches never draw over each other; clicking into another app folds it away.

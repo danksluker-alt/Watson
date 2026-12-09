@@ -43,19 +43,47 @@ export function placeFrom(text: string): SavePlace | null {
 }
 
 /** "Record this lecture", "start recording the meeting", "stop recording", "I'm done recording". */
-export function matchRecordCommand(text: string): { action: 'start'; kind?: RecordKind } | { action: 'stop' | 'pause' | 'resume' } | null {
+/**
+ * Where a recording listens: the room (the mic: a class in front of you, a meeting around a table) or the Mac (its own
+ * sound: a lecture or video you're watching, which the mic can't hear with headphones on).
+ */
+export type RecordSource = 'room' | 'mac'
+
+/** Words that say the thing to record plays on this Mac ("the lecture I'm watching", "this YouTube video"). */
+const ON_MAC = /\b(?:watch(?:ing)?|video|youtube|online|webinar|stream(?:ing)?|playing|podcast|on (?:my|the|this) (?:mac|computer|laptop|screen)|recorded (?:lecture|class))\b/
+
+export function matchRecordCommand(text: string): { action: 'start'; kind?: RecordKind; source?: RecordSource } | { action: 'stop' | 'pause' | 'resume' } | null {
   const t = text.toLowerCase().replace(/[.!?,]/g, ' ').replace(/\s+/g, ' ').trim()
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?pause (?:the |this |my )?record(?:ing)?$/.test(t)) return { action: 'pause' }
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:resume|continue|unpause) (?:the |this |my )?record(?:ing)?$|^keep recording$/.test(t)) return { action: 'resume' }
   // Stopping may say more ("stop recording and make a study guide in Notes"); starting is a short command.
   if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:stop|finish|end) (?:the |this |my )?record(?:ing)?\b|^(?:i'?m |we'?re )?done recording\b|^(?:the )?(?:lecture|class|meeting|call) is over\b/.test(t)) return { action: 'stop' }
-  if (t.split(' ').length > 9) return null
-  const start = /^(?:(?:hey |ok |okay )?watson )?(?:please |can you |could you )?(?:start )?record(?:ing)? (?:this |the |my )?(lecture|class|lesson|talk|meeting|call|zoom(?: call| meeting)?|teams(?: call)?|google meet|meet)\b/.exec(t)
+  if (t.split(' ').length > 16) return null
+  // Asking about recordings, not for one ("what did I record", "summarize my recording", "record a reminder").
+  if (/\b(?:recordings|recorded|did i record|the recording (?:from|of)|last recording|my recording|record (?:a |an )?(?:reminder|note|voice memo|video of)|record player|record label|world record|for the record|off the record)\b/.test(t)) return null
+  // "Record" as a request: at the start, or after a polite opening / a comma / "and" ("I'm watching a lecture, record it").
+  const asked = /(?:^|, |\band |\bplease |\bcan you |\bcould you |\bwould you |\bwill you |\bwatson |\bgo ahead and |\bi (?:want|need) you to )(?:start |begin )?(?:a |the )?record(?:ing)?\b(?! (?:is|was|has|had|of|from)\b)/
+  // (Commas are gone by now: "I'm watching a lecture, record it" ends in "record it".)
+  const ending = /\brecord (?:it|this|that)(?: for me)?(?: please)?$/.test(t)
+  if (!ending && !asked.test(t) && !/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:start|begin) (?:a |the )?record(?:ing)?\b/.test(t)) return null
+  const rest = t.replace(/^.*?record(?:ing)?\b/, '')
+  const what = /\b(lecture|class|lesson|talk|course|seminar|presentation|sermon|webinar|video|podcast|meeting|call|zoom(?: call| meeting)?|teams(?: call)?|google meet|meet|facetime)\b/.exec(rest) ?? /\b(lecture|class|lesson|talk|course|seminar|presentation|webinar|video|podcast|meeting|call|zoom|teams|facetime)\b/.exec(t)
+  const onMac = ON_MAC.test(t)
+  const kind: RecordKind | undefined = what
+    ? /lecture|class|lesson|talk|course|seminar|presentation|sermon|webinar|video|podcast/.test(what[1])
+      ? 'lecture'
+      : what[1] === 'meeting'
+        ? 'meeting'
+        : 'call'
+    : onMac
+      ? 'lecture'
+      : undefined
+  // A video, webinar or podcast always plays on the Mac; a lecture or class only when the words say so.
+  const mac = kind === 'lecture' && (onMac || /webinar|video|podcast/.test(what?.[1] ?? ''))
   // "A meeting": the call when a call app is open, else the room (the caller decides); "a call"/Zoom/Teams: the call.
-  if (start) return { action: 'start', kind: /lecture|class|lesson|talk/.test(start[1]) ? 'lecture' : start[1] === 'meeting' ? 'meeting' : 'call' }
-  // Just "start recording": Watson asks what (a meeting on this Mac, or the room).
-  if (/^(?:(?:hey |ok |okay )?watson )?(?:please )?(?:start )?record(?:ing)?(?: something| this)?$/.test(t)) return { action: 'start' }
-  return null
+  // Just "start recording" / "record this": Watson asks what (online or in person).
+  if (!kind) return /^(?:(?:hey |ok |okay )?watson )?(?:please |can you |could you )?(?:start |begin )?(?:a )?record(?:ing)?(?: something| this| it)?(?: for me)?(?: please)?$/.test(t) || asked.test(t) || ending ? { action: 'start' } : null
+  return mac ? { action: 'start', kind, source: 'mac' } : { action: 'start', kind }
 }
 
 /** A name for the recording: the calendar event going on now, else "Lecture" / "Call" and the date. */

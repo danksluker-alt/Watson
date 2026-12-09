@@ -121,7 +121,7 @@ export type ToolHost = {
   /** The words in an image (a dropped one, or the latest screenshot), read on the Mac; optionally put on the clipboard. */
   imageText?: (a: { which?: string; copy?: boolean }) => Promise<string>
   /** The user's recordings (lectures, meetings, calls): list them, read one, or write its notes in the background. */
-  recordings?: (a: { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }) => Promise<string>
+  recordings?: (a: { action: 'list' | 'read' | 'notes' | 'start' | 'stop'; which?: string; style?: string; place?: string; ai?: string; kind?: string; source?: string }) => Promise<string>
   /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
   skills?: (action: 'list' | 'show' | 'share' | 'save' | 'link' | 'unlink' | 'remove', input: { name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string; agent?: string }) => Promise<string>
   /** Writes a prompt for another AI with the user's matching skills, then hands it off behind the Send card. */
@@ -705,10 +705,10 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'recordings',
       description:
-        'The user\'s recordings made with Watson (lectures, meetings, calls), in the Library. list = newest first; read = the transcript of one (to answer questions about it); notes = have an AI write notes from it in the background (nothing opens; saved to Apple Notes by default). which = "latest", "today", words of its title, or its id. style: key | notes | study | actions. place: notes | file | none. ai = an AI app\'s name, or leave out. Use this for "summarize my lecture/class/recording", never a file search.',
+        'Record and look back at lectures, meetings and calls. start = begin recording now ("record the lecture I\'m watching", "record this class"): kind lecture | meeting | call; source mac = only the sound this Mac plays (a lecture or video the user is watching on it), room = the microphone (a class or meeting in person); stop = end it. The user\'s recordings made with Watson are in the Library. list = newest first; read = the transcript of one (to answer questions about it); notes = have an AI write notes from it in the background (nothing opens; saved to Apple Notes by default). which = "latest", "today", words of its title, or its id. style: key | notes | study | actions. place: notes | file | none. ai = an AI app\'s name, or leave out. Use this for "summarize my lecture/class/recording", never a file search.',
       input_schema: {
         type: 'object',
-        properties: { action: { type: 'string', enum: ['list', 'read', 'notes'] }, which: { type: 'string' }, style: { type: 'string', enum: ['key', 'notes', 'study', 'actions'] }, place: { type: 'string', enum: ['notes', 'file', 'none'] }, ai: { type: 'string' } },
+        properties: { action: { type: 'string', enum: ['list', 'read', 'notes', 'start', 'stop'] }, kind: { type: 'string', enum: ['lecture', 'meeting', 'call'] }, source: { type: 'string', enum: ['mac', 'room'] }, which: { type: 'string' }, style: { type: 'string', enum: ['key', 'notes', 'study', 'actions'] }, place: { type: 'string', enum: ['notes', 'file', 'none'] }, ai: { type: 'string' } },
         required: ['action'],
       },
     },
@@ -2066,7 +2066,7 @@ export class Brain {
         return a.copy && /^Copied/.test(said) ? outcome({ tool: name, status: 'done', what: 'the text' }, said) : said
       }
       case 'recordings': {
-        const a = (input ?? {}) as { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }
+        const a = (input ?? {}) as { action: 'list' | 'read' | 'notes' | 'start' | 'stop'; which?: string; style?: string; place?: string; ai?: string; kind?: string; source?: string }
         if (!host.recordings) return 'Recordings aren\'t available here.'
         const said = await host.recordings(a)
         return a.action === 'notes' ? outcome({ tool: name, status: 'pending', what: 'the notes', why: 'they are being written in the background' }, said) : said

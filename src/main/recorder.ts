@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Helper } from './helper'
 import type { RecordingState } from '@shared/types'
-import { fileTitle, transcriptText, wordCount, type RecordKind, type RecordPeople, type RecordSegment } from '@shared/recording'
+import { fileTitle, transcriptText, wordCount, type RecordKind, type RecordPeople, type RecordSegment, type RecordSource } from '@shared/recording'
 
 export type Finished = {
   id: string
@@ -28,7 +28,10 @@ export type Finished = {
   people?: RecordPeople
 }
 
-type Meta = { id: string; kind: RecordKind; title: string; startedAt: number; people?: RecordPeople }
+type Meta = { id: string; kind: RecordKind; title: string; startedAt: number; people?: RecordPeople; source?: RecordSource }
+/** What the helper listens to: a call = the mic (you) and the Mac's sound (the others); the room = the mic; the Mac = only
+ * what it plays (a lecture or video you're watching; the mic would hear nothing with headphones on). */
+const inputs = (kind: RecordKind, source?: RecordSource) => (source === 'mac' ? { mic: false, system: true } : { mic: true, system: kind === 'call' })
 type Live = Meta & { segments: RecordSegment[]; log: string; audio: string[]; offset: number; pausedMs: number; pausedAt: number | null }
 
 export class Recordings {
@@ -65,27 +68,27 @@ export class Recordings {
   }
 
   /** Starts recording; throws a plain message when it can't (no permission, macOS too old). */
-  async start(kind: RecordKind, title: string, people?: RecordPeople): Promise<RecordingState> {
+  async start(kind: RecordKind, title: string, people?: RecordPeople, source?: RecordSource): Promise<RecordingState> {
     if (this.live) return this.active!
     const helper = this.d.helper()
     if (!helper) throw new Error('The voice helper isn’t running, so Watson can’t record right now.')
     const id = `r${Date.now().toString(36)}`
-    const live: Live = { id, kind, title, ...(people ? { people } : {}), startedAt: Date.now(), segments: [], log: path.join(this.folder(), `${id}.jsonl`), audio: [], offset: 0, pausedMs: 0, pausedAt: null }
+    const live: Live = { id, kind, title, ...(people ? { people } : {}), ...(source === 'mac' ? { source } : {}), startedAt: Date.now(), segments: [], log: path.join(this.folder(), `${id}.jsonl`), audio: [], offset: 0, pausedMs: 0, pausedAt: null }
     this.d.show({ id, kind, title, startedAt: live.startedAt, words: 0, state: 'starting' })
     const audio = this.audioPath(live)
     try {
       // A call: what the Mac plays (everyone else) and the mic (you). A lecture: the room.
-      await helper.request('record.start', { mic: true, system: kind === 'call', audio }, 120_000)
+      await helper.request('record.start', { ...inputs(kind, source), audio }, 120_000)
     } catch (e) {
       this.d.show(null)
       throw e
     }
     live.startedAt = Date.now()
     live.audio.push(audio)
-    fs.writeFileSync(live.log, `${JSON.stringify({ meta: { id, kind, title, startedAt: live.startedAt, ...(people ? { people } : {}) } })}\n`)
+    fs.writeFileSync(live.log, `${JSON.stringify({ meta: { id, kind, title, startedAt: live.startedAt, ...(people ? { people } : {}), ...(source === 'mac' ? { source } : {}) } })}\n`)
     this.live = live
     this.d.show(this.active)
-    console.log(`[watson] recording a ${kind}`)
+    console.log(`[watson] recording a ${kind}${source === 'mac' ? ' (the Mac’s sound)' : ''}`)
     return this.active!
   }
 
@@ -131,7 +134,7 @@ export class Recordings {
     const helper = this.d.helper()
     if (!helper) throw new Error('The voice helper isn’t running, so Watson can’t record right now.')
     const audio = this.audioPath(l)
-    await helper.request('record.start', { mic: true, system: l.kind === 'call', audio }, 60_000)
+    await helper.request('record.start', { ...inputs(l.kind, l.source), audio }, 60_000)
     l.pausedMs += Date.now() - l.pausedAt
     l.pausedAt = null
     l.offset = (Date.now() - l.startedAt - l.pausedMs) / 1000

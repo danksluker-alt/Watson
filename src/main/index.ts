@@ -144,7 +144,7 @@ import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { ReminderAlerts } from './reminderAlerts'
 import { noteLine as reminderLine, shortLine as reminderShort } from '../shared/reminderAlerts'
-import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type RecordPeople, type SavePlace, type SummaryStyle } from '@shared/recording'
+import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, SUMMARY_STYLES, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type RecordSource, type RecordPeople, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
 import type { AppMarkName } from '@shared/types'
@@ -490,7 +490,9 @@ function sendAttached(win: BrowserWindow) {
   // floating notch drawn over its band covered the panel's content.
   const front = BrowserWindow.getFocusedWindow()
   const watsonFront = Boolean(t?.notch && front && front !== liveOverlay())
-  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || moving || watsonFront) && !homeFolded
+  // A notch's panel IS the notch: while it's open the floating notch never shows over its band, whatever has focus (it
+  // folds away when another app takes focus; until then two notches drew on top of each other).
+  const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || moving || watsonFront || Boolean(t?.notch)) && !homeFolded
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
   // Open on screen at all (focused or not): a hidden Watson stays down under it until it has folded away.
   const up = win.isVisible() && !win.isMinimized() && !homeFolded
@@ -1962,7 +1964,9 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   homeWin.on('blur', () => {
     store.set({ tucked: false })
     if (homeWin) {
-      aboveMenuBar(homeWin, false)
+      // A notch's panel stays above the menu bar while open (it is the notch; another app taking focus folds it away):
+      // at the normal level the menu bar drew over its band.
+      aboveMenuBar(homeWin, getSettings().pillShape === 'notch')
       sendAttached(homeWin)
       foldOnClickAway(homeWin)
     }
@@ -4449,7 +4453,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
   if (local && !store.state.confirm) {
     const rc = matchRecordCommand(text)
-    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind) : askRecordKind()
+    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind, undefined, rc.source) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
     if (rc?.action === 'pause' || rc?.action === 'resume') {
       store.set({ reply: '' })
@@ -7105,7 +7109,7 @@ async function askRecordKind(opts: { title?: string; room?: 'lecture' | 'meeting
   store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
 }
 
-async function startRecording(kind: RecordKind, named?: string) {
+async function startRecording(kind: RecordKind, named?: string, source?: RecordSource) {
   // The question card (if it was up) folds away: the pill shows the recording.
   if (store.state.panel?.blocks.some((b) => b.type === 'recordAsk')) store.set({ panel: null, expanded: false })
   store.set({ reply: '' })
@@ -7116,7 +7120,7 @@ async function startRecording(kind: RecordKind, named?: string) {
   // The invitees only when it's that event (a meeting named after something else isn't it).
   const people = recordPeople(ev && (!named || ev.title === named) ? ev : null)
   try {
-    await recordings.start(kind, title, people)
+    await recordings.start(kind, title, people, source)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.warn('[watson] recording did not start:', msg.slice(0, 160))
@@ -7193,6 +7197,8 @@ async function summarizeRecording(id: string, style: SummaryStyle, place: SavePl
   return run
 }
 const notesRunning = new Map<string, Promise<void>>()
+/** How a notes request reads in the Conversation ("Key points from “Econ 110”"). */
+const notesAsk = (style: SummaryStyle, title: string) => `${SUMMARY_STYLES.find((x) => x.id === style)?.label ?? 'Notes'} from “${title}”`
 
 async function writeRecordingNotes(id: string, style: SummaryStyle, place: SavePlace, agentId: string) {
   const f = recordings.get(id)
@@ -7215,6 +7221,8 @@ async function writeRecordingNotes(id: string, style: SummaryStyle, place: SaveP
     // The card that asked (if still on screen) shows it's done at once; the spoken line waits its turn.
     const done = shown.panel.blocks.find((b) => b.type === 'recording')
     if (done?.type === 'recording') updateRecordingCard(id, done.data)
+    // The notes always land in the Conversation too (with the sound off, or nowhere saved, the panel alone was easy to miss).
+    history.addTurn({ mode: 'text', you: notesAsk(style, f.title), watson: shown.spoken, title: shown.panel.title, blocks: shown.panel.blocks })
     announce(shown.spoken, shown.panel)
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e)
@@ -7222,6 +7230,7 @@ async function writeRecordingNotes(id: string, style: SummaryStyle, place: SaveP
     const error = `The notes couldn’t be written: ${why.replace(/[.\s]+$/, '')}.`
     updateRecordingCard(id, { step: 'failed', style, place, agent: name, error })
     lastFailed = { what: `the notes from ${f.title}`, at: Date.now(), run: () => summarizeRecording(id, style, place, agentId) }
+    history.addTurn({ mode: 'text', you: notesAsk(style, f.title), watson: `⚠︎ ${error} Say “try again”.` })
     // Minutes later you've usually moved on: said (when it's quiet) with the card and its Try again.
     announce(`I couldn't write the notes from ${f.title}. Say try again, or tap Try again.`, { title: f.title, blocks: [recordingCard(f, { step: 'failed', style, place, agent: name, error })] }, 'background')
   }
@@ -7246,7 +7255,19 @@ function findRecording(which?: string): Finished | null {
 }
 
 /** The recordings tool: list, read one's transcript, or write its notes in the background. */
-async function recordingsTool(a: { action: 'list' | 'read' | 'notes'; which?: string; style?: string; place?: string; ai?: string }): Promise<string> {
+async function recordingsTool(a: { action: 'list' | 'read' | 'notes' | 'start' | 'stop'; which?: string; style?: string; place?: string; ai?: string; kind?: string; source?: string }): Promise<string> {
+  if (a.action === 'start') {
+    if (recordings.active) return 'Already recording. Say "stop recording" when it ends.'
+    const kind: RecordKind = a.kind === 'meeting' || a.kind === 'call' ? a.kind : 'lecture'
+    // The recording starts once this turn has finished speaking (its own words must not be recorded).
+    setTimeout(() => void startRecording(kind, undefined, a.source === 'mac' ? 'mac' : undefined), 50)
+    return `Recording started (${kind}${a.source === 'mac' ? ', the Mac\u2019s sound' : ''}). Say only "Recording." — the pill shows it.`
+  }
+  if (a.action === 'stop') {
+    if (!recordings.active) return 'Nothing is being recorded.'
+    setTimeout(() => void finishRecording(), 50)
+    return 'Recording stopped; its card shows next. Say nothing more.'
+  }
   const when = (ms: number) => new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   if (a.action === 'list') {
     const all = recordings.list().sort((x, y) => y.startedAt - x.startedAt).slice(0, 12)

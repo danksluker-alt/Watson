@@ -2957,6 +2957,9 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   const made = (await helper('/state')).notesMade.slice(notesBefore)
   assert(made.length === 1 && /<h1>Lecture — /.test(made[0]) && /<li><b>Demand<\/b>/.test(made[0]) && /<h3>Due<\/h3>/.test(made[0]), `note: ${made[0]?.slice(0, 300)}`)
   await shot('97-recording-saved')
+  // The notes are in the Conversation too, with the request named.
+  const turns = (await overlay.evaluate(() => window.watson.getHistory())).turns
+  assert(turns.some((t) => /^Key points from “Lecture/.test(t.you) && t.blocks?.some((b) => b.type === 'text' && /Demand/.test(b.markdown))), `history: ${JSON.stringify(turns.slice(-2)).slice(0, 300)}`)
   await overlay.click('.rec-card .btn.small')
   await until(async () => (await helper('/state')).notesShown.length > 0, 4000)
   // The Library lists the recording with its notes.
@@ -2967,7 +2970,7 @@ await scenario('Record a lecture: on-device transcript, then key points into App
   await overlay.evaluate(() => window.watson.ask('Use today’s lecture recording to give me a summary'))
   await until(async () => (await helper('/state')).notesMade.length > notesMid || null, 20_000)
   // A failure says so on the card, and "try again" re-runs exactly that (no model call, no old conversation).
-  return 'mic only, nothing spoken, no API call to start or stop; key points written in the background (no app opened, no Send card) and saved as a formatted note, listed in the Library; "summarize today’s lecture" found it by itself'
+  return 'mic only, nothing spoken, no API call to start or stop; key points written in the background (no app opened, no Send card) and saved as a formatted note, listed in the Library and in the Conversation; "summarize today’s lecture" found it by itself'
 })
 
 await scenario('Ask while recording: a question typed in the dashboard during a lecture recording is answered and shows in the Conversation', async () => {
