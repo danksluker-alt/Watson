@@ -339,6 +339,23 @@ function useHomeShape() {
     const t = setTimeout(() => setAnim((a) => (a.kind === 'emerge' ? { ...a, kind: null } : a)), 820)
     return () => clearTimeout(t)
   }, [anim])
+  // Safety net: a panel left folded while you're using it (a fold that arrived after it was opened again) is drawn
+  // see-through. Once it has focus and the fold had time to finish, it's put back whole.
+  useEffect(() => {
+    if (anim.kind !== 'fold') return
+    const restore = () => {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+      for (const a of document.getAnimations()) if (a.id === 'notch-shape' || a.id === 'notch-page') a.cancel()
+      setAnim((a) => (a.kind === 'fold' ? { ...a, kind: null } : a))
+    }
+    const t = setTimeout(restore, 1400)
+    const later = () => setTimeout(restore, 300)
+    window.addEventListener('focus', later)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('focus', later)
+    }
+  }, [anim])
   return { attached, anim, tabWidth }
 }
 

@@ -635,17 +635,20 @@ function LiveSwitch({ s, text = '' }: { s: UIState; text?: string }) {
 }
 
 function MuteButton({ s }: { s: UIState }) {
+  // Live talk always speaks, muted or not: while it does, the speaker shows on (it showed off while Watson talked).
+  const speaks = !s.muted || s.phase === 'speaking' || (s.capture === 'live' && s.phase !== 'idle')
+  const label = s.muted ? (speaks ? 'Live talk speaks · click to unmute for everything' : 'Unmute Watson') : 'Mute Watson'
   return (
     <button
-      className={s.muted ? 'icon-btn muted' : 'icon-btn'}
+      className={speaks ? 'icon-btn' : 'icon-btn muted'}
       onClick={(e) => {
         e.stopPropagation()
         window.watson.setMuted(!s.muted)
       }}
-      aria-label={s.muted ? 'Unmute Watson' : 'Mute Watson'}
-      title={s.muted ? 'Unmute Watson' : 'Mute Watson'}
+      aria-label={label}
+      title={label}
     >
-      <Speaker size={16} off={s.muted} />
+      <Speaker size={16} off={!speaks} />
     </button>
   )
 }

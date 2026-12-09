@@ -29,6 +29,40 @@ import { BriefCard, HealthCard, TidyCard, WeekCard } from './Chores'
 import { CapabilitiesCard } from './Capabilities'
 import { AskCard } from './Ask'
 import { MailDraftCard, TriageCard, UpdateCard } from './Connect'
+import { cardPoints } from '@shared/cardPoints'
+import type { CSSProperties } from 'react'
+
+type InfoCard = Extract<Block, { type: 'cards' }>['items'][number]
+const LEAD_EMOJI = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*/u
+
+/** Info cards: icon + title, a quiet subtitle, then short points (or one sentence). Long run-on bodies become points. */
+function InfoCards({ items }: { items: InfoCard[] }) {
+  return (
+    // Even rows: one card alone, two and four in pairs, three, five and six in threes (fewer on a narrow window).
+    <div className="card-grid" data-cols={items.length === 1 ? 1 : items.length === 2 || items.length === 4 ? 2 : 3}>
+      {items.map((c, i) => {
+        const lead = !c.icon ? LEAD_EMOJI.exec(c.title) : null
+        const icon = c.icon || lead?.[1]
+        const title = lead ? c.title.slice(lead[0].length) : c.title
+        const points = c.points?.length ? c.points : cardPoints(c.body)
+        return (
+          <div key={i} className="card mini info-card" data-accent={c.accent ? '' : undefined} style={c.accent ? ({ '--card-accent': c.accent } as CSSProperties) : undefined}>
+            <div className="mini-head">
+              {icon && <span className="mini-icon" aria-hidden>{icon}</span>}
+              <div className="mini-names">
+                <div className="mini-title">{title}</div>
+                {c.subtitle && <div className="mini-sub">{c.subtitle}</div>}
+              </div>
+            </div>
+            {points ? (
+              <ul className="mini-points">{points.map((p, j) => <li key={j}>{p}</li>)}</ul>
+            ) : c.body ? <div className="mini-body">{c.body}</div> : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 export function BlockView({ block }: { block: Block }) {
   switch (block.type) {
@@ -40,17 +74,7 @@ export function BlockView({ block }: { block: Block }) {
         </div>
       )
     case 'cards':
-      return (
-        <div className="card-grid">
-          {block.items.map((c, i) => (
-            <div key={i} className="card mini" style={c.accent ? { borderTop: `3px solid ${c.accent}` } : undefined}>
-              <div className="mini-title">{c.title}</div>
-              {c.subtitle && <div className="mini-sub">{c.subtitle}</div>}
-              {c.body && <div className="mini-body">{c.body}</div>}
-            </div>
-          ))}
-        </div>
-      )
+      return <InfoCards items={block.items} />
     case 'list': {
       return (
         <div className="card list">

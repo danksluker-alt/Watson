@@ -1,3 +1,4 @@
+import { pickFiller, stepKind } from '@shared/fillers'
 import { spokenUnits } from '@shared/spokenUnits'
 import { app, BrowserWindow, clipboard, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
@@ -557,6 +558,8 @@ let homeFoldingUntil = 0
 /** The panel is folding away (its two timers, so opening it again can call the fold off). */
 let homeFoldingNow = false
 let homeFoldTimers: ReturnType<typeof setTimeout>[] = []
+/** Bumped by every fold and every open, so a fold message that arrives late is never sent. */
+let homeFoldSeq = 0
 /**
  * The see-through window's macOS shadow follows the page's shape. Redrawing it every frame while the panel grows or
  * folds made the motion stutter (the window server rebuilds it from the whole window each time), so it's off while the
@@ -1835,6 +1838,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   if (homeWin && !homeWin.isDestroyed()) {
     // Opened again while it was folding away: the fold is called off and it grows back out (the open used to be lost).
     const refolding = homeFoldingNow
+    homeFoldSeq++
     if (refolding) {
       for (const t of homeFoldTimers) clearTimeout(t)
       homeFoldTimers = []
@@ -1903,6 +1907,8 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
   homeWin.on('moved', () => homeWin && followHome(homeWin, true))
   for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) homeWin.on(ev as 'show', () => homeWin && !keepOnNotch(homeWin) && sendAttached(homeWin))
   homeWin.on('resized', () => homeWin && sendAttached(homeWin))
+  // A see-through window that macOS had out of sight can come back with a stale or empty frame: draw it afresh.
+  homeWin.on('show', () => homeWin && !homeWin.isDestroyed() && homeWin.webContents.invalidate())
   // Closing folds it back into the pill first.
   homeWin.on('close', (e) => {
     // A second close while it folds (Esc twice, ⌥T again): it's already on its way; never close it for real.
@@ -1914,7 +1920,10 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (deskSites.hostWindow === win) deskSites.hide()
     homeFoldingUntil = Date.now() + 800
     // The notch's width as it will be shown again (a note makes it wider): the panel folds onto exactly that.
-    void notchWidthNow().then((w) => !win.isDestroyed() && win.webContents.send('home:fold', w))
+    // Only if it's still folding when the width comes back: reopened in the meantime, a late fold used to leave the
+    // panel folded (see-through) while it was on screen.
+    const foldSeq = ++homeFoldSeq
+    void notchWidthNow().then((w) => homeFoldingNow && foldSeq === homeFoldSeq && !win.isDestroyed() && win.webContents.send('home:fold', w))
     reshadow(win, 800)
     // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.
@@ -4344,9 +4353,14 @@ const BYE_WARM = /^(thanks?|thank you|that'?s (all|it)|goodbye|bye)[.!]?$/i
 const ANSWER_WORDS = /^(no|nothing|nope|thanks?|thank you)[.!]?$/i
 /** Words that show a live-talk follow-up is meant for Watson (a question or a request). */
 const ADDRESSED = /^(what|what's|whats|how|why|when|where|who|which|can|could|would|will|should|is|are|do|does|did|tell|give|show|play|set|add|remind|open|find|search|look|check|make|write|read|send|text|call|start|turn|put|help|explain|watson)\b/i
-const THINKING_FILLERS = ['One sec.', 'Let me think.', 'Okay, one moment.']
-let fillerTurn = 0
-/** How long a live-talk answer may take before Watson says "One sec." (the plan's answers start in 3-6 s). */
+/** Fillers said lately (newest last): the next one is never one of the last few (`pickFiller`). */
+const fillersSaid: string[] = []
+function sayFiller(line: string) {
+  fillersSaid.push(line)
+  if (fillersSaid.length > 8) fillersSaid.shift()
+  say(line)
+}
+/** How long a live-talk answer may take before Watson says a filler ("Let's see.", the plan's answers start in 3-6 s). */
 const LIVE_FILLER_MS = 1800
 
 async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted = false) {
@@ -4669,7 +4683,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     setTimeout(() => {
       if (fillerSaid || ac.signal.aborted || reply.trim() || turnAbort !== ac || !voiceOn()) return
       fillerSaid = true
-      say(THINKING_FILLERS[fillerTurn++ % THINKING_FILLERS.length])
+      sayFiller(pickFiller('think', { question: text, recent: fillersSaid }))
     }, LIVE_FILLER_MS)
   }
   const speaker = new Speaker((s) => {
@@ -4703,9 +4717,9 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       // check." if nothing has been said 0.7 s into that work, so a voice conversation never sits in silence.
       if (mode === 'voice' && voiceOn() && addressed && !fillerSaid && !/^Handing|^Asking|^Thinking/.test(t)) {
         fillerSaid = true
-        const words = /^(Adding|Sending|Creating|Changing|Deleting|Opening|Moving|Playing|Setting|Saving|Starting|Turning|Making|Writing|Filling|Arranging)/.test(t) ? 'On it.' : 'Let me check.'
+        const words = pickFiller(stepKind(t), { step: t, recent: fillersSaid })
         setTimeout(() => {
-          if (!ac.signal.aborted && !reply.trim() && turnAbort === ac) say(words)
+          if (!ac.signal.aborted && !reply.trim() && turnAbort === ac) sayFiller(words)
         }, 700)
       }
       return store.activity(t)

@@ -212,7 +212,7 @@ const PanelBlock = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), markdown: z.string() }),
   z.object({
     type: z.literal('cards'),
-    items: z.array(z.object({ title: z.string(), subtitle: z.string().optional(), body: z.string().optional(), accent: z.string().optional() })),
+    items: z.array(z.object({ title: z.string(), subtitle: z.string().optional(), body: z.string().optional(), points: z.array(z.string()).optional(), icon: z.string().optional(), accent: z.string().optional() })),
   }),
   z.object({
     type: z.literal('list'),
@@ -387,7 +387,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'show_panel',
       description:
-        'Show a visual answer in Watson\'s panel. Use it for anything better seen than heard: comparisons, steps, schedules, data, code, math. Block types: text (markdown; math in LaTeX: $x^2$ inline, $$\\frac{a}{b}$$ on its own line), cards (items: title, subtitle?, body?), list (items: title, detail?, meta?; ordered?), table (columns, rows), stats (items: label, value, delta?, trend up|down|flat), chart (data: kind line|bar, series: [{name, points: [{x, y}]}], yLabel?), graph (functions: up to 4 formulas in x like "x^2 - 3x + 2", x: [min, max], points: [{x, y, label}] to mark roots, a vertex or intersections).',
+        'Show a visual answer in Watson\'s panel. Use it for anything better seen than heard: comparisons, steps, schedules, data, code, math. Block types: text (markdown; math in LaTeX: $x^2$ inline, $$\\frac{a}{b}$$ on its own line), cards (items: icon? (one emoji), title, subtitle?, points? (up to 5 short phrases, 2–6 words each) or body? (one short sentence); up to 6 cards; for overviews like "what can you do" use cards with points, never long run-on paragraphs), list (items: title, detail?, meta?; ordered?), table (columns, rows), stats (items: label, value, delta?, trend up|down|flat), chart (data: kind line|bar, series: [{name, points: [{x, y}]}], yLabel?), graph (functions: up to 4 formulas in x like "x^2 - 3x + 2", x: [min, max], points: [{x, y, label}] to mark roots, a vertex or intersections).',
       input_schema: {
         type: 'object',
         properties: {
@@ -1160,6 +1160,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
       ? 'Your reply is spoken aloud: 1 to 3 short, natural sentences. No markdown, no lists, no URLs in what you say.'
       : 'The user typed this. Reply briefly in plain text.',
     'When an answer is better seen (steps, comparisons, tables, numbers, code), call show_panel and say only one sentence.',
+    'Panels are calm and scannable: a few well-chosen items beat everything you know. Cards get one emoji icon, a 1–3 word title and up to 5 short points (no semicolon run-ons); a list for steps, a table for comparisons, stats for numbers.',
     'Answer in the language the user spoke or wrote (Portuguese to Portuguese, Spanish to Spanish), whatever language the rest of this prompt is in.',
     'When a request is unclear in a way that would change the result (which account or chat, which of several matches, tone, length, format, who it is for), ask one short question with ask_choices instead of guessing; when there\'s a sensible default, just do it.',
     'Aloud, say a file by its plain name ("your Green Card"), never its extension, path or a technical error; numbers and codes only when the user asked for them.',

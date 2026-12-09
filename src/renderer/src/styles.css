@@ -442,30 +442,87 @@ html[data-view='overlay'] body {
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  align-items: stretch;
 }
+.card-grid[data-cols='1'] { grid-template-columns: 1fr; }
+.card-grid[data-cols='2'] { grid-template-columns: repeat(auto-fill, minmax(max(200px, calc(50% - 4px)), 1fr)); }
+.card-grid[data-cols='3'] { grid-template-columns: repeat(auto-fill, minmax(max(180px, calc(33.34% - 6px)), 1fr)); }
 
 .card.mini {
-  padding: 13px 14px;
+  padding: 12px 14px 13px;
+}
+.card.mini.info-card { display: flex; flex-direction: column; gap: 9px; position: relative; }
+.card.mini.info-card[data-accent]::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--card-accent);
+  opacity: 0.85;
 }
 
+.mini-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mini-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+}
+.mini-names { min-width: 0; }
+
 .mini-title {
-  font-weight: 650;
-  font-size: 14px;
+  font-weight: 620;
+  font-size: 13.5px;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
 }
 
 .mini-sub {
   color: var(--label-2);
-  font-size: 12px;
-  margin-top: 2px;
+  font-size: 11.5px;
+  margin-top: 1px;
 }
 
 .mini-body {
-  margin-top: 8px;
   font-size: 12.5px;
   line-height: 1.45;
-  color: rgba(235, 235, 245, 0.82);
+  color: rgba(235, 235, 245, 0.78);
+}
+
+.mini-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.mini-points li {
+  position: relative;
+  padding-left: 13px;
+  font-size: 12.5px;
+  line-height: 1.38;
+  color: rgba(235, 235, 245, 0.8);
+}
+.mini-points li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.58em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(var(--accent-rgb), 0.75);
 }
 
 .list {
@@ -3406,7 +3463,8 @@ html[data-view='home'] body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 16, 18, 0.92);
+  /* Opaque: the window behind it is see-through, so a translucent fill let other apps show through the page. */
+  background: #101012;
 }
 
 .home-scroll {

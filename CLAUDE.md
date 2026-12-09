@@ -2148,3 +2148,15 @@
   (`.notch.isl`: what it's about · words · Watson's face, like pill.tsx), never notch shapes. The MacBook is seen from
   above (`perspective-origin: 50% -60%`, lid open at 12°): aluminium lid edge, hinge, real key rows built in app.js
   (`KEY_ROWS`), speaker grilles, trackpad, front scoop.
+- Info cards (`cards` block, `InfoCards` in widgets/Blocks.tsx): icon (one emoji, or the title's leading emoji) + title,
+  subtitle, then `points` (≤5 short phrases) or one sentence; a long run-on body (semicolons, middle dots, long comma
+  lists) is split into points by `cardPoints` (src/shared/cardPoints.ts, tested). Columns by count (`data-cols`: 1, pairs
+  for 2/4, threes otherwise; fewer on a narrow window). The system prompt and show_panel description ask for calm cards.
+- Dashboard never see-through: `.home-main` is opaque; a fold message is sent only while the panel is still folding
+  (`homeFoldSeq`: closed and reopened within the width read once left it folded on screen); a panel that is focused and
+  still folded 1.4 s after a fold is restored (useHomeShape); `show` calls `webContents.invalidate()`.
+- The panel's speaker shows on while Watson speaks (live talk speaks even when muted).
+- Fillers (`pickFiller` in src/shared/fillers.ts, tested): by what's happening (thinking about a question, "why/how" gets a
+  thoughtful opener, a step's own words: "Checking your calendar.", acting: "On it."/"Sure."), never one of the last four
+  (`fillersSaid` in index.ts). No more "One sec." loop.
+- e2e "Dashboard in the notch" fails its "shrink to one row" check at HEAD too on Linux (flaky).

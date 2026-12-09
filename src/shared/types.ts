@@ -267,7 +267,7 @@ export type CompareData = {
 
 export type Block =
   | { type: 'text'; markdown: string }
-  | { type: 'cards'; items: { title: string; subtitle?: string; body?: string; accent?: string }[] }
+  | { type: 'cards'; items: { title: string; subtitle?: string; body?: string; points?: string[]; icon?: string; accent?: string }[] }
   | { type: 'list'; ordered?: boolean; items: { title: string; detail?: string; meta?: string }[] }
   | { type: 'table'; columns: string[]; rows: (string | number)[][] }
   | { type: 'stats'; items: { label: string; value: string; delta?: string; trend?: 'up' | 'down' | 'flat' }[] }
