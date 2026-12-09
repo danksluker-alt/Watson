@@ -41,6 +41,30 @@ export function AgentTalkView({ s }: { s: UIState }) {
   // "More": the agent's whole message behind its question (folded again for each new question).
   const [more, setMore] = useState(false)
   useEffect(() => setMore(false), [t?.ask?.hash])
+  // You opened its question: the keys come here at once, and a question in words puts the cursor in the box.
+  const askHash = t?.step === 'asking' ? t.ask?.hash : undefined
+  const askWords = t?.step === 'asking' && t.ask?.kind !== 'approval'
+  useEffect(() => {
+    if (!askHash) return
+    window.watson.focus()
+    const id = setTimeout(() => (askWords ? boxRef.current?.focus() : (document.querySelector('.at-choice.go') as HTMLElement | null)?.focus()), 60)
+    return () => clearTimeout(id)
+  }, [askHash, askWords])
+  // 1, 2, 3… press the agent's answers in the order shown (not while typing in the box).
+  useEffect(() => {
+    if (!askHash) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.tagName === 'INPUT') return
+      const n = Number(e.key)
+      if (!Number.isInteger(n) || n < 1) return
+      const b = document.querySelectorAll<HTMLButtonElement>('.agent-talk .at-choice')[n - 1]
+      if (!b) return
+      e.preventDefault()
+      b.click()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [askHash])
   if (!t) return null
   const listening = t.step === 'listening'
   const busy = t.step === 'sending' || t.step === 'working'
@@ -121,8 +145,9 @@ export function AgentTalkView({ s }: { s: UIState }) {
             if (!choices.length) return null
             return (
               <div className={`at-choices${ask.options?.length ? ' list' : ''}`}>
-                {choices.map((c) => (
-                  <button key={c} className={`at-choice${ask.options?.length ? '' : NO.test(c) ? ' no' : ' go'}`} onClick={() => act('press', c, ask.hash)}>
+                {choices.map((c, i) => (
+                  <button key={c} className={`at-choice${ask.options?.length ? '' : NO.test(c) ? ' no' : ' go'}`} title={i < 9 ? `${c} (${i + 1})` : c} onClick={() => act('press', c, ask.hash)}>
+                    {choices.length > 1 && i < 9 && <kbd className="at-key">{i + 1}</kbd>}
                     {c}
                   </button>
                 ))}
@@ -183,7 +208,7 @@ export function AgentTalkView({ s }: { s: UIState }) {
             ref={boxRef}
             className="at-box"
             value={text}
-            placeholder={`Reply to ${t.name.split(' ')[0]}`}
+            placeholder={ask ? `Answer ${t.name.split(' ')[0]}…` : `Reply to ${t.name.split(' ')[0]}`}
             onPointerDown={() => window.watson.focus()}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {

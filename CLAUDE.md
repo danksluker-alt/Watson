@@ -2179,3 +2179,8 @@
   quiet "recorded" line after); a failed start adds a ⚠︎ turn (`userWhy`). The notch's recording peek shows the time as LED
   dots (red `.pill-timer-dot.rec`). Website screen: no zoom (`zoomFor` = 1), so wallpaper, menu bar and icons keep a real
   MacBook's proportions.
+- Agents' questions in the notch: opening one gives the overlay the keys (`window.watson.focus()`); a question in words puts
+  the cursor in the reply box ("Answer Claude…"), an approval focuses the go-ahead; 1–9 press the agent's answers in the
+  order shown (`.at-key` badges; not while typing). The "needs you" note's second line is the plain `summary` when there is
+  one. `replyAfterPrompt` also drops search notes ("Searched 12 sites", "8 sources"), thinking toggles, feedback prompts,
+  and stops at Perplexity's "Related" / "Ask a follow-up".

@@ -221,7 +221,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const agentTalk = !at
     ? []
     : at.step === 'asking'
-      ? [{ key: `agenttalk-${at.at}-q`, text: `${first} needs you`, ...(at.ask ? { sub: replyGist(at.ask.question) } : {}), tone: 'attention' as const, agents: [at.mark], peek: 'Needs you' }]
+      ? [{ key: `agenttalk-${at.at}-q`, text: `${first} needs you`, ...(at.ask ? { sub: replyGist(at.ask.summary && !at.ask.guessed ? at.ask.summary : at.ask.question) } : {}), tone: 'attention' as const, agents: [at.mark], peek: 'Needs you' }]
       : at.step === 'answered'
       ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, agents: [at.mark], peek: 'Answered' }]
       : at.step === 'failed'

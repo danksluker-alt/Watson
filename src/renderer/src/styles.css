@@ -31847,3 +31847,21 @@ button.tb-card.hg-card {
 .rec-live-btn.stop:hover {
   background: #ff453a;
 }
+/* The number that presses an agent's answer: small, quiet, inside the button. */
+.at-choice .at-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin: 0 7px 0 -6px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font: 600 10px/1 var(--font, inherit);
+  color: currentColor;
+  opacity: 0.55;
+  background: rgba(255, 255, 255, 0.1);
+}
+.at-choice:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.8);
+  outline-offset: 2px;
+}

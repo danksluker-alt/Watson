@@ -138,3 +138,8 @@ test('the week is planned by the agent that reaches a calendar, else Claude Duet
   for (const no of ['what is on my calendar this week', 'plan a trip to Paris', 'my weekly plan note']) assert.ok(!PLAN_WEEK.test(no), no)
   assert.match(planRequest('Plan my week'), /^Plan my week\. Look at my calendar for the next 7 days/)
 })
+
+test('an agent answer drops search notes, thinking toggles and the related list', () => {
+  const page = ['Best pizza near me?', 'Show thinking', 'Searched 12 sites', '8 sources', 'Try Tony’s on 5th: wood-fired, open till 11.', 'Copy', 'Related', 'Cheapest pizza nearby', 'Ask a follow-up'].join('\n')
+  assert.equal(replyAfterPrompt(page, 'Best pizza near me?'), 'Try Tony’s on 5th: wood-fired, open till 11.')
+})

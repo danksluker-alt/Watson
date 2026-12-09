@@ -212,9 +212,9 @@ export function withoutAgentWake(text: string): string {
 }
 
 /** Lines of the agent's page that are its own buttons and notes, never part of an answer. */
-const CHROME = /^((?:gemini|chatgpt|claude|grok|perplexity|you) said|sign (?:in|up)\b.*|log ?in\b.*|try (?:gemini|chatgpt|claude) .*|get the app|download the app|copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago)$/i
+const CHROME = /^((?:gemini|chatgpt|claude|grok|perplexity|you) said|sign (?:in|up)\b.*|log ?in\b.*|try (?:gemini|chatgpt|claude) .*|get the app|download the app|copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|show thinking|hide thinking|searched (?:the web|\d+ (?:sites|pages|sources))|searching( the web)?…?|reading .* sources?|\d+ (?:sources|sites|citations)|sources|worked for .*|analy[sz](?:ed|ing)|done|is this conversation helpful.*|thanks for (?:the|your) feedback.*|(?:was|is) this (?:response|answer) (?:better|helpful).*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago)$/i
 /** Where the page's message box starts: nothing after it is the answer. */
-const BOX = /^(message .*|ask anything.*|ask (?:grok|gemini|perplexity|chatgpt|claude)\b.*|reply to .*|reply…|reply\.\.\.|write a message.*|type a message.*)$/i
+const BOX = /^(message .*|ask anything.*|ask (?:grok|gemini|perplexity|chatgpt|claude)\b.*|reply to .*|reply…|reply\.\.\.|ask (?:a )?follow-?up.*|related|related questions|people also ask|write a message.*|type a message.*)$/i
 
 const squash = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
 

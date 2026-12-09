@@ -2699,7 +2699,11 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       }, 10_000)
       assert(asking.ask.question !== 'It is asking for your OK.', `question ${asking.ask.question}`)
       await overlay.evaluate(() => window.watson.agentTalk('open'))
-      await overlay.click('.agent-talk .at-choice:has-text("Upload")')
+      // Its answers are numbered: 2 presses "Upload" (the no-ish one comes first), and the go-ahead had the keys.
+      await overlay.waitForSelector('.agent-talk .at-choice.go .at-key:has-text("2")', { timeout: 3000 })
+      const focused = await until(() => overlay.evaluate(() => document.activeElement?.classList.contains('go') || null), 2000).catch(() => false)
+      assert(focused, 'the go-ahead button has the keys when its question opens')
+      await overlay.keyboard.press('2')
       const pressed = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__pressed || null')), 5000)
       assert(pressed === 'Upload', `pressed ${pressed}`)
       await overlay.evaluate(() => window.watson.agentTalk('dismiss')).catch(() => {})
