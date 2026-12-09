@@ -2086,3 +2086,10 @@
   same panel window), so a site's own dictation button works in the open panel or a desk's computer. Hidden background
   pages never get it; no page gets the camera. e2e "Personal agent: two doors…" checks `navigator.permissions` both ways
   (its later buddy step already failed at f43bf1b).
+- Hidden Watson and the dashboard: `UIState.homeUp` (sendAttached: the panel visible, not minimized, not folded; cleared at
+  the fold's hand-back and on close) keeps `atRest` false, so a hidden notch stays down while the dashboard is open even
+  when it isn't the window in front (`homeAttached` needs focus and is never true in tests). e2e "Hidden Watson: the notch
+  comes down for the dashboard…"; the test reset closes a dashboard left open. Measured on the M1 (CDP, rAF gaps): open and
+  fold at 60 fps, ≤2 late frames, no long tasks. The fold's page fade is 0.16 s (ease-out) so the shape folds as one black
+  piece. The News headline dims on hover (no underline). e2e "Live voice: weather" and "Dashboard in the notch" fail when
+  run after "Click opens dictation"/hand-offs at HEAD~ too; each passes alone.

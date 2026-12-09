@@ -550,6 +550,8 @@ export type UIState = {
   /** Headphones that just connected: the island shows them for a few seconds. */
   /** The dashboard hangs from the pill and draws it as its tab: the floating pill steps aside. */
   homeAttached?: boolean
+  /** The dashboard is open on screen (focused or not, until it has folded away): a hidden Watson stays down under it. */
+  homeUp?: boolean
   /** Files are being dragged near the pill: it opens up to catch them. */
   dropTarget?: boolean
   /** The drop catcher has a file over this half of the island (it lights up). */

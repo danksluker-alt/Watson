@@ -7969,6 +7969,31 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
   }
 }, { limit: 150_000 })
 
+await scenario('Hidden Watson: the notch comes down for the dashboard, stays down while it is open (even not in front), and goes up after it folds', async () => {
+  const state = () => overlay.evaluate(() => window.watson.getState())
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', hidden: true }))
+  try {
+    await until(async () => ((await state()).veiled ? true : null), 5000)
+    const home = await openHome()
+    await until(async () => (!(await state()).veiled ? true : null), 5000)
+    assert((await state()).homeUp, 'the state does not say the dashboard is open')
+    // Not the window in front (test windows never are, like a Mac dialog over it on the real Mac): still down.
+    await sleep(1800)
+    assert(!(await state()).veiled, 'the notch went up while the dashboard was open')
+    await home.click('.home-dock button[aria-label="Calendar"]').catch(() => {})
+    await sleep(600)
+    assert(!(await state()).veiled, 'the notch went up after a page change')
+    // Folded away: the notch rests a moment, then goes up again.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('#home'))?.close())
+    await until(async () => ((await state()).veiled ? true : null), 5000)
+    assert(!(await state()).homeUp, 'the dashboard still counts as open')
+    return 'down while open, up after it folded'
+  } finally {
+    await overlay.evaluate(() => window.watson.setSettings({ hidden: false, pillShape: 'circle' })).catch(() => {})
+    await closeHome()
+  }
+})
+
 await scenario('One panel: the toolbox shortcut opens the dashboard, every tool is a page in its dock (live data, no model call)', async () => {
   await closeHome()
   await reset()

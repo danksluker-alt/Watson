@@ -416,7 +416,7 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
                     ))}
                   </ul>
                 ) : (
-                  <div className="tb-quiet">Nothing handed off yet. Try “ask Claude…”</div>
+                  <div className="tb-quiet">Nothing handed off yet</div>
                 )}
               </div>
             )}

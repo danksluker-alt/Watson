@@ -492,6 +492,9 @@ function sendAttached(win: BrowserWindow) {
   const watsonFront = Boolean(t?.notch && front && front !== liveOverlay())
   const tab = on && !INVISIBLE && !homeOffSpace && (win.isFocused() || moving || watsonFront) && !homeFolded
   if (Boolean(store.state.homeAttached) !== tab) store.set({ homeAttached: tab })
+  // Open on screen at all (focused or not): a hidden Watson stays down under it until it has folded away.
+  const up = win.isVisible() && !win.isMinimized() && !homeFolded
+  if (Boolean(store.state.homeUp) !== up) store.set({ homeUp: up })
 }
 
 /**
@@ -1921,7 +1924,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
         peekUntil = Math.max(peekUntil, Date.now() + 320)
         setTimeout(syncVeil, 340)
       }
-      store.set({ homeAttached: false })
+      store.set({ homeAttached: false, homeUp: false })
     }, 720))
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
     homeFoldTimers.push(setTimeout(() => {
@@ -1975,7 +1978,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (!computerWin) deskSites.dropAll()
     homeWin = null
     homeOffSpace = false
-    store.set({ tucked: false, homeAttached: false })
+    store.set({ tucked: false, homeAttached: false, homeUp: false })
   })
 }
 
@@ -9488,6 +9491,8 @@ if (process.env.WATSON_FAKE_OS) {
     dismiss()
     // A dashboard scenario before can leave the overlay tucked (a pill): every scenario starts untucked.
     store.set({ tucked: false, shelfOpen: false, toolbox: false, prompter: null, nowPlaying: null, news: null, alert: null, accessory: null })
+    // A dashboard an earlier scenario left open would keep a hidden Watson down (homeUp): put it away first.
+    if (!keep && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) homeWin.close()
     newsItem = null
     if (newsTimer) clearTimeout(newsTimer)
     newsTimer = null
