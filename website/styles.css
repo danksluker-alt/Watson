@@ -1503,3 +1503,79 @@ footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ——— The WebGL MacBook (mac3d.js): the canvas and the CSS3D layer share one camera; the live screen is the only part
+   that takes clicks. The drawn laptop hides, its frame keeps the space (and the floating notes their places). ——— */
+.scene3d.gl {
+  /* Never taller than the window (less the menu): the whole MacBook is always in view. */
+  --w: min(1040px, 88vw, calc((100vh - 130px) / 0.74));
+}
+.scene3d.gl .rig {
+  transform: none;
+  aspect-ratio: 1 / 0.74;
+}
+.scene3d.gl .mac {
+  visibility: hidden;
+  position: absolute;
+  inset: 0;
+}
+.scene3d.gl .mac.open ~ .sat {
+  opacity: 1;
+}
+.scene3d.gl .halo {
+  transform: translateZ(-160px) scale(1.1);
+}
+.scene3d {
+  position: relative;
+}
+.gl-stage {
+  position: absolute;
+  inset: -4% -16% -4%;
+  pointer-events: none;
+  z-index: 1;
+}
+.gl-canvas,
+.gl-css {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+.gl-css,
+.gl-css > div {
+  pointer-events: none;
+}
+.gl-css .screen {
+  pointer-events: auto;
+  border-radius: 14px 14px 3px 3px;
+  aspect-ratio: auto;
+}
+.scene3d.gl .rig {
+  will-change: auto;
+}
+.scene3d.gl .sat {
+  z-index: 3;
+}
+.scene3d.gl .rig {
+  transform-style: flat;
+}
+/* The wrapper's own perspective would also apply to the 3D screen's click targeting (clicks missed it): only the
+   floating notes keep one. */
+.scene3d.gl {
+  perspective: none;
+}
+.scene3d.gl .rig {
+  perspective: 2200px;
+}
+.scene3d.gl .rig {
+  perspective-origin: 50% 45%;
+}
+.scene3d.gl .s-pill2 {
+  top: 6%;
+  left: auto;
+  right: -6%;
+}
+.scene3d.gl .s-pill {
+  top: 66%;
+  left: -2%;
+}

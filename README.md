@@ -36,8 +36,10 @@ Watson does the running around for you:
 
 ## Website
 
-`website/` is a one-page site for Watson: a 3D MacBook (it tilts with the pointer and straightens as you scroll) whose
-screen plays Watson's real moments on a real photo wallpaper, with real panels floating around it as pill-style islands
+`website/` is a one-page site for Watson: a real 3D MacBook drawn with WebGL (three.js, kept in `website/vendor/three`;
+aluminium, glass and keycaps lit like a product photo; it turns with the pointer and straightens as you scroll) whose
+screen is a live, clickable Mac playing Watson's real moments on a real photo wallpaper (browsers without WebGL get the
+drawn version), with real panels floating around it as pill-style islands
 over a moving glow; then picture tiles that tilt
 under the pointer, the notch's little notes drifting by, and your AIs orbiting Watson. Open it with any static server, for example
 `python3 -m http.server 4173 --directory website`, then http://localhost:4173. Its pictures come from the "Website

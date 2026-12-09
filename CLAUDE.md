@@ -2165,3 +2165,12 @@
   with a "Let go to attach" badge (eager face + `Paperclip`), and `.attach-ghost` is a dashed slot after the chips. A drop
   always attaches (`dropIn` forces 'ask' while `isReviewing`); new chips pop in (motion spring). The island's
   `onDragLeave` ignores moves between its own parts. Nothing loops.
+- Website MacBook in WebGL (`website/mac3d.js`, three.js r170 vendored in website/vendor/three, loaded via an importmap
+  and `import()` in app.js; no WebGL or an error = the CSS laptop stays): millimetres of a 14" MacBook Pro, bead-blasted
+  aluminium (noise roughness + normal maps), RoomEnvironment reflections, ACES, a soft key shadow, rounded keycaps whose
+  legends come from one canvas atlas (`legendAtlas`, KEYS in website/keys.js shared with the drawn keyboard), grilles,
+  trackpad, hinge. The live screen (`#screen`, 1470×956 CSS px, so mac.js's --s is 1) is a CSS3DObject on the lid,
+  rendered by CSS3DRenderer with the same camera. The camera distance and aim are solved (`fits`) so every pose
+  (lean −3…13°, yaw ±13°) fits the stage. Never give `.scene3d` (an ancestor of the CSS3D layer) a CSS `perspective`:
+  Chromium then misses the screen when hit-testing (clicks fell through); only `.rig` (the floating notes) has one.
+  Check with a Playwright Chromium using `--use-angle=swiftshader`.

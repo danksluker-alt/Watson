@@ -6,6 +6,7 @@ const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const fine = window.matchMedia('(pointer: fine)').matches
 
 import { startMac } from './mac.js'
+import { KEYS } from './keys.js'
 
 // ——— The screen: a live Mac (mac.js). Its moments play by themselves; a chip, a click or a key makes it yours. ———
 const scenesEl = document.getElementById('scenes')
@@ -99,6 +100,7 @@ function frame() {
     now.x += (target.x * calm - now.x) * 0.06
     now.y += (target.y * calm - now.y) * 0.06
     now.lean += (lean - now.lean) * 0.12
+    gl?.pose(now.lean, now.x, now.y)
     rig.style.setProperty('--rx', `${(now.lean - now.y * 4).toFixed(2)}deg`)
     rig.style.setProperty('--ry', `${(now.x * 9).toFixed(2)}deg`)
     glare.style.setProperty('--gl', `${(now.x * 25).toFixed(1)}deg`)
@@ -112,11 +114,22 @@ function frame() {
 }
 new IntersectionObserver(([e]) => (rigVisible = e.isIntersecting)).observe(scene3d)
 requestAnimationFrame(frame)
+// The real thing: a WebGL MacBook (mac3d.js) with the live screen mounted on its lid. Loaded after the page; if WebGL
+// isn't there (or anything fails) the drawn CSS laptop above stays.
+let gl = null
+import('./mac3d.js')
+  .then(({ startMac3d }) => {
+    gl = startMac3d({ host: scene3d, screenEl, reduce })
+    if (!gl) return
+    scene3d.classList.add('gl')
+    if (mac3d.classList.contains('open')) gl.open()
+  })
+  .catch((err) => console.warn('3D MacBook unavailable', err))
 // The lid opens once the laptop is on screen.
 new IntersectionObserver(
   ([e], o) => {
     if (e.isIntersecting) {
-      setTimeout(() => mac3d.classList.add('open'), reduce ? 0 : 250)
+      setTimeout(() => (mac3d.classList.add('open'), gl?.open()), reduce ? 0 : 250)
       o.disconnect()
     }
   },
@@ -164,15 +177,6 @@ setInterval(() => {
 
 // ——— The MacBook's keyboard: its real rows and legends; keys press as you type into the Mac. ———
 // [legend, width in units, code, corner] — legend "a|b" puts a over b (shifted symbols), corner l/r pins words to a side.
-const L = (s) => s.split(' ').map((k) => [k.toUpperCase(), 1, /^[a-z]$/.test(k) ? `Key${k.toUpperCase()}` : ''])
-const KEYS = [
-  [['esc', 1.5, 'Escape', 'l'], ...['☼', '☀', '⊞', '⌕', '🎙', '☾', '⏪', '⏯', '⏩', '🔇', '🔉', '🔊'].map((g, i) => [g, 1, `F${i + 1}`, 'g']), ['', 1, 'touch']],
-  [['~|`', 1, 'Backquote'], ...'!|1 @|2 #|3 $|4 %|5 ^|6 &|7 *|8 (|9 )|0'.split(' ').map((k, i) => [k, 1, `Digit${(i + 1) % 10}`]), ['_|-', 1, 'Minus'], ['+|=', 1, 'Equal'], ['delete', 1.5, 'Backspace', 'r']],
-  [['tab', 1.5, 'Tab', 'l'], ...L('q w e r t y u i o p'), ['{|[', 1, 'BracketLeft'], ['}|]', 1, 'BracketRight'], ['||\\', 1, 'Backslash']],
-  [['caps lock', 1.8, 'CapsLock', 'l'], ...L('a s d f g h j k l'), [':|;', 1, 'Semicolon'], ['"|\'', 1, 'Quote'], ['return', 1.8, 'Enter', 'r']],
-  [['shift', 2.35, 'ShiftLeft', 'l'], ...L('z x c v b n m'), ['<|,', 1, 'Comma'], ['>|.', 1, 'Period'], ['?|/', 1, 'Slash'], ['shift', 2.35, 'ShiftRight', 'r']],
-  [['fn 🌐', 1, 'Fn', 'l'], ['⌃|control', 1, 'ControlLeft', 'm'], ['⌥|option', 1, 'AltLeft', 'm'], ['⌘|command', 1.25, 'MetaLeft', 'm'], ['', 5, 'Space'], ['⌘|command', 1.25, 'MetaRight', 'm'], ['⌥|option', 1, 'AltRight', 'm'], 'arrows'],
-]
 function keycap([label, w, code, corner]) {
   if (code === 'touch') return `<i class="kc touch" style="--k:${w}"></i>`
   const two = label.includes('|') && label.length > 1
