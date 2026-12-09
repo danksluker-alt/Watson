@@ -3,9 +3,9 @@
 // that AI (its usual Send card first); its notes are saved where you chose.
 import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { RecordAskData, RecordingCardData } from '@shared/types'
+import type { RecordAskData, RecordingCardData, RecordingState } from '@shared/types'
 import { KIND_LABEL, type SavePlace, type SummaryStyle } from '@shared/recording'
-import { Back, Check, Checklist, Chevron, List, Monitor, Note, Play, Sparkle, Wave } from '../components/Icons'
+import { Back, Check, Checklist, Chevron, List, Monitor, Note, Pause, Play, Sparkle, StopSquare, Wave } from '../components/Icons'
 import { AgentMark } from '../components/AgentMark'
 
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -203,6 +203,70 @@ export function RecordingCard({ data }: { data: RecordingCardData }) {
             )}
           </AnimatePresence>
         </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A recording that started (the Conversation and Watson on the side): while it runs, its kind, title, the running time,
+ * the words heard so far and Pause / Stop; once it has ended, one quiet line (its notes card follows as its own turn).
+ * Reads the live recording from Watson's state; the clock ticks only while it's recording.
+ */
+export function RecordLiveCard({ data }: { data: { id: string; title: string; kind: keyof typeof KIND_LABEL; startedAt: number } }) {
+  const [rec, setRec] = useState<RecordingState | null>(null)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    let on = true
+    void window.watson.getState().then((s) => on && setRec(s?.recording ?? null))
+    const off = window.watson.onState((s) => setRec(s.recording ?? null))
+    return () => {
+      on = false
+      off()
+    }
+  }, [])
+  const live = rec && rec.id === data.id ? rec : null
+  const ticking = live?.state === 'recording'
+  useEffect(() => {
+    if (!ticking) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [ticking])
+  const kind = KIND_LABEL[data.kind] ?? 'Recording'
+  if (!live) {
+    return (
+      <div className="card rec-live ended">
+        <span className="rec-live-dot" aria-hidden />
+        <span className="rec-live-text">
+          <b>{data.title}</b>
+          <small>{kind} · recorded</small>
+        </span>
+      </div>
+    )
+  }
+  const paused = live.state === 'paused'
+  const ms = (paused ? (live.pausedAt ?? now) : now) - live.startedAt - (live.pausedMs ?? 0)
+  const status = live.state === 'starting' ? 'Starting…' : live.state === 'downloading' ? 'Getting the speech model…' : live.state === 'stopping' ? 'Finishing…' : paused ? 'Paused' : 'Recording'
+  return (
+    <div className={`card rec-live${paused ? ' paused' : ''}`}>
+      <span className="rec-live-dot" aria-hidden />
+      <span className="rec-live-text">
+        <b>{data.title}</b>
+        <small>
+          {status} · {kind}
+          {live.words > 0 ? ` · ${live.words.toLocaleString('en-US')} words` : ''}
+        </small>
+      </span>
+      <span className="rec-live-time">{clock(ms)}</span>
+      {(live.state === 'recording' || paused) && (
+        <span className="rec-live-btns">
+          <button className="rec-live-btn" onClick={() => (paused ? window.watson.resumeRecording() : window.watson.pauseRecording())} title={paused ? 'Resume' : 'Pause'} aria-label={paused ? 'Resume recording' : 'Pause recording'}>
+            {paused ? <Play size={12} /> : <Pause size={12} />}
+          </button>
+          <button className="rec-live-btn stop" onClick={() => window.watson.finishRecording()} title="Stop and make notes" aria-label="Stop recording">
+            <StopSquare size={11} />
+          </button>
+        </span>
       )}
     </div>
   )

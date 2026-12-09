@@ -2988,6 +2988,12 @@ await scenario('Record a lecture: on-device transcript, then key points into App
     return r?.state === 'recording' && r.words >= 15 ? r : null
   }, 8000)
   assert(rec.kind === 'lecture', `kind ${rec.kind}`)
+  // The start is in the Conversation too: a live card with the clock, Pause and Stop.
+  const live = await until(async () => {
+    const h = await overlay.evaluate(() => window.watson.getHistory?.())
+    return (h?.turns || h || []).find?.((t) => t.blocks?.some((b) => b.type === 'recordLive')) || null
+  }, 4000)
+  assert(/^Recording/.test(live.watson), `conversation line: ${live.watson}`)
   const started = (await helper('/state')).recordings.at(-1)
   assert(started.mic && !started.system, `a lecture records the mic only: ${JSON.stringify(started)}`)
   // Nothing was spoken over the class, and no model call was made to start it.

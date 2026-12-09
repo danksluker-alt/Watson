@@ -302,6 +302,8 @@ export type Block =
   | { type: 'agentAsk'; data: import('./agentAsk').AgentAsk }
   | { type: 'recording'; data: RecordingCardData }
   | { type: 'recordAsk'; data: RecordAskData }
+  /** A recording that started: live (time, words, Pause/Stop) while it runs, a quiet line once it has ended. */
+  | { type: 'recordLive'; data: { id: string; title: string; kind: import('./recording').RecordKind; startedAt: number } }
   | { type: 'calendar'; data: CalendarData }
   | { type: 'reminders'; data: RemindersData }
   | { type: 'notes'; data: NotesData }

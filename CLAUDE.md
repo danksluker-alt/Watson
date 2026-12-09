@@ -2174,3 +2174,8 @@
   (lean −3…13°, yaw ±13°) fits the stage. Never give `.scene3d` (an ancestor of the CSS3D layer) a CSS `perspective`:
   Chromium then misses the screen when hit-testing (clicks fell through); only `.rig` (the floating notes) has one.
   Check with a Playwright Chromium using `--use-angle=swiftshader`.
+- Recording starts show in the Conversation (and Watson on the side): `startRecording(..., said)` adds a turn with the words
+  heard and a `recordLive` block (`RecordLiveCard` in widgets/Recording.tsx: live clock, Pause/Resume, Stop while it runs; a
+  quiet "recorded" line after); a failed start adds a ⚠︎ turn (`userWhy`). The notch's recording peek shows the time as LED
+  dots (red `.pill-timer-dot.rec`). Website screen: no zoom (`zoomFor` = 1), so wallpaper, menu bar and icons keep a real
+  MacBook's proportions.

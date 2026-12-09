@@ -145,6 +145,7 @@ import { CaretGlow } from './caretGlow'
 import { Shelf } from './shelf'
 import { ReminderAlerts } from './reminderAlerts'
 import { noteLine as reminderLine, shortLine as reminderShort } from '../shared/reminderAlerts'
+import { userWhy } from '@shared/outcomes'
 import { duration, fileTitle, KIND_LABEL, matchRecordCommand, notesHtml, SUMMARY_STYLES, placeFrom, recordingTitle, styleFrom, summaryPrompt, type RecordKind, type RecordSource, type RecordPeople, type SavePlace, type SummaryStyle } from '@shared/recording'
 import type { RecordingCardData } from '@shared/types'
 import { relatedFor, relationOf } from '@shared/relations'
@@ -4469,7 +4470,7 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   // "Record this lecture", "stop recording": here, no API call (and nothing spoken in the middle of a class).
   if (local && !store.state.confirm) {
     const rc = matchRecordCommand(text)
-    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind, undefined, rc.source) : askRecordKind()
+    if (rc?.action === 'start') return rc.kind ? startRecording(rc.kind === 'meeting' && (await openCallApp()) ? 'call' : rc.kind, undefined, rc.source, text) : askRecordKind()
     if (rc?.action === 'stop') return finishRecording(text)
     if (rc?.action === 'pause' || rc?.action === 'resume') {
       store.set({ reply: '' })
@@ -7125,7 +7126,7 @@ async function askRecordKind(opts: { title?: string; room?: 'lecture' | 'meeting
   store.set({ panel: turnPanel, expanded: true, tucked: false, error: null })
 }
 
-async function startRecording(kind: RecordKind, named?: string, source?: RecordSource) {
+async function startRecording(kind: RecordKind, named?: string, source?: RecordSource, said = '') {
   // The question card (if it was up) folds away: the pill shows the recording.
   if (store.state.panel?.blocks.some((b) => b.type === 'recordAsk')) store.set({ panel: null, expanded: false })
   store.set({ reply: '' })
@@ -7137,10 +7138,25 @@ async function startRecording(kind: RecordKind, named?: string, source?: RecordS
   const people = recordPeople(ev && (!named || ev.title === named) ? ev : null)
   try {
     await recordings.start(kind, title, people, source)
+    // The Conversation (and Watson on the side) shows it started, with its live time and Pause / Stop: a request said
+    // there used to leave no trace, and only the notch's hover told you it was recording. Nothing is spoken.
+    // (Narrowed to null by the check above; start() just set it.)
+    const live = (recordings as { active: { id: string; startedAt: number } | null }).active
+    if (live) {
+      const id = live.id
+      history.addTurn({
+        mode: said ? 'voice' : 'text',
+        you: said,
+        watson: `Recording “${title}”.`,
+        title,
+        blocks: [{ type: 'recordLive', data: { id, title, kind, startedAt: live.startedAt } }],
+      })
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.warn('[watson] recording did not start:', msg.slice(0, 160))
     store.set({ error: msg, expanded: true, tucked: false })
+    history.addTurn({ mode: said ? 'voice' : 'text', you: said, watson: `⚠︎ The recording didn’t start: ${userWhy(msg)}` })
     if (/Screen & System Audio Recording/.test(msg)) openPrivacy('ScreenCapture')
   }
 }

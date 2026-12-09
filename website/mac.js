@@ -162,8 +162,9 @@ ${size >= 30 ? `<rect x="13" y="31" width="74" height="44" fill="url(#${id}l)" o
     startLoops()
   }
   const PEEKS = new Set(['rest', 'music', 'timer', 'work', 'shelf'])
-  const ZOOM = { rest: 1.72, music: 1.72, timer: 1.72, work: 1.72, shelf: 1.72, comp: 1.5, think: 1.5, answer: 1.32, agent: 1.34, ask: 1.42, pick: 1.6, call: 1.62, drop: 1.32, dash: 1.12 }
-  const zoomFor = (name) => (reduce ? 1 : (ZOOM[name] || 1.4) * (innerWidth < 700 ? 1.12 : 1))
+  // The screen shows the Mac at its true size: wallpaper, menu bar, icons and the notch in a real MacBook's proportions
+  // (it used to zoom 1.3–1.7× toward the notch, which made everything look oversized).
+  const zoomFor = () => 1
 
   isl.addEventListener('pointerenter', () => {
     hovering = true

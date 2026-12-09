@@ -3,7 +3,7 @@ import { copyableText } from '@shared/quick'
 import { Check, Clipboard } from '../components/Icons'
 import { ElicitCard } from './Elicit'
 import { AgentAskCard } from './AgentAsk'
-import { RecordAskCard, RecordingCard } from './Recording'
+import { RecordAskCard, RecordLiveCard, RecordingCard } from './Recording'
 import { motion } from 'motion/react'
 import { PINNABLE, type Block } from '@shared/types'
 import { INSET, MacMirror } from './MacMirror'
@@ -179,6 +179,8 @@ export function BlockView({ block }: { block: Block }) {
       return <RecordingCard data={block.data} />
     case 'recordAsk':
       return <RecordAskCard data={block.data} />
+    case 'recordLive':
+      return <RecordLiveCard data={block.data} />
     case 'calendar':
       return <CalendarWidget data={block.data} />
     case 'reminders':

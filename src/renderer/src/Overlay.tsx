@@ -1347,7 +1347,7 @@ export function Overlay() {
                         ) : shown.agents?.length ? (
                           shown.unread ? <UnreadMark name={shown.agents[0]} count={shown.unread} /> : shown.agents.slice(0, 2).map((a) => <AgentMark key={a} name={a} size={16} />)
                         ) : (
-                          <span className="pill-timer-dot" />
+                          <span className={shown.tone === 'recording' ? 'pill-timer-dot rec' : 'pill-timer-dot'} />
                         )}
                       </span>
                       <AnimatePresence>
@@ -1393,7 +1393,7 @@ export function Overlay() {
                           {shown.battery != null && <BatteryBars level={shown.battery} />}
                           {/* A notch's wing (beside the camera, or beside the face at the resting width) has room for
                               the bars or the number, not both. */}
-                          {shown.battery != null && (realNotch || shown.quiet) ? null : shown.tone === 'timer' && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.unread ? <span className="peek-new"><i aria-hidden />{shown.peek}</span> : shown.peek}
+                          {shown.battery != null && (realNotch || shown.quiet) ? null : (shown.tone === 'timer' || shown.tone === 'recording') && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.unread ? <span className="peek-new"><i aria-hidden />{shown.peek}</span> : shown.peek}
                         </span>
                       )}
                     </motion.span>

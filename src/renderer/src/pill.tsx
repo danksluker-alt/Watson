@@ -199,7 +199,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     : []
   // Recording a lecture or a call: always shown (with its time), never rotated away or hidden.
   const r = s.recording
-  const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : r.state === 'paused' ? `Paused · ${recClock((r.pausedAt ?? now) - r.startedAt - (r.pausedMs ?? 0))}` : `${short(r.title, 20)} · ${recClock(now - r.startedAt - (r.pausedMs ?? 0))}`, tone: 'recording' as const }] : []
+  const rec = r ? [{ key: 'recording', text: r.state === 'starting' ? 'Starting to record…' : r.state === 'downloading' ? 'Getting the speech model…' : r.state === 'stopping' ? 'Finishing…' : r.state === 'paused' ? `Paused · ${recClock((r.pausedAt ?? now) - r.startedAt - (r.pausedMs ?? 0))}` : `${short(r.title, 20)} · ${recClock(now - r.startedAt - (r.pausedMs ?? 0))}`, tone: 'recording' as const, peek: r.state === 'paused' ? 'Paused' : r.state === 'recording' ? recClock(now - r.startedAt - (r.pausedMs ?? 0)) : 'REC' }] : []
   // Keeping the Mac awake: how long is left, in minutes.
   const left = s.awake?.until ? Math.max(0, s.awake.until - now) : 0
   const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(Math.round(left / 60_000) / 60)} h ${Math.round(left / 60_000) % 60} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
