@@ -5,58 +5,48 @@
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const fine = window.matchMedia('(pointer: fine)').matches
 
-// ——— The screen's moments ———
-const SCENES = [
-  { img: '01-notch-rest', tag: 'The notch', title: 'Watson lives in your notch', text: 'A quiet face beside the camera, your agents next to it. Click to type, or just say “Hey Watson”.', zoom: 1.6 },
-  { img: '02-notch-music', tag: 'The notch', title: 'It knows what’s playing', text: 'The cover and a little equalizer. Hover for play, pause and next.', zoom: 1.6 },
-  { img: '04-agent-answer', tag: 'Agents', title: 'Ask an agent, keep working', text: '“Hey Claude, plan a weekend in Lisbon.” The answer opens in the notch.', zoom: 1.75 },
-  { img: '05-agent-asks', tag: 'Agents', title: 'It asks before it acts', text: 'An agent’s exact question, with its own buttons. Nothing happens until you tap.', zoom: 1.6 },
-  { img: '06-call-pick', tag: 'Agents', title: 'Call any agent', text: 'Talk with Watson, Claude, ChatGPT or Gemini.', zoom: 1.8 },
-  { img: '07-agent-call', tag: 'Agents', title: 'A real voice call', text: 'Hands-free, right in the notch. Switch agents mid-call.', zoom: 1.8 },
-  { img: '08-watson-answer', tag: 'Your Mac', title: 'Answers you can see', text: 'Said out loud, shown in detail.', zoom: 1.55 },
-  { img: '09-drop', tag: 'Your Mac', title: 'Drop a file on the notch', text: 'Let go to ask about it, or keep it on the shelf.', zoom: 1.7 },
-  { img: '10-dashboard-today', tag: 'Dashboard', title: 'Your day, unfolded', text: 'Music, weather, up next, reminders, news — grown out of the notch.', zoom: 1.22 },
-  { img: '12-dashboard-automations', tag: 'Automations', title: 'Routines on autopilot', text: 'Set up by voice or in two clicks.', zoom: 1.22 },
-  { img: '11-tuneup', tag: 'Mac health', title: 'Keeps your Mac fast', text: 'Finds what’s slowing it down, fixes only what you tick.', zoom: 1.4 },
-]
-const STEP_MS = 5200
+import { startMac } from './mac.js'
 
-const stage = document.getElementById('stage')
-const screen = document.getElementById('screen')
+// ——— The screen: a live Mac (mac.js). Its moments play by themselves; a chip, a click or a key makes it yours. ———
 const scenesEl = document.getElementById('scenes')
 const cap = { kicker: document.getElementById('capKicker'), title: document.getElementById('capTitle'), text: document.getElementById('capText') }
-
-const pics = SCENES.map((s, i) => {
-  const img = new Image()
-  img.src = `img/${s.img}.webp`
-  img.alt = s.title
-  img.decoding = 'async'
-  if (i > 1) img.loading = 'lazy'
-  stage.appendChild(img)
-  return img
+let shown = -1
+let chips = []
+const mac = startMac({
+  reduce,
+  onScene: (i, paused) => {
+    scenesEl.classList.toggle('paused', paused)
+    if (i < 0) return
+    caption(i)
+  },
 })
-const chips = SCENES.map((s, i) => {
+chips = mac.scenes.map((s, i) => {
   const b = document.createElement('button')
   b.className = 'scene'
   b.setAttribute('role', 'tab')
   b.innerHTML = `<span>${s.title}</span><i class="bar"><i></i></i>`
-  b.addEventListener('click', () => go(i, true))
+  b.addEventListener('click', () => mac.go(i))
   scenesEl.appendChild(b)
   return b
 })
-
-let at = -1
-let timer = null
-let paused = false
-function go(i, byHand = false) {
-  i = (i + SCENES.length) % SCENES.length
-  const s = SCENES[i]
-  pics.forEach((p, k) => p.classList.toggle('on', k === i))
+caption(0)
+function caption(i) {
+  if (!chips.length) return
+  const s = mac.scenes[i]
   chips.forEach((c, k) => {
     c.classList.toggle('on', k === i)
     c.setAttribute('aria-selected', String(k === i))
   })
-  stage.style.setProperty('--zoom', reduce ? 1 : s.zoom * (innerWidth < 700 ? 1.3 : 1))
+  const bar = chips[i].querySelector('.bar i')
+  bar.style.transition = 'none'
+  bar.style.width = '0%'
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      bar.style.transition = `width ${s.ms}ms linear`
+      bar.style.width = '100%'
+    }),
+  )
+  if (i === shown) return
   const box = cap.title.parentElement
   box.classList.add('swap')
   setTimeout(() => {
@@ -64,48 +54,30 @@ function go(i, byHand = false) {
     cap.title.textContent = s.title
     cap.text.textContent = s.text
     box.classList.remove('swap')
-  }, at === -1 ? 0 : 180)
+  }, shown === -1 ? 0 : 180)
   const c = chips[i]
-  scenesEl.scrollTo({ left: c.offsetLeft - (scenesEl.clientWidth - c.offsetWidth) / 2, behavior: reduce || at === -1 ? 'auto' : 'smooth' })
-  at = i
-  if (byHand) paused = true
-  restart()
+  scenesEl.scrollTo({ left: c.offsetLeft - (scenesEl.clientWidth - c.offsetWidth) / 2, behavior: reduce || shown === -1 ? 'auto' : 'smooth' })
+  shown = i
 }
-function restart() {
-  clearTimeout(timer)
-  scenesEl.classList.toggle('paused', paused)
-  if (paused) return
-  const bar = chips[at].querySelector('.bar i')
-  bar.style.transition = 'none'
-  bar.style.width = '0%'
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      bar.style.transition = `width ${STEP_MS}ms linear`
-      bar.style.width = '100%'
-    }),
-  )
-  timer = setTimeout(() => go(at + 1), STEP_MS)
-}
-screen.addEventListener('click', () => go(at + 1, true))
 document.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea')) return
-  if (e.key === 'ArrowRight') go(at + 1, true)
-  if (e.key === 'ArrowLeft') go(at - 1, true)
+  if (e.key === 'ArrowRight') mac.step(1)
+  if (e.key === 'ArrowLeft') mac.step(-1)
 })
-new IntersectionObserver(([e]) => {
-  if (!e.isIntersecting) clearTimeout(timer)
-  else if (!paused && at >= 0) restart()
-}).observe(screen)
 
 // ——— The 3D rig: scroll leans it, the pointer turns it (smoothed). ———
 const rig = document.getElementById('rig')
 const scene3d = document.getElementById('scene3d')
-const mac = document.getElementById('mac')
+const mac3d = document.getElementById('mac')
 const sky = document.querySelector('.sky')
 const glare = document.querySelector('.glare')
 const target = { x: 0, y: 0 }
 const now = { x: 0, y: 0, lean: 18 }
 let rigVisible = true
+let onScreen = false
+const screenEl = document.getElementById('screen')
+screenEl.addEventListener('pointerenter', () => (onScreen = true))
+screenEl.addEventListener('pointerleave', () => (onScreen = false))
 if (fine && !reduce) {
   addEventListener('pointermove', (e) => {
     target.x = (e.clientX / innerWidth) * 2 - 1
@@ -122,12 +94,17 @@ function leanFor() {
 function frame() {
   if (rigVisible) {
     const lean = reduce ? 4 : leanFor()
-    now.x += (target.x - now.x) * 0.06
-    now.y += (target.y - now.y) * 0.06
+    // While you use the Mac it holds almost still, so clicks land where you aim.
+    const calm = onScreen ? 0.18 : 1
+    now.x += (target.x * calm - now.x) * 0.06
+    now.y += (target.y * calm - now.y) * 0.06
     now.lean += (lean - now.lean) * 0.12
     rig.style.setProperty('--rx', `${(now.lean - now.y * 4).toFixed(2)}deg`)
     rig.style.setProperty('--ry', `${(now.x * 9).toFixed(2)}deg`)
     glare.style.setProperty('--gl', `${(now.x * 25).toFixed(1)}deg`)
+    // The key light: highlights slide across the aluminium as the Mac turns.
+    mac3d.style.setProperty('--lx', `${(50 + now.x * 38).toFixed(1)}%`)
+    mac3d.style.setProperty('--ly', `${(30 + now.y * 20).toFixed(1)}%`)
   }
   // The grid floor fades as you leave the top of the page.
   sky.style.setProperty('--away', Math.min(1, scrollY / (innerHeight * 1.4)).toFixed(3))
@@ -139,7 +116,7 @@ requestAnimationFrame(frame)
 new IntersectionObserver(
   ([e], o) => {
     if (e.isIntersecting) {
-      setTimeout(() => mac.classList.add('open'), reduce ? 0 : 250)
+      setTimeout(() => mac3d.classList.add('open'), reduce ? 0 : 250)
       o.disconnect()
     }
   },
@@ -185,18 +162,28 @@ setInterval(() => {
   led.parentElement.querySelector('.ring').style.setProperty('--p', `${((left / (25 * 60)) * 100).toFixed(1)}%`)
 }, 1000)
 
-// ——— The MacBook's keyboard: its real rows, key widths in units. ———
-const KEY_ROWS = [
-  [1.5, ...Array(12).fill(1), 'touch'],
-  [...Array(13).fill(1), 1.5],
-  [1.5, ...Array(12).fill(1), 1],
-  [1.8, ...Array(11).fill(1), 1.8],
-  [2.35, ...Array(10).fill(1), 2.35],
-  [1, 1, 1, 1.25, 5, 1.25, 1, 'arrows'],
+// ——— The MacBook's keyboard: its real rows and legends; keys press as you type into the Mac. ———
+// [legend, width in units, code, corner] — legend "a|b" puts a over b (shifted symbols), corner l/r pins words to a side.
+const L = (s) => s.split(' ').map((k) => [k.toUpperCase(), 1, /^[a-z]$/.test(k) ? `Key${k.toUpperCase()}` : ''])
+const KEYS = [
+  [['esc', 1.5, 'Escape', 'l'], ...['☼', '☀', '⊞', '⌕', '🎙', '☾', '⏪', '⏯', '⏩', '🔇', '🔉', '🔊'].map((g, i) => [g, 1, `F${i + 1}`, 'g']), ['', 1, 'touch']],
+  [['~|`', 1, 'Backquote'], ...'!|1 @|2 #|3 $|4 %|5 ^|6 &|7 *|8 (|9 )|0'.split(' ').map((k, i) => [k, 1, `Digit${(i + 1) % 10}`]), ['_|-', 1, 'Minus'], ['+|=', 1, 'Equal'], ['delete', 1.5, 'Backspace', 'r']],
+  [['tab', 1.5, 'Tab', 'l'], ...L('q w e r t y u i o p'), ['{|[', 1, 'BracketLeft'], ['}|]', 1, 'BracketRight'], ['||\\', 1, 'Backslash']],
+  [['caps lock', 1.8, 'CapsLock', 'l'], ...L('a s d f g h j k l'), [':|;', 1, 'Semicolon'], ['"|\'', 1, 'Quote'], ['return', 1.8, 'Enter', 'r']],
+  [['shift', 2.35, 'ShiftLeft', 'l'], ...L('z x c v b n m'), ['<|,', 1, 'Comma'], ['>|.', 1, 'Period'], ['?|/', 1, 'Slash'], ['shift', 2.35, 'ShiftRight', 'r']],
+  [['fn 🌐', 1, 'Fn', 'l'], ['⌃|control', 1, 'ControlLeft', 'm'], ['⌥|option', 1, 'AltLeft', 'm'], ['⌘|command', 1.25, 'MetaLeft', 'm'], ['', 5, 'Space'], ['⌘|command', 1.25, 'MetaRight', 'm'], ['⌥|option', 1, 'AltRight', 'm'], 'arrows'],
 ]
-document.getElementById('keys').innerHTML = KEY_ROWS.map((row, r) => `<div class="krow${r ? '' : ' fn'}">${row
-  .map((k) => (k === 'touch' ? '<i class="touch"></i>' : k === 'arrows' ? '<span class="arrows"><i></i><i></i><i></i><i></i></span>' : `<i style="--k:${k}"></i>`))
-  .join('')}</div>`).join('')
+function keycap([label, w, code, corner]) {
+  if (code === 'touch') return `<i class="kc touch" style="--k:${w}"></i>`
+  const two = label.includes('|') && label.length > 1
+  const cut = label.indexOf('|', 1)
+  const [a, b] = two ? [label.slice(0, cut), label.slice(cut + 1)] : [label, '']
+  const cls = corner === 'g' ? 'glyph' : corner === 'm' ? 'mod' : corner ? `word ${corner}` : two ? 'two' : ''
+  const text = two ? `<b>${a}</b><b>${b}</b>` : `<b>${a}</b>`
+  return `<i class="kc ${cls}" style="--k:${w}" data-code="${code}">${text}</i>`
+}
+const arrows = '<span class="arrows"><i class="kc" data-code="ArrowUp"><b>▲</b></i><i class="kc" data-code="ArrowLeft"><b>◀</b></i><i class="kc" data-code="ArrowDown"><b>▼</b></i><i class="kc" data-code="ArrowRight"><b>▶</b></i></span>'
+document.getElementById('keys').innerHTML = KEYS.map((row, r) => `<div class="krow${r ? '' : ' fn'}">${row.map((k) => (k === 'arrows' ? arrows : keycap(k))).join('')}</div>`).join('')
 
 // ——— Ribbons: the notch's notes. ———
 const logo = (k) => `<img src="img/logos/${k}.svg" alt="" />`
@@ -251,4 +238,3 @@ function spin(t) {
 }
 requestAnimationFrame(spin)
 
-go(0)
