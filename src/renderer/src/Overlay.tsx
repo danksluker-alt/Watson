@@ -18,10 +18,10 @@ import { AgentCallView, CallPicker, CallSwitch, callPickWidth } from './AgentCal
 import { useArrange } from './useArrange'
 import { Buddy } from './components/Buddy'
 import type { PartnerDoorState, UIState } from '@shared/types'
-import { WIDTH, modeOf, type Mode } from './islandMode'
+import { WIDTH, isReviewing, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
 import { AppMark } from './components/AppMark'
-import { ArrowUp, Bell, Bolt, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
+import { ArrowUp, Bell, Bolt, Paperclip, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
 import { BatteryBars, BudsGlyph, DotClock, EqBars } from './components/Readouts'
 import { clockIn } from '@shared/dotMatrix'
 import { SongCover } from './components/Cover'
@@ -316,7 +316,7 @@ function useSlashCommands(text: string, clear: () => void) {
 /** Sends the open draft's newest text right away (Esc must not lose the last keystrokes). */
 let flushOpenDraft: (() => void) | null = null
 
-function DraftEditor({ s }: { s: UIState }) {
+function DraftEditor({ s, dropping = false }: { s: UIState; dropping?: boolean }) {
   const [text, setText] = useState(s.draft?.text ?? '')
   const [more, setMore] = useState(false)
   const [target, setTarget] = useState<string>(() => {
@@ -455,7 +455,7 @@ function DraftEditor({ s }: { s: UIState }) {
 
   return (
     <div className="draft">
-      <div className={agentTo ? 'composer to-agent' : 'composer'} style={{ '--who-n': partners.length ? partners.length + 1 : 0, ...(agentTo ? { '--tint': partnerOf(agentTo.id)?.tint ?? '#fff' } : {}) } as CSSProperties}>
+      <div className={`composer${agentTo ? ' to-agent' : ''}${dropping ? ' attaching' : ''}`} style={{ '--who-n': partners.length ? partners.length + 1 : 0, ...(agentTo ? { '--tint': partnerOf(agentTo.id)?.tint ?? '#fff' } : {}) } as CSSProperties}>
         {partners.length > 0 && (
           <div className="to-switch" role="radiogroup" aria-label="Talk to">
             {[{ id: 'watson', name: 'Watson' }, ...partners].map((p) => {
@@ -478,16 +478,38 @@ function DraftEditor({ s }: { s: UIState }) {
             })}
           </div>
         )}
-        {Boolean(s.draft?.files?.length) && (
+        {/* A file held over the box: the edge lights, a dashed slot shows where it will land, and a small badge says
+            letting go attaches it. A dropped file pops into its chip (nothing moves at rest). */}
+        <AnimatePresence>
+          {dropping && (
+            <motion.div key="attach" className="attach-cue" aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+              <motion.span className="attach-badge" initial={{ y: -6, scale: 0.92 }} animate={{ y: 0, scale: 1 }} exit={{ y: -4, scale: 0.96 }} transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.35 }}>
+                <span className="attach-face">
+                  <Mascot finish={s.faceFinish ?? 'phosphor'} mood="eager" size={18} still />
+                </span>
+                <Paperclip size={13} />
+                <span>Let go to attach</span>
+              </motion.span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {(Boolean(s.draft?.files?.length) || dropping) && (
           <div className="draft-files">
-            {s.draft!.files!.map((f) => (
-              <span key={f.path} className="draft-file">
-                <FileChip name={f.name} kind={f.kind} size={f.size} />
-                <button className="draft-file-x" onClick={() => window.watson.removeDraftFile(f.path)} aria-label={`Remove ${f.name}`} title="Remove">
-                  <Close size={8} />
-                </button>
-              </span>
-            ))}
+            <AnimatePresence initial={false}>
+              {(s.draft?.files ?? []).map((f) => (
+                <motion.span key={f.path} className="draft-file" layout initial={{ opacity: 0, scale: 0.6, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.7 }} transition={{ type: 'spring', visualDuration: 0.34, bounce: 0.4 }}>
+                  <FileChip name={f.name} kind={f.kind} size={f.size} />
+                  <button className="draft-file-x" onClick={() => window.watson.removeDraftFile(f.path)} aria-label={`Remove ${f.name}`} title="Remove">
+                    <Close size={8} />
+                  </button>
+                </motion.span>
+              ))}
+              {dropping && (s.draft?.files?.length ?? 0) < 5 && (
+                <motion.span key="ghost" className="attach-ghost" layout initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }} transition={{ duration: 0.18 }}>
+                  <Paperclip size={12} />
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
         )}
         <textarea
@@ -728,6 +750,8 @@ export function Overlay() {
   // Files dropped (on the island or anywhere around it while the drop zone is open): asked about, or kept on the shelf.
   const dropIn = (files: File[], side: 'ask' | 'shelf') => {
     window.watson.dropStarted()
+    // The typing box is open: whatever lands joins the message (there are no halves to pick from).
+    if (s && isReviewing(s)) side = 'ask'
     void (async () => {
       const paths: string[] = []
       for (const f of files) {
@@ -1208,7 +1232,11 @@ export function Overlay() {
           const side = e.clientX > r.left + r.width / 2 ? 'shelf' : 'ask'
           if (side !== dropSide) setDropSide(side)
         }}
-        onDragLeave={() => setDropOver(false)}
+        // Moving between the island's own parts isn't leaving it (that flickered the cue on and off).
+        onDragLeave={(e) => {
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+          setDropOver(false)
+        }}
         onDrop={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -1936,7 +1964,7 @@ export function Overlay() {
               >
                 {s.error && <ErrorCard message={s.error} />}
                 {s.notice && <div className="card notice">{s.notice}</div>}
-                <DraftEditor s={s} />
+                <DraftEditor s={s} dropping={litDrop} />
               </motion.div>
             )}
 

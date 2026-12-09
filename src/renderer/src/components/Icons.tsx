@@ -614,3 +614,9 @@ export const ToStart = ({ size, ...p }: P) => (
     <path d="M18.2 5.6v12.8a1 1 0 0 1-1.5.9L8.6 13a1.2 1.2 0 0 1 0-2l8.1-6.3a1 1 0 0 1 1.5.9z" />
   </svg>
 )
+
+export const Paperclip = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
+  </svg>
+)

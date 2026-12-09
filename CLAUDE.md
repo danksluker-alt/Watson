@@ -2160,3 +2160,8 @@
   thoughtful opener, a step's own words: "Checking your calendar.", acting: "On it."/"Sure."), never one of the last four
   (`fillersSaid` in index.ts). No more "One sec." loop.
 - e2e "Dashboard in the notch" fails its "shrink to one row" check at HEAD too on Linux (flaky).
+- Dragging a file over the open typing box (`DraftEditor` `dropping` = `litDrop`; the composer wins over the drop zone
+  in `modeOf`): `.composer.attaching` dims the words and bar, `.attach-cue` draws a lit dashed frame inside the island
+  with a "Let go to attach" badge (eager face + `Paperclip`), and `.attach-ghost` is a dashed slot after the chips. A drop
+  always attaches (`dropIn` forces 'ask' while `isReviewing`); new chips pop in (motion spring). The island's
+  `onDragLeave` ignores moves between its own parts. Nothing loops.
