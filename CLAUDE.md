@@ -2184,3 +2184,7 @@
   order shown (`.at-key` badges; not while typing). The "needs you" note's second line is the plain `summary` when there is
   one. `replyAfterPrompt` also drops search notes ("Searched 12 sites", "8 sources"), thinking toggles, feedback prompts,
   and stops at Perplexity's "Related" / "Ask a follow-up".
+- Website faces: `website/face.js` (`faceSVG`, the same geometry as Mascot.tsx) is the only face drawing; mac.js uses it on
+  the screen and `wakeFaces` turns every `<span class="face">` on the page (sizes: `huge` 64, `giant` 116, else
+  `data-size`) into it, with its own random blink; big faces watch the pointer and hop on hover. Palette = Watson's mint +
+  sky + lavender (`.grad` settles from lavender→mint once, `.rv` headings rise out of a blur as they scroll in).

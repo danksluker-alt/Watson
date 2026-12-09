@@ -7,6 +7,7 @@ const fine = window.matchMedia('(pointer: fine)').matches
 
 import { startMac } from './mac.js'
 import { KEYS } from './keys.js'
+import { wakeFaces } from './face.js'
 
 // ——— The screen: a live Mac (mac.js). Its moments play by themselves; a chip, a click or a key makes it yours. ———
 const scenesEl = document.getElementById('scenes')
@@ -216,6 +217,29 @@ function fill(id, notes) {
 }
 fill('ribbonA', NOTES_A)
 fill('ribbonB', NOTES_B)
+// Every face on the page is the app's own drawing (face.js), blinking now and then; the big ones watch the pointer.
+const faces = wakeFaces(document, { reduce })
+// A big face hops and smiles (eyes squint up) when the pointer comes over it, or on a tap.
+for (const f of faces.filter((f) => f.classList.contains('giant') || f.classList.contains('huge'))) {
+  const hop = () => {
+    if (reduce || f.classList.contains('hop')) return
+    f.classList.add('hop')
+    setTimeout(() => f.classList.remove('hop'), 700)
+  }
+  f.addEventListener('pointerenter', hop)
+  f.addEventListener('click', hop)
+}
+// Headings, labels and lines of text rise in as they come into view (a section's parts one after another).
+const rv = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (e.target.classList.add('in'), rv.unobserve(e.target))), { threshold: 0.2, rootMargin: '0px 0px -6% 0px' })
+document.querySelectorAll('main section h2, main section .pill-tag, main section h2 + p, .private .chips, .get .cta').forEach((el) => {
+  if (el.id === 'capTitle' || el.closest('.hero')) return
+  const sib = [...el.parentElement.children].filter((c) => c.matches('h2, .pill-tag, p, .chips, .cta'))
+  el.style.setProperty('--rd', `${Math.max(0, sib.indexOf(el)) * 0.08}s`)
+  el.classList.add('rv')
+  rv.observe(el)
+})
+// The hero's gradient words shimmer once on arrival.
+setTimeout(() => document.querySelectorAll('.hero .grad').forEach((g) => g.classList.add('in')), reduce ? 0 : 500)
 
 // ——— Agents orbit Watson: a tilted ring, nearer logos larger and in front. ———
 const orbit = document.querySelector('.orbit')

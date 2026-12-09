@@ -4,7 +4,8 @@
   --dim: rgba(245, 245, 247, 0.64);
   --faint: rgba(245, 245, 247, 0.4);
   --line: rgba(255, 255, 255, 0.09);
-  --accent: #8f9bff;
+  --accent: #8ccfff;
+  --lav: #b9a2ff;
   --mint: #5fe3a1;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -15,6 +16,9 @@
 }
 html {
   scroll-behavior: smooth;
+}
+html {
+  overflow-x: clip;
 }
 body {
   margin: 0;
@@ -44,7 +48,10 @@ kbd {
   color: var(--ink);
 }
 .grad {
-  background: linear-gradient(92deg, #a3adff 0%, #d08cf2 45%, #ff9e8a 100%);
+  background: linear-gradient(92deg, #8ff5c4 0%, #8ccfff 22%, #b9a2ff 48%, #8ccfff 74%, #8ff5c4 100%);
+  background-size: 200% 100%;
+  background-position: 100% 0;
+  transition: background-position 1.6s var(--ease);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -98,20 +105,20 @@ kbd {
 .b1 {
   left: -18vmax;
   top: -24vmax;
-  background: radial-gradient(circle, #4b3cff 0%, transparent 65%);
+  background: radial-gradient(circle, #2f45ff 0%, transparent 65%);
   animation: drift1 26s ease-in-out infinite alternate;
 }
 .b2 {
   right: -22vmax;
   top: -12vmax;
-  background: radial-gradient(circle, #c0329c 0%, transparent 65%);
+  background: radial-gradient(circle, #6a3ae0 0%, transparent 65%);
   animation: drift2 32s ease-in-out infinite alternate;
 }
 .b3 {
   left: 18vw;
   top: 38vh;
-  background: radial-gradient(circle, #ff7a4d 0%, transparent 62%);
-  opacity: 0.28;
+  background: radial-gradient(circle, #18c493 0%, transparent 62%);
+  opacity: 0.2;
   animation: drift3 38s ease-in-out infinite alternate;
 }
 @keyframes drift1 {
@@ -138,8 +145,8 @@ kbd {
   transform: perspective(520px) rotateX(72deg);
   transform-origin: 50% 100%;
   background-image:
-    linear-gradient(rgba(170, 160, 255, 0.28) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(170, 160, 255, 0.28) 1px, transparent 1px);
+    linear-gradient(rgba(140, 207, 255, 0.24) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(140, 207, 255, 0.24) 1px, transparent 1px);
   background-size: 64px 64px;
   -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 85%);
   mask-image: linear-gradient(to top, #000 0%, transparent 85%);
@@ -158,81 +165,45 @@ kbd {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* ——— Watson's face: the little screen with two green eyes. ——— */
-.face {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 26px;
-  height: 22px;
-  border-radius: 9px;
-  background: linear-gradient(180deg, #f4efe4, #d9d1c1);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+/* ——— Watson's face: the app's own drawing (face.js), the same as in the notch. ——— */
+.mface.face-on-page {
+  display: inline-block;
   flex: none;
+  width: var(--fs);
+  height: var(--fs);
 }
-.face::before {
-  content: '';
-  position: absolute;
-  inset: 4px 3px;
-  border-radius: 5px;
-  background: #12201a;
+.mface.face-on-page svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
-.face i {
-  position: relative;
-  width: 5px;
-  height: 6px;
-  border-radius: 2px;
-  background: var(--mint);
-  box-shadow: 0 0 6px rgba(95, 227, 161, 0.9);
-  animation: blink 5s infinite;
+.mface.face-on-page .eye {
+  fill: #7dffb0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.07s ease;
 }
-@keyframes blink {
-  0%,
-  94%,
-  100% {
-    transform: scaleY(1);
-  }
-  97% {
-    transform: scaleY(0.1);
-  }
+.mface.face-on-page .eyes {
+  transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
-.face.huge {
-  width: 64px;
-  height: 54px;
-  border-radius: 20px;
-  gap: 8px;
+.mface.face-on-page.blink .eye {
+  transform: scaleY(0.08);
 }
-.face.huge::before {
-  inset: 9px 8px;
-  border-radius: 12px;
+.mface.face-on-page .scr {
+  fill: #7dffb0;
+  opacity: 0.1;
+  filter: blur(5px);
 }
-.face.huge i {
-  width: 11px;
-  height: 14px;
-  border-radius: 4px;
+.mface.face-on-page .lamp {
+  fill: #7dffb0;
+  opacity: 0.55;
 }
-.face.giant {
-  width: 112px;
-  height: 94px;
-  border-radius: 34px;
-  gap: 13px;
-  box-shadow:
-    inset 0 -3px 0 rgba(0, 0, 0, 0.22),
-    inset 0 2px 0 rgba(255, 255, 255, 0.8),
-    0 30px 60px -10px rgba(0, 0, 0, 0.6),
-    0 0 80px rgba(95, 227, 161, 0.25);
+.mface.face-on-page.huge svg {
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
 }
-.face.giant::before {
-  inset: 15px 13px;
-  border-radius: 20px;
-}
-.face.giant i {
-  width: 19px;
-  height: 25px;
-  border-radius: 7px;
-  box-shadow: 0 0 16px rgba(95, 227, 161, 0.9);
+.mface.face-on-page.giant svg {
+  filter: drop-shadow(0 26px 40px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 50px rgba(95, 227, 161, 0.22));
 }
 
 /* ——— Nav ——— */
@@ -276,12 +247,33 @@ kbd {
   color: #0a0a12;
   font-weight: 600;
   font-size: 15px;
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 10px 30px -8px rgba(143, 155, 255, 0.55);
-  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 10px 30px -8px rgba(125, 255, 176, 0.35);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), background-color 0.25s var(--ease);
+  position: relative;
+  overflow: hidden;
 }
 .btn:hover {
   transform: translateY(-2px);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 16px 40px -8px rgba(143, 155, 255, 0.75);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 18px 44px -8px rgba(125, 255, 176, 0.55), 0 0 0 4px rgba(125, 255, 176, 0.08);
+}
+.btn:active {
+  transform: translateY(0) scale(0.97);
+}
+/* A light sweeps across a button once when the pointer arrives. */
+.btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.btn.ghost::after {
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.14) 50%, transparent 70%);
+}
+.btn:hover::after {
+  transform: translateX(120%);
+  transition: transform 0.75s var(--ease);
 }
 .btn.small {
   padding: 8px 16px;
@@ -302,7 +294,7 @@ kbd {
 }
 .hero h1 {
   font-size: clamp(44px, 7.6vw, 96px);
-  text-shadow: 0 10px 60px rgba(120, 100, 255, 0.25);
+  text-shadow: 0 10px 60px rgba(110, 170, 255, 0.22);
 }
 .cta {
   display: flex;
@@ -730,7 +722,7 @@ kbd {
   padding: 0 9px 0 10px;
   font-size: 13.5px;
 }
-.notch.isl .face {
+.notch.isl .mface {
   margin-left: 4px;
 }
 .unread {
@@ -946,7 +938,7 @@ kbd {
   display: block;
   width: 0;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), #d08cf2);
+  background: linear-gradient(90deg, var(--mint), var(--accent), var(--lav));
 }
 .scene:not(.on) .bar i,
 .scenes.paused .bar i {
@@ -1315,7 +1307,7 @@ kbd {
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(0, 0, 0, 0.6);
   will-change: transform;
 }
-.orbit .face {
+.orbit .mface {
   position: relative;
   z-index: 50;
 }
@@ -1402,7 +1394,7 @@ kbd {
   filter: blur(30px);
   pointer-events: none;
 }
-.get .face {
+.get .mface {
   margin-bottom: 34px;
   animation: float 5s ease-in-out infinite alternate;
 }
@@ -1578,4 +1570,55 @@ footer {
 .scene3d.gl .s-pill {
   top: 66%;
   left: -2%;
+}
+
+/* ——— Things rise into view as you scroll: headings and labels lift out of a soft blur; gradient words shimmer once. ——— */
+.rv {
+  opacity: 0;
+  transform: translateY(22px);
+  filter: blur(8px);
+  transition: opacity 0.9s var(--ease), transform 0.9s var(--ease), filter 0.9s var(--ease);
+  transition-delay: var(--rd, 0s);
+}
+.rv.in {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.rv.in .grad,
+.grad.in {
+  background-position: 0 0;
+}
+/* The big faces say hello when the pointer comes over them. */
+.mface.face-on-page.giant,
+.mface.face-on-page.huge {
+  cursor: pointer;
+}
+.mface.face-on-page.hop svg {
+  animation: m-hop-page 0.6s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes m-hop-page {
+  30% {
+    transform: translateY(-12%) scale(1.05, 0.96);
+  }
+  60% {
+    transform: translateY(2%) scale(0.98, 1.03);
+  }
+}
+.mface.face-on-page.hop .eye {
+  transform: scale(1.1, 0.35) translateY(-20%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
+  .btn::after {
+    display: none;
+  }
+  .mface.face-on-page.hop svg {
+    animation: none;
+  }
 }

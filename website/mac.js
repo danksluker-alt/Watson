@@ -4,12 +4,13 @@
 // the right, panels that grow out of it (typing box, Watson's answer, an agent's answer and question, the call picker, a
 // call, the drop zone, the dashboard), each pinned at its own width and revealed by the island's shape. Everything can be
 // clicked, typed into or dragged; while nobody touches it, the moments play by themselves (the chips below pick one).
+import { faceSVG } from './face.js'
+
 export function startMac({ onScene, reduce }) {
   const W = 1470
   const H = 956
   const HOUSING = 185
   const CAP = 32
-  const VISOR = 'M24 31 H76 Q87 31 87 42 V54 Q87 73 50 75 Q13 73 13 54 V42 Q13 31 24 31 Z'
 
   const AGENTS = {
     watson: { name: 'Watson' },
@@ -26,35 +27,8 @@ export function startMac({ onScene, reduce }) {
   const dfile = os.querySelector('.dfile')
 
   // ——— Little drawings ———
-  let fid = 0
-  // Watson's face, as Mascot.tsx draws it: a cream shell, a dark glass visor, two phosphor eyes.
-  function face(size, cls = '') {
-    const id = `wf${++fid}`
-    return `<span class="mface ${cls}" style="--fs:${size}px" aria-hidden="true"><svg viewBox="0 0 100 100">
-<defs>
-<radialGradient id="${id}s" cx="38%" cy="28%" r="80%"><stop offset="0" stop-color="#f4efe2"/><stop offset=".55" stop-color="#f4efe2" stop-opacity=".93"/><stop offset="1" stop-color="#b9ae95"/></radialGradient>
-<linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1a12"/><stop offset="1" stop-color="#020604"/></linearGradient>
-<linearGradient id="${id}h" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<filter id="${id}w" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<clipPath id="${id}c"><path d="${VISOR}"/></clipPath>
-<pattern id="${id}l" width="2" height="1.6" patternUnits="userSpaceOnUse"><rect width="2" height=".6" fill="#000"/></pattern>
-</defs>
-<g class="mh">
-<ellipse cx="50" cy="50" rx="45" ry="45" fill="url(#${id}s)"/>
-<ellipse cx="50" cy="50" rx="44.4" ry="44.4" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width=".9"/>
-<path d="M10 50 Q50 58 90 50" fill="none" stroke="#000" stroke-opacity=".07" stroke-width=".8"/>
-<circle cx="9.5" cy="50" r="1.2" fill="#000" opacity=".12"/><circle cx="90.5" cy="50" r="1.2" fill="#000" opacity=".12"/>
-<circle class="lamp" cx="74" cy="19" r="2.6"/>
-<path d="${VISOR}" fill="url(#${id}g)"/>
-<g clip-path="url(#${id}c)">
-<rect class="scr" x="13" y="31" width="74" height="44"/>
-<g class="eyes" filter="url(#${id}w)"><rect class="eye" x="32" y="41" width="12" height="17" rx="5.5"/><rect class="eye" x="56" y="41" width="12" height="17" rx="5.5"/></g>
-${size >= 30 ? `<rect x="13" y="31" width="74" height="44" fill="url(#${id}l)" opacity=".5"/>` : ''}
-</g>
-<path d="${VISOR}" fill="none" stroke="#000" stroke-opacity=".4" stroke-width=".8"/>
-<rect x="22" y="33.5" width="56" height="7" rx="3.5" fill="url(#${id}h)"/>
-</g></svg></span>`
-  }
+  // Watson's face: the one drawing shared with the page (face.js), as Mascot.tsx draws it.
+  const face = faceSVG
   const disc = (id, size, cls = '') =>
     id === 'watson' ? face(size, cls) : `<span class="disc ${cls}" style="--ds:${size}px"><img src="img/logos/${AGENTS[id].logo}.svg" alt="" /></span>`
   const orb = (size) => `<canvas class="orb" width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px"></canvas>`
