@@ -8,7 +8,7 @@ const fine = window.matchMedia('(pointer: fine)').matches
 import { startMac } from './mac.js'
 import { KEYS } from './keys.js'
 import { wakeFaces } from './face.js'
-import { startDemos, BUDS } from './demos.js'
+import { startDemos, startHero, BUDS } from './demos.js'
 
 // ——— The screen: a live Mac (mac.js). Its moments play by themselves; a chip, a click or a key makes it yours. ———
 const scenesEl = document.getElementById('scenes')
@@ -212,6 +212,7 @@ fill('ribbonB', NOTES_B)
 // Every face on the page is the app's own drawing (face.js), blinking now and then; the big ones watch the pointer.
 // The moments cards play little demos (demos.js) while they're on screen.
 startDemos({ reduce })
+startHero({ reduce })
 const faces = wakeFaces(document, { reduce })
 // A big face hops and smiles (eyes squint up) when the pointer comes over it, or on a tap.
 for (const f of faces.filter((f) => f.classList.contains('giant') || f.classList.contains('huge'))) {

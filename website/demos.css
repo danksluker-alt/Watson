@@ -494,56 +494,229 @@
   font-weight: 800;
 }
 
-/* Call picker and the call */
-.mpick {
+/* Call picker and the call bar, as the app draws them (AgentCall.tsx) */
+.mpicker {
+  display: flex;
+  justify-content: center;
+  gap: 0.35em;
+  height: 100%;
+  padding: 0.65em 0.9em;
+}
+.mwho {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4em;
+  width: 4.6em;
+  color: rgba(255, 255, 255, 0.55);
+  transition: color 0.2s ease;
+}
+.mwho small {
+  font-size: 0.68em;
+  font-weight: 600;
+}
+.mwho.sel {
+  color: #fff;
+}
+.mface-slot {
   position: relative;
   display: grid;
   place-items: center;
-  width: 2.3em;
-  height: 2.3em;
+  width: 2.75em;
+  height: 2.75em;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
 }
-.mpick .mlogo,
-.mpick .mface.face-on-page {
+.mwho.sel .mface-slot {
+  transform: scale(1.08);
+  background: rgba(255, 255, 255, 0.1);
+}
+.mface-slot .mlogo {
+  width: 1.6em;
+  height: 1.6em;
+}
+.mini .mface-slot .mface.face-on-page {
   width: 1.8em;
   height: 1.8em;
 }
 .mring {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: -0.18em;
+  width: calc(100% + 0.36em);
+  height: calc(100% + 0.36em);
   rotate: -90deg;
+  overflow: visible;
 }
 .mring circle {
   fill: none;
-  stroke: var(--mint);
-  stroke-width: 2;
+  stroke: #0a84ff;
+  stroke-width: 2.5;
   stroke-linecap: round;
-  stroke-dasharray: 104;
-  stroke-dashoffset: 104;
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
 }
-.mpick.sel.on .mring circle {
+.mwho.sel.on .mring circle {
   stroke-dashoffset: 0;
   transition: stroke-dashoffset 1.6s linear;
 }
-.mtime,
-.mlen {
-  font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.55);
-  margin-left: 0.3em;
+.mcall {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  height: 100%;
+  padding: 0 0.7em 0 0.75em;
 }
-.mhang {
+.mcface {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 1.55em;
-  height: 1.55em;
-  border-radius: 50%;
-  background: #ff453a;
-  font-size: 0.8em;
-  font-weight: 800;
+  flex: none;
+  width: 2.3em;
+  height: 2.3em;
 }
-[data-for='call'] .mtxt {
+.mcface .mlogo {
+  position: relative;
+  width: 1.75em;
+  height: 1.75em;
+}
+.mhalo {
+  position: absolute;
+  inset: -0.5em;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.35), transparent 68%);
+  opacity: 0.15;
+}
+.mcall:not(.on):not(.ended) .mhalo {
+  animation: m-ringing 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.mcall.on .mhalo {
+  animation: m-speak 2.4s ease-in-out infinite;
+}
+@keyframes m-ringing {
+  from {
+    opacity: 0.6;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes m-speak {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.85);
+  }
+  20% {
+    opacity: 0.7;
+    transform: scale(1.1);
+  }
+  35% {
+    opacity: 0.35;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.12);
+  }
+  70% {
+    opacity: 0.2;
+  }
+}
+.mctext {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1em;
+}
+.mctext b {
+  font-size: 0.86em;
+  font-weight: 600;
+}
+.mctext small {
+  font-size: 0.72em;
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.myou {
+  display: none;
+  align-items: center;
+  gap: 0.15em;
+  height: 1.3em;
+}
+.mcall.on .myou {
+  display: flex;
+}
+.myou i {
+  width: 0.18em;
+  height: 100%;
+  border-radius: 0.1em;
+  background: rgba(255, 255, 255, 0.85);
+  transform: scaleY(0.15);
+  animation: m-you 2.4s ease-in-out infinite;
+}
+.myou i:nth-child(2) {
+  animation-delay: -0.15s;
+}
+.myou i:nth-child(3) {
+  animation-delay: -0.3s;
+}
+.myou i:nth-child(4) {
+  animation-delay: -0.45s;
+}
+.myou i:nth-child(5) {
+  animation-delay: -0.6s;
+}
+/* You talk in the second half of each beat, while ChatGPT's halo rests. */
+@keyframes m-you {
+  0%,
+  50%,
+  100% {
+    transform: scaleY(0.15);
+  }
+  62% {
+    transform: scaleY(0.9);
+  }
+  72% {
+    transform: scaleY(0.45);
+  }
+  84% {
+    transform: scaleY(0.8);
+  }
+}
+.mcb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.mcb svg {
+  width: 0.85em;
+  height: 0.85em;
+}
+.mcb.end {
+  background: #ff453a;
+}
+.mcb.end svg {
+  width: 1.15em;
+  height: 1em;
+}
+.mcall:not(.on) .mcb:not(.end) {
+  display: none;
+}
+.mcall.ended .mcface {
+  opacity: 0.45;
+}
+.mcall.ended .mcb.end {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* Live talk */
@@ -676,7 +849,7 @@
   line-height: 1.3;
 }
 
-/* Dropping a file */
+/* Dropping a file: the app's drop zone, then its typing box */
 .mfile {
   position: absolute;
   left: 13%;
@@ -716,7 +889,6 @@
 }
 .mname {
   padding: 0.05em 0.4em;
-  border-radius: 0.3em;
   font-size: 0.72em;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
@@ -727,64 +899,112 @@
   opacity: 0;
   scale: 0.4;
 }
-.mhalves {
+.mdropz {
+  position: relative;
   display: flex;
-  gap: 0.45em;
+  align-items: stretch;
+  gap: 0.4em;
   height: 100%;
-  padding: 0.5em 0.55em 0.6em;
+  padding: 0.45em;
+}
+.mglow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 125%, rgba(10, 132, 255, 0.35), transparent 70%);
+  opacity: 0.25;
+  transition: opacity 0.4s ease;
+}
+.mdropz.on .mglow {
+  opacity: 1;
 }
 .mhalf {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25em;
-  border-radius: 0.9em;
-  border: 1px dashed rgba(255, 255, 255, 0.25);
-  font-size: 0.78em;
-  color: rgba(255, 255, 255, 0.7);
+  gap: 0.45em;
+  border-radius: 1em;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
   transition:
-    background 0.3s ease,
-    border-color 0.3s ease,
-    color 0.3s ease;
+    background 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.mdropz.on .mhalf:not(.on) {
+  border-color: rgba(255, 255, 255, 0.3);
 }
 .mhalf i {
   display: grid;
   place-items: center;
-  width: 1.6em;
-  height: 1.6em;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
+  width: 2.2em;
+  height: 2.2em;
+  border-radius: 0.7em;
+  background: rgba(255, 255, 255, 0.09);
   font-style: normal;
-  font-weight: 700;
-  transition: transform 0.35s var(--spring);
+  font-weight: 600;
+  font-size: 0.95em;
+  transition:
+    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.mhalf i svg {
+  width: 1em;
+  height: 1em;
+}
+.mhalf b {
+  font-size: 0.76em;
+  font-weight: 600;
 }
 .mhalf.on {
-  background: rgba(140, 207, 255, 0.16);
-  border: 1px solid rgba(140, 207, 255, 0.7);
-  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(160deg, rgba(10, 132, 255, 0.28), rgba(10, 132, 255, 0.12));
+  box-shadow:
+    inset 0 0 0 1px rgba(10, 132, 255, 0.6),
+    0 0 1.2em rgba(10, 132, 255, 0.25);
 }
 .mhalf.on i {
   transform: translateY(-0.15em) scale(1.12);
+  background: rgba(10, 132, 255, 0.6);
+  box-shadow: 0 0.4em 1em rgba(10, 132, 255, 0.45);
+}
+.mdface {
+  display: grid;
+  place-items: center;
+  width: 2.6em;
+}
+.mini .mdface .mface.face-on-page {
+  width: 2.1em;
+  height: 2.1em;
 }
 .mcompose {
   display: flex;
   flex-direction: column;
-  gap: 0.5em;
+  gap: 0.45em;
   height: 100%;
-  padding: 0.75em 0.85em;
+  padding: 0.75em 0.8em 0.6em;
 }
 .mchip {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 0.45em;
-  padding: 0.3em 0.6em 0.3em 0.35em;
-  border-radius: 0.6em;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 0.8em;
+  padding: 0.3em 0.65em 0.3em 0.35em;
+  border-radius: 0.55em;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  font-size: 0.78em;
   animation: m-pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both 0.15s;
+}
+.mchip small {
+  color: rgba(255, 255, 255, 0.45);
+}
+.mchip.small {
+  margin-left: auto;
+  animation: none;
+  font-size: 0.86em;
 }
 @keyframes m-pop {
   from {
@@ -792,11 +1012,68 @@
     transform: scale(0.6);
   }
 }
+.mtext {
+  flex: 1;
+  margin: 0;
+  font-size: 0.88em;
+}
+.mph {
+  color: rgba(255, 255, 255, 0.38);
+}
+.mtype:not(:empty) ~ .mph {
+  display: none;
+}
+.mtext .mcaret {
+  opacity: 1;
+  display: inline-block;
+  vertical-align: -0.15em;
+  margin-right: 0.1em;
+}
+.mcbar {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.mdest {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin-right: auto;
+  padding: 0.25em 0.6em 0.25em 0.3em;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.74em;
+}
+.mini .mdest .mface.face-on-page {
+  width: 1.3em;
+  height: 1.3em;
+}
+.mround {
+  display: grid;
+  place-items: center;
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.9em;
+  font-weight: 700;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.mround svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.mround.send.on {
+  background: #0a84ff;
+}
+.mround.flash {
+  animation: m-flash 0.5s ease;
+}
 .mreply {
   margin: 0;
-  font-size: 0.84em;
-  line-height: 1.4;
-  color: rgba(255, 255, 255, 0.8);
+  font-size: 0.88em;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.85);
   opacity: 0;
   filter: blur(3px);
   transition:

@@ -1507,13 +1507,421 @@ footer {
   perspective-origin: 50% 45%;
 }
 .scene3d.gl .s-pill2 {
-  top: 6%;
+  --z: 50px;
+  --ty: -7deg;
+  top: 4%;
   left: auto;
-  right: -6%;
+  right: -10%;
 }
 .scene3d.gl .s-pill {
-  top: 66%;
-  left: -2%;
+  --z: 60px;
+  --ty: 7deg;
+  top: 72%;
+  left: -10%;
+}
+
+/* ——— Around the laptop: little cards of what Watson does (demos.js startHero). Two tidy columns, one each side, each
+   card a black island like the notch draws, with its own small moment. ——— */
+.hc {
+  --mint: #8ff5c4;
+  width: calc(var(--w) * 0.235);
+  padding: 1em 1.1em 1.05em;
+  border-radius: 1.5em;
+  font-size: clamp(11px, calc(var(--w) * 0.0124), 13.5px);
+  line-height: 1.35;
+  color: #fff;
+  background: #050506;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 30px 50px -20px rgba(0, 0, 0, 0.75),
+    0 0 0 0.5px rgba(0, 0, 0, 0.6);
+  animation: bob 6s ease-in-out infinite alternate;
+}
+.hc-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  margin-bottom: 0.7em;
+  font-size: 0.95em;
+}
+.hc-head img {
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 50%;
+}
+.hc-head b {
+  font-weight: 650;
+}
+.hc-badge {
+  margin-left: auto;
+  padding: 0.18em 0.6em;
+  border-radius: 999px;
+  background: rgba(255, 179, 64, 0.16);
+  color: #ffc56b;
+  font-size: 0.78em;
+  font-weight: 600;
+}
+.hc-dim {
+  margin-left: auto;
+  font-size: 0.8em;
+  color: rgba(255, 255, 255, 0.45);
+}
+.hc p {
+  margin: 0;
+}
+.hc-tick {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.45em;
+  border-radius: 50%;
+  background: var(--mint);
+  color: #062a17;
+  font-size: 0.75em;
+  font-weight: 800;
+  vertical-align: 0.1em;
+}
+
+/* Claude asks; one click on Allow. */
+.hc-q {
+  font-size: 0.98em;
+}
+.hc-q b {
+  font-weight: 600;
+}
+.hc-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.45em;
+  margin-top: 0.85em;
+  transition: opacity 0.3s ease;
+}
+.hc-b {
+  padding: 0.45em 1.05em;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.84em;
+  font-weight: 600;
+  transition: transform 0.18s ease, background 0.25s ease;
+}
+.hc-b.go {
+  background: #fff;
+  color: #000;
+}
+.hc-ask.press .hc-b.go {
+  transform: scale(0.93);
+  background: var(--mint);
+}
+.hc-done {
+  display: none;
+  margin-top: 0.85em !important;
+  font-size: 0.88em;
+  color: rgba(255, 255, 255, 0.75);
+}
+.hc-ask.done .hc-btns {
+  display: none;
+}
+.hc-ask.done .hc-done {
+  display: block;
+  animation: hc-in 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.hc-ask.done .hc-badge {
+  background: rgba(143, 245, 196, 0.14);
+  color: var(--mint);
+}
+@keyframes hc-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+}
+
+/* Reminders: one comes in by voice, one gets ticked off. */
+.hc-app.rem {
+  display: grid;
+  gap: 0.14em;
+  place-content: center;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 0.38em;
+  background: #fff;
+}
+.hc-app.rem i {
+  width: 0.75em;
+  height: 0.16em;
+  border-radius: 0.1em;
+  background: linear-gradient(90deg, #ff9f0a 0 0.2em, #c7c7cc 0.32em);
+}
+.hc-rem ul,
+.hc-tune ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hc-rem li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.42em 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.92em;
+  transition: opacity 0.4s ease;
+}
+.hc-rem li span:nth-child(2) {
+  text-decoration: line-through;
+  text-decoration-color: transparent;
+  transition: text-decoration-color 0.4s ease, color 0.4s ease;
+}
+.hc-rem li small {
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.85em;
+}
+.hc-box {
+  position: relative;
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+.hc-rem li.ticked .hc-box {
+  background: #ff9f0a;
+  box-shadow: inset 0 0 0 1.5px #ff9f0a;
+  animation: hc-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.hc-rem li.ticked .hc-box::after {
+  content: '';
+  position: absolute;
+  left: 0.36em;
+  top: 0.2em;
+  width: 0.28em;
+  height: 0.52em;
+  border: solid #fff;
+  border-width: 0 0.13em 0.13em 0;
+  rotate: 45deg;
+}
+.hc-rem li.ticked span:nth-child(2) {
+  text-decoration-color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.45);
+}
+@keyframes hc-pop {
+  50% {
+    transform: scale(1.25);
+  }
+}
+.hc-rem li.hc-new {
+  opacity: 0;
+  transform: translateY(0.4em);
+  transition: opacity 0.4s ease, transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.hc-rem li.hc-new.in {
+  opacity: 1;
+  transform: none;
+}
+.hc-rem li.hc-new.in small {
+  color: #8ccfff;
+}
+
+/* A question to ChatGPT, answered right in the notch. */
+.hc-me {
+  width: fit-content;
+  max-width: 88%;
+  margin-left: auto !important;
+  padding: 0.45em 0.85em;
+  border-radius: 1em 1em 0.3em 1em;
+  background: rgba(255, 255, 255, 0.13);
+  font-size: 0.9em;
+  opacity: 0;
+  transform: translateY(0.4em);
+  transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.hc-chat.asked .hc-me {
+  opacity: 1;
+  transform: none;
+}
+.hc-ans {
+  min-height: 2.7em;
+  margin-top: 0.6em !important;
+  font-size: 0.92em;
+  color: rgba(255, 255, 255, 0.82);
+}
+.hc-dots {
+  display: none;
+  gap: 0.25em;
+  padding-top: 0.4em;
+}
+.hc-chat.thinking .hc-dots {
+  display: inline-flex;
+}
+.hc-dots i {
+  width: 0.4em;
+  height: 0.4em;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+  animation: m-dot 0.9s ease-in-out infinite;
+}
+.hc-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.hc-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes m-dot {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-0.2em);
+  }
+}
+.hc-words {
+  display: block;
+  opacity: 0;
+  filter: blur(3px);
+  transition: opacity 0.5s ease, filter 0.5s ease;
+}
+.hc-chat.answered .hc-words {
+  opacity: 1;
+  filter: none;
+}
+
+/* Mac health: the memory gauge eases down as Watson tidies up. */
+.hc-tune {
+  display: flex;
+  gap: 0.95em;
+  align-items: center;
+}
+.hc-gauge {
+  position: relative;
+  flex: none;
+  width: 4.4em;
+  height: 4.4em;
+}
+.hc-gauge svg {
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+}
+.hc-gauge circle {
+  fill: none;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+}
+.hc-gauge .tr {
+  stroke: rgba(255, 255, 255, 0.1);
+}
+.hc-gauge .fg {
+  stroke: #ff9f0a;
+  stroke-dasharray: 100.5;
+  stroke-dashoffset: calc(100.5 * (1 - var(--g, 0.86)));
+  transition: stroke-dashoffset 1.6s cubic-bezier(0.32, 0.72, 0, 1), stroke 1s ease;
+}
+.hc-tune.fixed .fg {
+  stroke: var(--mint);
+}
+.hc-pct {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.95em;
+  font-variant-numeric: tabular-nums;
+}
+.hc-tune-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15em;
+  min-width: 0;
+}
+.hc-tune-text > b {
+  font-size: 0.98em;
+  font-weight: 650;
+}
+.hc-state {
+  font-size: 0.82em;
+  color: #ffb340;
+  transition: color 0.6s ease;
+}
+.hc-tune.fixed .hc-state {
+  color: var(--mint);
+}
+.hc-tune li {
+  margin-top: 0.3em;
+  font-size: 0.84em;
+  color: rgba(255, 255, 255, 0.78);
+  opacity: 0;
+  transform: translateY(0.3em);
+  transition: opacity 0.4s ease, transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.hc-tune li.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Two columns, outside the laptop. */
+.s-ask {
+  --z: 50px;
+  --ty: 8deg;
+  left: -11%;
+  top: 3%;
+}
+.s-rem {
+  --z: 70px;
+  --ty: 9deg;
+  left: -13%;
+  top: 37%;
+}
+.s-chat {
+  --z: 60px;
+  --ty: -8deg;
+  right: -12%;
+  top: 22%;
+}
+.s-tune {
+  --z: 70px;
+  --ty: -9deg;
+  right: -13%;
+  top: 55%;
+}
+.s-rem .hc {
+  animation-delay: -1.5s;
+}
+.s-chat .hc {
+  animation-delay: -3s;
+}
+.s-tune .hc {
+  animation-delay: -4.5s;
+}
+/* Narrower windows: the laptop needs the room; only the two pills stay, close by. */
+@media (max-width: 1240px) {
+  .s-ask,
+  .s-rem,
+  .s-chat,
+  .s-tune {
+    display: none;
+  }
+  .scene3d.gl .s-pill2 {
+    right: -6%;
+  }
+  .scene3d.gl .s-pill {
+    left: -2%;
+    top: 66%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hc,
+  .hc * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* ——— Things rise into view as you scroll: headings and labels lift out of a soft blur; gradient words shimmer once. ——— */

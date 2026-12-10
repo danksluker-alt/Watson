@@ -2193,4 +2193,8 @@
   (`run`) that loops only while the card is on screen (`d.wait` pauses off screen, `Stop` ends a run); Reduce Motion shows
   `final`. Demos: ask (agents in the notch → Claude answers), asks, call, talk (live talk moves a meeting and texts Sam),
   drop, today, glance (timer → song → AirPods with the app's `BUDS` glyph, also used by the ribbon). Class names start
-  with `m` (a bare `.pad` on the page once gave the rows a grey box).
+  with `m` (a bare `.pad` on the page once gave the rows a grey box). The call and drop demos copy the app's real views
+  (AgentCall.tsx picker + call bar; Overlay's drop zone "Ask about it · face · Shelf", then the composer with a file chip).
+  Around the 3D MacBook: two columns of `.sat` cards/pills (`.hc` cards: Claude asks + Allow, Reminders, ChatGPT in the
+  notch, Mac health gauge; plus the song and Grok pills), looped by `startHero` while the laptop is on screen; under
+  1240 px wide only the two pills stay.

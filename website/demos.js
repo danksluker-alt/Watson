@@ -8,6 +8,10 @@ const FACE = (cls = '') => `<span class="face ${cls}" data-size="16"></span>`
 // The app's own AirPods glyph (components/Readouts.tsx BudsGlyph).
 export const BUDS = `<svg class="mbuds" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 2.5a2.3 2.3 0 0 1 2.3 2.4c0 1.2-.9 2-1.6 2.3v5.6a.9.9 0 0 1-1.8 0V6.9A2.3 2.3 0 0 1 4.2 2.5z"/><path d="M11.8 2.5a2.3 2.3 0 0 0-2.3 2.4c0 1.2.9 2 1.6 2.3v5.6a.9.9 0 0 0 1.8 0V6.9a2.3 2.3 0 0 0-1.1-4.4z"/></svg>`
 const CURSOR = `<svg class="mcur" viewBox="0 0 20 28" aria-hidden="true"><path d="M2 1.5v21.2l5.2-5 3.4 7.8 3.6-1.6-3.3-7.6h7.3z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`
+const SPARKLE = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l1.6 4.2 4.4 1.3-4.4 1.3L8 12.5 6.4 8.3 2 7l4.4-1.3z" fill="currentColor"/></svg>`
+const MIC = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" fill="currentColor"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`
+const SCREEN = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 14h5M8 11v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`
+const PHONE = `<svg viewBox="2 4 20 16" aria-hidden="true"><path d="M3.5 14.2c4.6-4.3 12.4-4.3 17 0l-1.9 2.6a1.2 1.2 0 0 1-1.6.3l-2.3-1.5a1.2 1.2 0 0 1-.5-1.1l.2-1.6a12 12 0 0 0-4.8 0l.2 1.6a1.2 1.2 0 0 1-.5 1.1L7 17.1a1.2 1.2 0 0 1-1.6-.3z" fill="currentColor"/></svg>`
 const DOTS = '<span class="mdots"><i></i><i></i><i></i></span>'
 const BARS = (n = 9) => `<span class="mlevel">${'<i></i>'.repeat(n)}</span>`
 
@@ -33,13 +37,13 @@ const SIZES = {
   note: [15.5, 2.3],
   ask: [19.5, 9.6],
   done: [16.5, 2.3],
-  pick: [15.5, 3.7],
-  call: [19, 2.9],
-  ended: [13, 2.3],
+  pick: [17, 5.6],
+  call: [21, 3.9],
   listen: [24, 4.2],
   answer: [26.5, 11],
-  drop: [20, 4.6],
-  compose: [24, 8.6],
+  drop: [24, 6.2],
+  compose: [24, 7.4],
+  dans: [24, 6.4],
   timer: [11.5, 2.3],
   song: [17.5, 2.3],
   buds: [15, 2.3],
@@ -152,7 +156,7 @@ const DEMOS = {
     },
   },
 
-  // The live button, a picker that calls the last agent by itself, then a hands-free call.
+  // The live button, the picker (the last agent you called is picked, its ring fills, the call starts), then the call bar.
   call: {
     html: () =>
       stage(
@@ -160,52 +164,57 @@ const DEMOS = {
           wings +
           view(
             'pick',
-            `<div class="mrow center gap wide"><span class="mpick">${FACE()}</span><span class="mpick sel">${LOGO('chatgpt')}<svg class="mring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5"/></svg></span><span class="mpick">${LOGO('claude')}</span><span class="mpick">${LOGO('gemini')}</span></div>`,
+            `<div class="mpicker"><span class="mwho"><span class="mface-slot">${FACE()}</span><small>Watson</small></span><span class="mwho sel"><span class="mface-slot">${LOGO('chatgpt')}<svg class="mring" viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/></svg></span><small>ChatGPT</small></span><span class="mwho"><span class="mface-slot">${LOGO('claude')}</span><small>Claude</small></span></div>`,
           ) +
           view(
             'call',
-            `<div class="mrow apart mpad">${LOGO('chatgpt')}<span class="mtxt"><b>ChatGPT</b> <span class="mtime">0:00</span></span>${BARS(9)}<span class="mhang">✕</span></div>`,
-          ) +
-          view('ended', `<div class="mrow center gap"><span class="mtxt">Call ended · <span class="mlen">0:06</span></span></div>`),
+            `<div class="mcall"><span class="mcface"><i class="mhalo"></i>${LOGO('chatgpt')}</span><span class="mctext"><b>ChatGPT</b><small class="mtime">Calling…</small></span><span class="myou"><i></i><i></i><i></i><i></i><i></i></span><span class="mcb">${SCREEN}</span><span class="mcb">${MIC}</span><span class="mcb end">${PHONE}</span></div>`,
+          ),
       ),
     async run(d) {
       d.reset()
-      d.ptr(0.7, 0.9, 0)
+      d.ptr(0.72, 0.9, 0)
       await d.wait(700)
-      await d.ptr(0.53, 0.06, 900)
+      await d.ptr(0.53, 0.05, 900)
       d.notch('wings')
-      await d.wait(500)
-      await d.aim(d.q('[data-for=wings] .mbtn.live'), 500)
+      await d.wait(450)
+      await d.aim(d.q('[data-for=wings] .mbtn.live'), 450)
       await d.click()
       d.notch('pick')
-      await d.ptr(0.74, 0.86, 800)
-      d.on('.mpick.sel')
-      await d.wait(1700)
+      await d.ptr(0.76, 0.88, 800)
+      d.on('.mwho.sel')
+      await d.wait(1650)
       d.notch('call')
-      d.on('.mlevel')
+      const time = d.q('.mtime')
+      time.textContent = 'Calling…'
+      await d.wait(900)
+      d.on('.mcall')
       const t0 = Date.now()
       const tick = setInterval(() => {
         const s = Math.floor((Date.now() - t0) / 1000)
-        d.q('.mtime').textContent = `0:${String(s).padStart(2, '0')}`
+        time.textContent = `0:${String(s).padStart(2, '0')}`
       }, 250)
       d.later(() => clearInterval(tick))
       await d.wait(5200)
-      await d.aim(d.q('.mhang'), 800)
+      await d.aim(d.q('.mcb.end'), 800)
       await d.click()
       clearInterval(tick)
-      d.off('.mlevel')
-      d.q('.mlen').textContent = d.q('.mtime').textContent
-      d.notch('ended')
-      await d.ptr(0.74, 0.86, 700)
-      await d.wait(1500)
+      d.off('.mcall')
+      d.q('.mcall').classList.add('ended')
+      time.textContent = `Call ended · ${time.textContent}`
+      await d.ptr(0.76, 0.88, 700)
+      await d.wait(1600)
       d.notch('rest')
-      d.off('.mpick.sel')
-      await d.wait(1100)
+      d.off('.mwho.sel')
+      await d.wait(500)
+      d.q('.mcall').classList.remove('ended')
+      await d.wait(700)
     },
     final(d) {
       d.notch('call')
+      d.on('.mcall')
       d.q('.mtime').textContent = '0:42'
-      d.ptr(0.74, 0.86, 0)
+      d.ptr(0.76, 0.88, 0)
     },
   },
 
@@ -263,19 +272,27 @@ const DEMOS = {
     },
   },
 
-  // A file dragged to the notch: ask about it.
+  // A file dragged toward the notch: the drop zone opens (Ask about it · Watson · Shelf), lights the half under it, then the
+  // typing box holds the file and the answer comes back.
   drop: {
     html: () =>
       stage(
         rest +
-          view('drop', `<div class="mhalves"><span class="mhalf ask"><i>?</i>Ask about it</span><span class="mhalf keep"><i>↓</i>Keep it</span></div>`) +
+          view(
+            'drop',
+            `<div class="mdropz"><i class="mglow"></i><span class="mhalf ask"><i>${SPARKLE}</i><b>Ask about it</b></span><span class="mdface">${FACE()}</span><span class="mhalf keep"><i>+</i><b>Shelf</b></span></div>`,
+          ) +
           view(
             'compose',
             `<div class="mcompose">
-  <span class="mchip"><span class="mpdf">PDF</span>Lease.pdf</span>
-  <div class="mbox"><span class="mtype"></span><span class="mcaret"></span><span class="msend">↑</span></div>
-  <p class="mreply"><b>Yes.</b> With 60 days’ notice once you’re past month 6 (page 4).</p>
+  <span class="mchip"><span class="mpdf">PDF</span>Lease.pdf<small>184 KB</small></span>
+  <p class="mtext"><span class="mtype"></span><span class="mcaret"></span><span class="mph">Ask me anything…</span></p>
+  <div class="mcbar"><span class="mdest">${FACE()}Watson ▾</span><span class="mround">${MIC}</span><span class="mround send">↑</span></div>
 </div>`,
+          ) +
+          view(
+            'dans',
+            `<div class="mpanel"><div class="mhead">${FACE()}<b>Watson</b><span class="mchip small"><span class="mpdf">PDF</span>Lease.pdf</span></div><p class="mreply"><b>Yes.</b> With 60 days’ notice once you’re past month 6. It’s on page 4.</p></div>`,
           ),
         `<div class="mfile"><span class="mdoc"><span class="mpdf">PDF</span></span><span class="mname">Lease.pdf</span></div>`,
       ),
@@ -289,33 +306,42 @@ const DEMOS = {
       file.classList.add('held')
       await d.wait(250)
       d.carry(file)
-      await d.ptr(0.44, 0.24, 800)
+      await d.ptr(0.45, 0.34, 800)
       d.notch('drop')
-      await d.ptr(0.42, 0.11, 600)
+      await d.ptr(0.44, 0.24, 500)
+      d.on('.mdropz')
+      await d.ptr(0.43, 0.15, 450)
       d.on('.mhalf.ask')
-      await d.wait(500)
+      d.q('.mhalf.ask b').textContent = 'Let go to ask'
+      await d.wait(600)
       d.press(false)
       d.carry(null)
       file.classList.add('gone')
       d.notch('compose')
       await d.wait(500)
       await d.ptr(0.8, 0.9, 800)
+      d.on('.mph')
+      await d.wait(400)
+      d.off('.mph')
       await d.type(d.q('[data-for=compose] .mtype'), 'Can I move out early?', 60)
+      d.on('.mround.send')
+      await d.wait(350)
+      d.flash(d.q('.mround.send'))
       await d.wait(300)
-      d.flash(d.q('[data-for=compose] .msend'))
+      d.notch('dans')
       await d.wait(900)
       d.on('.mreply')
-      await d.wait(3400)
+      await d.wait(3600)
       d.notch('rest')
       await d.wait(500)
       file.classList.remove('gone', 'held')
       file.style.transform = ''
+      d.q('.mhalf.ask b').textContent = 'Ask about it'
       await d.wait(900)
     },
     final(d) {
       d.q('.mfile').classList.add('gone')
-      d.notch('compose')
-      d.q('[data-for=compose] .mtype').textContent = 'Can I move out early?'
+      d.notch('dans')
       d.on('.mreply')
       d.ptr(0.8, 0.9, 0)
     },
@@ -554,5 +580,99 @@ export function startDemos({ reduce = false } = {}) {
   }
   document.addEventListener('visibilitychange', () => {
     els.forEach((el) => el._dir.show(!!el._seen && !document.hidden))
+  })
+}
+
+/**
+ * The cards around the laptop each play a small moment on their own beat (Claude asks and gets an Allow, a reminder comes
+ * in and one is ticked off, ChatGPT answers, the Mac's memory gauge eases down). Only while the laptop is on screen;
+ * Reduce Motion shows each finished.
+ */
+export function startHero({ reduce = false } = {}) {
+  const scene = document.getElementById('scene3d')
+  if (!scene) return
+  const q = (s) => scene.querySelector(s)
+  const ask = q('.hc-ask')
+  const rem = q('.hc-rem')
+  const chat = q('.hc-chat')
+  const tune = q('.hc-tune')
+  if (!ask || !rem || !chat || !tune) return
+  const rows = rem.querySelectorAll('li')
+  const pct = tune.querySelector('.hc-pct')
+  const gauge = (v) => {
+    tune.style.setProperty('--g', String(v))
+    pct.textContent = `${Math.round(v * 100)}%`
+  }
+  if (reduce) {
+    ask.classList.add('done')
+    ask.querySelector('.hc-badge').textContent = 'Done'
+    rows[0].classList.add('ticked')
+    rows[2].classList.add('in')
+    chat.classList.add('asked', 'answered')
+    tune.classList.add('fixed')
+    tune.querySelectorAll('li').forEach((l) => l.classList.add('in'))
+    gauge(0.48)
+    return
+  }
+  let visible = false
+  new IntersectionObserver((e) => (visible = e[0].isIntersecting), { threshold: 0.2 }).observe(scene)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const wait = async (ms) => {
+    await sleep(ms)
+    while (!visible || document.hidden) await sleep(300)
+  }
+  const loop = async (start, fn) => {
+    await sleep(start)
+    for (;;) await fn()
+  }
+  const badge = ask.querySelector('.hc-badge')
+  loop(1400, async () => {
+    ask.classList.remove('press', 'done')
+    badge.textContent = 'Needs you'
+    await wait(2600)
+    ask.classList.add('press')
+    await wait(260)
+    ask.classList.remove('press')
+    ask.classList.add('done')
+    badge.textContent = 'Done'
+    await wait(3600)
+  })
+  loop(2200, async () => {
+    rows.forEach((r) => r.classList.remove('ticked', 'in'))
+    await wait(1800)
+    rows[2].classList.add('in')
+    await wait(1800)
+    rows[0].classList.add('ticked')
+    await wait(3400)
+  })
+  loop(800, async () => {
+    chat.classList.remove('thinking', 'answered')
+    await wait(500)
+    chat.classList.add('thinking')
+    await wait(1300)
+    chat.classList.remove('thinking')
+    chat.classList.add('answered')
+    await wait(4200)
+  })
+  const items = tune.querySelectorAll('li')
+  loop(3000, async () => {
+    tune.classList.remove('fixed')
+    items.forEach((l) => l.classList.remove('in'))
+    tune.querySelector('.hc-state').textContent = 'Memory is tight'
+    gauge(0.86)
+    await wait(2000)
+    items[0].classList.add('in')
+    await wait(700)
+    items[1].classList.add('in')
+    // The number counts down with the ring.
+    for (let v = 86; v >= 48; v -= 2) {
+      pct.textContent = `${v}%`
+      if (v === 86) tune.style.setProperty('--g', '0.48')
+      await wait(40)
+    }
+    gauge(0.48)
+    tune.classList.add('fixed')
+    tune.querySelector('.hc-state').textContent = 'Running smoothly'
+    await wait(4200)
   })
 }
