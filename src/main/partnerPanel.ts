@@ -143,6 +143,8 @@ const FOCUS_BOX = `(() => {
 
 /** An agent still at work: its own Stop button shows (claude.ai, chatgpt.com, grok.com all show one while answering). */
 const BUSY = `!!document.querySelector('button[aria-label*="stop" i], button[data-testid*="stop" i], [aria-label="Stop generating" i]')`
+/** A status line on the page saying the agent is at it ("Claude is typing", "Thinking…"), drawn, not a hidden hint. */
+const TYPING = `/(^|\\n)\\s*([\\w .'’-]{1,40} is (typing|thinking|responding|working)|thinking|responding)\\s*(…|\\.\\.\\.)?\\s*(\\n|$)/i.test(document.body.innerText || '')`
 
 /**
  * What the agent waits on you for, read from its page (no model call): its own go-ahead and no buttons (both must show;
@@ -341,7 +343,16 @@ const PAGE_TEXT = `(() => {
       if (i >= 0) { flush(); out.push('[[chart ' + i + ']]') }
       return
     }
-    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|BUTTON|TEXTAREA|INPUT)$/.test(tag) || el.hidden || el.getAttribute('aria-hidden') === 'true') return
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|BUTTON|TEXTAREA|INPUT|NAV|ASIDE)$/.test(tag) || el.hidden || el.getAttribute('aria-hidden') === 'true') return
+    // The page's own furniture: side lists, tabs, toolbars, "Claude is typing" status lines.
+    if (/^(navigation|complementary|banner|contentinfo|status|tablist|tab|toolbar|menubar|menu|tooltip)$/.test(el.getAttribute('role') || '')) return
+    // Only what's drawn: hidden parts and screen-reader-only hints ("Press Space to pick up this channel") aren't the answer.
+    const cs = getComputedStyle(el)
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return
+    if (cs.position === 'absolute' || cs.position === 'fixed') {
+      const r = el.getBoundingClientRect()
+      if (r.width <= 2 || r.height <= 2) return
+    }
     // A link keeps where it goes (https only), so the notch can open it.
     if (tag === 'A' && /^https:/.test(el.href || '') && (el.innerText || '').trim()) {
       line += '[' + el.innerText.replace(/\\s+/g, ' ').replace(/[\\[\\]]/g, '').trim() + '](' + el.href.replace(/[()\\s]/g, encodeURIComponent) + ')'
@@ -383,7 +394,7 @@ const PAGE_TEXT = `(() => {
  * A picture (or PDF) into the agent's own message box, the way the site takes one: its file input when it has one (the
  * page's own upload), else a paste into the box. Only the file the user dropped; nothing else is read or sent.
  */
-const ATTACH = (name: string, mime: string, b64: string) => `(async () => {
+const ATTACH = (name: string, mime: string, b64: string, how: 'input' | 'paste' | 'drop' = 'input') => `(async () => {
   const bin = atob(${JSON.stringify(b64)})
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
@@ -392,25 +403,71 @@ const ATTACH = (name: string, mime: string, b64: string) => `(async () => {
   dt.items.add(file)
   const inputs = [...document.querySelectorAll('input[type="file"]')].filter((i) => !i.disabled)
   const input = inputs.find((i) => !i.accept || i.accept.split(',').some((a) => { a = a.trim(); return a === '*' || a === '*/*' || a === ${JSON.stringify(mime)} || (a.endsWith('/*') && ${JSON.stringify(mime)}.startsWith(a.slice(0, -1))) || ${JSON.stringify(name.toLowerCase())}.endsWith(a.toLowerCase()) }))
-  if (input) {
-    input.files = dt.files
-    input.dispatchEvent(new Event('change', { bubbles: true }))
-    return 'input'
-  }
   const all = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')].filter((el) => el.getBoundingClientRect().width > 120)
   all.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)
   const box = all[0]
+  if (${JSON.stringify(how)} === 'input') {
+    if (!input) return box ? 'none' : 'nobox'
+    input.files = dt.files
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    return 'input'
+  }
   if (!box) return 'nobox'
   box.focus()
-  box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-  return 'paste'
+  if (${JSON.stringify(how)} === 'paste') {
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    return 'paste'
+  }
+  // Dropped on the box (and the form around it), the way a person drags a file in.
+  const target = box.closest('form') || box.parentElement || box
+  for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }))
+  return 'drop'
 })()`
 
-/** How many pictures the page shows as previews (an upload adds one). */
-const PREVIEWS = `document.querySelectorAll('img[src^="blob:"], img[src^="data:image"]').length`
+/**
+ * Signs that a file is in the message box: picture previews, its name on the page, and "remove attachment" buttons.
+ * Compared before and after, so an attachment the page shows only as a chip still counts.
+ */
+const ATTACH_SEEN = (name: string) => `(() => {
+  const imgs = document.querySelectorAll('img[src^="blob:"], img[src^="data:image"]').length
+  const named = (document.body.innerText || '').toLowerCase().includes(${JSON.stringify(name.toLowerCase())}) ? 1000 : 0
+  const removes = [...document.querySelectorAll('button[aria-label], [role="button"][aria-label]')].filter((b) => /remove|delete|discard/i.test(b.getAttribute('aria-label') || '')).length
+  return imgs + named + removes * 10
+})()`
+
 
 export type AskStep = 'sending' | 'working'
-export type AskResult = { ok: true; reply: string; charts?: Record<number, string> } | { ok: false; why: 'signin' | 'nosend' | 'noanswer' | 'gone' }
+export type AskResult = { ok: true; reply: string; charts?: Record<number, string> } | { ok: false; why: 'signin' | 'nosend' | 'noanswer' | 'gone' | 'noattach' }
+
+/**
+ * One file into the agent's message box, then a check that the page shows it: its upload button's input first, then a
+ * paste into the box, then a drop on it (sites take files differently). 'nobox' = no message box at all (signed out).
+ */
+async function attachFile(wc: Electron.WebContents, file: { name: string; mime: string; b64: string }, alive: () => boolean, roomy?: () => void): Promise<boolean | 'nobox'> {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const seen = async () => Number(await wc.executeJavaScript(ATTACH_SEEN(file.name), true).catch(() => 0)) || 0
+  const before = await seen()
+  let box = false
+  for (const how of ['input', 'paste', 'drop'] as const) {
+    let res: unknown = 'nobox'
+    // A page that just loaded may draw its box a moment later.
+    for (let i = 0; i < (box ? 1 : 6) && alive(); i++) {
+      roomy?.()
+      res = await wc.executeJavaScript(ATTACH(file.name, file.mime, file.b64, how), true).catch(() => 'nobox')
+      if (res !== 'nobox') break
+      await wait(600)
+    }
+    if (res === 'nobox') continue
+    box = true
+    if (res === 'none') continue
+    for (let i = 0; i < (how === 'input' ? 16 : 10) && alive(); i++) {
+      await wait(500)
+      if ((await seen()) > before) return true
+    }
+  }
+  return box ? false : 'nobox'
+}
 const ASK_MS = 15 * 60_000
 
 export class PartnerPanel {
@@ -901,23 +958,14 @@ export class PartnerPanel {
         await wait(800)
       } else if (wc.isLoading() || !wc.getURL()) await loaded()
       // The dropped pictures go in first, then we wait (up to 15 s) for the page to show them before typing.
+      // A file the page never showed means nothing is sent: the words alone ("help me remember these") make no sense.
       for (const f of opts.files ?? []) {
         if (!alive()) break
         const file = readAttachment(f)
-        if (!file) continue
-        const before = Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0))
-        let how: unknown = 'nobox'
-        for (let i = 0; i < 6 && alive(); i++) {
-          roomy()
-          how = await wc.executeJavaScript(ATTACH(file.name, file.mime, file.b64), true).catch(() => 'nobox')
-          if (how !== 'nobox') break
-          await wait(600)
-        }
-        if (how === 'nobox') return { ok: false, why: 'signin' }
-        for (let i = 0; i < 30 && alive(); i++) {
-          await wait(500)
-          if (Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0)) > before) break
-        }
+        if (!file) return { ok: false, why: 'noattach' }
+        const got = await attachFile(wc, file, alive, roomy)
+        if (got === 'nobox') return { ok: false, why: 'signin' }
+        if (!got) return { ok: false, why: alive() ? 'noattach' : 'gone' }
         await wait(900)
       }
       let sent: unknown = 'nobox'
@@ -948,7 +996,10 @@ export class PartnerPanel {
       while (alive() && Date.now() - t0 < ASK_MS) {
         await wait(1000)
         if (!alive()) break
-        const busy = (await wc.executeJavaScript(BUSY, true).catch(() => false)) === true
+        // A Stop button, or (for the first 3 minutes) a "… is typing" line: a page that keeps such a line up forever can't
+        // hold the answer back for good.
+        const busy = (await wc.executeJavaScript(BUSY, true).catch(() => false)) === true ||
+          (Date.now() - t0 < 180_000 && (await wc.executeJavaScript(TYPING, true).catch(() => false)) === true)
         const page = await wc.executeJavaScript(PAGE_TEXT, true).catch(() => '')
         const reply = replyAfterPrompt(typeof page === 'string' ? page : '', text)
         if (busy) sawBusy = true
@@ -1116,18 +1167,7 @@ export class PartnerPanel {
     if (!pic) return false
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     const alive = () => !wc.isDestroyed() && this.call === c
-    const before = Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0))
-    let how: unknown = 'nobox'
-    for (let i = 0; i < 4 && alive(); i++) {
-      how = await wc.executeJavaScript(ATTACH(pic.name, pic.mime, pic.b64), true).catch(() => 'nobox')
-      if (how !== 'nobox') break
-      await wait(500)
-    }
-    if (how === 'nobox' || !alive()) return false
-    for (let i = 0; i < 30 && alive(); i++) {
-      await wait(500)
-      if (Number(await wc.executeJavaScript(PREVIEWS, true).catch(() => 0)) > before) break
-    }
+    if ((await attachFile(wc, pic, alive)) !== true || !alive()) return false
     await wait(700)
     let sent: unknown = 'nobox'
     for (let i = 0; i < 8 && alive(); i++) {

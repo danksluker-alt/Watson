@@ -2446,7 +2446,8 @@ function startAgentListen(id: PartnerId, adopt?: number) {
   console.log('[watson] listening for a personal agent')
 }
 
-const AGENT_WHY: Record<'signin' | 'nosend' | 'noanswer' | 'gone', (n: string) => string> = {
+const AGENT_WHY: Record<'signin' | 'nosend' | 'noanswer' | 'gone' | 'noattach', (n: string) => string> = {
+  noattach: (n) => `${n} didn’t take the picture, so nothing was sent. Open ${n} to add it there.`,
   signin: (n) => `Sign in to ${n} once, and it stays signed in.`,
   nosend: (n) => `${n} didn’t take the message. Open it to check.`,
   noanswer: (n) => `No answer from ${n} yet. It may still be working.`,

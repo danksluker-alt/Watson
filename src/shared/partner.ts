@@ -212,7 +212,7 @@ export function withoutAgentWake(text: string): string {
 }
 
 /** Lines of the agent's page that are its own buttons and notes, never part of an answer. */
-const CHROME = /^((?:gemini|chatgpt|claude|grok|perplexity|you) said|sign (?:in|up)\b.*|log ?in\b.*|try (?:gemini|chatgpt|claude) .*|get the app|download the app|copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|show thinking|hide thinking|searched (?:the web|\d+ (?:sites|pages|sources))|searching( the web)?…?|reading .* sources?|\d+ (?:sources|sites|citations)|sources|worked for .*|analy[sz](?:ed|ing)|done|is this conversation helpful.*|thanks for (?:the|your) feedback.*|(?:was|is) this (?:response|answer) (?:better|helpful).*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago)$/i
+const CHROME = /^((?:gemini|chatgpt|claude|grok|perplexity|you) said|sign (?:in|up)\b.*|log ?in\b.*|try (?:gemini|chatgpt|claude) .*|get the app|download the app|copy|copied|retry|edit|share|regenerate|like|dislike|good response|bad response|read aloud|more|show more|show less|stop|send|attach|search|tools|thinking|thought for .*|reasoned for .*|\d+\/\d+|.* can make mistakes.*|please double-check.*|message .*|ask anything.*|ask grok.*|reply to .*|what can i help.*|how can i help.*|new chat|upgrade.*|show thinking|hide thinking|searched (?:the web|\d+ (?:sites|pages|sources))|searching( the web)?…?|reading .* sources?|\d+ (?:sources|sites|citations)|sources|worked for .*|analy[sz](?:ed|ing)|done|is this conversation helpful.*|thanks for (?:the|your) feedback.*|(?:was|is) this (?:response|answer) (?:better|helpful).*|\d{1,2}:\d{2}( ?[ap]m)?|just now|\d+ (sec|min|hour)s? ago|.{1,40} is typing…?\.{0,3}|.{0,40}\d+ (?:need|needs) (?:input|your input|you).*|press (?:space|enter|tab|escape)\b.*|new|chat|tasks?|make)$/i
 /** Where the page's message box starts: nothing after it is the answer. */
 const BOX = /^(message .*|ask anything.*|ask (?:grok|gemini|perplexity|chatgpt|claude)\b.*|reply to .*|reply…|reply\.\.\.|ask (?:a )?follow-?up.*|related|related questions|people also ask|write a message.*|type a message.*)$/i
 
@@ -228,20 +228,26 @@ export function replyAfterPrompt(pageText: string, prompt: string): string {
   const want = squash(prompt)
   if (!want) return ''
   const head = want.slice(0, 48)
-  let at = -1
-  for (let i = lines.length - 1; i >= 0; i--) {
+  const hits: number[] = []
+  for (let i = 0; i < lines.length; i++) {
     const l = squash(lines[i])
-    if (l && (l.includes(head) || (l.length >= 12 && want.startsWith(l)))) {
-      at = i
-      break
-    }
+    if (l && (l.includes(head) || (l.length >= 12 && want.startsWith(l)))) hits.push(i)
   }
-  if (at < 0) return ''
+  // The newest place the words appear with an answer after it (up to the next place they appear). A page can show the
+  // words again after the conversation (a side list's preview with "is typing" under it): that copy has no answer.
+  for (let h = hits.length - 1; h >= 0; h--) {
+    const got = answerFrom(lines, hits[h], h + 1 < hits.length ? hits[h + 1] : lines.length, want)
+    if (got) return got
+  }
+  return ''
+}
+
+function answerFrom(lines: string[], at: number, until: number, want: string): string {
   // The rest of a long request shown over several lines is still the request.
   let i = at + 1
-  while (i < lines.length && (!lines[i] || (squash(lines[i]).length >= 4 && want.includes(squash(lines[i]))))) i++
+  while (i < until && (!lines[i] || (squash(lines[i]).length >= 4 && want.includes(squash(lines[i]))))) i++
   const out: string[] = []
-  for (; i < lines.length; i++) {
+  for (; i < until; i++) {
     const l = lines[i]
     // The page is read as Markdown: a label like "### ChatGPT said:" is still a label.
     const bare = l.trim().replace(/^#{1,3}\s+/, '').replace(/\*\*/g, '').replace(/[:：]$/, '').trim()

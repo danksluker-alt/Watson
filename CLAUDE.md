@@ -2229,3 +2229,12 @@
   hours, 5 days of weather), drop zone 460 × 128 halves with icon tiles ("Ask about it" · face · "Shelf"), music notch
   housing + 2 × 121, the dashboard at the app's type sizes. Compare by rendering mac.js alone at 1470 × 956 (2×) next to
   the same crop of website/img/*.webp.
+- Files to your agents are checked, never assumed (seen live: a screenshot to Claude Duet didn't arrive and the words went
+  alone): `attachFile` (partnerPanel.ts) tries the page's file input, then a paste into the box, then a drop on it, and
+  counts as attached only when `ATTACH_SEEN` grows (picture previews, the file's name on the page, "remove" buttons). Not
+  seen = nothing is sent (`why: 'noattach'`, "didn't take the picture, so nothing was sent"). Reading the answer
+  (`PAGE_TEXT`) skips what isn't drawn (display/visibility, 1–2 px screen-reader hints), nav/aside and page furniture roles
+  (navigation, status, tablist, toolbar…); `replyAfterPrompt` takes the newest copy of your words that has an answer after
+  it (a side list repeats them with "Claude is typing" under it), and CHROME drops "X is typing", "N need input", "Press
+  Space…". A visible "… is typing/thinking" line (`TYPING`) counts as working for the first 3 min. The mock agent page has
+  that side list, and a file named "ignored…" is dropped (e2e checks nothing is sent).

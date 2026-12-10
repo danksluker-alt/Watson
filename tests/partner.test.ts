@@ -143,3 +143,24 @@ test('an agent answer drops search notes, thinking toggles and the related list'
   const page = ['Best pizza near me?', 'Show thinking', 'Searched 12 sites', '8 sources', 'Try Tony’s on 5th: wood-fired, open till 11.', 'Copy', 'Related', 'Cheapest pizza nearby', 'Ask a follow-up'].join('\n')
   assert.equal(replyAfterPrompt(page, 'Best pizza near me?'), 'Try Tony’s on 5th: wood-fired, open till 11.')
 })
+
+test('replyAfterPrompt: a Duet page whose side list repeats the words with page furniture after them', () => {
+  const prompt = 'Please, help me remember these tomorrow for school.'
+  const page = [
+    'Today 4:08 PM',
+    prompt,
+    'New',
+    'Happy to, but nothing came through with your message. Can you send the list or a photo of it?',
+    'If you meant what’s already due, tomorrow has your HIST 201 student ratings.',
+    'Remind me of those',
+    prompt,
+    'Claude is typing',
+    'ChatTasks 3 need inputMake',
+    'Press Space to pick up this channel.',
+  ].join('\n')
+  const got = replyAfterPrompt(page, prompt)
+  assert.ok(got.startsWith('Happy to, but nothing came through'), got)
+  assert.ok(!/typing|need input|Press Space/.test(got), got)
+  // Before the answer: only the furniture after the words = no answer yet (keep waiting), never the furniture.
+  assert.equal(replyAfterPrompt([prompt, 'Claude is typing', 'ChatTasks 3 need inputMake', 'Press Space to pick up this channel.'].join('\n'), prompt), '')
+})

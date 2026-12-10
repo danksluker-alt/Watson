@@ -2598,11 +2598,30 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
       assert(asked.attached?.length === 1 && asked.asked === 'Solve problem 2', `asked ${JSON.stringify(asked)}`)
       const files = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'JSON.stringify(window.__files)'))
       assert(/"type":"image\/png"/.test(files ?? ''), `the picture didn't reach the agent's page: ${files}`)
+      // The answer, not the side list's copy of the words with "Claude is typing" and hidden hints under it.
+      assert(/Here is your morning/.test(asked.reply ?? '') && !/typing|need input|Press Space/.test(asked.reply ?? ''), `the answer read was page furniture: ${asked.reply}`)
       await overlay.evaluate(() => window.watson.agentTalk('open'))
       await overlay.waitForSelector('.agent-talk .at-file', { timeout: 3000 })
       await sleep(400)
       await shot('182-agent-screenshot-answer')
       await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+      // A page that drops the picture: nothing is sent (the words alone make no sense), and the notch says why.
+      {
+        const bad = path.join(os.tmpdir(), `ignored ${Date.now()}.png`)
+        fs.writeFileSync(bad, fs.readFileSync(pic))
+        await overlay.evaluate((p) => window.watson.dropFiles([p]), bad)
+        await overlay.waitForSelector('.composer textarea[placeholder="Ask Claude about it…"]', { timeout: 5000 })
+        await overlay.fill('.composer textarea', 'Help me remember these')
+        await overlay.click('.composer .send-btn')
+        const failed = await until(async () => {
+          const t = (await overlay.evaluate(() => window.watson.getState())).agentTalk
+          return t?.step === 'failed' || t?.step === 'answered' ? t : null
+        }, 40_000)
+        assert(failed.step === 'failed' && /didn’t take the picture/.test(failed.why ?? ''), `a dropped picture still sent the words: ${JSON.stringify(failed)}`)
+        const went = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', '[...document.querySelectorAll(".you")].some((p) => /remember these/.test(p.textContent))'))
+        assert(went === false, 'the words went without the picture')
+        await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+      }
       // Straight to the agent, no Watson turn: "look at my screen" takes a picture of the window you're in along.
       await overlay.evaluate(() => window.watson.draftToAgent('duet', 'Look at my screen, what is this error?'))
       const shown = await until(async () => {

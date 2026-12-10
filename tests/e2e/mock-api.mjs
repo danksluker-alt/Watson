@@ -774,11 +774,13 @@ export function startMockApi(port) {
     if (url.pathname === '/partner') {
       res.setHeader('content-type', 'text/html')
       // A chat like the agents' own: Send puts your words in the conversation, a Stop button while it "thinks", then the answer.
-      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px;overflow:auto"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></main><form style="padding:12px;display:flex;gap:8px"><textarea aria-label="Message" style="flex:1;height:44px"></textarea><input type="file" id="up" accept="image/*,.pdf" style="display:none"><button type="button" aria-label="Microphone">mic</button><button type="button" id="talk" aria-label="Talk with Claude">talk</button><button type="submit" aria-label="Send message">Send</button></form><script>
+      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent</title></head><body style="margin:0;font-family:Helvetica;background:#111;color:#eee;height:100vh;display:flex;flex-direction:column"><main style="flex:1;padding:16px;overflow:auto"><div id="msgs"><p id="answer">Your flight to Lisbon leaves Friday at 9:40.</p></div><div id="side" style="border-top:1px solid #333;margin-top:12px;font-size:12px;color:#999"></div></main><form style="padding:12px;display:flex;gap:8px"><textarea aria-label="Message" style="flex:1;height:44px"></textarea><input type="file" id="up" accept="image/*,.pdf" style="display:none"><button type="button" aria-label="Microphone">mic</button><button type="button" id="talk" aria-label="Talk with Claude">talk</button><button type="submit" aria-label="Send message">Send</button></form><script>
         // A picture comes in through the page's own file input and shows as a preview, like the agents' sites.
         window.__files = []
         document.querySelector('#up').addEventListener('change', (e) => {
           for (const f of e.target.files) {
+            // Like a page that quietly drops a file: no preview, nothing kept.
+            if (/ignored/.test(f.name)) continue
             window.__files.push({ name: f.name, type: f.type, size: f.size })
             const img = document.createElement('img'); img.src = URL.createObjectURL(f); img.width = 40; document.querySelector('form').prepend(img)
           }
@@ -792,7 +794,11 @@ export function startMockApi(port) {
           document.body.append(end)
         })
         const main = document.querySelector('main')
-        const add = (tag, text) => { const el = document.createElement(tag); el.textContent = text; main.append(el); return el }
+        const msgs = document.querySelector('#msgs')
+        const add = (tag, text) => { const el = document.createElement(tag); el.textContent = text; msgs.append(el); return el }
+        // Like Claude Duet: a side list after the conversation repeats your last words, with a status line, tabs and a
+        // screen-reader hint under them (none of it is the answer).
+        const side = (words) => { document.querySelector('#side').innerHTML = '<div class="prev"></div><div class="typing">Claude is typing</div><div><span>Chat</span><span>Tasks</span><span>3 need input</span><span>Make</span></div><span style="position:absolute;width:1px;height:1px;overflow:hidden">Press Space to pick up this channel.</span>'; document.querySelector('#side .prev').textContent = words }
         document.querySelector('form').addEventListener('submit', (e) => {
           e.preventDefault()
           const box = document.querySelector('textarea')
@@ -800,9 +806,11 @@ export function startMockApi(port) {
           if (!words) return
           box.value = ''
           add('p', words).className = 'you'
+          side(words)
           const stop = document.createElement('button'); stop.setAttribute('aria-label', 'Stop'); stop.textContent = '■'; document.body.append(stop)
           setTimeout(() => {
             stop.remove()
+            document.querySelector('#side .typing')?.remove()
             add('p', 'Here is your morning:')
             add('p', '• 9:00 Standup with the design team (Zoom)')
             add('p', '• 11:30 Lunch with Sam at Café Rio')
@@ -812,7 +820,7 @@ export function startMockApi(port) {
               const p = add('p', 'Source: '); const a = document.createElement('a'); a.href = 'https://example.com/sales'; a.textContent = 'Sales report'; p.append(a)
               const fig = document.createElement('div')
               fig.innerHTML = '<svg width="320" height="160" viewBox="0 0 320 160">' + [40, 90, 60, 130, 110, 70].map((h, i) => '<rect x="' + (20 + i * 50) + '" y="' + (150 - h) + '" width="30" height="' + h + '" fill="#4f7cff"/>').join('') + '</svg>'
-              main.append(fig)
+              msgs.append(fig)
             }
             add('p', 'Copy')
           }, 1800)
