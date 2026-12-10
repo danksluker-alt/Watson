@@ -2198,3 +2198,7 @@
   Around the 3D MacBook: two columns of `.sat` cards/pills (`.hc` cards: Claude asks + Allow, Reminders, ChatGPT in the
   notch, Mac health gauge; plus the song and Grok pills), looped by `startHero` while the laptop is on screen; under
   1240 px wide only the two pills stay.
+- Website on phones (≤700 px, last block of styles.css): the laptop is 94vw with no floating notes (`.sat` hidden), the
+  moments row scrolls with faded edges, tiles take `aspect-ratio` (demos 1/0.92, pictures 1/1.04, the wide picture 1/0.8)
+  instead of fixed rows, demo text is `min(3.4cqw, 6cqh)`, the agents' words come before the orbit, the privacy points are a
+  2×2 grid. Checked at 375/390/430 (scratchpad seq/demoshot scripts: no overflow, every demo view inside its tile).
