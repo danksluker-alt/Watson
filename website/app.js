@@ -8,6 +8,7 @@ const fine = window.matchMedia('(pointer: fine)').matches
 import { startMac } from './mac.js'
 import { KEYS } from './keys.js'
 import { wakeFaces } from './face.js'
+import { startDemos, BUDS } from './demos.js'
 
 // ——— The screen: a live Mac (mac.js). Its moments play by themselves; a chip, a click or a key makes it yours. ———
 const scenesEl = document.getElementById('scenes')
@@ -151,8 +152,8 @@ document.querySelectorAll('.tile').forEach((t, i) => {
     const x = (e.clientX - r.left) / r.width
     const y = (e.clientY - r.top) / r.height
     t.classList.add('tilting')
-    t.style.setProperty('--ry', `${((x - 0.5) * 10).toFixed(2)}deg`)
-    t.style.setProperty('--rx', `${((0.5 - y) * 10).toFixed(2)}deg`)
+    t.style.setProperty('--ry', `${((x - 0.5) * 7).toFixed(2)}deg`)
+    t.style.setProperty('--rx', `${((0.5 - y) * 6).toFixed(2)}deg`)
     t.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`)
     t.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`)
   })
@@ -166,15 +167,6 @@ document.querySelectorAll('.agents-copy, .private, .get').forEach((el) => {
   el.classList.add('rise')
   io.observe(el)
 })
-
-// ——— The timer tile counts down. ———
-const led = document.getElementById('led')
-let left = 24 * 60 + 59
-setInterval(() => {
-  left = left > 0 ? left - 1 : 25 * 60
-  led.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
-  led.parentElement.querySelector('.ring').style.setProperty('--p', `${((left / (25 * 60)) * 100).toFixed(1)}%`)
-}, 1000)
 
 // ——— The MacBook's keyboard: its real rows and legends; keys press as you type into the Mac. ———
 // [legend, width in units, code, corner] — legend "a|b" puts a over b (shifted symbols), corner l/r pins words to a side.
@@ -198,7 +190,7 @@ const NOTES_A = [
   `<span class="ring" style="--p:62%"></span><span class="nt"><b>Focus</b> · 15:32</span>`,
   `${logo('grok')}<span class="nt"><b>Grok</b> · 2 new</span><span class="ndot"></span>`,
   `<span class="icon-dot" style="background:#2c2c2e">⌘</span><span class="nt">Copied · <small>214 characters</small></span>`,
-  `<span class="buds"></span><span class="nt"><b>AirPods</b> · 74%</span><span class="bars"><i></i><i></i><i></i><i class="off"></i></span>`,
+  `${BUDS}<span class="nt"><b>AirPods</b> · 74%</span><span class="bars"><i></i><i></i><i></i><i class="off"></i></span>`,
   `${logo('chatgpt')}<span class="nt"><b>ChatGPT</b> working</span><span class="spin"></span>`,
 ]
 const NOTES_B = [
@@ -218,6 +210,8 @@ function fill(id, notes) {
 fill('ribbonA', NOTES_A)
 fill('ribbonB', NOTES_B)
 // Every face on the page is the app's own drawing (face.js), blinking now and then; the big ones watch the pointer.
+// The moments cards play little demos (demos.js) while they're on screen.
+startDemos({ reduce })
 const faces = wakeFaces(document, { reduce })
 // A big face hops and smiles (eyes squint up) when the pointer comes over it, or on a tap.
 for (const f of faces.filter((f) => f.classList.contains('giant') || f.classList.contains('huge'))) {

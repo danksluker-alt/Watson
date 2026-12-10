@@ -995,7 +995,7 @@ kbd {
   translate: 0 0;
 }
 .tile.tilting {
-  transition: transform 0.12s linear, box-shadow 0.4s var(--ease), opacity 0.9s var(--ease), translate 0.9s var(--ease);
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.4s var(--ease), opacity 0.9s var(--ease), translate 0.9s var(--ease);
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
@@ -1073,8 +1073,11 @@ kbd {
   transform-style: preserve-3d;
   transform: translateZ(40px);
 }
+.t-tall .tile-art {
+  align-items: center;
+}
 .t-tall .tile-art img {
-  max-width: 94%;
+  max-width: 96%;
 }
 .tile-art img {
   display: block;
@@ -1125,54 +1128,6 @@ kbd {
   font-size: 26px;
 }
 
-/* "Hey Watson" tile: the face listening, with a wave. */
-.hey {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-}
-.wave {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-}
-.wave i {
-  width: 4px;
-  height: 100%;
-  border-radius: 3px;
-  background: linear-gradient(180deg, #9fe9ff, #7c8cff);
-  animation: eq 0.8s ease-in-out infinite alternate;
-}
-.wave i:nth-child(2n) {
-  animation-duration: 0.6s;
-  animation-delay: -0.2s;
-}
-.wave i:nth-child(3n) {
-  animation-duration: 1s;
-  animation-delay: -0.5s;
-}
-.said {
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  font-size: 13px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-
-/* Glanceable tile: a timer in LED dots and AirPods with battery bars. */
-.clock {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: center;
-}
-.clock .notch {
-  height: 44px;
-  padding: 0 18px 0 10px;
-  gap: 12px;
-}
 .ring {
   width: 22px;
   height: 22px;
@@ -1180,21 +1135,6 @@ kbd {
   background: conic-gradient(#ff9f0a var(--p, 70%), rgba(255, 255, 255, 0.12) 0);
   -webkit-mask: radial-gradient(circle, transparent 6px, #000 7px);
   mask: radial-gradient(circle, transparent 6px, #000 7px);
-}
-.led {
-  font: 700 20px/1 ui-monospace, 'SF Mono', Menlo, monospace;
-  letter-spacing: 0.08em;
-  color: #ffb340;
-  text-shadow: 0 0 10px rgba(255, 179, 64, 0.8);
-  background-image: radial-gradient(rgba(0, 0, 0, 0.55) 0.8px, transparent 1px);
-  background-size: 3px 3px;
-  -webkit-background-clip: text;
-}
-.buds {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fff, #c9c9cf 70%);
 }
 .bars {
   display: inline-flex;
@@ -1242,10 +1182,14 @@ kbd {
   font-size: 14px;
 }
 .ribbon .notch img,
-.ribbon .notch .cover,
-.ribbon .notch .buds {
+.ribbon .notch .cover {
   width: 28px;
   height: 28px;
+}
+.ribbon .notch .mbuds {
+  width: 24px;
+  height: 24px;
+  fill: #fff;
 }
 .ribbons:hover .ribbon {
   animation-play-state: paused;

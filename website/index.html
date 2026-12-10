@@ -6,6 +6,7 @@
   <title>Watson — your Mac’s assistant, in the notch</title>
   <meta name="description" content="Watson lives in your MacBook’s notch. Talk to it, and it runs your Mac — or hands the hard thinking to the AI agents you already use." />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="demos.css" />
   <link rel="stylesheet" href="mac.css" />
 </head>
 <body>
@@ -111,34 +112,24 @@
 
       <div class="bento">
         <article class="tile t-big hue-violet" data-tilt>
-          <div class="tile-art"><img src="img/cut/answer.webp" alt="Claude’s answer, a weekend plan for Lisbon, open in the notch" loading="lazy" /></div>
-          <div class="tile-cap"><b>Ask any agent.</b><span>The answer lands here.</span></div>
+          <div class="tile-art" data-demo="ask" role="img" aria-label="The pointer reaches the top of the screen, the notch shows your agents, and Claude answers a question about a weekend in Lisbon"></div>
+          <div class="tile-cap"><b>Ask any agent.</b><span>Point at the notch, pick one, ask.</span></div>
         </article>
         <article class="tile hue-amber" data-tilt>
-          <div class="tile-art"><img src="img/cut/asks.webp" alt="Claude asks before reserving a table" loading="lazy" /></div>
+          <div class="tile-art" data-demo="asks" role="img" aria-label="Claude asks before reserving a table, and one click says yes"></div>
           <div class="tile-cap"><b>Asks first.</b><span>Its buttons, your tap.</span></div>
         </article>
         <article class="tile hue-teal" data-tilt>
-          <div class="tile-art stack"><img src="img/cut/island-pick.webp" alt="Pick who to call" loading="lazy" /><img src="img/cut/island-call.webp" alt="A live call with ChatGPT" loading="lazy" /></div>
-          <div class="tile-cap"><b>Call an agent.</b><span>Hands-free.</span></div>
-        </article>
-        <article class="tile t-wide hue-rose" data-tilt>
-          <div class="tile-art"><img src="img/cut/today.webp" alt="The dashboard grown out of the notch" loading="lazy" /></div>
-          <div class="tile-cap"><b>Your day, unfolded.</b><span>From the notch, and back.</span></div>
+          <div class="tile-art" data-demo="call" role="img" aria-label="The live button opens a picker and a hands-free call with ChatGPT starts"></div>
+          <div class="tile-cap"><b>Call an agent.</b><span>One tap, then just talk.</span></div>
         </article>
         <article class="tile t-wide hue-blue" data-tilt>
-          <div class="tile-art live">
-            <div class="hey">
-              <span class="face huge" aria-hidden="true"><i></i><i></i></span>
-              <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-              <span class="said">“Hey Watson, remind me at 5”</span>
-            </div>
-          </div>
-          <div class="tile-cap"><b>Just say it.</b><span>Heard on your Mac.</span></div>
+          <div class="tile-art" data-demo="talk" role="img" aria-label="Live talk: one sentence moves a meeting to tomorrow and lets Sam know"></div>
+          <div class="tile-cap"><b>Just say it.</b><span>Live talk that gets it done.</span></div>
         </article>
         <article class="tile t-wide hue-indigo" data-tilt>
-          <div class="tile-art"><img src="img/cut/drop.webp" alt="Dropping a file on the notch" loading="lazy" /></div>
-          <div class="tile-cap"><b>Drop it on the notch.</b><span>Ask, or shelve it.</span></div>
+          <div class="tile-art" data-demo="drop" role="img" aria-label="A lease PDF dragged onto the notch, then a question about it answered"></div>
+          <div class="tile-cap"><b>Drop it on the notch.</b><span>Then ask about it.</span></div>
         </article>
         <article class="tile t-tall hue-sky" data-tilt>
           <div class="tile-art"><img src="img/cut/weather.webp" alt="A weather answer with a forecast card" loading="lazy" /></div>
@@ -148,13 +139,12 @@
           <div class="tile-art"><img src="img/cut/tuneup.webp" alt="Mac health: what’s slowing the Mac down" loading="lazy" /></div>
           <div class="tile-cap"><b>Keeps it fast.</b><span>Fixes what you tick.</span></div>
         </article>
+        <article class="tile t-wide hue-rose" data-tilt>
+          <div class="tile-art" data-demo="today" role="img" aria-label="A click on the notch and today’s dashboard unfolds out of it"></div>
+          <div class="tile-cap"><b>Your day, unfolded.</b><span>From the notch, and back.</span></div>
+        </article>
         <article class="tile t-wide hue-plum" data-tilt>
-          <div class="tile-art live">
-            <div class="clock" aria-hidden="true">
-              <div class="notch n-timer"><span class="ring"></span><span class="led" id="led">24:59</span></div>
-              <div class="notch n-buds"><span class="buds"></span><span class="nt">AirPods</span><span class="bars"><i></i><i></i><i></i><i class="off"></i></span></div>
-            </div>
-          </div>
+          <div class="tile-art" data-demo="glance" role="img" aria-label="The notch shows a timer, the song playing, then AirPods with their battery"></div>
           <div class="tile-cap"><b>Glanceable.</b><span>Timers, music, AirPods.</span></div>
         </article>
         <article class="tile t-wide hue-ember" data-tilt>

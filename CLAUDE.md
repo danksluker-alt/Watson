@@ -2188,3 +2188,9 @@
   the screen and `wakeFaces` turns every `<span class="face">` on the page (sizes: `huge` 64, `giant` 116, else
   `data-size`) into it, with its own random blink; big faces watch the pointer and hop on hover. Palette = Watson's mint +
   sky + lavender (`.grad` settles from lavender→mint once, `.rv` headings rise out of a blur as they scroll in).
+- Website moments cards play little demos (`website/demos.js` + `demos.css`): each `[data-demo]` tile gets a small Mac
+  (wallpaper, menu bar, notch with views pinned at their final size in `.mclip`, an SVG pointer) and an async script
+  (`run`) that loops only while the card is on screen (`d.wait` pauses off screen, `Stop` ends a run); Reduce Motion shows
+  `final`. Demos: ask (agents in the notch → Claude answers), asks, call, talk (live talk moves a meeting and texts Sam),
+  drop, today, glance (timer → song → AirPods with the app's `BUDS` glyph, also used by the ribbon). Class names start
+  with `m` (a bare `.pad` on the page once gave the rows a grey box).
