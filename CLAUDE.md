@@ -2215,3 +2215,12 @@
   on phones) and `#playAll` resumes. Up close section (`.closeup`, between the moments and the ribbons): a CSS 3D lid
   turning slowly (app.js sets `--rx/--ry`) holding the demos.js `closeup` story; `d.step(i)` fires `demo-step` so
   `#cuSteps` follows. Don't name a mac3d variable `span` (the camera fit already has one).
+- Website demo is pinned (`.demo-pin`, sticky under the 61 px menu; `.demo` is one screen + 90vh tall): the MacBook holds
+  still while the camera glides in over the first `ZOOM_SCROLL` (0.45) screen of scrolling (app.js `focusFor`), and the
+  caption + moment buttons (`.demo-bar`: caption | 9 buttons | round play) stay under it, so a click and the notch are on
+  one screen. A button picked while zoomed out scrolls on to the close-up (`zoomIn`). The body is `overflow-x: clip`,
+  never hidden (hidden made it a scroller and turned off every sticky part). mac.js views are sized from the app's own
+  CSS and screenshots: agent panels 520 wide (13.5/11 px header, 14 px answer, 34 px buttons), Watson's panel 680 (12
+  hours, 5 days of weather), drop zone 460 × 128 halves with icon tiles ("Ask about it" · face · "Shelf"), music notch
+  housing + 2 × 121, the dashboard at the app's type sizes. Compare by rendering mac.js alone at 1470 × 956 (2×) next to
+  the same crop of website/img/*.webp.

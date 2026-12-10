@@ -40,7 +40,9 @@ const mac = startMac({
     caption(i)
   },
   onIsland: (w, h) => {
-    span.tw = (w + 90) / 1470
+    // A little room around the panel (less on a phone, where the panel already takes the width).
+    const m = innerWidth < 700 ? 24 : 90
+    span.tw = (w + m) / 1470
     span.th = (h + 70) / 956
   },
 })
@@ -55,7 +57,7 @@ chips = mac.scenes.map((s, i) => {
   b.setAttribute('role', 'tab')
   b.title = s.title
   b.innerHTML = `${icon(s.icon)}<span>${s.chip}</span><i class="bar"><i></i></i>`
-  b.addEventListener('click', () => mac.go(i))
+  b.addEventListener('click', () => (zoomIn(), mac.go(i)))
   scenesEl.appendChild(b)
   return b
 })
@@ -114,19 +116,28 @@ if (fine && !reduce) {
     target.y = (e.clientY / innerHeight) * 2 - 1
   })
 }
+// The demo is pinned under the menu while you scroll through it (styles.css .demo-pin): how far it has come up the
+// page (1 = still low, 0 = pinned) and how far you've scrolled while it's pinned (0…1, the camera's way in).
+const demoEl = document.getElementById('demo')
+const pinEl = document.getElementById('demoPin')
+const pinTop = () => parseFloat(getComputedStyle(pinEl).top) || 0
 function leanFor() {
-  // 18° when the Mac sits low on the page, 0° once its middle reaches the middle of the window.
-  const r = scene3d.getBoundingClientRect()
-  const mid = r.top + r.height / 2
-  const t = Math.min(1, Math.max(0, (mid - innerHeight * 0.5) / (innerHeight * 0.6)))
+  // 18° while the Mac sits low on the page, 2° once it's pinned.
+  const t = Math.min(1, Math.max(0, (demoEl.getBoundingClientRect().top - pinTop()) / (innerHeight * 0.7)))
   return 2 + 16 * t
 }
-// How close the camera is (mac3d.js focus): the whole MacBook while it comes up the page, the notch close up once it's
-// in the middle of the window (and after).
+// How close the camera is (mac3d.js focus): the whole MacBook as it arrives, the notch close up after half a screen of
+// scrolling (and from then on, while the moments play).
+const ZOOM_SCROLL = 0.45
 function focusFor() {
-  const r = scene3d.getBoundingClientRect()
-  const t = (r.top + r.height / 2 - innerHeight * 0.5) / (innerHeight * 0.6)
-  return Math.min(1, Math.max(0, (0.6 - t) / 0.45))
+  const p = (pinTop() - demoEl.getBoundingClientRect().top) / (innerHeight * ZOOM_SCROLL)
+  return Math.min(1, Math.max(0, p))
+}
+// A moment picked while the whole MacBook shows scrolls on to the close-up first.
+function zoomIn() {
+  if (reduce || focusFor() > 0.95) return
+  const y = scrollY + demoEl.getBoundingClientRect().top - pinTop() + innerHeight * ZOOM_SCROLL + 2
+  scrollTo({ top: y, behavior: 'smooth' })
 }
 let fz = reduce ? 1 : 0
 function frame() {
@@ -268,7 +279,7 @@ for (const f of faces.filter((f) => f.classList.contains('giant') || f.classList
 // Headings, labels and lines of text rise in as they come into view (a section's parts one after another).
 const rv = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (e.target.classList.add('in'), rv.unobserve(e.target))), { threshold: 0.2, rootMargin: '0px 0px -6% 0px' })
 document.querySelectorAll('main section h2, main section .pill-tag, main section h2 + p, .private .chips, .get .cta').forEach((el) => {
-  if (el.id === 'capTitle' || el.closest('.hero')) return
+  if (el.closest('.caption, .hero')) return
   const sib = [...el.parentElement.children].filter((c) => c.matches('h2, .pill-tag, p, .chips, .cta'))
   el.style.setProperty('--rd', `${Math.max(0, sib.indexOf(el)) * 0.08}s`)
   el.classList.add('rv')

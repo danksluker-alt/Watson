@@ -1743,3 +1743,191 @@
     transition: opacity 0.2s;
   }
 }
+
+/* ——— Matched to the app (src/renderer/src/styles.css .agent-talk, .drop zone, the panel): the same type sizes,
+   paddings and corners, measured against the app's own screenshots (website/img/*.webp). ——— */
+.os .v-agent,
+.os .v-ask {
+  padding: 44px 16px 14px;
+}
+.os .v-agent .ph,
+.os .v-ask .ph {
+  gap: 10px;
+  margin-bottom: 0;
+  min-height: 32px;
+}
+.os .v-agent .ph-t,
+.os .v-ask .ph-t {
+  line-height: 1.2;
+}
+.os .v-agent .ph-t b,
+.os .v-ask .ph-t b {
+  font-size: 13.5px;
+}
+.os .v-agent .ph-t small,
+.os .v-ask .ph-t small {
+  font-size: 11px;
+}
+.os .v-agent .ib,
+.os .v-ask .ib {
+  width: 26px;
+  height: 26px;
+}
+.os .v-agent .ib svg,
+.os .v-ask .ib svg {
+  width: 12px;
+  height: 12px;
+}
+.os .v-agent .quote {
+  margin: 8px 2px 0;
+  font-size: 12px;
+}
+.os .v-ask .ctx {
+  margin: 8px 2px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.os .v-agent .acard {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.os .v-agent .acard p {
+  margin: 0 0 8px;
+}
+.os .v-agent .acard p:last-child {
+  margin-bottom: 0;
+}
+.os .v-ask .q {
+  margin: 6px 2px 12px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.os .v-ask .ask-btns {
+  gap: 8px;
+}
+.os .v-ask .ab {
+  min-width: 0;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+}
+.os .v-agent .reply-row,
+.os .v-ask .reply-row {
+  margin-top: 10px;
+  gap: 8px;
+}
+.os .v-agent .reply-in,
+.os .v-ask .reply-in {
+  height: 34px;
+  font-size: 13px;
+  border-radius: 17px;
+}
+.os .v-agent .reply-row .rb,
+.os .v-ask .reply-row .rb {
+  width: 34px;
+  height: 34px;
+}
+
+/* Watson's own panel (680 wide, like the app's): a touch smaller type than before. */
+.os .v-think,
+.os .v-answer {
+  padding: 44px 18px 16px;
+}
+.os .v-answer .ph-t b,
+.os .v-think .ph-t b {
+  font-size: 15px;
+}
+.os .v-answer .step {
+  font-size: 12px;
+  padding: 4px 10px 4px 8px;
+  margin-bottom: 10px;
+}
+.os .v-answer .reply {
+  font-size: 15px;
+  margin-bottom: 12px;
+}
+
+/* The drop zone: two tall halves, each an icon tile over its words (Ask about it · Watson's face · Shelf). */
+.os .v-drop {
+  padding: 42px 12px 12px;
+}
+.os .dz {
+  height: 128px;
+  gap: 8px;
+}
+.os .half {
+  gap: 10px;
+  border-radius: 14px;
+  font-size: 13px;
+}
+.os .half b {
+  font-weight: 600;
+}
+.os .dz-ic {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.07);
+  transition: background 0.2s, box-shadow 0.2s, transform 0.25s cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+.os .dz-ic svg {
+  width: 15px;
+  height: 15px;
+}
+.os .half.hot {
+  border-color: rgba(78, 140, 255, 0.75);
+  background: linear-gradient(180deg, rgba(48, 104, 220, 0.32), rgba(30, 60, 140, 0.22));
+}
+.os .half.hot .dz-ic {
+  background: #2f6fe0;
+  box-shadow: 0 0 18px rgba(60, 130, 255, 0.55);
+  transform: translateY(-2px);
+}
+.os .half.hot svg {
+  transform: none;
+}
+.os .v-ask .ph.needs small {
+  color: rgba(255, 255, 255, 0.5);
+}
+.os .v-ask .ab {
+  height: 32px;
+}
+.os .v-call {
+  padding-top: 34px;
+  padding-bottom: 10px;
+}
+.os .w-hours {
+  grid-template-columns: repeat(12, 1fr);
+}
+.os .wcard {
+  background: linear-gradient(180deg, #4a7fd2 0%, #6d9de0 50%, #9cbbe6 100%);
+}
+
+/* The dashboard at the app's own type sizes (measured on 10-dashboard-today.webp). */
+.os .db-title { font-size: 13px; }
+.os .db-hero h3 { font-size: 21px; }
+.os .db-hero p { font-size: 12px; }
+.os .card .ch { font-size: 12px; }
+.os .mu b { font-size: 14px; }
+.os .mu small { font-size: 12px; }
+.os .wx-card b { font-size: 14px; }
+.os .wx-card .big { font-size: 44px; }
+.os .wx-card span:last-child { font-size: 12px; }
+.os .day div { font-size: 12px; }
+.os .day .dn { font-size: 62px; }
+.os .next p { font-size: 13px; }
+.os .focus > b { font-size: 12px; }
+.os .f-btns button { font-size: 12px; }
+.os .ritem { font-size: 13px; }
+.os .nh { font-size: 13px; }
+.os .news p { font-size: 15px; }
+.os .news small { font-size: 11.5px; }
+.os .db-ask .db-in { font-size: 13.5px; }

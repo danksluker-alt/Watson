@@ -52,6 +52,7 @@
 
     <!-- The demo: a MacBook in 3D whose screen plays Watson's real moments, with real panels floating around it. -->
     <section class="demo" id="demo" aria-label="Interactive demo">
+      <div class="demo-pin" id="demoPin">
       <div class="scene3d" id="scene3d">
         <div class="rig" id="rig">
           <div class="halo" aria-hidden="true"></div>
@@ -133,13 +134,16 @@
         </div>
       </div>
 
+      <div class="demo-bar">
       <div class="caption" id="caption">
         <span class="cap-kicker" id="capKicker"></span>
         <h2 id="capTitle"></h2>
         <p id="capText"></p>
       </div>
       <div class="scenes" id="scenes" role="tablist" aria-label="Choose a moment"></div>
-      <button class="play-all" id="playAll" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor" /></svg>Play all moments</button>
+      <button class="play-all" id="playAll" title="Play all moments" aria-label="Play all moments" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor" /></svg><span>Play all</span></button>
+      </div>
+      </div>
     </section>
 
     <!-- Moments: one look at each, no list. -->

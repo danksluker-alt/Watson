@@ -493,15 +493,15 @@ export function startMac3d({ host, screenEl, reduce }) {
       return
     }
     mac.updateMatrixWorld(true)
-    // Far enough back that this much of the screen fits the laptop's frame (the stage is 1.32× wider than it): at least
-    // the notch's neighbourhood, more while a wide panel (the dashboard) is open.
+    // Far enough back that this much of the screen fits the stage: at least the notch's neighbourhood, more while a
+    // wide panel (the dashboard) is open.
     const tanV = Math.tan(rad(camera.fov / 2))
     const tanH = tanV * camera.aspect
-    const frameW = SCREEN_W * Math.max(narrow ? 0.44 : 0.72, keep.w) * 1.32
-    const frameH = SCREEN_H * Math.max(0.6, keep.h)
+    const frameW = SCREEN_W * Math.max(narrow ? 0.32 : 0.52, keep.w)
+    const frameH = SCREEN_H * Math.max(0.42, keep.h)
     const dist = Math.max(frameW / 2 / tanH, frameH / 2 / tanV)
     // The point looked at sits low enough that the screen's top edge is just inside the frame's top.
-    const down = Math.min(SCREEN_H * 0.62, dist * tanV * 0.8)
+    const down = Math.min(SCREEN_H * 0.62, dist * tanV * 0.88)
     near.at.set(0, LH - TOP_BEZEL - down, 0.12)
     lid.localToWorld(near.at)
     lid.getWorldQuaternion(near.q)

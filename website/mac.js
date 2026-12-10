@@ -76,6 +76,7 @@ export function startMac({ onScene, onIsland, reduce }) {
     id === 'watson' ? face(size, cls) : `<span class="disc ${cls}" style="--ds:${size}px"><img src="img/logos/${AGENTS[id].logo}.svg" alt="" /></span>`
   const orb = (size) => `<canvas class="orb" width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px"></canvas>`
   const I = {
+    plus: '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     send: '<svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     mic: '<svg viewBox="0 0 16 16"><rect x="5.5" y="1.8" width="5" height="8.4" rx="2.5" fill="currentColor"/><path d="M3.2 7.6a4.8 4.8 0 0 0 9.6 0M8 12.4v2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
     wave: '<svg viewBox="0 0 16 16"><path d="M2 8h.01M5 5.5v5M8 3v10M11 5.5v5M14 8h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -220,7 +221,7 @@ export function startMac({ onScene, onIsland, reduce }) {
   let playing = true
   let playingShown = false
   function musicView() {
-    view('music', HOUSING + 2 * 104, `<div class="wing l"><span class="mcover" title="Golden Hour · JVKE"></span><span class="meq ${playing ? 'on' : ''}"><i></i><i></i><i></i><i></i></span></div><div class="wing r">${TEAM.map((a) => `<span class="door" data-agent="${a}">${disc(a, 22)}</span>`).join('')}</div>`)
+    view('music', HOUSING + 2 * 121, `<div class="wing l"><span class="mcover" title="Golden Hour · JVKE"></span><span class="meq ${playing ? 'on' : ''}"><i></i><i></i><i></i><i></i></span></div><div class="wing r">${TEAM.map((a) => `<span class="door" data-agent="${a}">${disc(a, 22)}</span>`).join('')}</div>`)
   }
   function toggleSong() {
     playing = !playing
@@ -335,14 +336,14 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
 
   // ——— Watson's own answers ———
   function header(name, status, cls = '') {
-    return `<div class="ph ${cls}">${name === 'Watson' ? orb(30) : disc(name, 34)}<div class="ph-t"><b>${name === 'Watson' ? 'Watson' : AGENTS[name].name}</b>${status ? `<small>${status}</small>` : ''}</div><span class="sp"></span>${name === 'Watson' ? `<button class="ib" title="Stop talking">${I.speaker}</button><button class="ib" title="Watson on the side">${I.side}</button><button class="ib" title="Dashboard" data-act="dash">${I.grid}</button><button class="ib" title="Minimize" data-act="close">${I.min}</button>` : `<button class="ib" title="Open ${AGENTS[name].name}" data-act="out">${I.out}</button>`}<button class="ib" title="Close" data-act="close">${I.x}</button></div>`
+    return `<div class="ph ${cls}">${name === 'Watson' ? orb(30) : disc(name, 32)}<div class="ph-t"><b>${name === 'Watson' ? 'Watson' : AGENTS[name].name}</b>${status ? `<small>${status}</small>` : ''}</div><span class="sp"></span>${name === 'Watson' ? `<button class="ib" title="Stop talking">${I.speaker}</button><button class="ib" title="Watson on the side">${I.side}</button><button class="ib" title="Dashboard" data-act="dash">${I.grid}</button><button class="ib" title="Minimize" data-act="close">${I.min}</button>` : `<button class="ib" title="Open ${AGENTS[name].name}" data-act="out">${I.out}</button>`}<button class="ib" title="Close" data-act="close">${I.x}</button></div>`
   }
   async function watsonFlow(text) {
     const t = ++token
     const said = text.replace(/</g, '&lt;')
     const file = attached
     attached = null
-    view('think', 600, `${header('Watson', '')}<p class="asked">“${said}”</p><p class="thinking">Thinking<i></i><i></i><i></i></p>`)
+    view('think', 680, `${header('Watson', '')}<p class="asked">“${said}”</p><p class="thinking">Thinking<i></i><i></i><i></i></p>`)
     show('think', 'think')
     await sleep(1100, t)
     const q = text.toLowerCase()
@@ -381,13 +382,13 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
     return answer(t, [], 'This Watson lives on a website, so it only knows a few tricks: try the weather, a timer, music, a reminder, or ask Claude to plan a weekend. On your Mac, it can do the rest.')
   }
   async function answer(t, steps, reply, card = '') {
-    view('answer', 600, `${header('Watson', '')}${steps.map((s) => `<p class="step">${I.check}<span>${s}</span></p>`).join('')}<p class="reply">${reply}</p>${card}<label class="reply-box"><input class="reply-in" type="text" placeholder="Reply…" aria-label="Reply to Watson" /></label>`)
+    view('answer', 680, `${header('Watson', '')}${steps.map((s) => `<p class="step">${I.check}<span>${s}</span></p>`).join('')}<p class="reply">${reply}</p>${card}<label class="reply-box"><input class="reply-in" type="text" placeholder="Reply…" aria-label="Reply to Watson" /></label>`)
     show('answer', 'done')
     await sleep(10, t)
   }
   function weatherCard(city) {
-    const hours = [['Now', 70, 's'], ['11AM', 70, 's'], ['12PM', 70, 's'], ['1PM', 70, 's'], ['2PM', 69, 's'], ['3PM', 69, 's'], ['4PM', 68, 's'], ['5PM', 67, 'c'], ['6PM', 66, 'c']]
-    const days = [['Today', 59, 73, 's', 0.32, 0.92], ['Thu', 57, 68, 'r', 0.22, 0.7], ['Fri', 54, 64, 'r', 0.08, 0.52], ['Sat', 52, 66, 'c', 0, 0.6]]
+    const hours = [['Now', 70, 's'], ['11AM', 70, 's'], ['12PM', 70, 's'], ['1PM', 70, 's'], ['2PM', 69, 's'], ['3PM', 69, 's'], ['4PM', 68, 's'], ['5PM', 67, 'c'], ['6PM', 66, 'c'], ['7PM', 65, 'c'], ['8PM', 64, 'c'], ['9PM', 63, 'c']]
+    const days = [['Today', 59, 73, 's', 0.32, 0.92], ['Thu', 57, 68, 'r', 0.22, 0.7], ['Fri', 54, 64, 'r', 0.08, 0.52], ['Sat', 52, 66, 'c', 0, 0.6], ['Sun', 55, 72, 's', 0.14, 0.86]]
     const ic = (k) => `<i class="wx ${k}"></i>`
     return `<div class="wcard"><div class="w-top"><div><b class="w-city">${city}</b><span class="w-temp">71°</span></div><div class="w-sky">${ic('s big')}<b>Partly Cloudy</b><span>H:73° L:59°</span></div></div>
 <p class="w-more">Feels like 69° · Humidity 58% · Wind 14 mph · 10% rain</p>
@@ -426,11 +427,11 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
     agentAnswer(agent, text, replyFor(text).replace('{name}', AGENTS[agent].name))
   }
   function agentAnswer(agent, asked, html, status = 'Answered') {
-    view('agent', 540, `${header(agent, status, 'ok')}${asked ? `<p class="quote">“${asked.replace(/</g, '&lt;')}”</p>` : ''}<div class="acard">${html}</div><div class="reply-row"><input class="reply-in" data-agent="${agent}" type="text" placeholder="Reply to ${AGENTS[agent].name}" aria-label="Reply to ${AGENTS[agent].name}" /><button class="rb" title="Talk">${I.mic}</button></div>`)
+    view('agent', 520, `${header(agent, status, 'ok')}${asked ? `<p class="quote">“${asked.replace(/</g, '&lt;')}”</p>` : ''}<div class="acard">${html}</div><div class="reply-row"><input class="reply-in" data-agent="${agent}" type="text" placeholder="Reply to ${AGENTS[agent].name}" aria-label="Reply to ${AGENTS[agent].name}" /><button class="rb" title="Talk">${I.mic}</button></div>`)
     show('agent', 'done')
   }
   function askView(agent, t) {
-    const v = view('ask', 540, `${header(agent, 'Needs you', 'needs')}<p class="ctx">I found a table for two on Friday evening. The restaurant holds it for 15 minutes.</p><p class="q">Reserve a table for 2 on Friday at 8:30 PM at Taberna Sal Grosso?</p><div class="ask-btns"><button class="ab quiet" data-ans="no">Not now</button><button class="ab go" data-ans="yes">Reserve</button></div><div class="reply-row"><input class="reply-in" data-agent="${agent}" type="text" placeholder="Reply to ${AGENTS[agent].name}" aria-label="Reply to ${AGENTS[agent].name}" /><button class="rb" title="Talk">${I.mic}</button></div>`)
+    const v = view('ask', 520, `${header(agent, 'Needs you', 'needs')}<p class="ctx">I found a table for two on Friday evening. The restaurant holds it for 15 minutes.</p><p class="q">Reserve a table for 2 on Friday at 8:30 PM at Taberna Sal Grosso?</p><div class="ask-btns"><button class="ab quiet" data-ans="no">Not now</button><button class="ab go" data-ans="yes">Reserve</button></div><div class="reply-row"><input class="reply-in" data-agent="${agent}" type="text" placeholder="Reply to ${AGENTS[agent].name}" aria-label="Reply to ${AGENTS[agent].name}" /><button class="rb" title="Talk">${I.mic}</button></div>`)
     v.dataset.agent = agent
     show('ask', 'ask')
     return sleep(1, t)
@@ -503,7 +504,7 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
 
   // ——— The drop zone: drag Resume.pdf from the desktop onto the notch ———
   function dropView(side = '') {
-    view('drop', 520, `<div class="dz"><div class="half ${side === 'l' ? 'hot' : ''}" data-side="l">${I.sparkle}<b>${side === 'l' ? 'Let go to ask' : 'Ask about it'}</b></div>${face(26, 'eager')}<div class="half ${side === 'r' ? 'hot' : ''}" data-side="r">${I.tray}<b>${side === 'r' ? 'Let go to keep' : 'Keep it'}</b></div></div>`)
+    view('drop', 460, `<div class="dz"><div class="half ${side === 'l' ? 'hot' : ''}" data-side="l"><span class="dz-ic">${I.sparkle}</span><b>${side === 'l' ? 'Let go to ask' : 'Ask about it'}</b></div>${face(26, 'eager')}<div class="half ${side === 'r' ? 'hot' : ''}" data-side="r"><span class="dz-ic">${I.plus}</span><b>${side === 'r' ? 'Let go to keep' : 'Shelf'}</b></div></div>`)
     if (mode !== 'drop') show('drop', 'drop')
     else place(views.drop)
   }
