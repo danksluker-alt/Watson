@@ -51,6 +51,10 @@ const SIZES = {
   song: [17.5, 2.3],
   buds: [15, 2.3],
   open: [26, 15.5],
+  work: [17.5, 2.3],
+  flights: [25, 13.4],
+  confirm: [22, 8.4],
+  booked: [19, 2.3],
 }
 
 const DEMOS = {
@@ -394,6 +398,83 @@ const DEMOS = {
     },
   },
 
+  // The close-up section: one story by the camera. Grok works in the background, its flights open out of the notch, a
+  // click picks one, Watson asks before it books, booked; then AirPods connect and a song comes on. Each step tells the
+  // page (`demo-step`) so the list beside it can follow.
+  closeup: {
+    html: () =>
+      stage(
+        rest +
+          view('work', `<div class="mrow mpad mwork"><span class="mbusy">${LOGO('grok')}</span><span class="mtxt"><b>Grok</b> searching flights</span>${DOTS}</div>`) +
+          view(
+            'flights',
+            `<div class="mcard">
+  <div class="mhead">${LOGO('grok')}<b>Grok</b><span class="mbadge mok">Found 3</span></div>
+  <p class="mq">Flights to Lisbon on Friday, under $450</p>
+  <div class="mfls">
+    <div class="mfl best"><span class="mair">TAP</span><span class="mtm">9:40 AM → 9:05 PM</span><b>$389</b></div>
+    <div class="mfl"><span class="mair">United</span><span class="mtm">2:15 PM → 6:30 AM</span><b>$412</b></div>
+    <div class="mfl"><span class="mair">Delta</span><span class="mtm">6:50 PM → 9:10 AM</span><b>$436</b></div>
+  </div>
+  <div class="mbtns"><span class="mb quiet">More</span><span class="mb go">Book the 9:40</span></div>
+</div>`,
+          ) +
+          view(
+            'confirm',
+            `<div class="mcard">
+  <div class="mhead">${FACE()}<b>Watson</b><span class="mbadge">Needs your OK</span></div>
+  <p class="mq">Book TAP 9:40 AM to Lisbon for <b>$389</b>, with your saved card?</p>
+  <div class="mbtns"><span class="mb quiet">Not now</span><span class="mb go">Book it</span></div>
+</div>`,
+          ) +
+          view('booked', `<div class="mrow center gap"><span class="mcheck">✓</span><span class="mtxt"><b>Booked</b> · TAP, Fri 9:40 AM</span></div>`) +
+          view('buds', `<div class="mrow apart mpad">${BUDS}<span class="mtxt"><b>AirPods Pro</b></span><span class="mbatt"><i></i><i></i><i></i><i class="off"></i></span><span class="mpct">74%</span></div>`) +
+          view('song', `<div class="mrow apart mpad"><span class="mcover"></span><span class="mtxt"><b>Married Life</b> Michael Giacchino</span><span class="meq"><i></i><i></i><i></i><i></i></span></div>`),
+      ),
+    async run(d) {
+      d.reset()
+      d.step(0)
+      d.ptr(0.78, 0.92, 0)
+      await d.wait(1100)
+      d.notch('work')
+      await d.wait(2600)
+      d.step(1)
+      d.notch('flights')
+      await d.wait(1500)
+      await d.aim(d.q('.mfl.best'), 900)
+      d.q('.mfl.best').classList.add('on')
+      await d.wait(500)
+      await d.aim(d.q('[data-for="flights"] .mb.go'), 700)
+      await d.click()
+      d.q('[data-for="flights"] .mb.go').classList.add('pressed')
+      await d.wait(500)
+      d.step(2)
+      d.notch('confirm')
+      await d.wait(1500)
+      await d.aim(d.q('[data-for="confirm"] .mb.go'), 800)
+      await d.click()
+      d.q('[data-for="confirm"] .mb.go').classList.add('pressed')
+      await d.wait(450)
+      d.notch('booked')
+      await d.ptr(0.8, 0.9, 900)
+      await d.wait(2200)
+      d.step(3)
+      d.notch('buds')
+      await d.wait(2600)
+      d.notch('song')
+      d.on('.meq')
+      await d.wait(3800)
+      d.off('.meq')
+      d.notch('rest')
+      await d.wait(1400)
+    },
+    final(d) {
+      d.hidePtr()
+      d.step(1)
+      d.notch('flights')
+    },
+  },
+
   // A click on the notch, and the day unfolds out of it.
   today: {
     html: () => stage(rest, `<div class="munfold"><img src="img/cut/today.webp" alt="Today, grown out of the notch" draggable="false" /></div>`),
@@ -500,6 +581,7 @@ function director(root, reduce) {
       carried = el
     },
     hidePtr: () => ptrEl.classList.add('gone'),
+    step: (i) => root.dispatchEvent(new CustomEvent('demo-step', { detail: i, bubbles: true })),
     flash(el) {
       el.classList.remove('flash')
       void el.offsetWidth

@@ -6,7 +6,7 @@
 // clicked, typed into or dragged; while nobody touches it, the moments play by themselves (the chips below pick one).
 import { faceSVG } from './face.js'
 
-export function startMac({ onScene, reduce }) {
+export function startMac({ onScene, onIsland, reduce }) {
   const W = 1470
   const H = 956
   const HOUSING = 185
@@ -25,6 +25,49 @@ export function startMac({ onScene, reduce }) {
   const cam = os.querySelector('.cam')
   const isl = os.querySelector('.isl')
   const dfile = os.querySelector('.dfile')
+
+  // ——— The pointer that plays each moment (hidden the moment you touch the Mac), and the "Click the notch" cue ———
+  const ghost = document.createElement('div')
+  ghost.className = 'ghost'
+  ghost.innerHTML = '<svg viewBox="0 0 20 28" aria-hidden="true"><path d="M2 1.5v21.2l5.2-5 3.4 7.8 3.6-1.6-3.3-7.6h7.3z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i></i>'
+  os.appendChild(ghost)
+  const hint = document.createElement('div')
+  hint.className = 'isl-cue'
+  hint.innerHTML = '<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Click the notch'
+  os.appendChild(hint)
+  let touchedNotch = false
+  let autoplay = true
+  /** Where an element is on the 1470-point Mac (its middle). */
+  function spot(el) {
+    const o = os.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const k = W / o.width
+    return [(r.left + r.width / 2 - o.left) * k, (r.top + r.height / 2 - o.top) * k]
+  }
+  async function point(target, t, ms = 650) {
+    const el = typeof target === 'string' ? isl.querySelector(target) : target instanceof Element ? target : null
+    if ((typeof target === 'string' || target instanceof Element) && !el) return sleep(ms, t)
+    const [x, y] = el ? spot(el) : target
+    if (!ghost.classList.contains('on')) {
+      ghost.style.transition = 'none'
+      ghost.style.transform = `translate(${x + 140}px, ${y + 260}px)`
+      void ghost.offsetWidth
+      ghost.style.transition = ''
+      ghost.classList.add('on')
+    }
+    ghost.style.transform = `translate(${x}px, ${y}px)`
+    await sleep(ms, t)
+  }
+  async function tap(t) {
+    ghost.classList.remove('tap')
+    void ghost.offsetWidth
+    ghost.classList.add('tap')
+    await sleep(240, t)
+  }
+  const ghostOff = () => ghost.classList.remove('on', 'tap')
+  function cue() {
+    hint.classList.toggle('on', !touchedNotch && !autoplay && mode === 'rest' && !hovering)
+  }
 
   // ——— Little drawings ———
   // Watson's face: the one drawing shared with the page (face.js), as Mascot.tsx draws it.
@@ -125,6 +168,8 @@ export function startMac({ onScene, reduce }) {
     isl.style.setProperty('--iw', `${w + (extra.hover ? 10 : 0)}px`)
     isl.style.setProperty('--ih', `${h + (extra.hover ? 4 : 0)}px`)
     isl.dataset.open = open ? '1' : ''
+    onIsland?.(w, h)
+    cue()
   }
   function show(name, light = '') {
     mode = name
@@ -163,6 +208,7 @@ export function startMac({ onScene, reduce }) {
   }
   restView()
   isl.addEventListener('click', (e) => {
+    touchedNotch = true
     if (!PEEKS.has(mode)) return
     if (mode === 'music' && e.target.closest('.mcover')) return toggleSong()
     const door = e.target.closest('[data-agent]')
@@ -394,13 +440,17 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
     if (!b) return
     user()
     const t = ++token
-    const agent = views.ask.dataset.agent
     if (b.dataset.ans === 'no') return goRest()
+    reserve(t).catch(() => {})
+  })
+  async function reserve(t) {
+    const agent = views.ask.dataset.agent
+    const b = views.ask.querySelector('.ab.go')
     b.classList.add('pressing')
     b.innerHTML = '<span class="mspin"></span>'
     await sleep(900, t)
     agentAnswer(agent, 'Book a table for two at Taberna Sal Grosso on Friday', REPLIES.booked, 'Done')
-  })
+  }
 
   // The live button: who to talk with. The ring fills, then it calls by itself.
   let pickSel = 'claude'
@@ -543,17 +593,21 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
     syncFocus()
     show('dash')
   }
+  function tickReminder(r) {
+    if (!r || r.classList.contains('done')) return
+    r.classList.add('done')
+    setTimeout(() => {
+      r.remove()
+      const left = views.dash.querySelectorAll('.ritem').length
+      views.dash.querySelector('.cnt').textContent = left || ''
+      views.dash.querySelector('.rem').classList.toggle('empty', !left)
+    }, 700)
+  }
   isl.addEventListener('click', (e) => {
     const r = e.target.closest('[data-rem]')
     if (r && !r.classList.contains('done')) {
       user()
-      r.classList.add('done')
-      setTimeout(() => {
-        r.remove()
-        const left = views.dash.querySelectorAll('.ritem').length
-        views.dash.querySelector('.cnt').textContent = left || ''
-        views.dash.querySelector('.rem').classList.toggle('empty', !left)
-      }, 700)
+      tickReminder(r)
     }
     const f = e.target.closest('[data-focus]')
     if (f) {
@@ -750,42 +804,51 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
 
   // ——— The moments: each plays by itself until you touch the Mac, then it's yours ———
   let token = 0
-  let autoplay = true
   const STOP = Symbol('stop')
   const sleep = (ms, t) => new Promise((res, rej) => setTimeout(() => (t === token ? res() : rej(STOP)), reduce ? Math.min(ms, 400) : ms))
   function user() {
+    ghostOff()
     if (autoplay) {
       autoplay = false
       onScene(-1, true)
+      cue()
     }
   }
+  const NOTCH = [W / 2, 18]
   const SCENES = [
-    { tag: 'The notch', title: 'Watson lives in your notch', text: 'Its face by the camera, your agents beside it. Click the notch to type to it.', ms: 5200,
-      run: async (t) => { playingShown = false; timerEnd = 0; show('rest'); await sleep(1600, t); hovering = true; place(views.rest, { hover: true }); poke(); await sleep(1600, t); hovering = false; place(views.rest) } },
-    { tag: 'Just ask', title: 'Type, or just say it', text: 'Click the notch and ask. Try “weather in Lisbon”, “set a timer for 5 minutes”, or “play some music”.', ms: 9000,
-      run: async (t) => { const input = openComposer('watson'); await sleep(900, t); await typeInto(input, 'What’s the weather in Lisbon this weekend?', t); await sleep(600, t); watsonFlow(input.value) } },
-    { tag: 'Agents', title: 'Ask an agent, keep working', text: 'It types into Claude’s own chat in the background. The answer opens in the notch.', ms: 9000,
-      run: async (t) => { const input = openComposer('claude'); await sleep(700, t); await typeInto(input, 'Plan a weekend in Lisbon for two', t); await sleep(500, t); agentFlow('claude', input.value) } },
-    { tag: 'Agents', title: 'It asks before it acts', text: 'The agent’s exact question, with its own buttons. Tap Reserve — nothing happens until you do.', ms: 7000,
-      run: async (t) => { askView('claude', t) } },
-    { tag: 'Agents', title: 'Call any agent', text: 'The live button: pick who to talk with, or wait and it calls the last one. Switch mid-call.', ms: 8000,
-      run: async () => { openPick() } },
-    { tag: 'Your Mac', title: 'Drop a file on the notch', text: 'Drag Resume.pdf from the desktop onto the notch: left to ask about it, right to keep it.', ms: 10000,
+    { tag: 'The notch', chip: 'Meet it', icon: 'notch', title: 'Watson lives in your notch', text: 'Its face sits by the camera, your AI agents beside it. Point at the notch and it wakes up; click it and it opens.', ms: 7600,
       run: async (t) => {
-        goRest(false); await sleep(700, t)
+        playingShown = false; timerEnd = 0; show('rest')
+        await point([W / 2 + 120, 300], t, 900)
+        await point(NOTCH, t, 900); hovering = true; place(views.rest, { hover: true }); poke(); await sleep(1300, t)
+        await tap(t); hovering = false; openComposer('watson'); await sleep(2600, t)
+        await point([W / 2 + 160, 420], t, 700); goRest(false)
+      } },
+    { tag: 'Just ask', chip: 'Ask Watson', icon: 'chat', title: 'Type, or just say it', text: 'Click the notch and ask. Try “weather in Lisbon”, “set a timer for 5 minutes”, or “play some music”.', ms: 9400,
+      run: async (t) => { await point(NOTCH, t); await tap(t); const input = openComposer('watson'); await point([W / 2 + 150, 300], t, 500); await typeInto(input, 'What’s the weather in Lisbon this weekend?', t); await sleep(500, t); watsonFlow(input.value) } },
+    { tag: 'Your agents', chip: 'Ask an agent', icon: 'spark', title: 'Ask an agent, keep working', text: 'Click Claude’s face in the notch and ask. It types into Claude’s own chat in the background; the answer opens right here.', ms: 9600,
+      run: async (t) => { show('rest'); await sleep(300, t); await point('.v-rest [data-agent="claude"]', t, 800); await tap(t); const input = openComposer('claude'); await point([W / 2 + 160, 300], t, 500); await typeInto(input, 'Plan a weekend in Lisbon for two', t); await sleep(500, t); agentFlow('claude', input.value) } },
+    { tag: 'Your agents', chip: 'Approve', icon: 'check', title: 'It asks before it acts', text: 'The agent’s exact question, with its own buttons. Nothing happens until you press one.', ms: 7400,
+      run: async (t) => { askView('claude', t); await sleep(1500, t); await point('.v-ask .ab.go', t, 900); await tap(t); await reserve(t) } },
+    { tag: 'Your agents', chip: 'Call', icon: 'phone', title: 'Call any agent', text: 'Pick who to talk with, or wait and it calls the last one. Switch to another agent mid-call.', ms: 8400,
+      run: async (t) => { openPick(); await point('.v-pick [data-pick="claude"]', t, 900) } },
+    { tag: 'Your Mac', chip: 'Drop a file', icon: 'file', title: 'Drop a file on the notch', text: 'Drag a file up to the notch: the left side asks about it, the right side keeps it on a shelf.', ms: 10400,
+      run: async (t) => {
+        goRest(false); await sleep(300, t)
+        await point([fileHome.x + 44, fileHome.y + 40], t, 800); await tap(t)
         dfile.classList.add('glide')
         const path = [[960, 110], [860, 96], [760, 60], [680, 40]]
-        for (const [x, y] of path) { setFile(x, y); await sleep(430, t); const s = sideAt(x, y); if (Math.abs(x + 44 - W / 2) < 430 && y < 300) dropView(s) }
+        for (const [x, y] of path) { setFile(x, y); point([x + 44, y + 40], t, 1).catch(() => {}); await sleep(430, t); const s = sideAt(x, y); if (Math.abs(x + 44 - W / 2) < 430 && y < 300) dropView(s) }
         await sleep(700, t); dfile.classList.remove('glide'); setFile(fileHome.x, fileHome.y); fileBack()
-        attached = 'Resume.pdf'; const input = openComposer('watson'); await sleep(700, t)
+        attached = 'Resume.pdf'; const input = openComposer('watson'); await point([W / 2 + 160, 320], t, 500)
         await typeInto(input, 'What should I fix in this?', t); await sleep(500, t); watsonFlow(input.value)
       } },
-    { tag: 'Music', title: 'It knows what’s playing', text: 'The cover and a little equalizer beside the camera. Click the cover to pause.', ms: 5200,
-      run: async () => { playing = true; playingShown = true; musicView(); show('music') } },
-    { tag: 'Dashboard', title: 'Your day, unfolded', text: 'Grown out of the notch: music, weather, up next, reminders. Tick one off, start a focus session.', ms: 8000,
-      run: async () => { openDash() } },
-    { tag: 'Glanceable', title: 'Timers in the notch', text: 'A dot-matrix clock beside the camera, counting down while you work.', ms: 6000,
-      run: async () => { playingShown = false; startTimer(25) } },
+    { tag: 'Glanceable', chip: 'Music', icon: 'music', title: 'It knows what’s playing', text: 'The cover and a little equalizer beside the camera. Click the cover to pause, again to play.', ms: 7000,
+      run: async (t) => { playing = true; playingShown = true; musicView(); show('music'); await sleep(1200, t); await point('.v-music .mcover', t, 800); await tap(t); toggleSong(); await sleep(1400, t); await tap(t); toggleSong(); await point([W / 2 + 200, 360], t, 700) } },
+    { tag: 'Dashboard', chip: 'Dashboard', icon: 'grid', title: 'Your day, unfolded', text: 'Pull down on the notch and your day grows out of it: music, weather, up next, reminders. Tick one off.', ms: 9000,
+      run: async (t) => { await point(NOTCH, t, 700); await tap(t); openDash(); await sleep(1600, t); await point('.v-dash .ritem', t, 900); await tap(t); tickReminder(views.dash.querySelector('.ritem')); await sleep(1400, t); await point([W / 2 + 300, 760], t, 700) } },
+    { tag: 'Glanceable', chip: 'Timer', icon: 'timer', title: 'Timers in the notch', text: 'A dot-matrix clock beside the camera, counting down while you work.', ms: 6000,
+      run: async (t) => { playingShown = false; ghostOff(); startTimer(25) } },
   ]
   let at = -1
   async function play(i, byHand) {
@@ -823,7 +886,9 @@ ${attached ? `<div class="cp-files"><span class="chip-file"><i class="pdf"></i>$
     },
     resume: () => {
       autoplay = true
-      schedule()
+      cue()
+      clearTimeout(next)
+      play(at + 1).then(schedule)
     },
   }
 }

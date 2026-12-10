@@ -2087,3 +2087,284 @@ footer {
     padding: 72px 20px 88px;
   }
 }
+
+/* Close up (the camera at the notch): the floating notes step aside. */
+.scene3d.gl.close .sat {
+  opacity: 0 !important;
+  transition: opacity 0.4s var(--ease);
+}
+@media (max-width: 700px) {
+  /* A taller frame on phones: close up, the notch and the panels under it fill it. */
+  .scene3d.gl .rig {
+    aspect-ratio: 1 / 0.96;
+  }
+}
+/* Close up, the screen runs past the frame: it fades out at the bottom instead of stopping at a line. */
+.scene3d.gl .gl-stage {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--fade, 0%)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--fade, 0%)), transparent);
+}
+.scene3d.gl.close .gl-stage {
+  --fade: 18%;
+}
+
+/* ——— Moment buttons under the MacBook: one per thing the notch does, an icon over a short name; the playing one is lit
+   with its progress along the bottom. ——— */
+.scenes {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
+  width: min(980px, 100%);
+  margin-top: 22px;
+  padding: 6px;
+  overflow: visible;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 13px 4px 15px;
+  border-radius: 16px;
+  background: transparent;
+  box-shadow: none;
+  font: 500 12.5px/1.15 var(--font);
+  color: var(--faint);
+  transition: color 0.2s, background 0.2s, transform 0.2s var(--ease);
+}
+.scene svg {
+  width: 22px;
+  height: 22px;
+  transition: color 0.2s, transform 0.3s var(--ease);
+}
+.scene span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scene:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.05);
+}
+.scene:hover svg {
+  transform: translateY(-1px);
+}
+.scene:active {
+  transform: scale(0.97);
+}
+.scene.on {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.scene.on svg {
+  color: var(--mint);
+}
+.scene:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.scene .bar {
+  left: 22%;
+  right: 22%;
+  bottom: 6px;
+}
+.play-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: 500 13px var(--font);
+  cursor: pointer;
+}
+.play-all svg {
+  width: 11px;
+  color: var(--mint);
+}
+.play-all:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.play-all[hidden] {
+  display: none;
+}
+@media (max-width: 900px) {
+  .scenes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .scene3d.gl {
+    margin-top: 36px;
+  }
+  .scenes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    max-width: 100%;
+    margin: 18px 0 0;
+    padding: 5px;
+    border-radius: 20px;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+    scroll-snap-type: none;
+  }
+  .scene {
+    padding: 11px 2px 13px;
+    gap: 6px;
+    font-size: 12px;
+    border-radius: 15px;
+  }
+  .scene svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* ——— Up close: a MacBook lid seen from just in front of its camera, turning very slowly (app.js sets --rx/--ry). The
+   notch inside plays one story (demos.js "closeup"); the steps under it follow along. ——— */
+.closeup {
+  padding: 120px 24px 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cu-stage {
+  width: min(1080px, 100%);
+  perspective: 1600px;
+  perspective-origin: 50% 0%;
+}
+.cu-rig {
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 10deg)) rotateY(var(--ry, 0deg));
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+.cu-lid {
+  position: relative;
+  aspect-ratio: 1080 / 520;
+  padding: 16px 16px 0;
+  border-radius: 38px 38px 0 0;
+  background: linear-gradient(#0c0c0f, #050506);
+  box-shadow:
+    0 0 0 2px #2b2c31,
+    0 0 0 4px #c9ccd3,
+    0 0 0 5px #7b7e86,
+    0 80px 120px -40px rgba(0, 0, 0, 0.85),
+    0 0 160px -20px rgba(143, 155, 255, 0.25);
+  -webkit-mask-image: linear-gradient(#000 62%, transparent 98%);
+  mask-image: linear-gradient(#000 62%, transparent 98%);
+}
+.cu-screen {
+  position: absolute;
+  inset: 16px 16px 0;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+}
+.cu-screen .mini-in {
+  inset: 0;
+  border-radius: inherit;
+  font-size: clamp(13px, 2.65vw, 29px);
+  -webkit-mask-image: none;
+  mask-image: none;
+  box-shadow: none;
+}
+.cu-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(calc(110deg + var(--ry, 0deg) * 3), transparent 35%, rgba(255, 255, 255, 0.07) 48%, transparent 62%);
+}
+.cu-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  width: min(1080px, 100%);
+  margin: 8px 0 0;
+  padding: 0;
+  counter-reset: cu;
+}
+.cu-steps li {
+  position: relative;
+  padding: 18px 18px 0 0;
+  border-top: 2px solid var(--line);
+  color: var(--faint);
+  counter-increment: cu;
+  transition: color 0.4s ease, border-color 0.4s ease;
+}
+.cu-steps li::before {
+  content: '0' counter(cu);
+  display: block;
+  margin-bottom: 8px;
+  font: 600 12px var(--font);
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+.cu-steps li::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--mint), var(--accent));
+  transition: width 0.6s var(--ease);
+}
+.cu-steps b {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.cu-steps span {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.cu-steps li.on {
+  color: var(--ink);
+}
+.cu-steps li.on::before {
+  color: var(--mint);
+}
+.cu-steps li.on::after {
+  width: 100%;
+}
+.cu-steps li.on span {
+  color: var(--dim);
+}
+@media (max-width: 700px) {
+  .closeup {
+    padding: 72px 16px 64px;
+  }
+  .cu-lid {
+    aspect-ratio: 1 / 0.86;
+    padding: 9px 9px 0;
+    border-radius: 26px 26px 0 0;
+  }
+  .cu-screen {
+    inset: 9px 9px 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .cu-steps {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px 14px;
+  }
+  .cu-steps b {
+    font-size: 15px;
+  }
+  .cu-steps span {
+    font-size: 13px;
+  }
+}

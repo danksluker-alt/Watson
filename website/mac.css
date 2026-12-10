@@ -1648,3 +1648,98 @@
   width: 15px;
   color: rgba(255, 255, 255, 0.5);
 }
+
+/* ——— The pointer that plays the moments, and the cue to click the notch ——— */
+.os .ghost {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 70;
+  width: 24px;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.62s cubic-bezier(0.45, 0, 0.2, 1), opacity 0.3s ease;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+}
+.os .ghost.on {
+  opacity: 1;
+}
+.os .ghost svg {
+  display: block;
+  width: 24px;
+}
+.os .ghost i {
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  transform: scale(0.3);
+}
+.os .ghost.tap i {
+  animation: ghost-tap 0.5s ease-out;
+}
+.os .ghost.tap svg {
+  animation: ghost-press 0.24s ease;
+}
+@keyframes ghost-tap {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+@keyframes ghost-press {
+  50% {
+    transform: scale(0.86);
+  }
+}
+.os .isl-cue {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px 9px 13px;
+  border-radius: 999px;
+  background: rgba(14, 16, 24, 0.82);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 10px 30px rgba(0, 0, 0, 0.4);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  font: 600 17px/1 -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.os .isl-cue svg {
+  width: 14px;
+  color: #8ff5c4;
+}
+.os .isl-cue.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  animation: cue-bob 1.6s ease-in-out 0.4s infinite;
+}
+@keyframes cue-bob {
+  50% {
+    transform: translate(-50%, -5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os .isl-cue.on {
+    animation: none;
+  }
+  .os .ghost {
+    transition: opacity 0.2s;
+  }
+}

@@ -472,9 +472,45 @@ export function startMac3d({ host, screenEl, reduce }) {
       look.y += c * hi * Math.tan(rad(camera.fov / 2))
     }
     fits(hi)
+    cam0.pos.copy(camera.position)
+    cam0.look.copy(look)
+    narrow = w < 560
     draw()
   }
   new ResizeObserver(size).observe(stage)
+
+  // ——— The close-up: as the MacBook reaches the middle of the window the camera glides in to the top of its screen, so
+  // the notch and what opens under it are big enough to read (and click). `focus` 0 = the whole MacBook, 1 = close. ———
+  const cam0 = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
+  let fz = 0
+  let narrow = false
+  const keep = { w: 0, h: 0 }
+  const near = { at: new THREE.Vector3(), dir: new THREE.Vector3(), pos: new THREE.Vector3(), q: new THREE.Quaternion() }
+  function placeCamera() {
+    camera.position.copy(cam0.pos)
+    if (fz < 0.001) {
+      camera.lookAt(cam0.look)
+      return
+    }
+    mac.updateMatrixWorld(true)
+    // Far enough back that this much of the screen fits the laptop's frame (the stage is 1.32× wider than it): at least
+    // the notch's neighbourhood, more while a wide panel (the dashboard) is open.
+    const tanV = Math.tan(rad(camera.fov / 2))
+    const tanH = tanV * camera.aspect
+    const frameW = SCREEN_W * Math.max(narrow ? 0.44 : 0.72, keep.w) * 1.32
+    const frameH = SCREEN_H * Math.max(0.6, keep.h)
+    const dist = Math.max(frameW / 2 / tanH, frameH / 2 / tanV)
+    // The point looked at sits low enough that the screen's top edge is just inside the frame's top.
+    const down = Math.min(SCREEN_H * 0.62, dist * tanV * 0.8)
+    near.at.set(0, LH - TOP_BEZEL - down, 0.12)
+    lid.localToWorld(near.at)
+    lid.getWorldQuaternion(near.q)
+    near.dir.set(0, 0, 1).applyQuaternion(near.q).lerp(dir, 0.4).normalize()
+    near.pos.copy(near.at).addScaledVector(near.dir, dist)
+    const e = fz * fz * (3 - 2 * fz)
+    camera.position.lerp(near.pos, e)
+    camera.lookAt(cam0.look.clone().lerp(near.at, e))
+  }
 
   const pose = { lean: 12, x: 0, y: 0 }
   let angle = reduce ? OPEN : CLOSED
@@ -500,6 +536,7 @@ export function startMac3d({ host, screenEl, reduce }) {
     lid.rotation.x = angle
     mac.rotation.x = rad(pose.lean * 0.55 - pose.y * 3)
     mac.rotation.y = rad(pose.x * 13)
+    placeCamera()
     renderer.render(scene, camera)
     css.render(scene, camera)
   }
@@ -528,6 +565,13 @@ export function startMac3d({ host, screenEl, reduce }) {
         glow.intensity = 520
         dirty = true
       } else if (angle === CLOSED) openAt = performance.now()
+    },
+    focus(v, w = 0, h = 0) {
+      if (Math.abs(v - fz) + Math.abs(w - keep.w) + Math.abs(h - keep.h) < 1e-4) return
+      fz = v
+      keep.w = w
+      keep.h = h
+      dirty = true
     },
     pose(lean, x, y) {
       if (Math.abs(lean - pose.lean) + Math.abs(x - pose.x) + Math.abs(y - pose.y) < 1e-4) return

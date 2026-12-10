@@ -15,19 +15,46 @@ const scenesEl = document.getElementById('scenes')
 const cap = { kicker: document.getElementById('capKicker'), title: document.getElementById('capTitle'), text: document.getElementById('capText') }
 let shown = -1
 let chips = []
+// Moment buttons: each plays one thing the notch does on the MacBook's screen.
+const ICONS = {
+  notch: '<path d="M3 6.5h4.2a1 1 0 0 1 1 .8l.2 1a1.6 1.6 0 0 0 1.6 1.2h4a1.6 1.6 0 0 0 1.6-1.2l.2-1a1 1 0 0 1 1-.8H21" /><rect x="3" y="4" width="18" height="16" rx="3" />',
+  chat: '<path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H9z" />',
+  spark: '<path d="M12 3.5l1.9 5 5 1.9-5 1.9-1.9 5-1.9-5-5-1.9 5-1.9z" /><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />',
+  check: '<path d="M12 3.5l7 2.6v5.3c0 4.2-3 7.6-7 9.1-4-1.5-7-4.9-7-9.1V6.1z" /><path d="M8.8 12.2l2.2 2.2 4.2-4.4" />',
+  phone: '<path d="M6.6 4.5l2.3-.6 1.6 3.9-1.8 1.4a10 10 0 0 0 6.1 6.1l1.4-1.8 3.9 1.6-.6 2.3a2 2 0 0 1-2.1 1.5A15.5 15.5 0 0 1 5.1 6.6a2 2 0 0 1 1.5-2.1z" />',
+  file: '<path d="M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5A1.5 1.5 0 0 1 7 3.5z" /><path d="M13 3.5V8h5M12 17v-5.5M9.8 13.6L12 11.4l2.2 2.2" />',
+  music: '<path d="M9 17.5V6l10-2v11.5" /><circle cx="6.8" cy="17.5" r="2.3" /><circle cx="16.8" cy="15.5" r="2.3" />',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.8" /><rect x="13" y="4" width="7" height="7" rx="1.8" /><rect x="4" y="13" width="7" height="7" rx="1.8" /><rect x="13" y="13" width="7" height="7" rx="1.8" />',
+  timer: '<circle cx="12" cy="13" r="7.5" /><path d="M12 9v4l2.5 2M10 2.8h4" />',
+}
+const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ''}</svg>`
+// How much of the screen the close-up keeps in frame: more while a wide panel is open (fractions of 1470 × 956).
+const span = { w: 0, h: 0, tw: 0, th: 0 }
+const playBtn = document.getElementById('playAll')
 const mac = startMac({
   reduce,
   onScene: (i, paused) => {
     scenesEl.classList.toggle('paused', paused)
+    playBtn.hidden = !paused
     if (i < 0) return
     caption(i)
   },
+  onIsland: (w, h) => {
+    span.tw = (w + 90) / 1470
+    span.th = (h + 70) / 956
+  },
+})
+playBtn.addEventListener('click', () => {
+  playBtn.hidden = true
+  scenesEl.classList.remove('paused')
+  mac.resume()
 })
 chips = mac.scenes.map((s, i) => {
   const b = document.createElement('button')
   b.className = 'scene'
   b.setAttribute('role', 'tab')
-  b.innerHTML = `<span>${s.title}</span><i class="bar"><i></i></i>`
+  b.title = s.title
+  b.innerHTML = `${icon(s.icon)}<span>${s.chip}</span><i class="bar"><i></i></i>`
   b.addEventListener('click', () => mac.go(i))
   scenesEl.appendChild(b)
   return b
@@ -94,11 +121,25 @@ function leanFor() {
   const t = Math.min(1, Math.max(0, (mid - innerHeight * 0.5) / (innerHeight * 0.6)))
   return 2 + 16 * t
 }
+// How close the camera is (mac3d.js focus): the whole MacBook while it comes up the page, the notch close up once it's
+// in the middle of the window (and after).
+function focusFor() {
+  const r = scene3d.getBoundingClientRect()
+  const t = (r.top + r.height / 2 - innerHeight * 0.5) / (innerHeight * 0.6)
+  return Math.min(1, Math.max(0, (0.6 - t) / 0.45))
+}
+let fz = reduce ? 1 : 0
 function frame() {
   if (rigVisible) {
     const lean = reduce ? 4 : leanFor()
     // While you use the Mac it holds almost still, so clicks land where you aim.
-    const calm = onScreen ? 0.18 : 1
+    fz = reduce ? 1 : fz + (focusFor() - fz) * 0.12
+    // Close up, the pointer turns it far less (a small turn moves the notch a lot).
+    const calm = (onScreen ? 0.18 : 1) * (1 - 0.8 * fz)
+    span.w += (span.tw - span.w) * 0.08
+    span.h += (span.th - span.h) * 0.08
+    gl?.focus(fz, span.w, span.h)
+    scene3d.classList.toggle('close', fz > 0.35)
     now.x += (target.x * calm - now.x) * 0.06
     now.y += (target.y * calm - now.y) * 0.06
     now.lean += (lean - now.lean) * 0.12
@@ -261,3 +302,40 @@ function spin(t) {
 }
 requestAnimationFrame(spin)
 
+
+// ——— Up close: the lid turns very slowly (a breath of a sway, a little lean as you scroll past), and the steps under it
+// follow the story playing in the notch. ———
+{
+  const rig = document.getElementById('cuRig')
+  const steps = [...document.querySelectorAll('#cuSteps li')]
+  const screen = document.querySelector('.cu-screen')
+  screen?.addEventListener('demo-step', (e) => steps.forEach((li, i) => li.classList.toggle('on', i === e.detail)))
+  if (rig) {
+    let seen = false
+    const p = { x: 0, y: 0 }
+    const box = rig.parentElement
+    new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe(box)
+    if (fine && !reduce) {
+      box.addEventListener('pointermove', (e) => {
+        const r = box.getBoundingClientRect()
+        p.x = ((e.clientX - r.left) / r.width) * 2 - 1
+        p.y = ((e.clientY - r.top) / r.height) * 2 - 1
+      })
+      box.addEventListener('pointerleave', () => (p.x = p.y = 0))
+    }
+    const cur = { rx: 9, ry: 0 }
+    const tick = (t) => {
+      requestAnimationFrame(tick)
+      if (!seen) return
+      const r = box.getBoundingClientRect()
+      const k = Math.min(1, Math.max(-1, (r.top + r.height / 2 - innerHeight / 2) / innerHeight))
+      const rx = reduce ? 7 : 7 + k * 6 + Math.sin(t / 3900) * 0.8 - p.y * 1.5
+      const ry = reduce ? 0 : Math.sin(t / 5200) * 4 + p.x * 3
+      cur.rx += (rx - cur.rx) * 0.06
+      cur.ry += (ry - cur.ry) * 0.06
+      rig.style.setProperty('--rx', `${cur.rx.toFixed(2)}deg`)
+      rig.style.setProperty('--ry', `${cur.ry.toFixed(2)}deg`)
+    }
+    requestAnimationFrame(tick)
+  }
+}

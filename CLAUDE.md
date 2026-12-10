@@ -2206,3 +2206,12 @@
   that width, so a narrow card is a close-up with mountains at the notch's scale (a 100%-cover wallpaper made the notch look
   huge). The menu bar stays complete: Apple, Finder, File/Edit/View, then Go/Window/Help (`.mwide`, container ≥520 px),
   battery + Wi-Fi + Control Center (`.mcc`, ≥400 px) and the clock (`STATUS` in demos.js).
+- Website MacBook close-up: `mac3d.js` `focus(fz, w, h)` glides the camera from the whole MacBook to the top of its screen
+  (`placeCamera`: frame = 60% of the screen's width on desktop, 44% on phones (`narrow`), wider while a panel needs it:
+  `onIsland` from mac.js → app.js `span`); app.js `focusFor` ties it to scroll (close once the laptop reaches the window's
+  middle), `.scene3d.close` hides the floating cards and fades the stage's lower edge. mac.js plays each moment with a
+  visible pointer (`.ghost`, `point`/`tap`; hidden by `user()`), shows "Click the notch" (`.isl-cue`) at rest once the
+  visitor has taken over and hasn't clicked it; SCENES carry `chip` + `icon` for the moment buttons (a 9-column grid, 3×3
+  on phones) and `#playAll` resumes. Up close section (`.closeup`, between the moments and the ribbons): a CSS 3D lid
+  turning slowly (app.js sets `--rx/--ry`) holding the demos.js `closeup` story; `d.step(i)` fires `demo-step` so
+  `#cuSteps` follows. Don't name a mac3d variable `span` (the camera fit already has one).

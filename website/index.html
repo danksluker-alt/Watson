@@ -139,6 +139,7 @@
         <p id="capText"></p>
       </div>
       <div class="scenes" id="scenes" role="tablist" aria-label="Choose a moment"></div>
+      <button class="play-all" id="playAll" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor" /></svg>Play all moments</button>
     </section>
 
     <!-- Moments: one look at each, no list. -->
@@ -190,6 +191,28 @@
           <div class="tile-cap"><b>Routines on autopilot.</b><span>Set up by voice.</span></div>
         </article>
       </div>
+    </section>
+
+    <!-- Up close: the notch by the camera, one story playing in it, the lid turning gently. -->
+    <section class="closeup" id="closeup" aria-label="The notch up close">
+      <header class="sec-head">
+        <p class="pill-tag">Up close</p>
+        <h2>It all happens<br /><span class="grad">right by the camera.</span></h2>
+      </header>
+      <div class="cu-stage">
+        <div class="cu-rig" id="cuRig">
+          <div class="cu-lid">
+            <div class="cu-screen" data-demo="closeup"></div>
+            <span class="cu-glare"></span>
+          </div>
+        </div>
+      </div>
+      <ol class="cu-steps" id="cuSteps">
+        <li><b>Works in the background</b><span>Grok looks for flights while you keep working.</span></li>
+        <li><b>Opens with the answer</b><span>Three flights, right under the notch. Pick one.</span></li>
+        <li><b>Asks before it acts</b><span>Nothing is booked until you say so.</span></li>
+        <li><b>Steps aside</b><span>Then it's back to your AirPods and your music.</span></li>
+      </ol>
     </section>
 
     <!-- The notch's little notes, drifting by in 3D. -->
