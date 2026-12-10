@@ -2202,3 +2202,7 @@
   moments row scrolls with faded edges, tiles take `aspect-ratio` (demos 1/0.92, pictures 1/1.04, the wide picture 1/0.8)
   instead of fixed rows, demo text is `min(3.4cqw, 6cqh)`, the agents' words come before the orbit, the privacy points are a
   2×2 grid. Checked at 375/390/430 (scratchpad seq/demoshot scripts: no overflow, every demo view inside its tile).
+- Website demo screens are one 44em-wide Mac (`--screen: max(44em, 100%)` in demos.css `.mini-in`): the wallpaper is drawn at
+  that width, so a narrow card is a close-up with mountains at the notch's scale (a 100%-cover wallpaper made the notch look
+  huge). The menu bar stays complete: Apple, Finder, File/Edit/View, then Go/Window/Help (`.mwide`, container ≥520 px),
+  battery + Wi-Fi + Control Center (`.mcc`, ≥400 px) and the clock (`STATUS` in demos.js).

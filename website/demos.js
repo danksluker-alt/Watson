@@ -16,9 +16,12 @@ const DOTS = '<span class="mdots"><i></i><i></i><i></i></span>'
 const BARS = (n = 9) => `<span class="mlevel">${'<i></i>'.repeat(n)}</span>`
 
 /** One small desktop: wallpaper, menu bar, a notch (views inside it) and the pointer. */
+/** The menu bar's right side, like a MacBook's: battery, Wi-Fi, Control Center. */
+const STATUS = `<svg viewBox="0 0 25 12" class="mbat"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".55"/><rect x="2" y="2" width="15" height="8" rx="1.6" fill="currentColor"/><rect x="22.6" y="4" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".55"/></svg><svg viewBox="0 0 16 12" class="mwifi"><path d="M8 11.2 5.6 8.6a3.4 3.4 0 0 1 4.8 0z M3.6 6.6a6.2 6.2 0 0 1 8.8 0l-1.2 1.3a4.5 4.5 0 0 0-6.4 0z M1.4 4.4a9.4 9.4 0 0 1 13.2 0l-1.2 1.2a7.7 7.7 0 0 0-10.8 0z" fill="currentColor"/></svg><svg viewBox="0 0 14 12" class="mcc"><rect x=".7" y=".7" width="12.6" height="4.4" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10.8" cy="2.9" r="1.4" fill="currentColor"/><rect x=".7" y="6.9" width="12.6" height="4.4" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="3.2" cy="9.1" r="1.4" fill="currentColor"/></svg>`
+
 function stage(views, extra = '') {
   return `<div class="mini-in">
-  <div class="mbar"><span class="mapple"></span><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span class="mclock">Thu 9:41</span></div>
+  <div class="mbar"><span class="mapple"></span><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span class="mwide">Go</span><span class="mwide">Window</span><span class="mwide">Help</span><span class="mstat">${STATUS}</span><span class="mclock">Thu 9:41</span></div>
   ${extra}
   <div class="mn" data-v="rest"><div class="mclip">${views}</div></div>
   <div class="mptr">${CURSOR}<span class="mripple"></span></div>

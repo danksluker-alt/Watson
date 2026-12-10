@@ -14,7 +14,10 @@
   font-size: clamp(9px, min(2.6cqw, 6cqh), 15px);
   line-height: 1.3;
   color: #fff;
-  background: #10131c url(img/wall.webp) center 30% / cover;
+  /* One screen, 44em wide (a MacBook's proportions next to the notch's em sizes): a narrow card shows a close-up of its
+     middle, never a stretched wallpaper. */
+  --screen: max(44em, 100%);
+  background: #10131c url(img/wall.webp) center 45% / var(--screen) auto;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.12),
     0 20px 40px -20px rgba(0, 0, 0, 0.7);
@@ -73,11 +76,38 @@
   opacity: 0.9;
 }
 .mclock {
-  margin-left: auto;
+  margin-left: -0.1em;
 }
 /* The notch's two halves of the menu bar stay clear of it. */
-.mbar span:nth-child(5) {
-  margin-right: auto;
+.mbar .mstat {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 1.1em;
+  opacity: 0.9;
+}
+.mstat svg {
+  height: 0.95em;
+  width: auto;
+  display: block;
+}
+.mstat .mbat {
+  height: 0.9em;
+}
+/* A narrow card keeps the menu bar complete but short: the later menus and Control Center only where there's room. */
+.mwide,
+.mstat .mcc {
+  display: none;
+}
+@container (min-width: 520px) {
+  .mwide {
+    display: block;
+  }
+}
+@container (min-width: 400px) {
+  .mstat .mcc {
+    display: block;
+  }
 }
 
 /* The notch */
