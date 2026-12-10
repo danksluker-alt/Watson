@@ -51,6 +51,9 @@ const HOVER = { type: 'spring' as const, visualDuration: 0.34, bounce: 0.28 }
 // Putting the island away: a touch slower than opening, with a soft settle at the end (bounce 0.14), so a panel full of
 // cards folds into the notch or pill like it's being tucked in rather than snapping shut.
 const CLOSE = { type: 'spring' as const, visualDuration: 0.5, bounce: 0.14 }
+// A notch, or anything closing into a note, closes without a bounce: a settle past the note's size and back read as
+// the island jumping (narrower and shallower than the note for a moment, then catching up).
+const NOTCH_CLOSE = { type: 'spring' as const, visualDuration: 0.48, bounce: 0 }
 const QUIET = { duration: 0.15, ease: [0.4, 0, 0.2, 1] as const }
 type IslandMove = 'open' | 'hover' | 'reduced'
 const islandTransition = (growing: boolean, move: IslandMove) => {
@@ -90,9 +93,14 @@ function useMeasuredHeight(mode: string) {
     const el = layers.current.get(current.current)
     if (!el || !el.isConnected || el === watched.current) return
     watched.current = el
+    // Read the new layer's height now (this runs in a layout effect, before paint): waiting for the observer gave the
+    // island one frame aimed at the old layer's height, then a second target, so closing into a note started twice.
+    // offsetHeight ignores the layer's entrance scale.
+    if (el instanceof HTMLElement && el.offsetHeight > 0) setH(el.offsetHeight)
     observer.current?.disconnect()
     observer.current = new ResizeObserver(([e]) => {
-      if (e.target.isConnected) setH(Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height))
+      // offsetHeight, like the first read in sync (a rounding apart by one would retarget the spring by a pixel).
+      if (e.target.isConnected) setH((e.target as HTMLElement).offsetHeight || Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height))
     })
     observer.current.observe(el)
   }, [])
@@ -741,7 +749,26 @@ export function Overlay() {
   // The agents in the notch can be held and slid into a new order (and new keys): the first few of your list.
   const allAgents = (s?.partners ?? []).map((p) => p.id)
   const arrange = useArrange(allAgents.slice(0, MAX_DOORS), (doors) => void window.watson.setAgents([...doors, ...allAgents.filter((id) => !doors.includes(id))]))
-  const [hover, setHover] = useState(false)
+  const [pointerIn, setHover] = useState(false)
+  // Closing into the pill or a note with the pointer still where the panel was must land on the resting shape. Counting
+  // that pointer as a hover gave the note its wider hovered shape first and a second narrowing a moment later, when
+  // the pointer left: the close looked like it jumped. The hover counts again once the pointer moves over the island.
+  const hoverArmed = useRef(true)
+  const armMode = useRef<string>('pill')
+  const [hoverEpoch, setHoverEpoch] = useState(0)
+  const modeHere = s ? modeOf(s) : 'pill'
+  if (modeHere !== armMode.current) {
+    if (modeHere === 'pill') hoverArmed.current = false
+    armMode.current = modeHere
+  }
+  if (!pointerIn) hoverArmed.current = true
+  const hover = pointerIn && hoverArmed.current
+  const rearmHover = () => {
+    if (!pointerIn || hoverArmed.current) return
+    hoverArmed.current = true
+    setHoverLong(false)
+    setHoverEpoch((n) => n + 1)
+  }
   const [dropOver, setDropOver] = useState(false)
   const [dropSide, setDropSide] = useState<'ask' | 'shelf'>('ask')
   // A file over the drop catcher (its own window over the island) lights the half it's over, like one over the island.
@@ -800,7 +827,9 @@ export function Overlay() {
       setDropOver(false)
     }
   }, [s?.dropTarget, s?.layout?.centerX, s?.layout?.scale])
-  const [hoverLong, setHoverLong] = useState(false)
+  const [hoverLongState, setHoverLong] = useState(false)
+  // Only while the hover counts (see hoverArmed): the state is cleared by an effect, a frame after the close began.
+  const hoverLong = hoverLongState && hover
   const near = useApproach()
   // Late at night the face yawns once when the pointer comes by (at most once an hour; a little surprise).
   const [yawn, setYawn] = useState<{ kind: 'yawn'; at: number } | null>(null)
@@ -815,7 +844,7 @@ export function Overlay() {
     // Heading for the pill: the shortcuts are ready almost at once.
     const t = setTimeout(() => setHoverLong(true), near ? 60 : HOVER_DELAY[s?.hoverDelay ?? 'normal'])
     return () => clearTimeout(t)
-  }, [hover, near, s?.hoverDelay])
+  }, [hover, near, s?.hoverDelay, hoverEpoch])
   // Trackpad gestures over the island (shared/gestures.ts): pull down = dashboard, push up = put an answer away,
   // sideways over a song = next / previous.
   const wheel = useRef(newWheel())
@@ -1216,6 +1245,7 @@ export function Overlay() {
         data-attention={waitingCount > 0 && mode === 'pill' ? '' : undefined}
         onMouseEnter={enter}
         onMouseLeave={leave}
+        onMouseMove={rearmHover}
         onWheel={onWheel}
         // Files dropped anywhere on the island go to the text box, attached.
         onDragEnter={(e) => {
@@ -1256,8 +1286,11 @@ export function Overlay() {
               : { type: 'spring', stiffness: 160, damping: 24, opacity: { duration: 0.55, ease: [0.5, 0, 0.9, 0.6] } }
             : notch && !growing && moveKind.current === 'open'
               ? // A notch closes in one smooth motion (width and depth together), no folding in two steps, settling softly.
-                { ...CLOSE, opacity: { duration: handing ? 0 : 0.18 } }
-              : {
+                { ...NOTCH_CLOSE, opacity: { duration: handing ? 0 : 0.18 } }
+              : !growing && moveKind.current === 'open' && mode === 'pill' && !circle
+                ? // Closing into a note (words in the pill): no settle past its size, which cut the words for a moment.
+                  { default: NOTCH_CLOSE, left: NOTCH_CLOSE, width: NOTCH_CLOSE, height: NOTCH_CLOSE, borderRadius: NOTCH_CLOSE, scale: SPRING, opacity: { duration: handing ? 0 : 0.18 } }
+                : {
                   ...islandTransition(growing, moveKind.current),
                   opacity: { duration: handing ? 0 : 0.18 },
                   // A notch coming back down (the hotkey while hidden) never bounces past the screen's edge: the lively grow

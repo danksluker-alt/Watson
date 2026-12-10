@@ -1481,6 +1481,11 @@
   (NLLanguageRecognizer). The system prompt says to answer in the user's language.
 - Island closing uses `CLOSE` (spring 0.5 s, bounce 0.14); leaving views shrink to 0.94 and blur over 0.24 s; a notch
   hiding into the edge has bounce 0.08.
+- Closing into a note never bounces: a notch's close, and any close into a pill with words, use `NOTCH_CLOSE` (0.48 s,
+  bounce 0; the settle past the note's size read as a jump). The pointer still where the panel was doesn't count as a
+  hover (`hoverArmed`, re-armed by a mouse move over the island): it used to land on the wider hovered note, then narrow
+  again when the pointer left. `useMeasuredHeight` reads a new layer's `offsetHeight` at once (the observer was a frame
+  late, so the close had two targets). e2e "Motion: a notch closing into a note…".
 - Watson's face stays alive (Mascot.tsx): in every quiet mood (not listen/think/speak/sleep/error) a timer picks, every
   ~2–6 s, a blink, a double blink, a slow breath (`data-life='breath'` on the outer `.m-life` group), a glance (`peek`) or
   a small tilt; with music a four-beat side-to-side bob. Short CSS transitions only, nothing endless. Taps escalate within

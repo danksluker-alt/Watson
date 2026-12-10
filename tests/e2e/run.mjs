@@ -6667,6 +6667,43 @@ await scenario('Motion: the dashboard grows out of the pill and folds back into 
   return `open: half width at ${half(w(open))} ms, half height at ${half(h(open))} ms; fold: half height at ${half(h(fold))} ms, half width at ${half(w(fold))} ms; every 20 ms step ≤ 20 %`
 })
 
+await scenario('Motion: a notch closing into a note is one motion, even with the pointer on it', async () => {
+  const out = []
+  const islandRect = () => {
+    const r = document.querySelector('.island').getBoundingClientRect()
+    return [r.width, r.height]
+  }
+  // A notch closing into a note (an unsent draft) with the pointer still on it: one motion, no bounce past the
+  // note's size, and no second change once the pointer goes (it used to land on the hovered note, then narrow again).
+  await reset()
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: [] }))
+  await overlay.waitForSelector('.island.notch-rest', { timeout: 6000 })
+  await sleep(700)
+  try {
+    await overlay.evaluate(() => window.watson.takeOver('words for the notch close check'))
+    await overlay.waitForSelector('.island.notch[data-mode="dictate"]', { timeout: 3000 })
+    await sleep(900)
+    await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })))
+    await sleep(500)
+    const fold = await sampleFrames(overlay, islandRect, () => overlay.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))), 1300)
+    await overlay.evaluate(() => document.querySelector('.island')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
+    await sleep(900)
+    const after = await overlay.evaluate(islandRect)
+    const nw = smooth(fold.map((f) => f[1]), { slack: 1, maxShare: 0.3 })
+    const nh = smooth(fold.map((f) => f[2]), { slack: 1, maxShare: 0.3 })
+    const frames = fold.map((f) => `${Math.round(f[0])}:${Math.round(f[1])}x${Math.round(f[2])}`).join(' ')
+    assert(nw.ok && nh.ok, `notch close into a note: width ${JSON.stringify(nw)} height ${JSON.stringify(nh)} frames ${frames}`)
+    const end = fold.at(-1)
+    assert(Math.abs(after[0] - end[1]) <= 1 && Math.abs(after[1] - end[2]) <= 1, `the note changed size again after the close: ${Math.round(end[1])}x${Math.round(end[2])} → ${Math.round(after[0])}x${Math.round(after[1])}`)
+    out.push(`notch into a note ${Math.round(nw.total)}×${Math.round(nh.total)} px, back ${nw.back}/${nh.back} px, then still`)
+  } finally {
+    await overlay.evaluate(() => window.watson.cancelDraft?.())
+    await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle' }))
+  }
+
+  return out.join('; ')
+})
+
 await scenario('Motion: island close, Hide glide, side sheet and orb morph move smoothly, frame by frame', async () => {
   const out = []
   const islandRect = () => {
