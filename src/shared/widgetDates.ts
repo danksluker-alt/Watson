@@ -43,7 +43,9 @@ function monthDay(month: number, day: number, now: Date, year?: number): Date | 
 /** The dates written in a widget's items ("Tue 3, 11:59 PM", "Nov 3", "11/03/26", "Attendance - 11/04/26"). */
 export function widgetDates(text: string, now: Date): Date[] {
   const out: Date[] = []
-  const t = text.toLowerCase()
+  // Watson's own lines that go with every widget read (today's date, the "Tue 3" example) are not the widget's dates:
+  // counted, today's date switched off the out-of-date warning and let "tonight" through.
+  const t = text.split(DATE_RULES).join(' ').replace(/Right now it is [^.]*?\d{4}, [^.]*?[AP]M\./g, ' ').toLowerCase()
   // "Tue 3", "Tuesday 3", "Tue, 3"
   for (const m of t.matchAll(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+(\d{1,2})(?!\s*[:/\d])(?!\s*(?:am|pm))\b/g)) {
     const d = resolveWeekdayDay(DAYS.indexOf(m[1]), Number(m[2]), now)

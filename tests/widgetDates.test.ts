@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fixWeekdays, holdWidgetDates, nowLine, resolveWeekdayDay, widgetDates } from '../src/shared/widgetDates.ts'
+import { fixWeekdays, DATE_RULES, holdWidgetDates, nowLine, resolveWeekdayDay, widgetDates } from '../src/shared/widgetDates.ts'
 
 // Sunday, November 29, 2026, 3 pm: the day the owner asked about Canvas.
 const now = new Date(2026, 10, 29, 15, 0)
@@ -54,4 +54,13 @@ test('a widget still showing November in December: "this Monday, the 9th" become
   assert.match(out, /Monday, Nov 9, already past/)
   // A widget with something recent gets no warning.
   assert.ok(!/Heads up/.test(holdWidgetDates('Your essay is due Dec 8.', widgetDates('Essay · Dec 8', dec7), dec7)))
+})
+
+test('Watson’s own “right now” line and date rules are not the widget’s dates', () => {
+  const dec11 = new Date(2026, 11, 11, 18, 0)
+  const widget = `${nowLine(dec11)} ${DATE_RULES}\nTo-do: Attendance - 11/15/26 · Sun 15, 11:59 PM; Attendance - 11/16/26 · Mon 16, 10:00 AM`
+  const dates = widgetDates(widget, dec11)
+  assert.ok(dates.length > 0 && dates.every((d) => d < new Date(2026, 10, 30)), `dates: ${dates.map((d) => d.toDateString())}`)
+  const said = holdWidgetDates('One due tonight at 11:59 PM and one tomorrow at 10:00 AM.', dates, dec11, true)
+  assert.ok(!/tonight|tomorrow/.test(said) && /out of date/.test(said), said)
 })
