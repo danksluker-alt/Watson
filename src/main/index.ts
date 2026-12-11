@@ -1,3 +1,4 @@
+import { onOpenedInBrowser } from './popups'
 import { pickFiller, stepKind } from '@shared/fillers'
 import { spokenUnits } from '@shared/spokenUnits'
 import { app, BrowserWindow, clipboard, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
@@ -2202,6 +2203,14 @@ const partnerPanel = new PartnerPanel(
   (p) => process.env.WATSON_PARTNER_URL || p.url,
 )
 partnerPanel.onNote(agentNoted)
+// An agent's page sent a tab (a connector's sign-in, a link) to your own browser: the pill says where it went.
+onOpenedInBrowser((url) => {
+  let host = ''
+  try {
+    host = new URL(url).hostname.replace(/^www\./, '')
+  } catch {}
+  flashPill('note', host ? `Opened in your browser · ${host}` : 'Opened in your browser', 3200)
+})
 partnerPanel.onAsk(agentAsked)
 
 /** An AI's real website inside its computer on the AI agents page (src/main/deskSites.ts). */

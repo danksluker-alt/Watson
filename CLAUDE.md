@@ -2264,3 +2264,8 @@
   (`downloads/Watson-arm64.dmg`, next to the page) is the only place to change when the DMG lives elsewhere (a public
   release page or a store). The hero's main button says "Try it free" and goes to `#get`; three steps under it (drag to
   Applications, right-click → Open the first time since it isn't notarized, click the notch).
+- Agent pages' new tabs (`src/main/popups.ts` `handlePopups`, used by partnerPanel and deskSites): the agent's own site and
+  sign-in pages open in a small Watson window; other sites go to the user's browser; a blank tab (connectors open
+  `window.open('')`, then set its address: it was denied = "Your browser blocked the sign-in tab") gets a hidden window
+  whose first trip off the agent's sites is opened in the browser (kept hidden 10 min so the page doesn't see it closed).
+  The pill says "Opened in your browser · host". Tests record `browser:<url>` in `__watsonOpened`.
