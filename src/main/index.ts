@@ -2288,6 +2288,12 @@ function agentAsked(id: string, read: AskRead | null) {
   // You're talking to an agent, or another agent's answer, question or work is on the island: this waits rather than
   // replacing it (and is asked again only while the agent still asks it).
   const busy = t && (t.step === 'listening' || t.step === 'sending' || (t.id !== id && (t.step === 'working' || t.step === 'asking' || t.open)))
+  // Another agent's finished answer still on the pill: the question takes the island, and that answer stays on its door
+  // (dot + its line), so it isn't lost.
+  if (!busy && t && t.id !== id && t.step === 'answered') {
+    unreadOf[t.id] = (unreadOf[t.id] ?? 0) + 1
+    syncPartnerState()
+  }
   if (busy) {
     const first = !pendingAsk[id]
     pendingAsk[id] = read
@@ -2520,7 +2526,8 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   const open = store.state.agentTalk?.at === base.at && Boolean(store.state.agentTalk.open)
   // Another agent's question is on the island now: it stays; this answer waits on its door (dot + line) instead.
   const cur = store.state.agentTalk
-  if (cur && cur.id !== id && cur.step === 'asking') {
+  // So is a newer listen or send to another agent: your words there are never replaced by this answer.
+  if (cur && cur.id !== id && (cur.step === 'asking' || ((cur.step === 'listening' || cur.step === 'sending') && (cur.at ?? 0) > base.at))) {
     if (r.ok) {
       unreadOf[id] = (unreadOf[id] ?? 0) + 1
       lastOf[id] = { text: `${p.name} · ${replyGist(withoutSecrets(r.reply), 120)}`, at: Date.now() }
@@ -5943,6 +5950,15 @@ function waitsForUser(): boolean {
 }
 
 /** Folds a waiting panel into the pill (voice and mic stop; nothing is declined or dropped). */
+/** The same send again within 1.5 s: a double press, ignored. */
+let lastSend = { key: '', at: 0 }
+function repeatSend(key: string): boolean {
+  const now = Date.now()
+  const again = key === lastSend.key && now - lastSend.at < 1500
+  lastSend = { key, at: now }
+  return again
+}
+
 function holdPanel() {
   hushed = true
   stopSpeech()
@@ -7958,6 +7974,7 @@ function registerIpc() {
   ipcMain.on('partner:level', (e, you: unknown, agent: unknown) => typeof you === 'number' && typeof agent === 'number' && partnerPanel.levelFrom(e.sender.id, you, agent))
   // The typing box with an agent picked: typed words go to it (the box closes), or the notch listens for it.
   ipcMain.on('draft:toAgent', (_e, id: unknown, text: unknown) => {
+    if (repeatSend(`agent:${String(id)}:${String(text)}`)) return
     // The box's pictures and files (dropped on the notch) go along into the agent's own chat.
     const files = (store.state.draft?.files ?? []).map((f) => f.path).filter((f) => fs.existsSync(f)).slice(0, 4)
     if (typeof id !== 'string' || !(id in PARTNERS) || typeof text !== 'string' || (!text.trim() && !files.length)) return
@@ -8250,6 +8267,8 @@ function registerIpc() {
     stopListening(false)
   })
   ipcMain.on('ui:submitDraft', (_e, text: string, target: string) => {
+    // A double click on Send (or Enter twice before the box closes) runs it once, and types it into an app once.
+    if (repeatSend(`${String(target)}:${String(text)}`)) return
     if (listening) helper.send('listen.cancel')
     listening = false
     void submitDraft(String(text ?? '').slice(0, 8000), String(target || 'watson'))

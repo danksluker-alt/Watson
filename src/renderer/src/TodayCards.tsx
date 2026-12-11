@@ -503,6 +503,7 @@ export function InboxCard({ now, onUnread }: { now: Date; onUnread?: (n: number)
       void window.watson
         .dashPreview('mail', {})
         .then((b: Block | null) => {
+          setErr('')
           const m = b?.type === 'mail' ? b.data : { unread: 0, messages: [] }
           setMail(m)
           onUnread?.(m.unread)

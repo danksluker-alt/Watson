@@ -2238,3 +2238,14 @@
   it (a side list repeats them with "Claude is typing" under it), and CHROME drops "X is typing", "N need input", "Press
   Space…". A visible "… is typing/thinking" line (`TYPING`) counts as working for the first 3 min. The mock agent page has
   that side list, and a file named "ignored…" is dropped (e2e checks nothing is sent).
+- Bug sweep (Dec 11): "stop"/"bye" said while a turn still works aborts it (BYE branch); Esc in another app with a card
+  waiting leaves "speaking" (hushed, goIdle when the turn is done), so Esc isn't kept from other apps; `later()` and
+  `runRoutineNow` bump `quickSeq` (a slow quick answer never lands on a newer one); `holdPanel` hushes the turn and
+  `afterSpeech` never listens for a held card. Agents: a page stays `KEEP_CHAT_MS` (31 min) after an ask, and while a
+  question waits (`askKey`) or you're looking at it, so a follow-up stays in the same chat; another agent's listen/send is
+  never replaced by an answer; a question over another's finished answer marks that answer unread on its door. Quick
+  paths: months are whole words, impossible dates are none, "tonight at 12" = 23:59; `matchPlay` leaves recordings,
+  voicemail, messages, audiobooks to the model and "put on some X" needs a music word; video full screen / normal speed
+  only as commands. `parseLocal` takes ISO only. Send presses repeated within 1.5 s are ignored (`repeatSend`).
+- e2e: "Personal agents: the typing box…" times out in its last `setSettings` when run right after "Personal agents: no +…"
+  passes (at 5cce90f too); each passes alone. "no +" itself is flaky in the group.

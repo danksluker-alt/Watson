@@ -766,6 +766,8 @@ export class Delegations {
         const message = e instanceof Error ? e.message : String(e)
         this.update(r.jobId, { status: 'failed', error: message })
         this.deps.announce(`I couldn't read ${r.agent}'s answer after the restart. Open ${r.agent} to see it.`, null)
+      } finally {
+        this.called.delete(r.jobId)
       }
     })()
   }

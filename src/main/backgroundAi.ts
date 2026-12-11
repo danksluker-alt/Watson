@@ -181,7 +181,8 @@ async function askGrok(key: string, text: string, signal?: AbortSignal): Promise
   if (!grokModel || Date.now() - grokModel.at > 24 * 3600_000) {
     const r = await fetch(`${XAI}/v1/models`, { headers, signal: stop }).catch(() => null)
     const ids = r?.ok ? (((await r.json()) as { data?: { id?: string }[] }).data ?? []).map((m) => m.id ?? '') : []
-    grokModel = { id: pickGrokModel(ids), at: Date.now() }
+    // Only a real list is kept for the day; a failed read tries again next time.
+    if (r?.ok) grokModel = { id: pickGrokModel(ids), at: Date.now() }
   }
   let res: Response
   try {
@@ -190,7 +191,7 @@ async function askGrok(key: string, text: string, signal?: AbortSignal): Promise
       headers,
       signal: stop,
       body: JSON.stringify({
-        model: grokModel.id,
+        model: grokModel?.id ?? pickGrokModel([]),
         messages: [
           { role: 'system', content: 'You are answering a request passed on by Watson, the user’s assistant. Answer it directly and completely; no preamble.' },
           { role: 'user', content: text },

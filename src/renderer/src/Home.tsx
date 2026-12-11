@@ -349,10 +349,16 @@ function useHomeShape() {
       setAnim((a) => (a.kind === 'fold' ? { ...a, kind: null } : a))
     }
     const t = setTimeout(restore, 1400)
-    const later = () => setTimeout(restore, 300)
+    // Kept, so a reopen within 300 ms never has a leftover restore cancel its opening animation.
+    let lt: ReturnType<typeof setTimeout> | undefined
+    const later = () => {
+      clearTimeout(lt)
+      lt = setTimeout(restore, 300)
+    }
     window.addEventListener('focus', later)
     return () => {
       clearTimeout(t)
+      clearTimeout(lt)
       window.removeEventListener('focus', later)
     }
   }, [anim])

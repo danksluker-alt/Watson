@@ -2768,7 +2768,7 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.evaluate(() => window.watson.dismiss()).catch(() => {})
     await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', partnerAgents: [] })).catch(() => {})
   }
-}, { limit: 160_000 })
+}, { limit: 220_000 })
 
 await scenario('Personal agents: “Hey Claude, …” in the notch, the answer read and answered there', async () => {
   try {

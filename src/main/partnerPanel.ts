@@ -19,6 +19,8 @@ type MakeWindow = (hash: string, opts: Electron.BrowserWindowConstructorOptions)
 /** The page's own bar (logo, name, buttons) above the web app. */
 export const HEAD = 46
 const IDLE_MS = 10 * 60_000
+/** As long as an answer stays open in the notch (`AGENT_ANSWER_MS`, longer than `SAME_CHAT_MS`): a reply typed there or a follow-up stays in the same chat. */
+const KEEP_CHAT_MS = 31 * 60_000
 const easeGrow = (t: number) => 1 - Math.pow(1 - t, 4)
 const easeBack = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
@@ -236,7 +238,7 @@ const askPress = (label: string, buttons: string[], question: string) => `(() =>
 /** What an agent told you while its panel was closed. */
 export type PartnerNote = { kind: 'answered' | 'note' | 'unread'; title?: string; body?: string }
 
-type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: number; askKey?: string; askEnded?: number }
+type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: number; askKey?: string; askEnded?: number; keepUntil?: number }
 
 /** Puts the words in the message box and presses the page's own Send. 'sent' | 'nobox' (signed out?) | 'nosend'. */
 const SUBMIT = (text: string) => `(async () => {
@@ -732,7 +734,7 @@ export class PartnerPanel {
     if (r === 'pressed') {
       // The key stays: buttons still fading out on the next scan mustn't raise the same question again.
       // It carries on: the watcher sees it working (its Stop button) and tells you when it's done.
-      this.dropLater(id)
+      if (!this.looking(id)) this.dropLater(id)
       return 'pressed'
     }
     return 'gone'
@@ -745,8 +747,10 @@ export class PartnerPanel {
     if (pg.idle) clearTimeout(pg.idle)
     pg.idle = setTimeout(() => {
       pg.idle = null
-      // Still working, or an ask or a call of ours is going on in it: never closed under it.
-      if ((pg.busy || pg.asking) && this.pages.get(id) === pg) this.dropLater(id)
+      // Still working, an ask or a call of ours going on, a question waiting for you, open in front of you, or a chat a
+      // follow-up may still go to: never closed under it.
+      const keep = pg.busy || pg.asking || Boolean(pg.askKey) || this.looking(id) || (pg.keepUntil ?? 0) > Date.now()
+      if (keep && this.pages.get(id) === pg) this.dropLater(id)
       else this.drop(id)
     }, IDLE_MS)
   }
@@ -1021,6 +1025,8 @@ export class PartnerPanel {
       pg.busy = false
       pg.askEnded = Date.now()
       if (!wc.isDestroyed()) wc.setBackgroundThrottling(true)
+      // A follow-up within SAME_CHAT_MS goes into this same chat: the page stays that long (a fresh one opens a new chat).
+      pg.keepUntil = Date.now() + KEEP_CHAT_MS
       if (this.pages.get(p.id) === pg && !this.looking(p.id)) this.dropLater(p.id)
     }
   }
