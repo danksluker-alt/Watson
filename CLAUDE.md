@@ -2286,3 +2286,6 @@
   `window.open('')`, then set its address: it was denied = "Your browser blocked the sign-in tab") gets a hidden window
   whose first trip off the agent's sites is opened in the browser (kept hidden 10 min so the page doesn't see it closed).
   The pill says "Opened in your browser · host". Tests record `browser:<url>` in `__watsonOpened`.
+- Dashboard "emerging" listener: `go()` always removes it, and `ready` lets go of a destroyed window's: a dashboard
+  closed before it showed left it behind and every later open threw "Object has been destroyed" (23 in one e2e run).
+  Full e2e on Linux (Dec 11): 164/175; the rest are order-only (each passes alone) or the known flaky ones above.

@@ -591,9 +591,11 @@ function emergeHome(win: BrowserWindow, show: () => void) {
   homeFolded = false
   let shown = false
   const go = () => {
+    // Always let go of the listener (a window closed before it showed left it behind, and the next open's
+    // "emerging" then read the destroyed window: "Object has been destroyed").
+    ipcMain.removeListener('home:emerging', ready)
     if (shown || win.isDestroyed()) return
     shown = true
-    ipcMain.removeListener('home:emerging', ready)
     show()
     keepOnNotch(win)
     sendAttached(win)
@@ -602,6 +604,7 @@ function emergeHome(win: BrowserWindow, show: () => void) {
     for (const ms of [30, 120, 300]) setTimeout(() => keepOnNotch(win), ms)
   }
   const ready = (e: Electron.IpcMainEvent) => {
+    if (win.isDestroyed()) return void ipcMain.removeListener('home:emerging', ready)
     if (e.sender === win.webContents) go()
   }
   ipcMain.on('home:emerging', ready)
