@@ -2543,3 +2543,65 @@ footer {
     -webkit-line-clamp: 3;
   }
 }
+
+/* ——— Get: the download ——— */
+.get-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.btn.big {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 28px;
+  font-size: 17px;
+}
+.get .get-req {
+  margin-top: 18px;
+}
+.get-steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 760px;
+  margin: 44px auto 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.get-steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.get-steps b {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(95, 227, 161, 0.16);
+  color: #7ff0b8;
+  font-size: 12.5px;
+}
+@media (max-width: 700px) {
+  .get-steps {
+    grid-template-columns: 1fr;
+    margin-top: 32px;
+  }
+  .get-ctas .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

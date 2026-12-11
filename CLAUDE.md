@@ -2255,3 +2255,7 @@
   again (the "blinking"). The live turn hides once its saved copy is there (`landed`: same words, saved after `turnFrom`).
   Part of the notch, the top bar's title and search keep clear of the tab (`--tab`). One bad saved turn is skipped (`Safe`
   error boundary in components/Safe.tsx), never a blank dashboard.
+- Website download (`#get` in website/index.html): "Download for Mac" is the one `a[data-download]`; its href
+  (`downloads/Watson-arm64.dmg`, next to the page) is the only place to change when the DMG lives elsewhere (a public
+  release page or a store). The hero's main button says "Try it free" and goes to `#get`; three steps under it (drag to
+  Applications, right-click → Open the first time since it isn't notarized, click the notch).
