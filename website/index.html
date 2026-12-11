@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Watson — your Mac’s assistant, in the notch</title>
   <meta name="description" content="Watson lives in your MacBook’s notch. Talk to it, and it runs your Mac — or hands the hard thinking to the AI agents you already use." />
+  <link rel="stylesheet" href="beams.css" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="demos.css" />
   <link rel="stylesheet" href="mac.css" />
@@ -88,7 +89,7 @@
           </div>
           <!-- Around the laptop: what Watson does, each a little moment of its own (demos.js startHero). -->
           <div class="sat s-ask" aria-hidden="true">
-            <div class="hc hc-ask">
+            <div class="hc hc-ask" data-beam="wb-needs" data-active><div data-beam-bloom></div>
               <div class="hc-head"><img src="img/logos/claude.svg" alt="" /><b>Claude</b><span class="hc-badge">Needs you</span></div>
               <p class="hc-q">Upload <b>resume.pdf</b> to the Stripe application?</p>
               <div class="hc-btns"><span class="hc-b">Deny</span><span class="hc-b go">Allow</span></div>
@@ -112,7 +113,7 @@
             <div class="notch isl"><span class="unread"><img src="img/logos/grok.svg" alt="" /><i></i></span><span class="nt"><b>Grok</b> · Found 3 flights under $400</span><span class="face" data-size="26"><i></i><i></i></span></div>
           </div>
           <div class="sat s-chat" aria-hidden="true">
-            <div class="hc hc-chat asked">
+            <div class="hc hc-chat asked" data-beam="wb-work" data-active><div data-beam-bloom></div>
               <div class="hc-head"><img src="img/logos/chatgpt.svg" alt="" /><b>ChatGPT</b><span class="hc-dim">in the notch</span></div>
               <p class="hc-me">Is $389 a good price for SFO to JFK?</p>
               <p class="hc-ans"><span class="hc-dots"><i></i><i></i><i></i></span><span class="hc-words">Yes. That’s about 20% under the usual fare for those dates.</span></p>
@@ -264,10 +265,10 @@
       <h2>Meet Watson.</h2>
       <p>Your Mac, your agents, one notch.</p>
       <div class="get-ctas">
-        <a class="btn big" data-download href="downloads/Watson-arm64.dmg" download>
+        <span class="cta-beam" data-beam="wb-cta" data-active><a class="btn big" data-download href="downloads/Watson-arm64.dmg" download>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Download for Mac
-        </a>
+        </a><span data-beam-bloom></span></span>
         <a class="btn ghost" href="#demo">Watch the demo</a>
       </div>
       <small class="get-req">Free beta · macOS 14 or later · Apple silicon</small>

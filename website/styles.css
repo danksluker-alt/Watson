@@ -2610,3 +2610,9 @@ footer {
     justify-content: center;
   }
 }
+
+/* Watson's beam (beams.css, from border-beam): the Download button's wrapper hugs the button. */
+.cta-beam {
+  display: inline-flex;
+  border-radius: 999px;
+}

@@ -2298,3 +2298,11 @@
   back; the library's `processing`/`useVoiceProcessing` is Libraries Pro, not in the package). `paused` under Reduce
   Motion. The dictation box keeps `Bars`. Review: vite-build a scratch page with VoiceBeam + Playwright, or e2e shot
   01g-live-glow. www.inspora.design is behind a Vercel bot check (no fetch, no headless browser).
+- Brand beam (`components/Beam.tsx`, npm `border-beam` 1.4.1, MIT, pinned; pure CSS, no network): one meaning per colour —
+  colourful travelling beam = an AI working for you, blue (`ocean`) = Watson thinking, gold `pulse-inner` = needs your OK
+  (`staticColors`, or gold drifts green). Mounted only while it means something (nothing animates at rest): the island for
+  light `working`/`approve` (a notch uses `line` and `.beam-layer.notch` clips its top 7 px; the light's trace/rim step
+  back), Today's AI work card while an AI works, the dashboard's needs-you card, the Ask box while a dashboard question
+  thinks. `.beam-layer` lies over its parent (needs `position: relative`). Website: `node scripts/website/beams.mjs` writes
+  `website/beams.css` (stable ids `wb-work`/`wb-needs`/`wb-cta`); an element takes `data-beam="wb-…" data-active` plus a
+  `<div data-beam-bloom>` child (the Download button is wrapped in `.cta-beam`: `.btn::after` is taken).

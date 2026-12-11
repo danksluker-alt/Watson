@@ -40,6 +40,7 @@ import {
   type ToolboxClip,
 } from '@shared/toolbox'
 import { ArrowOut, Bell, Calendar as CalendarIcon, Check, Checklist, Chevron, Clipboard, Clock, Close, Hourglass, LinkIcon, Minus, MusicNote, Next, Pause, Play, Plus, Prev, ShelfTray, Sparkle, TextLines, WeatherIcon } from './components/Icons'
+import { Beam } from './components/Beam'
 import { AgentMark } from './components/AgentMark'
 import { MusicMark } from './components/MusicMark'
 import { useCover } from './components/Cover'
@@ -387,6 +388,8 @@ function HomeTab({ s, ai }: { s: UIState; ai: AiItem[] }) {
       case 'ai':
         return (
           <div className="tb-card tb-ai-card" data-card="ai">
+            {/* Watson's beam: an AI is working for you right now. */}
+            {first && <Beam kind="working" radius={14} strength={0.6} />}
             <div className="tb-cap">AI work{ai.length > 1 ? <span className="tb-cap-n">{ai.length}</span> : null}</div>
             {first ? (
               <>

@@ -15,6 +15,7 @@ import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { pastBlocks } from '@shared/waiting'
 import { parseSend, sendTarget } from '@shared/scheduledSend'
 import { Orb } from './components/Orb'
+import { Beam } from './components/Beam'
 import { Mascot } from './components/Mascot'
 import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
 import { pageHeight } from '@shared/panelSize'
@@ -806,6 +807,7 @@ export function HomePage() {
         </div>
         {s?.confirm && (
           <div className="needs-you">
+            <Beam kind="needs" radius={14} />
             <div className="needs-title">
               <Warning size={14} /> Needs your OK · {s.confirm.title}
             </div>
@@ -990,6 +992,8 @@ export function HomePage() {
               send()
             }}
           >
+            {/* Watson's beam in blue while it works on what you asked here. */}
+            {s?.homeTurn && s.phase === 'thinking' && <Beam kind="thinking" radius={20} strength={0.7} />}
             {picked.length > 0 && (
               <span className="ask-about" title={`Watson will know you mean ${picked.map((p) => `“${p.title}”`).join(', ')}`}>
                 About: <b>{picked.length === 1 ? picked[0].title : `${picked.length} things`}</b>

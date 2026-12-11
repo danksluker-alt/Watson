@@ -31920,3 +31920,41 @@ button.tb-card.hg-card {
     opacity: 0;
   }
 }
+
+/* ---- Watson's beam (components/Beam.tsx: border-beam): a layer over its parent, never taking clicks ---- */
+.needs-you,
+.home-ask {
+  position: relative;
+}
+.beam-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  animation: beam-layer-in 0.4s ease-out both;
+}
+.beam-layer > .beam-wrap {
+  position: absolute;
+  inset: 0;
+}
+.beam-host {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* In a notch the top is the screen's edge: nothing draws across it. */
+.beam-layer.notch {
+  clip-path: inset(7px -40px -40px -40px);
+}
+@keyframes beam-layer-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The beam takes over from the island's own trace (working) and rim (your OK); the halo and spill stay. */
+.island:has(> .beam-layer[data-beam='working']) .light-trace {
+  display: none;
+}
+.island:has(> .beam-layer[data-beam='needs']) .light-rim {
+  opacity: 0.25 !important;
+}

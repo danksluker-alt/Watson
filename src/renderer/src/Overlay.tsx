@@ -29,6 +29,7 @@ import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
 import { IslandRadius, VoiceField } from './components/VoiceField'
+import { Beam } from './components/Beam'
 import { play, warmAudio } from './sounds'
 import { Blocks } from './widgets/Blocks'
 import { AgentMark, UnreadMark } from './widgets/Delegation'
@@ -1308,6 +1309,9 @@ export function Overlay() {
           <span className="island-progress" aria-hidden style={{ '--p': shown.progress } as CSSProperties} />
         )}
         <Light mode={light} levelSource={window.watson.onLevel} speakSource={window.watson.onSpeakLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} notch={notch} intensity={s.lightIntensity ?? 'normal'} />
+        {/* Watson's beam: an AI working for you (round the border; along the lower edge in a notch) or a gold pulse while
+            something waits for your OK. Only while it means that: nothing animates at rest. */}
+        {(light === 'working' || light === 'approve') && !handedOver && <Beam kind={light === 'approve' ? 'needs' : 'working'} radius={radius} notch={notch} />}
         <IslandRadius.Provider value={radius}>
         <div className="island-content">
           <AnimatePresence initial={false}>
