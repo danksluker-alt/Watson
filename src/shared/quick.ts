@@ -199,14 +199,14 @@ export function matchPlay(text: string): PlayRequest | null {
   // "Listen to me", "play along", "play nice": not music.
   if (/^(?:me|him|her|them|us|you|this|that|it|what\b.*|along|nice|fair|dead|games?)$/.test(t)) return null
   // "Put on my jacket", "put on the kettle": only music-sounding requests ("put on some jazz", "put on the album …").
-  if (verb === 'put on' && !/\b(?:some|song|songs|music|album|playlist|track|by|radio)\b|\s(?:on|from) (?:spotify|apple music)$/.test(t)) return null
+  if (verb === 'put on' && !/\b(?:song|songs|music|album|playlist|track|by|radio|jazz|rock|pop|classical|lo-?fi|hip hop|rap|country|blues|beats)\b|\s(?:on|from) (?:spotify|apple music)$/.test(t)) return null
   let app: PlayRequest['app']
   const on = /\s+(?:on|in|from|with)\s+(spotify|apple music|music app|the music app|music)$/.exec(t)
   if (on) {
     app = on[1] === 'spotify' ? 'spotify' : 'music'
     t = t.slice(0, on.index)
   } else if (/\s(?:on|in)\s+\S+$/.test(t) && !/\s(?:on|in)\s+(?:repeat|shuffle)$/.test(t)) return null
-  if (/\b(video|videos|youtube|game|games|chess|podcast|episode|movie|show|trailer)\b|\bwith (?:me|you|us)\b/.test(t)) return null
+  if (/\b(video|videos|youtube|game|games|chess|podcast|episode|movie|show|trailer|recording|recordings|voicemails?|voice ?memos?|memos?|messages?|audiobooks?|audio ?book)\b|^back\b|\bwith (?:me|you|us)\b/.test(t)) return null
   // A song described rather than named ("the Up theme song", "the song from Frozen", "the soundtrack", "that song that goes…")
   // and "play X next" (the queue) are for the model: it names the real track and composer first ("Up" + "theme song" searched
   // as words once played "Up Next Intro").

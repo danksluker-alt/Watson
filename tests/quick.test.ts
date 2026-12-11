@@ -94,7 +94,7 @@ test('"play X" goes straight to the music app; videos, games and other apps do n
   assert.deepEqual(matchPlay('play my workout playlist'), { query: 'workout', kind: 'playlist' })
   assert.deepEqual(matchPlay('play songs by Coldplay'), { query: 'Coldplay', kind: 'artist' })
   assert.equal(matchPlay('Can you play Bohemian Rhapsody please')?.query, 'Bohemian Rhapsody')
-  for (const t of ['play', 'play next', 'pause the music', 'play a video about cats', 'play Clair de Lune on YouTube', 'play it again', 'play chess with me', 'play the TED one', 'play the second one', 'listen to me', 'play along', 'put on my jacket', 'put on the kettle'])
+  for (const t of ['play', 'play next', 'pause the music', 'play a video about cats', 'play Clair de Lune on YouTube', 'play it again', 'play chess with me', 'play the TED one', 'play the second one', 'listen to me', 'play along', 'put on my jacket', 'put on the kettle', 'play back my last recording', 'listen to my voicemail', 'listen to my messages', 'play my voice memo', 'put on some coffee', 'put on some sunscreen'])
     assert.equal(matchPlay(t), null, t)
 })
 

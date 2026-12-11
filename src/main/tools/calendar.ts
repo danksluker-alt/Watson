@@ -9,7 +9,10 @@ import { batchLabel, dueTime, existingList, planReminders, type ReminderItem } f
 
 /** "2026-11-28T15:00" → local Date. A bare "2026-11-28" means local midnight, not UTC. */
 export function parseLocal(s: string): Date {
-  const v = /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) ? `${s.trim()}T00:00` : s.trim()
+  const t = s.trim()
+  // Only ISO dates: `new Date("Dec 12")` quietly gives December 12, 2001.
+  if (!/^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i.test(t)) throw new Error(`I couldn't understand the time "${s}".`)
+  const v = t.length === 10 ? `${t}T00:00` : t.replace(' ', 'T')
   const d = new Date(v)
   if (Number.isNaN(d.getTime())) throw new Error(`I couldn't understand the time "${s}".`)
   return d
@@ -168,8 +171,9 @@ export async function addReminders(helper: Helper, r: { items: ReminderItem[]; l
   const failed: string[] = []
   let why = ''
   for (const item of add) {
-    const due = item.due ? parseLocal(dueTime(item.due)) : undefined
     try {
+      // One item's bad date fails that item only (the ones before it are already saved).
+      const due = item.due ? parseLocal(dueTime(item.due)) : undefined
       const res = await helper.request<{ title: string; list: string; listId?: string; created?: boolean }>('reminders.add', { title: item.title, due: due ? due.getTime() / 1000 : undefined, list, listId, ...(item.notes ? { notes: item.notes } : {}) }, 60_000)
       list = res.list
       listId = res.listId ?? listId

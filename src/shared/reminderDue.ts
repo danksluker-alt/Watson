@@ -95,14 +95,18 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
     if (time) return
     time = { h: p === 'morning' ? 9 : p === 'afternoon' ? 15 : 18, m: 0 }
   })
+  let tonight = false
   take(/\s(tonight|tonite)\b/i, () => {
     date = date ?? now
     part = 'later'
+    tonight = true
     if (!time) time = { h: 20, m: 0 }
   })
   // A bare hour takes its half of the day from the words around it.
   const clock = time as { h: number; m: number } | null
-  if (clock && bare && part === 'later' && clock.h < 12) time = { h: clock.h + 12, m: clock.m }
+  // "tonight at 12" is midnight, never the noon already past.
+  if (clock && bare && tonight && clock.h === 12) time = { h: 23, m: 59 }
+  else if (clock && bare && part === 'later' && clock.h < 12) time = { h: clock.h + 12, m: clock.m }
   if (clock && bare && part === 'morning' && clock.h >= 12) time = { h: clock.h === 12 ? 0 : clock.h - 12, m: clock.m }
   // The day.
   take(/\s(?:the\s+)?day\s+after\s+tomorrow\b/i, () => {
@@ -126,12 +130,14 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
       date = nextWeekday(now, (m[1] ?? m[2]).toLowerCase())
     })
   if (!date)
-    take(/\s(?:by\s+|on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i, (m) => {
+    take(/\s(?:by\s+|on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i, (m) => {
       const mo = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase())
       const day = Number(m[2])
       if (day < 1 || day > 31) return false
       let d = new Date(now.getFullYear(), mo, day)
       if (d < addDays(now, 0)) d = new Date(now.getFullYear() + 1, mo, day)
+      // "Feb 30" is no date (it would roll over into March).
+      if (d.getMonth() !== mo) return false
       date = d
     })
   if (!date)
@@ -141,6 +147,8 @@ export function parseDueText(text: string, now = new Date()): { title: string; d
       if (mo < 0 || mo > 11 || day < 1 || day > 31) return false
       let d = new Date(now.getFullYear(), mo, day)
       if (d < addDays(now, 0)) d = new Date(now.getFullYear() + 1, mo, day)
+      // "Feb 30" is no date (it would roll over into March).
+      if (d.getMonth() !== mo) return false
       date = d
     })
   if (!date && !time) return { title: text.trim(), due: null }

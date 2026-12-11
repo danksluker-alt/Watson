@@ -27,3 +27,12 @@ test('the page script, the keys and the words', () => {
   assert.equal(videoSaid({ kind: 'seek', seconds: 20 }, { paused: false, at: 204, rate: 1 }), 'Skipped ahead 20 seconds, now at 3:24.')
   assert.equal(videoSaid({ kind: 'seek', seconds: -60 }), 'Went back 1 minute.')
 })
+
+test('matchVideo: questions about full screen or normal speed are not commands', () => {
+  assert.equal(matchVideo('how do I make a youtube video full screen?'), null)
+  assert.equal(matchVideo('why is my video not full screen'), null)
+  assert.equal(matchVideo('what is normal speed for a youtube video'), null)
+  assert.deepEqual(matchVideo('make the video full screen'), { kind: 'fullscreen' })
+  assert.deepEqual(matchVideo('full screen the video'), { kind: 'fullscreen' })
+  assert.deepEqual(matchVideo('back to normal speed for the video'), { kind: 'speed', rate: 1 })
+})

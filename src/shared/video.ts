@@ -50,10 +50,11 @@ export function matchVideo(text: string): VideoCommand | null {
   if (/^(?:next|skip)(?: to the next)? (?:video|clip)$|^skip (?:this|the) (?:video|clip)$|^(?:play )?the next video$/.test(t)) return { kind: 'next' }
   if (/^(?:unmute)(?: the| this)? (?:video|youtube)$/.test(t)) return { kind: 'mute', on: false }
   if (/^(?:mute)(?: the| this)? (?:video|youtube)$/.test(t)) return { kind: 'mute', on: true }
-  if (/\bfull ?screen\b/.test(t)) return { kind: 'fullscreen' }
+  // Commands only: "how do I make a youtube video full screen?" is a question for the model.
+  if (/^(?:(?:make|put|turn)(?: the| this)? (?:video|youtube|clip) )?(?:go |enter |exit |leave )?full ?screen(?: (?:the|this) (?:video|youtube|clip)| mode)?$|^(?:make|put)(?: the| this)? (?:video|youtube|clip) (?:in |to )?full ?screen$/.test(t)) return { kind: 'fullscreen' }
   if (/^speed up(?: the| this)? (?:video|clip)$|^(?:make )?(?:the )?video faster$/.test(t)) return { kind: 'speed', step: 0.25 }
   if (/^slow down(?: the| this)? (?:video|clip)$|^(?:make )?(?:the )?video slower$/.test(t)) return { kind: 'speed', step: -0.25 }
-  if (/\bnormal speed\b/.test(t)) return { kind: 'speed', rate: 1 }
+  if (/^(?:(?:go )?back to |set (?:it |the video )?(?:back )?to |play (?:it |the video )?at )?normal speed(?: (?:for )?(?:the|this) (?:video|youtube|clip))?$|^(?:the )?(?:video|youtube) (?:at|to) normal speed$/.test(t)) return { kind: 'speed', rate: 1 }
   const rate = /\b(?:at |to )?([\d.]+) ?(?:x|times)?(?: speed)?\b/.exec(t.replace(/\b(?:video|youtube|play|the|set|speed)\b/g, ' ').trim())
   if (/\bspeed\b|\bx\b/.test(t) && rate) {
     const r = Number(rate[1])

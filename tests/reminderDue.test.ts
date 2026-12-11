@@ -72,3 +72,13 @@ test('in 1 hour and 30 minutes counts both parts', () => {
   assert.deepEqual(parseDueText('stretch in 1 hour and 30 minutes', now), { title: 'Stretch', due: { date: '2026-12-03', time: '15:50' } })
   assert.deepEqual(parseDueText('stretch in an hour and a half', now).due, { date: '2026-12-03', time: '15:50' })
 })
+
+test('parseDueText: a month is a whole word, impossible days are no date, tonight at 12 is midnight', () => {
+  const now = new Date(2026, 11, 11, 15, 0)
+  assert.equal(parseDueText('mark 3 essays at 5pm', now).title, 'Mark 3 essays')
+  assert.equal(parseDueText('deck 2 halls', now).due, null)
+  assert.deepEqual(parseDueText('dentist march 3', now).due, { date: '2027-03-03' })
+  assert.deepEqual(parseDueText('pay rent September 1st', now).due, { date: '2027-09-01' })
+  assert.equal(parseDueText('party feb 30', now).due, null)
+  assert.deepEqual(parseDueText('lock up tonight at 12', now).due, { date: '2026-12-11', time: '23:59' })
+})

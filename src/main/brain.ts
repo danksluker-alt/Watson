@@ -1931,7 +1931,7 @@ export class Brain {
           host.addBlocks([{ type: 'shortcuts', data: { shortcuts: [], ran: { name, output } } }])
           host.finishActivity(a, true)
           // Shortcuts reports it finished without an error: that is as far as Watson can check.
-          return outcome({ tool: name, status: 'done', what: name }, output ? `Ran "${name}". Its output: ${output.slice(0, 600)}` : `Ran "${name}". It had no text output.`)
+          return outcome({ tool: 'shortcuts', status: 'done', what: name }, output ? `Ran "${name}". Its output: ${output.slice(0, 600)}` : `Ran "${name}". It had no text output.`)
         } catch (e) {
           host.finishActivity(a, false)
           throw new Error(`Shortcuts: ${e instanceof Error ? e.message : e}`)
