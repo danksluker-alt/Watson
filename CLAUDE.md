@@ -2264,3 +2264,20 @@
   (`downloads/Watson-arm64.dmg`, next to the page) is the only place to change when the DMG lives elsewhere (a public
   release page or a store). The hero's main button says "Try it free" and goes to `#get`; three steps under it (drag to
   Applications, right-click → Open the first time since it isn't notarized, click the notch).
+- Conversation blink (Dec 11): a turn asked while the dashboard is open is drawn live, then its saved copy takes over. The
+  saved copy used to get `.turn.fresh` (the rise-in starts from transparent), so the words vanished and rose in again.
+  Home.tsx `isFresh`: a turn whose words were drawn live (`seenLive`) or that was saved within 3 s of a live turn
+  (`liveSeenAt`) is never fresh; the live turn draws its cards even when not `homeTurn`, and `.bubble.pending` is full
+  opacity, so the hand-over changes nothing on screen. The chat also stays pinned while cards finish loading
+  (ResizeObserver on `.home-scroll`'s children). Watson on the side (`Companion.tsx`) swaps by `landed` too, with an
+  instant exit (it used to show the turn twice while the live copy faded). e2e "Conversation: a question asked there
+  never blinks…" records every page change (MutationObserver: timers are throttled in test windows).
+- Widget dates: `widgetDates` ignores Watson's own `nowLine` and `DATE_RULES` (both go with every widget read and are
+  in `panelText`): today's date from them had switched the out-of-date warning off and let "tonight" through.
+- AI desks: the same-size rule clips only `.desk-text` spans and leaves `.agent-links` alone (`overflow: hidden` there
+  cut off its accounts pop-up and `min-width: 0` squeezed it).
+- e2e and throttled test windows: springs, glides and rest-time timers run far slower in the invisible windows, so checks
+  of sizes wait (`until`) for the settled value rather than sleeping a fixed time. Frame-sampling scenarios that only make
+  sense with windows drawing nonstop take `{ motion: true }` (run with E2E_MOTION=1, like "Motion:"). `E2E_KEEP_PROFILE=1`
+  keeps the test profile; the app's console is in screenshots/e2e/app.log. Scenarios of the card board that left the
+  dashboard (People, the Widgets page) are skipped.
