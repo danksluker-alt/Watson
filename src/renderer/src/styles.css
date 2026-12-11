@@ -3550,8 +3550,9 @@ html[data-view='home'] body {
   background: rgba(255, 69, 58, 0.14);
 }
 
+/* The live turn looks like its saved copy (a dimmer bubble that brightened as it was saved read as a blink). */
 .bubble.pending {
-  opacity: 0.75;
+  opacity: 1;
 }
 
 /* A new turn: your words rise in first, Watson's answer a beat after. */
@@ -29863,12 +29864,13 @@ button.tb-card.hg-card {
   min-width: 0;
   max-width: 250px;
 }
-.room-floor > .desk * {
+/* (Never the connections badge or its pop-up: clipped or squeezed, the list of accounts couldn't be reached.) */
+.room-floor > .desk *:not(.agent-links, .agent-links *) {
   min-width: 0;
 }
 .room-floor > .desk .desk-status,
 .room-floor > .desk .desk-name,
-.room-floor > .desk .desk-plate span {
+.room-floor > .desk .desk-text span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
