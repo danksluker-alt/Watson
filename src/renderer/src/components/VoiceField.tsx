@@ -1,6 +1,6 @@
-// A dithered wave of light behind a voice: fine grain dots (an ordered 4×4 Bayer dither, drawn crisp at 2 px) that flow
-// like water. Its height follows whoever is talking (your mic, Watson's voice, or an agent on a call), its colours say who
-// it is, and while Watson thinks it drifts slowly in violet with no sound at all. One canvas, drawn only while mounted;
+// The voice in light: a few soft ribbons of light that flow and cross like a voice, glowing, behind the words. Their height
+// follows whoever is talking (your mic, Watson's voice, or an agent on a call), their colours say who it is, and while
+// Watson thinks they drift slowly in violet with a light travelling along them. One canvas, drawn only while mounted;
 // Reduce Motion = one still frame.
 import { useEffect, useRef } from 'react'
 
@@ -13,10 +13,13 @@ const PALETTE: Record<Exclude<FieldWho, 'call'>, [string, string]> = {
   thinking: ['167, 139, 250', '236, 132, 214'],
 }
 
-// The 4×4 Bayer matrix, as thresholds 0…1.
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16)
-
-const CELL = 2
+/** The ribbons: how many waves across, how fast, their phase, thickness and brightness (front one brightest). */
+const RIBBONS = [
+  { k: 1.7, speed: 1.5, phase: 0, thick: 1, alpha: 0.95 },
+  { k: 2.6, speed: -1.1, phase: 2.2, thick: 0.7, alpha: 0.55 },
+  { k: 1.2, speed: 0.8, phase: 4.1, thick: 1.3, alpha: 0.35 },
+]
+const STEP = 4
 const rgb = (s: string) => s.split(',').map((n) => Number(n.trim()) || 0)
 const hexRgb = (hex: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
@@ -41,25 +44,16 @@ export function VoiceField({ who, tint, className }: { who: FieldWho; tint?: str
     if (!canvas || !ctx) return
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim() || '100, 210, 255'
-    const small = document.createElement('canvas')
-    const sctx = small.getContext('2d')
-    if (!sctx) return
-    let cols = 0
-    let rows = 0
-    let img: ImageData | null = null
+    let cw = 1
+    let ch = 1
     let dpr = 1
     const fit = () => {
       const r = canvas.getBoundingClientRect()
-      const w = Math.max(1, Math.round(r.width))
-      const h = Math.max(1, Math.round(r.height))
+      cw = Math.max(1, Math.round(r.width))
+      ch = Math.max(1, Math.round(r.height))
       dpr = Math.min(3, window.devicePixelRatio || 1)
-      canvas.width = w * dpr
-      canvas.height = h * dpr
-      cols = Math.ceil(w / CELL)
-      rows = Math.ceil(h / CELL)
-      small.width = cols
-      small.height = rows
-      img = sctx.createImageData(cols, rows)
+      canvas.width = cw * dpr
+      canvas.height = ch * dpr
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -87,9 +81,6 @@ export function VoiceField({ who, tint, className }: { who: FieldWho; tint?: str
     // Colours ease from one voice to the next instead of switching.
     const col = [rgb(accent), rgb(PALETTE.you[1])]
     let mixThink = whoRef.current === 'thinking' ? 1 : 0
-    const y0 = new Float32Array(4096)
-    const thick = new Float32Array(4096)
-    const glow = new Float32Array(4096)
     let raf = 0
     let last = performance.now()
     let t = 0
@@ -118,57 +109,64 @@ export function VoiceField({ who, tint, className }: { who: FieldWho; tint?: str
       mixThink += ((w === 'thinking' ? 1 : 0) - mixThink) * (reduce ? 1 : 0.05)
       const level = w === 'thinking' ? 0 : w === 'watson' ? them : w === 'you' ? you : Math.max(you, them)
       const fresh = (w === 'you' || (w === 'call' && speaker === 'you')) && now - bandsAt < 300 && bands.length > 0
-      const top = fresh ? Math.max(0.05, ...bands) : 1
-      // Calm line in silence, a breathing swell while thinking, a tall bright wave with a voice.
+      const top0 = fresh ? Math.max(0.05, ...bands) : 1
+      // Calm thin light in silence, a breathing swell while thinking, tall bright ribbons with a voice.
       const think = mixThink
-      for (let x = 0; x < cols; x++) {
-        const u = x / Math.max(1, cols - 1)
-        const env = Math.pow(Math.sin(Math.PI * u), 0.8)
-        const band = fresh ? Math.pow((bands[Math.round(u * (bands.length - 1))] ?? 0) / top, 1.5) : 0.6 + 0.4 * Math.sin(u * 7 + t * 2.2)
-        const voice = level * (0.45 + 0.55 * band)
-        const dir = speaker === 'you' ? 1 : -1
-        const amp = (0.04 + voice * 0.2 + think * (0.08 + 0.04 * Math.sin(t * 0.9))) * env
-        const wave =
-          Math.sin(u * Math.PI * 2.2 - t * (1.6 + voice * 2.5) * dir) * 0.65 +
-          Math.sin(u * Math.PI * 4.6 + t * (1.1 + think * 0.4) * dir + 1.7) * 0.35
-        y0[x] = 0.74 + wave * amp
-        thick[x] = (0.03 + voice * 0.12 + think * 0.05) * (0.35 + 0.65 * env)
-        // While thinking, a slow bright pulse travels along the wave.
-        const pulse = think * Math.exp(-Math.pow(((u - ((t * 0.22) % 1.4) + 0.2) * 5), 2)) * 0.6
-        glow[x] = env * (0.5 + voice * 0.9 + think * 0.25 + pulse)
-      }
-      if (!img) return
-      const data = img.data
-      for (let y = 0; y < rows; y++) {
-        const v = y / Math.max(1, rows - 1)
-        for (let x = 0; x < cols; x++) {
-          const d = Math.abs(v - y0[x]) / thick[x]
-          // A bright core with a soft tail: the dither turns the tail into thinning grain.
-          const core = Math.exp(-d * d)
-          const tail = Math.exp(-d * 0.9) * 0.45
-          const inten = Math.min(1, (core + tail) * glow[x])
-          const i = (y * cols + x) * 4
-          if (inten > BAYER[(y & 3) * 4 + (x & 3)]) {
-            const u = x / Math.max(1, cols - 1)
-            data[i] = col[0][0] + (col[1][0] - col[0][0]) * u
-            data[i + 1] = col[0][1] + (col[1][1] - col[0][1]) * u
-            data[i + 2] = col[0][2] + (col[1][2] - col[0][2]) * u
-            data[i + 3] = 120 + inten * 135
-          } else data[i + 3] = 0
+      const dir = speaker === 'you' ? 1 : -1
+      const n = Math.ceil(cw / STEP) + 1
+      const base = ch * 0.72
+      const c0 = `${col[0].map(Math.round).join(',')}`
+      const c1 = `${col[1].map(Math.round).join(',')}`
+      // A light that travels along the ribbons while thinking (0…1 across, off the ends between passes).
+      const pulse = ((t * 0.28) % 1.5) - 0.25
+      const paint = () => {
+        for (const r of RIBBONS) {
+          const top: number[] = []
+          const bot: number[] = []
+          for (let i = 0; i < n; i++) {
+            const u = Math.min(1, (i * STEP) / cw)
+            const env = Math.pow(Math.sin(Math.PI * u), 1.2)
+            const band = fresh ? Math.pow((bands[Math.round(u * (bands.length - 1))] ?? 0) / top0, 1.4) : 0.65 + 0.35 * Math.sin(u * 6 + t * 1.8 + r.phase)
+            const voice = level * (0.4 + 0.6 * band)
+            const amp = ch * (0.03 + voice * 0.26 + think * (0.1 + 0.04 * Math.sin(t * 0.9 + r.phase))) * env
+            const y = base + Math.sin(u * Math.PI * r.k - t * (r.speed + voice * 2) * dir + r.phase) * amp
+            const half = (0.6 + voice * ch * 0.09 + think * 2.2) * r.thick * (0.25 + 0.75 * env)
+            top.push(y - half)
+            bot.push(y + half)
+          }
+          const g = ctx.createLinearGradient(0, 0, cw, 0)
+          g.addColorStop(0, `rgba(${c0},0)`)
+          g.addColorStop(0.2, `rgba(${c0},${r.alpha})`)
+          if (think > 0.05 && pulse > 0.05 && pulse < 0.95) {
+            const lit = `rgba(${c0.split(',').map((v, i) => Math.round(+v + (255 - +v) * 0.6 * think * (i === 2 ? 0.8 : 1))).join(',')},1)`
+            g.addColorStop(Math.max(0.21, pulse - 0.08), `rgba(${c0},${r.alpha})`)
+            g.addColorStop(pulse, lit)
+            g.addColorStop(Math.min(0.79, pulse + 0.08), `rgba(${c1},${r.alpha})`)
+          }
+          g.addColorStop(0.8, `rgba(${c1},${r.alpha})`)
+          g.addColorStop(1, `rgba(${c1},0)`)
+          ctx.fillStyle = g
+          ctx.beginPath()
+          // Smooth edges: quadratic curves through the midpoints.
+          ctx.moveTo(0, top[0])
+          for (let i = 1; i < n; i++) ctx.quadraticCurveTo((i - 1) * STEP, top[i - 1], (i - 0.5) * STEP, (top[i - 1] + top[i]) / 2)
+          ctx.lineTo((n - 1) * STEP, bot[n - 1])
+          for (let i = n - 1; i > 0; i--) ctx.quadraticCurveTo(i * STEP, bot[i], (i - 0.5) * STEP, (bot[i] + bot[i - 1]) / 2)
+          ctx.closePath()
+          ctx.fill()
         }
       }
-      sctx.putImageData(img, 0, 0)
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      // First a soft glow of the same wave (the smooth voice light), then the crisp grain on top of it.
-      ctx.imageSmoothingEnabled = true
-      ctx.filter = `blur(${Math.round(7 * dpr)}px)`
-      ctx.globalAlpha = 0.7
-      ctx.drawImage(small, 0, 0, cols * CELL * dpr, rows * CELL * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cw, ch)
+      ctx.globalCompositeOperation = 'lighter'
+      // The glow: the same ribbons, wide and soft, then the ribbons themselves.
+      ctx.filter = `blur(${8 + level * 6}px)`
+      ctx.globalAlpha = 0.9
+      paint()
       ctx.filter = 'none'
       ctx.globalAlpha = 1
-      ctx.imageSmoothingEnabled = false
-      ctx.drawImage(small, 0, 0, cols * CELL * dpr, rows * CELL * dpr)
+      paint()
+      ctx.globalCompositeOperation = 'source-over'
       if (!reduce) raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
