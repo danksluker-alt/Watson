@@ -71,10 +71,17 @@ export function CompanionView() {
   }, [])
 
   // Newest at the bottom, like a chat: it follows new words as they arrive.
-  const live = Boolean(s && s.phase !== 'idle')
+  const busy = Boolean(s && s.phase !== 'idle')
   const turns = (h?.turns ?? []).filter((t) => t.you.trim() || t.watson.trim()).slice(-8)
-  // While a turn is live its words show below; once it's saved, the history has it (never twice).
-  const shownTurns = live && s?.reply && turns.at(-1)?.watson === s.reply ? turns.slice(0, -1) : turns
+  // While a turn is live its words show below; once its saved copy is in the history, that copy takes its place as it
+  // is (never twice, and nothing fades out over it: the two side by side for a moment read as a flicker).
+  const liveFrom = useRef(0)
+  if (busy && !liveFrom.current) liveFrom.current = Date.now()
+  if (!busy) liveFrom.current = 0
+  const newest = turns.at(-1)
+  const landed = Boolean(busy && s?.transcript.trim() && newest && newest.you === s.transcript && newest.at >= liveFrom.current - 1000)
+  const live = busy && !landed
+  const shownTurns = turns
   // It follows only while you're at the bottom (scrolled up to reread = left alone), and only when the conversation
   // itself changes: a state push (a song, a "Copied" flash) is a fresh object every time.
   const pinned = useRef(true)
@@ -123,7 +130,7 @@ export function CompanionView() {
         ))}
         <AnimatePresence initial={false}>
           {live && (
-            <motion.div key="live" className="cp-turn live" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <motion.div key="live" className="cp-turn live" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0 } }}>
               {s.transcript.trim() && <div className="cp-you">{s.transcript}</div>}
               {s.reply.trim() && (
                 <div className="cp-watson">

@@ -560,11 +560,18 @@ export function HomePage() {
     const follow = new MutationObserver(() => {
       if (pinned) area.scrollTop = area.scrollHeight
     })
+    // Sizes that change with no new nodes (a picture or a card that finishes loading, a card unfolding) count too:
+    // without this the newest lines slipped below the edge and the chat showed a gap until the next scroll.
+    const grow = new ResizeObserver(() => {
+      if (pinned) area.scrollTop = area.scrollHeight
+    })
+    for (const c of area.children) grow.observe(c)
     area.addEventListener('scroll', onScroll, { passive: true })
     follow.observe(area, { childList: true, subtree: true, characterData: true })
     return () => {
       area.removeEventListener('scroll', onScroll)
       follow.disconnect()
+      grow.disconnect()
     }
   }, [tab])
 
@@ -624,12 +631,23 @@ export function HomePage() {
   // The live turn is drawn until its saved copy arrives (it's saved while the answer is still being spoken).
   const newest = h.turns[h.turns.length - 1]
   const landed = Boolean(s?.transcript && newest && newest.you === s.transcript && newest.at >= turnFrom.current - 1000)
+  // Words already drawn as the live turn: their saved copy takes its place as it is (no rise-in), or the same lines
+  // vanished and faded back in (the Conversation "blink").
+  // (Also by time: a turn saved while, or just after, a live turn was on screen is that turn, even if its words were
+  // tidied when saved.)
+  const seenLive = useRef(new Set<string>())
+  const liveSeenAt = useRef(0)
+  if (s?.transcript && s.phase !== 'idle') {
+    seenLive.current.add(s.transcript)
+    liveSeenAt.current = Date.now()
+  }
+  const isFresh = (t: HistoryTurn) => t.at > openedAt.current && !seenLive.current.has(t.you) && t.at > liveSeenAt.current + 3000
   // One long conversation, grouped by day; a search narrows it.
   const groups = byDay(turns)
 
   const renderTurn = (t: HistoryTurn) => (
                   <Safe key={t.id}>
-                  <div className={t.at > openedAt.current ? 'turn fresh' : 'turn'}>
+                  <div className={isFresh(t) ? 'turn fresh' : 'turn'}>
                     {t.you && (
                       <div className="bubble you">
                         {t.you}
@@ -921,8 +939,8 @@ export function HomePage() {
                 {(s.reply || !s.panel?.blocks?.length) && (
                   <div className="bubble watson pending">{s.reply ? <Markdown text={s.reply} /> : <span className="shimmer">{s.phase === 'listening' ? 'Listening…' : 'Thinking…'}</span>}</div>
                 )}
-                {/* Asked here: the turn's cards arrive here too (the notch stays a pill meanwhile). */}
-                {s.homeTurn && Boolean(s.panel?.blocks?.length) && (
+                {/* The turn's cards arrive here too, so its saved copy looks the same when it takes over. */}
+                {Boolean(s.panel?.blocks?.length) && (
                   <div className="turn-blocks">
                     <Blocks blocks={live(s.panel!.blocks)} />
                   </div>
