@@ -7,6 +7,7 @@ import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
 import { Close, Mic, Monitor } from './components/Icons'
 import { Mascot } from './components/Mascot'
+import { VoiceField } from './components/VoiceField'
 
 /**
  * Who you can talk to live: Watson and each of your agents whose site has a voice mode (or isn't checked yet). The one on
@@ -74,6 +75,8 @@ export function AgentCallView({ s }: { s: UIState }) {
   const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : ended ? (c.since ? `Call ended · ${clock(Date.now() - c.since)}` : 'Call ended') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
   return (
     <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
+      {/* Both voices in light: yours in your accent, the agent's in its own colour; violet while the call connects. */}
+      {(c.step === 'live' || c.step === 'connecting') && <VoiceField who={c.step === 'connecting' ? 'thinking' : 'call'} tint={c.tint} />}
       <span className="ac-face" aria-hidden>
         <span className="ac-halo" />
         <span className="ac-ring" />
@@ -83,13 +86,6 @@ export function AgentCallView({ s }: { s: UIState }) {
         <b>{c.name}</b>
         <small className={c.step === 'connecting' ? 'ac-shimmer' : undefined}>{status}</small>
       </span>
-      {c.step === 'live' && (
-        <span className="ac-you" aria-hidden>
-          {[0.55, 0.85, 1, 0.8, 0.5].map((k, i) => (
-            <i key={i} style={{ '--k': k } as CSSProperties} />
-          ))}
-        </span>
-      )}
       {!ended && <CallSwitch s={s} current={c.id} />}
       <span className="ac-tools">
         {c.step === 'failed' && /sign in/i.test(c.why ?? '') && (

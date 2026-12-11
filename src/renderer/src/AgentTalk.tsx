@@ -25,7 +25,7 @@ function replyParts(reply: string): (string | number)[] {
   if (text.join('').trim()) out.push(text.join('\n'))
   return out
 }
-import { Bars } from './components/Orb'
+import { VoiceField } from './components/VoiceField'
 
 const STATUS = { listening: 'Listening', sending: 'Sending', working: 'Working on it', answered: 'Answered', failed: 'Didn’t go through', asking: 'Needs you' } as const
 /** Allow-ish or no-ish: how an agent's own button is drawn (its label is what gets pressed). */
@@ -84,6 +84,8 @@ export function AgentTalkView({ s }: { s: UIState }) {
   return (
     <div className={`agent-talk at-${t.step}`} style={{ '--tint': t.tint } as CSSProperties}>
       <header className="at-head">
+        {/* Your voice while you talk to it, violet while it works on your words. */}
+        {(listening || busy) && <VoiceField who={listening ? 'you' : 'thinking'} />}
         <button className="at-mark" title={`Open ${t.name}`} aria-label={`Open ${t.name}`} onClick={() => act('full')}>
           <AgentMark name={t.mark} size={20} />
         </button>
@@ -94,9 +96,7 @@ export function AgentTalkView({ s }: { s: UIState }) {
           </small>
         </span>
         {listening ? (
-          <span className="at-wave" aria-hidden>
-            <Bars />
-          </span>
+          <span className="at-wave" aria-hidden />
         ) : (
           <span className="at-tools">
             <button className="at-icon" title={`Open in ${t.name}`} aria-label={`Open in ${t.name}`} onClick={() => act('full')}>

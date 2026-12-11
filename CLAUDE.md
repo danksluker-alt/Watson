@@ -2289,3 +2289,14 @@
 - Dashboard "emerging" listener: `go()` always removes it, and `ready` lets go of a destroyed window's: a dashboard
   closed before it showed left it behind and every later open threw "Object has been destroyed" (23 in one e2e run).
   Full e2e on Linux (Dec 11): 164/175; the rest are order-only (each passes alone) or the known flaky ones above.
+- The voice in light (`components/VoiceField.tsx`, owner's ask after inspora's "dither waves" / "voice effect"; the pages
+  themselves weren't reachable from the cloud session): one canvas behind the compact bar, the panel's header, the agent
+  call bar and an agent answer card's header. A wave of 2 px cells through a 4×4 Bayer dither (fine grain), with a
+  blurred copy of the same pixels under it (the soft glow). `who`: `you` (mic `level` + `bands`, accent → teal, flows
+  right), `watson` (`speak:level`, mint → sky, flows left), `thinking` (no sound, violet → pink, a slow pulse travels
+  along it), `call` (`agentCall:level`: whoever is louder; the agent in its own `tint`). Colours ease between voices; the
+  loop keeps running across `who` changes (no jump). It sits in the lower part of the row (CSS mask fades the top and
+  the ends), so the words always read first. Silence = a calm dotted line at 30 fps; Reduce Motion = one still frame
+  per change. It replaced the small `Bars` in the compact bar and agent cards and the call's `.ac-you` bars (the
+  dictation box keeps `Bars`). Review page: render it with stubbed `window.watson` levels (vite build of a scratch
+  entry + Playwright).

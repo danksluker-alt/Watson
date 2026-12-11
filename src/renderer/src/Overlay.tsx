@@ -28,6 +28,7 @@ import { SongCover } from './components/Cover'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
+import { VoiceField } from './components/VoiceField'
 import { play, warmAudio } from './sounds'
 import { Blocks } from './widgets/Blocks'
 import { AgentMark, UnreadMark } from './widgets/Delegation'
@@ -1845,6 +1846,8 @@ export function Overlay() {
                 onClick={() => window.watson.toggleListen()}
                 {...contentMotion}
               >
+                {/* The voice in light behind the row: yours while you talk, Watson's while it speaks, violet while it thinks. */}
+                <VoiceField who={s.phase === 'listening' ? 'you' : s.phase === 'speaking' ? 'watson' : 'thinking'} />
                 <Orb phase={s.phase} size={34} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                 <div
                   className={s.phase === 'listening' ? 'compact-text typeable' : 'compact-text'}
@@ -1875,7 +1878,6 @@ export function Overlay() {
                       <div className="caption"><Words text={readable(s.reply)} maxChars={160} /></div>
                     ))}
                 </div>
-                {s.phase === 'listening' && <Bars />}
                 {/* Live talk has no off switch here (Esc ends it); dictating still gets the switch that turns live talk on. */}
                 {s.phase === 'listening' && s.capture !== 'live' && <LiveSwitch s={s} />}
                 {s.phase === 'speaking' && <MuteButton s={s} />}
@@ -2011,6 +2013,7 @@ export function Overlay() {
                 {...contentMotion}
               >
                 <header className="panel-head">
+                  {s.phase !== 'idle' && !s.confirm && <VoiceField who={s.phase === 'listening' ? 'you' : s.phase === 'speaking' ? 'watson' : 'thinking'} />}
                   <button className="orb-btn" onClick={() => window.watson.toggleListen()} aria-label="Talk">
                     <Orb phase={s.phase} size={30} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                   </button>
