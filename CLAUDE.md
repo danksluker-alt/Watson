@@ -2249,3 +2249,9 @@
   only as commands. `parseLocal` takes ISO only. Send presses repeated within 1.5 s are ignored (`repeatSend`).
 - e2e: "Personal agents: the typing box…" times out in its last `setSettings` when run right after "Personal agents: no +…"
   passes (at 5cce90f too); each passes alone. "no +" itself is flaky in the group.
+- Asked in the open dashboard (`ui:ask`/`ui:askFiles` from the visible home window, `homeAsking`): `UIState.homeTurn` keeps the
+  island a pill (`modeOf`; only an error or a ringing timer opens it) and the Conversation page shows the live turn with its
+  cards; cleared by a fresh listen or the panel going. Before, the notch opened over the dashboard, folded it away and opened
+  again (the "blinking"). The live turn hides once its saved copy is there (`landed`: same words, saved after `turnFrom`).
+  Part of the notch, the top bar's title and search keep clear of the tab (`--tab`). One bad saved turn is skipped (`Safe`
+  error boundary in components/Safe.tsx), never a blank dashboard.

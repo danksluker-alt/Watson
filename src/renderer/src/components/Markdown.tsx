@@ -413,6 +413,6 @@ function blocks(lines: string[], prefix: string): ReactNode[] {
 }
 
 export function Markdown({ text }: { text: string }) {
-  const rendered = useMemo(() => blocks(text.replace(/\r/g, '').split('\n'), 'b'), [text])
+  const rendered = useMemo(() => blocks(String(text ?? '').replace(/\r/g, '').split('\n'), 'b'), [text])
   return <div className="md">{rendered}</div>
 }

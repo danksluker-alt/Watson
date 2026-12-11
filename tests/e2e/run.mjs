@@ -4905,8 +4905,10 @@ await scenario('One conversation: every turn in one chat, no new-conversation bu
   assert(atBottom, 'the chat did not scroll to the newest turn')
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '27p-one-conversation.png') })
+  // The search keeps exactly the turns that mention it (an earlier scenario may have asked about it too).
+  const matching = (await overlay.evaluate(() => window.watson.getHistory())).turns.filter((t) => t.you && /eiffel/i.test(`${t.you} ${t.watson} ${t.title ?? ''}`)).length
   await win.fill('.home-search input', 'Eiffel')
-  await until(async () => { const n = (await win.$$('.bubble.you')).length; return n >= 1 && n <= before }, 3000)
+  await until(async () => { const n = (await win.$$('.bubble.you')).length; return n >= 1 && n === matching ? true : null }, 3000)
   await win.fill('.home-search input', '')
   await until(async () => (await win.$$('.bubble.you')).length === before + 1, 3000)
   await win.close()

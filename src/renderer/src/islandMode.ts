@@ -40,6 +40,9 @@ export function modeOf(s: UIState): Mode {
   // a card still waiting for you once the turn is over (the side window shows only the live turn and saved answers)
   // still opens here.
   const waits = s.phase === 'idle' && Boolean(s.panel?.blocks?.some(blockWaits))
+  // Asked in the open dashboard: its Conversation page shows the turn (and an OK card at its top), so the notch stays a
+  // pill instead of opening over it, folding it away and opening again. An error or a ringing timer still opens.
+  if (s.homeTurn && !s.ringing && !s.error) return 'pill'
   if (s.companion && !s.confirm && !s.ringing && !s.error && !s.notice && !waits) return s.phase === 'listening' ? 'compact' : 'pill'
   return hasPanel ? 'panel' : s.phase !== 'idle' ? 'compact' : 'pill'
 }

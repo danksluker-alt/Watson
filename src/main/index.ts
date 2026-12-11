@@ -392,6 +392,11 @@ function followHome(win: BrowserWindow, save: boolean) {
 }
 
 /** The dashboard hangs from the pill right now (at the spot the current shape gives it). */
+/** A request typed in the dashboard while it's on screen (its Conversation page will show the answer). */
+function homeAsking(sender: Electron.WebContents): boolean {
+  return Boolean(homeWin && !homeWin.isDestroyed() && homeWin.webContents === sender && homeWin.isVisible())
+}
+
 function homeAttachedNow(): boolean {
   const home = homeWin && !homeWin.isDestroyed() && homeWin.isVisible() ? homeWin : null
   const t = home ? homeTarget(home) : null
@@ -1936,7 +1941,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
         peekUntil = Math.max(peekUntil, Date.now() + 320)
         setTimeout(syncVeil, 340)
       }
-      store.set({ homeAttached: false, homeUp: false })
+      store.set({ homeAttached: false, homeUp: false, homeTurn: false })
     }, 720))
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
     homeFoldTimers.push(setTimeout(() => {
@@ -1992,7 +1997,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     if (!computerWin) deskSites.dropAll()
     homeWin = null
     homeOffSpace = false
-    store.set({ tucked: false, homeAttached: false, homeUp: false })
+    store.set({ tucked: false, homeAttached: false, homeUp: false, homeTurn: false })
   })
 }
 
@@ -3669,6 +3674,7 @@ const ANSWER_SILENCE = 2.5
 let adoptedWake = false
 function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctuation?: boolean; silence?: number; adopt?: number } = {}) {
   hushed = false
+  if (kind === 'fresh' && store.state.homeTurn) store.set({ homeTurn: false })
   // On the Claude plan, the next run loads while you talk (about a second off the answer).
   brain.prewarm(voiceOn())
   foldAgentTalk()
@@ -7873,7 +7879,9 @@ async function dashboardTool(action: 'add' | 'remove', kind: DashKind, params: R
 
 // ---------------- IPC ----------------
 
-function askTyped(text: string, about?: unknown) {
+function askTyped(text: string, about?: unknown, fromHome = false) {
+  // Typed in the open dashboard: the Conversation page shows the answer, the notch stays a pill.
+  if (Boolean(store.state.homeTurn) !== fromHome) store.set({ homeTurn: fromHome })
   const picks = (Array.isArray(about) ? about : about ? [about] : []).slice(0, 20).flatMap((p) => {
     const a = p as { kind?: unknown; id?: unknown; title?: unknown }
     return a && typeof a.id === 'string' && typeof a.title === 'string' ? [{ kind: String(a.kind ?? 'item').slice(0, 20), id: a.id.slice(0, 80), title: a.title.slice(0, 120) }] : []
@@ -7927,7 +7935,7 @@ function registerIpc() {
     const d = store.state.draft
     if (d) store.set({ draft: { ...d, text: String(text ?? '').slice(0, 8000) } })
   })
-  ipcMain.on('ui:ask', (_e, text: string, about?: unknown) => askTyped(text, about))
+  ipcMain.on('ui:ask', (e, text: string, about?: unknown) => askTyped(text, about, homeAsking(e.sender)))
   // Typed in the Conversation or the side panel with files or pictures: they go with this request, like a drop on the notch.
   ipcMain.handle('vault:list', () => vaultList())
   ipcMain.on('vault:remove', (_e, key: unknown) => {
@@ -7947,7 +7955,7 @@ function registerIpc() {
     const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
     if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
     console.log(`[watson] ${files.length} file(s) with a typed request`)
-    askTyped(String(text ?? ''), about)
+    askTyped(String(text ?? ''), about, homeAsking(_e.sender))
   })
   // The menu bar popover.
   ipcMain.on('tray:ask', (_e, text: string) => {

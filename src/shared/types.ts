@@ -477,6 +477,9 @@ export type UIState = {
   phase: Phase
   /** Watson's panel is popped out on the side (its own window): the notch stays small; answers show there. */
   companion?: boolean
+  /** The request was typed in the open dashboard: its answer shows on the Conversation page, so the notch stays a pill (it
+   *  used to open over the dashboard, fold it away and open again: a blink). Cleared by a new spoken request or the panel going. */
+  homeTurn?: boolean
   /** The personal agent beside Watson in the notch (Settings → AI apps), and whether its panel is open. */
   /** The personal agents beside Watson (up to 3, in order); `open` = its panel shows now (one at a time). */
   partners?: PartnerDoorState[]

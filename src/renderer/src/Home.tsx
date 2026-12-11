@@ -21,6 +21,7 @@ import { pageHeight } from '@shared/panelSize'
 import { ToolPage, type ToolPageKey } from './Toolbox'
 import { TabDoors } from './TabDoors'
 import { TabPeek } from './TabPeek'
+import { Safe } from './components/Safe'
 import { pillWidth, useLive } from './pill'
 import { modeOf } from './islandMode'
 import { Blocks, CardCopy } from './widgets/Blocks'
@@ -615,11 +616,20 @@ export function HomePage() {
       return now ? { type: 'delegation', data: now } : b
     })
 
+  // When the turn now under way began (a saved turn from before it, with the same words, isn't its copy).
+  const turnFrom = useRef(0)
+  const busy = Boolean(s && s.phase !== 'idle')
+  if (busy && !turnFrom.current) turnFrom.current = Date.now()
+  if (!busy && turnFrom.current) turnFrom.current = 0
+  // The live turn is drawn until its saved copy arrives (it's saved while the answer is still being spoken).
+  const newest = h.turns[h.turns.length - 1]
+  const landed = Boolean(s?.transcript && newest && newest.you === s.transcript && newest.at >= turnFrom.current - 1000)
   // One long conversation, grouped by day; a search narrows it.
   const groups = byDay(turns)
 
   const renderTurn = (t: HistoryTurn) => (
-                  <div key={t.id} className={t.at > openedAt.current ? 'turn fresh' : 'turn'}>
+                  <Safe key={t.id}>
+                  <div className={t.at > openedAt.current ? 'turn fresh' : 'turn'}>
                     {t.you && (
                       <div className="bubble you">
                         {t.you}
@@ -642,6 +652,7 @@ export function HomePage() {
                       </div>
                     )}
                   </div>
+                  </Safe>
   )
 
   const animClass = shape.anim.kind ? ` ${shape.anim.kind}` : ''
@@ -904,10 +915,18 @@ export function HomePage() {
                 {g.turns.map(renderTurn)}
               </section>
             ))}
-            {s && s.phase !== 'idle' && !query && (
+            {s && s.phase !== 'idle' && !query && !landed && (
               <div className="turn">
                 {s.transcript && <div className="bubble you pending">{s.transcript}</div>}
-                <div className="bubble watson pending">{s.reply ? <Markdown text={s.reply} /> : <span className="shimmer">{s.phase === 'listening' ? 'Listening…' : 'Thinking…'}</span>}</div>
+                {(s.reply || !s.panel?.blocks?.length) && (
+                  <div className="bubble watson pending">{s.reply ? <Markdown text={s.reply} /> : <span className="shimmer">{s.phase === 'listening' ? 'Listening…' : 'Thinking…'}</span>}</div>
+                )}
+                {/* Asked here: the turn's cards arrive here too (the notch stays a pill meanwhile). */}
+                {s.homeTurn && Boolean(s.panel?.blocks?.length) && (
+                  <div className="turn-blocks">
+                    <Blocks blocks={live(s.panel!.blocks)} />
+                  </div>
+                )}
               </div>
             )}
             <div ref={bottom} />

@@ -277,7 +277,7 @@ function CaptureOfferCard({ id, question, detail, yes, no }: { id: string; quest
  */
 export function CardCopy({ text, min = 60 }: { text: string; min?: number }) {
   const [done, setDone] = useState(false)
-  if (text.trim().length < min) return null
+  if (String(text ?? '').trim().length < min) return null
   return (
     <button
       type="button"

@@ -28950,10 +28950,15 @@ html[data-appearance='glass'] .satellite {
 }
 .home-bottom .home-ask input {
   font-size: 13px;
+  /* The box gives up room, never the mic or the send button (they were squeezed out past its edge). */
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
 }
 .home-bottom .home-ask .send {
   width: 28px;
   height: 28px;
+  flex: none;
 }
 .ask-mark {
   display: grid;
@@ -31864,4 +31869,23 @@ button.tb-card.hg-card {
 .at-choice:focus-visible {
   outline: 2px solid rgba(var(--accent-rgb), 0.8);
   outline-offset: 2px;
+}
+
+/* Part of the notch, the top bar's two ends never reach under the tab in the middle (a song's cover and bars, a wide
+   note): each end gets half of what the tab leaves, the title ends in "…" and the search box narrows. */
+.home-frame[data-attached='notch'] .home-top > .home-top-title,
+.home-frame[data-attached='notch'] .home-top > .home-top-right {
+  max-width: calc(50% - var(--tab) / 2 - 24px);
+  min-width: 0;
+}
+.home-frame[data-attached='notch'] .home-top-title b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-frame[data-attached='notch'] .home-top-right {
+  justify-content: flex-end;
+}
+.home-frame[data-attached='notch'] .home-top .home-search {
+  flex: 0 1 170px;
+  min-width: 0;
 }
