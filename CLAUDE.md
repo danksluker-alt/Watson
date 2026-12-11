@@ -2281,3 +2281,8 @@
   sense with windows drawing nonstop take `{ motion: true }` (run with E2E_MOTION=1, like "Motion:"). `E2E_KEEP_PROFILE=1`
   keeps the test profile; the app's console is in screenshots/e2e/app.log. Scenarios of the card board that left the
   dashboard (People, the Widgets page) are skipped.
+- Agent pages' new tabs (`src/main/popups.ts` `handlePopups`, used by partnerPanel and deskSites): the agent's own site and
+  sign-in pages open in a small Watson window; other sites go to the user's browser; a blank tab (connectors open
+  `window.open('')`, then set its address: it was denied = "Your browser blocked the sign-in tab") gets a hidden window
+  whose first trip off the agent's sites is opened in the browser (kept hidden 10 min so the page doesn't see it closed).
+  The pill says "Opened in your browser · host". Tests record `browser:<url>` in `__watsonOpened`.

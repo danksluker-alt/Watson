@@ -2216,6 +2216,18 @@ async function partnerDoors() {
     await sleep(1500)
     assert(!fs.readdirSync(dl).some((f) => f.endsWith('.pkg')), 'a program was downloaded')
   }
+  // A connector's sign-in tab: the site opens a blank tab, then points it at another site. It goes to your own browser
+  // (it used to be blocked: "Your browser blocked the sign-in tab"), and a plain link to another site does too.
+  {
+    const opened = () => app.evaluate(() => (globalThis.__watsonOpened ?? []).filter((x) => x.startsWith('browser:')))
+    const got = await app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `(() => { const w = window.open('', '_blank'); if (!w) return 'blocked'; w.location.href = 'https://example.com/oauth/start?x=1'; return 'ok' })()`)
+    assert(got === 'ok', `the blank sign-in tab was blocked: ${got}`)
+    await until(async () => ((await opened()).includes('browser:https://example.com/oauth/start?x=1') ? true : null), 6000)
+    await app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `(window.open('https://example.org/docs'), true)`)
+    await until(async () => ((await opened()).includes('browser:https://example.org/docs') ? true : null), 4000)
+    const stray = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible() && /example\./.test(w.webContents.getURL())).length)
+    assert(stray === 0, 'a sign-in tab for another site opened inside Watson')
+  }
   // The site's own dictation: the page you're looking at may use the mic (sound only); the camera never.
   const micState = (kind = 'microphone') =>
     app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `navigator.permissions.query({ name: '${kind}' }).then((r) => r.state)`)

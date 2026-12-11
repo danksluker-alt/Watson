@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
 import { homeDir } from './tuneup'
+import { handlePopups } from './popups'
 import { askKey, classifyPageAsk, WEB_ALLOW, WEB_DENY, type AskRead } from '../shared/agentAsk'
 
 const squashed = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
@@ -638,11 +639,7 @@ export class PartnerPanel {
       pg.unread = n
     })
     // Its own sites and sign-in pages open inside; anything else (a link in an answer) opens in your browser.
-    wc.setWindowOpenHandler(({ url }) => {
-      if (staysInPanel(p, url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 480, height: 680, alwaysOnTop: true, webPreferences: { partition: partition(p), sandbox: true } } }
-      if (/^https?:/.test(url)) void shell.openExternal(url)
-      return { action: 'deny' }
-    })
+    handlePopups(wc, (url) => staysInPanel(p, url), partition(p), { alwaysOnTop: true })
     wc.on('will-navigate', (e, url) => {
       if (staysInPanel(p, url) || url.startsWith(this.urlFor(p))) return
       e.preventDefault()

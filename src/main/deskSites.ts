@@ -5,6 +5,7 @@
 import { WebContentsView, shell, type BrowserWindow, type Rectangle } from 'electron'
 import { staysOnDesk, zoomFor, type DeskSite } from '../shared/deskSite'
 import { deskContents, sitePartition } from './partnerPanel'
+import { handlePopups } from './popups'
 
 const KEEP_MS = 5 * 60_000
 
@@ -166,22 +167,7 @@ export class DeskSites {
     deskContents.add(wc.id)
     const mine = () => this.shownKey === key
     // Its own site and sign-in pages open inside; anything else (a link in an answer) opens in your browser.
-    wc.setWindowOpenHandler(({ url }) => {
-      if (staysOnDesk(site, url))
-        return {
-          action: 'allow',
-          overrideBrowserWindowOptions: {
-            width: 480,
-            height: 680,
-            webPreferences: {
-              partition: sitePartition(site.partition),
-              sandbox: true,
-            },
-          },
-        }
-      if (/^https?:/.test(url)) void shell.openExternal(url)
-      return { action: 'deny' }
-    })
+    handlePopups(wc, (url) => staysOnDesk(site, url), sitePartition(site.partition))
     wc.on('will-navigate', (e, url) => {
       if (staysOnDesk(site, url) || url.startsWith(this.urlFor(site))) return
       e.preventDefault()
