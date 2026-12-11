@@ -83,9 +83,9 @@ export function AgentTalkView({ s }: { s: UIState }) {
   }
   return (
     <div className={`agent-talk at-${t.step}`} style={{ '--tint': t.tint } as CSSProperties}>
+      {/* Your voice along the card's lower edge while you talk to it; a sweeping beam while it works on your words. */}
+      {(listening || busy) && <VoiceField who={listening ? 'you' : 'thinking'} />}
       <header className="at-head">
-        {/* Your voice while you talk to it, violet while it works on your words. */}
-        {(listening || busy) && <VoiceField who={listening ? 'you' : 'thinking'} />}
         <button className="at-mark" title={`Open ${t.name}`} aria-label={`Open ${t.name}`} onClick={() => act('full')}>
           <AgentMark name={t.mark} size={20} />
         </button>

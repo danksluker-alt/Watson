@@ -75,7 +75,7 @@ export function AgentCallView({ s }: { s: UIState }) {
   const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : ended ? (c.since ? `Call ended · ${clock(Date.now() - c.since)}` : 'Call ended') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
   return (
     <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
-      {/* Both voices in light: yours in your accent, the agent's in its own colour; violet while the call connects. */}
+      {/* Both voices in light along the lower edge (whoever is louder); a sweeping beam while the call connects. */}
       {(c.step === 'live' || c.step === 'connecting') && <VoiceField who={c.step === 'connecting' ? 'thinking' : 'call'} tint={c.tint} />}
       <span className="ac-face" aria-hidden>
         <span className="ac-halo" />

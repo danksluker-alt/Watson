@@ -2289,14 +2289,12 @@
 - Dashboard "emerging" listener: `go()` always removes it, and `ready` lets go of a destroyed window's: a dashboard
   closed before it showed left it behind and every later open threw "Object has been destroyed" (23 in one e2e run).
   Full e2e on Linux (Dec 11): 164/175; the rest are order-only (each passes alone) or the known flaky ones above.
-- The voice in light (`components/VoiceField.tsx`, owner's pick: inspora's "voice effect", 100 %, no dither; the page
-  itself isn't reachable from the cloud session): one canvas behind the compact bar, the panel's header, the agent call
-  bar and an agent answer card's header. Three soft ribbons of light (`RIBBONS`: own wave count, speed, phase,
-  thickness) cross and flow, drawn with `lighter` blending: a blurred pass (the glow) then the ribbons, each with a
-  horizontal gradient fading at the ends. `who`: `you` (mic `level` + `bands`, accent → teal, flows right), `watson`
-  (`speak:level`, mint → sky, flows left), `thinking` (no sound, violet → pink, a light travels along them), `call`
-  (`agentCall:level`: whoever is louder; the agent in its own `tint`). Colours ease between voices; the loop keeps
-  running across `who` changes (no jump). It sits in the lower part of the row (CSS mask fades the top and the ends),
-  so the words always read first. Silence = a thin calm line at 30 fps; Reduce Motion = one still frame per change.
-  It replaced the small `Bars` in the compact bar and agent cards and the call's `.ac-you` bars (the dictation box
-  keeps `Bars`). Review: render it with stubbed `window.watson` levels (vite build of a scratch entry + Playwright).
+- The voice in light (`components/VoiceField.tsx`, owner's pick: libraries.dev/voice = npm `voice-glow` 0.5.0, MIT, pinned;
+  checked: no network/storage calls, 2D canvas only): `VoiceBeam type="pill"` over an empty host span, absolutely over the
+  whole layer (z 2, pointer-events none) of the compact bar, the panel, the agent call bar and an agent answer card, so
+  the glow sits on the island's lower edge; `IslandRadius` (context from Overlay = the island's `radius`) gives its corners.
+  `level` is a per-frame getter over IPC levels (`you` mic, `watson` speak:level, `call` the louder of agentCall:level);
+  `thinking` = no level, `colorVariant="ocean"` and our own sweep through `motion` (gather → a beam travelling ±0.75 and
+  back; the library's `processing`/`useVoiceProcessing` is Libraries Pro, not in the package). `paused` under Reduce
+  Motion. The dictation box keeps `Bars`. Review: vite-build a scratch page with VoiceBeam + Playwright, or e2e shot
+  01g-live-glow. www.inspora.design is behind a Vercel bot check (no fetch, no headless browser).

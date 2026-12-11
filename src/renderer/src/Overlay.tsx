@@ -28,7 +28,7 @@ import { SongCover } from './components/Cover'
 import { Markdown } from './components/Markdown'
 import { replyRepeatsPanel } from '@shared/sayOrShow'
 import { Bars, Orb } from './components/Orb'
-import { VoiceField } from './components/VoiceField'
+import { IslandRadius, VoiceField } from './components/VoiceField'
 import { play, warmAudio } from './sounds'
 import { Blocks } from './widgets/Blocks'
 import { AgentMark, UnreadMark } from './widgets/Delegation'
@@ -1308,6 +1308,7 @@ export function Overlay() {
           <span className="island-progress" aria-hidden style={{ '--p': shown.progress } as CSSProperties} />
         )}
         <Light mode={light} levelSource={window.watson.onLevel} speakSource={window.watson.onSpeakLevel} dir={up ? 'up' : 'down'} capture={s.capture} radius={radius} hearing={s.phase === 'listening'} round={circle && !notch} notch={notch} intensity={s.lightIntensity ?? 'normal'} />
+        <IslandRadius.Provider value={radius}>
         <div className="island-content">
           <AnimatePresence initial={false}>
             {mode === 'pill' && (
@@ -1846,7 +1847,7 @@ export function Overlay() {
                 onClick={() => window.watson.toggleListen()}
                 {...contentMotion}
               >
-                {/* The voice in light behind the row: yours while you talk, Watson's while it speaks, violet while it thinks. */}
+                {/* The voice in light along the lower edge: yours while you talk, Watson's while it speaks, a sweeping beam while it thinks. */}
                 <VoiceField who={s.phase === 'listening' ? 'you' : s.phase === 'speaking' ? 'watson' : 'thinking'} />
                 <Orb phase={s.phase} size={34} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                 <div
@@ -2012,8 +2013,9 @@ export function Overlay() {
                 className="panel"
                 {...contentMotion}
               >
+                {/* The voice in light along the panel's lower edge while Watson listens, thinks or speaks. */}
+                {s.phase !== 'idle' && !s.confirm && <VoiceField who={s.phase === 'listening' ? 'you' : s.phase === 'speaking' ? 'watson' : 'thinking'} />}
                 <header className="panel-head">
-                  {s.phase !== 'idle' && !s.confirm && <VoiceField who={s.phase === 'listening' ? 'you' : s.phase === 'speaking' ? 'watson' : 'thinking'} />}
                   <button className="orb-btn" onClick={() => window.watson.toggleListen()} aria-label="Talk">
                     <Orb phase={s.phase} size={30} area={s.turnArea ?? (s.mode ? { shape: s.mode.shape, color: s.mode.color } : null)} />
                   </button>
@@ -2139,6 +2141,7 @@ export function Overlay() {
             )}
           </AnimatePresence>
         </div>
+        </IslandRadius.Provider>
       </motion.div>
       {/* Pill and circle (no notch): the agents float beside Watson as their own little islands, like a split Dynamic
           Island. Same height, same black, the same spring; the + joins them while you point at Watson. */}
