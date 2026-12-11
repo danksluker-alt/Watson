@@ -967,7 +967,7 @@ async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: B
 function later(work: Promise<{ said: string; panel: Panel | null }>, done: (said: string, panel: Panel | null) => boolean): true {
   supersedeTurn()
   const seq = utterSeq
-  const q = quickSeq
+  const q = ++quickSeq
   store.set({ phase: 'thinking', reply: '' })
   void work
     .catch((e) => ({ said: e instanceof Error ? e.message : String(e), panel: null }))
@@ -3157,8 +3157,14 @@ function globalEscape() {
   if (cardsWaiting()) {
     console.log('[watson] Esc in another app: voice and mic off, cards kept')
     liveTalk = false
+    hushed = true
     stopSpeech()
-    if (listening) stopListening(true)
+    speakingActive = false
+    // A finished turn never calls afterSpeech again: leave "speaking" now, or Esc stays taken from every app.
+    if (!responding) {
+      if (listening) stopListening(true)
+      else if (store.state.phase !== 'idle') goIdle()
+    } else if (listening) stopListening(true)
     return
   }
   const o = liveOverlay()
@@ -3928,7 +3934,7 @@ function afterSpeech() {
   if (!wasDelivering) attention.touch()
   // Only what belongs to this turn (a "which chat?" question) or a timer follows the answer at once;
   // anything else waits until the conversation is over.
-  const next = attention.take({ busy: false, conversing: true })
+  const next = attention.take({ busy: false, conversing: true, held: Boolean(store.state.held || store.state.prompter) })
   if (next) {
     attention.delivering = true
     syncAttention()
@@ -3937,6 +3943,8 @@ function afterSpeech() {
     return
   }
   if (inputMode !== 'voice') return goIdle()
+  // A card put away in the pill is answered on screen later: no listening for a spoken yes meanwhile.
+  if (store.state.held) return goIdle()
   const card = voiceCard()
   // Dictated requests get their answer and that's it: no listening to the room afterwards.
   if (!liveTalk && !card) return goIdle()
@@ -4448,6 +4456,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   const askedReal = /\?["”']?\s*$/.test(store.state.reply.trim()) && !/anything else\??["”']?\s*$/i.test(store.state.reply.trim())
   if (mode === 'voice' && BYE.test(text) && !(askedReal && ANSWER_WORDS.test(text))) {
     console.log('[watson] live talk ended: goodbye')
+    // Said while a turn is still working (between its sentences): that turn stops too, or it would speak on and act.
+    if (responding) { abortTurn(); stopSpeech(); speakingActive = false }
     if (liveTalk && BYE_WARM.test(text) && voiceOn()) {
       const bye = /^bye|goodbye/i.test(text) ? 'Bye for now.' : 'Anytime.'
       liveTalk = false
@@ -4531,6 +4541,7 @@ function choreHost(addBlocks: ChoreHost['addBlocks']): ChoreHost {
 
 /** Runs a routine on this Mac: the brief is gathered locally (at most one small call for the headlines) and spoken. */
 async function runRoutineNow(r: Routine, mode: 'voice' | 'text', said?: string) {
+  quickSeq++
   turnAbort?.abort('superseded')
   if (speakingActive) stopSpeech()
   speakingActive = false
@@ -5933,7 +5944,9 @@ function waitsForUser(): boolean {
 
 /** Folds a waiting panel into the pill (voice and mic stop; nothing is declined or dropped). */
 function holdPanel() {
+  hushed = true
   stopSpeech()
+  speakingActive = false
   if (listening) helper.send('listen.cancel')
   listening = false
   liveTalk = false
