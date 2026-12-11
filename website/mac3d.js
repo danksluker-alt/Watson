@@ -4,7 +4,6 @@
 // clicked and typed into. Units are millimetres of a 14-inch MacBook Pro (312.6 × 221.2 × 15.5).
 // startMac3d() returns null when WebGL isn't there; the drawn CSS laptop then stays.
 import * as THREE from 'three'
-import { RoomEnvironment } from './vendor/three/addons/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from './vendor/three/addons/geometries/RoundedBoxGeometry.js'
 import { CSS3DObject, CSS3DRenderer } from './vendor/three/addons/renderers/CSS3DRenderer.js'
 import { KEYS } from './keys.js'
@@ -179,6 +178,34 @@ function layout() {
   return { keys: out, units: ROW, depth: ay }
 }
 
+/** The studio the metal reflects: dark walls, soft boxes, a rim strip, a violet glow behind (matches the page). */
+function studio() {
+  const room = new THREE.Scene()
+  // Walls a deep grey that lightens towards the ceiling (a dark studio, never pure black: the metal would turn black).
+  const g = new THREE.SphereGeometry(30, 32, 16)
+  const col = []
+  const p = g.attributes.position
+  for (let k = 0; k < p.count; k++) {
+    const t = THREE.MathUtils.clamp((p.getY(k) + 30) / 60, 0, 1)
+    const c = new THREE.Color(0x101116).lerp(new THREE.Color(0x3a3c44), t)
+    col.push(c.r, c.g, c.b)
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  room.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })))
+  const box = (w, h, color, strength, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side: THREE.DoubleSide }))
+    m.position.set(...pos)
+    m.lookAt(0, 0, 0)
+    room.add(m)
+  }
+  box(26, 12, 0xffffff, 1.6, [0, 16, -10]) // above and behind: what the keyboard deck reflects
+  box(22, 10, 0xf4f6ff, 1.2, [-2, 10, 18]) // in front, high: the lid's back and the front lip
+  box(1.6, 16, 0xffffff, 3, [-18, 6, 4]) // thin strips at the sides: the long edge highlights
+  box(1.6, 16, 0xffffff, 2.4, [18, 6, -2])
+  box(24, 6, 0x7c5cff, 0.8, [0, 3, -22]) // violet bounce from the page's sky behind it
+  return room
+}
+
 export function startMac3d({ host, screenEl, reduce }) {
   // WebGL first: no context, no 3D (the CSS laptop stays).
   const probe = document.createElement('canvas')
@@ -192,7 +219,7 @@ export function startMac3d({ host, screenEl, reduce }) {
   renderer.setPixelRatio(Math.min(2, devicePixelRatio))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 1
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
@@ -207,14 +234,17 @@ export function startMac3d({ host, screenEl, reduce }) {
 
   const scene = new THREE.Scene()
   const pmrem = new THREE.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture
-  scene.environmentIntensity = 0.85
+  // A dark photo studio, not a white room: space gray metal mirrors its surroundings, and a bright room turned it silver.
+  // Two soft boxes (above and to the left), a thin strip on the right for the edges, and a faint violet bounce from
+  // the page's sky behind it.
+  scene.environment = pmrem.fromScene(studio(), 0.04).texture
+  scene.environmentIntensity = 1
 
   const camera = new THREE.PerspectiveCamera(22, 1, 10, 9000)
 
   // ——— Lights: a soft key from above left (it casts the shadow), a cool fill, and a violet rim from behind that matches
   // the page's sky. The screen's own glow falls on the keys. ———
-  const key = new THREE.DirectionalLight(0xffffff, 2.2)
+  const key = new THREE.DirectionalLight(0xfff6ee, 2.6)
   key.position.set(-70, 820, 380)
   key.castShadow = true
   key.shadow.mapSize.set(2048, 2048)
@@ -222,10 +252,10 @@ export function startMac3d({ host, screenEl, reduce }) {
   key.shadow.bias = -0.0004
   key.shadow.radius = 4
   scene.add(key)
-  const fill = new THREE.DirectionalLight(0xbfd2ff, 0.55)
+  const fill = new THREE.DirectionalLight(0xbfd2ff, 0.4)
   fill.position.set(380, 160, 260)
   scene.add(fill)
-  const rim = new THREE.DirectionalLight(0x9d86ff, 1.6)
+  const rim = new THREE.DirectionalLight(0x9d86ff, 2)
   rim.position.set(60, 40, -520)
   scene.add(rim)
   const rim2 = new THREE.DirectionalLight(0xff7ac8, 0.7)
@@ -235,9 +265,10 @@ export function startMac3d({ host, screenEl, reduce }) {
   // ——— Materials ———
   const grain = grainMaps()
   const alu = new THREE.MeshPhysicalMaterial({
-    color: 0xc9cbcf,
+    // Space gray: a dark, slightly cool aluminium (its colour is what the metal reflects).
+    color: 0x86888d,
     metalness: 1,
-    roughness: 0.42,
+    roughness: 0.46,
     roughnessMap: grain.rough,
     normalMap: grain.normal,
     normalScale: new THREE.Vector2(0.06, 0.06),
@@ -245,7 +276,8 @@ export function startMac3d({ host, screenEl, reduce }) {
     clearcoatRoughness: 0.4,
   })
   const aluEdge = alu.clone()
-  aluEdge.roughness = 0.24 // the diamond-cut edges and the trackpad's frame catch more light
+  aluEdge.roughness = 0.2 // the diamond-cut edges and the trackpad's frame catch more light
+  aluEdge.color.set(0x9a9ca1)
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.04, reflectivity: 0.6 })
   const well = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.85, metalness: 0.1 })
   const panel = new THREE.MeshBasicMaterial({ color: 0x000000 })
@@ -345,14 +377,14 @@ export function startMac3d({ host, screenEl, reduce }) {
   const tpW = 150
   const tpD = 94
   const tpZ = D / 2 - 9 - tpD / 2
-  const groove = new THREE.Mesh(new THREE.ShapeGeometry(roundedRect(tpW + 0.7, tpD + 0.7, 6.9), 16), new THREE.MeshBasicMaterial({ color: 0x6d6f74 }))
+  const groove = new THREE.Mesh(new THREE.ShapeGeometry(roundedRect(tpW + 0.7, tpD + 0.7, 6.9), 16), new THREE.MeshBasicMaterial({ color: 0x2c2d30 }))
   groove.rotation.x = -Math.PI / 2
   groove.position.set(0, top + 0.01, tpZ)
   mac.add(groove)
-  const pad = new THREE.Mesh(new THREE.ShapeGeometry(roundedRect(tpW, tpD, 6.6), 16), new THREE.MeshPhysicalMaterial({ color: 0xcfd1d5, metalness: 1, roughness: 0.36, clearcoat: 0.1, clearcoatRoughness: 0.4, normalMap: grain.normal, normalScale: new THREE.Vector2(0.02, 0.02) }))
+  const pad = new THREE.Mesh(new THREE.ShapeGeometry(roundedRect(tpW, tpD, 6.6), 16), new THREE.MeshPhysicalMaterial({ color: 0x7c7e83, metalness: 1, roughness: 0.44, clearcoat: 0.06, clearcoatRoughness: 0.6, normalMap: grain.normal, normalScale: new THREE.Vector2(0.02, 0.02) }))
   pad.rotation.x = -Math.PI / 2
   pad.position.set(0, top + 0.03, tpZ)
-  pad.receiveShadow = true
+  pad.receiveShadow = false // it sits a hair above the deck: receiving made stair-step acne from the deck's own shadow
   mac.add(pad)
   // The scoop at the front edge, where a thumb opens the lid.
   const scoop = new THREE.Mesh(new THREE.PlaneGeometry(56, 2.6), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }))
@@ -362,7 +394,7 @@ export function startMac3d({ host, screenEl, reduce }) {
   // ——— The hinge: a dark bar under the display. ———
   const hingeGeo = new THREE.CylinderGeometry(3.3, 3.3, W - 46, 24)
   hingeGeo.rotateZ(Math.PI / 2)
-  const hinge = new THREE.Mesh(hingeGeo, new THREE.MeshPhysicalMaterial({ color: 0x1b1c1f, metalness: 0.8, roughness: 0.35 }))
+  const hinge = new THREE.Mesh(hingeGeo, new THREE.MeshPhysicalMaterial({ color: 0x121315, metalness: 0.8, roughness: 0.35 }))
   hinge.position.set(0, 1.4, -D / 2 + TL + 1)
   mac.add(hinge)
 

@@ -2179,6 +2179,11 @@
   (lean −3…13°, yaw ±13°) fits the stage. Never give `.scene3d` (an ancestor of the CSS3D layer) a CSS `perspective`:
   Chromium then misses the screen when hit-testing (clicks fell through); only `.rig` (the floating notes) has one.
   Check with a Playwright Chromium using `--use-angle=swiftshader`.
+  Space gray (Dec 11): aluminium 0x86888d (roughness 0.46), lit by `studio()` (a dark gradient sphere with soft
+  emissive panels at the angles the deck and lid reflect, through PMREM; no RoomEnvironment: it made the metal look white),
+  exposure 1. The trackpad never receives shadows (it sits a hair above the deck: stair-step acne). The no-WebGL CSS laptop
+  uses the same darker greys. Floating `.sat` cards around the WebGL laptop take `--w: min(980px, 84vw)` (they inherited
+  `--w: auto` and grew wide enough to cover the screen).
 - Recording starts show in the Conversation (and Watson on the side): `startRecording(..., said)` adds a turn with the words
   heard and a `recordLive` block (`RecordLiveCard` in widgets/Recording.tsx: live clock, Pause/Resume, Stop while it runs; a
   quiet "recorded" line after); a failed start adds a ⚠︎ turn (`userWhy`). The notch's recording peek shows the time as LED

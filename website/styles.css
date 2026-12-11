@@ -319,7 +319,7 @@ kbd {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5), 0 6px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 0 3px rgba(0, 0, 0, 0.35), 0 6px 14px rgba(0, 0, 0, 0.4);
   transition: transform 0.3s var(--ease);
 }
 .works img:hover {
@@ -373,8 +373,8 @@ kbd {
   border-radius: calc(var(--w) * 0.028) calc(var(--w) * 0.028) calc(var(--w) * 0.008) calc(var(--w) * 0.008);
   background: radial-gradient(140% 80% at var(--lx, 50%) -20%, #1a1b1f, #060607 60%);
   box-shadow:
-    inset 0 0 0 calc(var(--w) * 0.0022) #c9cbd0,
-    inset 0 0 0 calc(var(--w) * 0.0034) #6d6f75,
+    inset 0 0 0 calc(var(--w) * 0.0022) #787980,
+    inset 0 0 0 calc(var(--w) * 0.0034) #41424a,
     inset 0 0 0 calc(var(--w) * 0.0046) #1b1b1e,
     inset 0 calc(var(--w) * 0.0016) calc(var(--w) * 0.002) calc(var(--w) * 0.0022) rgba(255, 255, 255, 0.35),
     0 0 0 0.5px rgba(0, 0, 0, 0.6);
@@ -393,7 +393,7 @@ kbd {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(90% 70% at var(--lx, 50%) 30%, #e4e5e9, #a5a7ad 70%, #8d8f95);
+  background: radial-gradient(90% 70% at var(--lx, 50%) 30%, #88898f, #63646b 70%, #54555d);
   transform: translateZ(calc(var(--w) * -0.012)) rotateY(180deg);
   backface-visibility: hidden;
 }
@@ -408,7 +408,7 @@ kbd {
   transform-origin: 50% 0;
   transform: rotateX(-90deg);
   border-radius: 2px;
-  background: linear-gradient(90deg, #8e9096, #e9eaee var(--lx, 50%), #8e9096);
+  background: linear-gradient(90deg, #55565e, #8b8c92 var(--lx, 50%), #55565e);
 }
 .screen {
   position: relative;
@@ -454,7 +454,7 @@ kbd {
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
     radial-gradient(70% 55% at var(--lx, 50%) var(--ly, 30%), rgba(255, 255, 255, 0.55), transparent 70%),
-    linear-gradient(180deg, #9ea0a6 0%, #c6c8cd 14%, #d9dade 55%, #cfd0d5 100%);
+    linear-gradient(180deg, #5e6067 0%, #76787f 14%, #828289 55%, #7c7c83 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.7),
     inset 0 0 0 1px rgba(0, 0, 0, 0.1),
@@ -477,7 +477,7 @@ kbd {
 .deck .side {
   content: '';
   position: absolute;
-  background: linear-gradient(180deg, #d7d8dc, #9a9ca1 55%, #6f7075);
+  background: linear-gradient(180deg, #818188, #5c5d64 55%, #42434a);
 }
 .deck::after {
   left: calc(var(--w) * 0.028);
@@ -492,7 +492,7 @@ kbd {
   top: calc(var(--w) * 0.01);
   bottom: calc(var(--w) * 0.03);
   width: calc(var(--w) * 0.016);
-  background: linear-gradient(90deg, #d2d3d7, #8f9196);
+  background: linear-gradient(90deg, #7e7e85, #55575e);
 }
 .deck .side.l {
   left: 0;
@@ -512,7 +512,7 @@ kbd {
   bottom: 0;
   height: 2%;
   border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-  background: linear-gradient(180deg, #a1a3a8, #c6c7cb);
+  background: linear-gradient(180deg, #606168, #76777d);
   box-shadow: inset 0 2px 2px rgba(0, 0, 0, 0.2);
 }
 /* The keyboard: black keycaps in a recessed well, white legends with a faint backlight. */
@@ -651,12 +651,12 @@ kbd {
   height: 38%;
   border-radius: calc(var(--w) * 0.011);
   background:
-    radial-gradient(80% 60% at var(--lx, 50%) 0%, rgba(255, 255, 255, 0.45), transparent 70%),
-    linear-gradient(180deg, #c2c4c9, #cfd0d5);
+    radial-gradient(80% 60% at var(--lx, 50%) 0%, rgba(255, 255, 255, 0.18), transparent 70%),
+    linear-gradient(180deg, #74757c, #7c7c83);
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.12),
     inset 0 1px 2px rgba(0, 0, 0, 0.1),
-    0 0.5px 0 rgba(255, 255, 255, 0.8);
+    0 0.5px 0 rgba(255, 255, 255, 0.25);
   z-index: 2;
 }
 .shadow {
@@ -1512,7 +1512,7 @@ footer {
   --ty: -7deg;
   top: 4%;
   left: auto;
-  right: -10%;
+  right: -13%;
 }
 .scene3d.gl .s-pill {
   --z: 60px;
@@ -2404,6 +2404,11 @@ footer {
 }
 .demo-pin .scene3d.gl {
   --w: auto;
+}
+/* …but the floating cards size from it (width, text): an "auto" here made them their natural, too-wide size, and the
+   3D screen cut through them. */
+.demo-pin .scene3d.gl .sat {
+  --w: min(980px, 84vw);
 }
 .demo-pin .scene3d.gl .rig {
   height: 100%;
