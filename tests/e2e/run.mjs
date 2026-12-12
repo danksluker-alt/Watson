@@ -3175,6 +3175,7 @@ await scenario('Library: hold a recording for its menu, pick several, ask about 
   // Delete asks first; Cancel leaves both.
   await win.click('.lib-selbtn.danger')
   await win.waitForSelector('.needs-you .btn.primary', { timeout: 4000 })
+  if (process.env.E2E_SHOTS !== 'off') { await sleep(900); await win.screenshot({ path: path.join(shots, '93n-needs-you.png') }) }
   assert((await win.textContent('.needs-you')).includes('2 things'), 'the OK card doesn\'t say how many')
   await winShot(win, '182-library-delete-ok')
   await win.click('.needs-you .btn:not(.primary)')

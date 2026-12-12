@@ -3599,8 +3599,9 @@ html[data-view='home'] body {
   margin: 44px 28px 0;
   padding: 14px 16px;
   border-radius: var(--r-md);
-  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.08));
-  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.55);
+  /* Warm, like every "needs your OK" (the island's amber, the wait dots), so the gold beam on it reads as one thing. */
+  background: linear-gradient(135deg, rgba(255, 196, 90, 0.1), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 0 0 0.5px rgba(255, 196, 90, 0.35);
 }
 
 .needs-you + .home-scroll {
@@ -3612,6 +3613,9 @@ html[data-view='home'] body {
   align-items: center;
   gap: 6px;
   font-weight: 700;
+}
+.needs-title svg {
+  color: rgb(255, 196, 90);
 }
 
 .needs-body {
@@ -31942,19 +31946,8 @@ button.tb-card.hg-card {
   width: 100%;
   height: 100%;
 }
-/* In a notch the top is the screen's edge: nothing draws across it. */
-.beam-layer.notch {
-  clip-path: inset(7px -40px -40px -40px);
-}
 @keyframes beam-layer-in {
   from {
     opacity: 0;
   }
-}
-/* The beam takes over from the island's own trace (working) and rim (your OK); the halo and spill stay. */
-.island:has(> .beam-layer[data-beam='working']) .light-trace {
-  display: none;
-}
-.island:has(> .beam-layer[data-beam='needs']) .light-rim {
-  opacity: 0.25 !important;
 }

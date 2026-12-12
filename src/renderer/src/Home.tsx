@@ -993,7 +993,7 @@ export function HomePage() {
             }}
           >
             {/* Watson's beam in blue while it works on what you asked here. */}
-            {s?.homeTurn && s.phase === 'thinking' && <Beam kind="thinking" radius={20} strength={0.7} />}
+            {s?.homeTurn && s.phase === 'thinking' && <Beam kind="thinking" radius={14} strength={0.7} />}
             {picked.length > 0 && (
               <span className="ask-about" title={`Watson will know you mean ${picked.map((p) => `“${p.title}”`).join(', ')}`}>
                 About: <b>{picked.length === 1 ? picked[0].title : `${picked.length} things`}</b>
