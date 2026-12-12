@@ -20,6 +20,8 @@ import * as music from './tools/music'
 import { setExecBridge } from './tools/os'
 import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
+import { CODING_DESK } from '@shared/agentRoom'
+import { partnerAtDesk } from '@shared/deskSite'
 import { history } from './history'
 import { AgentRoles } from './agentRoles'
 import { getStock } from './tools/stocks'
@@ -2035,6 +2037,9 @@ let computerWin: BrowserWindow | null = null
 let computerDesk = ''
 const isDeskHost = (w: BrowserWindow | null | undefined) => Boolean(w && !w.isDestroyed() && (w === homeWin || w === computerWin))
 function openComputer(deskId: string) {
+  // The dashboard sits at the menu bar's level (it's part of the notch), so a normal window opened from it landed behind
+  // it. It folds away first; the computer then comes up in front.
+  if (!INVISIBLE && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) homeWin.close()
   if (computerWin && !computerWin.isDestroyed()) {
     if (computerDesk === deskId) {
       if (INVISIBLE) computerWin.showInactive()
@@ -9104,6 +9109,13 @@ function registerIpc() {
   ipcMain.on('desk:back', () => deskSites.back())
   ipcMain.on('desk:reload', () => deskSites.reload())
   if (process.env.WATSON_FAKE_OS) (globalThis as Record<string, unknown>).__watsonDesk = { shown: () => deskSites.shownDesk, url: () => deskSites.current()?.getURL() ?? null, picture: async () => (await deskSites.current()?.capturePage())?.toDataURL() ?? null }
+  ipcMain.on('coding:open', (_e, id: unknown) => {
+    const key = String(id ?? '')
+    const sessions = store.state.coding?.sessions ?? []
+    const one = sessions.find((x) => key === x.id || key.startsWith(`${x.id}-`)) ?? sessions.find((x) => x.waiting) ?? sessions.find((x) => x.working)
+    if (one) openCodingApp(one)
+  })
+  ipcMain.on('desk:open', (_e, desk: unknown) => void openDesk(String(desk ?? '')))
   ipcMain.on('agent:open', (_e, agentId: unknown) => {
     const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
     const target = a?.kind === 'app' ? a.bundleId : a?.url
@@ -9945,3 +9957,63 @@ app.on('will-quit', () => {
 app.on('window-all-closed', () => {
   /* keep running in the menu bar */
 })
+
+// ---------------- The real AI tools: where your coding sessions run, and each desk's app or page ----------------
+
+/** Terminal apps, most specific first: the one running is where a command-line session lives. */
+const TERMINALS = [
+  ['iTerm2', 'com.googlecode.iterm2'],
+  ['Warp', 'dev.warp.Warp-Stable'],
+  ['Ghostty', 'com.mitchellh.ghostty'],
+  ['WezTerm', 'com.github.wez.wezterm'],
+  ['kitty', 'net.kovidgoyal.kitty'],
+  ['Alacritty', 'org.alacritty'],
+  ['Terminal', 'com.apple.Terminal'],
+] as const
+
+function runningProcesses(): Promise<string[]> {
+  return new Promise((resolve) =>
+    execFile('/bin/ps', ['-axco', 'comm'], { timeout: 3000 }, (err, out) => resolve(err ? [] : String(out).split('\n').map((x) => x.trim()))),
+  )
+}
+
+/** Brings one bundle id forward (tests record it instead). */
+function bringForward(bundleId: string) {
+  if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`app:${bundleId}`)
+  execFile('/usr/bin/open', ['-b', bundleId], () => undefined)
+}
+
+/** The app where one of your coding sessions runs comes forward, so you can answer it or see it work. */
+async function openCodingApp(s: NonNullable<UIState['coding']>['sessions'][number]) {
+  const app = s.app ?? ''
+  if (s.kind === 'claude-code' && app === 'claude-desktop') return bringForward('com.anthropic.claudefordesktop')
+  if (s.kind === 'cursor' || app.includes('cursor')) return bringForward('com.todesktop.230313mzl4w4u92')
+  if (app.includes('vscode') || s.kind === 'copilot') return bringForward('com.microsoft.VSCode')
+  if (s.kind === 'codex' && (await installedApps().catch(() => [])).some((a) => a.bundleId === 'com.openai.codex')) return bringForward('com.openai.codex')
+  // The command line: the terminal app that's running (iTerm, Warp…), else Terminal.
+  const running = await runningProcesses()
+  const term = TERMINALS.find(([name]) => running.some((r) => r === name || r.toLowerCase() === name.toLowerCase())) ?? TERMINALS[TERMINALS.length - 1]
+  bringForward(term[1])
+}
+
+/**
+ * A desk in the AI agents room, clicked: the real thing, in front. Your own coding session at that desk → the app where it
+ * runs; a personal agent sitting there → its page under the notch; else the AI's Mac app, or its website.
+ */
+async function openDesk(desk: string) {
+  const sessions = store.state.coding?.sessions ?? []
+  const mine = sessions.filter((x) => CODING_DESK[x.kind]?.id === desk)
+  const session = mine.find((x) => x.waiting) ?? mine.find((x) => x.working)
+  if (session) return openCodingApp(session)
+  const agents = withModes(getSettings().agents)
+  const partner = partnerAtDesk(desk, chosenPartners(getSettings()), agents.map((a) => a.id))
+  if (partner) return void togglePartner(partner)
+  const a = agents.find((x) => x.id === desk)
+  const target = a?.kind === 'app' ? a.bundleId : a?.url
+  if (!target) return
+  if (a?.kind === 'app') bringForward(target)
+  else if (/^https:\/\//.test(target)) {
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`agent:${target}`)
+    void shell.openExternal(target)
+  }
+}

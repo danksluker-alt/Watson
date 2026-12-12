@@ -218,3 +218,21 @@ test('the activity feed: tools as short lines, thinking, the last words, a new r
   )
   assert.equal(c.said, 'All green.')
 })
+
+test('a Claude Code question waits for you until its log moves on, and says where it runs', () => {
+  const s = newSession('claude-code', 'x1', '/tmp/x1.jsonl')
+  const t = '2026-12-11T20:00:00.000Z'
+  applyLine(s, { type: 'user', entrypoint: 'claude-desktop', cwd: '/Users/me/Watson', timestamp: t, message: { role: 'user', content: 'fix the notch' } }, 0)
+  applyLine(s, { type: 'assistant', timestamp: t, message: { id: 'm1', content: [{ type: 'tool_use', name: 'AskUserQuestion', input: { questions: [{ question: 'May I restart Watson?', options: [{ label: 'Yes, restart it' }, { label: 'Not now' }] }] } }] } }, 0)
+  assert.equal(s.app, 'claude-desktop')
+  assert.equal(s.waiting?.question, 'May I restart Watson?')
+  assert.deepEqual(s.waiting?.options, ['Yes, restart it', 'Not now'])
+  // The answer comes back as the tool's result: no longer waiting.
+  applyLine(s, { type: 'user', timestamp: t, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Yes' }] } }, 0)
+  assert.equal(s.waiting, undefined)
+  // A plan to approve waits too; other tools don't.
+  applyLine(s, { type: 'assistant', timestamp: t, message: { id: 'm2', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } }, 0)
+  assert.equal(s.waiting, undefined)
+  applyLine(s, { type: 'assistant', timestamp: t, message: { id: 'm3', content: [{ type: 'tool_use', name: 'ExitPlanMode', input: {} }] } }, 0)
+  assert.match(s.waiting?.question ?? '', /plan/)
+})

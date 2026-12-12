@@ -2326,3 +2326,13 @@
   flashed a half-faded frame from the last fold before the grow (the Conversation "blink", filmed on the M1).
   `emergeHome` sets opacity 0 before `show()` and back to 1 on IPC `home:painted` (Home sends it two animation frames
   after an `emerge`; a hidden window draws none), or after 140 ms. Not under WATSON_INVISIBLE.
+- Coding agents waiting on you: `askOf` (shared/codingAgents.ts) turns Claude Code's AskUserQuestion (first question +
+  option labels) and ExitPlanMode into `CodingSession.waiting`, cleared by the next main-thread line or an interrupt;
+  `app` = the log's `entrypoint` (claude-desktop, cli, vscode…). Published while < 2 h old (`waitingNow`). Pill note
+  `codingask-<id>-<since>` (tone attention, "Claude Code needs you" + the question) comes before the working note; a tap
+  on either (`coding:open` → `openCodingApp`) brings forward where it runs: the Claude app, Cursor/VS Code, the Codex app,
+  else the running terminal (iTerm/Warp/Ghostty…/Terminal). Never the dashboard (`pageFor` skips `coding-` keys).
+- AI desks open the real tool (`desk:open` → `openDesk`): your coding session there → its app; a personal agent there → its
+  page under the notch; else the AI's Mac app or website. Watson's own view of the desk (the computer window) is the
+  desk's corner `.desk-more` button; `openComputer` folds a visible dashboard first (it sits at the menu bar's level, so
+  the window opened behind it). e2e `openComputerWindow` clicks `.desk-more`; `__watsonOpened` records `app:<bundle>`.

@@ -4990,7 +4990,9 @@ await scenario('One conversation: every turn in one chat, no new-conversation bu
 async function openComputerWindow(win, id) {
   const opened = app.waitForEvent('window', { timeout: 10_000 })
   await win.$eval(`.desk[data-agent="${id}"]`, (el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }))
-  await win.click(`.desk[data-agent="${id}"]`)
+  // The desk itself opens the real app or site; its corner button opens Watson's view of it.
+  await win.hover(`.desk[data-agent="${id}"]`)
+  await win.click(`.desk[data-agent="${id}"] .desk-more`)
   const cw = await opened
   await cw.waitForSelector('.ag-computer.windowed .ag-monitor', { timeout: 8000 })
   return cw
@@ -7703,7 +7705,27 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
     // Esc closes its window (the key press can end with the window already gone).
     await cw.keyboard.press('Escape').catch(() => {})
     await until(async () => (cw.isClosed() ? true : null), 4000)
+    // The desk itself opens the real tool: here, the app the session runs in (its terminal, with no app named).
+    const openedBefore = (await app.evaluate(() => globalThis.__watsonOpened ?? [])).length
+    await win.click('.desk[data-agent="claude"]').catch(async () => {
+      const w2 = await openHome()
+      await w2.click('.home-dock button[aria-label="AI agents"]')
+      await w2.click('.desk[data-agent="claude"]')
+    })
+    await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).slice(openedBefore).some((x) => x.startsWith('app:')) ? true : null), 5000)
     await closeHome()
+  }
+  {
+    // It stops to ask you something: the notch says so with its question, and a tap brings the Claude app forward.
+    line({ type: 'assistant', entrypoint: 'claude-desktop', requestId: 'r1d', timestamp: at(-30_000), message: { id: 'm1d', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Should I also fix the dashboard blink?', options: [{ label: 'Yes' }, { label: 'Not now' }] }] } }] } })
+    await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.find((x) => x.project === 'Watson')?.waiting?.question === 'Should I also fix the dashboard blink?' || null, 8000)
+    await overlay.waitForSelector('.pill:has-text("needs you"), .notch-peek:has-text("Needs you")', { timeout: 6000 })
+    const openedBefore = (await app.evaluate(() => globalThis.__watsonOpened ?? [])).length
+    await overlay.click('.island')
+    await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).slice(openedBefore).includes('app:com.anthropic.claudefordesktop') ? true : null), 5000)
+    // Answered there: the note goes.
+    line({ type: 'user', timestamp: at(-20_000), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'Yes' }] } })
+    await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.waiting) ? true : null), 8000)
   }
   const before = (await spokenText()).length
   line({ type: 'assistant', requestId: 'r2', timestamp: at(0), message: { id: 'm2', stop_reason: 'end_turn', usage: { output_tokens: 40 }, content: [{ type: 'text', text: 'Fixed.' }] } })

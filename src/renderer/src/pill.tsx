@@ -285,15 +285,19 @@ const SHELF_NOTE_MS = 5000
 
 /** Coding agents the user runs themselves: one note while any works ("Claude Code · Watson"), with how long. */
 function codingItems(s: UIState, now: number): LiveItem[] {
-  const working = (s.coding?.sessions ?? []).filter((x) => x.working)
-  if (!working.length) return []
+  // One of your coding agents stopped to ask you something: that comes first, with its question; a tap opens the app
+  // where it runs (the Claude app, your terminal, your editor) so you can answer there.
+  const asking = (s.coding?.sessions ?? []).filter((x) => x.waiting).sort((a, b) => b.waiting!.since - a.waiting!.since)[0]
+  const ask: LiveItem[] = asking ? [{ key: `codingask-${asking.id}-${asking.waiting!.since}`, text: `${asking.name} needs you`, sub: short(asking.waiting!.question, 40), tone: 'attention', agents: [asking.kind === 'codex' ? 'ChatGPT' : asking.name], peek: 'Needs you' }] : []
+  const working = (s.coding?.sessions ?? []).filter((x) => x.working && x !== asking)
+  if (!working.length) return ask
   const one = working[0]
   const mins = one.startedAt ? Math.max(1, Math.round((now - one.startedAt) / 60_000)) : 0
   // What it's doing right now ("Editing pill.tsx"), else what you asked.
   const step = one.steps?.at(-1)?.text
   const sub = step && step !== 'Thinking' ? step : one.task
   const text = working.length > 1 ? `${working.length} coding agents working` : `${one.name} · ${short(one.project, 16)}${mins ? ` · ${mins} min` : ''}`
-  return [{ key: `coding-${working.map((x) => x.id).join('-')}`, text, tone: 'job', agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))], ...(sub ? { sub: short(sub, 34) } : {}) }]
+  return [...ask, { key: `coding-${working.map((x) => x.id).join('-')}`, text, tone: 'job', agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))], ...(sub ? { sub: short(sub, 34) } : {}) }]
 }
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */
@@ -401,7 +405,8 @@ export function pageFor(i: LiveItem | null): 'timer' | 'calendar' | 'shelf' | 'h
   if (i.tone === 'timer') return 'timer'
   if (i.tone === 'event') return 'calendar'
   if (i.tone === 'shelf') return 'shelf'
-  if (i.tone === 'job' && !i.key.startsWith('agenttalk-')) return 'handoffs'
+  // Your own coding agent at work opens the app where it runs instead (Overlay's tap), not the dashboard.
+  if (i.tone === 'job' && !i.key.startsWith('agenttalk-') && !i.key.startsWith('coding-')) return 'handoffs'
   if (i.tone === 'chat' && i.key.startsWith('alert-')) {
     const src = i.agents?.[0] ?? ''
     if (/\|Reminders$/i.test(src)) return 'reminders'

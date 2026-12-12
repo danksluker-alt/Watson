@@ -469,7 +469,7 @@ export type Draft = { id: number; text: string; files?: import('./files').Attach
 
 /** Coding agents the user runs themselves (main/codingAgents.ts). */
 export type CodingView = {
-  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[] }[]
+  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string }[]
   limits: Partial<Record<'claude' | 'codex', import('./codingAgents').PlanLimit[]>>
 }
 
@@ -1200,6 +1200,11 @@ export type WatsonAPI = {
   setAgents: (list: string[]) => Promise<void>
   /** An AI's computer in a window of its own (its desk's click). */
   openComputer: (desk: string) => void
+  /** A desk in the AI agents room: the real thing comes forward (the app where your session runs, the agent's own page, the
+   *  AI's Mac app or website). */
+  openDesk: (desk: string) => void
+  /** One of your coding sessions (its id, or several joined by '-'): the app where it runs comes forward. */
+  openCoding: (id: string) => void
   /** A few top headlines for Today's News widget. */
   homeNews: () => Promise<{ title: string; url: string; source: string; at: number }[]>
   /** The dashboard page's height (the window follows it). */

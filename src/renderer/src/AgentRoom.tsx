@@ -112,7 +112,7 @@ function codingState(c: CodingWork, now: number): string {
 /** A personal agent's buddy, sitting at its AI's desk (and its talk key). */
 type Mine = PartnerDoorState
 
-function DeskCard({ d, now, onOpen, links, flash, role, mine }: { d: Desk; now: number; onOpen: () => void; links?: AgentLink[]; flash?: boolean; role?: AgentRole; mine?: Mine }) {
+function DeskCard({ d, now, onOpen, onDetails, links, flash, role, mine }: { d: Desk; now: number; onOpen: () => void; onDetails: () => void; links?: AgentLink[]; flash?: boolean; role?: AgentRole; mine?: Mine }) {
   const live = LIVE_POSES.has(d.pose)
   const total = d.tokens.sent + d.tokens.received
   const code = d.fromCoding ? d.coding?.[0] : undefined
@@ -154,6 +154,30 @@ function DeskCard({ d, now, onOpen, links, flash, role, mine }: { d: Desk; now: 
             <AgentMark name={d.name} size={18} />
           </span>
         )}
+        {/* Watson's own view of this AI (its chats, requests and answers): a small corner button; the desk itself opens
+            the real app or site. */}
+        <span
+          className="desk-more"
+          role="button"
+          tabIndex={0}
+          title={`What Watson did with ${d.name}`}
+          aria-label={`What Watson did with ${d.name}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onDetails()
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return
+            e.preventDefault()
+            e.stopPropagation()
+            onDetails()
+          }}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+            <rect x="2" y="3" width="12" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M6 13.5h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>
+        </span>
       </div>
       <div className="desk-plate">
         {/* What it is to you, as a little tag on its desk: hover for the pie. */}
@@ -983,7 +1007,7 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       {(working.length > 0 || needs.length > 0 || doneToday > 0) && (
         <div className="room-summary" aria-label="The team right now">
           {needs.length > 0 && (
-            <button className="room-chip needs" onClick={() => window.watson.openComputer(needs[0].id)} title={`Open ${needs[0].name}’s computer`}>
+            <button className="room-chip needs" onClick={() => window.watson.openDesk(needs[0].id)} title={`Open ${needs[0].name}`}>
               <i /> {needs.length === 1 ? `${needs[0].name} needs you` : `${needs.length} need you`}
             </button>
           )}
@@ -1001,7 +1025,7 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
       )}
       <div className="room-floor">
         {room.map((d) => (
-          <DeskCard key={d.id} d={d} now={now} onOpen={() => window.watson.openComputer(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} mine={mineAt(d.id)} />
+          <DeskCard key={d.id} d={d} now={now} onOpen={() => window.watson.openDesk(d.id)} onDetails={() => window.watson.openComputer(d.id)} links={linksOf(d.id)} flash={flash === d.id} role={roles[d.id]} mine={mineAt(d.id)} />
         ))}
       </div>
       {teamOpen && <TeamSheet onClose={closeTeam} />}

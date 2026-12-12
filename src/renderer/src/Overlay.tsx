@@ -964,6 +964,12 @@ export function Overlay() {
     // An agent's unread message on the notch: a tap opens that agent.
     const unread = mode === 'pill' ? /^unread-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
     if (unread) return window.watson.partnerToggle(unread[1])
+    // A coding agent waiting on you: its app comes forward (the Claude app, your terminal or editor).
+    const coding = mode === 'pill' ? /^codingask-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
+    if (coding) return window.watson.openCoding(coding[1])
+    // Your coding agent at work: the same, its app comes forward.
+    const work = mode === 'pill' ? /^coding-([^-]+(?:-[^-]+)*)$/.exec(tappedNote.current?.key ?? '') : null
+    if (work) return window.watson.openCoding(work[1])
     window.watson.toggleListen()
   }
   const hold = useHoldToMove(tap, mode === 'pill', s?.pillShape !== 'notch')

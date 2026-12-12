@@ -39,6 +39,10 @@ export type CodingSession = {
   said?: string
   /** Its last message in full (≤6000 chars): what a report summarizes. Never published to the UI. */
   final?: string
+  /** It stopped to ask you something (Claude Code's AskUserQuestion, a plan to approve): until the next line in its log. */
+  waiting?: { question: string; options?: string[]; since: number }
+  /** Where it runs (Claude Code's `entrypoint`: "claude-desktop", "cli", "vscode"…): what a click opens. */
+  app?: string
 }
 
 export type Step = { at: number; text: string }
@@ -220,6 +224,7 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
     }
   }
   const end = (aborted: boolean) => {
+    if (aborted) s.waiting = undefined
     if (!s.working) return
     s.working = false
     events.push({ type: 'ended', at, aborted })
@@ -230,9 +235,12 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
       s.cwd = o.cwd
       s.project = base(o.cwd)
     }
+    if (typeof o.entrypoint === 'string') s.app = o.entrypoint
     // Subagents (sidechains) work inside the parent's turn; meta lines are bookkeeping.
     if (o.isSidechain || o.isMeta) return { events }
     const m = o.message as Record<string, unknown> | undefined
+    // Anything new in the main thread after a question means it was answered (or the turn moved on).
+    if ((o.type === 'user' || o.type === 'assistant') && m) s.waiting = undefined
     if (o.type === 'user' && m) {
       const text = promptText(m.content)
       const note = text ? systemNote(text) : null
@@ -252,7 +260,11 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
           if (!b || typeof b !== 'object') continue
           if (b.type === 'thinking') addStep(s, at, 'Thinking')
           else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) (s.said = clip(b.text, 280)), (s.final = clip(b.text, 6000))
-          else if (b.type === 'tool_use' && typeof b.name === 'string') addStep(s, at, describeTool(b.name, b.input))
+          else if (b.type === 'tool_use' && typeof b.name === 'string') {
+            addStep(s, at, describeTool(b.name, b.input))
+            const ask = askOf(b.name, b.input)
+            if (ask) s.waiting = { ...ask, since: at }
+          }
         }
       const key = `${m.id ?? ''}:${o.requestId ?? ''}`
       if (key !== ':' && !(s.seen ??= []).includes(key)) {
@@ -431,4 +443,21 @@ export function limitsNote(limits: Partial<Record<'claude' | 'codex', PlanLimit[
       )
   }
   return lines.length ? `${lines.join('; ')}. For a hand-off, prefer another AI unless the user named that one, and say why in a few words.` : ''
+}
+
+/**
+ * A tool call that stops and waits for you: Claude Code's AskUserQuestion (its first question and the answers it offers)
+ * or ExitPlanMode (a plan to approve). Anything else runs on its own.
+ */
+export function askOf(name: string, input: unknown): { question: string; options?: string[] } | null {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  if (name === 'AskUserQuestion') {
+    const q = (Array.isArray(i.questions) ? i.questions[0] : null) as Record<string, unknown> | null
+    const question = typeof q?.question === 'string' ? q.question : typeof i.question === 'string' ? i.question : ''
+    if (!question.trim()) return { question: 'It has a question for you' }
+    const options = Array.isArray(q?.options) ? (q!.options as unknown[]).map((o) => (o && typeof o === 'object' && typeof (o as { label?: unknown }).label === 'string' ? (o as { label: string }).label : typeof o === 'string' ? o : '')).filter(Boolean).slice(0, 4) : []
+    return { question: clip(question, 200), ...(options.length ? { options } : {}) }
+  }
+  if (name === 'ExitPlanMode') return { question: 'Its plan is ready for your OK' }
+  return null
 }
