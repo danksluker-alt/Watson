@@ -134,6 +134,8 @@ export type ToolHost = {
   spotifyPlay?: (query: string, kind: 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show') => Promise<string>
   /** Moves Spotify to another speaker or device by name (Spotify Connect). */
   spotifyDevice?: (name: string) => Promise<string>
+  /** Plays a request after the current song (Spotify's queue, else Watson starts it when the song ends). */
+  musicQueue?: (app: MusicApp, query: string, kind: 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show') => Promise<string>
   /** A second account of an AI website ("my work ChatGPT is train.missionary.org"): its own agent, run in the background. */
   addAccount?: (ai: string, label: string, account: string) => string
   /** The vault: what's kept (masked), remove one, or offer to read the ID documents on the shelf. */
@@ -246,7 +248,7 @@ const ShowPanelInput = z.object({ title: z.string().optional(), subtitle: z.stri
 const WeatherInput = z.object({ location: z.string().optional() })
 const StockInput = z.object({ symbol: z.string().min(1), range: z.enum(['1D', '1W', '1M', '3M', '1Y']).optional() })
 const MusicInput = z.object({
-  action: z.enum(['play', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device']),
+  action: z.enum(['play', 'queue', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device']),
   query: z.string().optional(),
   device: z.string().optional(),
   kind: z.enum(['track', 'album', 'playlist', 'artist', 'episode', 'show']).optional(),
@@ -439,7 +441,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device'] },
+          action: { type: 'string', enum: ['play', 'queue', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device'], description: 'queue = play it after the current song ("queue it", "play X next", "after this song", a yes to your own offer to queue): never starts it now' },
           device: { type: 'string', description: 'action device: the speaker or device to play on ("Daniel\'s Echo Dot", "living room TV"), Spotify only' },
           query: { type: 'string', description: 'For play: only what the user named (song, album, artist, playlist or genre); leave out to resume' },
           kind: { type: 'string', enum: ['track', 'album', 'playlist', 'artist', 'episode', 'show'], description: 'episode/show = a podcast episode or clip' },
@@ -1660,12 +1662,23 @@ export class Brain {
         }
         // Named: that app. Not named: a song goes to the default app; pause/next/resume to the one that's playing.
         const which: MusicApp = app === 'apple_music' ? 'music' : app === 'spotify' ? 'spotify' : action === 'play' && query ? settings.musicApp : await music.activeMusicApp(settings.musicApp)
+        // (queue goes to the app that's playing, like pause/next)
         const label = which === 'music' ? 'Music' : 'Spotify'
-        const a = host.activity(action === 'play' && query ? `Finding ${query} on ${label}` : `Talking to ${label}`)
+        const a = host.activity(action === 'queue' && query ? `Queueing ${query} on ${label}` : action === 'play' && query ? `Finding ${query} on ${label}` : `Talking to ${label}`)
         try {
           let result = 'Done.'
           // Pause/next/resume with no track in either app (closed, or nothing loaded): nothing happened, so say that,
           // as the quick path does, never "Done."
+          if (action === 'queue') {
+            if (!query) {
+              host.finishActivity(a, false)
+              return outcome({ tool: name, status: 'failed', what: 'queue', why: 'nothing named' }, 'Say what to queue.')
+            }
+            const said = host.musicQueue ? await host.musicQueue(which, query, kind ?? 'track') : 'Queueing works with Spotify only.'
+            const ok = /^(Queued|Up next)/.test(said)
+            host.finishActivity(a, ok)
+            return ok ? said : outcome({ tool: name, status: 'failed', what: query, why: said }, said)
+          }
           if (action !== 'now_playing' && !(action === 'play' && query)) {
             const any = (await music.nowPlaying(which).catch(() => null)) ?? (await music.nowPlaying(which === 'music' ? 'spotify' : 'music').catch(() => null))
             if (!any) {

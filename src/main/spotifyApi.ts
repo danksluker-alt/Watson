@@ -195,6 +195,20 @@ async function playOnMac(uri: string, label: string, context: boolean): Promise<
   return null
 }
 
+/** The Web API's best match for a request (null = nothing). Needs the connection. */
+export async function spotifyFind(query: string, kind: SpotifyKind): Promise<{ uri: string; context: boolean; label: string } | null> {
+  const types = kind === 'track' ? 'track,episode' : kind === 'episode' ? 'episode,track' : kind
+  const s = await api(`/search?${new URLSearchParams({ q: query, type: types, limit: '5' })}`)
+  if (!s.ok) throw new Error(playError(s.status, await s.text()))
+  return pickResult(await s.json(), kind, query)
+}
+
+/** Adds one song or episode to Spotify's own queue (after the current song). Spotify allows it only with Premium. */
+export async function spotifyQueueUri(uri: string): Promise<boolean> {
+  const r = await api(`/me/player/queue?${new URLSearchParams({ uri })}`, { method: 'POST' }).catch(() => null)
+  return Boolean(r && (r.ok || r.status === 204 || r.status === 202))
+}
+
 export async function spotifyPlay(query: string, kind: SpotifyKind): Promise<string> {
   const types = kind === 'track' ? 'track,episode' : kind === 'episode' ? 'episode,track' : kind
   const s = await api(`/search?${new URLSearchParams({ q: query, type: types, limit: '5' })}`)

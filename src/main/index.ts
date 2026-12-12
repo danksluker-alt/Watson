@@ -111,7 +111,7 @@ import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type 
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
-import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady, spotifyTransfer } from './spotifyApi'
+import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyFind, spotifyPlay, spotifyQueueUri, spotifyReady, spotifyTransfer } from './spotifyApi'
 import { matchVideo } from '@shared/video'
 import { findIds, fromLines, ID_DOC, masked, toLines, VAULT_KEYS, VAULT_LABEL, vaultKeyFor, type VaultKey } from '@shared/vault'
 import { vaultGet, vaultList, vaultRemove, vaultSet } from './vault'
@@ -956,9 +956,11 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
 
 /** Plays on Spotify: through the connection (found by the Web API, played by the hidden Mac app), else the app's own
  * search. Used by the model's music tool and by "play X" said on its own (no model call). */
-async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void): Promise<string> {
+async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void, fromQueue = false): Promise<string> {
+  // Something asked to play now replaces whatever waited to play next.
+  if (!fromQueue) clearUpNext()
   // Spotify never takes your screen: if it jumps to the front while it starts the song, your app goes back in front.
-  if (helper.ready && !process.env.WATSON_FAKE_OS) void helper.request('front.guard', { bundleId: 'com.spotify.client', seconds: 10 }, 3000).catch(() => null)
+  if (helper.ready && !process.env.WATSON_FAKE_OS) void helper.request('front.guard', { bundleId: 'com.spotify.client', seconds: 22 }, 3000).catch(() => null)
   let note = ''
   if (spotifyConnected()) {
     try {
@@ -985,6 +987,66 @@ async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: B
     return `${r}${note} Tell the user in one short sentence: Connect Spotify (one button, then allow it in Spotify) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
   }
   return r + note
+}
+
+/**
+ * "Queue it after this song": a song goes into Spotify's own queue when the connection and Premium allow it; anything
+ * else (a playlist or genre, no Premium, Apple Music) is Watson's own "up next": it waits for the current song to end
+ * (or be skipped) and then plays it, in the background like any play. One at a time; a new play or queue replaces it.
+ */
+let upNext: { app: MusicApp; query: string; kind: SpotifyKind; label: string; timer: NodeJS.Timeout | null; until: number } | null = null
+
+function clearUpNext() {
+  if (upNext?.timer) clearTimeout(upNext.timer)
+  upNext = null
+}
+
+async function queueMusic(app: MusicApp, query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void): Promise<string> {
+  let label = query
+  if (app === 'spotify' && spotifyConnected()) {
+    const hit = await spotifyFind(query, kind).catch(() => null)
+    if (hit) {
+      label = hit.label
+      if (!hit.context && !process.env.WATSON_FAKE_OS && (await spotifyQueueUri(hit.uri))) {
+        console.log('[watson] queued in Spotify')
+        return `Queued ${hit.label}: it plays after this song.`
+      }
+    }
+  }
+  const now = await music.nowPlaying(app).catch(() => null)
+  // Nothing playing: there's no "after this", so it plays now.
+  if (!now || now.state !== 'playing') {
+    const said = app === 'spotify' ? await playSpotifyNow(query, kind, addBlocks) : await music.play(app, query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
+    return /^Playing/.test(said) ? `Up next was empty, so: ${said}` : said
+  }
+  clearUpNext()
+  upNext = { app, query, kind, label, timer: null, until: Date.now() + 45 * 60_000 }
+  console.log('[watson] up next set (Watson waits for the song to end)')
+  watchUpNext(now.title)
+  return `Up next: ${label}. It starts when “${now.title}” ends.`
+}
+
+function watchUpNext(title: string) {
+  const job = upNext
+  if (!job) return
+  const check = async () => {
+    if (upNext !== job) return
+    if (Date.now() > job.until) return clearUpNext()
+    const now = await music.nowPlaying(job.app).catch(() => null)
+    if (upNext !== job) return
+    const left = now ? now.durationSec - now.positionSec : 0
+    // Skipped to another song, or the song is ending: play it now. Paused: keep waiting.
+    if (!now || now.title !== title || (now.state === 'playing' && now.durationSec > 0 && left <= 1.2)) {
+      upNext = null
+      console.log('[watson] up next: playing it now')
+      const said = await (job.app === 'spotify' ? playSpotifyNow(job.query, job.kind, () => undefined, true) : music.play(job.app, job.query, job.kind === 'episode' || job.kind === 'show' ? 'track' : job.kind, helper)).catch(() => '')
+      if (!/^Playing/.test(said)) console.log('[watson] up next did not start')
+      return
+    }
+    const wait = now.state === 'playing' && now.durationSec > 0 ? Math.min(15, Math.max(0.4, left - 1)) : 5
+    job.timer = setTimeout(() => void check(), wait * 1000)
+  }
+  void check()
 }
 
 /**
@@ -4876,6 +4938,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
     spotifyPlay: (query, kind) => playSpotifyNow(query, kind, (b) => host.addBlocks(b)),
     spotifyDevice: (name) => spotifyTransfer(name),
+    musicQueue: (app, query, kind) => queueMusic(app, query, kind, (b) => host.addBlocks(b)),
     addAccount: (ai, label, account) => {
       const r = accountAgent(getSettings().agents, ai, label, account)
       if (!r) return `Not added: ${ai} isn't one of the AIs with a website Watson knows.`

@@ -2353,3 +2353,14 @@
   signed-out chat shows with no voice button) = the call bar's Sign in (opens the agent's page); a site with no voice mode =
   `startAgentListen` (Watson's ear: words into its chat, answers read). `probeVoice` returns 'signin' then and records nothing
   (a "novoice" taken while signed out used to hide the button for good). e2e "Personal agents: the typing box…" ends with both.
+- Spotify stays out of sight: `front.guard` (helper) now runs 22 s and keeps acting (up to 6 bounces): Spotify coming to the
+  front sends you back to your app, and a Spotify that was hidden or closed is hidden again whenever it shows a window
+  (cold starts unhide themselves). A real click on Spotify (mouse held) ends it.
+- Queue: `music` action `queue` → `host.musicQueue` → `queueMusic` (index.ts): a song goes into Spotify's own queue
+  (`spotifyFind` + `spotifyQueueUri`, Premium); otherwise (playlist/genre, no Premium, Apple Music) Watson's own `upNext`
+  waits for the current song to end or be skipped (`watchUpNext`, reads position, ≤45 min) and plays it; nothing playing =
+  plays now. A new play clears it (`playSpotifyNow(…, fromQueue)`). `matchPlay` leaves "after this song"/"when this ends"
+  to the model. Never "queue" by starting it now.
+- Robotic voice: the helper waits 8 s (was 5) for a natural-voice sentence before using the Apple voice (busy Mac, e.g.
+  Spotify starting), and `looksForeign` needs 2+ other-language words outweighing twice the English ones, so song titles
+  ("La La Land") never switch to a Spanish Mac voice.

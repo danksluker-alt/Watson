@@ -1287,7 +1287,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         guard let head = queue.first else { checkIdle(); return }
         if head.neural && !audioFallback.contains(head.id) {
             guard let buf = audioReady.removeValue(forKey: head.id) else {
-                // Still being made. Never wait long: after 5 s say it with the Apple voice (a sentence takes 1–2 s to make;
+                // Still being made. Never wait long: after 8 s say it with the Apple voice (a sentence takes 1–2 s to make,
+                // up to ~6 s while the Mac is busy, e.g. Spotify starting; switching voices mid-answer sounds robotic, and
                 // 15 s of silence felt like Watson had frozen).
                 if audioWaitId == head.id, let w = audioWait, !w.isCancelled { return }
                 audioWait?.cancel()
@@ -1300,7 +1301,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                     if self.writingUtterance == nil { self.writeNext() }
                 }
                 audioWait = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
                 return
             }
             audioWait?.cancel()
@@ -4425,22 +4426,29 @@ func handle(_ msg: [String: Any]) {
         voice.gateBypass = msg["on"] as? Bool ?? false
         reply(id)
     case "front.guard":
-        // For the next few seconds, if the app (Spotify, starting a song) comes to the front, the app you were in goes
-        // back in front and the other is hidden again if it was out of sight before. Answers at once; never types.
+        // For the next few seconds Spotify (starting a song) is kept out of your way: if it comes to the front, the app you
+        // were in goes back in front, and if it was hidden or not open, any window it shows is hidden again (a cold start
+        // can unhide itself several times). A click of yours on it (mouse held) ends the guard, so it stays.
+        // Answers at once; never types.
         let bid = msg["bundleId"] as? String ?? "com.spotify.client"
-        let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 15)
+        let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 25)
         let front = NSWorkspace.shared.frontmostApplication
         let target = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
         // Hidden or not open = it goes back out of sight; a Spotify window you had open behind your app stays.
         let wasHidden = target?.isHidden ?? true
         let until = Date().addingTimeInterval(secs)
+        var bounces = 0
         func tick() {
-            let now = NSWorkspace.shared.frontmostApplication
-            if now?.bundleIdentifier == bid, let f = front, f.bundleIdentifier != bid {
-                f.activate()
-                if wasHidden { NSRunningApplication.runningApplications(withBundleIdentifier: bid).first?.hide() }
-                // Once is enough: if you click Spotify yourself afterwards, it stays.
-                return
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
+            if app?.isActive == true, NSEvent.pressedMouseButtons != 0 { return } // you clicked it: leave it
+            if let app {
+                if app.isActive, let f = front, f.bundleIdentifier != bid, bounces < 6 {
+                    bounces += 1
+                    f.activate()
+                    if wasHidden { app.hide() }
+                } else if wasHidden && !app.isHidden && !app.isActive {
+                    app.hide()
+                }
             }
             if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: tick) }
         }
