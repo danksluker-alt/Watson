@@ -5475,6 +5475,17 @@ await scenario('Hide Watson: tucked into the top of the screen, down for the hot
     await overlay.evaluate(() => window.watson.dismiss())
     await until(async () => (await state()).veiled, 3000)
     await until(async () => (await island()).op < 0.05, 2000, 50)
+    // A notification while hidden: the notch comes down softly to show it, then goes back up once it's gone.
+    await app.evaluate(({ screen }) => {
+      const d = screen.getPrimaryDisplay()
+      screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 40, y: d.workArea.y + Math.round(d.workArea.height / 2) })
+    })
+    await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
+    await helper('/notification', { key: 'hid1', desc: 'Messages', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'running 5 min late' }] })
+    await until(async () => ((await state()).alert && !(await state()).veiled ? true : null), 4000)
+    await until(async () => (await island()).op > 0.95, 2000, 50)
+    await shot('35b-hidden-notification')
+    await until(async () => (!(await state()).alert && (await state()).veiled ? true : null), 15000)
     // Show Watson: the normal pill again.
     await overlay.evaluate(() => window.watson.setHidden(false))
     await until(async () => !(await state()).veiled, 2000)

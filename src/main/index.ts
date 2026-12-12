@@ -54,7 +54,7 @@ import { resolveSite } from '@shared/webclips'
 import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
-import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
+import { atRest, between, easeDown, easeSoft, easeUp, veilBounds, type Rect } from './veil'
 import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
@@ -1658,8 +1658,13 @@ function syncVeil() {
   const s = store.state
   const want = getSettings().hidden && atRest(s) && Date.now() >= peekUntil
   if (want === s.veiled || dragging) return
+  // Something just went away while your pointer is on it (a notification you're reading): it stays down until the pointer
+  // leaves, like the hidden peek, instead of sliding up from under it.
+  if (want && !s.veiled && peekUntil === 0 && pointerNearPill()) return startPeek()
   store.set({ veiled: want })
   if (want) glideOverlay(veiledBounds(), 600, easeUp)
+  // A notification comes down softly, with no settle; everything else with its little spring.
+  else if (s.alert) glideOverlay(overlayPlacement().bounds, 620, easeSoft)
   else glideOverlay(overlayPlacement().bounds, 560, easeDown)
 }
 // After the change has reached every listener (setting state inside one would let a stale copy win).

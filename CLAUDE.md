@@ -2316,3 +2316,9 @@
   `agent` is busy (`setBusyAgents` from main.tsx: agentTalk sending/working, agentCall connecting/live → state working);
   never in test windows (`setBuddyStill(faceStill)`). With ~50+ canvases at once fabric bakes its fur on idle time, so it
   looks darker for a few seconds (only the editor/#buddies). Review: #buddies or a vite scratch page.
+- Hidden Watson and notifications: `atRest` counts `s.alert`, so a hidden notch glides down for a notification the
+  notification rules let through (`easeSoft`, 620 ms, no settle) and back up when it's gone; `syncVeil` keeps anything
+  from sliding up while the pointer is on it (`startPeek` instead). e2e: "Hide Watson" (35b-hidden-notification).
+- Linked calendars (`calendarFeeds.ts` `text`/`fetchFeed`): big private Google feeds can take 10–30 s, and the old 10 s × 2
+  limit failed every time. Now one fetch per feed at a time (`loading`), 45 s, the last good copy answers at once while a
+  new one loads, and with no copy a read waits ≤12 s. Logs say why (`HTTP n`, `timed out`, `offline`) and how long.
