@@ -651,6 +651,14 @@ export function HomePage() {
     seenLive.current.add(s.transcript)
     liveSeenAt.current = Date.now()
   }
+  // The Conversation shown anew (the tab picked, or the kept-warm panel opened again): what's already saved is drawn as it
+  // is. Before, a turn saved while the panel waited hidden rose in again on every visit (a blink of the newest lines).
+  const shownKey = `${tab}|${shape.anim.kind === 'emerge' ? 'emerge' : ''}`
+  const lastShown = useRef('')
+  if (lastShown.current !== shownKey) {
+    if (tab === 'chat') openedAt.current = Date.now()
+    lastShown.current = shownKey
+  }
   const isFresh = (t: HistoryTurn) => t.at > openedAt.current && !seenLive.current.has(t.you) && t.at > liveSeenAt.current + 3000
   // One long conversation, grouped by day; a search narrows it.
   const groups = byDay(turns)
@@ -676,7 +684,7 @@ export function HomePage() {
                     {pastBlocks(t.blocks, s?.panel?.blocks).length > 0 && (
                       <div className="turn-blocks">
                         {t.title && <div className="turn-title">{t.title}</div>}
-                        <Blocks blocks={live(pastBlocks(t.blocks, s?.panel?.blocks))} />
+                        <Blocks blocks={live(pastBlocks(t.blocks, s?.panel?.blocks))} appear={false} />
                       </div>
                     )}
                   </div>

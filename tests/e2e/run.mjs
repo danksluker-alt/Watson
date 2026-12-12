@@ -258,6 +258,7 @@ async function scenario(name, fn, { keep = false, limit = 75_000, skip = '', mot
     e.message += ` [said: ${st.spoken?.slice(-2).join(' ').slice(0, 160)}] [ui ${ui}; helper cmds: ${st.commands.slice(-14).join(',')}; last API: ${reqs.slice(-2).map((r) => r.text.slice(0, 40)).join(' | ')}]`
     results.push({ name, ok: false, ms: Date.now() - started, detail: e.message })
     console.log(`  ✗ ${name} — ${e.message}`)
+    if (process.env.E2E_TRACE) console.log(String(e.stack ?? "").split("\n").filter((l) => l.includes("run.mjs")).slice(0, 4).join("\n"))
     await overlay.screenshot({ path: path.join(shots, `FAILED-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {})
   }
 }
@@ -3140,7 +3141,26 @@ await scenario('Conversation: a question asked there never blinks when its saved
   const answer = after(1)
   assert(you.length === 0, `your words blinked: ${you.slice(0, 8).join(', ')}`)
   assert(answer.length === 0, `the answer blinked: ${answer.slice(0, 8).join(', ')}`)
-  return `${rows.length} page changes watched: your words and the answer stayed on screen through the hand-over`
+  // Back to the Conversation from another page: saved lines and cards are drawn as they are, nothing rises or fades in.
+  await goTab(win, 'Today')
+  await goTab(win, 'Conversation')
+  const faded = await win.evaluate(
+    () =>
+      new Promise((done) => {
+        const seen = []
+        const look = () => {
+          for (const el of document.querySelectorAll('.home-scroll.chat .turn, .home-scroll.chat .turn .blocks > div')) {
+            const o = Number(getComputedStyle(el).opacity)
+            if (el.classList.contains('fresh') || o < 0.99) seen.push(`${el.className || 'card'} ${o.toFixed(2)}`)
+          }
+        }
+        look()
+        let n = 0
+        const t = setInterval(() => (look(), ++n >= 8 && (clearInterval(t), done(seen))), 40)
+      }),
+  )
+  assert(faded.length === 0, `lines faded in again on returning to the Conversation: ${faded.slice(0, 5).join(', ')}`)
+  return `${rows.length} page changes watched: your words and the answer stayed on screen through the hand-over and on coming back`
 })
 
 await scenario('Record a Zoom call: both sides, and one sentence picks the summary and the place', async () => {
@@ -3560,6 +3580,11 @@ await scenario('Reminder heads-ups: a note before a reminder is due, kept on the
   const pad = (n) => String(n).padStart(2, '0')
   const at = new Date(Date.now() + 3 * 3600_000)
   const due = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+  // The sample reminders' own heads-ups (some fall within 6 hours, depending on the time of day) go first.
+  // Closed with the note's × (that one really goes: the next one is a note of its own, not "2 new").
+  await app.evaluate(() => globalThis.__watsonReminderCheck())
+  await overlay.evaluate(() => window.watson.hideAlert())
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).alert || null, 3000)
   const r = await overlay.evaluate((d) => window.watson.addTodayReminder('Return the library books', undefined, d), due)
   assert(r.ok, `couldn't add the reminder: ${JSON.stringify(r)}`)
   assert((await app.evaluate(() => globalThis.__watsonReminderCheck())) === 1, 'no heads-up 3 hours before')
@@ -3572,26 +3597,28 @@ await scenario('Reminder heads-ups: a note before a reminder is due, kept on the
   const home = await openHome()
   try {
     await goTab(home, 'Notifications')
-    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { timeout: 5000 })
-    assert(/Due in 3 hours/.test(await home.textContent('.tb-alert.rem')), 'no “Due in 3 hours” line')
+    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { timeout: 5000 }).catch(async (e) => {
+      throw new Error(`not on the Notifications page: ${(await home.textContent('.home-main').catch(() => '')).slice(0, 500)}`)
+    })
+    assert(/Due in 3 hours/.test(await home.textContent('.tb-alert.rem:has-text("Return the library books")')), 'no “Due in 3 hours” line')
     await shot('190-reminder-headsup')
     await winShot(home, '191-notifications-reminder')
     // ✓ ticks it off in Reminders, and the heads-up goes with it.
-    await home.hover('.tb-alert.rem')
-    await home.click('.tb-alert.rem .tb-alert-done')
-    await home.waitForSelector('.tb-alert.rem', { state: 'detached', timeout: 5000 })
+    await home.hover('.tb-alert.rem:has-text("Return the library books")')
+    await home.click('.tb-alert.rem:has-text("Return the library books") .tb-alert-done')
+    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { state: 'detached', timeout: 5000 })
     assert((await helper('/state')).reminderDone?.includes('Return the library books'), 'the reminder was not ticked off')
     // A second one: × on the page puts it away for good (it never comes back on the next check).
     const r2 = await overlay.evaluate((d) => window.watson.addTodayReminder('Pay the phone bill', undefined, d), due)
     assert(r2.ok, 'second reminder')
     await app.evaluate(() => globalThis.__watsonReminderCheck())
     await home.waitForSelector('.tb-alert.rem:has-text("Pay the phone bill")', { timeout: 5000 })
-    await home.hover('.tb-alert.rem')
-    await home.click('.tb-alert.rem .tb-alert-x')
-    await home.waitForSelector('.tb-alert.rem', { state: 'detached', timeout: 5000 })
+    await home.hover('.tb-alert.rem:has-text("Pay the phone bill")')
+    await home.click('.tb-alert.rem:has-text("Pay the phone bill") .tb-alert-x')
+    await home.waitForSelector('.tb-alert.rem:has-text("Pay the phone bill")', { state: 'detached', timeout: 5000 })
     await app.evaluate(() => globalThis.__watsonReminderCheck())
     await sleep(400)
-    assert(!(await home.$('.tb-alert.rem')), 'a dismissed heads-up came back')
+    assert(!(await home.$('.tb-alert.rem:has-text("Pay the phone bill")')), 'a dismissed heads-up came back')
   } finally {
     await home.close().catch(() => {})
   }
@@ -6443,7 +6470,7 @@ async function brainFacts({ learned = false } = {}) {
   if (!learned || brainTexts().some((t) => /Student at BYU \(Economics major\)/.test(t))) return
   if (!brainTexts().some((t) => /Student at BYU/.test(t))) await overlay.evaluate(() => window.watson.brainDigest())
   const p = await overlay.evaluate(() => window.watson.brain())
-  const item = (p.areas ?? []).flatMap((a) => a.items).find((i) => i.text === 'Student at BYU')
+  const item = ((p.profile ?? p).areas ?? []).flatMap((a) => a.items).find((i) => i.text === 'Student at BYU')
   if (item) await overlay.evaluate((id) => window.watson.brainEdit({ type: 'update', id, text: 'Student at BYU (Economics major)' }), item.id)
   await until(() => brainTexts().some((t) => /Student at BYU \(Economics major\)/.test(t)), 5000)
 }

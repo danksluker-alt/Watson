@@ -84,8 +84,10 @@ html[data-view='overlay'] body {
   box-shadow:
     inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
     inset 0 0 0 0.5px var(--hairline),
-    0 30px 80px rgba(0, 0, 0, 0.45),
-    0 4px 16px rgba(0, 0, 0, 0.25);
+    0 18px 40px -6px rgba(0, 0, 0, 0.5),
+    0 4px 14px rgba(0, 0, 0, 0.26);
+  /* The shadow stays inside the see-through window around the island (≈80 pt below a full panel, 40 pt to each side
+     of a pill-style one): the old 30/80 px one was cut off in a straight line there. */
 }
 
 .island[data-mode='pill'] {

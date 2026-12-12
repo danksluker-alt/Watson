@@ -77,6 +77,7 @@ const api: WatsonAPI = {
   alertIcon: (id: string) => ipcRenderer.invoke('alerts:icon', id),
   openAlert: (key: string) => ipcRenderer.send('alerts:open', key),
   dismissAlert: (key: string) => ipcRenderer.send('alerts:dismiss', key),
+  hideAlert: () => ipcRenderer.send('alert:hide'),
   alertDone: (key: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('alerts:done', key),
   muteAlerts: (id: string, muted: boolean) => ipcRenderer.send('alerts:mute', id, muted),
   todayEvents: (days) => ipcRenderer.invoke('today:events', days),

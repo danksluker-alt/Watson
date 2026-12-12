@@ -2141,13 +2141,16 @@ async function checkReminderAlerts(): Promise<number> {
 }
 /** Soon (debounced): Reminders changed or one was ticked off. */
 function recheckReminders(ms = 1500) {
+  // Tests ask for it (`__watsonReminderCheck`): on its own a heads-up note landed under whatever pill the next scenario
+  // clicked, which then opened the note instead of listening.
+  if (process.env.WATSON_FAKE_OS) return
   if (reminderCheckTimer) clearTimeout(reminderCheckTimer)
   reminderCheckTimer = setTimeout(() => {
     reminderCheckTimer = null
     void checkReminderAlerts()
   }, ms)
 }
-setInterval(() => void checkReminderAlerts(), 5 * 60_000).unref?.()
+if (!process.env.WATSON_FAKE_OS) setInterval(() => void checkReminderAlerts(), 5 * 60_000).unref?.()
 
 const shelf = new Shelf((items) => {
   const grew = shelfCount >= 0 && items.length > shelfCount
@@ -9116,6 +9119,12 @@ function registerIpc() {
     if (one) openCodingApp(one)
   })
   ipcMain.on('desk:open', (_e, desk: unknown) => void openDesk(String(desk ?? '')))
+  ipcMain.on('alert:hide', () => {
+    if (alertTimer) clearTimeout(alertTimer)
+    alertTimer = null
+    alertShown = null
+    if (store.state.alert) store.set({ alert: null })
+  })
   ipcMain.on('agent:open', (_e, agentId: unknown) => {
     const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
     const target = a?.kind === 'app' ? a.bundleId : a?.url

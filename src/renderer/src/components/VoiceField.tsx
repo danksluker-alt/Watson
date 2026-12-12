@@ -22,7 +22,7 @@ export function VoiceField({ who, className }: { who: FieldWho; tint?: string; c
     const l = levels.current
     const offs = [
       window.watson.onLevel((v) => (l.you = Math.max(l.you, Math.min(1, v * 1.8)))),
-      window.watson.onSpeakLevel((v) => (l.them = Math.max(l.them, Math.min(1, v * 1.5)))),
+      window.watson.onSpeakLevel((v) => (l.them = Math.max(l.them, Math.min(1, Math.pow(Math.max(0, v), 0.8) * 1.6)))),
       window.watson.onAgentCallLevel((c) => {
         l.you = Math.max(l.you, Math.min(1, Math.pow(Math.min(1, c.you * 5), 0.7)))
         l.them = Math.max(l.them, Math.min(1, Math.pow(Math.min(1, c.agent * 5), 0.7)))
@@ -63,7 +63,13 @@ export function VoiceField({ who, className }: { who: FieldWho; tint?: string; c
         motion={motion}
         borderRadius={radius}
         colorVariant={who === 'thinking' ? 'ocean' : 'colorful'}
-        idle={0.18}
+        idle={who === 'thinking' ? 0.18 : 0.12}
+        // A voice moves it word by word: quick to rise, quick to let go, and its colours flow sideways while someone
+        // talks (the library's defaults, 0.33 s up and 0.86 s down, only swelled and faded once per sentence).
+        attack={who === 'thinking' ? undefined : 0.07}
+        release={who === 'thinking' ? undefined : 0.24}
+        flow={who === 'thinking' ? undefined : 90}
+        reach={who === 'thinking' ? undefined : 1.6}
         paused={reduce}
         strength={0.95}
       >

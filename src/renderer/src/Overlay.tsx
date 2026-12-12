@@ -1811,7 +1811,12 @@ export function Overlay() {
                         e.stopPropagation()
                         // The minimized panel: × closes it for real (voice and all), like the panel's own ×.
                         if (shown?.min) window.watson.dismiss()
-                        else dismissLive()
+                        else {
+                          // A notification note is closed for real: a later one from the same app would otherwise join this
+                          // hidden one ("2 new") and never show.
+                          if (shown?.key.startsWith('alert-')) window.watson.hideAlert()
+                          dismissLive()
+                        }
                       }}
                       aria-label={shown?.min ? 'Close' : 'Hide this note'}
                       title={shown?.min ? 'Close' : 'Hide'}

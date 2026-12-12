@@ -224,13 +224,18 @@ export function BlockView({ block }: { block: Block }) {
   }
 }
 
-export function Blocks({ blocks }: { blocks: Block[] }) {
+/**
+ * `appear`: new cards rise in (a live answer). Saved cards (the Conversation's history, Watson on the side) are drawn as
+ * they are: they used to start invisible and fade in every time the page was shown or a live turn was swapped for its
+ * saved copy, which read as cards vanishing and coming back.
+ */
+export function Blocks({ blocks, appear = true }: { blocks: Block[]; appear?: boolean }) {
   return (
     <div className="blocks">
       {blocks.map((b, i) => (
         <motion.div
           key={`${b.type}-${i}`}
-          initial={{ opacity: 0, y: 10, scale: 0.98 }}
+          initial={appear ? { opacity: 0, y: 10, scale: 0.98 } : false}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 380, damping: 30, delay: i * 0.05 }}
           className={PINNABLE.includes(b.type) ? 'pinnable' : undefined}

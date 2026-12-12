@@ -2336,3 +2336,15 @@
   page under the notch; else the AI's Mac app or website. Watson's own view of the desk (the computer window) is the
   desk's corner `.desk-more` button; `openComputer` folds a visible dashboard first (it sits at the menu bar's level, so
   the window opened behind it). e2e `openComputerWindow` clicks `.desk-more`; `__watsonOpened` records `app:<bundle>`.
+- Conversation page never fades saved lines in: `Blocks appear={false}` for history (Home, Watson on the side; the live turn's
+  cards still rise in), and `openedAt` resets whenever the Conversation is shown anew (tab picked or the warm panel
+  emerging), so a turn saved while the panel waited hidden doesn't rise in on each visit. e2e "Conversation: a question…"
+  also checks nothing fades after Today → Conversation.
+- Speaking glow (`VoiceField`): voices use attack 0.07 s / release 0.24 s / flow 90 / reach 1.6 and a 0.8 power curve on
+  `speak:level`, so it moves word by word (the library's defaults only swelled once per sentence); thinking keeps the defaults.
+  The panel's shadow is `0 18px 40px -6px` so it stays inside the overlay window (≈80 pt below a full panel); 30/80 was cut.
+- A notification note's × (`hideAlert` → `alert:hide`) clears `alert` and `alertShown` in main: it used to hide only in the
+  renderer, and the next note from that app joined the hidden one ("2 new") and never showed.
+- Tests: reminder heads-ups run only through `__watsonReminderCheck` under WATSON_FAKE_OS (a timed one landed under the next
+  scenario's pill click). The fake helper returns reminder due dates as seconds like the real one (`dueSecs`). `E2E_TRACE=1`
+  prints the failing run.mjs lines. "Watson window: chat history" needs earlier scenarios' history (not alone).

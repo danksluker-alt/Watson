@@ -946,6 +946,8 @@ export type WatsonAPI = {
   openAlert: (key: string) => void
   /** The Notifications page's ×: off the list (a reminder's heads-up for good). */
   dismissAlert: (key: string) => void
+  /** The pill's × on a notification note: it's gone (the next one from that app starts a new note, not "2 new"). */
+  hideAlert: () => void
   /** The ✓ on a reminder's heads-up: ticks the reminder off. */
   alertDone: (key: string) => Promise<{ ok: boolean; error?: string }>
   muteAlerts: (id: string, muted: boolean) => void
