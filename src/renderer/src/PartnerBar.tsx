@@ -57,7 +57,7 @@ export function PartnerBar() {
         </button>
         <span className="pb-who">
           <span className="pb-logo">
-            {me?.look?.style === 'buddy' ? <Buddy look={me.look} size={30} agentMark={p.mark} /> : <AgentMark name={p.mark} size={22} />}
+            {me?.look?.style === 'buddy' ? <Buddy look={me.look} size={30} agentMark={p.mark} agent={me.id} /> : <AgentMark name={p.mark} size={22} />}
           </span>
           <span className="pb-name">
             {p.name}

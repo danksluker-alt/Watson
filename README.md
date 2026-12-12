@@ -351,10 +351,12 @@ or meeting name from your calendar, and the time.
     Send card (you can edit it); once you press Send it goes into the agent's own chat in the background and the answer
     comes back in the notch, like "Hey Claude". Watson picks the agent that has the account the job needs (Connections). Watson keeps what it does best: your screen and this Mac's apps.
   - **Their look:** each its real company logo (Muse has its own blue "M"), or a buddy you dress up (the dashboard card's
-    pen, or Settings → AI apps under Personal agents → Buddy): ten shapes (ball, rounded triangle, capsule, pebble, cloud,
-    blob, frog, drop, heart, bean), ten colours, four textures (plain, fuzzy, metal, 3D), seven kinds of eyes (pills,
-    slanted, dots, googly, sleepy, glasses, shades), an eye colour (or automatic) and an extra (beret, beanie, antenna,
-    bow, space helmet). It pops awake when its panel opens and hops when Watson types something in for you.
+    pen, or Settings → AI apps under Personal agents → Buddy): a little 3D bot in one of 18 types (clover, flower, star,
+    ghost, droid, cat, cloud and more), 16 colours, four finishes (fuzzy felt, glossy toy, soft, flat), eyes alone or with
+    a mouth, a hat (beret, beanie, party hat, crown), glasses (round, square, shades), headphones and a bow tie, with a
+    colour for what it wears. It rests still in the notch and gets busy while its agent works for you; on the editor's
+    stage it breathes, blinks and hops when you poke it. Buddies made before carry over as near as they go.
+    It also pops awake when its panel opens and hops when Watson types something in for you.
 - On a big external display (wider than a laptop's), the pill and circle are drawn a little bigger, up to 15%.
 
 ## Quick messages

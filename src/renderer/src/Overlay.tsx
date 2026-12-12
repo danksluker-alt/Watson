@@ -477,7 +477,7 @@ function DraftEditor({ s, dropping = false }: { s: UIState; dropping?: boolean }
                     {p.id === 'watson' ? (
                       <Mascot finish={s.faceFinish ?? 'phosphor'} mood="rest" size={18} still />
                     ) : door?.look?.style === 'buddy' ? (
-                      <Buddy look={door.look} size={24} />
+                      <Buddy look={door.look} size={24} agent={door.id} />
                     ) : (
                       <AgentMark name={door?.mark ?? p.name} size={22} />
                     )}
@@ -739,7 +739,7 @@ function PartnerDoor({ partner, size, press }: { partner: PartnerDoorState; size
     >
       {Boolean(partner.unread) && !partner.open && <span className="door-dot" key={`dot${partner.unread}`} aria-hidden />}
       <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>
-        {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={Math.round(size / 0.7)} /> : <AgentMark name={partner.mark} size={size} />}
+        {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={Math.round(size / 0.7)} agent={partner.id} /> : <AgentMark name={partner.mark} size={size} />}
       </span>
     </button>
   )

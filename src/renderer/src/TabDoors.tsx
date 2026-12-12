@@ -42,7 +42,7 @@ export function TabDoors({ agents, all, size }: { agents: PartnerDoorState[]; al
             window.watson.partnerToggle(p.id)
           }}
         >
-          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={Math.round(size / 0.7)} /> : <AgentMark name={p.mark} size={size} />}
+          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={Math.round(size / 0.7)} agent={p.id} /> : <AgentMark name={p.mark} size={size} />}
           {Boolean(p.unread) && !p.open && <span className="door-dot" aria-hidden />}
           {arrange.lifted && <span className="door-key">{i + 2}</span>}
         </motion.span>

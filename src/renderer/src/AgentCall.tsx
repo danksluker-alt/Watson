@@ -27,7 +27,7 @@ export function CallSwitch({ s, current }: { s: UIState; current: string }) {
       </button>
       {agents.map((p) => (
         <button key={p.id} className={current === p.id ? 'cs-face on' : 'cs-face'} onClick={go(p.id)} aria-label={current === p.id ? `Talking with ${p.name}` : `Talk with ${p.name} instead`} title={p.name}>
-          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} /> : <AgentMark name={p.mark} size={22} />}
+          {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} agent={p.id} /> : <AgentMark name={p.mark} size={22} />}
         </button>
       ))}
     </span>
@@ -80,7 +80,7 @@ export function AgentCallView({ s }: { s: UIState }) {
       <span className="ac-face" aria-hidden>
         <span className="ac-halo" />
         <span className="ac-ring" />
-        <span className="ac-mark">{c.look?.style === 'buddy' ? <Buddy look={c.look} size={44} /> : <AgentMark name={c.mark} size={30} />}</span>
+        <span className="ac-mark">{c.look?.style === 'buddy' ? <Buddy look={c.look} size={44} agent={c.id} /> : <AgentMark name={c.mark} size={30} />}</span>
       </span>
       <span className="ac-text">
         <b>{c.name}</b>
@@ -170,7 +170,7 @@ export function CallPicker({ s }: { s: UIState }) {
                 {who.id === 'watson' ? (
                   <Mascot finish={s.faceFinish ?? 'phosphor'} mood={on ? 'listen' : 'rest'} size={30} still />
                 ) : a?.look?.style === 'buddy' ? (
-                  <Buddy look={a.look} size={38} />
+                  <Buddy look={a.look} size={38} agent={a.id} />
                 ) : (
                   <AgentMark name={a?.mark ?? who.name} size={26} />
                 )}

@@ -2307,3 +2307,12 @@
   `.beam-layer` lies over its parent (needs `position: relative`). Website: `node scripts/website/beams.mjs` writes
   `website/beams.css` (stable ids `wb-work`/`wb-needs`/`wb-cta`); an element takes `data-beam="wb-…" data-active` plus a
   `<div data-beam-bloom>` child (the Download button is wrapped in `.cta-beam`: `.btn::after` is taken).
+- Buddies are bots (owner's pick: libraries.dev/bots = npm `bot-avatars` 0.2.2, MIT, pinned; 2D canvas, no network):
+  `BuddyLook` (shared/buddy.ts) = type (18), color, finish fabric/plastic/smooth/flat ("Fuzzy/Glossy/Soft/Flat"), face
+  eyes|mouth, hat, glasses, headphones, bowTie, accessoryColor; `cleanLook` carries old hand-drawn looks over (shape →
+  type, texture → finish, specs/shades → glasses, helmet → headphones, bow → bow tie); `withType` swaps to the new
+  type's own colour unless one was picked. `Buddy` keeps the old box (the bot is 0.76 × size; the library's own negative
+  margins let its 1.5× overscan canvas spill, so never position the canvas yourself; pointer-events off). Still unless `live` (the editor's stage, interactive) or its
+  `agent` is busy (`setBusyAgents` from main.tsx: agentTalk sending/working, agentCall connecting/live → state working);
+  never in test windows (`setBuddyStill(faceStill)`). With ~50+ canvases at once fabric bakes its fur on idle time, so it
+  looks darker for a few seconds (only the editor/#buddies). Review: #buddies or a vite scratch page.

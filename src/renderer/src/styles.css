@@ -25915,28 +25915,25 @@ button.tb-row:hover,
   }
 }
 
-/* The agent's buddy (components/Buddy.tsx): eyes glance up when you point at it; a hat tips. Transitions only. */
+/* The agent's buddy (components/Buddy.tsx): a bot-avatars canvas centred in the buddy's box; the library's own negative
+   margins let its 1.5× overscan spill past it, so only the bot's own size takes room. Only the editor's stage takes the
+   pointer. */
 .buddy {
   position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
 }
-.buddy svg {
-  overflow: visible;
+.buddy > .buddy-bot {
+  pointer-events: none;
 }
-.buddy .b-eyes,
-.buddy .b-hat {
-  transition: transform 0.28s cubic-bezier(0.3, 1.5, 0.5, 1);
-  transform-box: fill-box;
-  transform-origin: center;
+.agent-stage .buddy > .buddy-bot {
+  pointer-events: auto;
 }
-.partner-door:hover .buddy .b-eyes,
-.pp-tile:hover .buddy .b-eyes {
-  transform: translateY(-1.5px);
-}
-.partner-door:hover .buddy .b-hat {
-  transform: rotate(-8deg);
+/* The bot's body fills ~70% of the box: the badge sits on its lower right, not the box's corner. */
+.buddy > .buddy-badge {
+  right: 8%;
+  bottom: 4%;
 }
 .buddy-badge {
   position: absolute;
@@ -28550,15 +28547,10 @@ html[data-appearance='glass'] .satellite {
 .tstack.empty .tstack-add {
   margin-left: 0;
 }
-/* A buddy's body sits low in its drawing (room above for a hat): lifted so its middle lines up with the logos and the +. */
+/* A buddy's body sits a little low in its box (room above for a hat): lifted so its middle lines up with the logos. */
 .tstack-face .buddy,
 .door-mark .buddy,
 .tab-door .buddy {
-  translate: 0 -13%;
-}
-.tstack-face .buddy:not([data-extra='none']),
-.door-mark .buddy:not([data-extra='none']),
-.tab-door .buddy:not([data-extra='none']) {
   translate: 0 -6%;
 }
 

@@ -1,10 +1,11 @@
 // A personal agent, made yours: the pencil on an agent in Today's header opens this sheet. It works like Watson's face
 // editor: the agent big up top, then one group per choice, each choice a tile of the agent wearing it, saved the moment
 // it's picked (the notch, the dashboard tab and Today follow at once). First its real logo or a buddy; a buddy then has
-// its shape, colour, texture, eyes, eye colour and an extra.
+// its type, colour, finish, face, hat, glasses, headphones/bow tie and their colour. The stage's buddy is live: it
+// breathes, blinks and hops when you poke it.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Settings } from '@shared/types'
-import { BUDDY_COLORS, BUDDY_EXTRAS, BUDDY_EYE_COLORS, BUDDY_EYES, BUDDY_NAMES, BUDDY_SHAPES, BUDDY_TEXTURES, cleanLook, eyeInk, type BuddyLook } from '@shared/buddy'
+import { BUDDY_ACCESSORY_COLORS, BUDDY_COLORS, BUDDY_FACES, BUDDY_FINISHES, BUDDY_GLASSES, BUDDY_HATS, BUDDY_TYPES, cleanLook, nameOf, withType, type BuddyLook } from '@shared/buddy'
 import { partnerOf } from '@shared/partner'
 import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
@@ -32,7 +33,7 @@ export function AgentEditor({ agent, onClose }: { agent: string; onClose: () => 
       <div className="face-editor agent-editor" style={{ '--tint': p.tint } as CSSProperties}>
         <div className="face-stage agent-stage">
           <span key={hop} className={hop ? 'agent-stage-hop' : undefined}>
-            {buddy ? <Buddy look={look} size={96} /> : <AgentMark name={p.mark} size={76} />}
+            {buddy ? <Buddy look={look} size={96} live /> : <AgentMark name={p.mark} size={76} />}
           </span>
         </div>
 
@@ -49,10 +50,10 @@ export function AgentEditor({ agent, onClose }: { agent: string; onClose: () => 
 
         {buddy && (
           <>
-            <Group title="Shape">
-              {BUDDY_SHAPES.map((v) => (
-                <Tile key={v} label={BUDDY_NAMES[v]} on={look.shape === v} onPick={() => void set({ shape: v })}>
-                  {wearing({ shape: v })}
+            <Group title="Type">
+              {BUDDY_TYPES.map((v) => (
+                <Tile key={v} label={nameOf(v)} on={look.type === v} onPick={() => void set(withType(look, v))}>
+                  {wearing(withType(look, v))}
                 </Tile>
               ))}
             </Group>
@@ -61,41 +62,58 @@ export function AgentEditor({ agent, onClose }: { agent: string; onClose: () => 
                 <button key={c} role="radio" aria-checked={look.color === c} aria-label={c} title={c} className={`ae-swatch${look.color === c ? ' on' : ''}`} style={{ background: c }} onClick={() => void set({ color: c })} />
               ))}
             </Group>
-            <Group title="Texture">
-              {BUDDY_TEXTURES.map((v) => (
-                <Tile key={v} label={BUDDY_NAMES[v]} on={look.texture === v} onPick={() => void set({ texture: v })}>
-                  {wearing({ texture: v })}
+            <Group title="Finish">
+              {BUDDY_FINISHES.map((v) => (
+                <Tile key={v} label={nameOf(v)} on={look.finish === v} onPick={() => void set({ finish: v })}>
+                  {wearing({ finish: v })}
                 </Tile>
               ))}
             </Group>
-            <Group title="Eyes">
-              {BUDDY_EYES.map((v) => (
-                <Tile key={v} label={BUDDY_NAMES[v]} on={look.eyes === v} onPick={() => void set({ eyes: v })}>
-                  {wearing({ eyes: v })}
+            <Group title="Face">
+              {BUDDY_FACES.map((v) => (
+                <Tile key={v} label={nameOf(v)} on={look.face === v} onPick={() => void set({ face: v })}>
+                  {wearing({ face: v })}
                 </Tile>
               ))}
             </Group>
-            <Group title="Eye colour" swatches>
-              {BUDDY_EYE_COLORS.map((c) => (
-                <button
-                  key={c}
-                  role="radio"
-                  aria-checked={look.eyeColor === c}
-                  aria-label={c === 'auto' ? 'Automatic' : c}
-                  title={c === 'auto' ? 'Automatic' : c}
-                  className={`ae-swatch${look.eyeColor === c ? ' on' : ''}`}
-                  style={{ background: c === 'auto' ? `linear-gradient(135deg, ${look.color} 50%, ${eyeInk({ ...look, eyeColor: 'auto' })} 50%)` : c }}
-                  onClick={() => void set({ eyeColor: c })}
-                />
-              ))}
-            </Group>
-            <Group title="Extra">
-              {BUDDY_EXTRAS.map((v) => (
-                <Tile key={v} label={BUDDY_NAMES[v]} on={look.extra === v} onPick={() => void set({ extra: v })}>
-                  {wearing({ extra: v })}
+            <Group title="Hat">
+              {BUDDY_HATS.map((v) => (
+                <Tile key={v} label={nameOf(v)} on={look.hat === v} onPick={() => void set({ hat: v })}>
+                  {wearing({ hat: v })}
                 </Tile>
               ))}
             </Group>
+            <Group title="Glasses">
+              {BUDDY_GLASSES.map((v) => (
+                <Tile key={v} label={nameOf(v, true)} on={look.glasses === v} onPick={() => void set({ glasses: v })}>
+                  {wearing({ glasses: v })}
+                </Tile>
+              ))}
+            </Group>
+            <Group title="Extras" multi>
+              <Tile label="Headphones" on={look.headphones} onPick={() => void set({ headphones: !look.headphones })} check>
+                {wearing({ headphones: true })}
+              </Tile>
+              <Tile label="Bow tie" on={look.bowTie} onPick={() => void set({ bowTie: !look.bowTie })} check>
+                {wearing({ bowTie: true })}
+              </Tile>
+            </Group>
+            {(look.hat !== 'none' || look.glasses !== 'none' || look.headphones || look.bowTie) && (
+              <Group title="What it wears" swatches>
+                {BUDDY_ACCESSORY_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    role="radio"
+                    aria-checked={look.accessoryColor === c}
+                    aria-label={c === 'auto' ? 'Automatic' : c}
+                    title={c === 'auto' ? 'Automatic' : c}
+                    className={`ae-swatch${c === 'auto' ? ' auto' : ''}${look.accessoryColor === c ? ' on' : ''}`}
+                    style={{ background: c === 'auto' ? `conic-gradient(#E5484D, #FFC21A, #2FCB7A, #3B82F6, #9A62FF, #E5484D)` : c }}
+                    onClick={() => void set({ accessoryColor: c })}
+                  />
+                ))}
+              </Group>
+            )}
           </>
         )}
       </div>
@@ -103,20 +121,20 @@ export function AgentEditor({ agent, onClose }: { agent: string; onClose: () => 
   )
 }
 
-function Group({ title, swatches, children }: { title: string; swatches?: boolean; children: ReactNode }) {
+function Group({ title, swatches, multi, children }: { title: string; swatches?: boolean; multi?: boolean; children: ReactNode }) {
   return (
     <section className="fe-group" aria-label={title}>
       <h4>{title}</h4>
-      <div className={swatches ? 'ae-swatches' : 'fe-tiles'} role="radiogroup" aria-label={title}>
+      <div className={swatches ? 'ae-swatches' : 'fe-tiles'} role={multi ? 'group' : 'radiogroup'} aria-label={title}>
         {children}
       </div>
     </section>
   )
 }
 
-function Tile({ label, on, wide, onPick, children }: { label: string; on: boolean; wide?: boolean; onPick: () => void; children: ReactNode }) {
+function Tile({ label, on, wide, check, onPick, children }: { label: string; on: boolean; wide?: boolean; check?: boolean; onPick: () => void; children: ReactNode }) {
   return (
-    <button className={`fe-tile${on ? ' on' : ''}${wide ? ' ae-wide' : ''}`} role="radio" aria-checked={on} aria-label={label} title={label} onClick={onPick}>
+    <button className={`fe-tile${on ? ' on' : ''}${wide ? ' ae-wide' : ''}`} role={check ? 'checkbox' : 'radio'} aria-checked={on} aria-label={label} title={label} onClick={onPick}>
       {children}
     </button>
   )

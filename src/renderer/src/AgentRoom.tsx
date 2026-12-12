@@ -144,7 +144,7 @@ function DeskCard({ d, now, onOpen, links, flash, role, mine }: { d: Desk; now: 
         <Worker pose={d.pose} activity={d.activity} look={lookOf(d.id, d.name)} live={live} now={now} done={d.today} />
         {mine?.look && (
           <span className="desk-buddy" title={`${mine.name}, your personal agent${mine.key ? ` · ${mine.key} to talk` : ''}`}>
-            <Buddy look={mine.look} size={54} />
+            <Buddy look={mine.look} size={54} agent={mine.id} />
             <i className="desk-buddy-shadow" aria-hidden />
           </span>
         )}
@@ -698,7 +698,7 @@ function Computer({
           <span className="ag-title">{d.name}</span>
           {mine?.look ? (
             <span className="ag-buddy" title={`${mine.name}, your personal agent${mine.key ? ` · ${mine.key} to talk` : ''}`}>
-              <Buddy look={mine.look} size={24} />
+              <Buddy look={mine.look} size={24} agent={mine.id} />
               {mine.key && <kbd className="pa-key">{mine.key}</kbd>}
             </span>
           ) : (

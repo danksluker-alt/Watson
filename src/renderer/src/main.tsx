@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './design.css'
 import './styles.css'
 import { setFaceLook } from './faceLook'
+import { setBuddyStill, setBusyAgents } from './components/Buddy'
 import { holidayHat } from '@shared/delight'
 import type { FaceExtra, FaceHat, FaceShell } from '@shared/types'
 
@@ -13,8 +14,10 @@ const view = hash === 'workers' ? 'workers' : hash === 'buddies' ? 'buddies' : h
 document.documentElement.dataset.view = view
 
 // The look chosen in Settings (accent colour, glass or dark) applies to every Watson window.
-const applyLook = (st: { accent?: string; appearance?: string; faceShell?: string; faceHat?: string; faceExtras?: string[]; delight?: boolean; faceStill?: boolean } | null) => {
+const applyLook = (st: { agentTalk?: { id: string; step: string } | null; agentCall?: { id: string; step: string } | null; accent?: string; appearance?: string; faceShell?: string; faceHat?: string; faceExtras?: string[]; delight?: boolean; faceStill?: boolean } | null) => {
   if (!st) return
+  setBuddyStill(!!st.faceStill)
+  setBusyAgents([st.agentTalk && ['sending', 'working'].includes(st.agentTalk.step) ? st.agentTalk.id : '', st.agentCall && ['connecting', 'live'].includes(st.agentCall.step) ? st.agentCall.id : ''].filter(Boolean))
   const de = document.documentElement
   if (st.accent) de.dataset.accent = st.accent
   if (st.appearance) de.dataset.appearance = st.appearance

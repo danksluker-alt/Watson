@@ -2243,7 +2243,10 @@ async function partnerDoors() {
   await until(async () => (!(await open()).watson ? true : null), 4000)
   // Dressed up: the agent as a buddy (a green frog with glasses and a beret) instead of its logo.
   await overlay.evaluate(() => window.watson.setSettings({ partnerLooks: { chatgpt: { style: 'buddy', shape: 'frog', color: '#93DB3A', eyes: 'specs', extra: 'beret' } } }))
-  await overlay.waitForSelector('.island.notch .partner-door .buddy', { timeout: 3000 })
+  // An old hand-drawn look (shape/eyes/extra) is carried over to a bot (alien, round glasses, a beret). Polled, not
+  // waitForSelector: that waits on animation frames, which a resting test window that draws nothing never gives.
+  await until(async () => ((await overlay.$('.island.notch .partner-door .buddy[aria-label="Fuzzy alien with beret, round glasses"]')) ? true : null), 3000)
+
   await shot('162-partner-buddy')
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'circle', partnerAgents: [], partnerLooks: {} }))
   await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).partners?.length ? true : null), 3000)
@@ -2457,13 +2460,13 @@ async function agentNews() {
   // Move ChatGPT closer to Watson: the order is the settings' order.
   await home.click('.pa-card:has(b:text-is("ChatGPT")) button[aria-label^="Move ChatGPT closer"]')
   await until(async () => (JSON.stringify((await state()).partners.map((p) => p.id)) === '["chatgpt","duet"]' ? true : null), 4000)
-  // Its look opens in place: the company logo or a buddy; a buddy has shapes, textures and eye colours.
+  // Its look opens in place: the company logo or a buddy; a buddy has types, finishes and faces.
   await home.click('.pa-card:has(b:text-is("ChatGPT")) button[aria-label^="Change how"]')
   await home.click('.pa-look .be-pick button:has-text("Buddy")', { timeout: 10000 })
-  for (const row of ['Shape', 'Texture', 'Eye colour']) await home.waitForSelector(`.pa-look .be-row[data-label="${row}"]`, { timeout: 8000 })
-  await home.click('.pa-look .be-row[data-label="Texture"] button >> nth=2', { timeout: 10000 })
-  await until(async () => ((await state()).partners.find((p) => p.id === 'chatgpt')?.look?.texture === 'metal' ? true : null), 4000)
-  await home.waitForSelector('.pa-card:has(b:text-is("ChatGPT")) .pa-face [data-texture="metal"]', { timeout: 6000 })
+  for (const row of ['Type', 'Finish', 'Face']) await home.waitForSelector(`.pa-look .be-row[data-label="${row}"]`, { timeout: 8000 })
+  await home.click('.pa-look .be-row[data-label="Finish"] button >> nth=1', { timeout: 10000 })
+  await until(async () => ((await state()).partners.find((p) => p.id === 'chatgpt')?.look?.finish === 'plastic' ? true : null), 4000)
+  await home.waitForSelector('.pa-card:has(b:text-is("ChatGPT")) .pa-face .buddy[aria-label^="Glossy"]', { timeout: 6000 })
   await sleep(500)
   await winShot(home, '170-dashboard-personal-agents')
   // Today: the agents sit together opposite Watson, in their order (each with its key); one tap opens that agent and puts
@@ -2494,14 +2497,19 @@ async function agentNews() {
   await home.waitForSelector('.agent-editor .agent-stage', { timeout: 4000 })
   await home.click('.agent-editor .fe-tile[aria-label="Buddy"]')
   await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.look?.style === 'buddy' ? true : null), 4000)
-  await home.waitForSelector('.agent-editor .fe-group[aria-label="Shape"] .fe-tile', { timeout: 4000 })
-  await home.click('.agent-editor .fe-group[aria-label="Shape"] .fe-tile >> nth=2')
-  await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.look?.shape ? true : null), 4000)
+  await home.waitForSelector('.agent-editor .fe-group[aria-label="Type"] .fe-tile', { timeout: 4000 })
+  await home.click('.agent-editor .fe-group[aria-label="Type"] .fe-tile >> nth=2')
+  await until(async () => ((await state()).partners.find((p) => p.id === 'duet')?.look?.type === 'triangle' ? true : null), 4000)
   await sleep(400)
   await winShot(home, '170c-agent-editor')
   await home.keyboard.press('Escape')
   await until(async () => (!(await home.$('.agent-editor')) ? true : null), 3000)
-  const ring = await home.evaluate(() => getComputedStyle(document.querySelector('.tstack-slot:has([aria-label^="Open Claude Duet"]) .tstack-face')).boxShadow)
+  // The face fades from a logo's shadow to none (a transition, slow in throttled test windows).
+  let ring = ''
+  await until(async () => {
+    ring = await home.evaluate(() => getComputedStyle(document.querySelector('.tstack-slot:has([aria-label^="Open Claude Duet"]) .tstack-face')).boxShadow)
+    return ring === 'none' ? true : null
+  }, 4000).catch(() => {})
   assert(ring === 'none', `a buddy has a ring: ${ring}`)
   await winShot(home, '170b-today-team')
   // The click folds the dashboard at once (the page may be gone before the click call returns).
