@@ -5592,7 +5592,22 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   if (ac.signal.aborted) return
   if (mode === 'voice') {
     if (!speakingActive) afterSpeech()
-  } else goIdle()
+  } else {
+    goIdle()
+    // Typed "play / pause / queue …" that worked: the notch itself is the answer (the song, its cover and controls), so
+    // the panel folds back after a moment instead of sitting open.
+    const t = brain.lastTurn
+    if (t.ok && t.tools.length && t.tools.every((x) => x === 'music')) foldMusicAnswer()
+  }
+}
+
+/** Folds a music-only answer back into the notch (unless you're pointing at it or something else came up). */
+function foldMusicAnswer() {
+  const panel = store.state.panel
+  setTimeout(() => {
+    if (hovered || store.state.panel !== panel || store.state.phase !== 'idle' || store.state.confirm || activeDraft() || waitsForUser()) return
+    store.set({ panel: null, reply: '', expanded: false, activity: [] })
+  }, 2600)
 }
 
 // ---------------- Looking at the screen (read only) ----------------
@@ -6177,7 +6192,9 @@ async function submitDraft(text: string, target: string) {
     droppedForTurn = files
     const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
     if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
-    return handleUtterance(t, helper.ready ? 'voice' : 'text')
+    // Sent from the box (typed, or dictated and reviewed there): the answer is written, not spoken. Only live talk
+    // talks back.
+    return handleUtterance(t, 'text')
   }
   if (target === 'insert') {
     const to = store.state.insertTarget

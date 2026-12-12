@@ -497,12 +497,11 @@ await scenario('Click opens dictation: nothing is sent until Send', async () => 
     await shot('01c-dictation')
     await overlay.click('.send-btn')
     await overlay.waitForSelector('.weather', { timeout: 10_000 })
-    await until(async () => (await spokenText()).includes('Lisbon'), 10_000)
-    await until(async () => !(await helper('/state')).speaking, 15_000)
-    await sleep(800)
-    // A dictated request gets its answer, and then the mic stays off.
+    await sleep(1500)
+    // Sent from the box: the answer is written, not spoken (only live talk talks back), and the mic stays off.
+    assert(!(await spokenText()).includes('Lisbon'), 'a request sent from the box was spoken')
     assert(!(await helper('/state')).listening, 'listened to the room after a dictated request')
-    return 'words shown to edit, nothing sent until Send; answered; no follow-up listening'
+    return 'words shown to edit, nothing sent until Send; answered on screen, not spoken; no follow-up listening'
   } finally {
     await setMode('live')
   }

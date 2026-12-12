@@ -1271,6 +1271,8 @@ function planContent(result: string | Anthropic.Beta.BetaToolResultBlockParam['c
 // ---------------- The brain ----------------
 
 export class Brain {
+  /** The tools the last answer used and whether every action went through (index.ts folds a music-only answer into the notch). */
+  lastTurn: { tools: string[]; ok: boolean } = { tools: [], ok: true }
   private client: Anthropic | null = null
   private clientKey: string | null = null
   private history: Msg[] = []
@@ -1566,6 +1568,7 @@ export class Brain {
     if (outcomes.length) console.log(`[watson] outcomes: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)
 
     console.log(`[watson] answered (${model === SONNET ? 'Sonnet' : 'Haiku'}, ${mode(opts.spoken)}) in ${((Date.now() - started) / 1000).toFixed(1)} s, tools: ${toolsUsed.join(', ') || 'none'}`)
+    this.lastTurn = { tools: [...new Set(toolsUsed)], ok: !outcomes.some((o) => o.status !== 'done') }
     if (isSilent(finalText)) {
       console.log('[watson] stayed quiet: not meant for Watson')
       return SILENT
