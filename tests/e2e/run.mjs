@@ -2430,7 +2430,10 @@ async function agentNews() {
   assert(((await state()).partners.find((p) => p.id === 'duet')?.unread ?? 0) >= 1, 'no unread count for Duet')
   // (Here the note shows in full, as when hovered: the name, then what it said, without its name twice.)
   await until(async () => (!(await state()).agentNote ? true : null), 14000)
-  await overlay.waitForSelector('.island .pill-label.unread .unread-mark .unread-badge', { timeout: 6000 })
+  await overlay.waitForSelector('.island .pill-label.unread .unread-mark .unread-badge', { timeout: 6000 }).catch(async () => {
+    const x = await state()
+    throw new Error(`no unread note on the pill: "${await overlay.textContent('.island').catch(() => '')}" alert ${JSON.stringify(x.alert)} news ${JSON.stringify(x.news)} coding ${x.coding?.sessions?.length ?? 0} np ${JSON.stringify(x.nowPlaying)} partners ${JSON.stringify(x.partners?.map((p) => [p.id, p.unread]))}`)
+  })
   await sleep(900)
   const unreadText = (await overlay.textContent('.island .pill-label.unread')) ?? ''
   assert(/^Claude Duet\s*Answered$/.test(unreadText.trim()), `unread note says ${unreadText}`)
@@ -2785,6 +2788,29 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.waitForSelector('.composer textarea', { timeout: 5000 })
     await overlay.evaluate(() => globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     await until(async () => !(await overlay.$('.composer textarea')), 3000)
+    {
+      // Its site signed out ("Log in", no voice mode): the live button stays, and a tap asks you to sign in.
+      const st = () => overlay.evaluate(() => window.watson.getState())
+      const run = (js) => app.evaluate((_e, js) => globalThis.__watsonPartner.run('duet', js), js)
+      await run("document.querySelector('#talk').style.display = 'none'; const b = document.createElement('button'); b.id = 'login'; b.textContent = 'Log in'; document.body.append(b)")
+      await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
+      const out = await until(async () => ((await st()).agentCall?.step === 'failed' ? (await st()).agentCall : null), 15_000)
+      assert(/sign in/i.test(out.why ?? ''), `a signed-out site: ${JSON.stringify(out)}`)
+      await overlay.waitForSelector('.agent-call .ac-btn:has-text("Sign in")', { timeout: 3000 })
+      await overlay.evaluate(() => window.watson.agentCall('end'))
+      await until(async () => !(await st()).agentCall || null, 4000)
+      // Signed in, but no voice mode on its site: the tap still talks, through Watson's ear (words into its chat, answers read).
+      await run("document.querySelector('#login').remove()")
+      await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
+      const ear = await until(async () => {
+        const x = await st()
+        return x.agentTalk?.id === 'duet' && x.agentTalk.step === 'listening' && !x.agentCall ? x : null
+      }, 15_000)
+      assert(ear, 'no voice mode was a dead end')
+      await overlay.evaluate(() => window.watson.cancel())
+      await until(async () => (await st()).phase === 'idle' || null, 5000).catch(() => {})
+      await run("document.querySelector('#talk').style.display = ''")
+    }
     return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; a dropped screenshot went into Claude Duet’s chat as a real picture with "Solve problem 2" and its answer came back; Watson handed "Explain how derivatives work" to ChatGPT word for word and its answer came back; Esc closed the box'
   } finally {
     await overlay.evaluate(() => window.watson.agentCall('end')).catch(() => {})

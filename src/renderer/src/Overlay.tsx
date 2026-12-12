@@ -606,7 +606,8 @@ function DraftEditor({ s, dropping = false }: { s: UIState; dropping?: boolean }
                 >
                   <Mic size={15} />
                 </button>
-                {(!agentTo || s.agentVoice?.[agentTo.id] === true) && (
+                {/* Always there for an agent: a tap signs in first when needed, or talks through Watson when its site has no voice mode. */}
+                {(
                   <button
                     className="tool live"
                     onClick={() => (agentTo ? window.watson.agentCall('start', agentTo.id) : window.watson.talkLive(to === 'watson' ? text : ''))}
@@ -1031,7 +1032,7 @@ export function Overlay() {
     if (pillHovered) window.watson.prewarmHome?.()
   }, [pillHovered])
   if (!s) return null
-  const liveSwitchable = (s.partners ?? []).some((p) => s.agentVoice?.[p.id] !== false)
+  const liveSwitchable = (s.partners ?? []).length > 0
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
   const waitingCount = (s.asks ?? []).filter((a) => a.state === 'open').length

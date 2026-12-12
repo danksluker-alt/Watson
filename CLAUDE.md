@@ -2348,3 +2348,8 @@
 - Tests: reminder heads-ups run only through `__watsonReminderCheck` under WATSON_FAKE_OS (a timed one landed under the next
   scenario's pill click). The fake helper returns reminder due dates as seconds like the real one (`dueSecs`). `E2E_TRACE=1`
   prints the failing run.mjs lines. "Watson window: chat history" needs earlier scenarios' history (not alone).
+- Agents' live button is always there (composer `.tool.live`, call picker, `CallSwitch`): `startAgentCall` decides. Signed out
+  (cookie check, or the page's `signedOut()` in VOICE_LABEL: a visible "Log in"/"Sign in"/"Sign up" control, which ChatGPT's
+  signed-out chat shows with no voice button) = the call bar's Sign in (opens the agent's page); a site with no voice mode =
+  `startAgentListen` (Watson's ear: words into its chat, answers read). `probeVoice` returns 'signin' then and records nothing
+  (a "novoice" taken while signed out used to hide the button for good). e2e "Personal agents: the typing box…" ends with both.

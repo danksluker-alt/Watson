@@ -2775,7 +2775,14 @@ async function startAgentCall(id: PartnerId) {
   // Hung up while it was connecting: the hidden page's voice mode (and its mic) stops too.
   if (r.ok && store.state.agentCall?.at !== at) return void partnerPanel.endCall()
   if (!r.ok) {
-    if (r.why === 'novoice') noteVoice(id, false)
+    if (r.why === 'novoice') {
+      // Signed in, but its site has no voice mode here: still a conversation. Watson listens, your words go into its
+      // chat and its answers are read aloud (the notch's ear), rather than a dead end.
+      noteVoice(id, false)
+      if (store.state.agentCall?.at === at) store.set({ agentCall: null })
+      console.log('[watson] agent call: no voice mode on its site, talking through Watson instead')
+      return void startAgentListen(id)
+    }
     fail(r.why)
   }
 }
@@ -2847,7 +2854,7 @@ function callWith(id: string) {
   if (getSettings().liveAgent !== id) setSettings({ liveAgent: id })
   console.log(`[watson] live button calls ${id === 'watson' ? 'Watson' : 'an agent'}`)
   if (id !== 'watson') {
-    if (store.state.agentVoice?.[id] === false) return void startAgentListen(id as PartnerId)
+    // The call itself signs in first or falls back to Watson's ear (a "no voice mode" noted while signed out was stale).
     return void startAgentCall(id as PartnerId)
   }
   goLive('')
@@ -2935,8 +2942,7 @@ function onHubKey(id: 'watson' | PartnerId) {
   if (store.state.agentCall?.id === id) return void endAgentCall()
   // Its ear is open (a site with no voice mode): the key again closes it.
   if (agentListen === id && store.state.phase === 'listening') return stopListening(true)
-  // A site with no voice mode: the key gives the notch's ear to that agent instead (your words go into its chat).
-  if (store.state.agentVoice?.[id] === false) return void startAgentListen(id)
+  // A site with no voice mode: the call gives the notch's ear to that agent instead (your words go into its chat).
   void startAgentCall(id)
 }
 

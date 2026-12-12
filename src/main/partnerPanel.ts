@@ -1108,7 +1108,7 @@ export class PartnerPanel {
    * Loads the agent's page hidden (so a call or a question starts fast) and looks for its own voice-mode button without
    * pressing it: 'voice' = it has one, 'novoice' = its site has none, 'nobox' = no chat at all (signed out).
    */
-  async probeVoice(p: Partner): Promise<'voice' | 'novoice' | 'nobox' | 'gone'> {
+  async probeVoice(p: Partner): Promise<'voice' | 'novoice' | 'nobox' | 'signin' | 'gone'> {
     const win = this.ensureWin(p)
     if (!win.isVisible()) {
       const [w, h] = win.getContentSize()
@@ -1132,7 +1132,7 @@ export class PartnerPanel {
       await new Promise((r) => setTimeout(r, 500))
     }
     if (this.pages.get(p.id) === pg && !pg.asking && !this.looking(p.id)) this.dropLater(p.id)
-    return got === 'voice' || got === 'nobox' ? got : 'novoice'
+    return got === 'voice' || got === 'nobox' || got === 'signin' ? got : 'novoice'
   }
 
   /** Hangs up: the site's own end button, then every mic track stops and the page loses the mic. */
@@ -1260,6 +1260,8 @@ const VOICE_PREP = `(() => {
 const VOICE_LABEL = `const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
   const label = (el) => ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.getAttribute('data-testid') || '')).toLowerCase()
   const buttons = () => [...document.querySelectorAll('button,[role="button"]')].filter(vis)
+  // The site's signed-out view (ChatGPT shows a chat box but "Log in" / "Sign up" and no voice mode): not "no voice mode".
+  const signedOut = () => [...document.querySelectorAll('button,a,[role="button"]')].filter(vis).some((b) => /^(log ?in|sign ?in|sign ?up( for free)?|get started)$/i.test((b.textContent || '').trim()))
   const END = /(end|stop|exit|leave|hang ?up|close)[ -]?(the )?(voice|call|conversation)|voice[- ]?mode[- ]?(end|stop|exit)|^\\s*end\\s*$|hang ?up/`
 
 /** The site's own voice-mode button, pressed (never a dictation or "transcribe" button). 'nobox': no chat at all (signed out). */
@@ -1268,7 +1270,7 @@ const VOICE_START = `(() => {
   const box = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]')
   const all = buttons()
   const want = all.find((b) => { const l = label(b); return /(speech-button|voice[- ]?mode|start voice|use voice|enter voice|voice chat|talk (to|with)|start (a )?call|voice conversation)/.test(l) && !/(dictat|transcri|end|stop|exit|close)/.test(l) })
-  if (!want) return box ? 'nobutton' : 'nobox'
+  if (!want) return box && !signedOut() ? 'nobutton' : 'nobox'
   const W = window.__wv
   W.on = true; W.pcs = []; W.pcSeen = false; W.endSeen = false
   want.click()
@@ -1280,7 +1282,7 @@ const VOICE_FIND = `(() => {
   ${VOICE_LABEL}
   const box = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]')
   const has = buttons().some((b) => { const l = label(b); return /(speech-button|voice[- ]?mode|start voice|use voice|enter voice|voice chat|talk (to|with)|start (a )?call|voice conversation)/.test(l) && !/(dictat|transcri|end|stop|exit|close)/.test(l) })
-  return has ? 'voice' : box ? 'novoice' : 'nobox'
+  return has ? 'voice' : signedOut() ? 'signin' : box ? 'novoice' : 'nobox'
 })()`
 
 /** In a call: the site shows a control that ends it, or the mic it opened for the call is still live. */
