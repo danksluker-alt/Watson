@@ -596,6 +596,22 @@ function emergeHome(win: BrowserWindow, show: () => void) {
     ipcMain.removeListener('home:emerging', ready)
     if (shown || win.isDestroyed()) return
     shown = true
+    // A window that was hidden keeps its last picture, and macOS shows that until the page draws again: the dashboard
+    // flashed a half-faded frame from its last fold, vanished, then grew out (the Conversation "blink"). It stays
+    // see-through until the page reports a freshly drawn frame (two animation frames after it's on screen).
+    if (!INVISIBLE) {
+      win.setOpacity(0)
+      const painted = (e: Electron.IpcMainEvent) => {
+        if (e.sender !== win.webContents) return
+        reveal()
+      }
+      const reveal = () => {
+        ipcMain.removeListener('home:painted', painted)
+        if (!win.isDestroyed()) win.setOpacity(1)
+      }
+      ipcMain.on('home:painted', painted)
+      setTimeout(reveal, 140)
+    }
     show()
     keepOnNotch(win)
     sendAttached(win)

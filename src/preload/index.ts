@@ -389,6 +389,7 @@ const api: WatsonAPI = {
   pinMacWidget: (id) => ipcRenderer.send('macWidgets:pin', id),
   homeFocus: () => ipcRenderer.invoke('home:focus'),
   homeEmerging: () => ipcRenderer.send('home:emerging'),
+  homePainted: () => ipcRenderer.send('home:painted'),
   prewarmHome: () => ipcRenderer.send('home:prewarm'),
   onHomeShape: (cb: (e: { kind: 'emerge' } | { kind: 'fold'; to?: number } | { kind: 'tabWidth'; w: number } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => {
     const emerge = () => cb({ kind: 'emerge' })

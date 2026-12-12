@@ -2322,3 +2322,7 @@
 - Linked calendars (`calendarFeeds.ts` `text`/`fetchFeed`): big private Google feeds can take 10–30 s, and the old 10 s × 2
   limit failed every time. Now one fetch per feed at a time (`loading`), 45 s, the last good copy answers at once while a
   new one loads, and with no copy a read waits ≤12 s. Logs say why (`HTTP n`, `timed out`, `offline`) and how long.
+- Reopening a warm (hidden) dashboard: macOS shows a hidden window's last picture until the page draws again, which
+  flashed a half-faded frame from the last fold before the grow (the Conversation "blink", filmed on the M1).
+  `emergeHome` sets opacity 0 before `show()` and back to 1 on IPC `home:painted` (Home sends it two animation frames
+  after an `emerge`; a hidden window draws none), or after 140 ms. Not under WATSON_INVISIBLE.

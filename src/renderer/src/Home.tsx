@@ -333,7 +333,16 @@ function useHomeShape() {
   )
   // The window is shown only once the page is drawn as the pill (no frame of the full dashboard first).
   useLayoutEffect(() => {
-    if (anim.kind === 'emerge') window.watson.homeEmerging()
+    if (anim.kind !== 'emerge') return
+    window.watson.homeEmerging()
+    // Two frames after it's on screen (a hidden window draws none): main shows it only then, so the old picture it kept
+    // from the last fold never flashes.
+    let b = 0
+    const a = requestAnimationFrame(() => (b = requestAnimationFrame(() => window.watson.homePainted())))
+    return () => {
+      cancelAnimationFrame(a)
+      cancelAnimationFrame(b)
+    }
   }, [anim])
   // The class comes off once the animation is over, so the next show can play it again.
   useEffect(() => {
