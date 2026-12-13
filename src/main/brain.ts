@@ -16,6 +16,7 @@ import { clipboard } from 'electron'
 import { z } from 'zod'
 import { pickPlanTools } from '@shared/planToolPick'
 import { compile as compileFormula } from '@shared/graph'
+import { SELF_SETTING_NAMES } from '@shared/selfSettings'
 import type { Block, CalEvent, DashKind, EventChange, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
@@ -100,6 +101,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** Changes one of Watson's own settings by name (`SELF_SETTINGS`); returns what to say. */
+  setSelf?: (setting: string, value: string) => string
   /** Recent notification banners (index.ts notificationsTool). */
   notifications?: (p: { action: 'list' | 'open'; index?: number; filter?: string }) => Promise<string>
   /** The clipboard history (index.ts clips). */
@@ -1002,11 +1005,13 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'watson',
       description:
-        'Control Watson itself: dashboard (opens Watson\'s window on a tab: today (the start page: today\'s events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, automations, brain, modes; widgets live on today), widget_gallery (Today\'s gallery: any widget at any size, cards and titled sections), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
+        `Control Watson itself: dashboard (opens Watson's window on a tab: today (the start page: today's events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, automations, brain, modes; widgets live on today), widget_gallery (Today's gallery: any widget at any size, cards and titled sections), settings (opens the window), set (changes one of your own settings when the user asks: setting + value; settings: ${SELF_SETTING_NAMES}; toggles take on/off), hide (Watson tucks under the menu bar), mute / unmute (Watson's voice). Do what's asked yourself rather than telling the user where to click. For automations, routines, reminders and widgets use their own tools.`,
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
+          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'set', 'hide', 'mute', 'unmute'] },
+          setting: { type: 'string', description: 'For set: one of the setting names' },
+          value: { type: 'string', description: 'For set: the new value (a choice, on/off, seconds, or a city)' },
           tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'personal_agents', 'skills', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
@@ -2400,7 +2405,11 @@ export class Brain {
         return said
       }
       case 'watson': {
-        const { action, tab } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute']), tab: z.string().optional() }).parse(input)
+        const { action, tab, setting, value } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'set', 'hide', 'mute', 'unmute']), tab: z.string().optional(), setting: z.string().optional(), value: z.string().optional() }).parse(input)
+        if (action === 'set') {
+          if (!host.setSelf || !setting || value === undefined) throw new Error('set needs setting and value.')
+          return host.setSelf(setting, value)
+        }
         if (!host.self) throw new Error('Not available here.')
         return host.self(action, tab)
       }

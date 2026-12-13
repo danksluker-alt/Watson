@@ -74,6 +74,7 @@ import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
+import { planSelfSetting } from '@shared/selfSettings'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
@@ -5504,6 +5505,14 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const item = creations.add({ kind: 'link', title: (t || new URL(u).hostname).slice(0, 120), url: u })
       libraryChanged()
       return `Kept “${item.title}” in the Library (dashboard → Library).`
+    },
+    setSelf: (setting, value) => {
+      const r = planSelfSetting(setting, value, getSettings())
+      if ('error' in r) return r.error
+      console.log(`[watson] changed a setting by request (${setting.trim().toLowerCase()})`)
+      if ('muted' in r.patch) setMuted(Boolean(r.patch.muted))
+      else setSettings(r.patch)
+      return r.said
     },
     self: (action, tab) => {
       const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', personal: 'partners', partners: 'partners', personal_agents: 'partners', skills: 'skills', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }

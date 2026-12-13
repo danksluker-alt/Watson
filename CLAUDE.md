@@ -2380,3 +2380,8 @@
   agent that has posted. A tap on an agent's note or its unread note (`agent:post` → `showAgentPost`, `postOf` in memory)
   opens its newest post whole in the notch (the agentTalk card, `open`, step answered: its box answers the agent, its
   logo opens the chat); with no post known it opens the chat as before.
+- Watson changes his own settings when asked: `watson` tool action `set` {setting, value} → `host.setSelf` →
+  `planSelfSetting` (src/shared/selfSettings.ts, pure, tests/selfSettings.test.ts) → `setSettings` (the Settings window's
+  path, so shape/wake word/face/light side effects all run; muted via `setMuted`). Only `SELF_SETTINGS` (look, voice,
+  behaviour, timings, home city): never keys, sign-ins, permissions or anything that sends. Unknown = an error listing
+  the choices. Automations already go through the `automation` tool.
