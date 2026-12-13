@@ -31903,6 +31903,10 @@ button.tb-card.hg-card {
   z-index: 2;
   pointer-events: none;
   animation: voice-field-in 0.45s ease-out both;
+  /* The glow blooms upward past the top of its canvas: it fades out softly toward the top instead of stopping at a
+     hard line (in a notch, where the bar meets the black camera band, the cut showed). */
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 38%, rgba(0, 0, 0, 0.55) 62%, rgba(0, 0, 0, 0.18) 82%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 38%, rgba(0, 0, 0, 0.55) 62%, rgba(0, 0, 0, 0.18) 82%, transparent 100%);
 }
 .voice-field > [data-voice-beam] {
   position: absolute;

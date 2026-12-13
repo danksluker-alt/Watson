@@ -2366,3 +2366,5 @@
 - Robotic voice: the helper waits 8 s (was 5) for a natural-voice sentence before using the Apple voice (busy Mac, e.g.
   Spotify starting), and `looksForeign` needs 2+ other-language words outweighing twice the English ones, so song titles
   ("La La Land") never switch to a Spanish Mac voice.
+- The voice glow (`.voice-field`) fades out toward its top with a mask (solid in the lower 38 %, gone at the top), so in a
+  notch's call bar its bloom never ends at a hard line under the camera band.
