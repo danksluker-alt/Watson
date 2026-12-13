@@ -2371,3 +2371,12 @@
 - "Hey Claude" / "Hey Duet" (an agent's wake name) starts a live call with that agent (`startAgentCall`, the same as the
   live button: signed out = Sign in, no voice mode = Watson's ear); a continued helper listen is cancelled first.
 - Music dips (`duckMusic`/`unduckMusic`) fade in AppleScript steps (≈0.3 s down, ≈0.6 s up), never jump.
+- Conversation = a feed (owner, Dec 12): personal agents post there beside Watson's answers. `postFromAgent(id, text,
+  asked)` (index.ts) adds a history turn with `agent` (HistoryTurn.agent = the agent's id; `you` = what it was asked):
+  every `askPartner` answer, and an agent's own news (`agentNoted`: a page that finishes on its own now sends its newest
+  message whole, `NEWEST_TEXT` in partnerPanel.ts ≤6000 chars; web notifications send their body). Same text twice = once.
+  Coding tools (Claude Code, Codex) never post. `AgentPost.tsx` draws a post (logo + name → its chat, what you asked,
+  the answer folded past 900 chars, Copy, "Reply in the notch", "Open X"); `.feed-from` chips filter All / Watson / each
+  agent that has posted. A tap on an agent's note or its unread note (`agent:post` → `showAgentPost`, `postOf` in memory)
+  opens its newest post whole in the notch (the agentTalk card, `open`, step answered: its box answers the agent, its
+  logo opens the chat); with no post known it opens the chat as before.

@@ -328,6 +328,7 @@ const api: WatsonAPI = {
   companionBack: () => ipcRenderer.send('companion:back'),
   watsonPanel: () => ipcRenderer.send('watson:panel'),
   partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
+  showAgentPost: (id, text, asked) => ipcRenderer.send('agent:post', id, text, asked),
   agentCall: (what, id) => ipcRenderer.send('agentCall', what, id),
   onAgentCallLevel: (cb) => {
     const f = (_e: unknown, l: { you: number; agent: number }) => cb(l)

@@ -149,6 +149,13 @@ const BUSY = `!!document.querySelector('button[aria-label*="stop" i], button[dat
 /** A status line on the page saying the agent is at it ("Claude is typing", "Thinking…"), drawn, not a hidden hint. */
 const TYPING = `/(^|\\n)\\s*([\\w .'’-]{1,40} is (typing|thinking|responding|working)|thinking|responding)\\s*(…|\\.\\.\\.)?\\s*(\\n|$)/i.test(document.body.innerText || '')`
 
+/** The agent's newest message, whole (≤6000 characters): what it just posted, for the feed and the notch. */
+const NEWEST_TEXT = `(() => {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 4 && r.height > 4 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('[aria-hidden="true"]') }
+  const el = [...document.querySelectorAll('[data-message-author-role="assistant"], .font-claude-response, .font-claude-message, [data-testid="assistant-message"], message-content, .agent-message, [data-is-streaming]')].filter(vis).pop()
+  return el ? (el.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000) : ''
+})()`
+
 /**
  * What the agent waits on you for, read from its page (no model call): its own go-ahead and no buttons (both must show;
  * a dialog's first), with the text around them, else the last lines of its newest message. Labels and text only.
@@ -713,7 +720,8 @@ export class PartnerPanel {
         // It finished: the idle clock starts over so the answer is still there when you open it.
         if (finished && !this.looking(id) && !pg.asking) {
           this.dropLater(id)
-          if (!read) this.noteHandler?.(id, { kind: 'answered' })
+          // What it posted, whole, so the notch and the feed can show it (not just "answered").
+          if (!read) void wc.executeJavaScript(NEWEST_TEXT, true).then((t: unknown) => String(t ?? ''), () => '').then((body) => this.noteHandler?.(id, { kind: 'answered', ...(body ? { body } : {}) }))
         }
       }, () => {})
     }, 2000)

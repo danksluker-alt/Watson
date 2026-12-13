@@ -2407,17 +2407,20 @@ async function agentNews() {
   assert(((await state()).partners.find((p) => p.id === 'chatgpt')?.unread ?? 0) >= 1, 'no unread count for ChatGPT')
   await sleep(600)
   await shot('168-agent-note-notch')
-  // A tap on the note opens that agent's chat and clears its news (a fresh note: the picture may outlast the first).
+  // A tap on the note opens what it posted, whole, in the notch (its logo still opens the chat) and clears its news.
   await run('chatgpt', 'new Notification("One more thing", { body: "The hotel is booked" }); true')
   await until(async () => ((await state()).agentNote?.text?.includes('One more') ? true : null), 5000)
   await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => {
     const s = await state()
     const d = s.partners.find((p) => p.id === 'chatgpt')
-    return d?.open && !d.unread && !s.agentNote ? true : null
+    return s.agentTalk?.id === 'chatgpt' && s.agentTalk.open && /hotel is booked/.test(s.agentTalk.reply ?? '') && !d?.unread && !s.agentNote ? true : null
   }, 6000)
-  await app.evaluate(() => globalThis.__watsonPartner.close())
-  await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
+  await overlay.waitForSelector('.island .agent-talk .at-reply', { timeout: 4000 })
+  // It is a post in the Conversation feed too.
+  assert((await overlay.evaluate(() => window.watson.getHistory())).turns.some((t) => t.agent === 'chatgpt' && /hotel is booked/.test(t.watson)), 'the note is not in the feed')
+  await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+  await until(async () => (!(await state()).agentTalk ? true : null), 4000)
   // An answer that finishes while the panel is closed (its Stop button goes away) is news too; the door gets a dot.
   await run('duet', 'const b = document.createElement("button"); b.id = "stop"; b.setAttribute("aria-label", "Stop"); document.body.append(b); true')
   await sleep(2600)
@@ -2429,6 +2432,8 @@ async function agentNews() {
   assert(((await state()).partners.find((p) => p.id === 'duet')?.unread ?? 0) >= 1, 'no unread count for Duet')
   // (Here the note shows in full, as when hovered: the name, then what it said, without its name twice.)
   await until(async () => (!(await state()).agentNote ? true : null), 14000)
+  await overlay.mouse.move(5, 700)
+  await overlay.hover('.island')
   await overlay.waitForSelector('.island .pill-label.unread .unread-mark .unread-badge', { timeout: 6000 }).catch(async () => {
     const x = await state()
     throw new Error(`no unread note on the pill: "${await overlay.textContent('.island').catch(() => '')}" alert ${JSON.stringify(x.alert)} news ${JSON.stringify(x.news)} coding ${x.coding?.sessions?.length ?? 0} np ${JSON.stringify(x.nowPlaying)} partners ${JSON.stringify(x.partners?.map((p) => [p.id, p.unread]))}`)
@@ -2863,6 +2868,22 @@ async function agentTalkFlow() {
   const answered = await until(async () => ((await state()).agentTalk?.step === 'answered' ? (await state()).agentTalk : null), 15_000)
   assert(/Standup/.test(answered.reply) && /Dentist/.test(answered.reply), `reply ${JSON.stringify(answered.reply)}`)
   assert(!/^Copy$/m.test(answered.reply) && !/calendar this morning/.test(answered.reply), 'page chrome or the prompt in the reply')
+  // Its answer is a post in the Conversation feed, under its own name, with what you asked.
+  const post = await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.find((t) => t.agent === 'duet' && /Standup/.test(t.watson)), 4000)
+  assert(/calendar this morning/i.test(post.you), `post asked ${JSON.stringify(post.you)}`)
+  {
+    const home = await openHome()
+    await goTab(home, 'Conversation')
+    await home.waitForSelector('.post .post-name', { timeout: 6000 })
+    assert(/Claude Duet/.test(await home.textContent('.post .post-name')), 'the post is not under the agent name')
+    assert(await home.$('.feed-from button[title="Claude Duet"]'), 'no filter for the agent')
+    await home.click('.feed-from button[title="Claude Duet"]')
+    await until(async () => (await home.$$('.turn')).length === 0, 3000)
+    await home.click('.feed-from button:first-child')
+    await winShot(home, '173a-feed-post')
+    await home.click('.feed-from button:first-child')
+    await home.close()
+  }
   await sleep(700)
   await shot('173-agent-talk-answered-note')
   // Hovered, the note opens to who answered and its first words.

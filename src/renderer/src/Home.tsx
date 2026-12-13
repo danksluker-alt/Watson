@@ -34,6 +34,9 @@ import { AgentsPage } from './Agents'
 import { TodayPage } from './Today'
 import { AttachChips, askText, useAttach } from './Attach'
 import { FileChip } from './components/FileChip'
+import { AgentPost } from './AgentPost'
+import { AgentMark } from './components/AgentMark'
+import { partnerOf } from '@shared/partner'
 
 type Tab = TabKey
 
@@ -545,10 +548,14 @@ export function HomePage() {
     }
   }, [])
 
+  // The feed's filter: everything, Watson's own answers, or one agent's posts.
+  const [from, setFrom] = useState<string>('all')
+  const posters = useMemo(() => [...new Set(h.turns.map((t) => t.agent).filter((a): a is string => Boolean(a && partnerOf(a))))], [h.turns])
   const turns = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return q ? h.turns.filter((t) => `${t.you} ${t.watson} ${t.title ?? ''}`.toLowerCase().includes(q)) : h.turns
-  }, [h.turns, query])
+    const byWho = from === 'all' ? h.turns : from === 'watson' ? h.turns.filter((t) => !t.agent) : h.turns.filter((t) => t.agent === from)
+    return q ? byWho.filter((t) => `${t.you} ${t.watson} ${t.title ?? ''} ${partnerOf(t.agent)?.name ?? ''}`.toLowerCase().includes(q)) : byWho
+  }, [h.turns, query, from])
   const activeJobs = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status))
   const waiting = (s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending')
 
@@ -663,7 +670,11 @@ export function HomePage() {
   // One long conversation, grouped by day; a search narrows it.
   const groups = byDay(turns)
 
-  const renderTurn = (t: HistoryTurn) => (
+  const renderTurn = (t: HistoryTurn) => t.agent ? (
+                  <Safe key={t.id}>
+                    <AgentPost t={t} fresh={isFresh(t)} />
+                  </Safe>
+  ) : (
                   <Safe key={t.id}>
                   <div className={isFresh(t) ? 'turn fresh' : 'turn'}>
                     {t.you && (
@@ -931,6 +942,22 @@ export function HomePage() {
           </div>
         ) : tab === 'chat' ? (
           <div key={tab} className="home-scroll chat">
+            {posters.length > 0 && (
+              <div className="feed-from" role="tablist" aria-label="Show posts from">
+                <button role="tab" aria-selected={from === 'all'} className={from === 'all' ? 'on' : ''} onClick={() => setFrom('all')}>
+                  All
+                </button>
+                <button role="tab" aria-selected={from === 'watson'} className={from === 'watson' ? 'on' : ''} onClick={() => setFrom('watson')}>
+                  Watson
+                </button>
+                {posters.map((id) => (
+                  <button key={id} role="tab" aria-selected={from === id} title={partnerOf(id)?.name} className={from === id ? 'on' : ''} onClick={() => setFrom(id)}>
+                    <AgentMark name={partnerOf(id)!.mark} size={16} />
+                    <span>{partnerOf(id)!.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {groups.length === 0 &&
               !(s && s.phase !== 'idle') &&
               (query ? (

@@ -2341,14 +2341,43 @@ let agentNoteTimer: ReturnType<typeof setTimeout> | null = null
  * notification, unread messages in its title. Its logo and a few words show on the island (a click opens it) and its
  * door keeps a dot until you open it. Nothing is spoken; the words are only shown, never logged or sent to a model.
  */
+/** Each agent's newest post, whole (memory only), so a tap on its note opens it in the notch. */
+const postOf: Record<string, { text: string; asked: string; at: number }> = {}
+
+/**
+ * An agent posted (its answer to your ask, or something new in its chat): it goes into the Conversation page's feed with
+ * its name and logo, and is kept so a tap on its note shows it whole in the notch. The same text twice is kept once.
+ */
+function postFromAgent(id: string, text: string, asked = '') {
+  const t = text.trim()
+  if (!t || postOf[id]?.text === t) return
+  postOf[id] = { text: t, asked: asked.trim(), at: Date.now() }
+  history.addTurn({ mode: 'text', you: asked.trim(), watson: t, agent: id })
+}
+
+/** A tap on an agent's note: its newest post opens in the notch (logo → the agent's own chat; the box answers it). */
+function showAgentPost(id: string): boolean {
+  const p = partnerOf(id)
+  const post = postOf[id]
+  if (!p || !post) return false
+  unreadOf[id] = 0
+  syncPartnerState()
+  store.set({ agentNote: null })
+  setAgentTalk({ id: id as PartnerId, name: p.name, mark: p.mark, tint: p.tint, asked: post.asked, at: Date.now(), step: 'answered', reply: post.text, open: true })
+  return true
+}
+
 function agentNoted(id: string, note: PartnerNote) {
   const p = partnerOf(id)
   if (!p || !partnersNow().includes(id as PartnerId)) return
   unreadOf[id] = (unreadOf[id] ?? 0) + 1
   const words = (t?: string) => readable(withoutSecrets(String(t ?? ''))).replace(/\s+/g, ' ').trim()
   const text = note.kind === 'answered' ? `${p.name} answered` : note.kind === 'unread' ? `${p.name} · ${words(note.title)}` : words(note.title) || `${p.name} · new message`
-  const sub = note.kind === 'note' ? words(note.body).slice(0, 80) || undefined : undefined
+  const sub = note.kind !== 'unread' ? words(note.body).slice(0, 80) || undefined : undefined
   const at = Date.now()
+  // What it posted goes to the feed (the Conversation page) and is kept whole for the notch's card.
+  const full = withoutSecrets(String(note.body ?? '')).trim()
+  if (full) postFromAgent(id, full)
   lastOf[id] = { text: (sub ? `${text} · ${sub}` : text).slice(0, 140), at }
   syncPartnerState()
   const st = getSettings()
@@ -2637,6 +2666,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   // So is a newer listen or send to another agent: your words there are never replaced by this answer.
   if (cur && cur.id !== id && (cur.step === 'asking' || ((cur.step === 'listening' || cur.step === 'sending') && (cur.at ?? 0) > base.at))) {
     if (r.ok) {
+      postFromAgent(id, withoutSecrets(r.reply), text)
       unreadOf[id] = (unreadOf[id] ?? 0) + 1
       lastOf[id] = { text: `${p.name} · ${replyGist(withoutSecrets(r.reply), 120)}`, at: Date.now() }
       syncPartnerState()
@@ -2645,6 +2675,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   }
   if (r.ok) {
     const reply = withoutSecrets(r.reply)
+    postFromAgent(id, reply, text)
     setAgentTalk({ ...base, step: 'answered', reply, ...(r.charts && Object.keys(r.charts).length ? { charts: r.charts } : {}), open })
     lastOf[id] = { text: `${p.name} · ${replyGist(reply, 120)}`, at: Date.now() }
     syncPartnerState()
@@ -8045,7 +8076,8 @@ function registerIpc() {
     // (a newer note from an agent goes first: that's what the pill shows)
     if (store.state.agentTalk && !store.state.agentTalk.open && store.state.agentTalk.step !== 'listening' && !(store.state.agentNote && store.state.agentNote.at > store.state.agentTalk.at) && store.state.phase === 'idle' && !store.state.draft && !listening) return void agentTalkAction('open')
     // A personal agent's note on the island: a click opens that agent.
-    if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void togglePartner(store.state.agentNote.id)
+    // (its whole post opens in the notch when Watson has it; else the agent's own chat)
+    if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void (showAgentPost(store.state.agentNote.id) || togglePartner(store.state.agentNote.id))
     // A notification on the pill: a click opens it.
     if (store.state.alert && store.state.phase === 'idle' && !store.state.draft && !listening) return void openAlert(alertShown?.key ?? null, alertShown?.source ?? null)
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
@@ -8059,6 +8091,12 @@ function registerIpc() {
     // hotkeys still start talking at once. (Setting clickOpens: 'talk' brings back a click that listens.)
     if (store.state.phase === 'idle' && !activeDraft() && !listening && getSettings().clickOpens !== 'talk') return openComposer()
     onHotkey(activeDraft() ? 'review' : getSettings().inputMode)
+  })
+  // A tap on an agent's note, or Reply on its post in the feed (that post, whole, with the box to answer it).
+  ipcMain.on('agent:post', (_e, id: unknown, text?: unknown, asked?: unknown) => {
+    const a = String(id ?? '')
+    if (typeof text === 'string' && text.trim() && partnerOf(a)) postOf[a] = { text: text.slice(0, 8000), asked: typeof asked === 'string' ? asked.slice(0, 2000) : '', at: Date.now() }
+    if (!showAgentPost(a)) togglePartner(a)
   })
   ipcMain.on('ui:openDraft', () => openDraft())
   ipcMain.on('ui:draftText', (_e, text: string) => {

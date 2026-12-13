@@ -962,9 +962,9 @@ export function Overlay() {
   const tap = () => {
     const page = mode === 'pill' ? pageFor(tappedNote.current) : null
     if (page) return window.watson.openWindow(page)
-    // An agent's unread message on the notch: a tap opens that agent.
+    // An agent's unread message on the notch: a tap opens what it posted, whole, in the notch (else its chat).
     const unread = mode === 'pill' ? /^unread-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
-    if (unread) return window.watson.partnerToggle(unread[1])
+    if (unread) return window.watson.showAgentPost(unread[1])
     // A coding agent waiting on you: its app comes forward (the Claude app, your terminal or editor).
     const coding = mode === 'pill' ? /^codingask-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
     if (coding) return window.watson.openCoding(coding[1])

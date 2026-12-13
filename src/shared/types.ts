@@ -392,7 +392,8 @@ export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'ski
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
 /** One request and Watson's answer, for the Watson window. */
-export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you: string; watson: string; title?: string; blocks?: Block[] }
+/** `agent`: a personal agent's post in the feed (its id; `you` = what it was asked, if anything; `watson` = its answer). */
+export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you: string; watson: string; title?: string; blocks?: Block[]; agent?: string }
 
 export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[] }
 
@@ -1186,6 +1187,8 @@ export type WatsonAPI = {
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
+  /** An agent's newest post opens whole in the notch (its chat if Watson has none). */
+  showAgentPost: (id: string, text?: string, asked?: string) => void
   /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
   agentCall: (what: 'start' | 'end' | 'mute' | 'switch' | 'screen', id?: string) => void
   /** The notch's live button: a call with the chosen agent, else Watson's live talk. */
