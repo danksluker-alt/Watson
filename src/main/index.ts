@@ -4227,12 +4227,15 @@ function onHelperEvent(e: HelperEvent) {
       void locator.refresh()
       break
     case 'wake': {
-      // "Hey Claude", "Hey Duet": a personal agent's name. Its own listen in the notch; the words go to it.
+      // "Hey Claude", "Hey Duet": a personal agent's name starts a live call with it (its site's own voice mode), like the
+      // live button. A site with no voice mode, or signed out, is handled by startAgentCall (Watson's ear, or Sign in).
       const agent = partnerForWake(e.name, partnersNow())
       if (agent) {
-        console.log('[watson] heard a personal agent’s name')
-        if (e.continued && typeof e.session === 'number') startAgentListen(agent, e.session)
-        else startAgentListen(agent)
+        console.log('[watson] heard a personal agent’s name: calling it')
+        // The helper may have carried on listening after the name: the call's page takes the mic instead.
+        if (e.continued) helper.send('listen.cancel')
+        if (store.state.agentCall?.id === agent && store.state.agentCall.step !== 'ended') break
+        void startAgentCall(agent)
         break
       }
       console.log('[watson] heard “Hey Watson”')

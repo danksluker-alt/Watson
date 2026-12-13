@@ -5814,9 +5814,10 @@ final class SystemMute {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// Quitting: put the sound back at once (a fade would outlive the helper).
     func releaseNow() {
         pending?.cancel(); pending = nil
-        restoreNow()
+        restoreNow(instant: true)
     }
 
     /// At start: a dictation cut short by a crash left the Mac muted. Put it back.
@@ -5828,36 +5829,66 @@ final class SystemMute {
         log("Put back the sound a dictation had muted before the helper stopped.")
     }
 
+    /// How low the Mac's sound goes while you dictate: turned down, never silenced (a hard mute felt like the sound broke).
+    private static let dipTo: Float32 = 0.35
+    /// A fade in progress is called off by the next one.
+    private var fadeGen = 0
+
+    /// Fades each output's volume from where it is to `targets` over `seconds` (small steps, so it sounds like a hand on
+    /// the knob, not a jump). `onlyIf` skips an element the user changed meanwhile.
+    private func fade(_ steps: [(AudioObjectID, UInt32, Float32, Float32)], seconds: Double, done: (() -> Void)? = nil) {
+        fadeGen += 1
+        let gen = fadeGen
+        let count = max(1, Int(seconds / 0.03))
+        for i in 1...count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * seconds / Double(count)) { [weak self] in
+                guard let self, gen == self.fadeGen else { return }
+                // Ease in-out: slow at both ends.
+                let t = Float32(i) / Float32(count)
+                let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+                for (device, element, from, to) in steps { _ = Self.setVolume(device, element, from + (to - from) * e) }
+                if i == count { done?() }
+            }
+        }
+    }
+
     private func muteNow() {
         var done: [Change] = []
+        var steps: [(AudioObjectID, UInt32, Float32, Float32)] = []
         for device in Self.devicesToMute() {
-            guard let uid = Self.uid(of: device) else { continue }
+            guard let uid = Self.uid(of: device), !Self.isMuted(device) else { continue }
             var change = Change(uid: uid)
-            if Self.canSetMute(device) {
-                if Self.isMuted(device) { continue }
-                change.muted = Self.setMute(device, true)
+            for element in Self.volumeElements(device) {
+                guard let volume = Self.volume(device, element), volume > 0.02 else { continue }
+                change.volumes[element] = volume
+                steps.append((device, element, volume, volume * Self.dipTo))
             }
-            if !change.muted {
-                for element in Self.volumeElements(device) {
-                    guard let volume = Self.volume(device, element), volume > 0 else { continue }
-                    if Self.setVolume(device, element, 0) { change.volumes[element] = volume }
-                }
-            }
-            if change.muted || !change.volumes.isEmpty { done.append(change) }
+            if !change.volumes.isEmpty { done.append(change) }
         }
         changes = done
         if !done.isEmpty, let data = try? JSONEncoder().encode(done) { Self.defaults.set(data, forKey: Self.leftoverKey) }
+        fade(steps, seconds: 0.35)
     }
 
-    private func restoreNow() {
+    private func restoreNow(instant: Bool = false) {
         guard let list = changes else { return }
         changes = nil
+        var steps: [(AudioObjectID, UInt32, Float32, Float32)] = []
         for change in list {
             guard let device = Self.device(uid: change.uid) else { continue }
             if change.muted { _ = Self.setMute(device, false) }
-            for (element, volume) in change.volumes { _ = Self.setVolume(device, element, volume) }
+            for (element, volume) in change.volumes {
+                guard let now = Self.volume(device, element) else { continue }
+                // Moved by the user while it was down (above where it was, or below Watson's dip): theirs, left alone.
+                if now > volume + 0.02 || now < volume * Self.dipTo - 0.08 { continue }
+                steps.append((device, element, now, volume))
+            }
         }
         Self.defaults.removeObject(forKey: Self.leftoverKey)
+        if instant {
+            fadeGen += 1
+            for (device, element, _, to) in steps { _ = Self.setVolume(device, element, to) }
+        } else { fade(steps, seconds: 0.6) }
     }
 
     // MARK: - Devices

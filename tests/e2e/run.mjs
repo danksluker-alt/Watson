@@ -2832,15 +2832,21 @@ async function agentTalkFlow() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'], wakeWord: true }))
   await until(async () => (await helper('/state')).waking, 6000)
-  // "Hey Claude, …" in one breath: the notch comes down for Claude with your words as you say them.
+  // "Hey Claude" starts a live call with it (like the live button), never just a box to speak into.
   assert((await helper('/wake', { continued: true, name: 'claude' })).ok, 'agent wake not accepted')
+  await until(async () => (await state()).agentCall?.id === 'duet', 8000)
+  await overlay.evaluate(() => window.watson.agentCall('end'))
+  await until(async () => !(await state()).agentCall || (await state()).agentCall.step === 'ended', 6000)
+  await until(async () => !(await state()).agentCall, 6000)
+  // Its ear (⌥ key, the typing box's mic): the notch comes down for Claude with your words as you say them.
+  await overlay.evaluate(() => window.watson.listenForAgent('duet'))
   await helper('/levels', { ms: 2500 })
-  await helper('/partial', { text: "hey Claude what's on my calendar" })
+  await helper('/partial', { text: "what's on my calendar" })
   await overlay.waitForSelector('.island .agent-talk.at-listening .at-heard:not(.empty)', { timeout: 6000 })
   assert(!/claude/i.test(await overlay.textContent('.agent-talk .at-heard')), 'the wake name shown as words')
   await sleep(450)
   await shot('171-agent-talk-listening')
-  await helper('/say', { text: "hey Claude what's on my calendar this morning" })
+  await helper('/say', { text: "what's on my calendar this morning" })
   // Sent in Claude's own chat in the background (no window comes up); the island goes back to a note while it works.
   const working = await until(async () => {
     const t = (await state()).agentTalk
@@ -2945,7 +2951,7 @@ async function agentTalkFlow() {
   } finally {
     for (const [a, s] of [['claude', 'gmail'], ['claude', 'google_calendar'], ['chatgpt', 'google_drive']]) await overlay.evaluate(([a, s]) => window.watson.connections.unlink(a, s), [a, s]).catch(() => {})
   }
-  return 'Hey Claude opened a listen for Claude in the notch; the words went to its chat in the background; the answer came back as a note, opened to read, a typed reply answered in place, the logo opened the app'
+  return 'Hey Claude started a call; its ear opened a listen for Claude in the notch; the words went to its chat in the background; the answer came back as a note, opened to read, a typed reply answered in place, the logo opened the app'
 }
 
 await scenario('Calendar: today, then add an event', async () => {

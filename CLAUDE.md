@@ -405,8 +405,8 @@
   pastes `lastDictation` (memory only) into the front app. Fake helper POST `/noField`.
 - Quiet Mac while dictating (`muteWhileDictating`, on): `syncMacMute` (index.ts) sends helper `audio.mute` (after
   0.15 s) / `audio.unmute` (after 0.25 s) while phase is listening for a dictation (app dictation, or a fresh review
-  listen), never live talk or a call recording. Helper `SystemMute` (from Coucou) mutes each output in use (volume 0
-  without a mute), puts back only what it changed, saves the change so a crash is undone at the next start, and
+  listen), never live talk or a call recording. Helper `SystemMute` (from Coucou) now dips each output in use to 35 % with a 0.35 s eased fade (never a mute:
+  owner, Dec 12) and fades back over 0.6 s (instant on quit), puts back only what it changed, saves the change so a crash is undone at the next start, and
   restores before exiting.
 - Helper rest (`Rest` in the helper): screen locked/asleep or Low Power Mode → `PointerWatch` stops and the wake word lets go
   of the mic; both come back after. Timer tolerance 30 %.
@@ -2368,3 +2368,6 @@
   ("La La Land") never switch to a Spanish Mac voice.
 - The voice glow (`.voice-field`) fades out toward its top with a mask (solid in the lower 38 %, gone at the top), so in a
   notch's call bar its bloom never ends at a hard line under the camera band.
+- "Hey Claude" / "Hey Duet" (an agent's wake name) starts a live call with that agent (`startAgentCall`, the same as the
+  live button: signed out = Sign in, no voice mode = Watson's ear); a continued helper listen is cancelled first.
+- Music dips (`duckMusic`/`unduckMusic`) fade in AppleScript steps (≈0.3 s down, ≈0.6 s up), never jump.
