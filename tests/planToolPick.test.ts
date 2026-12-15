@@ -16,3 +16,8 @@ test('everyday tools always go; rare ones only when the words call for them', ()
 test('a follow-up keeps the tool the conversation was using', () => {
   assert.ok(names(['Add eggs to my shopping note', 'Added.', 'and bread too']).includes('notes'))
 })
+
+test('asking to speed the Mac up brings the tune-up tool', async () => {
+  const { RARE_TOOL_HINTS } = await import('../src/shared/planToolPick.ts')
+  for (const t of ['Can you optimize the performance in my computer without closing my Chrome tabs?', 'make my mac faster', 'my laptop keeps lagging', 'free up some memory']) assert.ok(RARE_TOOL_HINTS.mac_tuneup.test(t), t)
+})

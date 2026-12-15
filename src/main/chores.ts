@@ -62,10 +62,10 @@ export const CHORE_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'mac_tuneup',
     description:
-      '"My computer is slow", "why is my Mac hot/laggy", "free up space". diagnose: checks CPU and memory hogs, memory, disk space, uptime, Trash, app caches and login items on this Mac, and shows a Mac health card where the user ticks fixes. fix: does the fixes the user asked for by id from the card (quit:<App>, empty_trash, clear_caches, restart); Watson asks them to confirm first. Never run fix unless the user asked for that fix.',
+      'Make this Mac faster: "my computer is slow", "optimize/speed up my Mac", "improve performance", "why is my Mac hot/laggy", "free up memory/space". Watson does this itself, never says it can\'t. diagnose: checks CPU and memory hogs, memory, disk space, uptime, Trash, app caches and login items, and shows a Mac health card where the user ticks fixes (quit a heavy app, quit apps with no windows open, Chrome\'s Memory Saver that sleeps unused tabs without closing them, empty Trash, clear caches, restart). keep: apps the user said not to close ("without closing my Chrome tabs" → ["Google Chrome"]); they are never offered. fix: does the fixes the user asked for by id from the card (quit:<App>, quit_idle, memory_saver, empty_trash, clear_caches, restart); Watson asks them to confirm first. Never run fix unless the user asked for that fix. Never change volume or settings for this.',
     input_schema: {
       type: 'object',
-      properties: { action: { type: 'string', enum: ['diagnose', 'fix'] }, fixes: { type: 'array', items: { type: 'string' } } },
+      properties: { action: { type: 'string', enum: ['diagnose', 'fix'] }, fixes: { type: 'array', items: { type: 'string' } }, keep: { type: 'array', items: { type: 'string' }, description: 'Apps not to close, in the user\'s words' } },
       required: ['action'],
     },
   },
@@ -115,7 +115,7 @@ const RoutineInput = z.object({
   sports_league: z.string().optional(),
   sports_team: z.string().optional(),
 })
-const TuneupInput = z.object({ action: z.enum(['diagnose', 'fix']), fixes: z.array(z.string()).optional() })
+const TuneupInput = z.object({ action: z.enum(['diagnose', 'fix']), fixes: z.array(z.string()).optional(), keep: z.array(z.string()).optional() })
 const TidyInput = z.object({ action: z.enum(['plan', 'undo']), archive_older_than_days: z.number().optional(), screenshots_by_month: z.boolean().optional() })
 const WeekInput = z.object({
   action: z.enum(['plan', 'edit', 'add', 'undo']),
@@ -257,7 +257,7 @@ export async function runChore(name: string, input: unknown, host: ChoreHost): P
       }
       const act = host.activity('Checking your Mac')
       try {
-        const d = await diagnose(host.runningApps)
+        const d = await diagnose(host.runningApps, a.keep ?? [])
         host.addBlocks([{ type: 'health', data: healthBlock(d) }], { title: 'Mac health' })
         host.finishActivity(act, true)
         return healthForModel(d)

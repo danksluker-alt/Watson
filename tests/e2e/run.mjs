@@ -6438,7 +6438,7 @@ await scenario('Mac health: "my computer is slow" → pick a fix → confirm →
   await talk('My computer is slow')
   await overlay.waitForSelector('.health-card', { timeout: 15_000 })
   const fixes = await overlay.$$eval('.health-fix-title', (els) => els.map((e) => e.textContent))
-  for (const f of ['Quit Google Chrome', 'Quit Docker', 'Empty the Trash', 'Clear app caches', 'Restart the Mac']) assert(fixes.some((x) => x.startsWith(f)), `fixes: ${fixes.join(' | ')}`)
+  for (const f of ['Quit Slack with no windows open', 'Let Chrome sleep tabs', 'Quit Google Chrome', 'Quit Docker', 'Empty the Trash', 'Clear app caches', 'Restart the Mac']) assert(fixes.some((x) => x.startsWith(f)), `fixes: ${fixes.join(' | ')}`)
   assert(!(await overlay.$('.health-fix.on')) && (await overlay.isDisabled('.health-card .chore-btn.primary')), 'a fix is picked for the user')
   await shot('44-mac-health')
   await overlay.click('.health-fix:has-text("Clear app caches")')

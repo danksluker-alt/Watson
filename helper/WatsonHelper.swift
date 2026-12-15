@@ -1039,6 +1039,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         "our", "their", "his", "her", "its", "this", "that", "these", "those", "is", "are", "was", "were", "be",
         "if", "when", "where", "what", "which", "who", "how", "why", "i", "i'm", "we", "you", "it", "can", "could",
         "would", "should", "will", "do", "does", "did", "maybe", "just", "some", "any", "more", "than", "as",
+        // Words that need what comes next ("…without closing", then a breath, then "my Chrome tabs").
+        "without", "except", "while", "until", "before", "after", "not", "don't", "no", "between", "through", "over",
+        "under", "all", "every", "each", "want", "need", "make", "keep", "get", "closing", "opening", "quitting",
+        "turning", "using", "keeping", "losing", "changing", "moving", "deleting", "stopping", "making", "getting",
     ]
 
     static func heardWords(_ t: String) -> [String] {
@@ -1077,7 +1081,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         let last = t.lowercased().components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted).filter { !$0.isEmpty }.last ?? ""
         let wordCount = t.split(separator: " ").count
         if t.hasSuffix(",") || t.hasSuffix("…") || t.hasSuffix("...") || unfinished.contains(last) { return max(base * 2.2, 2.6) }
-        if t.hasSuffix("?") || t.hasSuffix("!") { return base * 0.85 }
+        // A "?" is the recognizer's guess at a pause, often mid-sentence ("…without closing?" then "my Chrome tabs"):
+        // it never shortens the wait.
         if wordCount <= 2 { return max(base, 1.5) } // "Hey Watson", "Okay": often more is coming
         return base
     }

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { HealthData, HealthFinding, HealthFix } from '@shared/types'
-import { groupByApp, heavyApps, parseDf, parseMemory, parsePs, parseUptimeDays, size, type AppUse } from '@shared/tuneupParse'
+import { groupByApp, heavyApps, idleApps, isKept, parseDf, parseMemory, parsePs, parseUptimeDays, size, type AppUse } from '@shared/tuneupParse'
 import { asString, osascript, runOs } from './tools/os'
 
 /** The user's home. Tests (WATSON_FAKE_OS) get a folder in their profile, so the real one is never touched. */
@@ -74,14 +74,26 @@ function cacheFolders(running: { name: string; bundleId: string }[], procs: AppU
   })
 }
 
-type Diagnosis = HealthData & { heavy: AppUse[]; cacheBytes: number; trashBytes: number | null; trashItems: number }
+type Diagnosis = HealthData & { heavy: AppUse[]; cacheBytes: number; trashBytes: number | null; trashItems: number; keep?: string[] }
 let last: Diagnosis | null = null
 export const lastHealth = () => last
 
 const run = (cmd: string, args: string[]) => runOs(cmd, args, 8000).catch(() => '')
 
-export async function diagnose(runningApps: () => Promise<{ name: string; bundleId: string }[]>): Promise<Diagnosis> {
-  const [ps, vm, mem, pressure, df, boot, logins, running] = await Promise.all([
+/** Every regular app with how many windows it has open (System Events; needs Accessibility, else nothing). */
+const WINDOWS_SCRIPT = `-- watson:appwindows
+tell application "System Events"
+  set out to ""
+  repeat with p in (every process whose background only is false)
+    try
+      set out to out & (name of p) & tab & (count of windows of p) & linefeed
+    end try
+  end repeat
+  return out
+end tell`
+
+export async function diagnose(runningApps: () => Promise<{ name: string; bundleId: string }[]>, keep: string[] = []): Promise<Diagnosis> {
+  const [ps, vm, mem, pressure, df, boot, logins, running, windows] = await Promise.all([
     run('/bin/ps', ['-axo', 'pid=,pcpu=,rss=,comm=']),
     run('/usr/bin/vm_stat', []),
     run('/usr/sbin/sysctl', ['-n', 'hw.memsize']),
@@ -90,9 +102,12 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
     run('/usr/sbin/sysctl', ['-n', 'kern.boottime']),
     osascript('tell application "System Events" to get the name of every login item', 6000).catch(() => ''),
     runningApps().catch(() => []),
+    osascript(WINDOWS_SCRIPT, 8000).catch(() => ''),
   ])
   const apps = groupByApp(parsePs(ps))
-  const heavy = heavyApps(apps)
+  const heavy = heavyApps(apps.filter((a) => !isKept(a.name, keep)))
+  const idle = idleApps(windows, apps, keep)
+  const chrome = apps.find((a) => a.name === 'Google Chrome' && !a.system)
   const memory = vm ? parseMemory(vm, Number(mem) || 0, pressure) : null
   const disk = parseDf(df)
   const upDays = parseUptimeDays(boot)
@@ -137,6 +152,12 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
   const loginNames = logins.split(',').map((s) => s.trim()).filter(Boolean)
   if (loginNames.length) findings.push({ id: 'login', icon: 'login', title: `${loginNames.length} login item${loginNames.length === 1 ? '' : 's'}`, detail: loginNames.slice(0, 5).join(', '), level: loginNames.length > 8 ? 'warn' : 'ok' })
 
+  if (idle.length) {
+    const mb = idle.reduce((n, a) => n + a.memMb, 0)
+    fixes.push({ id: 'quit_idle', kind: 'quit_idle', apps: idle.map((a) => a.name), title: `Quit ${idle.length === 1 ? idle[0].name : `${idle.length} apps`} with no windows open`, detail: `${idle.map((a) => a.name).join(', ')} · about ${(mb / 1024).toFixed(1)} GB · nothing you’re looking at closes`, recommended: mb >= 1500 })
+  }
+  // Chrome's Memory Saver puts tabs you aren't using to sleep: they stay open and come back when clicked.
+  if (chrome && chrome.memMb >= 1500) fixes.push({ id: 'memory_saver', kind: 'memory_saver', app: 'Google Chrome', title: 'Let Chrome sleep tabs you aren’t using', detail: `Chrome uses ${(chrome.memMb / 1024).toFixed(1)} GB · opens Chrome’s Memory Saver switch · no tab closes`, recommended: chrome.memMb >= 3000 })
   for (const h of heavy) {
     fixes.push({ id: `quit:${h.name}`, kind: 'quit_app', app: h.name, title: `Quit ${h.name}`, detail: `${Math.round(h.cpu)}% CPU · ${(h.memMb / 1024).toFixed(1)} GB · it asks to save open work`, recommended: h.cpu >= 50 || h.memMb >= 3000 })
   }
@@ -144,7 +165,7 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
   if (caches > 50 * 1024 ** 2) fixes.push({ id: 'clear_caches', kind: 'clear_caches', title: 'Clear app caches', detail: `About ${size(caches)} from apps that aren’t running`, recommended: caches > 1024 ** 3 })
   if (upDays !== null && upDays > 7) fixes.push({ id: 'restart', kind: 'restart', title: 'Restart the Mac', detail: `Up for ${upDays} days · asks before it restarts`, recommended: true })
 
-  last = { id: `h${Date.now().toString(36)}`, findings, fixes, at: Date.now(), heavy, cacheBytes: caches, trashBytes: trash?.bytes ?? null, trashItems }
+  last = { id: `h${Date.now().toString(36)}`, findings, fixes, at: Date.now(), heavy, cacheBytes: caches, trashBytes: trash?.bytes ?? null, trashItems, keep }
   console.log(`[watson] mac health: ${findings.length} findings, ${fixes.length} fixes offered`)
   return last
 }
@@ -157,6 +178,7 @@ export function healthForModel(d: Diagnosis): string {
   return JSON.stringify({
     issues: bad.length ? bad : ['nothing serious'],
     fixes_offered: d.fixes.map((f) => `${f.id}: ${f.title} (${f.detail})`),
+    ...(d.keep?.length ? { left_alone: `Never offered to quit: ${d.keep.join(', ')} (the user asked).` } : {}),
     widget: 'The user sees a Mac health card and can tick fixes. Say the main cause in one or two sentences and suggest the fixes; do not list everything.',
   })
 }
@@ -199,7 +221,15 @@ export async function applyFixes(ids: string[], deps: FixDeps, onChange?: (d: Di
   const picked = d.fixes.filter((f) => ids.includes(f.id) || ids.includes(f.kind))
   if (!picked.length) return 'None of those fixes is on the card. Nothing was done.'
   const lines = picked.filter((f) => f.kind !== 'restart').map((f) =>
-    f.kind === 'quit_app' ? `• Quit ${f.app} (it asks to save open work)` : f.kind === 'empty_trash' ? `• Empty the Trash (${size(d.trashBytes ?? 0)}). This can’t be undone.` : `• Clear app caches (about ${size(d.cacheBytes)}) of apps that aren’t running`,
+    f.kind === 'quit_app'
+      ? `• Quit ${f.app} (it asks to save open work)`
+      : f.kind === 'quit_idle'
+        ? `• Quit ${(f.apps ?? []).join(', ')} (no windows open; each asks to save open work)`
+        : f.kind === 'memory_saver'
+          ? '• Open Chrome’s Memory Saver switch in a new tab (no tab closes)'
+          : f.kind === 'empty_trash'
+            ? `• Empty the Trash (${size(d.trashBytes ?? 0)}). This can’t be undone.`
+            : `• Clear app caches (about ${size(d.cacheBytes)}) of apps that aren’t running`,
   )
   const restart = picked.some((f) => f.kind === 'restart')
   const done: string[] = []
@@ -214,6 +244,22 @@ export async function applyFixes(ids: string[], deps: FixDeps, onChange?: (d: Di
         } else if (f.kind === 'empty_trash') {
           const freed = await emptyTrash()
           done.push(`Emptied the Trash${freed ? `: ${size(freed)} freed` : ''}`)
+        } else if (f.kind === 'quit_idle') {
+          const quit: string[] = []
+          for (const a of f.apps ?? []) {
+            await osascript(`tell application ${asString(a)} to quit`, 15_000).catch(() => {})
+            quit.push(a)
+          }
+          await new Promise((r) => setTimeout(r, process.env.WATSON_FAKE_OS ? 300 : 4000))
+          const left: string[] = []
+          for (const a of quit) if (await stillRunning(a)) left.push(a)
+          const gone = quit.filter((a) => !left.includes(a))
+          if (gone.length) done.push(`Quit ${gone.join(', ')}`)
+          if (left.length) done.push(`${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} still open (asking to save?)`)
+        } else if (f.kind === 'memory_saver') {
+          // A new tab on Chrome's own Performance page: the user flips Memory Saver there (Chrome has no script for it).
+          await osascript('tell application "Google Chrome"\nactivate\nif (count of windows) = 0 then make new window\ntell front window to make new tab with properties {URL:"chrome://settings/performance"}\nend tell', 8000)
+          done.push('Opened Chrome’s Memory Saver: turn it on there and Chrome sleeps tabs you aren’t using (they stay open)')
         } else if (f.kind === 'quit_app' && f.app) {
           await osascript(`tell application ${asString(f.app)} to quit`, 15_000).catch(() => {})
           await new Promise((r) => setTimeout(r, process.env.WATSON_FAKE_OS ? 300 : 5000))

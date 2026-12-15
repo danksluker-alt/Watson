@@ -1261,7 +1261,8 @@
   only the tools a request may use (`pickPlanTools`, shared/planToolPick.ts: rare = DEFERRED_TOOLS, each with hint words
   over the last 3 messages). Speaker: the first piece may end at a comma once ≥28 chars. A spoken turn whose first
   tool starts says "Let me check." / "On it." if nothing was said 0.7 s in (`fillerSaid`). Live talk ends a turn after
-  0.9 s of quiet (dictation 1.8 s).
+  1.2 s of quiet (dictation 1.8 s; 0.9 s cut people off mid-sentence). A recognizer's "?" never shortens the wait, and
+  words that need more (`unfinished`: "without", "closing", "keep"…) wait 2.6 s.
 - e2e: "Follow-up: a real question…" and "A follow-up goes into the same Claude chat" fail when run after the voice
   group (Mute/Switch/Hover/Live voice/barge-in/echo/Timer/plan) at HEAD too: order-dependent, not a regression.
 - Review fixes (voice): words left empty after echo-stripping ("yeah", "um") re-arm the live idle timer and clear the
@@ -2410,3 +2411,9 @@
   Voice screens tuck the chat box away, so `showInCall` attaches and sends with `hidden` (ATTACH/SUBMIT may use the form's
   hidden box: textarea value, or a paste event on a contenteditable) and returns why it failed (logged); a page that still
   won't take it puts the picture on the clipboard ("Copied · paste it in X's chat"). Mock agent page hides its form in a call.
+- Speeding up the Mac is `mac_tuneup` (never the `mac` tool, whose `volume` now needs a level: a call without one set the
+  Mac to 50%). `keep` = apps the user said not to close (`isKept`: "Chrome tabs" → Google Chrome), never offered. New
+  fixes that close nothing you're looking at: `quit_idle` (apps with no windows open, `idleApps` from System Events
+  `-- watson:appwindows`, ≥100 MB, never music/call apps) and `memory_saver` (Chrome ≥1.5 GB: a new tab on
+  chrome://settings/performance, where Memory Saver sleeps unused tabs without closing them). Plan mode's hint words for
+  it include optimize/performance/faster/lag/free up.

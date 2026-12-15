@@ -856,7 +856,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'mac',
       description:
-        'Control this Mac: volume (level 0-100), volume_up / volume_down (level = step, default 15), mute, unmute, dark_mode, light_mode, toggle_appearance, sleep_display (also locks if a password is required on wake).',
+        'Sound and look of this Mac, only when the user asks for exactly that: volume (level 0-100, required), volume_up / volume_down (level = step, default 15), mute, unmute, dark_mode, light_mode, toggle_appearance, sleep_display (also locks if a password is required on wake). Not for speed or performance: that is mac_tuneup.',
       input_schema: {
         type: 'object',
         properties: {
@@ -1193,7 +1193,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     'Never write a bare web address. A link is always [a short title](url) in a panel, and never part of what you say. Videos ("find a video about…", "open a YouTube video on…", "play the TED talk on…") use the youtube tool.',
     'Widget tools (weather, stocks, music, calendar, reminders, notes, contacts, mail, shortcuts, clock, battery) draw their own widgets; after using them, just say the key fact.',
     'For "good morning", "brief me" or "how does my day look", run the Daily brief with the routine tool. Never correct the user\'s greeting or the time of day; focus on what is still ahead today.',
-    '"My Mac is slow" uses mac_tuneup; "organize my desktop" uses tidy_desktop. Planning the week goes to the user\'s agent that sees their calendar (Watson sends it there by itself); use plan_week only when the user has no agent.',
+    '"My Mac is slow", "optimize/speed up my computer" and "improve performance" use mac_tuneup (pass keep for apps the user wants left open); never the mac tool; "organize my desktop" uses tidy_desktop. Planning the week goes to the user\'s agent that sees their calendar (Watson sends it there by itself); use plan_week only when the user has no agent.',
     'Use brain to remember things only when the user asks you to remember or note something about themselves, and when they say what you know is wrong or should be forgotten; to answer "where did I park" and similar, use what you know.',
     'Timers and alarms ("set a timer for 10 minutes", "wake me at 7") use the timer tool; confirm the length or time in a few words.',
     'Doing something on the Mac at a set time or on a schedule ("turn off my computer at 11", "every weekday at 9 open Slack") uses the automation tool; repeat back what and when.',

@@ -1441,7 +1441,7 @@ export type BriefSection = { kind: RoutineStepKind; title: string; text?: string
 export type BriefData = { routine: string; greeting: string; date: string; sections: BriefSection[]; at: number }
 
 export type HealthFinding = { id: string; icon: 'cpu' | 'memory' | 'disk' | 'uptime' | 'trash' | 'cache' | 'login'; title: string; detail: string; level: 'ok' | 'warn' | 'bad' }
-export type HealthFix = { id: string; kind: 'quit_app' | 'empty_trash' | 'clear_caches' | 'restart'; title: string; detail: string; recommended: boolean; app?: string }
+export type HealthFix = { id: string; kind: 'quit_app' | 'quit_idle' | 'memory_saver' | 'empty_trash' | 'clear_caches' | 'restart'; title: string; detail: string; recommended: boolean; app?: string; apps?: string[] }
 export type HealthData = { id: string; findings: HealthFinding[]; fixes: HealthFix[]; at: number; done?: string[]; busy?: boolean }
 
 export type TidyGroup = { folder: string; count: number; names: string[] }

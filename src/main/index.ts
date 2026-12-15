@@ -3889,9 +3889,10 @@ function startListening(kind: 'fresh' | 'watch', opts: { hold?: boolean; punctua
   if (neuralVoiceNow()) neural.warm()
   console.log(`[watson] listen.start (${kind}, ${store.state.capture})`)
   // Held key: only letting go ends it (a long pause doesn't). Typing into an app: spoken punctuation only.
-  // Live talk answers after 0.9 s of quiet (a conversation, not a dictation); pauses after "and", a comma or "um" still
-  // wait longer (the helper's pauseNeeded), and a question asked back gets ANSWER_SILENCE.
-  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 0.9))
+  // Live talk answers after 1.2 s of quiet (a conversation, not a dictation; 0.9 s cut people off mid-sentence while
+  // they thought of the next word); pauses after "and", "without", a comma or "um" still wait longer (the helper's
+  // pauseNeeded), and a question asked back gets ANSWER_SILENCE.
+  const silence = opts.hold ? 30 : (opts.silence ?? (store.state.capture === 'review' ? 1.8 : 1.2))
   const seq = ++listenSeq
   listenSession = opts.adopt ?? null
   adoptedWake = opts.adopt !== undefined
