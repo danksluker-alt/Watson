@@ -1,5 +1,14 @@
 # Watson — working notes
 
+- WATSON'S ROLE (the owner's strategy, Dec 15; read before adding features): Watson is NOT the main agent. He is (1) the
+  Mac operator (quick, exact, checkable work on this computer: apps, Calendar/Reminders/Notes/Messages, music, files,
+  timers, notifications, the screen), (2) the organizer (one place for the user's stuff and their AI chats: Conversation
+  feed, Library, Search everything) and (3) the keeper of the user's brain and skills, learned from every chat (with
+  Watson and with the agents: `digestTurns` reads agent posts too) and handed to the agents (`forAgent` in index.ts: a
+  personal agent's new chat gets linked/named skills via `withSkills` and `agentContext`'s "Context about me").
+  Thinking, research, writing, planning, homework/math and online accounts go to the user's agents (`connect_agent`);
+  never build a Watson copy of what Claude Duet, Grok Bot or ChatGPT already do. Watson-solves-it paths (math panel,
+  `ask_free`, `plan_week`, `mail_triage`/`mail_draft`) exist only for a user with no agents.
 - Two halves: Electron/TypeScript (`src/`) and a Swift helper (`helper/WatsonHelper.swift`) that
   talk over stdin/stdout JSON lines. The helper's command list is the `handle()` switch; the TS
   side of the protocol is `src/main/helper.ts` (`HelperEvent`).

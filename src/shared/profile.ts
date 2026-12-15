@@ -525,14 +525,19 @@ export function digestDue(p: BrainProfile, newTurns: number, now: number): boole
 }
 
 /** The new conversation turns for a digest, clipped hard (newest kept): about 3–4k tokens at most. */
-export function digestTurns(turns: { at: number; you: string; watson: string }[], since: number, maxChars = 12_000): { text: string; through: number; count: number } {
-  const fresh = turns.filter((t) => t.at > since && t.you.trim())
+export function digestTurns(turns: { at: number; you: string; watson: string; agent?: string }[], since: number, maxChars = 12_000, nameOf: (agent: string) => string = (a) => a): { text: string; through: number; count: number } {
+  const fresh = turns.filter((t) => t.at > since && (t.you.trim() || (t.agent && t.watson.trim())))
   const lines: string[] = []
   let used = 0
   for (let i = fresh.length - 1; i >= 0; i--) {
     const t = fresh[i]
     const w = t.watson.replace(/^⚠︎.*/, '').trim()
-    const line = `User: ${clip(t.you, 300)}${w ? `\nWatson: ${clip(w, 160)}` : ''}`
+    // A chat with one of the user's agents (Claude Duet, Grok Bot…) teaches the brain too: what was asked says what they
+    // work on; the answer is clipped (it's the agent's words, not the user's).
+    const who = t.agent ? `${t.you.trim() ? 'User to' : 'From'} ${nameOf(t.agent)}` : 'User'
+    const line = t.agent
+      ? `${who}: ${clip(t.you.trim() || w, 300)}${t.you.trim() && w ? `\n${nameOf(t.agent)}: ${clip(w, 160)}` : ''}`
+      : `User: ${clip(t.you, 300)}${w ? `\nWatson: ${clip(w, 160)}` : ''}`
     if (used + line.length > maxChars) break
     lines.unshift(line)
     used += line.length + 1
@@ -540,7 +545,7 @@ export function digestTurns(turns: { at: number; you: string; watson: string }[]
   return { text: lines.join('\n'), through: fresh.length ? fresh[fresh.length - 1].at : since, count: fresh.length }
 }
 
-export const DIGEST_SYSTEM = `You keep a small private profile of the user for their personal assistant, Watson. From new conversation turns, update the profile so Watson can help better.
+export const DIGEST_SYSTEM = `You keep a small private profile of the user for their personal assistant, Watson. From new turns (what the user asked Watson and what they asked their AI agents, like Claude or Grok), update the profile so Watson can help better.
 Rules:
 - Only durable, useful things: areas of life they care about (school and courses, projects, business, learning, health and fitness goals, personal), facts, how they like things done, people they mention, current goals and projects, recurring tasks. Skip one-off requests and small talk.
 - Never record passwords, codes, keys, card or account numbers, addresses, phone numbers, emails, or medical details. Nothing about other people beyond name and relation.
@@ -548,7 +553,7 @@ Rules:
 - At most 8 areas; reuse existing area names. Items marked (user) were written by the user: never update or remove them.
 - Fix or remove items that the new turns show are wrong or outdated. Prefer few, high-value changes.
 - Up to 3 gentle suggestions only if clearly useful (e.g. "You have an Econ quiz Friday: want me to block study time?").
-- If the user gave the same instructions for a kind of task two or more times (how they want landing pages, code reviews, emails), one suggestion may offer to keep them as a skill, naming the rules (e.g. "Save your landing page rules (Tailwind, one hero, short copy) as a skill?").
+- If the user gave the same instructions for a kind of task two or more times, to Watson or to any agent (how they want landing pages, code reviews, emails), one suggestion may offer to keep them as a skill, naming the rules (e.g. "Save your landing page rules (Tailwind, one hero, short copy) as a skill?").
 Answer with JSON only:
 {"ops":[{"op":"area","name":"School","icon":"🎓","keywords":["econ","quiz"]},{"op":"add","area":"School","kind":"fact|pref|person|goal|task","text":"..."},{"op":"update","id":"f1","text":"..."},{"op":"remove","id":"f2"}],"suggestions":[{"text":"...","area":"School"}]}
 For global preferences (tone, formats, tools they use like the Claude app, Grok, ChatGPT) use "area":"Preferences" with kind "pref".`

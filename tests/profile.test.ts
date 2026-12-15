@@ -213,6 +213,20 @@ test('digest input: new turns only, clipped, newest kept', () => {
   assert.equal(digestTurns(turns, 200).count, 0)
 })
 
+test('digest input: chats with your agents teach the brain too, labelled by agent', () => {
+  const turns = [
+    { at: 1, you: 'Build my landing page with Tailwind, one hero, short copy', watson: 'Here is the page…', agent: 'duet' },
+    { at: 2, you: '', watson: 'Your flight to Lisbon is booked for Friday.', agent: 'grok' },
+    { at: 3, you: 'Set a timer', watson: 'Done.' },
+  ]
+  const d = digestTurns(turns, 0, 12_000, (a) => ({ duet: 'Claude Duet', grok: 'Grok Bot' })[a] ?? a)
+  assert.equal(d.count, 3)
+  assert.ok(d.text.includes('User to Claude Duet: Build my landing page'), d.text)
+  assert.ok(d.text.includes('Claude Duet: Here is the page'))
+  assert.ok(d.text.includes('From Grok Bot: Your flight to Lisbon'))
+  assert.ok(d.text.includes('User: Set a timer\nWatson: Done.'))
+})
+
 test('normalizeProfile: broken files load as an empty or cleaned profile', () => {
   assert.deepEqual(normalizeProfile(null).areas, [])
   assert.deepEqual(normalizeProfile('x').prefs, [])

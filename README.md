@@ -13,6 +13,22 @@ website in your browser. That covers coding, changing your website, or anything 
 their Gmail, Calendar or Drive connectors. Watson watches for the answer and reads you a short
 summary. The work runs on that service's own plan, not on Watson's API key.
 
+## What Watson is (and isn't)
+
+Watson is **not** the main AI. Your agents (Claude Duet, Grok Bot, ChatGPT…) do the thinking:
+research, writing, planning, code, email and your online accounts. They do it better, so Watson
+never tries to copy what they do. Watson has three jobs:
+
+1. **Run your Mac.** Quick, exact things on this computer: apps and windows, Calendar, Reminders,
+   Notes, Messages, music, timers, files, notifications, what's on the screen.
+2. **Keep your stuff in one place.** Your conversations with Watson *and* with your agents, your
+   recordings, files and links, all searchable from one box.
+3. **Keep your brain and skills, and share them.** Watson learns from every chat, with him and with
+   your agents (what you work on, how you like things done), and keeps your skills and templates
+   ("how I want landing pages"). When you start a new chat with an agent, it gets a short
+   "Context about me" and the skills you linked to it, so any agent you pick up already knows you.
+   (The Brain page has a switch for each part: "Learning" and "Share context with your AI apps".)
+
 ## Why Watson, and not just Siri or the AI apps themselves
 
 If you use more than one AI, you know the routine: copy the question into Claude, then into

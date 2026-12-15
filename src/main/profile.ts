@@ -6,6 +6,7 @@
 // one Haiku call reads the new turns (clipped to ~3k tokens) and the current profile (~1k tokens)
 // and answers with a JSON patch, which is validated and capped (shared/profile.ts). "Remember
 // that…" still saves at once. The old memory tool's facts (memory.json) are folded in once.
+import { PARTNERS } from '@shared/partner'
 import { normalizeRequest, repeatedRequests, repeatSuggestion } from '../shared/repeats'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { EventEmitter } from 'node:events'
@@ -247,11 +248,11 @@ export class Profile extends EventEmitter {
   private async doDigest(turns: HistoryTurn[], run: DigestRunner, force: boolean) {
     const t = now()
     if (!force && t - this.failedAt < DIGEST_RETRY_MS) return { ok: true, changed: 0, usd: 0, message: 'Not due yet.' }
-    const fresh = digestTurns(turns, this.p.digestedThrough)
+    const fresh = digestTurns(turns, this.p.digestedThrough, undefined, (a) => (PARTNERS as Record<string, { name: string }>)[a]?.name ?? a)
     if (!fresh.count) return { ok: true, changed: 0, usd: 0, message: 'Nothing new to learn from yet.' }
     if (!force && !digestDue(this.p, fresh.count, t)) return { ok: true, changed: 0, usd: 0, message: 'Not due yet.' }
     const today = new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-    const user = `Current profile (ids in brackets):\n<profile>\n${digestSummary(this.p)}\n</profile>\n\nNew conversation turns with Watson (oldest first):\n<turns>\n${fresh.text}\n</turns>\n\nToday is ${today}. Answer with the JSON patch only.`
+    const user = `Current profile (ids in brackets):\n<profile>\n${digestSummary(this.p)}\n</profile>\n\nNew turns with Watson and with the user's AI agents (oldest first):\n<turns>\n${fresh.text}\n</turns>\n\nToday is ${today}. Answer with the JSON patch only.`
     try {
       const { text, usd } = await run(DIGEST_SYSTEM, user)
       const patch = parsePatch(text)
@@ -325,5 +326,14 @@ export function handoffContext(agentIds: string[], request: string, chat?: strin
   // ChatGPT, Gemini, Perplexity and Copilot websites are the free sites (their Mac apps are the user's own).
   const free = (id: string) => (FREE_PROVIDERS as readonly string[]).includes(id) && s.agents.find((a) => a.id === id)?.kind !== 'app'
   if (agentIds.some(free)) return ''
+  return contextFor(profile.get(), request)
+}
+
+/**
+ * "Context about me" for one of the user's personal agents (their own signed-in Claude, ChatGPT, Grok…): the same pick as
+ * handoffContext, without the free-website rule, since these are the user's own accounts. '' when sharing is off.
+ */
+export function agentContext(request: string): string {
+  if (!getSettings().shareContext) return ''
   return contextFor(profile.get(), request)
 }

@@ -60,7 +60,7 @@ import { atRest, between, easeDown, easeSoft, easeUp, veilBounds, type Rect } fr
 import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
-import { handoffContext, profile, startBrain } from './profile'
+import { agentContext, handoffContext, profile, startBrain } from './profile'
 import { Skills } from './skills'
 import { SOURCE_LABEL, inlineSkill, matchSkills, planSkills, promptTier, skillHint, skillTopic, skillsNote, tidyLinks, toggleLink, type Skill, type ShareTarget } from '@shared/skills'
 import { matchArea } from '@shared/profile'
@@ -2658,7 +2658,10 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   // follow-up stays in the chat it's in, so the agent keeps the context.
   const newChat = files.length > 0 || (!keepOpen && Date.now() - (lastAskAt[id] ?? 0) > SAME_CHAT_MS)
   lastAskAt[id] = Date.now()
-  const r = await partnerPanel.ask(p, text, (step) => {
+  // Watson's part as the keeper: a new chat starts with the skills you linked or named for this kind of request and a
+  // short "Context about me" from your brain (Settings → share context). A follow-up in the same chat gets neither.
+  const sent = newChat ? forAgent(id, text) : text
+  const r = await partnerPanel.ask(p, sent, (step) => {
     if (agentAsking === ctl && step === 'working' && store.state.agentTalk?.at === base.at) setAgentTalk({ ...store.state.agentTalk, step: 'working' })
   }, ctl.signal, { files, newChat })
   if (agentAsking !== ctl) return
@@ -2692,6 +2695,18 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   } else {
     setAgentTalk({ ...base, step: 'failed', why: AGENT_WHY[r.why](p.name), open: true, ...(r.why === 'signin' ? { signin: true } : {}) })
     console.log(`[watson] personal agent ask failed (${r.why})`)
+  }
+}
+
+/** Your words for a personal agent's new chat, plus your skills that go with them and your context (both picked locally). */
+function forAgent(id: PartnerId, text: string): string {
+  try {
+    const desk = DESK_OF[id] ?? id
+    const withK = withSkills(desk, text).text
+    const context = agentContext(text)
+    return [withK, context].filter(Boolean).join('\n\n')
+  } catch {
+    return text
   }
 }
 
