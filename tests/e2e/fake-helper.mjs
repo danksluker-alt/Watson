@@ -876,7 +876,9 @@ async function handle(msg) {
       return reply(id, { app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit', title: w.title, url: w.url, lines: w.lines, matched: Boolean(hit) })
     }
     case 'screen.capture': {
-      log.captures.push({ bundleId: msg.bundleId, match: msg.match ?? null, maxSide: msg.maxSide, display: Boolean(msg.display), ask: msg.ask ?? true })
+      log.captures.push({ bundleId: msg.bundleId, match: msg.match ?? null, maxSide: msg.maxSide, display: Boolean(msg.display), ask: msg.ask ?? true, front: Boolean(msg.front) })
+      // The window in front: TextEdit (the fake desktop's front app).
+      if (msg.front) return reply(id, { image: TINY_JPEG, width: 1, height: 1, title: 'Notes.txt', app: 'TextEdit', bundleId: 'com.apple.TextEdit' })
       return reply(id, { image: TINY_JPEG, width: 1, height: 1, title: screens[msg.bundleId]?.[0]?.title ?? '', app: msg.bundleId === BROWSER ? 'Safari' : 'TextEdit' })
     }
     case 'widgets.list':

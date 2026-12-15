@@ -2404,3 +2404,9 @@
   chips, lit words, click = `search:open` with the ref only). Today's top-bar box ("Search everything", 550 ms after
   typing; Esc clears only the box) = IPC `search:run`, no model call. e2e "Search everything".
 
+- Call bar's screen button (`showScreenInCall`): `frontPicture` asks helper `screen.capture {front: true}` (`Capture.front`: the
+  front-most layer-0 window that isn't Watson's/the helper's, returns its `bundleId`; the remembered `insertTarget` could be
+  minutes old, or none when the call started from the notch); private apps refused; no Screen Recording = the pane opens.
+  Voice screens tuck the chat box away, so `showInCall` attaches and sends with `hidden` (ATTACH/SUBMIT may use the form's
+  hidden box: textarea value, or a paste event on a contenteditable) and returns why it failed (logged); a page that still
+  won't take it puts the picture on the clipboard ("Copied · paste it in X's chat"). Mock agent page hides its form in a call.

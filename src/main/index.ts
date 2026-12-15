@@ -1,7 +1,7 @@
 import { onOpenedInBrowser } from './popups'
 import { pickFiller, stepKind } from '@shared/fillers'
 import { spokenUnits } from '@shared/spokenUnits'
-import { app, BrowserWindow, clipboard, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
 import path from 'node:path'
 import type { AskData, Block, DashKind, DelegationData, HomeFocus, InputMode, MacWidgets, MusicApp, NeuralStatus, Panel, PendingConfirm, PermissionStatus, RunningApp, SecretName, Settings, StockRange, TileSize, UIState, VoiceInfo } from '@shared/types'
 import { Brain, BudgetError, isSilent, SILENT, type ToolHost } from './brain'
@@ -3013,14 +3013,49 @@ async function showScreenInCall() {
       if (later?.at === c.at && later.showing === showing) store.set({ agentCall: { ...later, showing: undefined, showWhy: undefined } })
     }, 3200)
   }
+  let pic: { file: string; of: string }
   try {
-    const pic = await screenPicture()
-    const ok = await partnerPanel.showInCall(pic.file, `Here's my screen (${pic.of}).`)
-    console.log(`[watson] call: screen ${ok ? 'shown' : 'not shown'}`)
-    done(ok ? 'sent' : 'failed', ok ? undefined : "Its chat didn't take the picture")
+    pic = await frontPicture()
   } catch (e) {
-    done('failed', (e as Error).message)
+    const msg = (e as Error).message
+    console.log(`[watson] call: no screen picture (${/Screen Recording/.test(msg) ? 'permission' : 'capture'})`)
+    if (/Screen & System Audio Recording/.test(msg)) openPrivacy('ScreenCapture')
+    return done('failed', /Screen Recording/.test(msg) ? 'Turn on Screen Recording for Watson' : userWhy(msg))
   }
+  const r = await partnerPanel.showInCall(pic.file, `Here's my screen (${pic.of}).`)
+  console.log(`[watson] call: screen ${r === true ? 'shown' : `not shown (${r})`}`)
+  if (r === true) return done('sent')
+  // Its voice screen has no way in for a picture: it goes on the clipboard instead, ready to paste in the chat.
+  try {
+    const img = nativeImage.createFromPath(pic.file)
+    if (img.isEmpty()) throw new Error('empty')
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
+    done('failed', `Copied · paste it in ${PARTNERS[c.id as PartnerId]?.name ?? 'its'} chat`)
+  } catch {
+    done('failed', "Its chat didn't take the picture")
+  }
+}
+
+/**
+ * The window in front of you right now (the notch never takes the focus, so it's still yours), pictured for an agent.
+ * Falls back to the remembered app on an older helper. A private window is never pictured.
+ */
+async function frontPicture(): Promise<{ file: string; of: string }> {
+  let shot: { image: string; app?: string; bundleId?: string } | null = null
+  try {
+    shot = await helper.request<{ image: string; app?: string; bundleId?: string }>('screen.capture', { front: true, maxSide: 1280, quality: 0.7 }, 20_000)
+  } catch (e) {
+    if (/Screen Recording|no window in front/i.test((e as Error).message)) throw e
+  }
+  if (!shot?.bundleId) return screenPicture()
+  const of = shot.app || shot.bundleId
+  if (privateScreen({ bundleId: shot.bundleId, app: of })) throw new Error(`${of} looks private, so I didn't take a picture of it.`)
+  const dir = path.join(app.getPath('userData'), 'drops')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = path.join(dir, `screen-${Date.now()}.jpg`)
+  fs.writeFileSync(file, Buffer.from(shot.image.replace(/^data:image\/\w+;base64,/, ''), 'base64'), { mode: 0o600 })
+  console.log('[watson] took a picture of the window in front')
+  return { file, of }
 }
 
 function agentCallAction(what: string, id?: unknown) {

@@ -2601,6 +2601,11 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     assert(showed?.showing === 'sent', `screen not shown in the call: ${JSON.stringify(showed)}`)
     const callPics = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'JSON.stringify(window.__files)'))
     assert(/"type":"image\/jpeg"/.test(callPics ?? ''), `the call's screen picture didn't reach the page: ${callPics}`)
+    // Even with the voice screen covering the chat box, the picture went with its line, and it was the window in front.
+    const said = await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'JSON.stringify(window.__said || [])'))
+    assert(/Here's my screen \(TextEdit\)/.test(said ?? ''), `the picture's line wasn't sent: ${said}`)
+    const caps = (await helper('/state')).captures
+    assert(caps.at(-1)?.front === true, `the call pictured a remembered app, not the window in front: ${JSON.stringify(caps.at(-1))}`)
     await overlay.waitForSelector('.agent-call:has-text("has your screen")', { timeout: 3000 })
     await shot('181b-agent-call-screen')
     // The agent hangs up on its side: the notch says the call ended, then goes back to resting.

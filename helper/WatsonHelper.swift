@@ -3154,6 +3154,28 @@ enum Capture {
         guard let pick, let number = pick[kCGWindowNumber as String] as? UInt32 else {
             return done(.failure(AX.fail(21, "I couldn't find \(name)'s window on screen. Is it open and not minimized?")))
         }
+        shoot(number: number, name: name, bundleId: bundleId, maxSide: maxSide, quality: quality, done: done)
+    }
+
+    /// The front-most normal window on screen that isn't Watson's (or the helper's), and its app.
+    static func front(maxSide: Int, quality: Double, done: @escaping (Result<[String: Any], Error>) -> Void) {
+        let me = ProcessInfo.processInfo.processIdentifier
+        let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        for w in info {
+            guard let pid = w[kCGWindowOwnerPID as String] as? Int32, pid != me, (w[kCGWindowLayer as String] as? Int) == 0,
+                  let b = w[kCGWindowBounds as String] as? [String: Any], let bw = b["Width"] as? Double, let bh = b["Height"] as? Double,
+                  bw >= 120, bh >= 120, let number = w[kCGWindowNumber as String] as? UInt32 else { continue }
+            let app = NSRunningApplication(processIdentifier: pid)
+            let bundle = app?.bundleIdentifier ?? ""
+            let owner = (w[kCGWindowOwnerName as String] as? String) ?? app?.localizedName ?? ""
+            // Watson itself (its panels, the notch, an agent's page) is never the window you mean.
+            if bundle == "com.watson.assistant" || bundle.hasPrefix("com.github.Electron") || owner.localizedCaseInsensitiveContains("Watson") { continue }
+            return shoot(number: number, name: app?.localizedName ?? owner, bundleId: bundle, maxSide: maxSide, quality: quality, done: done)
+        }
+        done(.failure(AX.fail(21, "There's no window in front to show.")))
+    }
+
+    private static func shoot(number: UInt32, name: String, bundleId: String, maxSide: Int, quality: Double, done: @escaping (Result<[String: Any], Error>) -> Void) {
         SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
             guard let content, let w = content.windows.first(where: { $0.windowID == number }) else {
                 return done(.failure(AX.fail(22, error?.localizedDescription ?? "I couldn't capture \(name)'s window.")))
@@ -3173,7 +3195,7 @@ enum Capture {
                 guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
                     return done(.failure(AX.fail(24, "The screenshot couldn't be saved as a picture.")))
                 }
-                done(.success(["image": jpeg.base64EncodedString(), "width": image.width, "height": image.height, "title": w.title ?? "", "app": name]))
+                done(.success(["image": jpeg.base64EncodedString(), "width": image.width, "height": image.height, "title": w.title ?? "", "app": name, "bundleId": bundleId]))
             }
         }
     }
@@ -4926,6 +4948,17 @@ func handle(_ msg: [String: Any]) {
         guard screenRecordingAllowed(id, ask: msg["ask"] as? Bool ?? true) else { return }
         if #available(macOS 14.0, *), msg["display"] as? Bool == true {
             Capture.display(maxSide: maxSide, quality: quality) { result in
+                switch result {
+                case .success(let data): reply(id, data: data)
+                case .failure(let error): reply(id, ok: false, error: error.localizedDescription)
+                }
+            }
+            return
+        }
+        if #available(macOS 14.0, *), msg["front"] as? Bool == true {
+            // The window in front of the user right now (never Watson's own): for a picture taken from the notch while the
+            // user's own app keeps the focus, so a remembered app from minutes ago is never what gets pictured.
+            Capture.front(maxSide: maxSide, quality: quality) { result in
                 switch result {
                 case .success(let data): reply(id, data: data)
                 case .failure(let error): reply(id, ok: false, error: error.localizedDescription)

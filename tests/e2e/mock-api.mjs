@@ -796,7 +796,9 @@ export function startMockApi(port) {
         document.querySelector('#talk').addEventListener('click', () => {
           window.__calls++
           const end = document.createElement('button'); end.setAttribute('aria-label', 'End voice mode'); end.textContent = 'End'; end.id = 'end'
-          end.addEventListener('click', () => { end.remove(); window.__ended = (window.__ended || 0) + 1 })
+          // Its voice screen covers the chat: the box is tucked away until the call ends (the real sites do this).
+          document.querySelector('form').style.display = 'none'
+          end.addEventListener('click', () => { end.remove(); document.querySelector('form').style.display = 'flex'; window.__ended = (window.__ended || 0) + 1 })
           document.body.append(end)
         })
         const main = document.querySelector('main')
@@ -810,6 +812,7 @@ export function startMockApi(port) {
           const box = document.querySelector('textarea')
           const words = box.value.trim()
           if (!words) return
+          window.__said = [...(window.__said || []), words]
           box.value = ''
           add('p', words).className = 'you'
           side(words)

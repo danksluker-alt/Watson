@@ -249,17 +249,24 @@ export type PartnerNote = { kind: 'answered' | 'note' | 'unread'; title?: string
 type Page = { view: WebContentsView; idle: ReturnType<typeof setTimeout> | null; watch: ReturnType<typeof setInterval> | null; busy: boolean; unread: number; asking: number; askKey?: string; askEnded?: number; keepUntil?: number }
 
 /** Puts the words in the message box and presses the page's own Send. 'sent' | 'nobox' (signed out?) | 'nosend'. */
-const SUBMIT = (text: string) => `(async () => {
+const SUBMIT = (text: string, hidden = false) => `(async () => {
   const text = ${JSON.stringify(text)}
   const all = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
-  const seen = all.filter((el) => { const r = el.getBoundingClientRect(); return r.width > 120 && r.height > 14 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[aria-hidden="true"]') && !/search|email|password|name/i.test(el.getAttribute('aria-label') || el.getAttribute('placeholder') || '') })
+  const chatty = (el) => !/search|email|password|name/i.test(el.getAttribute('aria-label') || el.getAttribute('placeholder') || '')
+  const seen = all.filter((el) => { const r = el.getBoundingClientRect(); return r.width > 120 && r.height > 14 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[aria-hidden="true"]') && chatty(el) })
   seen.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)
-  const box = seen[0]
+  // During a voice call the box may be tucked away behind the voice screen: then the chat's own box in a form is used.
+  const tucked = ${hidden ? 'true' : 'false'} && !seen[0] ? all.find((el) => chatty(el) && (el.closest('form') || el.closest('fieldset'))) : null
+  const box = seen[0] || tucked
   if (!box) return 'nobox'
   box.focus()
   if (box instanceof HTMLTextAreaElement) {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text)
     box.dispatchEvent(new Event('input', { bubbles: true }))
+  } else if (tucked) {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', text)
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   } else {
     document.execCommand('selectAll', false)
     document.execCommand('insertText', false, text)
@@ -404,7 +411,7 @@ const PAGE_TEXT = `(() => {
  * A picture (or PDF) into the agent's own message box, the way the site takes one: its file input when it has one (the
  * page's own upload), else a paste into the box. Only the file the user dropped; nothing else is read or sent.
  */
-const ATTACH = (name: string, mime: string, b64: string, how: 'input' | 'paste' | 'drop' = 'input') => `(async () => {
+const ATTACH = (name: string, mime: string, b64: string, how: 'input' | 'paste' | 'drop' = 'input', hidden = false) => `(async () => {
   const bin = atob(${JSON.stringify(b64)})
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
@@ -413,9 +420,11 @@ const ATTACH = (name: string, mime: string, b64: string, how: 'input' | 'paste' 
   dt.items.add(file)
   const inputs = [...document.querySelectorAll('input[type="file"]')].filter((i) => !i.disabled)
   const input = inputs.find((i) => !i.accept || i.accept.split(',').some((a) => { a = a.trim(); return a === '*' || a === '*/*' || a === ${JSON.stringify(mime)} || (a.endsWith('/*') && ${JSON.stringify(mime)}.startsWith(a.slice(0, -1))) || ${JSON.stringify(name.toLowerCase())}.endsWith(a.toLowerCase()) }))
-  const all = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')].filter((el) => el.getBoundingClientRect().width > 120)
+  const any = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
+  const all = any.filter((el) => el.getBoundingClientRect().width > 120)
   all.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)
-  const box = all[0]
+  // A voice call may tuck the chat box away: its box in a form still takes a file.
+  const box = all[0] || (${hidden ? 'true' : 'false'} ? any.find((el) => el.closest('form')) : undefined)
   if (${JSON.stringify(how)} === 'input') {
     if (!input) return box ? 'none' : 'nobox'
     input.files = dt.files
@@ -454,7 +463,7 @@ export type AskResult = { ok: true; reply: string; charts?: Record<number, strin
  * One file into the agent's message box, then a check that the page shows it: its upload button's input first, then a
  * paste into the box, then a drop on it (sites take files differently). 'nobox' = no message box at all (signed out).
  */
-async function attachFile(wc: Electron.WebContents, file: { name: string; mime: string; b64: string }, alive: () => boolean, roomy?: () => void): Promise<boolean | 'nobox'> {
+async function attachFile(wc: Electron.WebContents, file: { name: string; mime: string; b64: string }, alive: () => boolean, roomy?: () => void, hidden = false): Promise<boolean | 'nobox'> {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const seen = async () => Number(await wc.executeJavaScript(ATTACH_SEEN(file.name), true).catch(() => 0)) || 0
   const before = await seen()
@@ -464,7 +473,7 @@ async function attachFile(wc: Electron.WebContents, file: { name: string; mime: 
     // A page that just loaded may draw its box a moment later.
     for (let i = 0; i < (box ? 1 : 6) && alive(); i++) {
       roomy?.()
-      res = await wc.executeJavaScript(ATTACH(file.name, file.mime, file.b64, how), true).catch(() => 'nobox')
+      res = await wc.executeJavaScript(ATTACH(file.name, file.mime, file.b64, how, hidden), true).catch(() => 'nobox')
       if (res !== 'nobox') break
       await wait(600)
     }
@@ -1170,19 +1179,22 @@ export class PartnerPanel {
    * During a call: a picture into the agent's own chat (its file input, then Send with one short line), so it can see
    * what you're talking about. The voice keeps going; nothing is read back. False when its page shows no box for it.
    */
-  async showInCall(file: string, text: string): Promise<boolean> {
+  async showInCall(file: string, text: string): Promise<true | 'nocall' | 'nofile' | 'noattach' | 'nobox' | 'nosend'> {
     const c = this.call
-    if (!c || c.wc.isDestroyed()) return false
+    if (!c || c.wc.isDestroyed()) return 'nocall'
     const wc = c.wc
     const pic = readAttachment(file)
-    if (!pic) return false
+    if (!pic) return 'nofile'
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     const alive = () => !wc.isDestroyed() && this.call === c
-    if ((await attachFile(wc, pic, alive)) !== true || !alive()) return false
+    // Voice screens often hide the chat box while the call runs; its file input and box are still on the page.
+    const got = await attachFile(wc, pic, alive, undefined, true)
+    if (!alive()) return 'nocall'
+    if (got !== true) return got === 'nobox' ? 'nobox' : 'noattach'
     await wait(700)
     let sent: unknown = 'nobox'
     for (let i = 0; i < 8 && alive(); i++) {
-      sent = await wc.executeJavaScript(SUBMIT(text), true).catch(() => 'nobox')
+      sent = await wc.executeJavaScript(SUBMIT(text, true), true).catch(() => 'nobox')
       if (sent === 'nosend' && i < 7) {
         await wait(1500)
         continue
@@ -1190,7 +1202,8 @@ export class PartnerPanel {
       if (sent !== 'nobox') break
       await wait(500)
     }
-    return alive() && sent !== 'nobox' && sent !== 'nosend'
+    if (!alive()) return 'nocall'
+    return sent === 'sent' ? true : sent === 'nosend' ? 'nosend' : 'nobox'
   }
 
   async muteCall(on: boolean): Promise<void> {
