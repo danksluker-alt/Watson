@@ -970,7 +970,7 @@ async function handle(msg) {
     case 'reminders.add': {
       const want = String(msg.list || '').trim()
       const known = want ? reminders.find((x) => x.list.toLowerCase() === want.toLowerCase())?.list : 'Reminders'
-      const r = { id: `r${++reminderSeq}`, title: msg.title, list: known ?? want.charAt(0).toUpperCase() + want.slice(1), color: '#0A84FF', priority: 0, due: msg.due, ...(msg.notes ? { notes: msg.notes } : {}) }
+      const r = { id: `r${++reminderSeq}`, title: msg.title, list: known ?? want.charAt(0).toUpperCase() + want.slice(1), color: '#0A84FF', priority: 0, due: dueSecs(msg.due), ...(msg.notes ? { notes: msg.notes } : {}) }
       reminders.unshift(r)
       log.reminderAdds.push(r)
       if (/fail me/i.test(String(msg.title))) { reminders.shift(); log.reminderAdds.pop(); return reply(id, undefined, false, 'Reminders refused that one.') }
@@ -979,7 +979,7 @@ async function handle(msg) {
     case 'reminders.setDue': {
       const r = reminders.find((x) => x.id === msg.reminderId)
       if (!r) return reply(id, undefined, false, "That reminder isn't open any more.")
-      r.due = msg.due ?? undefined
+      r.due = dueSecs(msg.due)
       log.reminderDues = [...(log.reminderDues ?? []), { id: r.id, due: msg.due ?? null }]
       return reply(id, { title: r.title, due: msg.due ?? null })
     }
@@ -1243,3 +1243,12 @@ http
   .listen(PORT, '127.0.0.1')
 
 out({ ev: 'ready', permissions: { microphone: 'granted', speech: 'granted', accessibility: true } })
+
+/** Like the real helper: a due date comes back from reminders.list as seconds (local "YYYY-MM-DD" = 9:00, "…THH:MM" as is). */
+function dueSecs(due) {
+  if (due == null || due === '') return undefined
+  if (typeof due === 'number') return due
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(due))
+  if (!m) return undefined
+  return Math.round(new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 9, m[5] ? +m[5] : 0).getTime() / 1000)
+}

@@ -77,6 +77,7 @@ const api: WatsonAPI = {
   alertIcon: (id: string) => ipcRenderer.invoke('alerts:icon', id),
   openAlert: (key: string) => ipcRenderer.send('alerts:open', key),
   dismissAlert: (key: string) => ipcRenderer.send('alerts:dismiss', key),
+  hideAlert: () => ipcRenderer.send('alert:hide'),
   alertDone: (key: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('alerts:done', key),
   muteAlerts: (id: string, muted: boolean) => ipcRenderer.send('alerts:mute', id, muted),
   todayEvents: (days) => ipcRenderer.invoke('today:events', days),
@@ -329,6 +330,7 @@ const api: WatsonAPI = {
   companionBack: () => ipcRenderer.send('companion:back'),
   watsonPanel: () => ipcRenderer.send('watson:panel'),
   partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
+  showAgentPost: (id, text, asked) => ipcRenderer.send('agent:post', id, text, asked),
   agentCall: (what, id) => ipcRenderer.send('agentCall', what, id),
   onAgentCallLevel: (cb) => {
     const f = (_e: unknown, l: { you: number; agent: number }) => cb(l)
@@ -340,6 +342,8 @@ const api: WatsonAPI = {
   warmAgent: (id) => ipcRenderer.send('agent:warm', id),
   setAgents: (list) => ipcRenderer.invoke('agents:set', list),
   openComputer: (desk) => ipcRenderer.send('desk:window', desk),
+  openDesk: (desk) => ipcRenderer.send('desk:open', desk),
+  openCoding: (id) => ipcRenderer.send('coding:open', id),
   homeNews: () => ipcRenderer.invoke('home:news'),
   homeHeight: (h) => ipcRenderer.send('home:height', h),
   closeHome: () => ipcRenderer.send('home:close'),
@@ -391,6 +395,7 @@ const api: WatsonAPI = {
   pinMacWidget: (id) => ipcRenderer.send('macWidgets:pin', id),
   homeFocus: () => ipcRenderer.invoke('home:focus'),
   homeEmerging: () => ipcRenderer.send('home:emerging'),
+  homePainted: () => ipcRenderer.send('home:painted'),
   prewarmHome: () => ipcRenderer.send('home:prewarm'),
   onHomeShape: (cb: (e: { kind: 'emerge' } | { kind: 'fold'; to?: number } | { kind: 'tabWidth'; w: number } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => {
     const emerge = () => cb({ kind: 'emerge' })

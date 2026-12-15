@@ -394,7 +394,8 @@ export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'ski
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
 /** One request and Watson's answer, for the Watson window. */
-export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you: string; watson: string; title?: string; blocks?: Block[] }
+/** `agent`: a personal agent's post in the feed (its id; `you` = what it was asked, if anything; `watson` = its answer). */
+export type HistoryTurn = { id: string; at: number; mode: 'voice' | 'text'; you: string; watson: string; title?: string; blocks?: Block[]; agent?: string }
 
 export type HistoryData = { turns: HistoryTurn[]; jobs: (DelegationData & { at: number })[]; compares?: (CompareData & { at: number })[] }
 
@@ -471,7 +472,7 @@ export type Draft = { id: number; text: string; files?: import('./files').Attach
 
 /** Coding agents the user runs themselves (main/codingAgents.ts). */
 export type CodingView = {
-  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[] }[]
+  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string }[]
   limits: Partial<Record<'claude' | 'codex', import('./codingAgents').PlanLimit[]>>
 }
 
@@ -948,6 +949,8 @@ export type WatsonAPI = {
   openAlert: (key: string) => void
   /** The Notifications page's ×: off the list (a reminder's heads-up for good). */
   dismissAlert: (key: string) => void
+  /** The pill's × on a notification note: it's gone (the next one from that app starts a new note, not "2 new"). */
+  hideAlert: () => void
   /** The ✓ on a reminder's heads-up: ticks the reminder off. */
   alertDone: (key: string) => Promise<{ ok: boolean; error?: string }>
   muteAlerts: (id: string, muted: boolean) => void
@@ -1190,6 +1193,8 @@ export type WatsonAPI = {
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
+  /** An agent's newest post opens whole in the notch (its chat if Watson has none). */
+  showAgentPost: (id: string, text?: string, asked?: string) => void
   /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
   agentCall: (what: 'start' | 'end' | 'mute' | 'switch' | 'screen', id?: string) => void
   /** The notch's live button: a call with the chosen agent, else Watson's live talk. */
@@ -1206,6 +1211,11 @@ export type WatsonAPI = {
   setAgents: (list: string[]) => Promise<void>
   /** An AI's computer in a window of its own (its desk's click). */
   openComputer: (desk: string) => void
+  /** A desk in the AI agents room: the real thing comes forward (the app where your session runs, the agent's own page, the
+   *  AI's Mac app or website). */
+  openDesk: (desk: string) => void
+  /** One of your coding sessions (its id, or several joined by '-'): the app where it runs comes forward. */
+  openCoding: (id: string) => void
   /** A few top headlines for Today's News widget. */
   homeNews: () => Promise<{ title: string; url: string; source: string; at: number }[]>
   /** The dashboard page's height (the window follows it). */
@@ -1248,6 +1258,8 @@ export type WatsonAPI = {
   /** The dashboard's shape: grow out of the pill, fold back into it, and whether it hangs under it. */
   /** The dashboard is drawn as the pill and ready to grow: the window may be shown. */
   homeEmerging: () => void
+  /** The dashboard drew a frame after being shown (main then makes it visible). */
+  homePainted: () => void
   /** Builds the dashboard hidden ahead of a click (the pointer rests on the pill). */
   prewarmHome: () => void
   onHomeShape: (cb: (e: { kind: 'emerge' } | { kind: 'fold'; to?: number } | { kind: 'tabWidth'; w: number } | { kind: 'attached'; on: boolean; neck: number; mode: 'tab' | 'notch' }) => void) => () => void

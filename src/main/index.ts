@@ -20,6 +20,8 @@ import * as music from './tools/music'
 import { setExecBridge } from './tools/os'
 import { isAppLink } from './tools/appleParse'
 import { installedApps } from './tools/apps'
+import { CODING_DESK } from '@shared/agentRoom'
+import { partnerAtDesk } from '@shared/deskSite'
 import { history } from './history'
 import { AgentRoles } from './agentRoles'
 import { getStock } from './tools/stocks'
@@ -54,7 +56,7 @@ import { resolveSite } from '@shared/webclips'
 import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
-import { atRest, between, easeDown, easeUp, veilBounds, type Rect } from './veil'
+import { atRest, between, easeDown, easeSoft, easeUp, veilBounds, type Rect } from './veil'
 import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
@@ -72,6 +74,7 @@ import { deskSite } from '@shared/deskSite'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
+import { planSelfSetting } from '@shared/selfSettings'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
 import type { Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
@@ -111,7 +114,7 @@ import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type 
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
 import { changeLines, describe, openInExcel, plannedEdits, readSheet, writeSheet } from './spreadsheet'
 import { matchChats, soundsLikeGroup, type GroupChat } from '@shared/groupChats'
-import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyPlay, spotifyReady, spotifyTransfer } from './spotifyApi'
+import { clientIdNow, connectSpotify, disconnectSpotify, spotifyConnected, spotifyFind, spotifyPlay, spotifyQueueUri, spotifyReady, spotifyTransfer } from './spotifyApi'
 import { matchVideo } from '@shared/video'
 import { findIds, fromLines, ID_DOC, masked, toLines, VAULT_KEYS, VAULT_LABEL, vaultKeyFor, type VaultKey } from '@shared/vault'
 import { vaultGet, vaultList, vaultRemove, vaultSet } from './vault'
@@ -598,6 +601,22 @@ function emergeHome(win: BrowserWindow, show: () => void) {
     ipcMain.removeListener('home:emerging', ready)
     if (shown || win.isDestroyed()) return
     shown = true
+    // A window that was hidden keeps its last picture, and macOS shows that until the page draws again: the dashboard
+    // flashed a half-faded frame from its last fold, vanished, then grew out (the Conversation "blink"). It stays
+    // see-through until the page reports a freshly drawn frame (two animation frames after it's on screen).
+    if (!INVISIBLE) {
+      win.setOpacity(0)
+      const painted = (e: Electron.IpcMainEvent) => {
+        if (e.sender !== win.webContents) return
+        reveal()
+      }
+      const reveal = () => {
+        ipcMain.removeListener('home:painted', painted)
+        if (!win.isDestroyed()) win.setOpacity(1)
+      }
+      ipcMain.on('home:painted', painted)
+      setTimeout(reveal, 140)
+    }
     show()
     keepOnNotch(win)
     sendAttached(win)
@@ -940,9 +959,11 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
 
 /** Plays on Spotify: through the connection (found by the Web API, played by the hidden Mac app), else the app's own
  * search. Used by the model's music tool and by "play X" said on its own (no model call). */
-async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void): Promise<string> {
+async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void, fromQueue = false): Promise<string> {
+  // Something asked to play now replaces whatever waited to play next.
+  if (!fromQueue) clearUpNext()
   // Spotify never takes your screen: if it jumps to the front while it starts the song, your app goes back in front.
-  if (helper.ready && !process.env.WATSON_FAKE_OS) void helper.request('front.guard', { bundleId: 'com.spotify.client', seconds: 10 }, 3000).catch(() => null)
+  if (helper.ready && !process.env.WATSON_FAKE_OS) void helper.request('front.guard', { bundleId: 'com.spotify.client', seconds: 22 }, 3000).catch(() => null)
   let note = ''
   if (spotifyConnected()) {
     try {
@@ -969,6 +990,66 @@ async function playSpotifyNow(query: string, kind: SpotifyKind, addBlocks: (b: B
     return `${r}${note} Tell the user in one short sentence: Connect Spotify (one button, then allow it in Spotify) lets Watson play exactly what they ask for; until then it uses the Spotify app.`
   }
   return r + note
+}
+
+/**
+ * "Queue it after this song": a song goes into Spotify's own queue when the connection and Premium allow it; anything
+ * else (a playlist or genre, no Premium, Apple Music) is Watson's own "up next": it waits for the current song to end
+ * (or be skipped) and then plays it, in the background like any play. One at a time; a new play or queue replaces it.
+ */
+let upNext: { app: MusicApp; query: string; kind: SpotifyKind; label: string; timer: NodeJS.Timeout | null; until: number } | null = null
+
+function clearUpNext() {
+  if (upNext?.timer) clearTimeout(upNext.timer)
+  upNext = null
+}
+
+async function queueMusic(app: MusicApp, query: string, kind: SpotifyKind, addBlocks: (b: Block[]) => void): Promise<string> {
+  let label = query
+  if (app === 'spotify' && spotifyConnected()) {
+    const hit = await spotifyFind(query, kind).catch(() => null)
+    if (hit) {
+      label = hit.label
+      if (!hit.context && !process.env.WATSON_FAKE_OS && (await spotifyQueueUri(hit.uri))) {
+        console.log('[watson] queued in Spotify')
+        return `Queued ${hit.label}: it plays after this song.`
+      }
+    }
+  }
+  const now = await music.nowPlaying(app).catch(() => null)
+  // Nothing playing: there's no "after this", so it plays now.
+  if (!now || now.state !== 'playing') {
+    const said = app === 'spotify' ? await playSpotifyNow(query, kind, addBlocks) : await music.play(app, query, kind === 'episode' || kind === 'show' ? 'track' : kind, helper)
+    return /^Playing/.test(said) ? `Up next was empty, so: ${said}` : said
+  }
+  clearUpNext()
+  upNext = { app, query, kind, label, timer: null, until: Date.now() + 45 * 60_000 }
+  console.log('[watson] up next set (Watson waits for the song to end)')
+  watchUpNext(now.title)
+  return `Up next: ${label}. It starts when “${now.title}” ends.`
+}
+
+function watchUpNext(title: string) {
+  const job = upNext
+  if (!job) return
+  const check = async () => {
+    if (upNext !== job) return
+    if (Date.now() > job.until) return clearUpNext()
+    const now = await music.nowPlaying(job.app).catch(() => null)
+    if (upNext !== job) return
+    const left = now ? now.durationSec - now.positionSec : 0
+    // Skipped to another song, or the song is ending: play it now. Paused: keep waiting.
+    if (!now || now.title !== title || (now.state === 'playing' && now.durationSec > 0 && left <= 1.2)) {
+      upNext = null
+      console.log('[watson] up next: playing it now')
+      const said = await (job.app === 'spotify' ? playSpotifyNow(job.query, job.kind, () => undefined, true) : music.play(job.app, job.query, job.kind === 'episode' || job.kind === 'show' ? 'track' : job.kind, helper)).catch(() => '')
+      if (!/^Playing/.test(said)) console.log('[watson] up next did not start')
+      return
+    }
+    const wait = now.state === 'playing' && now.durationSec > 0 ? Math.min(15, Math.max(0.4, left - 1)) : 5
+    job.timer = setTimeout(() => void check(), wait * 1000)
+  }
+  void check()
 }
 
 /**
@@ -1660,8 +1741,13 @@ function syncVeil() {
   const s = store.state
   const want = getSettings().hidden && atRest(s) && Date.now() >= peekUntil
   if (want === s.veiled || dragging) return
+  // Something just went away while your pointer is on it (a notification you're reading): it stays down until the pointer
+  // leaves, like the hidden peek, instead of sliding up from under it.
+  if (want && !s.veiled && peekUntil === 0 && pointerNearPill()) return startPeek()
   store.set({ veiled: want })
   if (want) glideOverlay(veiledBounds(), 600, easeUp)
+  // A notification comes down softly, with no settle; everything else with its little spring.
+  else if (s.alert) glideOverlay(overlayPlacement().bounds, 620, easeSoft)
   else glideOverlay(overlayPlacement().bounds, 560, easeDown)
 }
 // After the change has reached every listener (setting state inside one would let a stale copy win).
@@ -2016,6 +2102,9 @@ let computerWin: BrowserWindow | null = null
 let computerDesk = ''
 const isDeskHost = (w: BrowserWindow | null | undefined) => Boolean(w && !w.isDestroyed() && (w === homeWin || w === computerWin))
 function openComputer(deskId: string) {
+  // The dashboard sits at the menu bar's level (it's part of the notch), so a normal window opened from it landed behind
+  // it. It folds away first; the computer then comes up in front.
+  if (!INVISIBLE && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) homeWin.close()
   if (computerWin && !computerWin.isDestroyed()) {
     if (computerDesk === deskId) {
       if (INVISIBLE) computerWin.showInactive()
@@ -2117,13 +2206,16 @@ async function checkReminderAlerts(): Promise<number> {
 }
 /** Soon (debounced): Reminders changed or one was ticked off. */
 function recheckReminders(ms = 1500) {
+  // Tests ask for it (`__watsonReminderCheck`): on its own a heads-up note landed under whatever pill the next scenario
+  // clicked, which then opened the note instead of listening.
+  if (process.env.WATSON_FAKE_OS) return
   if (reminderCheckTimer) clearTimeout(reminderCheckTimer)
   reminderCheckTimer = setTimeout(() => {
     reminderCheckTimer = null
     void checkReminderAlerts()
   }, ms)
 }
-setInterval(() => void checkReminderAlerts(), 5 * 60_000).unref?.()
+if (!process.env.WATSON_FAKE_OS) setInterval(() => void checkReminderAlerts(), 5 * 60_000).unref?.()
 
 const shelf = new Shelf((items) => {
   const grew = shelfCount >= 0 && items.length > shelfCount
@@ -2252,14 +2344,43 @@ let agentNoteTimer: ReturnType<typeof setTimeout> | null = null
  * notification, unread messages in its title. Its logo and a few words show on the island (a click opens it) and its
  * door keeps a dot until you open it. Nothing is spoken; the words are only shown, never logged or sent to a model.
  */
+/** Each agent's newest post, whole (memory only), so a tap on its note opens it in the notch. */
+const postOf: Record<string, { text: string; asked: string; at: number }> = {}
+
+/**
+ * An agent posted (its answer to your ask, or something new in its chat): it goes into the Conversation page's feed with
+ * its name and logo, and is kept so a tap on its note shows it whole in the notch. The same text twice is kept once.
+ */
+function postFromAgent(id: string, text: string, asked = '') {
+  const t = text.trim()
+  if (!t || postOf[id]?.text === t) return
+  postOf[id] = { text: t, asked: asked.trim(), at: Date.now() }
+  history.addTurn({ mode: 'text', you: asked.trim(), watson: t, agent: id })
+}
+
+/** A tap on an agent's note: its newest post opens in the notch (logo → the agent's own chat; the box answers it). */
+function showAgentPost(id: string): boolean {
+  const p = partnerOf(id)
+  const post = postOf[id]
+  if (!p || !post) return false
+  unreadOf[id] = 0
+  syncPartnerState()
+  store.set({ agentNote: null })
+  setAgentTalk({ id: id as PartnerId, name: p.name, mark: p.mark, tint: p.tint, asked: post.asked, at: Date.now(), step: 'answered', reply: post.text, open: true })
+  return true
+}
+
 function agentNoted(id: string, note: PartnerNote) {
   const p = partnerOf(id)
   if (!p || !partnersNow().includes(id as PartnerId)) return
   unreadOf[id] = (unreadOf[id] ?? 0) + 1
   const words = (t?: string) => readable(withoutSecrets(String(t ?? ''))).replace(/\s+/g, ' ').trim()
   const text = note.kind === 'answered' ? `${p.name} answered` : note.kind === 'unread' ? `${p.name} · ${words(note.title)}` : words(note.title) || `${p.name} · new message`
-  const sub = note.kind === 'note' ? words(note.body).slice(0, 80) || undefined : undefined
+  const sub = note.kind !== 'unread' ? words(note.body).slice(0, 80) || undefined : undefined
   const at = Date.now()
+  // What it posted goes to the feed (the Conversation page) and is kept whole for the notch's card.
+  const full = withoutSecrets(String(note.body ?? '')).trim()
+  if (full) postFromAgent(id, full)
   lastOf[id] = { text: (sub ? `${text} · ${sub}` : text).slice(0, 140), at }
   syncPartnerState()
   const st = getSettings()
@@ -2548,6 +2669,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   // So is a newer listen or send to another agent: your words there are never replaced by this answer.
   if (cur && cur.id !== id && (cur.step === 'asking' || ((cur.step === 'listening' || cur.step === 'sending') && (cur.at ?? 0) > base.at))) {
     if (r.ok) {
+      postFromAgent(id, withoutSecrets(r.reply), text)
       unreadOf[id] = (unreadOf[id] ?? 0) + 1
       lastOf[id] = { text: `${p.name} · ${replyGist(withoutSecrets(r.reply), 120)}`, at: Date.now() }
       syncPartnerState()
@@ -2556,6 +2678,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   }
   if (r.ok) {
     const reply = withoutSecrets(r.reply)
+    postFromAgent(id, reply, text)
     setAgentTalk({ ...base, step: 'answered', reply, ...(r.charts && Object.keys(r.charts).length ? { charts: r.charts } : {}), open })
     lastOf[id] = { text: `${p.name} · ${replyGist(reply, 120)}`, at: Date.now() }
     syncPartnerState()
@@ -2748,7 +2871,14 @@ async function startAgentCall(id: PartnerId) {
   // Hung up while it was connecting: the hidden page's voice mode (and its mic) stops too.
   if (r.ok && store.state.agentCall?.at !== at) return void partnerPanel.endCall()
   if (!r.ok) {
-    if (r.why === 'novoice') noteVoice(id, false)
+    if (r.why === 'novoice') {
+      // Signed in, but its site has no voice mode here: still a conversation. Watson listens, your words go into its
+      // chat and its answers are read aloud (the notch's ear), rather than a dead end.
+      noteVoice(id, false)
+      if (store.state.agentCall?.at === at) store.set({ agentCall: null })
+      console.log('[watson] agent call: no voice mode on its site, talking through Watson instead')
+      return void startAgentListen(id)
+    }
     fail(r.why)
   }
 }
@@ -2820,7 +2950,7 @@ function callWith(id: string) {
   if (getSettings().liveAgent !== id) setSettings({ liveAgent: id })
   console.log(`[watson] live button calls ${id === 'watson' ? 'Watson' : 'an agent'}`)
   if (id !== 'watson') {
-    if (store.state.agentVoice?.[id] === false) return void startAgentListen(id as PartnerId)
+    // The call itself signs in first or falls back to Watson's ear (a "no voice mode" noted while signed out was stale).
     return void startAgentCall(id as PartnerId)
   }
   goLive('')
@@ -2908,8 +3038,7 @@ function onHubKey(id: 'watson' | PartnerId) {
   if (store.state.agentCall?.id === id) return void endAgentCall()
   // Its ear is open (a site with no voice mode): the key again closes it.
   if (agentListen === id && store.state.phase === 'listening') return stopListening(true)
-  // A site with no voice mode: the key gives the notch's ear to that agent instead (your words go into its chat).
-  if (store.state.agentVoice?.[id] === false) return void startAgentListen(id)
+  // A site with no voice mode: the call gives the notch's ear to that agent instead (your words go into its chat).
   void startAgentCall(id)
 }
 
@@ -4132,12 +4261,15 @@ function onHelperEvent(e: HelperEvent) {
       void locator.refresh()
       break
     case 'wake': {
-      // "Hey Claude", "Hey Duet": a personal agent's name. Its own listen in the notch; the words go to it.
+      // "Hey Claude", "Hey Duet": a personal agent's name starts a live call with it (its site's own voice mode), like the
+      // live button. A site with no voice mode, or signed out, is handled by startAgentCall (Watson's ear, or Sign in).
       const agent = partnerForWake(e.name, partnersNow())
       if (agent) {
-        console.log('[watson] heard a personal agent’s name')
-        if (e.continued && typeof e.session === 'number') startAgentListen(agent, e.session)
-        else startAgentListen(agent)
+        console.log('[watson] heard a personal agent’s name: calling it')
+        // The helper may have carried on listening after the name: the call's page takes the mic instead.
+        if (e.continued) helper.send('listen.cancel')
+        if (store.state.agentCall?.id === agent && store.state.agentCall.step !== 'ended') break
+        void startAgentCall(agent)
         break
       }
       console.log('[watson] heard “Hey Watson”')
@@ -4843,6 +4975,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
     chore: (name, input) => runChore(name, input, choreHost(host.addBlocks)),
     spotifyPlay: (query, kind) => playSpotifyNow(query, kind, (b) => host.addBlocks(b)),
     spotifyDevice: (name) => spotifyTransfer(name),
+    musicQueue: (app, query, kind) => queueMusic(app, query, kind, (b) => host.addBlocks(b)),
     addAccount: (ai, label, account) => {
       const r = accountAgent(getSettings().agents, ai, label, account)
       if (!r) return `Not added: ${ai} isn't one of the AIs with a website Watson knows.`
@@ -5379,6 +5512,14 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       libraryChanged()
       return `Kept “${item.title}” in the Library (dashboard → Library).`
     },
+    setSelf: (setting, value) => {
+      const r = planSelfSetting(setting, value, getSettings())
+      if ('error' in r) return r.error
+      console.log(`[watson] changed a setting by request (${setting.trim().toLowerCase()})`)
+      if ('muted' in r.patch) setMuted(Boolean(r.patch.muted))
+      else setSettings(r.patch)
+      return r.said
+    },
     self: (action, tab) => {
       const tabs: Record<string, HomeFocus['tab']> = { today: 'today', home: 'today', conversation: 'chat', chat: 'chat', agents: 'handoffs', handoffs: 'handoffs', personal: 'partners', partners: 'partners', personal_agents: 'partners', skills: 'skills', connections: 'connections', tools: 'connections', library: 'library', recordings: 'library', files: 'files', widgets: 'widgets', automations: 'automations', routines: 'automations', brain: 'brain', modes: 'modes' }
       // Opened after the answer is on screen, so the reply isn't cut off by the window taking focus.
@@ -5500,7 +5641,22 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
   if (ac.signal.aborted) return
   if (mode === 'voice') {
     if (!speakingActive) afterSpeech()
-  } else goIdle()
+  } else {
+    goIdle()
+    // Typed "play / pause / queue …" that worked: the notch itself is the answer (the song, its cover and controls), so
+    // the panel folds back after a moment instead of sitting open.
+    const t = brain.lastTurn
+    if (t.ok && t.tools.length && t.tools.every((x) => x === 'music')) foldMusicAnswer()
+  }
+}
+
+/** Folds a music-only answer back into the notch (unless you're pointing at it or something else came up). */
+function foldMusicAnswer() {
+  const panel = store.state.panel
+  setTimeout(() => {
+    if (hovered || store.state.panel !== panel || store.state.phase !== 'idle' || store.state.confirm || activeDraft() || waitsForUser()) return
+    store.set({ panel: null, reply: '', expanded: false, activity: [] })
+  }, 2600)
 }
 
 // ---------------- Looking at the screen (read only) ----------------
@@ -6085,7 +6241,9 @@ async function submitDraft(text: string, target: string) {
     droppedForTurn = files
     const imgs = files.map((f) => f.path).filter((p) => /\.(png|jpe?g|heic|tiff?|gif|webp|bmp)$/i.test(p))
     if (imgs.length) lastDroppedImages = { paths: imgs, at: Date.now() }
-    return handleUtterance(t, helper.ready ? 'voice' : 'text')
+    // Sent from the box (typed, or dictated and reviewed there): the answer is written, not spoken. Only live talk
+    // talks back.
+    return handleUtterance(t, 'text')
   }
   if (target === 'insert') {
     const to = store.state.insertTarget
@@ -8017,7 +8175,8 @@ function registerIpc() {
     // (a newer note from an agent goes first: that's what the pill shows)
     if (store.state.agentTalk && !store.state.agentTalk.open && store.state.agentTalk.step !== 'listening' && !(store.state.agentNote && store.state.agentNote.at > store.state.agentTalk.at) && store.state.phase === 'idle' && !store.state.draft && !listening) return void agentTalkAction('open')
     // A personal agent's note on the island: a click opens that agent.
-    if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void togglePartner(store.state.agentNote.id)
+    // (its whole post opens in the notch when Watson has it; else the agent's own chat)
+    if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void (showAgentPost(store.state.agentNote.id) || togglePartner(store.state.agentNote.id))
     // A notification on the pill: a click opens it.
     if (store.state.alert && store.state.phase === 'idle' && !store.state.draft && !listening) return void openAlert(alertShown?.key ?? null, alertShown?.source ?? null)
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
@@ -8031,6 +8190,12 @@ function registerIpc() {
     // hotkeys still start talking at once. (Setting clickOpens: 'talk' brings back a click that listens.)
     if (store.state.phase === 'idle' && !activeDraft() && !listening && getSettings().clickOpens !== 'talk') return openComposer()
     onHotkey(activeDraft() ? 'review' : getSettings().inputMode)
+  })
+  // A tap on an agent's note, or Reply on its post in the feed (that post, whole, with the box to answer it).
+  ipcMain.on('agent:post', (_e, id: unknown, text?: unknown, asked?: unknown) => {
+    const a = String(id ?? '')
+    if (typeof text === 'string' && text.trim() && partnerOf(a)) postOf[a] = { text: text.slice(0, 8000), asked: typeof asked === 'string' ? asked.slice(0, 2000) : '', at: Date.now() }
+    if (!showAgentPost(a)) togglePartner(a)
   })
   ipcMain.on('ui:openDraft', () => openDraft())
   ipcMain.on('ui:draftText', (_e, text: string) => {
@@ -9183,6 +9348,19 @@ function registerIpc() {
   ipcMain.on('desk:back', () => deskSites.back())
   ipcMain.on('desk:reload', () => deskSites.reload())
   if (process.env.WATSON_FAKE_OS) (globalThis as Record<string, unknown>).__watsonDesk = { shown: () => deskSites.shownDesk, url: () => deskSites.current()?.getURL() ?? null, picture: async () => (await deskSites.current()?.capturePage())?.toDataURL() ?? null }
+  ipcMain.on('coding:open', (_e, id: unknown) => {
+    const key = String(id ?? '')
+    const sessions = store.state.coding?.sessions ?? []
+    const one = sessions.find((x) => key === x.id || key.startsWith(`${x.id}-`)) ?? sessions.find((x) => x.waiting) ?? sessions.find((x) => x.working)
+    if (one) openCodingApp(one)
+  })
+  ipcMain.on('desk:open', (_e, desk: unknown) => void openDesk(String(desk ?? '')))
+  ipcMain.on('alert:hide', () => {
+    if (alertTimer) clearTimeout(alertTimer)
+    alertTimer = null
+    alertShown = null
+    if (store.state.alert) store.set({ alert: null })
+  })
   ipcMain.on('agent:open', (_e, agentId: unknown) => {
     const a = withModes(getSettings().agents).find((x) => x.id === String(agentId))
     const target = a?.kind === 'app' ? a.bundleId : a?.url
@@ -10024,3 +10202,63 @@ app.on('will-quit', () => {
 app.on('window-all-closed', () => {
   /* keep running in the menu bar */
 })
+
+// ---------------- The real AI tools: where your coding sessions run, and each desk's app or page ----------------
+
+/** Terminal apps, most specific first: the one running is where a command-line session lives. */
+const TERMINALS = [
+  ['iTerm2', 'com.googlecode.iterm2'],
+  ['Warp', 'dev.warp.Warp-Stable'],
+  ['Ghostty', 'com.mitchellh.ghostty'],
+  ['WezTerm', 'com.github.wez.wezterm'],
+  ['kitty', 'net.kovidgoyal.kitty'],
+  ['Alacritty', 'org.alacritty'],
+  ['Terminal', 'com.apple.Terminal'],
+] as const
+
+function runningProcesses(): Promise<string[]> {
+  return new Promise((resolve) =>
+    execFile('/bin/ps', ['-axco', 'comm'], { timeout: 3000 }, (err, out) => resolve(err ? [] : String(out).split('\n').map((x) => x.trim()))),
+  )
+}
+
+/** Brings one bundle id forward (tests record it instead). */
+function bringForward(bundleId: string) {
+  if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`app:${bundleId}`)
+  execFile('/usr/bin/open', ['-b', bundleId], () => undefined)
+}
+
+/** The app where one of your coding sessions runs comes forward, so you can answer it or see it work. */
+async function openCodingApp(s: NonNullable<UIState['coding']>['sessions'][number]) {
+  const app = s.app ?? ''
+  if (s.kind === 'claude-code' && app === 'claude-desktop') return bringForward('com.anthropic.claudefordesktop')
+  if (s.kind === 'cursor' || app.includes('cursor')) return bringForward('com.todesktop.230313mzl4w4u92')
+  if (app.includes('vscode') || s.kind === 'copilot') return bringForward('com.microsoft.VSCode')
+  if (s.kind === 'codex' && (await installedApps().catch(() => [])).some((a) => a.bundleId === 'com.openai.codex')) return bringForward('com.openai.codex')
+  // The command line: the terminal app that's running (iTerm, Warp…), else Terminal.
+  const running = await runningProcesses()
+  const term = TERMINALS.find(([name]) => running.some((r) => r === name || r.toLowerCase() === name.toLowerCase())) ?? TERMINALS[TERMINALS.length - 1]
+  bringForward(term[1])
+}
+
+/**
+ * A desk in the AI agents room, clicked: the real thing, in front. Your own coding session at that desk → the app where it
+ * runs; a personal agent sitting there → its page under the notch; else the AI's Mac app, or its website.
+ */
+async function openDesk(desk: string) {
+  const sessions = store.state.coding?.sessions ?? []
+  const mine = sessions.filter((x) => CODING_DESK[x.kind]?.id === desk)
+  const session = mine.find((x) => x.waiting) ?? mine.find((x) => x.working)
+  if (session) return openCodingApp(session)
+  const agents = withModes(getSettings().agents)
+  const partner = partnerAtDesk(desk, chosenPartners(getSettings()), agents.map((a) => a.id))
+  if (partner) return void togglePartner(partner)
+  const a = agents.find((x) => x.id === desk)
+  const target = a?.kind === 'app' ? a.bundleId : a?.url
+  if (!target) return
+  if (a?.kind === 'app') bringForward(target)
+  else if (/^https:\/\//.test(target)) {
+    if (process.env.WATSON_FAKE_OS) return void ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`agent:${target}`)
+    void shell.openExternal(target)
+  }
+}

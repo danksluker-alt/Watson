@@ -16,6 +16,7 @@ import { clipboard } from 'electron'
 import { z } from 'zod'
 import { pickPlanTools } from '@shared/planToolPick'
 import { compile as compileFormula } from '@shared/graph'
+import { SELF_SETTING_NAMES } from '@shared/selfSettings'
 import type { Block, CalEvent, DashKind, EventChange, MusicApp, Panel, Settings, StockRange, TileSize, WidgetKind } from '@shared/types'
 import type { Helper } from './helper'
 import type { ScreenChoice } from './pinned'
@@ -100,6 +101,8 @@ export type ToolHost = {
   chore?: (name: string, input: unknown) => Promise<string>
   /** Watson's own app: dashboard tabs, widget gallery, settings, hide, mute, new conversation. */
   self?: (action: string, tab?: string) => string
+  /** Changes one of Watson's own settings by name (`SELF_SETTINGS`); returns what to say. */
+  setSelf?: (setting: string, value: string) => string
   /** Recent notification banners (index.ts notificationsTool). */
   notifications?: (p: { action: 'list' | 'open'; index?: number; filter?: string }) => Promise<string>
   /** The clipboard history (index.ts clips). */
@@ -136,6 +139,8 @@ export type ToolHost = {
   spotifyPlay?: (query: string, kind: 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show') => Promise<string>
   /** Moves Spotify to another speaker or device by name (Spotify Connect). */
   spotifyDevice?: (name: string) => Promise<string>
+  /** Plays a request after the current song (Spotify's queue, else Watson starts it when the song ends). */
+  musicQueue?: (app: MusicApp, query: string, kind: 'track' | 'album' | 'playlist' | 'artist' | 'episode' | 'show') => Promise<string>
   /** A second account of an AI website ("my work ChatGPT is train.missionary.org"): its own agent, run in the background. */
   addAccount?: (ai: string, label: string, account: string) => string
   /** The vault: what's kept (masked), remove one, or offer to read the ID documents on the shelf. */
@@ -248,7 +253,7 @@ const ShowPanelInput = z.object({ title: z.string().optional(), subtitle: z.stri
 const WeatherInput = z.object({ location: z.string().optional() })
 const StockInput = z.object({ symbol: z.string().min(1), range: z.enum(['1D', '1W', '1M', '3M', '1Y']).optional() })
 const MusicInput = z.object({
-  action: z.enum(['play', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device']),
+  action: z.enum(['play', 'queue', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device']),
   query: z.string().optional(),
   device: z.string().optional(),
   kind: z.enum(['track', 'album', 'playlist', 'artist', 'episode', 'show']).optional(),
@@ -441,7 +446,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device'] },
+          action: { type: 'string', enum: ['play', 'queue', 'pause', 'resume', 'next', 'previous', 'now_playing', 'device'], description: 'queue = play it after the current song ("queue it", "play X next", "after this song", a yes to your own offer to queue): never starts it now' },
           device: { type: 'string', description: 'action device: the speaker or device to play on ("Daniel\'s Echo Dot", "living room TV"), Spotify only' },
           query: { type: 'string', description: 'For play: only what the user named (song, album, artist, playlist or genre); leave out to resume' },
           kind: { type: 'string', enum: ['track', 'album', 'playlist', 'artist', 'episode', 'show'], description: 'episode/show = a podcast episode or clip' },
@@ -1015,11 +1020,13 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'watson',
       description:
-        'Control Watson itself: dashboard (opens Watson\'s window on a tab: today (the start page: today\'s events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, automations, brain, modes; widgets live on today), widget_gallery (Today\'s gallery: any widget at any size, cards and titled sections), settings, hide (Watson tucks under the menu bar), mute / unmute (Watson\'s voice). For automations, routines, reminders and widgets use their own tools.',
+        `Control Watson itself: dashboard (opens Watson's window on a tab: today (the start page: today's events, reminders, modes), conversation, agents, library (saved notes, links and recordings), files, automations, brain, modes; widgets live on today), widget_gallery (Today's gallery: any widget at any size, cards and titled sections), settings (opens the window), set (changes one of your own settings when the user asks: setting + value; settings: ${SELF_SETTING_NAMES}; toggles take on/off), hide (Watson tucks under the menu bar), mute / unmute (Watson's voice). Do what's asked yourself rather than telling the user where to click. For automations, routines, reminders and widgets use their own tools.`,
       input_schema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute'] },
+          action: { type: 'string', enum: ['dashboard', 'widget_gallery', 'settings', 'set', 'hide', 'mute', 'unmute'] },
+          setting: { type: 'string', description: 'For set: one of the setting names' },
+          value: { type: 'string', description: 'For set: the new value (a choice, on/off, seconds, or a city)' },
           tab: { type: 'string', enum: ['today', 'conversation', 'agents', 'personal_agents', 'skills', 'connections', 'library', 'files', 'widgets', 'automations', 'brain', 'modes'] },
         },
         required: ['action'],
@@ -1284,6 +1291,8 @@ function planContent(result: string | Anthropic.Beta.BetaToolResultBlockParam['c
 // ---------------- The brain ----------------
 
 export class Brain {
+  /** The tools the last answer used and whether every action went through (index.ts folds a music-only answer into the notch). */
+  lastTurn: { tools: string[]; ok: boolean } = { tools: [], ok: true }
   private client: Anthropic | null = null
   private clientKey: string | null = null
   private history: Msg[] = []
@@ -1579,6 +1588,7 @@ export class Brain {
     if (outcomes.length) console.log(`[watson] outcomes: ${outcomes.map((o) => `${o.tool} ${o.status}`).join(', ')}`)
 
     console.log(`[watson] answered (${model === SONNET ? 'Sonnet' : 'Haiku'}, ${mode(opts.spoken)}) in ${((Date.now() - started) / 1000).toFixed(1)} s, tools: ${toolsUsed.join(', ') || 'none'}`)
+    this.lastTurn = { tools: [...new Set(toolsUsed)], ok: !outcomes.some((o) => o.status !== 'done') }
     if (isSilent(finalText)) {
       console.log('[watson] stayed quiet: not meant for Watson')
       return SILENT
@@ -1675,12 +1685,23 @@ export class Brain {
         }
         // Named: that app. Not named: a song goes to the default app; pause/next/resume to the one that's playing.
         const which: MusicApp = app === 'apple_music' ? 'music' : app === 'spotify' ? 'spotify' : action === 'play' && query ? settings.musicApp : await music.activeMusicApp(settings.musicApp)
+        // (queue goes to the app that's playing, like pause/next)
         const label = which === 'music' ? 'Music' : 'Spotify'
-        const a = host.activity(action === 'play' && query ? `Finding ${query} on ${label}` : `Talking to ${label}`)
+        const a = host.activity(action === 'queue' && query ? `Queueing ${query} on ${label}` : action === 'play' && query ? `Finding ${query} on ${label}` : `Talking to ${label}`)
         try {
           let result = 'Done.'
           // Pause/next/resume with no track in either app (closed, or nothing loaded): nothing happened, so say that,
           // as the quick path does, never "Done."
+          if (action === 'queue') {
+            if (!query) {
+              host.finishActivity(a, false)
+              return outcome({ tool: name, status: 'failed', what: 'queue', why: 'nothing named' }, 'Say what to queue.')
+            }
+            const said = host.musicQueue ? await host.musicQueue(which, query, kind ?? 'track') : 'Queueing works with Spotify only.'
+            const ok = /^(Queued|Up next)/.test(said)
+            host.finishActivity(a, ok)
+            return ok ? said : outcome({ tool: name, status: 'failed', what: query, why: said }, said)
+          }
           if (action !== 'now_playing' && !(action === 'play' && query)) {
             const any = (await music.nowPlaying(which).catch(() => null)) ?? (await music.nowPlaying(which === 'music' ? 'spotify' : 'music').catch(() => null))
             if (!any) {
@@ -2415,7 +2436,11 @@ export class Brain {
         return said
       }
       case 'watson': {
-        const { action, tab } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'hide', 'mute', 'unmute']), tab: z.string().optional() }).parse(input)
+        const { action, tab, setting, value } = z.object({ action: z.enum(['dashboard', 'widget_gallery', 'settings', 'set', 'hide', 'mute', 'unmute']), tab: z.string().optional(), setting: z.string().optional(), value: z.string().optional() }).parse(input)
+        if (action === 'set') {
+          if (!host.setSelf || !setting || value === undefined) throw new Error('set needs setting and value.')
+          return host.setSelf(setting, value)
+        }
         if (!host.self) throw new Error('Not available here.')
         return host.self(action, tab)
       }

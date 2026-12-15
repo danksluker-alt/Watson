@@ -14,7 +14,8 @@ import { VoiceField } from './components/VoiceField'
  * the line is lit; a tap on another goes straight over to it (the island cross-fades, no pill in between).
  */
 export function CallSwitch({ s, current }: { s: UIState; current: string }) {
-  const agents = (s.partners ?? []).filter((p) => s.agentVoice?.[p.id] !== false)
+  // Every agent: one without a voice mode on its site talks through Watson instead (main falls back by itself).
+  const agents = s.partners ?? []
   if (!agents.length) return null
   const go = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation()

@@ -287,7 +287,7 @@ class CodingAgents {
   view(now = Date.now()): CodingView {
     const sessions = [...this.files.values()]
       .map((f) => f.session)
-      .filter((s) => s.lastAt && (isWorking(s, now) || now - s.lastAt < SHOWN_MS))
+      .filter((s) => s.lastAt && (isWorking(s, now) || now - s.lastAt < SHOWN_MS || waitingNow(s, now)))
       .sort((a, b) => Number(isWorking(b, now)) - Number(isWorking(a, now)) || b.lastAt - a.lastAt)
       .slice(0, 6)
       .map((s) => ({
@@ -304,6 +304,9 @@ class CodingAgents {
         // What it's doing in this turn, for its desk in the agents room (secrets hidden: logs can hold anything).
         ...(s.said ? { said: withoutSecrets(s.said) } : {}),
         ...(s.steps?.length ? { steps: s.steps.map((x) => ({ at: x.at, text: withoutSecrets(x.text) })) } : {}),
+        // Stopped to ask you something: the notch says so, and a tap opens the app where it runs.
+        ...(waitingNow(s, now) ? { waiting: { question: withoutSecrets(s.waiting!.question), ...(s.waiting!.options ? { options: s.waiting!.options.map(withoutSecrets) } : {}), since: s.waiting!.since } } : {}),
+        ...(s.app ? { app: s.app } : {}),
       }))
     return { sessions, limits: { ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) } }
   }
@@ -405,4 +408,9 @@ async function countHistory(days: number, now: number): Promise<Partial<Record<C
   }
   for (const root of roots()) await walk(root.dir, root.kind, root.match)
   return counts
+}
+
+/** A question it asked within the last two hours, still unanswered (an older one was answered somewhere we can't see). */
+function waitingNow(s: CodingSession, now: number): boolean {
+  return Boolean(s.waiting && now - s.waiting.since < 2 * 3600_000)
 }

@@ -24,7 +24,7 @@ function Turn({ t, live }: { t: HistoryTurn; live?: Block[] }) {
           <Markdown text={t.watson} />
         </div>
       )}
-      {pastBlocks(t.blocks, live).length ? <Blocks blocks={pastBlocks(t.blocks, live)} /> : null}
+      {pastBlocks(t.blocks, live).length ? <Blocks blocks={pastBlocks(t.blocks, live)} appear={false} /> : null}
     </div>
   )
 }

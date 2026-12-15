@@ -1287,7 +1287,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         guard let head = queue.first else { checkIdle(); return }
         if head.neural && !audioFallback.contains(head.id) {
             guard let buf = audioReady.removeValue(forKey: head.id) else {
-                // Still being made. Never wait long: after 5 s say it with the Apple voice (a sentence takes 1–2 s to make;
+                // Still being made. Never wait long: after 8 s say it with the Apple voice (a sentence takes 1–2 s to make,
+                // up to ~6 s while the Mac is busy, e.g. Spotify starting; switching voices mid-answer sounds robotic, and
                 // 15 s of silence felt like Watson had frozen).
                 if audioWaitId == head.id, let w = audioWait, !w.isCancelled { return }
                 audioWait?.cancel()
@@ -1300,7 +1301,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                     if self.writingUtterance == nil { self.writeNext() }
                 }
                 audioWait = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
                 return
             }
             audioWait?.cancel()
@@ -4425,22 +4426,29 @@ func handle(_ msg: [String: Any]) {
         voice.gateBypass = msg["on"] as? Bool ?? false
         reply(id)
     case "front.guard":
-        // For the next few seconds, if the app (Spotify, starting a song) comes to the front, the app you were in goes
-        // back in front and the other is hidden again if it was out of sight before. Answers at once; never types.
+        // For the next few seconds Spotify (starting a song) is kept out of your way: if it comes to the front, the app you
+        // were in goes back in front, and if it was hidden or not open, any window it shows is hidden again (a cold start
+        // can unhide itself several times). A click of yours on it (mouse held) ends the guard, so it stays.
+        // Answers at once; never types.
         let bid = msg["bundleId"] as? String ?? "com.spotify.client"
-        let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 15)
+        let secs = min(max(msg["seconds"] as? Double ?? 6, 1), 25)
         let front = NSWorkspace.shared.frontmostApplication
         let target = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
         // Hidden or not open = it goes back out of sight; a Spotify window you had open behind your app stays.
         let wasHidden = target?.isHidden ?? true
         let until = Date().addingTimeInterval(secs)
+        var bounces = 0
         func tick() {
-            let now = NSWorkspace.shared.frontmostApplication
-            if now?.bundleIdentifier == bid, let f = front, f.bundleIdentifier != bid {
-                f.activate()
-                if wasHidden { NSRunningApplication.runningApplications(withBundleIdentifier: bid).first?.hide() }
-                // Once is enough: if you click Spotify yourself afterwards, it stays.
-                return
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first
+            if app?.isActive == true, NSEvent.pressedMouseButtons != 0 { return } // you clicked it: leave it
+            if let app {
+                if app.isActive, let f = front, f.bundleIdentifier != bid, bounces < 6 {
+                    bounces += 1
+                    f.activate()
+                    if wasHidden { app.hide() }
+                } else if wasHidden && !app.isHidden && !app.isActive {
+                    app.hide()
+                }
             }
             if Date() < until { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: tick) }
         }
@@ -5806,9 +5814,10 @@ final class SystemMute {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// Quitting: put the sound back at once (a fade would outlive the helper).
     func releaseNow() {
         pending?.cancel(); pending = nil
-        restoreNow()
+        restoreNow(instant: true)
     }
 
     /// At start: a dictation cut short by a crash left the Mac muted. Put it back.
@@ -5820,36 +5829,66 @@ final class SystemMute {
         log("Put back the sound a dictation had muted before the helper stopped.")
     }
 
+    /// How low the Mac's sound goes while you dictate: turned down, never silenced (a hard mute felt like the sound broke).
+    private static let dipTo: Float32 = 0.35
+    /// A fade in progress is called off by the next one.
+    private var fadeGen = 0
+
+    /// Fades each output's volume from where it is to `targets` over `seconds` (small steps, so it sounds like a hand on
+    /// the knob, not a jump). `onlyIf` skips an element the user changed meanwhile.
+    private func fade(_ steps: [(AudioObjectID, UInt32, Float32, Float32)], seconds: Double, done: (() -> Void)? = nil) {
+        fadeGen += 1
+        let gen = fadeGen
+        let count = max(1, Int(seconds / 0.03))
+        for i in 1...count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * seconds / Double(count)) { [weak self] in
+                guard let self, gen == self.fadeGen else { return }
+                // Ease in-out: slow at both ends.
+                let t = Float32(i) / Float32(count)
+                let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+                for (device, element, from, to) in steps { _ = Self.setVolume(device, element, from + (to - from) * e) }
+                if i == count { done?() }
+            }
+        }
+    }
+
     private func muteNow() {
         var done: [Change] = []
+        var steps: [(AudioObjectID, UInt32, Float32, Float32)] = []
         for device in Self.devicesToMute() {
-            guard let uid = Self.uid(of: device) else { continue }
+            guard let uid = Self.uid(of: device), !Self.isMuted(device) else { continue }
             var change = Change(uid: uid)
-            if Self.canSetMute(device) {
-                if Self.isMuted(device) { continue }
-                change.muted = Self.setMute(device, true)
+            for element in Self.volumeElements(device) {
+                guard let volume = Self.volume(device, element), volume > 0.02 else { continue }
+                change.volumes[element] = volume
+                steps.append((device, element, volume, volume * Self.dipTo))
             }
-            if !change.muted {
-                for element in Self.volumeElements(device) {
-                    guard let volume = Self.volume(device, element), volume > 0 else { continue }
-                    if Self.setVolume(device, element, 0) { change.volumes[element] = volume }
-                }
-            }
-            if change.muted || !change.volumes.isEmpty { done.append(change) }
+            if !change.volumes.isEmpty { done.append(change) }
         }
         changes = done
         if !done.isEmpty, let data = try? JSONEncoder().encode(done) { Self.defaults.set(data, forKey: Self.leftoverKey) }
+        fade(steps, seconds: 0.35)
     }
 
-    private func restoreNow() {
+    private func restoreNow(instant: Bool = false) {
         guard let list = changes else { return }
         changes = nil
+        var steps: [(AudioObjectID, UInt32, Float32, Float32)] = []
         for change in list {
             guard let device = Self.device(uid: change.uid) else { continue }
             if change.muted { _ = Self.setMute(device, false) }
-            for (element, volume) in change.volumes { _ = Self.setVolume(device, element, volume) }
+            for (element, volume) in change.volumes {
+                guard let now = Self.volume(device, element) else { continue }
+                // Moved by the user while it was down (above where it was, or below Watson's dip): theirs, left alone.
+                if now > volume + 0.02 || now < volume * Self.dipTo - 0.08 { continue }
+                steps.append((device, element, now, volume))
+            }
         }
         Self.defaults.removeObject(forKey: Self.leftoverKey)
+        if instant {
+            fadeGen += 1
+            for (device, element, _, to) in steps { _ = Self.setVolume(device, element, to) }
+        } else { fade(steps, seconds: 0.6) }
     }
 
     // MARK: - Devices

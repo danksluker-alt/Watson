@@ -258,6 +258,7 @@ async function scenario(name, fn, { keep = false, limit = 75_000, skip = '', mot
     e.message += ` [said: ${st.spoken?.slice(-2).join(' ').slice(0, 160)}] [ui ${ui}; helper cmds: ${st.commands.slice(-14).join(',')}; last API: ${reqs.slice(-2).map((r) => r.text.slice(0, 40)).join(' | ')}]`
     results.push({ name, ok: false, ms: Date.now() - started, detail: e.message })
     console.log(`  ✗ ${name} — ${e.message}`)
+    if (process.env.E2E_TRACE) console.log(String(e.stack ?? "").split("\n").filter((l) => l.includes("run.mjs")).slice(0, 4).join("\n"))
     await overlay.screenshot({ path: path.join(shots, `FAILED-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {})
   }
 }
@@ -496,12 +497,11 @@ await scenario('Click opens dictation: nothing is sent until Send', async () => 
     await shot('01c-dictation')
     await overlay.click('.send-btn')
     await overlay.waitForSelector('.weather', { timeout: 10_000 })
-    await until(async () => (await spokenText()).includes('Lisbon'), 10_000)
-    await until(async () => !(await helper('/state')).speaking, 15_000)
-    await sleep(800)
-    // A dictated request gets its answer, and then the mic stays off.
+    await sleep(1500)
+    // Sent from the box: the answer is written, not spoken (only live talk talks back), and the mic stays off.
+    assert(!(await spokenText()).includes('Lisbon'), 'a request sent from the box was spoken')
     assert(!(await helper('/state')).listening, 'listened to the room after a dictated request')
-    return 'words shown to edit, nothing sent until Send; answered; no follow-up listening'
+    return 'words shown to edit, nothing sent until Send; answered on screen, not spoken; no follow-up listening'
   } finally {
     await setMode('live')
   }
@@ -2445,17 +2445,20 @@ async function agentNews() {
   assert(((await state()).partners.find((p) => p.id === 'chatgpt')?.unread ?? 0) >= 1, 'no unread count for ChatGPT')
   await sleep(600)
   await shot('168-agent-note-notch')
-  // A tap on the note opens that agent's chat and clears its news (a fresh note: the picture may outlast the first).
+  // A tap on the note opens what it posted, whole, in the notch (its logo still opens the chat) and clears its news.
   await run('chatgpt', 'new Notification("One more thing", { body: "The hotel is booked" }); true')
   await until(async () => ((await state()).agentNote?.text?.includes('One more') ? true : null), 5000)
   await overlay.evaluate(() => window.watson.toggleListen())
   await until(async () => {
     const s = await state()
     const d = s.partners.find((p) => p.id === 'chatgpt')
-    return d?.open && !d.unread && !s.agentNote ? true : null
+    return s.agentTalk?.id === 'chatgpt' && s.agentTalk.open && /hotel is booked/.test(s.agentTalk.reply ?? '') && !d?.unread && !s.agentNote ? true : null
   }, 6000)
-  await app.evaluate(() => globalThis.__watsonPartner.close())
-  await until(async () => (!(await state()).partners.some((p) => p.open) ? true : null), 6000)
+  await overlay.waitForSelector('.island .agent-talk .at-reply', { timeout: 4000 })
+  // It is a post in the Conversation feed too.
+  assert((await overlay.evaluate(() => window.watson.getHistory())).turns.some((t) => t.agent === 'chatgpt' && /hotel is booked/.test(t.watson)), 'the note is not in the feed')
+  await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+  await until(async () => (!(await state()).agentTalk ? true : null), 4000)
   // An answer that finishes while the panel is closed (its Stop button goes away) is news too; the door gets a dot.
   await run('duet', 'const b = document.createElement("button"); b.id = "stop"; b.setAttribute("aria-label", "Stop"); document.body.append(b); true')
   await sleep(2600)
@@ -2467,7 +2470,12 @@ async function agentNews() {
   assert(((await state()).partners.find((p) => p.id === 'duet')?.unread ?? 0) >= 1, 'no unread count for Duet')
   // (Here the note shows in full, as when hovered: the name, then what it said, without its name twice.)
   await until(async () => (!(await state()).agentNote ? true : null), 14000)
-  await overlay.waitForSelector('.island .pill-label.unread .unread-mark .unread-badge', { timeout: 6000 })
+  await overlay.mouse.move(5, 700)
+  await overlay.hover('.island')
+  await overlay.waitForSelector('.island .pill-label.unread .unread-mark .unread-badge', { timeout: 6000 }).catch(async () => {
+    const x = await state()
+    throw new Error(`no unread note on the pill: "${await overlay.textContent('.island').catch(() => '')}" alert ${JSON.stringify(x.alert)} news ${JSON.stringify(x.news)} coding ${x.coding?.sessions?.length ?? 0} np ${JSON.stringify(x.nowPlaying)} partners ${JSON.stringify(x.partners?.map((p) => [p.id, p.unread]))}`)
+  })
   await sleep(900)
   const unreadText = (await overlay.textContent('.island .pill-label.unread')) ?? ''
   assert(/^Claude Duet\s*Answered$/.test(unreadText.trim()), `unread note says ${unreadText}`)
@@ -2822,6 +2830,29 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.waitForSelector('.composer textarea', { timeout: 5000 })
     await overlay.evaluate(() => globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     await until(async () => !(await overlay.$('.composer textarea')), 3000)
+    {
+      // Its site signed out ("Log in", no voice mode): the live button stays, and a tap asks you to sign in.
+      const st = () => overlay.evaluate(() => window.watson.getState())
+      const run = (js) => app.evaluate((_e, js) => globalThis.__watsonPartner.run('duet', js), js)
+      await run("document.querySelector('#talk').style.display = 'none'; const b = document.createElement('button'); b.id = 'login'; b.textContent = 'Log in'; document.body.append(b)")
+      await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
+      const out = await until(async () => ((await st()).agentCall?.step === 'failed' ? (await st()).agentCall : null), 15_000)
+      assert(/sign in/i.test(out.why ?? ''), `a signed-out site: ${JSON.stringify(out)}`)
+      await overlay.waitForSelector('.agent-call .ac-btn:has-text("Sign in")', { timeout: 3000 })
+      await overlay.evaluate(() => window.watson.agentCall('end'))
+      await until(async () => !(await st()).agentCall || null, 4000)
+      // Signed in, but no voice mode on its site: the tap still talks, through Watson's ear (words into its chat, answers read).
+      await run("document.querySelector('#login').remove()")
+      await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
+      const ear = await until(async () => {
+        const x = await st()
+        return x.agentTalk?.id === 'duet' && x.agentTalk.step === 'listening' && !x.agentCall ? x : null
+      }, 15_000)
+      assert(ear, 'no voice mode was a dead end')
+      await overlay.evaluate(() => window.watson.cancel())
+      await until(async () => (await st()).phase === 'idle' || null, 5000).catch(() => {})
+      await run("document.querySelector('#talk').style.display = ''")
+    }
     return 'the box switched to Claude Duet ("Ask Claude anything…"); its call button pressed the site\'s voice mode once in the hidden page; the notch showed the live call; End hung up on the site; a dropped screenshot went into Claude Duet’s chat as a real picture with "Solve problem 2" and its answer came back; Watson handed "Explain how derivatives work" to ChatGPT word for word and its answer came back; Esc closed the box'
   } finally {
     await overlay.evaluate(() => window.watson.agentCall('end')).catch(() => {})
@@ -2844,15 +2875,21 @@ async function agentTalkFlow() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'], wakeWord: true }))
   await until(async () => (await helper('/state')).waking, 6000)
-  // "Hey Claude, …" in one breath: the notch comes down for Claude with your words as you say them.
+  // "Hey Claude" starts a live call with it (like the live button), never just a box to speak into.
   assert((await helper('/wake', { continued: true, name: 'claude' })).ok, 'agent wake not accepted')
+  await until(async () => (await state()).agentCall?.id === 'duet', 8000)
+  await overlay.evaluate(() => window.watson.agentCall('end'))
+  await until(async () => !(await state()).agentCall || (await state()).agentCall.step === 'ended', 6000)
+  await until(async () => !(await state()).agentCall, 6000)
+  // Its ear (⌥ key, the typing box's mic): the notch comes down for Claude with your words as you say them.
+  await overlay.evaluate(() => window.watson.listenForAgent('duet'))
   await helper('/levels', { ms: 2500 })
-  await helper('/partial', { text: "hey Claude what's on my calendar" })
+  await helper('/partial', { text: "what's on my calendar" })
   await overlay.waitForSelector('.island .agent-talk.at-listening .at-heard:not(.empty)', { timeout: 6000 })
   assert(!/claude/i.test(await overlay.textContent('.agent-talk .at-heard')), 'the wake name shown as words')
   await sleep(450)
   await shot('171-agent-talk-listening')
-  await helper('/say', { text: "hey Claude what's on my calendar this morning" })
+  await helper('/say', { text: "what's on my calendar this morning" })
   // Sent in Claude's own chat in the background (no window comes up); the island goes back to a note while it works.
   const working = await until(async () => {
     const t = (await state()).agentTalk
@@ -2869,6 +2906,22 @@ async function agentTalkFlow() {
   const answered = await until(async () => ((await state()).agentTalk?.step === 'answered' ? (await state()).agentTalk : null), 15_000)
   assert(/Standup/.test(answered.reply) && /Dentist/.test(answered.reply), `reply ${JSON.stringify(answered.reply)}`)
   assert(!/^Copy$/m.test(answered.reply) && !/calendar this morning/.test(answered.reply), 'page chrome or the prompt in the reply')
+  // Its answer is a post in the Conversation feed, under its own name, with what you asked.
+  const post = await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.find((t) => t.agent === 'duet' && /Standup/.test(t.watson)), 4000)
+  assert(/calendar this morning/i.test(post.you), `post asked ${JSON.stringify(post.you)}`)
+  {
+    const home = await openHome()
+    await goTab(home, 'Conversation')
+    await home.waitForSelector('.post .post-name', { timeout: 6000 })
+    assert(/Claude Duet/.test(await home.textContent('.post .post-name')), 'the post is not under the agent name')
+    assert(await home.$('.feed-from button[title="Claude Duet"]'), 'no filter for the agent')
+    await home.click('.feed-from button[title="Claude Duet"]')
+    await until(async () => (await home.$$('.turn')).length === 0, 3000)
+    await home.click('.feed-from button:first-child')
+    await winShot(home, '173a-feed-post')
+    await home.click('.feed-from button:first-child')
+    await home.close()
+  }
   await sleep(700)
   await shot('173-agent-talk-answered-note')
   // Hovered, the note opens to who answered and its first words.
@@ -2957,7 +3010,7 @@ async function agentTalkFlow() {
   } finally {
     for (const [a, s] of [['claude', 'gmail'], ['claude', 'google_calendar'], ['chatgpt', 'google_drive']]) await overlay.evaluate(([a, s]) => window.watson.connections.unlink(a, s), [a, s]).catch(() => {})
   }
-  return 'Hey Claude opened a listen for Claude in the notch; the words went to its chat in the background; the answer came back as a note, opened to read, a typed reply answered in place, the logo opened the app'
+  return 'Hey Claude started a call; its ear opened a listen for Claude in the notch; the words went to its chat in the background; the answer came back as a note, opened to read, a typed reply answered in place, the logo opened the app'
 }
 
 await scenario('Calendar: today, then add an event', async () => {
@@ -3178,7 +3231,26 @@ await scenario('Conversation: a question asked there never blinks when its saved
   const answer = after(1)
   assert(you.length === 0, `your words blinked: ${you.slice(0, 8).join(', ')}`)
   assert(answer.length === 0, `the answer blinked: ${answer.slice(0, 8).join(', ')}`)
-  return `${rows.length} page changes watched: your words and the answer stayed on screen through the hand-over`
+  // Back to the Conversation from another page: saved lines and cards are drawn as they are, nothing rises or fades in.
+  await goTab(win, 'Today')
+  await goTab(win, 'Conversation')
+  const faded = await win.evaluate(
+    () =>
+      new Promise((done) => {
+        const seen = []
+        const look = () => {
+          for (const el of document.querySelectorAll('.home-scroll.chat .turn, .home-scroll.chat .turn .blocks > div')) {
+            const o = Number(getComputedStyle(el).opacity)
+            if (el.classList.contains('fresh') || o < 0.99) seen.push(`${el.className || 'card'} ${o.toFixed(2)}`)
+          }
+        }
+        look()
+        let n = 0
+        const t = setInterval(() => (look(), ++n >= 8 && (clearInterval(t), done(seen))), 40)
+      }),
+  )
+  assert(faded.length === 0, `lines faded in again on returning to the Conversation: ${faded.slice(0, 5).join(', ')}`)
+  return `${rows.length} page changes watched: your words and the answer stayed on screen through the hand-over and on coming back`
 })
 
 await scenario('Record a Zoom call: both sides, and one sentence picks the summary and the place', async () => {
@@ -3598,6 +3670,11 @@ await scenario('Reminder heads-ups: a note before a reminder is due, kept on the
   const pad = (n) => String(n).padStart(2, '0')
   const at = new Date(Date.now() + 3 * 3600_000)
   const due = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+  // The sample reminders' own heads-ups (some fall within 6 hours, depending on the time of day) go first.
+  // Closed with the note's × (that one really goes: the next one is a note of its own, not "2 new").
+  await app.evaluate(() => globalThis.__watsonReminderCheck())
+  await overlay.evaluate(() => window.watson.hideAlert())
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).alert || null, 3000)
   const r = await overlay.evaluate((d) => window.watson.addTodayReminder('Return the library books', undefined, d), due)
   assert(r.ok, `couldn't add the reminder: ${JSON.stringify(r)}`)
   assert((await app.evaluate(() => globalThis.__watsonReminderCheck())) === 1, 'no heads-up 3 hours before')
@@ -3610,26 +3687,28 @@ await scenario('Reminder heads-ups: a note before a reminder is due, kept on the
   const home = await openHome()
   try {
     await goTab(home, 'Notifications')
-    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { timeout: 5000 })
-    assert(/Due in 3 hours/.test(await home.textContent('.tb-alert.rem')), 'no “Due in 3 hours” line')
+    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { timeout: 5000 }).catch(async (e) => {
+      throw new Error(`not on the Notifications page: ${(await home.textContent('.home-main').catch(() => '')).slice(0, 500)}`)
+    })
+    assert(/Due in 3 hours/.test(await home.textContent('.tb-alert.rem:has-text("Return the library books")')), 'no “Due in 3 hours” line')
     await shot('190-reminder-headsup')
     await winShot(home, '191-notifications-reminder')
     // ✓ ticks it off in Reminders, and the heads-up goes with it.
-    await home.hover('.tb-alert.rem')
-    await home.click('.tb-alert.rem .tb-alert-done')
-    await home.waitForSelector('.tb-alert.rem', { state: 'detached', timeout: 5000 })
+    await home.hover('.tb-alert.rem:has-text("Return the library books")')
+    await home.click('.tb-alert.rem:has-text("Return the library books") .tb-alert-done')
+    await home.waitForSelector('.tb-alert.rem:has-text("Return the library books")', { state: 'detached', timeout: 5000 })
     assert((await helper('/state')).reminderDone?.includes('Return the library books'), 'the reminder was not ticked off')
     // A second one: × on the page puts it away for good (it never comes back on the next check).
     const r2 = await overlay.evaluate((d) => window.watson.addTodayReminder('Pay the phone bill', undefined, d), due)
     assert(r2.ok, 'second reminder')
     await app.evaluate(() => globalThis.__watsonReminderCheck())
     await home.waitForSelector('.tb-alert.rem:has-text("Pay the phone bill")', { timeout: 5000 })
-    await home.hover('.tb-alert.rem')
-    await home.click('.tb-alert.rem .tb-alert-x')
-    await home.waitForSelector('.tb-alert.rem', { state: 'detached', timeout: 5000 })
+    await home.hover('.tb-alert.rem:has-text("Pay the phone bill")')
+    await home.click('.tb-alert.rem:has-text("Pay the phone bill") .tb-alert-x')
+    await home.waitForSelector('.tb-alert.rem:has-text("Pay the phone bill")', { state: 'detached', timeout: 5000 })
     await app.evaluate(() => globalThis.__watsonReminderCheck())
     await sleep(400)
-    assert(!(await home.$('.tb-alert.rem')), 'a dismissed heads-up came back')
+    assert(!(await home.$('.tb-alert.rem:has-text("Pay the phone bill")')), 'a dismissed heads-up came back')
   } finally {
     await home.close().catch(() => {})
   }
@@ -5028,7 +5107,9 @@ await scenario('One conversation: every turn in one chat, no new-conversation bu
 async function openComputerWindow(win, id) {
   const opened = app.waitForEvent('window', { timeout: 10_000 })
   await win.$eval(`.desk[data-agent="${id}"]`, (el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }))
-  await win.click(`.desk[data-agent="${id}"]`)
+  // The desk itself opens the real app or site; its corner button opens Watson's view of it.
+  await win.hover(`.desk[data-agent="${id}"]`)
+  await win.click(`.desk[data-agent="${id}"] .desk-more`)
   const cw = await opened
   await cw.waitForSelector('.ag-computer.windowed .ag-monitor', { timeout: 8000 })
   return cw
@@ -5513,6 +5594,17 @@ await scenario('Hide Watson: tucked into the top of the screen, down for the hot
     await overlay.evaluate(() => window.watson.dismiss())
     await until(async () => (await state()).veiled, 3000)
     await until(async () => (await island()).op < 0.05, 2000, 50)
+    // A notification while hidden: the notch comes down softly to show it, then goes back up once it's gone.
+    await app.evaluate(({ screen }) => {
+      const d = screen.getPrimaryDisplay()
+      screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 40, y: d.workArea.y + Math.round(d.workArea.height / 2) })
+    })
+    await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
+    await helper('/notification', { key: 'hid1', desc: 'Messages', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'running 5 min late' }] })
+    await until(async () => ((await state()).alert && !(await state()).veiled ? true : null), 4000)
+    await until(async () => (await island()).op > 0.95, 2000, 50)
+    await shot('35b-hidden-notification')
+    await until(async () => (!(await state()).alert && (await state()).veiled ? true : null), 15000)
     // Show Watson: the normal pill again.
     await overlay.evaluate(() => window.watson.setHidden(false))
     await until(async () => !(await state()).veiled, 2000)
@@ -6468,7 +6560,7 @@ async function brainFacts({ learned = false } = {}) {
   if (!learned || brainTexts().some((t) => /Student at BYU \(Economics major\)/.test(t))) return
   if (!brainTexts().some((t) => /Student at BYU/.test(t))) await overlay.evaluate(() => window.watson.brainDigest())
   const p = await overlay.evaluate(() => window.watson.brain())
-  const item = (p.areas ?? []).flatMap((a) => a.items).find((i) => i.text === 'Student at BYU')
+  const item = ((p.profile ?? p).areas ?? []).flatMap((a) => a.items).find((i) => i.text === 'Student at BYU')
   if (item) await overlay.evaluate((id) => window.watson.brainEdit({ type: 'update', id, text: 'Student at BYU (Economics major)' }), item.id)
   await until(() => brainTexts().some((t) => /Student at BYU \(Economics major\)/.test(t)), 5000)
 }
@@ -7730,7 +7822,27 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
     // Esc closes its window (the key press can end with the window already gone).
     await cw.keyboard.press('Escape').catch(() => {})
     await until(async () => (cw.isClosed() ? true : null), 4000)
+    // The desk itself opens the real tool: here, the app the session runs in (its terminal, with no app named).
+    const openedBefore = (await app.evaluate(() => globalThis.__watsonOpened ?? [])).length
+    await win.click('.desk[data-agent="claude"]').catch(async () => {
+      const w2 = await openHome()
+      await w2.click('.home-dock button[aria-label="AI agents"]')
+      await w2.click('.desk[data-agent="claude"]')
+    })
+    await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).slice(openedBefore).some((x) => x.startsWith('app:')) ? true : null), 5000)
     await closeHome()
+  }
+  {
+    // It stops to ask you something: the notch says so with its question, and a tap brings the Claude app forward.
+    line({ type: 'assistant', entrypoint: 'claude-desktop', requestId: 'r1d', timestamp: at(-30_000), message: { id: 'm1d', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Should I also fix the dashboard blink?', options: [{ label: 'Yes' }, { label: 'Not now' }] }] } }] } })
+    await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.find((x) => x.project === 'Watson')?.waiting?.question === 'Should I also fix the dashboard blink?' || null, 8000)
+    await overlay.waitForSelector('.pill:has-text("needs you"), .notch-peek:has-text("Needs you")', { timeout: 6000 })
+    const openedBefore = (await app.evaluate(() => globalThis.__watsonOpened ?? [])).length
+    await overlay.click('.island')
+    await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).slice(openedBefore).includes('app:com.anthropic.claudefordesktop') ? true : null), 5000)
+    // Answered there: the note goes.
+    line({ type: 'user', timestamp: at(-20_000), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'Yes' }] } })
+    await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.waiting) ? true : null), 8000)
   }
   const before = (await spokenText()).length
   line({ type: 'assistant', requestId: 'r2', timestamp: at(0), message: { id: 'm2', stop_reason: 'end_turn', usage: { output_tokens: 40 }, content: [{ type: 'text', text: 'Fixed.' }] } })

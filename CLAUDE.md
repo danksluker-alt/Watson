@@ -149,8 +149,10 @@
   phrases to the recognizer's `contextualStrings`.
 - Talking: `inputMode` (default `review`) is what a click and the main hotkey do; the second hotkey
   (`reviewHotkey`) does the other mode. `liveTalk` in index.ts is true only for live conversations:
-  follow-up listening and listening while Watson speaks (barge-in) happen only then. Dictated requests
-  get a spoken answer and the mic goes off. `ui:talkLive` sends the draft (if any) and goes live.
+  follow-up listening and listening while Watson speaks (barge-in) happen only then. Requests sent from the
+  typing box (typed, or dictated and sent there: `submitDraft` → mode 'text') get a written answer, never spoken (owner's
+  ask); only live talk talks back. A typed music-only answer that worked folds back into the notch after 2.6 s
+  (`foldMusicAnswer`, `brain.lastTurn`), so the song's own note is the answer. `ui:talkLive` sends the draft (if any) and goes live.
 - "Hey Watson" (`wakeWord`, off by default): helper `wake.start`/`wake.stop` run an on-device-only
   recognition session that emits `{ev:"wake"}` and nothing else (no partials, no levels), restarted
   every 50 s, ignored while Watson speaks. `syncWake()` starts it whenever Watson is idle; any real
@@ -403,8 +405,8 @@
   pastes `lastDictation` (memory only) into the front app. Fake helper POST `/noField`.
 - Quiet Mac while dictating (`muteWhileDictating`, on): `syncMacMute` (index.ts) sends helper `audio.mute` (after
   0.15 s) / `audio.unmute` (after 0.25 s) while phase is listening for a dictation (app dictation, or a fresh review
-  listen), never live talk or a call recording. Helper `SystemMute` (from Coucou) mutes each output in use (volume 0
-  without a mute), puts back only what it changed, saves the change so a crash is undone at the next start, and
+  listen), never live talk or a call recording. Helper `SystemMute` (from Coucou) now dips each output in use to 35 % with a 0.35 s eased fade (never a mute:
+  owner, Dec 12) and fades back over 0.6 s (instant on quit), puts back only what it changed, saves the change so a crash is undone at the next start, and
   restores before exiting.
 - Helper rest (`Rest` in the helper): screen locked/asleep or Low Power Mode → `PointerWatch` stops and the wake word lets go
   of the mic; both come back after. Timer tolerance 30 %.
@@ -2316,6 +2318,73 @@
   `agent` is busy (`setBusyAgents` from main.tsx: agentTalk sending/working, agentCall connecting/live → state working);
   never in test windows (`setBuddyStill(faceStill)`). With ~50+ canvases at once fabric bakes its fur on idle time, so it
   looks darker for a few seconds (only the editor/#buddies). Review: #buddies or a vite scratch page.
+- Hidden Watson and notifications: `atRest` counts `s.alert`, so a hidden notch glides down for a notification the
+  notification rules let through (`easeSoft`, 620 ms, no settle) and back up when it's gone; `syncVeil` keeps anything
+  from sliding up while the pointer is on it (`startPeek` instead). e2e: "Hide Watson" (35b-hidden-notification).
+- Linked calendars (`calendarFeeds.ts` `text`/`fetchFeed`): big private Google feeds can take 10–30 s, and the old 10 s × 2
+  limit failed every time. Now one fetch per feed at a time (`loading`), 45 s, the last good copy answers at once while a
+  new one loads, and with no copy a read waits ≤12 s. Logs say why (`HTTP n`, `timed out`, `offline`) and how long.
+- Reopening a warm (hidden) dashboard: macOS shows a hidden window's last picture until the page draws again, which
+  flashed a half-faded frame from the last fold before the grow (the Conversation "blink", filmed on the M1).
+  `emergeHome` sets opacity 0 before `show()` and back to 1 on IPC `home:painted` (Home sends it two animation frames
+  after an `emerge`; a hidden window draws none), or after 140 ms. Not under WATSON_INVISIBLE.
+- Coding agents waiting on you: `askOf` (shared/codingAgents.ts) turns Claude Code's AskUserQuestion (first question +
+  option labels) and ExitPlanMode into `CodingSession.waiting`, cleared by the next main-thread line or an interrupt;
+  `app` = the log's `entrypoint` (claude-desktop, cli, vscode…). Published while < 2 h old (`waitingNow`). Pill note
+  `codingask-<id>-<since>` (tone attention, "Claude Code needs you" + the question) comes before the working note; a tap
+  on either (`coding:open` → `openCodingApp`) brings forward where it runs: the Claude app, Cursor/VS Code, the Codex app,
+  else the running terminal (iTerm/Warp/Ghostty…/Terminal). Never the dashboard (`pageFor` skips `coding-` keys).
+- AI desks open the real tool (`desk:open` → `openDesk`): your coding session there → its app; a personal agent there → its
+  page under the notch; else the AI's Mac app or website. Watson's own view of the desk (the computer window) is the
+  desk's corner `.desk-more` button; `openComputer` folds a visible dashboard first (it sits at the menu bar's level, so
+  the window opened behind it). e2e `openComputerWindow` clicks `.desk-more`; `__watsonOpened` records `app:<bundle>`.
+- Conversation page never fades saved lines in: `Blocks appear={false}` for history (Home, Watson on the side; the live turn's
+  cards still rise in), and `openedAt` resets whenever the Conversation is shown anew (tab picked or the warm panel
+  emerging), so a turn saved while the panel waited hidden doesn't rise in on each visit. e2e "Conversation: a question…"
+  also checks nothing fades after Today → Conversation.
+- Speaking glow (`VoiceField`): voices use attack 0.07 s / release 0.24 s / flow 90 / reach 1.6 and a 0.8 power curve on
+  `speak:level`, so it moves word by word (the library's defaults only swelled once per sentence); thinking keeps the defaults.
+  The panel's shadow is `0 18px 40px -6px` so it stays inside the overlay window (≈80 pt below a full panel); 30/80 was cut.
+- A notification note's × (`hideAlert` → `alert:hide`) clears `alert` and `alertShown` in main: it used to hide only in the
+  renderer, and the next note from that app joined the hidden one ("2 new") and never showed.
+- Tests: reminder heads-ups run only through `__watsonReminderCheck` under WATSON_FAKE_OS (a timed one landed under the next
+  scenario's pill click). The fake helper returns reminder due dates as seconds like the real one (`dueSecs`). `E2E_TRACE=1`
+  prints the failing run.mjs lines. "Watson window: chat history" needs earlier scenarios' history (not alone).
+- Agents' live button is always there (composer `.tool.live`, call picker, `CallSwitch`): `startAgentCall` decides. Signed out
+  (cookie check, or the page's `signedOut()` in VOICE_LABEL: a visible "Log in"/"Sign in"/"Sign up" control, which ChatGPT's
+  signed-out chat shows with no voice button) = the call bar's Sign in (opens the agent's page); a site with no voice mode =
+  `startAgentListen` (Watson's ear: words into its chat, answers read). `probeVoice` returns 'signin' then and records nothing
+  (a "novoice" taken while signed out used to hide the button for good). e2e "Personal agents: the typing box…" ends with both.
+- Spotify stays out of sight: `front.guard` (helper) now runs 22 s and keeps acting (up to 6 bounces): Spotify coming to the
+  front sends you back to your app, and a Spotify that was hidden or closed is hidden again whenever it shows a window
+  (cold starts unhide themselves). A real click on Spotify (mouse held) ends it.
+- Queue: `music` action `queue` → `host.musicQueue` → `queueMusic` (index.ts): a song goes into Spotify's own queue
+  (`spotifyFind` + `spotifyQueueUri`, Premium); otherwise (playlist/genre, no Premium, Apple Music) Watson's own `upNext`
+  waits for the current song to end or be skipped (`watchUpNext`, reads position, ≤45 min) and plays it; nothing playing =
+  plays now. A new play clears it (`playSpotifyNow(…, fromQueue)`). `matchPlay` leaves "after this song"/"when this ends"
+  to the model. Never "queue" by starting it now.
+- Robotic voice: the helper waits 8 s (was 5) for a natural-voice sentence before using the Apple voice (busy Mac, e.g.
+  Spotify starting), and `looksForeign` needs 2+ other-language words outweighing twice the English ones, so song titles
+  ("La La Land") never switch to a Spanish Mac voice.
+- The voice glow (`.voice-field`) fades out toward its top with a mask (solid in the lower 38 %, gone at the top), so in a
+  notch's call bar its bloom never ends at a hard line under the camera band.
+- "Hey Claude" / "Hey Duet" (an agent's wake name) starts a live call with that agent (`startAgentCall`, the same as the
+  live button: signed out = Sign in, no voice mode = Watson's ear); a continued helper listen is cancelled first.
+- Music dips (`duckMusic`/`unduckMusic`) fade in AppleScript steps (≈0.3 s down, ≈0.6 s up), never jump.
+- Conversation = a feed (owner, Dec 12): personal agents post there beside Watson's answers. `postFromAgent(id, text,
+  asked)` (index.ts) adds a history turn with `agent` (HistoryTurn.agent = the agent's id; `you` = what it was asked):
+  every `askPartner` answer, and an agent's own news (`agentNoted`: a page that finishes on its own now sends its newest
+  message whole, `NEWEST_TEXT` in partnerPanel.ts ≤6000 chars; web notifications send their body). Same text twice = once.
+  Coding tools (Claude Code, Codex) never post. `AgentPost.tsx` draws a post (logo + name → its chat, what you asked,
+  the answer folded past 900 chars, Copy, "Reply in the notch", "Open X"); `.feed-from` chips filter All / Watson / each
+  agent that has posted. A tap on an agent's note or its unread note (`agent:post` → `showAgentPost`, `postOf` in memory)
+  opens its newest post whole in the notch (the agentTalk card, `open`, step answered: its box answers the agent, its
+  logo opens the chat); with no post known it opens the chat as before.
+- Watson changes his own settings when asked: `watson` tool action `set` {setting, value} → `host.setSelf` →
+  `planSelfSetting` (src/shared/selfSettings.ts, pure, tests/selfSettings.test.ts) → `setSettings` (the Settings window's
+  path, so shape/wake word/face/light side effects all run; muted via `setMuted`). Only `SELF_SETTINGS` (look, voice,
+  behaviour, timings, home city): never keys, sign-ins, permissions or anything that sends. Unknown = an error listing
+  the choices. Automations already go through the `automation` tool.
 - Search everything (idea from OpenUltron/OpenJarvis's hybrid search, our own code): pure rules `src/shared/search.ts`
   (`parseSearch`: words, a person "from Sam"/"did Sam say", places "in my notes", times "last week"; `appTerms` = the
   longest words, one per Mac-app "contains" search; `scoreHit`/`rankHits` one ranking for all sources; tests/search.test.ts).

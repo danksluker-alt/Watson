@@ -112,7 +112,12 @@ export async function duckMusic(): Promise<string> {
         if player state is playing then
           set v to sound volume
           if v > 8 then
-            set sound volume to (round (v * 0.6))
+            -- A short fade (about a third of a second), never a jump.
+            set low to (round (v * 0.6))
+            repeat with i from 1 to 8
+              set sound volume to (round (v - (v - low) * i / 8))
+              delay 0.04
+            end repeat
             set out to out & "${key}:" & v & ";"
           end if
         end if
@@ -129,7 +134,13 @@ export async function unduckMusic(ducked: string): Promise<void> {
     // Only if it's still where Watson put it (the user, or the command itself, may have changed it).
     return `if application "${app}" is running then
       tell application "${app}"
-        if (sound volume) is ${low} or (sound volume) is ${low - 1} or (sound volume) is ${low + 1} then set sound volume to ${v}
+        if (sound volume) is ${low} or (sound volume) is ${low - 1} or (sound volume) is ${low + 1} then
+          -- Back up gently (about two thirds of a second).
+          repeat with i from 1 to 12
+            set sound volume to (round (${low} + (${v} - ${low}) * i / 12))
+            delay 0.05
+          end repeat
+        end if
       end tell
     end if`
   })

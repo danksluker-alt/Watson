@@ -606,7 +606,8 @@ function DraftEditor({ s, dropping = false }: { s: UIState; dropping?: boolean }
                 >
                   <Mic size={15} />
                 </button>
-                {(!agentTo || s.agentVoice?.[agentTo.id] === true) && (
+                {/* Always there for an agent: a tap signs in first when needed, or talks through Watson when its site has no voice mode. */}
+                {(
                   <button
                     className="tool live"
                     onClick={() => (agentTo ? window.watson.agentCall('start', agentTo.id) : window.watson.talkLive(to === 'watson' ? text : ''))}
@@ -961,9 +962,15 @@ export function Overlay() {
   const tap = () => {
     const page = mode === 'pill' ? pageFor(tappedNote.current) : null
     if (page) return window.watson.openWindow(page)
-    // An agent's unread message on the notch: a tap opens that agent.
+    // An agent's unread message on the notch: a tap opens what it posted, whole, in the notch (else its chat).
     const unread = mode === 'pill' ? /^unread-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
-    if (unread) return window.watson.partnerToggle(unread[1])
+    if (unread) return window.watson.showAgentPost(unread[1])
+    // A coding agent waiting on you: its app comes forward (the Claude app, your terminal or editor).
+    const coding = mode === 'pill' ? /^codingask-(.+)-\d+$/.exec(tappedNote.current?.key ?? '') : null
+    if (coding) return window.watson.openCoding(coding[1])
+    // Your coding agent at work: the same, its app comes forward.
+    const work = mode === 'pill' ? /^coding-([^-]+(?:-[^-]+)*)$/.exec(tappedNote.current?.key ?? '') : null
+    if (work) return window.watson.openCoding(work[1])
     window.watson.toggleListen()
   }
   const hold = useHoldToMove(tap, mode === 'pill', s?.pillShape !== 'notch')
@@ -1025,7 +1032,7 @@ export function Overlay() {
     if (pillHovered) window.watson.prewarmHome?.()
   }, [pillHovered])
   if (!s) return null
-  const liveSwitchable = (s.partners ?? []).some((p) => s.agentVoice?.[p.id] !== false)
+  const liveSwitchable = (s.partners ?? []).length > 0
 
   const jobs = s.jobs.filter((j) => !['done', 'failed'].includes(j.status))
   const waitingCount = (s.asks ?? []).filter((a) => a.state === 'open').length
@@ -1805,7 +1812,12 @@ export function Overlay() {
                         e.stopPropagation()
                         // The minimized panel: × closes it for real (voice and all), like the panel's own ×.
                         if (shown?.min) window.watson.dismiss()
-                        else dismissLive()
+                        else {
+                          // A notification note is closed for real: a later one from the same app would otherwise join this
+                          // hidden one ("2 new") and never show.
+                          if (shown?.key.startsWith('alert-')) window.watson.hideAlert()
+                          dismissLive()
+                        }
                       }}
                       aria-label={shown?.min ? 'Close' : 'Hide this note'}
                       title={shown?.min ? 'Close' : 'Hide'}

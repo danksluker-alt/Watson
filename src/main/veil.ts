@@ -15,13 +15,16 @@ export function veilBounds(display: Rect, win: Rect, layout: { centerX: number; 
   return { x: Math.round(camX - layout.centerX), y: Math.round(display.y - islandTop), width: win.width, height: win.height }
 }
 
-/** Nothing on screen for the user: no listening, answer, card, draft or alert. */
+/**
+ * Nothing on screen for the user: no listening, answer, card, draft or alert. A notification the notifications rules let
+ * through counts too: a hidden notch glides down to show it and back up once it's gone.
+ */
 export function atRest(s: UIState): boolean {
   // The toolbox and the teleprompter are on screen too: a hidden Watson comes down for them and stays down while they're open.
   // The dashboard hanging from the notch counts too: the notch stays down under it, so closing folds the panel into a
   // real notch, which then glides up into the edge (folding into a hidden one landed on nothing: the notch jumped).
   // `homeUp` keeps it down while the panel is open but not in front (a Mac dialog, another window over it).
-  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter && !s.homeAttached && !s.homeUp && !agentOnScreen(s)
+  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter && !s.homeAttached && !s.homeUp && !agentOnScreen(s) && !s.alert
 }
 
 /**
@@ -45,3 +48,6 @@ export function easeDown(t: number): number {
 export function between(from: Rect, to: Rect, k: number): Rect {
   return { x: Math.round(from.x + (to.x - from.x) * k), y: Math.round(from.y + (to.y - from.y) * k), width: to.width, height: to.height }
 }
+
+/** A notification bringing a hidden notch down: one soft glide, no settle (ease-out quart). */
+export const easeSoft = (t: number) => 1 - (1 - t) ** 4

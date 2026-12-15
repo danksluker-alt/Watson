@@ -4,7 +4,9 @@
 
 const OTHER_SCRIPT = /[぀-ヿ㐀-鿿가-힯Ѐ-ӿ؀-ۿऀ-ॿ֐-׿฀-๿]/
 
-const ENGLISH = new Set('the and is are you to of it that this with for on was have be not what your can will do my me we'.split(' '))
+const ENGLISH = new Set(
+  "the and is are you to of it that this with for on was have be not what your can will do my me we a i in at by from it's i'll here there's now playing up next after song songs by an so just".split(' '),
+)
 const OTHERS = new Set(
   [
     // Spanish / Portuguese
@@ -22,7 +24,9 @@ const OTHERS = new Set(
 export function looksForeign(text: string): boolean {
   if (OTHER_SCRIPT.test(text)) return true
   const words = text.toLowerCase().match(/[a-zà-ÿ']+/g) ?? []
-  if (words.length < 3) return false
+  // A short sentence or a stray title ("Playing La Vie en Rose by Édith Piaf") stays English: it takes a real run of
+  // another language's words to switch voices (a switch mid-answer sounds robotic).
+  if (words.length < 4) return false
   let en = 0
   let other = 0
   for (const w of words) {
@@ -31,5 +35,5 @@ export function looksForeign(text: string): boolean {
   }
   // Accented letters English rarely uses tip a close call.
   const accents = (text.match(/[ãõçñéèêáàâíóôúü]/gi) ?? []).length
-  return other + Math.min(accents, 3) * 0.5 > en + 1
+  return other >= 2 && other + Math.min(accents, 3) * 0.5 > 2 * en + 1
 }
