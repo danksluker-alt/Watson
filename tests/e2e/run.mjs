@@ -1227,6 +1227,44 @@ await scenario('"Copy it": what Watson just wrote goes on the clipboard, cleaned
   return 'the last answer is on the clipboard (plain text), no API call'
 })
 
+await scenario('Search everything: one question finds Ana’s mail among notes, calendar and conversations; a click opens it; the dashboard box searches too', async () => {
+  await reset()
+  const opened = () => app.evaluate(() => (globalThis.__watsonOpened ?? []).filter((o) => o.startsWith('mail:') || o.startsWith('note:')))
+  await overlay.evaluate(() => window.watson.ask('What did Ana say about lunch?'))
+  await overlay.waitForSelector('.srch .srch-row', { timeout: 15_000 })
+  const rows = await overlay.$$eval('.srch .srch-row', (els) => els.map((e) => e.querySelector('.srch-title')?.textContent ?? ''))
+  assert(rows[0] === 'Lunch moved to 1:30', `first result: ${rows.join(' | ')}`)
+  // The person's words are lit, and nothing private (no address) is on the row.
+  assert(await overlay.$('.srch-row .srch-lit'), 'the asked words are not lit')
+  const meta = await overlay.textContent('.srch-row .srch-meta')
+  assert(/Ana Lima/.test(meta) && !/@/.test(meta), `meta ${meta}`)
+  await until(async () => /push lunch to 1:30/.test(await overlay.textContent('.panel')) || (await spokenText()).includes('push lunch to 1:30'), 10_000)
+  await shot('200-search-everything')
+  const before = (await opened()).length
+  await overlay.click('.srch .srch-row')
+  await until(async () => (await opened()).length > before, 4000)
+  assert((await opened()).at(-1) === 'mail:m1@studionorte.com', `opened ${(await opened()).at(-1)}`)
+  // A ref that no search made opens nothing (the page can't name a path or an address).
+  await overlay.evaluate(() => window.watson.openSearchHit('file:/etc/passwd'))
+  await sleep(300)
+  assert((await opened()).length === before + 1, 'opened something no search found')
+  await overlay.evaluate(() => window.watson.dismiss())
+  // The dashboard: Today's box searches everything, results take the page, chips narrow them, Esc clears.
+  const win = await openHome()
+  await win.click('.home-dock button[aria-label="Today"]')
+  await win.fill('.home-search input', 'invoice')
+  await win.waitForSelector('.home-scroll.everything .srch-row', { timeout: 10_000 })
+  const t = await win.$$eval('.everything .srch-title', (els) => els.map((e) => e.textContent))
+  assert(t.includes('Invoice #2041'), `dashboard results ${t.join(' | ')}`)
+  assert((await win.getAttribute('.home-search input', 'placeholder')) === 'Search everything', 'placeholder')
+  await winShot(win, '201-search-dashboard')
+  await win.press('.home-search input', 'Escape')
+  await win.waitForSelector('.home-scroll.everything', { state: 'detached', timeout: 3000 })
+  assert(await win.$('.home'), 'Esc in the search box put the dashboard away')
+  await overlay.evaluate(() => window.watson.closeHome?.())
+  return 'one question → Mail result first, lit words, no address shown; click opens that message; a made-up ref opens nothing; Today box searches; Esc clears only the box'
+})
+
 await scenario('YouTube: video suggestions as covers to swipe, a click plays one, "play the TED one" and "open a video about…" play straight away', async () => {
   await reset()
   const opened = () => app.evaluate(() => (globalThis.__watsonOpened ?? []).filter((o) => o.startsWith('youtube:')))

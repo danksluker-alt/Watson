@@ -269,6 +269,8 @@ export type Block =
   | { type: 'text'; markdown: string }
   | { type: 'cards'; items: { title: string; subtitle?: string; body?: string; points?: string[]; icon?: string; accent?: string }[] }
   | { type: 'list'; ordered?: boolean; items: { title: string; detail?: string; meta?: string }[] }
+  /** One search across everything (shared/search.ts): results from every app in one list; a click opens one. */
+  | { type: 'search'; data: import('./search').SearchData }
   | { type: 'table'; columns: string[]; rows: (string | number)[][] }
   | { type: 'stats'; items: { label: string; value: string; delta?: string; trend?: 'up' | 'down' | 'flat' }[] }
   | {
@@ -959,6 +961,10 @@ export type WatsonAPI = {
   noteAppend: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
   noteSave: (id: string, text: string) => Promise<{ ok: boolean; data?: NotesData; error?: string }>
   noteShow: (id: string) => void
+  /** One search across everything (Notes, Mail, Calendar, Reminders, files, recordings, saved, conversations). */
+  searchEverything: (query: string) => Promise<import('./search').SearchData>
+  /** Opens one result in its own app. */
+  openSearchHit: (ref: string) => void
   /** Your AI team (AI agents → Team): every AI, whether Watson uses it and whether it shows on the page. */
   teamGet: () => Promise<import('./team').TeamRow[]>
   teamUse: (id: string, on: boolean) => Promise<import('./team').TeamRow[]>

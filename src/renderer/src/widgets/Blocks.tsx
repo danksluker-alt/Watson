@@ -19,6 +19,7 @@ import { FormCard } from './Form'
 import { ConnectCard } from './ConnectCard'
 import { SpotifyCard } from './SpotifyConnect'
 import { VideosCard } from './Videos'
+import { SearchResults } from './Search'
 import { DelegationCard } from './Delegation'
 import { NowPlayingWidget } from './NowPlaying'
 import { SheetLinkCard } from './SheetLink'
@@ -91,6 +92,8 @@ export function BlockView({ block }: { block: Block }) {
         </div>
       )
     }
+    case 'search':
+      return <SearchResults data={block.data} />
     case 'table':
       return (
         <div className="card table-wrap">

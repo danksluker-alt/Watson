@@ -376,6 +376,16 @@ Recording always asks first whether it's **online** (the call's sound and your m
 apart, and the notes use the invitees' names where it's clear who spoke) or **in person** (the room). Anything that
 would send something shows Watson's usual OK card first. On a quiet day there's no pill at all.
 
+## Search everything
+
+Ask **"What did Sam say about the trip?"**, **"find my notes on the budget"** or **"did I ever ask Claude about
+taxes?"**, or type in **Search everything** at the top of Today. Watson looks in Notes, Mail, Calendar,
+Reminders, your files, your recordings' transcripts, what you saved (links, Files, the shelf, the clipboard) and your
+past conversations with Watson and your AIs, all at once, and shows one list with the best match first. Chips narrow
+it to one place, and a click opens the thing in its own app. It understands names ("from Sam"), places ("in my notes")
+and times ("last week"). It all happens on your Mac: nothing is sent anywhere or kept. When you ask out loud, Watson
+answers from what it found in a sentence or two.
+
 ## Library
 
 The dashboard's **Library** keeps what Watson made or kept for you, grouped by day: recordings (listen,
@@ -717,6 +727,8 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
 
 ## Things to say
 
+- "What did Ana say about lunch?" · "Find my notes on the budget" · "Where's that thing about Paris?" (one search
+  across Notes, Mail, Calendar, Reminders, files, recordings and past conversations)
 - "Good morning, Watson" · "Brief me" (the Daily brief: greeting, weather, today's events, reminders due,
   headlines from BBC/NPR RSS; stocks, scores, a quote and unread mail one tap away). The phrase is matched
   on the Mac, so it costs at most one small call (to sum up the headlines). Edit it, add phrases or a

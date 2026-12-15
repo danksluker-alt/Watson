@@ -403,6 +403,12 @@ export function startMockApi(port) {
       if (/Sent to Family/.test(r)) return { text: 'Sent to the family group chat.', tools: [] }
       if (/no group chat in Messages called/.test(r)) return { text: "I don't see a work group chat in Messages: your groups are Acme Company Team, Family and Soccer Moms. Is it one of those, or is it in Slack or Teams? I can copy the message and open the app for you.", tools: [] }
     }
+    // "What did Ana say about lunch": one search across everything, then a short answer from what it found.
+    if (/^what did ana say about lunch/i.test(text)) {
+      if (!results.length) return { tools: [{ name: 'search_everything', input: { query: 'what did Ana say about lunch' } }] }
+      const r = results.map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n')
+      return { text: /Lunch moved to 1:30/.test(r) ? 'Ana asked to push lunch to 1:30 because the studio review is running long.' : 'I couldn’t find anything from Ana about lunch.', tools: [] }
+    }
     // "Copy the text from this screenshot": image_text with copy, then a short line.
     if (/^copy the text from this screenshot/i.test(text)) {
       if (!results.length) return { tools: [{ name: 'image_text', input: { which: 'dropped', copy: true } }] }

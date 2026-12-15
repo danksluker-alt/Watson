@@ -19,6 +19,7 @@ import { Beam } from './components/Beam'
 import { Mascot } from './components/Mascot'
 import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths } from '@shared/notchSize'
 import { pageHeight } from '@shared/panelSize'
+import { EverythingSearch } from './widgets/Search'
 import { ToolPage, type ToolPageKey } from './Toolbox'
 import { TabDoors } from './TabDoors'
 import { TabPeek } from './TabPeek'
@@ -292,7 +293,7 @@ const DOCK_BREAK = new Set<Tab>(['calendar', 'automations'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */
 const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter'])
 /** Pages with something to search. */
-const SEARCHED = new Set<Tab>(['chat', 'library', 'files', 'handoffs'])
+const SEARCHED = new Set<Tab>(['today', 'chat', 'library', 'files', 'handoffs'])
 const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'connections'], library: ['library', 'files', 'brain'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
@@ -444,7 +445,12 @@ export function HomePage() {
     window.addEventListener('today:rows', f)
     return () => window.removeEventListener('today:rows', f)
   }, [])
-  const targetH = pageHeight(tab, todayRows)
+  const [query, setQuery] = useState('')
+  // Today's search box searches everything (Notes, Mail, Calendar…): its results take the page, full height.
+  const searchingAll = tab === 'today' && query.trim().length >= 2
+  // A search belongs to the page it was typed on.
+  useEffect(() => setQuery(''), [tab])
+  const targetH = searchingAll ? pageHeight('chat') : pageHeight(tab, todayRows)
   const [panelH, setPanelH] = useState(targetH)
   useEffect(() => {
     if (targetH === panelH) return
@@ -496,7 +502,6 @@ export function HomePage() {
       clearTimeout(t2)
     }
   }, [tab])
-  const [query, setQuery] = useState('')
   const [text, setText] = useState('')
   // A Library row picked before asking: "summarize it" means that one.
   const [picked, setPicked] = useState<LibraryPick[]>([])
@@ -790,7 +795,17 @@ export function HomePage() {
             {SEARCHED.has(placeOf(tab)) && (
               <label className="home-search">
                 <Search size={12} />
-                <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input
+                  placeholder={tab === 'today' ? 'Search everything' : 'Search'}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && query) {
+                      e.preventDefault()
+                      setQuery('')
+                    }
+                  }}
+                />
                 {query && (
                   <button aria-label="Clear search" onClick={() => setQuery('')}>
                     <Close size={9} />
@@ -882,6 +897,10 @@ export function HomePage() {
         {TOOL_PAGES.has(tab) ? (
           <div key={tab} className="home-scroll tool-scroll">
             {s && <ToolPage s={s} tab={tab as ToolPageKey} />}
+          </div>
+        ) : searchingAll ? (
+          <div key="search" className="home-scroll everything">
+            <EverythingSearch query={query} />
           </div>
         ) : tab === 'today' ? (
           <div key={tab} className="home-scroll fit">

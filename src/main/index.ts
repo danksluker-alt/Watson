@@ -104,6 +104,8 @@ import { atWork, workChatOf } from '@shared/workChat'
 import { batteryOf } from '@shared/accessory'
 import { BURST_MS, burstLine, decide, quietFocus, sourceOf, type Source } from '@shared/notifyPolicy'
 import { addClip, clipLines, freshClips, pickClip, type Clip } from '@shared/clipHistory'
+import { hitsForModel, SEARCH_SOURCES, SOURCE_LABEL as SEARCH_LABEL, type SearchData, type SearchSource } from '@shared/search'
+import { searchEverything, targetOf, type SearchDeps } from './search'
 import { matchMenu, menuDigest, menuLabel, menuNeedsOk, menuScore, type MenuEntry } from '@shared/menus'
 import { parseSend, sendMailScript, sendTarget, sendTime, slot, whenLabel, type ScheduledSend } from '@shared/scheduledSend'
 import { fieldsForModel, formView, isPrivateField, planFill, submitButton, type FormField, type FormView } from '@shared/forms'
@@ -5357,6 +5359,10 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       openPrompter()
       return lastScript() ? 'The last script is on the teleprompter. Say only that it is open.' : 'The teleprompter is open but empty: ask what it should show (words to write, or a note by name).'
     },
+    search: async ({ query, sources }) => {
+      const r = await runSearch(query, sources)
+      return { data: r.data, forModel: r.forModel }
+    },
     saveLink: async (url, title) => {
       let u = url?.trim()
       let t = title?.trim()
@@ -6742,6 +6748,90 @@ function clips(): Clip[] {
   }
   return clipList
 }
+// One search across everything (search.ts): the brain's search_everything and the dashboard's search box both come here.
+const searchDeps: SearchDeps = {
+  helper: () => (helper.ready ? helper : null),
+  turns: () => history.get().turns,
+  jobs: () => history.get().jobs,
+  recordings: () => {
+    try {
+      return recordings.list()
+    } catch {
+      return []
+    }
+  },
+  creations: () => creations.list(),
+  files: () => library.view().files,
+  shelf: () => shelf.list(),
+  clips: () => (getSettings().clipboardHistory ? clips() : []),
+}
+async function runSearch(query: string, sources?: string[]): Promise<{ data: SearchData; forModel: string }> {
+  const want = (sources ?? []).filter((x): x is SearchSource => (SEARCH_SOURCES as string[]).includes(x))
+  const started = Date.now()
+  const { q, ...data } = await searchEverything(query, searchDeps, { sources: want.length ? want : undefined })
+  console.log(`[watson] search: ${data.hits.length} found in ${Date.now() - started} ms${data.missed?.length ? `, no answer from ${data.missed.join(', ')}` : ''}`)
+  const missed = data.missed?.length ? ` (${data.missed.map((m) => SEARCH_LABEL[m]).join(', ')} didn't answer in time${data.missed.some((m) => m === 'calendar' || m === 'reminders') ? ' or isn\'t reachable yet' : ''})` : ''
+  const forModel = data.hits.length
+    ? `Found ${data.hits.length} (best first)${missed}:\n${hitsForModel(data.hits)}\n\nThe user sees these as a list they can click. Answer from them in a sentence or two (who, what, when); don't read the list out or mention the screen.`
+    : `Nothing found for "${q.text}"${missed}. Searched for: ${[...q.words, ...(q.person ? [`from/with ${q.person}`] : [])].join(', ') || '(nothing to search)'}. Say so plainly and offer a different wording or place.`
+  return { data, forModel }
+}
+/** Opens one search result in its own app (the ref must come from a search made in this run). */
+async function openSearchHit(ref: string) {
+  const t = targetOf(ref)
+  if (!t) return
+  const fake = Boolean(process.env.WATSON_FAKE_OS)
+  const opened = (what: string) => ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(what)
+  const bundle = (id: string) => (fake ? opened(id) : void execFile('/usr/bin/open', ['-b', id], () => undefined))
+  switch (t.kind) {
+    case 'note':
+      if (fake) opened(`note:${t.id}`)
+      else await showNote(t.id)
+      return
+    case 'mail': {
+      const url = `message:%3C${encodeURIComponent(t.id)}%3E`
+      if (!isAppLink(url)) return
+      if (fake) opened(`mail:${t.id}`)
+      else await shell.openExternal(url)
+      return
+    }
+    case 'event':
+      return void bundle('com.apple.iCal')
+    case 'reminder':
+      return void bundle('com.apple.reminders')
+    case 'file':
+      if (!fs.existsSync(t.path)) throw new Error('That file isn’t there any more (moved or deleted).')
+      if (fake) opened(`file:${t.path}`)
+      else await shell.openPath(t.path)
+      return
+    case 'recording': {
+      const f = recordings.get(t.id)
+      if (f) showRecordingCard(f)
+      return
+    }
+    case 'creation': {
+      const c = creations.get(t.id)
+      if (!c) return
+      if (fake) return void opened(`creation:${c.id}`)
+      if (c.kind === 'note' && c.noteId) await showNote(c.noteId)
+      else if (c.kind === 'file' && c.path) await shell.openPath(c.path)
+      else if (c.kind === 'link' && c.url && /^https?:\/\//.test(c.url)) await shell.openExternal(c.url)
+      return
+    }
+    case 'turn':
+      return void openWindow({ focus: { tab: 'chat' } })
+    case 'job':
+      return void openWindow({ focus: { tab: 'handoffs' } })
+    case 'clip': {
+      const c = clips().find((x) => x.id === t.id)
+      if (!c) return
+      clipboard.writeText((ownClip = c.text))
+      flashPill('copy', 'Copied again')
+      return
+    }
+  }
+}
+
 function saveClips(list: Clip[]) {
   clipList = list
   fs.writeFileSync(clipsFile(), JSON.stringify(list), { mode: 0o600 })
@@ -8851,6 +8941,16 @@ function registerIpc() {
     }
   })
   ipcMain.on('notes:show', (_e, id: unknown) => void showNote(String(id ?? '')).catch(() => {}))
+  // The dashboard's search box: the same search as Watson's tool, no model call.
+  ipcMain.handle('search:run', async (_e, query: unknown) => {
+    const q = typeof query === 'string' ? query.slice(0, 300) : ''
+    if (q.trim().length < 2) return { query: q, hits: [] }
+    return (await runSearch(q)).data
+  })
+  ipcMain.on('search:open', (_e, ref: unknown) => {
+    if (typeof ref !== 'string') return
+    void openSearchHit(ref).catch((e) => store.set({ error: e instanceof Error ? e.message : String(e), expanded: true, tucked: false }))
+  })
   ipcMain.handle('today:calendarList', async () => (helper.ready ? calendarList(helper).catch(() => []) : []))
   ipcMain.handle('today:addFeed', async (_e, url: unknown, name: unknown) => {
     try {

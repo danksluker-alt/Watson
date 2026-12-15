@@ -2316,3 +2316,13 @@
   `agent` is busy (`setBusyAgents` from main.tsx: agentTalk sending/working, agentCall connecting/live → state working);
   never in test windows (`setBuddyStill(faceStill)`). With ~50+ canvases at once fabric bakes its fur on idle time, so it
   looks darker for a few seconds (only the editor/#buddies). Review: #buddies or a vite scratch page.
+- Search everything (idea from OpenUltron/OpenJarvis's hybrid search, our own code): pure rules `src/shared/search.ts`
+  (`parseSearch`: words, a person "from Sam"/"did Sam say", places "in my notes", times "last week"; `appTerms` = the
+  longest words, one per Mac-app "contains" search; `scoreHit`/`rankHits` one ranking for all sources; tests/search.test.ts).
+  `src/main/search.ts` `searchEverything` asks Notes, Mail, Calendar (−60…+31 days), Reminders and Spotlight at once (9 s
+  each; late or refused = `missed`) and reads Watson's own stores (history turns + hand-off answers, recordings'
+  transcripts, creations, Files library, shelf, clipboard when on); secrets hidden; nothing kept but `targets` (ref →
+  what to open, memory only). Brain tool `search_everything` (not deferred) → `search` block (`widgets/Search.tsx`:
+  chips, lit words, click = `search:open` with the ref only). Today's top-bar box ("Search everything", 550 ms after
+  typing; Esc clears only the box) = IPC `search:run`, no model call. e2e "Search everything".
+

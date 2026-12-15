@@ -576,6 +576,167 @@ html[data-view='overlay'] body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Today's "Search everything": the results take the page. */
+.srch-page {
+  transition: opacity 0.2s ease;
+}
+.srch-page.busy .srch {
+  opacity: 0.55;
+}
+.srch-wait {
+  padding: 18px 4px;
+  font-size: 13px;
+  color: var(--label-2);
+}
+
+/* One search across everything (widgets/Search.tsx): chips per place, then one list, a row opens the thing. */
+.srch {
+  padding: 6px 0 4px;
+}
+.srch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 12px 8px;
+}
+.srch-chip {
+  border: 0;
+  font: 500 12px/1 var(--font);
+  color: var(--label-2);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.srch-chip b {
+  font-weight: 600;
+  color: var(--label-3, rgba(255, 255, 255, 0.45));
+  margin-left: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.srch-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label);
+}
+.srch-chip.on {
+  background: rgba(var(--accent-rgb), 0.22);
+  color: var(--label);
+}
+.srch-chip.on b {
+  color: rgb(var(--accent-rgb));
+}
+.srch-list {
+  display: flex;
+  flex-direction: column;
+}
+.srch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 9px 14px;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition: background 0.12s ease;
+}
+.srch-row + .srch-row {
+  box-shadow: 0 -0.5px 0 var(--hairline);
+}
+.srch-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.srch-row:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.7);
+  outline-offset: -2px;
+}
+.srch-row > .app-mark {
+  flex: none;
+  margin-top: 1px;
+}
+.srch-glyph {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(180deg, #6b7280, #4b5563);
+}
+.srch-glyph.files {
+  background: linear-gradient(180deg, #5ab0ff, #2f7fe0);
+}
+.srch-glyph.recordings {
+  background: linear-gradient(180deg, #ff6b6b, #d93b3b);
+}
+.srch-glyph.saved {
+  background: linear-gradient(180deg, #a78bfa, #7c5cf0);
+}
+.srch-glyph.watson {
+  background: linear-gradient(180deg, #34d399, #0f9f73);
+}
+.srch-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.srch-title {
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.srch-meta {
+  font-size: 11.5px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.srch-snip {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--label-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.srch-when {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+mark.srch-lit {
+  background: transparent;
+  color: var(--label);
+  font-weight: 600;
+  box-shadow: inset 0 -0.45em 0 rgba(var(--accent-rgb), 0.28);
+  border-radius: 2px;
+}
+.srch-none,
+.srch-missed {
+  padding: 10px 16px;
+  font-size: 12px;
+  color: var(--label-2);
+}
+.srch-missed {
+  padding-top: 4px;
+  font-size: 11.5px;
+}
+
 .table-wrap {
   padding: 4px 0;
   overflow-x: auto;

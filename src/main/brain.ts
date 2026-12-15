@@ -116,6 +116,8 @@ export type ToolHost = {
   openVideo?: (id: string) => Promise<void>
   /** Opens the teleprompter with words, an Apple Note's text, or (neither) the last script. */
   prompter?: (p: { text?: string; note?: string }) => Promise<string>
+  /** One search across Notes, Mail, Calendar, Reminders, files, recordings, saved things and past conversations (search.ts). */
+  search?: (p: { query: string; sources?: string[] }) => Promise<{ data: import('@shared/search').SearchData; forModel: string }>
   /** Keep a website in the dashboard's Library (no url = the page open in the user's browser). */
   saveLink?: (url?: string, title?: string) => Promise<string>
   /** The words in an image (a dropped one, or the latest screenshot), read on the Mac; optionally put on the clipboard. */
@@ -710,6 +712,19 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
         type: 'object',
         properties: { action: { type: 'string', enum: ['list', 'read', 'notes', 'start', 'stop'] }, kind: { type: 'string', enum: ['lecture', 'meeting', 'call'] }, source: { type: 'string', enum: ['mac', 'room'] }, which: { type: 'string' }, style: { type: 'string', enum: ['key', 'notes', 'study', 'actions'] }, place: { type: 'string', enum: ['notes', 'file', 'none'] }, ai: { type: 'string' } },
         required: ['action'],
+      },
+    },
+    {
+      name: 'search_everything',
+      description:
+        'One search across everything of the user\'s on this Mac at once: Apple Notes, Mail, Calendar, Reminders, files (Spotlight), recordings\' transcripts, saved links and files, the clipboard, and past conversations with Watson and their AIs (hand-off answers). Use it when they want to find or recall something and it isn\'t clear where it is ("what did Sam say about the trip", "find my notes on the budget", "where\'s that thing about Paris", "did I ever ask Claude about X"). Pass their words as query (names, places and times like "last week" or "in my notes" are understood). The results show as a list they can click; answer from them in a sentence or two (who, what, when), never invent beyond them, and say plainly when nothing was found. For a known single app with a specific action (read a note by title, unread mail) use that app\'s tool instead.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'What to find, in the user\'s words' },
+          sources: { type: 'array', items: { type: 'string', enum: ['notes', 'mail', 'calendar', 'reminders', 'files', 'recordings', 'saved', 'watson'] }, description: 'Only these places (leave out to search everything)' },
+        },
+        required: ['query'],
       },
     },
     {
@@ -2113,6 +2128,22 @@ export class Brain {
           host.addBlocks([{ type: 'videos', data: { query: q, items: [v, ...items.filter((x) => x.id !== v.id)].slice(0, 6), playing: v.id } }])
           host.finishActivity(a, true)
           return outcome({ tool: name, status: 'done', what: v.title }, `Opened “${v.title}” by ${v.channel} on YouTube; it's playing in the browser. Say so in a few words (the title, no link).`)
+        } catch (e) {
+          host.finishActivity(a, false)
+          throw e
+        }
+      }
+      case 'search_everything': {
+        const { query, sources } = (input ?? {}) as { query?: string; sources?: string[] }
+        const q = String(query ?? '').trim()
+        if (!q) throw new Error('What should I look for?')
+        if (!host.search) return 'Search isn\'t available here.'
+        const a = host.activity(`Searching everything for “${q.slice(0, 60)}”`)
+        try {
+          const r = await host.search({ query: q, sources: Array.isArray(sources) ? sources : undefined })
+          host.finishActivity(a, true)
+          host.addBlocks([{ type: 'search', data: r.data }], { title: 'Found' })
+          return r.forModel
         } catch (e) {
           host.finishActivity(a, false)
           throw e
