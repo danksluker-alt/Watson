@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Creation, LibraryData, LibraryRecording } from '@shared/types'
 import { KIND_LABEL } from '@shared/recording'
-import { Bubble, Check, Globe, Note, Play, Trash } from './components/Icons'
+import { Bubble, Check, Folder, Globe, Note, Play, Trash } from './components/Icons'
 
 type Filter = 'all' | 'recordings' | 'notes' | 'links' | 'skills'
 type Row = { kind: 'recording'; at: number; r: LibraryRecording; notes?: Creation } | { kind: 'item'; at: number; c: Creation }
@@ -380,9 +380,12 @@ export function LibraryPage({ query, picked, onPick }: { query: string; picked: 
                     <button className="lib-act" onClick={() => window.watson.openLibrary('recording', x.r.id, 'transcript')} title="Transcript" aria-label="Transcript">
                       <Note size={13} />
                     </button>
+                    <button className="lib-act" onClick={() => window.watson.openLibrary('recording', x.r.id, 'reveal')} title="Show in Finder" aria-label="Show in Finder">
+                      <Folder size={13} />
+                    </button>
                     {!x.notes && (
-                      <button className="lib-act wide" onClick={() => window.watson.openLibrary('recording', x.r.id, 'card')} title="Notes from it, written in the background">
-                        Make notes
+                      <button className="lib-act wide" onClick={() => window.watson.openLibrary('recording', x.r.id, 'card')} title="An AI writes notes from it, then they go to Apple Notes">
+                        Summarize
                       </button>
                     )}
                     {x.notes && (

@@ -63,7 +63,7 @@ import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetL
 import { FreeAnswers } from './freeAnswers'
 import { agentContext, handoffContext, profile, startBrain } from './profile'
 import { Skills } from './skills'
-import { SOURCE_LABEL, inlineSkill, matchSkills, planSkills, promptTier, skillHint, skillTopic, skillsNote, tidyLinks, toggleLink, type Skill, type ShareTarget } from '@shared/skills'
+import { SOURCE_LABEL, inlineSkill, matchSkills, planSkills, promptTier, skillCall, skillHint, skillTopic, skillsNote, suggestSkill, tidyLinks, toggleLink, type Skill, type ShareTarget } from '@shared/skills'
 import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
@@ -86,6 +86,7 @@ import { PANEL_H, PANEL_MIN_H, PANEL_W } from '@shared/panelSize'
 import { headlines } from './news'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
 import { applyFixes, healthBlock, lastHealth } from './tuneup'
+import { keepCachesSmall } from './trimCaches'
 import { applyFixWords } from '@shared/tuneupParse'
 // ---- Reliability and interaction: approvals, outcomes, modes, hold to talk, durable hand-offs ----
 import { Approvals, payloadHash } from './approval'
@@ -1907,7 +1908,7 @@ function openSettings() {
 
 /** The Watson window: recent requests as a chat, every hand-off, and anything waiting for an OK. */
 /** A dashboard kept hidden after it folds away is let go after this long unused (memory on an 8 GB Mac). */
-const HOME_WARM_MS = 10 * 60_000
+const HOME_WARM_MS = 5 * 60_000
 let homeDropTimer: ReturnType<typeof setTimeout> | null = null
 function keepHomeWarm(win: BrowserWindow) {
   if (homeDropTimer) clearTimeout(homeDropTimer)
@@ -2025,13 +2026,16 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     homeFoldingNow = true
     const win = homeWin
     if (deskSites.hostWindow === win) deskSites.hide()
-    homeFoldingUntil = Date.now() + 800
+    // A notch's fold is one 500 ms clip from the moment the width is known (≤40 ms): handed back just after it lands.
+    const notchFold = getSettings().pillShape === 'notch'
+    const handBack = notchFold ? 580 : 720
+    homeFoldingUntil = Date.now() + handBack + 80
     // The notch's width as it will be shown again (a note makes it wider): the panel folds onto exactly that.
     // Only if it's still folding when the width comes back: reopened in the meantime, a late fold used to leave the
     // panel folded (see-through) while it was on screen.
     const foldSeq = ++homeFoldSeq
     void notchWidthNow().then((w) => homeFoldingNow && foldSeq === homeFoldSeq && !win.isDestroyed() && win.webContents.send('home:fold', w))
-    reshadow(win, 800)
+    reshadow(win, handBack + 80)
     // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.
     homeFoldTimers.push(setTimeout(() => {
@@ -2043,7 +2047,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
         setTimeout(syncVeil, 340)
       }
       store.set({ homeAttached: false, homeUp: false, homeTurn: false })
-    }, 720))
+    }, handBack))
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
     homeFoldTimers.push(setTimeout(() => {
       homeFoldingNow = false
@@ -2051,7 +2055,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
       if (win.isDestroyed()) return
       win.hide()
       keepHomeWarm(win)
-    }, 780))
+    }, handBack + 60))
   })
   homeWin.once('ready-to-show', () => {
     // Built ahead of a click: stays hidden, drawn and ready.
@@ -4098,6 +4102,49 @@ function quietNews(from: string, spoken: string, panel: Panel | null, report?: s
   }, NEWS_MS)
   console.log('[watson] quiet news from an AI tool')
 }
+// Skill tips: when you start something in Claude Code or Codex that one of your skills fits (and you didn't name one),
+// the notch shows it for a moment; a tap copies how to call it there (/bug-audit, $bug-audit). Local word matching only,
+// no model call; one per session per skill, at most one every 5 minutes.
+const SKILL_TIP_MS = 14_000
+const tippedTurns = new Set<string>()
+const tippedSkills = new Map<string, string[]>()
+let lastTipAt = 0
+let skillTipTimer: NodeJS.Timeout | null = null
+function tipSkills(coding: UIState['coding']) {
+  if (!getSettings().skillTips) return
+  const now = Date.now()
+  for (const c of coding?.sessions ?? []) {
+    if (!c.working || !c.task || !c.startedAt || now - c.startedAt > 90_000) continue
+    const key = `${c.id}:${c.startedAt}`
+    if (tippedTurns.has(key)) continue
+    tippedTurns.add(key)
+    if (now - lastTipAt < 5 * 60_000) continue
+    const where = c.kind === 'codex' ? 'codex' : c.kind === 'claude-code' ? 'claude-code' : 'other'
+    const list = skills.list().filter((k) => (where === 'codex' ? k.sources.includes('codex') : where === 'claude-code' ? k.sources.some((x) => x === 'claude-code' || x === 'watson') : true))
+    const skill = suggestSkill(c.task, list, tippedSkills.get(c.id) ?? [])
+    if (!skill) continue
+    tippedSkills.set(c.id, [...(tippedSkills.get(c.id) ?? []), skill.id])
+    lastTipAt = now
+    const from = c.kind === 'codex' ? 'Codex' : c.kind === 'claude-code' ? 'Claude Code' : c.kind === 'cursor' ? 'Cursor' : 'Copilot'
+    const id = `t${now.toString(36)}`
+    store.set({ skillTip: { id, name: skill.name, call: skillCall(skill, where), from, until: now + SKILL_TIP_MS } })
+    if (skillTipTimer) clearTimeout(skillTipTimer)
+    skillTipTimer = setTimeout(() => store.state.skillTip?.id === id && store.set({ skillTip: null }), SKILL_TIP_MS)
+    console.log('[watson] a skill tip for a coding session')
+    return
+  }
+  if (tippedTurns.size > 500) tippedTurns.clear()
+}
+/** The tip's tap: how to call the skill goes on the clipboard, to paste where you're working. */
+function useSkillTip(): boolean {
+  const t = store.state.skillTip
+  if (!t) return false
+  clipboard.writeText((ownClip = t.call))
+  store.set({ skillTip: null })
+  flashPill('copy', `Copied ${t.call} · paste it in ${t.from}`, 3200)
+  return true
+}
+
 function sayNews(): boolean {
   const n = newsItem
   newsItem = null
@@ -8047,6 +8094,7 @@ function registerRecordingIpc() {
         if (!f) return
         if (what === 'audio' && f.audio[0]) await shell.openPath(f.audio[0])
         else if (what === 'transcript') await shell.openPath(f.file)
+        else if (what === 'reveal') shell.showItemInFolder(f.audio[0] ?? f.file)
         else showRecordingCard(f)
         return
       }
@@ -8385,6 +8433,8 @@ function registerIpc() {
     if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void (showAgentPost(store.state.agentNote.id) || togglePartner(store.state.agentNote.id))
     // A notification on the pill: a click opens it.
     if (store.state.alert && store.state.phase === 'idle' && !store.state.draft && !listening) return void openAlert(alertShown?.key ?? null, alertShown?.source ?? null)
+    // A skill tip on the pill: a click copies how to call it.
+    if (store.state.skillTip && store.state.phase === 'idle' && !store.state.draft && !listening && useSkillTip()) return
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
     if (store.state.news && store.state.phase === 'idle' && !store.state.draft && !listening && sayNews()) return
     // Things waiting for the conversation to end (the pill counts them): a click says them now.
@@ -10205,7 +10255,7 @@ app.whenReady().then(() => {
   startConnections()
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
   // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
-  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => (store.set({ coding }), syncWatch()) })
+  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => (store.set({ coding }), syncWatch(), tipSkills(coding)) })
   // How much you code with each AI (for its role): counted in the background now, so the first read has it.
   if (!process.env.WATSON_FAKE_OS) codingHistory()
   store.set({ lastSong: loadLastSong() })
@@ -10367,6 +10417,7 @@ app.whenReady().then(() => {
     store.set({ handTo: withModes(getSettings().agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })) })
   }
   void findDuet()
+  keepCachesSmall()
   setInterval(() => void findDuet(), 30 * 60_000).unref?.()
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {

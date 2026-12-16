@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // turns it back on, for someone with no agents.
   muted: true,
   watchAgents: true,
+  skillTips: true,
   sounds: true,
   musicApp: 'spotify',
   mascot: true,

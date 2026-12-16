@@ -19,7 +19,7 @@ type MakeWindow = (hash: string, opts: Electron.BrowserWindowConstructorOptions)
 
 /** The page's own bar (logo, name, buttons) above the web app. */
 export const HEAD = 46
-const IDLE_MS = 10 * 60_000
+const IDLE_MS = 5 * 60_000
 /** As long as an answer stays open in the notch (`AGENT_ANSWER_MS`, longer than `SAME_CHAT_MS`): a reply typed there or a follow-up stays in the same chat. */
 const KEEP_CHAT_MS = 31 * 60_000
 const easeGrow = (t: number) => 1 - Math.pow(1 - t, 4)

@@ -8264,7 +8264,7 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     await sleep(600)
     await winShot(home, '178-dashboard-in-notch')
     // The dock at the bottom: every place, one lit; a click changes the page and the top bar's title.
-    assert((await home.$$('.home-dock button')).length === 7, 'the dock should hold Today, Conversation, AI agents, Calendar, Reminders, Automations and Settings')
+    assert((await home.$$('.home-dock button')).length === 11, 'the dock should hold Today, Conversation, AI agents, Calendar, Reminders, Timer, Shelf, Teleprompter, Library, Automations and Settings')
     await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 })
     await home.click('.home-dock button[aria-label="Calendar"]')
     await home.waitForSelector('.tool-page[data-tab="calendar"]', { timeout: 4000 })

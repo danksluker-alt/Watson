@@ -2472,3 +2472,18 @@
   open), else at the Claude app's Duet place as before. `connect_agent` duet with a job on the Mac or in Chrome
   (`macControlAsk` in shared/partner.ts) is handed to that app (`delegations.start('claude-duet', …)`), not the claude.ai
   page in the notch.
+- Lighter at rest (Dec 16): `trimCaches.ts` empties a web partition's HTTP + code cache once it passes 60 MB (90 s after
+  start, then every 12 h; cookies, sign-ins and site data stay): the Claude Duet page alone had 600 MB. A hidden agent
+  page goes after 5 min (`IDLE_MS`), a warm hidden dashboard after 5 min (`HOME_WARM_MS`). Measured settled: ~0% CPU.
+- The dock holds Today, Conversation, AI agents | Calendar, Reminders, Timer, Shelf, Teleprompter | Library (sections
+  Library, Files; recordings live there), Automations (owner: "you shouldn't have removed those"). Library rows have
+  Show in Finder (`openLibrary(..., 'reveal')`) and Summarize; the recording card opens with one tap "Summary in Apple
+  Notes" (`.rec-quick`: key points → Notes by the first AI) above the full choice.
+- Notch fold: one 500 ms clip with no delay, ease `cubic-bezier(0.4, 0, 0.2, 1)`, page fade 130 ms; main hands back at
+  580 ms and hides at 640 ms in notch style (pill style keeps 720/780). Filmed on the M1 (screencapture -v + frames via
+  AVAssetImageGenerator): the old 80 ms delay + ease-in held a big black slab on screen after the page faded.
+- Skill tips (setting `skillTips`, on; Settings → On the pill): a new Claude Code/Codex turn whose request fits one of
+  your skills (`suggestSkill` in shared/skills.ts: not when a skill is named or the request starts with / or $; a name
+  word + a description word, or three description words) → `UIState.skillTip` for 14 s (pill tone news, "Try bug-audit ·
+  tap to copy /bug-audit"); a tap copies `skillCall` (Claude Code /name or /plugin:name, Codex $name). One per session
+  per skill, one every 5 min, local only. The `skills` tool answers "which skill should I use for…".

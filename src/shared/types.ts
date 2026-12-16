@@ -593,6 +593,8 @@ export type UIState = {
   /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
    *  has Watson say it (never spoken or shown on its own). */
   news?: { id: string; from: string; until: number } | null
+  /** A skill that fits what you just asked a coding agent: its name, how to call it there, and who it's for (a tap copies it). */
+  skillTip?: { id: string; name: string; call: string; from: string; until: number } | null
   /** A notification on the pill for a few seconds (shared/notifyPolicy.ts decides): its place, who, the first words;
    *  `work` = a work chat while you're at work. */
   /** The watch light: agents driving the Mac right now (shared/agentWatch.ts), a private app open meanwhile, and the result
@@ -710,6 +712,8 @@ export type Settings = {
   muted: boolean
   /** The watch light: notice AI agents driving the Mac (on by default). */
   watchAgents: boolean
+  /** Suggest one of your skills when what you ask Claude Code or Codex fits it (a quiet note; a tap copies it). */
+  skillTips: boolean
   /** The one-time move to a voiceless Watson has been made (Dec 16). */
   voiceRetired?: boolean
   sounds: boolean
@@ -1038,7 +1042,7 @@ export type WatsonAPI = {
   removeSkill: (id: string) => void
   openSkill: (id: string) => void
   /** Opens a Library entry: a recording's card, transcript or sound; a note; a file; a website. */
-  openLibrary: (kind: 'recording' | 'note' | 'file' | 'link', id: string, what?: 'card' | 'transcript' | 'audio') => void
+  openLibrary: (kind: 'recording' | 'note' | 'file' | 'link', id: string, what?: 'card' | 'transcript' | 'audio' | 'reveal') => void
   onLibrary: (cb: () => void) => () => void
   /** Opens the transcript, or plays the sound, in the Mac's own apps. */
   openRecordingFile: (id: string, which: 'transcript' | 'audio') => void

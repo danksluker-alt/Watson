@@ -753,6 +753,8 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
   hogs, disk, uptime, Trash, app caches; fixes like quitting apps with no windows open or Chrome's Memory Saver,
   which sleeps unused tabs without closing them; apps you named are left alone; tick the fixes you want or just say
   "yes, do it" / "clear the caches", Watson asks once, then does exactly those)
+- Skill tips: when what you ask Claude Code or Codex fits one of your skills, the notch shows it; tap to copy it
+- Record a lecture or meeting, then one tap: a summary in Apple Notes (recordings live in the dashboard's Library)
 - Claude Duet for jobs on your Mac or in Chrome: Watson hands them to Duet in the Claude app, or to a Claude Duet Mac
   app as soon as one is installed
 - "Organize my desktop" (preview, then files move into folders on the Desktop; nothing is deleted; "undo that")

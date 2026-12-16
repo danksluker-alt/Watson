@@ -207,6 +207,9 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
   // An AI tool reported something you didn't ask Watson for: just its logo for 15 s; a click has Watson say it.
   const news = s.news && now < s.news.until + 300 ? [{ key: `news-${s.news.id}`, text: `${s.news.from} · tap to hear`, tone: 'news' as const, agents: [s.news.from === 'Codex' ? 'ChatGPT' : s.news.from], peek: 'New' }] : []
+  // A skill that fits what you just asked Claude Code or Codex: a tap copies how to call it there.
+  const tip = s.skillTip && now < s.skillTip.until + 300 ? s.skillTip : null
+  const skillTip = tip ? [{ key: `skilltip-${tip.id}`, text: `Try ${short(tip.name, 22)}`, sub: `tap to copy ${short(tip.call, 26)}`, tone: 'news' as const, agents: [tip.from === 'Codex' ? 'ChatGPT' : tip.from === 'Claude Code' ? 'Claude' : tip.from], peek: 'Skill' }] : []
   // A notification (shared/notifyPolicy.ts decided it's worth it): the app's logo, who wrote and the first words.
   const c = s.alert && now < s.alert.until + 300 ? s.alert : null
   const chat = c
@@ -264,6 +267,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     ...mode,
     ...draft,
     ...queued,
+    ...skillTip,
     ...news,
     ...jobItems(s.jobs, now),
     ...codingItems(s, now),
