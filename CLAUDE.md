@@ -2529,3 +2529,6 @@
   shared/partner.ts lets every https step stay in the agent panel / desk view (and its popups) while the page you're on is
   off the chat's own site or is its login page. From a chat page nothing changes (connector sign-in tabs and answer links
   still go to the browser; e2e "Personal agent: two doors…" checks).
+- The countdown line (`.island-progress`, timers/focus): sized by `width` (not scaleX, which squashed its round ends), two
+  layers masked to feathered ends: `::before` a blurred warm glow, `::after` the 2 px line with a bright head. e2e shot
+  42z-progress-line.png (forced to 60%).

@@ -3997,6 +3997,10 @@ await scenario('Quick things on the Mac: arithmetic, a focus session with its ed
   await overlay.evaluate(() => window.watson.dismiss())
   await overlay.mouse.move(5, 700)
   await overlay.waitForSelector('.island-progress', { timeout: 6000 })
+  await overlay.evaluate(() => { const e = document.querySelector('.island-progress'); e.style.transition = 'none'; e.style.setProperty('--p', '0.6') })
+  await sleep(300)
+  { const b = await overlay.locator('.island').boundingBox(); if (b) await overlay.screenshot({ path: path.join(shots, '42z-progress-line.png'), clip: { x: b.x - 10, y: b.y + b.height - 30, width: b.width + 20, height: 40 }, scale: 'device' }) }
+  await overlay.evaluate(() => { const e = document.querySelector('.island-progress'); e.style.transition = ''; e.style.removeProperty('--p') })
   await shot('103-focus-edge')
   // The countdown ticks every second: the pill must not change size with it. (First let the panel finish folding into
   // the pill: the same width twice in a row.)

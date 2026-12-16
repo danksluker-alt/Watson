@@ -12759,20 +12759,42 @@ html[data-view='home'] body {
   background: rgba(255, 179, 64, 0.26);
 }
 /* A countdown: a fine line of warm light along the bottom edge, filling from the left as time passes. */
+/* A countdown along the island's lower edge: a thin glowing line with feathered ends and a soft bright head. */
 .island-progress {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
+  left: 18px;
+  bottom: 1px;
+  width: calc((100% - 36px) * var(--p, 0));
+  height: 8px;
+  margin-bottom: -3px;
   z-index: 3;
   pointer-events: none;
-  background: linear-gradient(90deg, #ffb340, #ff7a6b);
-  box-shadow: 0 0 8px rgba(255, 159, 10, 0.55);
-  transform-origin: 0 50%;
-  transform: scaleX(var(--p, 0));
-  transition: transform 1s linear;
+  transition: width 1s linear;
+}
+.island-progress::before,
+.island-progress::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 6px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 6px), transparent);
+}
+/* the soft glow around the line */
+.island-progress::before {
+  top: 0;
+  bottom: 0;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 179, 64, 0.45), rgba(255, 122, 107, 0.55));
+  filter: blur(3px);
+  opacity: 0.7;
+}
+/* the line itself */
+.island-progress::after {
+  top: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(255, 196, 110, 0.9), #ffb340 40%, #ff8a6b 92%, #fff1e0);
 }
 @media (prefers-reduced-motion: reduce) {
   .island-progress {
