@@ -101,20 +101,64 @@ export function isKept(name: string, keep: string[]): boolean {
 }
 
 /** Never offered as "no windows open": they work without one (music, calls, the Mac's own). */
-const WINDOWLESS_OK = /^(Finder|Watson|Electron|Spotify|Music|Podcasts|zoom\.us|FaceTime|Microsoft Teams|Discord|Webex|Amphetamine|1Password.*|Dropbox|Google Drive|OneDrive)$/i
+const WINDOWLESS_OK = /^(Finder|Watson|Electron|Google Chrome|Safari|Arc|Firefox|Microsoft Edge|Brave Browser|Opera|Claude|ChatGPT|Spotify|Music|Podcasts|zoom\.us|FaceTime|Microsoft Teams|Discord|Webex|Amphetamine|1Password.*|Dropbox|Google Drive|OneDrive)$/i
 
 /**
  * Apps open with no window, worth quitting to free memory: from System Events' "name<TAB>window count" lines and the
  * apps' memory (≥100 MB), minus kept apps and those that work without a window. Biggest first, at most 6.
  */
-export function idleApps(windowLines: string, apps: AppUse[], keep: string[] = []): AppUse[] {
+export function idleApps(windowLines: string, apps: AppUse[], keep: string[] = [], cgLines = ''): AppUse[] {
   const noWindows = new Set<string>()
   for (const line of windowLines.split(/\r?\n/)) {
     const [name, count] = line.split('\t')
     if (name?.trim() && Number(count) === 0) noWindows.add(name.trim().toLowerCase())
   }
+  // An app CoreGraphics sees a window of (on another desktop, full screen, minimized) is never window-less.
+  for (const line of cgLines.split(/\r?\n/)) {
+    const [name, count] = line.split('\t')
+    if (name?.trim() && Number(count) > 0) noWindows.delete(name.trim().toLowerCase())
+  }
   return apps
     .filter((a) => !a.system && a.appPath && noWindows.has(a.name.toLowerCase()) && !WINDOWLESS_OK.test(a.name) && !KEEP_RUNNING.test(a.name) && !isKept(a.name, keep) && a.memMb >= 100)
     .sort((a, b) => b.memMb - a.memMb)
     .slice(0, 6)
+}
+
+/**
+ * The fixes a request means: exact ids or kinds, "all"/"both"/"everything"/"recommended", or a fix's title words
+ * ("clear the caches", "quit Slack"). The model sometimes says what it read on the card rather than the id.
+ */
+export function pickFixes<F extends { id: string; kind: string; title: string; recommended: boolean; app?: string }>(fixes: F[], ids: string[]): F[] {
+  const asked = ids.map((x) => x.trim().toLowerCase()).filter(Boolean)
+  if (asked.some((x) => /^(all|both|everything|all of (them|it)|do (it|them|all))$/.test(x))) return fixes.filter((f) => f.kind !== 'restart')
+  if (asked.some((x) => /^(recommended|the recommended( ones)?|suggested)$/.test(x))) return fixes.filter((f) => f.recommended)
+  const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !/^(the|and|with|app|apps|open)$/.test(w))
+  return fixes.filter((f) => asked.some((x) => {
+    if (x === f.id.toLowerCase() || x === f.kind) return true
+    if (f.app && x.includes(f.app.toLowerCase())) return true
+    const want = words(x)
+    const have = new Set(words(f.title).map((w) => w.replace(/s$/, '')))
+    return want.length > 0 && want.filter((w) => have.has(w.replace(/s$/, ''))).length >= Math.min(2, want.length)
+  }))
+}
+
+/**
+ * What to apply when the user answers a Mac health card in words: "yes" / "do it" / "go ahead" / "apply them" /
+ * "both" = the recommended fixes (all of them when none is marked); "all of them" = all but a restart; "clear the
+ * caches" / "quit Slack" = that fix. Anything else (a new request) = null.
+ */
+export function applyFixWords(text: string, fixes: { id: string; kind: string; title: string; recommended: boolean; app?: string }[]): string[] | null {
+  const t = text.toLowerCase().replace(/[.!?,]+/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!t || t.split(' ').length > 12 || /\b(don'?t|do not|no|not now|never ?mind|cancel|wait|later)\b/.test(t)) return null
+  if (/\b(all of them|everything|all (the )?fixes|do (them )?all)\b/.test(t)) return ['all']
+  const yes = /^(yes|yeah|yep|yup|sure|ok(ay)?|please|go ahead|do it|do that|do those|do both|both|apply (them|it|those|that|the fixes|both)|run (them|both|it|those)|fix (it|them|that)|make it faster|go for it)\b/.test(t)
+  const named = pickFixes(fixes as never[], [t]) as { id: string }[]
+  if (named.length && named.length < fixes.length) return named.map((f) => f.id)
+  if (!yes) return null
+  // More than a plain yes ("yes, clear the caches" when no cache fix is on the card): not ours to guess.
+  const rest = t.replace(/^(yes|yeah|yep|yup|sure|ok(ay)?|please|go ahead|do it|do that|do those|do both|both|apply (them|it|those|that|the fixes|both)|run (them|both|it|those)|fix (it|them|that)|make it faster|go for it)\b/, '')
+    .split(' ').filter((w) => w && !/^(please|now|them|it|that|those|both|thanks|thank|you|and|then|go|ahead|do|sure|yes|ok|okay|watson|sir)$/.test(w))
+  if (rest.length) return null
+  const rec = fixes.filter((f) => f.recommended && f.kind !== 'restart')
+  return (rec.length ? rec : fixes.filter((f) => f.kind !== 'restart')).map((f) => f.id)
 }

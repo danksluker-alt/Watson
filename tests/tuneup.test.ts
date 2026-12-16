@@ -62,3 +62,33 @@ test('apps the user keeps are never offered; window-less apps are, minus music a
   assert.deepEqual(idleApps('Slack\t2\n', apps).length, 0)
   assert.ok(!heavyApps(apps.filter((a) => !isKept(a.name, ['Chrome']))).some((a) => a.name === 'Google Chrome'))
 })
+
+test('an app with windows on another desktop is never "no windows open"; browsers never are', async () => {
+  const { idleApps } = await import('../src/shared/tuneupParse.ts')
+  const apps = groupByApp(parsePs(fx('ps.txt')))
+  // System Events said 0 for Slack and Chrome, but CoreGraphics sees Slack's window on another Space.
+  assert.deepEqual(idleApps('Google Chrome\t0\nSlack\t0\n', apps, [], 'Slack\t1\n').map((a) => a.name), [])
+  assert.deepEqual(idleApps('Google Chrome\t0\nSlack\t0\n', apps, [], '').map((a) => a.name), ['Slack'])
+})
+
+test('a spoken answer to the health card picks its fixes', async () => {
+  const { applyFixWords, pickFixes } = await import('../src/shared/tuneupParse.ts')
+  const fixes = [
+    { id: 'quit_idle', kind: 'quit_idle', title: 'Quit 2 apps with no windows open', recommended: false },
+    { id: 'clear_caches', kind: 'clear_caches', title: 'Clear app caches', recommended: true },
+    { id: 'quit:Docker', kind: 'quit_app', app: 'Docker', title: 'Quit Docker', recommended: true },
+    { id: 'restart', kind: 'restart', title: 'Restart the Mac', recommended: true },
+  ]
+  assert.deepEqual(applyFixWords('Yes, do it', fixes), ['clear_caches', 'quit:Docker'])
+  assert.deepEqual(applyFixWords('apply them please', fixes), ['clear_caches', 'quit:Docker'])
+  assert.deepEqual(applyFixWords('all of them', fixes), ['all'])
+  assert.deepEqual(applyFixWords('clear the caches', fixes), ['clear_caches'])
+  assert.deepEqual(applyFixWords('just quit Docker', fixes), ['quit:Docker'])
+  assert.equal(applyFixWords('no, not now', fixes), null)
+  assert.equal(applyFixWords('what is the weather tomorrow in Provo', fixes), null)
+  assert.equal(applyFixWords('clear my calendar for tomorrow', fixes), null)
+  assert.equal(applyFixWords('yes, empty the trash', fixes), null) // not on the card: the model answers
+  assert.deepEqual(applyFixWords('yes please, go ahead', fixes), ['clear_caches', 'quit:Docker'])
+  assert.deepEqual(pickFixes(fixes, ['all']).map((f) => f.id), ['quit_idle', 'clear_caches', 'quit:Docker'])
+  assert.deepEqual(pickFixes(fixes, ['Clear app caches']).map((f) => f.id), ['clear_caches'])
+})

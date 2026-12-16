@@ -6514,6 +6514,31 @@ await scenario('Mac health: "my computer is slow" → pick a fix → confirm →
   return `fixes offered: ${fixes.length}; nothing pre-picked; one confirm listing only caches; 80 MB freed; running and Apple caches, Trash and apps untouched`
 })
 
+await scenario('Mac health by voice: "clear the caches" after the card asks to do exactly that, no model call', async () => {
+  const blob = path.join(fakeHome, 'Library', 'Caches', 'com.spotify.client', 'Data', 'blob.bin')
+  fs.mkdirSync(path.dirname(blob), { recursive: true })
+  fs.writeFileSync(blob, '')
+  fs.truncateSync(blob, 80 * 1024 * 1024)
+  await talk('My computer is slow')
+  await overlay.waitForSelector('.health-card', { timeout: 15_000 })
+  const calls = (await apiRequests()).length
+  // Live talk listens again after the answer: the yes goes into that follow-up listen.
+  // (after Watson stops speaking and the echo window passes, or the words count as its own voice).
+  const ready = await until(async () => {
+    const st = await helper('/state')
+    return st.listening && !st.speaking
+  }, 15_000).then(() => true, () => false)
+  if (ready) await sleep(1500)
+  if (ready) await helper('/say', { text: 'Yes, clear the caches' })
+  else await talk('Yes, clear the caches')
+  await overlay.waitForSelector('.confirm-title', { timeout: 8000 })
+  const asked = `${await overlay.textContent('.confirm-title')} ${await overlay.textContent('.confirm-body')}`
+  assert(/caches/i.test(asked) && !/Quit|Trash|Restart/.test(asked), `confirm: ${asked}`)
+  assert((await apiRequests()).length === calls, 'a model call was made for the yes')
+  await overlay.click('.confirm .btn:not(.primary)')
+  return 'the spoken answer went straight to one OK card for the caches'
+})
+
 await scenario('Organize my desktop: preview, confirm, moved, undo', async () => {
   const desk = path.join(fakeHome, 'Desktop')
   fs.rmSync(desk, { recursive: true, force: true })

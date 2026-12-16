@@ -193,10 +193,30 @@ export function withModes(agents: AgentTarget[]): AgentTarget[] {
   for (const a of on) {
     for (const m of modesOf(a)) {
       if (out.some((x) => x.id === m.id)) continue
-      out.push({ id: m.id, name: m.name, kind: 'app', bundleId: a.bundleId, enabled: true, mode: { view: m.view, place: m.place }, aliases: m.aliases, modeOf: a.id })
+      // A Mac app of its own for this mode (a Claude Duet app): hand-offs go there, a window of its own, no place to open.
+      const own = m.id === 'claude-duet' ? duetApp : null
+      out.push(own ? { id: m.id, name: m.name, kind: 'app', bundleId: own, enabled: true, aliases: m.aliases, modeOf: a.id } : { id: m.id, name: m.name, kind: 'app', bundleId: a.bundleId, enabled: true, mode: { view: m.view, place: m.place }, aliases: m.aliases, modeOf: a.id })
     }
   }
+  // The Duet app on its own (Claude's app turned off): still an agent.
+  if (duetApp && !out.some((x) => x.id === 'claude-duet')) {
+    const m = ASSISTANTS.find((x) => x.id === 'claude')?.modes?.find((x) => x.id === 'claude-duet')
+    out.push({ id: 'claude-duet', name: 'Claude Duet', kind: 'app', bundleId: duetApp, enabled: true, aliases: m?.aliases, modeOf: 'claude' })
+  }
   return out
+}
+
+/** The bundle id of a Claude Duet Mac app, when one is installed (set at start and every 30 min). */
+let duetApp: string | null = null
+export const setDuetApp = (bundleId: string | null) => {
+  duetApp = bundleId
+}
+export const duetAppNow = () => duetApp
+
+/** A Mac app for Claude Duet among the installed ones: named with "Duet", never the Claude app itself. */
+export function findDuetApp(apps: { name: string; bundleId: string }[]): string | null {
+  const hit = apps.find((a) => /\bduet\b/i.test(a.name) && a.bundleId !== 'com.anthropic.claudefordesktop' && /claude|anthropic/i.test(`${a.name} ${a.bundleId}`))
+  return hit?.bundleId ?? null
 }
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()

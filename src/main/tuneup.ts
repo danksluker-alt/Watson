@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { HealthData, HealthFinding, HealthFix } from '@shared/types'
-import { groupByApp, heavyApps, idleApps, isKept, parseDf, parseMemory, parsePs, parseUptimeDays, size, type AppUse } from '@shared/tuneupParse'
+import { groupByApp, heavyApps, idleApps, isKept, pickFixes, parseDf, parseMemory, parsePs, parseUptimeDays, size, type AppUse } from '@shared/tuneupParse'
 import { asString, osascript, runOs } from './tools/os'
 
 /** The user's home. Tests (WATSON_FAKE_OS) get a folder in their profile, so the real one is never touched. */
@@ -92,8 +92,20 @@ tell application "System Events"
   return out
 end tell`
 
+/**
+ * Every app that has a real window anywhere (other desktops, full screen and minimized included): CoreGraphics' window
+ * list, layer 0, at least 80 pt. System Events alone misses windows on other Spaces: it once called Chrome, with four
+ * windows of tabs, "an app with no windows open" and offered to quit it.
+ */
+const CG_WINDOWS = `// watson:cgwindows
+ObjC.import('CoreGraphics')
+const arr = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, 0))) || []
+const n = {}
+for (const w of arr) { if (w.kCGWindowLayer !== 0) continue; const b = w.kCGWindowBounds || {}; if ((b.Height || 0) < 80 || (b.Width || 0) < 80) continue; n[w.kCGWindowOwnerName] = (n[w.kCGWindowOwnerName] || 0) + 1 }
+Object.entries(n).map(([k, v]) => k + '\\t' + v).join('\\n')`
+
 export async function diagnose(runningApps: () => Promise<{ name: string; bundleId: string }[]>, keep: string[] = []): Promise<Diagnosis> {
-  const [ps, vm, mem, pressure, df, boot, logins, running, windows] = await Promise.all([
+  const [ps, vm, mem, pressure, df, boot, logins, running, windows, cgWindows] = await Promise.all([
     run('/bin/ps', ['-axo', 'pid=,pcpu=,rss=,comm=']),
     run('/usr/bin/vm_stat', []),
     run('/usr/sbin/sysctl', ['-n', 'hw.memsize']),
@@ -103,10 +115,12 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
     osascript('tell application "System Events" to get the name of every login item', 6000).catch(() => ''),
     runningApps().catch(() => []),
     osascript(WINDOWS_SCRIPT, 8000).catch(() => ''),
+    // No CoreGraphics list = nobody is offered as window-less (never guess that an app's windows are gone).
+    runOs('/usr/bin/osascript', ['-l', 'JavaScript', '-e', CG_WINDOWS], 8000).catch(() => null),
   ])
   const apps = groupByApp(parsePs(ps))
   const heavy = heavyApps(apps.filter((a) => !isKept(a.name, keep)))
-  const idle = idleApps(windows, apps, keep)
+  const idle = cgWindows === null ? [] : idleApps(windows, apps, keep, cgWindows)
   const chrome = apps.find((a) => a.name === 'Google Chrome' && !a.system)
   const memory = vm ? parseMemory(vm, Number(mem) || 0, pressure) : null
   const disk = parseDf(df)
@@ -127,7 +141,9 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
   }
   const findings: HealthFinding[] = []
   const fixes: HealthFix[] = []
-  const topCpu = [...apps].sort((a, b) => b.cpu - a.cpu).slice(0, 3).filter((a) => a.cpu >= 5)
+  // Watson itself is busy answering this very request (listening, thinking, speaking): never counted as the slow-down.
+  const others = apps.filter((a) => !/^(Watson|Electron)$/i.test(a.name))
+  const topCpu = [...others].sort((a, b) => b.cpu - a.cpu).slice(0, 3).filter((a) => a.cpu >= 5)
   findings.push({
     id: 'cpu',
     icon: 'cpu',
@@ -136,7 +152,7 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
     level: topCpu[0]?.cpu >= 80 ? 'bad' : topCpu[0]?.cpu >= 30 ? 'warn' : 'ok',
   })
   if (memory) {
-    const topMem = [...apps].sort((a, b) => b.memMb - a.memMb).slice(0, 3)
+    const topMem = [...others].sort((a, b) => b.memMb - a.memMb).slice(0, 3)
     findings.push({
       id: 'memory',
       icon: 'memory',
@@ -161,6 +177,8 @@ export async function diagnose(runningApps: () => Promise<{ name: string; bundle
   for (const h of heavy) {
     fixes.push({ id: `quit:${h.name}`, kind: 'quit_app', app: h.name, title: `Quit ${h.name}`, detail: `${Math.round(h.cpu)}% CPU · ${(h.memMb / 1024).toFixed(1)} GB · it asks to save open work`, recommended: h.cpu >= 50 || h.memMb >= 3000 })
   }
+  // Low disk: the Mac's own Storage page lists what takes the room (big files, old downloads), for the user to decide.
+  if (disk && (disk.freePct < 15 || disk.freeGb < 20)) fixes.push({ id: 'storage', kind: 'open_storage', title: 'See what fills your disk', detail: `${disk.freeGb} GB free · opens the Mac’s Storage page · nothing is deleted`, recommended: disk.freePct < 10 })
   if (trash && trash.bytes > 0) fixes.push({ id: 'empty_trash', kind: 'empty_trash', title: 'Empty the Trash', detail: `Frees ${size(trash.bytes)} · can’t be undone`, recommended: trash.bytes > 1024 ** 3 })
   if (caches > 50 * 1024 ** 2) fixes.push({ id: 'clear_caches', kind: 'clear_caches', title: 'Clear app caches', detail: `About ${size(caches)} from apps that aren’t running`, recommended: caches > 1024 ** 3 })
   if (upDays !== null && upDays > 7) fixes.push({ id: 'restart', kind: 'restart', title: 'Restart the Mac', detail: `Up for ${upDays} days · asks before it restarts`, recommended: true })
@@ -179,7 +197,7 @@ export function healthForModel(d: Diagnosis): string {
     issues: bad.length ? bad : ['nothing serious'],
     fixes_offered: d.fixes.map((f) => `${f.id}: ${f.title} (${f.detail})`),
     ...(d.keep?.length ? { left_alone: `Never offered to quit: ${d.keep.join(', ')} (the user asked).` } : {}),
-    widget: 'The user sees a Mac health card and can tick fixes. Say the main cause in one or two sentences and suggest the fixes; do not list everything.',
+    widget: 'The user sees a Mac health card and can tick fixes. Say the main cause in one or two sentences and suggest the fixes; do not list everything. When the user then says yes / do it / apply them / both / all, call mac_tuneup fix with those fix ids at once (one OK card asks them first); never say you did something you did not.',
   })
 }
 
@@ -218,9 +236,9 @@ const stillRunning = async (name: string) => groupByApp(parsePs(await run('/bin/
 export async function applyFixes(ids: string[], deps: FixDeps, onChange?: (d: Diagnosis) => void): Promise<string> {
   const d = last
   if (!d) return 'Run the check-up first.'
-  const picked = d.fixes.filter((f) => ids.includes(f.id) || ids.includes(f.kind))
+  const picked = pickFixes(d.fixes, ids)
   if (!picked.length) return 'None of those fixes is on the card. Nothing was done.'
-  const lines = picked.filter((f) => f.kind !== 'restart').map((f) =>
+  const lines = picked.filter((f) => f.kind !== 'restart' && f.kind !== 'open_storage').map((f) =>
     f.kind === 'quit_app'
       ? `• Quit ${f.app} (it asks to save open work)`
       : f.kind === 'quit_idle'
@@ -275,6 +293,10 @@ export async function applyFixes(ids: string[], deps: FixDeps, onChange?: (d: Di
         console.warn('[watson] tune-up fix failed:', f.kind, e instanceof Error ? e.message.slice(0, 120) : e)
       }
     }
+  }
+  if (picked.some((f) => f.kind === 'open_storage')) {
+    await runOs('/usr/bin/open', ['x-apple.systempreferences:com.apple.settings.Storage']).catch(() => runOs('/usr/bin/open', ['-b', 'com.apple.systempreferences']))
+    done.push('Opened the Storage page: it lists what takes the room, biggest first')
   }
   if (restart) {
     const ok = await deps.confirm('Restart your Mac now?', 'Save your work first. Open apps will be asked to quit.', 'Restart')

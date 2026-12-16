@@ -58,7 +58,7 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeSoft, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
+import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, duetAppNow, findDuetApp, isAiApp, matchAgent, reconcileInstalled, setDuetApp, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { agentContext, handoffContext, profile, startBrain } from './profile'
@@ -73,7 +73,7 @@ import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
 import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, matchStopWatch, privateWhileWatched, sameWatchers, type AgentWindow, type Watcher } from '@shared/agentWatch'
-import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
+import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, macControlAsk, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { planSelfSetting } from '@shared/selfSettings'
@@ -85,7 +85,8 @@ import { runRoutineSteps } from './brief'
 import { PANEL_H, PANEL_MIN_H, PANEL_W } from '@shared/panelSize'
 import { headlines } from './news'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
-import { applyFixes, healthBlock } from './tuneup'
+import { applyFixes, healthBlock, lastHealth } from './tuneup'
+import { applyFixWords } from '@shared/tuneupParse'
 // ---- Reliability and interaction: approvals, outcomes, modes, hold to talk, durable hand-offs ----
 import { Approvals, payloadHash } from './approval'
 import { modes } from './modes'
@@ -4729,6 +4730,18 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return
     }
   }
+  // A Mac health card is up and the user says "yes, do it" / "apply them" / "clear the caches": its fixes run (one OK card
+  // still asks first), with no model call. A model turn once answered "I can do both now" and then never did.
+  const health = lastHealth()
+  // Only right after the card: it's on screen, or Watson's last turn was the check-up.
+  const healthUp = Boolean(health && (store.state.panel?.blocks.some((b) => b.type === 'health' && b.data.id === health.id) || brain.lastTurn?.tools.includes('mac_tuneup')))
+  const fixWords = health && healthUp && health.fixes.length && Date.now() - health.at < 15 * 60_000 ? applyFixWords(text, health.fixes) : null
+  if (health && fixWords) {
+    store.set({ phase: 'thinking', reply: '' })
+    const said = await applyFixes(fixWords, { confirm, runningApps }, (d) => replaceEverywhere((b) => b.type === 'health' && b.data.id === d.id, { type: 'health', data: healthBlock(d) })).catch((e: Error) => `That fix didn't work: ${e.message}`)
+    store.set({ reply: said })
+    return mode === 'voice' ? speakText(said) : goIdle()
+  }
   // "Which chat?" waiting: a number, "new chat" or a title picks; anything else moves on and the
   // request waits in the pill.
   const lastPick = [...chatPicks.values()].pop()
@@ -5151,6 +5164,12 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       }
       // The user's own words from this turn, as they said them (never Watson's rewrite); the answer comes back in the notch.
       const words = withoutSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 4000)
+      // Work on the Mac itself or in Chrome goes to Duet's app (the Claude app's Duet, or a Claude Duet app), which can
+      // reach the Mac's apps and the browser; the claude.ai page in the notch can't.
+      if (id === 'duet' && words && macControlAsk(words) && withModes(getSettings().agents).some((a) => a.id === 'claude-duet')) {
+        const { note } = await delegations.start('claude-duet', words, false, { chat: 'new' })
+        return `${note} Handed to Claude Duet in its app (it can use the Mac and Chrome). Say one short line and don't do it yourself.`
+      }
       // Files dropped on the notch this turn go along ("show ChatGPT my screen" adds a picture in askPartner).
       const files = droppedForTurn.map((f) => f.path).slice(0, 4)
       const shot = wantsScreen(text) ? ' with a picture of their window' : ''
@@ -10339,6 +10358,16 @@ app.whenReady().then(() => {
   }
   if (helper.ready) void fixAgents()
   else helper.once('ready', () => void fixAgents())
+  // A Claude Duet Mac app, once installed, takes Duet's hand-offs (Mac and browser control); looked for again every 30 min.
+  const findDuet = async () => {
+    const found = findDuetApp(await installedApps().catch(() => []))
+    if (found === duetAppNow()) return
+    setDuetApp(found)
+    console.log(`[watson] Claude Duet app ${found ? 'found: Duet hand-offs go to it' : 'not installed: Duet runs in the Claude app'}`)
+    store.set({ handTo: withModes(getSettings().agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })) })
+  }
+  void findDuet()
+  setInterval(() => void findDuet(), 30 * 60_000).unref?.()
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))

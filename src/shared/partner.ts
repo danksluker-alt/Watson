@@ -299,7 +299,7 @@ export const HUB_ROLES: Partial<Record<PartnerId, string>> = {
   chatgpt: 'general reasoning, learning, writing, problem-solving, math, analysis and visual explanations',
   dots: 'ChatGPT’s agent: tasks on the web, plans and bookings',
   muse: 'plans, people and ideas',
-  duet: 'email and Gmail, online accounts, bookings, Google Calendar and Drive, research and long personal-agent tasks',
+  duet: 'email and Gmail, online accounts, bookings, Google Calendar and Drive, research, long personal-agent tasks, and jobs that need control of the Mac\'s apps or Chrome (done in its app)',
   claude: 'careful reasoning, long writing and coding',
   gemini: 'finding recent information and anything Google',
   grok: 'news, what is happening right now, and personal-agent tasks',
@@ -379,4 +379,15 @@ export const PLAN_WEEK = /\b(plan|organi[sz]e|schedule|map out)\b.{0,20}\b(my|th
 /** What goes to the planner with the user's own words: what a good week plan covers, so it doesn't stop to ask. */
 export function planRequest(words: string): string {
   return `${words.trim().replace(/[.!?]*$/, '.')} Look at my calendar for the next 7 days (and my tasks or reminders if you can reach them). Suggest focused blocks around what's already there, point out busy days, clashes and deadlines, and keep it short. Ask before adding anything to my calendar.`
+}
+
+/**
+ * A job that needs hands on this Mac or the browser ("in Chrome, find…", "organize the files on my computer", "set up X
+ * in my settings"): for Duet's app, which can reach them, not its web page.
+ */
+export function macControlAsk(text: string): boolean {
+  const t = text.toLowerCase()
+  return /\b(on|in|of|from) (my|the|this) (mac|computer|laptop|desktop)\b/.test(t) ||
+    /\b(google chrome|chrome|safari|my browser|browser tabs?|my tabs)\b/.test(t) ||
+    /\b(control|use|operate) (my|the) (mac|computer|laptop)\b/.test(t)
 }

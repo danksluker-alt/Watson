@@ -2458,3 +2458,17 @@
   `-- watson:appwindows`, ≥100 MB, never music/call apps) and `memory_saver` (Chrome ≥1.5 GB: a new tab on
   chrome://settings/performance, where Memory Saver sleeps unused tabs without closing them). Plan mode's hint words for
   it include optimize/performance/faster/lag/free up.
+- Mac health, round 2 (seen live: the check-up blamed Watson's own talking, offered to quit Chrome as "no windows" while
+  its four windows sat on other desktops, and "yes, do it" never ran): Watson/Electron are left out of busiest/most;
+  `quit_idle` needs System Events' 0 windows AND no window in CoreGraphics' list of every Space (`CG_WINDOWS`, JXA
+  `CGWindowListCopyWindowInfo`, layer 0, ≥80 pt; no list = nothing offered) and never offers browsers or AI apps;
+  low disk adds `open_storage` (the Mac's Storage page, nothing deleted). Answering the card in words is local
+  (`applyFixWords` in shared/tuneupParse.ts, in `handleUtterance` while the card is up or the last turn was the check-up,
+  ≤15 min): a plain yes = the recommended fixes, "all of them", or a fix by its words; a yes with anything else goes to
+  the model. Fix ids from the model are matched loosely (`pickFixes`: ids, kinds, all/both, title words). Still one OK
+  card before anything runs. e2e "Mac health by voice".
+- Claude Duet's app: `findDuetApp` (shared/aiApps.ts) looks for a Mac app named "… Duet" from Anthropic at start and every
+  30 min (`setDuetApp`); when there is one, `withModes` points the `claude-duet` agent at it (its own window, no place to
+  open), else at the Claude app's Duet place as before. `connect_agent` duet with a job on the Mac or in Chrome
+  (`macControlAsk` in shared/partner.ts) is handed to that app (`delegations.start('claude-duet', …)`), not the claude.ai
+  page in the notch.

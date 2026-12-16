@@ -751,8 +751,10 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
   schedule, or make your own routine under Dashboard → Automations → Routines; "add the stock market to my brief"
 - "My computer is slow" or "speed up my Mac without closing my Chrome tabs" (a Mac health card: CPU and memory
   hogs, disk, uptime, Trash, app caches; fixes like quitting apps with no windows open or Chrome's Memory Saver,
-  which sleeps unused tabs without closing them; apps you named are left alone; tick the fixes you want, Watson asks
-  once, then does exactly those)
+  which sleeps unused tabs without closing them; apps you named are left alone; tick the fixes you want or just say
+  "yes, do it" / "clear the caches", Watson asks once, then does exactly those)
+- Claude Duet for jobs on your Mac or in Chrome: Watson hands them to Duet in the Claude app, or to a Claude Duet Mac
+  app as soon as one is installed
 - "Organize my desktop" (preview, then files move into folders on the Desktop; nothing is deleted; "undo that")
 - "Plan my week: econ midterm 4 hours, gym 3 times" (proposed blocks around your calendar; pick some or
   Add all; they go to a "Watson" calendar; "undo that" removes them)
