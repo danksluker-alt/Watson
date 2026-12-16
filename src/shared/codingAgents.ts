@@ -183,7 +183,7 @@ export function describeTool(name: string, input: unknown): string {
     case 'apply_patch':
       return 'Editing files'
     default:
-      if (usesMac(name)) return MAC_STEP
+      if (usesMac(name, input)) return MAC_STEP
       return name.startsWith('mcp__') ? `Using ${name.split('__')[1] ?? 'a tool'}` : `Using ${name}`
   }
 }
@@ -273,7 +273,7 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
           else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) (s.said = clip(b.text, 280)), (s.final = clip(b.text, 6000))
           else if (b.type === 'tool_use' && typeof b.name === 'string') {
             addStep(s, at, describeTool(b.name, b.input))
-            if (usesMac(b.name)) s.usingMac = at
+            if (usesMac(b.name, b.input)) s.usingMac = at
             const ask = askOf(b.name, b.input)
             if (ask) s.waiting = { ...ask, since: at }
           }
@@ -305,7 +305,7 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
           args = {}
         }
       addStep(s, at, describeTool(typeof p.name === 'string' ? p.name : 'shell', args))
-      if (typeof p.name === 'string' && usesMac(p.name)) s.usingMac = at
+      if (typeof p.name === 'string' && usesMac(p.name, args)) s.usingMac = at
     }
     if (o.type !== 'event_msg') return { events }
     if (p.type === 'user_message' && typeof p.message === 'string' && requestText(p.message)) {

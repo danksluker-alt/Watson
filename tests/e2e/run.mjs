@@ -3683,7 +3683,7 @@ await scenario('Watch light: an agent driving the Mac glows violet with a Stop; 
   assert(!(await overlay.evaluate(() => window.watson.getState())).watch, 'a small floating bar counted as control')
   // Skydive's overlay over the whole screen: the notch says so, with Stop, and glows violet.
   await helper('/agentWindows', { list: [sky] })
-  await overlay.waitForSelector('.island:has-text("Skydive is using your Mac")', { timeout: 5000 })
+  await overlay.waitForSelector('.island:has-text("Skydive is controlling your Mac")', { timeout: 5000 })
   await overlay.waitForSelector('.pill-watch-stop', { timeout: 3000 })
   assert((await overlay.getAttribute('.island', 'data-light')) === 'watch', `light: ${await overlay.getAttribute('.island', 'data-light')}`)
   await shot('195-watch-light')
@@ -7850,7 +7850,7 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   line({ type: 'ai-title', aiTitle: 'Flaky notch test', sessionId: 'sess-1' })
   // Working: the pill says who and the chat's title, with the working dots.
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.working && x.project === 'Watson'), 8000)
-  await overlay.waitForSelector('.pill:has-text("Claude is working on"):has-text("Flaky notch test") .work-dots', { timeout: 6000 }).catch(async () => {
+  await overlay.waitForSelector('.pill:has-text("Claude"):has-text("Flaky notch test") .work-dots', { timeout: 6000 }).catch(async () => {
     throw new Error(`the working note: ${await overlay.evaluate(() => document.querySelector('.pill')?.textContent)}`)
   })
   // A background task's note in its log reads as words, never as <task-notification>; its steps make a live feed.
@@ -7969,7 +7969,7 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   // Later scenarios shouldn't see a plan near its limit.
   fs.rmSync(path.join(home, '.codex'), { recursive: true, force: true })
   fs.rmSync(proj, { recursive: true, force: true })
-  return 'the pill said "Claude is working on Flaky notch test" with moving dots; its end said "Claude finished" and a click opened the Claude app; Codex at 92% went on the turn’s note; the dashboard lists both'
+  return 'the pill said "Claude ••• Flaky notch test" with moving dots; its end said "Claude finished" and a click opened the Claude app; Codex at 92% went on the turn’s note; the dashboard lists both'
 })
 
 await scenario('Menu commands: "make this plain text" uses the app’s own menu; closing asks first; "/" in the box lists them', async () => {

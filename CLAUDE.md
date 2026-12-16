@@ -2492,8 +2492,12 @@
   (Notifications page, "what did I miss"). The bell (`NotifyMenu.tsx`) is one switch (`alertMode`, which still gates
   agents' notes and heads-ups), no per-app list. AI apps' banners still go to quiet news.
 - Clear agent notes (owner, Dec 16): coding sessions carry the chat's title (`CodingSession.title`: Claude Code's
-  `custom-title` wins over `ai-title`). The pill says "Claude is working on · <title>" (else the request's first sentence),
-  "Claude is working · in 3 chats", "2 agents working · Claude · Codex"; `LiveItem.busy` draws `WorkDots` (Readouts.tsx: a
-  340 ms timer steps one lit dot, never an endless CSS animation). A personal agent at work: "<name> is working on · <what
-  you asked>". A long coding turn ending: "Claude finished · <title>" (`news.coding`/`title`); a tap opens where it ran
+  `custom-title` wins over `ai-title`). The pill says "Claude ••• <title>" (owner: the moving dots sit right after the name, where a cut-off "…" was; else
+  the request's first sentence), "Claude ••• 3 chats", "2 agents ••• Claude · Codex"; `LiveItem.busy` draws `WorkDots`
+  (Readouts.tsx: a 340 ms timer steps one lit dot, never an endless CSS animation). A personal agent at work: "<name> •••
+  <what you asked>". A long coding turn ending: "Claude finished · <title>" (`news.coding`/`title`); a tap opens where it ran
   (`openCodingApp`), no spoken summary. Personal agents' answers/asks still open in the notch to read, reply or approve.
+- Watch light = real control only (owner, Dec 16: it lit for Claude's built-in browser pane): `usesMac(tool, input)` counts
+  computer-use steps that act (clicks, typing, keys, opening apps; a batch with any such step; the plain `computer` tool
+  unless its action only looks) and never `mcp__Claude_Browser__*`, Claude in Chrome, screenshots, zoom, listing or access
+  requests. Words: "Claude is controlling your Mac", peek "In control"; a tap on a coding watcher opens its chat.

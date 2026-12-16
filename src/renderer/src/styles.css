@@ -32339,7 +32339,7 @@ button.tb-card.hg-card {
 }
 
 /* Someone is working on it (a coding agent's note): three dots after the words, one lit at a time (WorkDots). */
-.work-dots { display: inline-flex; gap: 2.5px; align-items: center; margin-left: 5px; flex: none; }
+.work-dots { display: inline-flex; gap: 2.5px; align-items: center; margin: 0 1px 0 6px; flex: none; }
 .work-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; opacity: 0.3; transition: opacity 0.22s ease, transform 0.22s ease; }
 .work-dots[data-step='0'] i:nth-child(1),
 .work-dots[data-step='1'] i:nth-child(2),

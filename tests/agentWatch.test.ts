@@ -31,8 +31,8 @@ test('ChatGPT in control reads Skydive; others keep their names; unknown apps ne
       ['app:com.openai.codex', 'Codex', 'ChatGPT', 5],
     ],
   )
-  assert.equal(watchLine(list), '2 agents are using your Mac')
-  assert.equal(watchLine(list.slice(0, 1)), 'Skydive is using your Mac')
+  assert.equal(watchLine(list), '2 agents are controlling your Mac')
+  assert.equal(watchLine(list.slice(0, 1)), 'Skydive is controlling your Mac')
 })
 
 test('computer-use tools of coding agents', () => {
@@ -40,6 +40,17 @@ test('computer-use tools of coding agents', () => {
   assert.ok(usesMac('mcp__computer-use__left_click'))
   assert.ok(!usesMac('Bash'))
   assert.ok(!usesMac('mcp__github__create_issue'))
+  // Only real control: never the agent's own browser pane, Chrome's extension, or a step that only looks.
+  assert.ok(!usesMac('mcp__Claude_Browser__computer', { action: 'left_click' }))
+  assert.ok(!usesMac('mcp__claude-in-chrome__computer', { action: 'left_click' }))
+  assert.ok(!usesMac('mcp__computer-use__screenshot'))
+  assert.ok(!usesMac('mcp__computer-use__request_access'))
+  assert.ok(!usesMac('mcp__computer-use__app_screenshot'))
+  assert.ok(!usesMac('computer', { action: 'screenshot' }))
+  assert.ok(usesMac('computer', { action: 'left_click' }))
+  assert.ok(usesMac('mcp__computer-use__app_click'))
+  assert.ok(!usesMac('mcp__computer-use__computer_batch', { actions: [{ action: 'screenshot' }] }))
+  assert.ok(usesMac('mcp__computer-use__computer_batch', { actions: [{ action: 'left_click' }, { action: 'screenshot' }] }))
 })
 
 test('a private app in front while an agent watches is a warning; with nobody watching it is not', () => {

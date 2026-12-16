@@ -71,9 +71,24 @@ export function appWatchers(windows: AgentWindow[], since: (id: string) => numbe
 }
 
 /** A coding agent's step that drives the Mac (Claude Code's computer-use tools, Codex's computer use). */
-export const MAC_STEP = 'Using your Mac'
-export function usesMac(tool: string): boolean {
-  return /^(computer(_use)?|screenshot|mcp__computer[-_]?use__.*|mcp__.*__(computer|left_click|type_text|key|screenshot|mouse_move))$/i.test(tool)
+export const MAC_STEP = 'Controlling your Mac'
+/** Computer-use steps that only look or ask (a screenshot, zoom, listing apps, asking for access): not control. */
+const LOOKS_ONLY = /(^|__)(screenshot|app_screenshot|zoom|app_zoom|list_\w+|request_access|request_full_control|release_\w+|read_clipboard|app_list_windows|app_ax_find|switch_display|cursor_position)$/i
+const LOOKING_ACTIONS = /^(screenshot|zoom|cursor_position|wait)$/i
+const actionOf = (x: unknown) => (x && typeof x === 'object' ? String((x as { action?: unknown }).action ?? (x as { name?: unknown }).name ?? '') : '')
+/**
+ * A step that really controls your Mac: clicks, typing, keys, drags, opening apps through computer use (Claude's
+ * computer-use server, the plain `computer` tool). Never a browser pane of the agent's own (Claude's built-in browser,
+ * `mcp__Claude_Browser__*`), never Chrome driven through its extension, never a step that only looks.
+ */
+export function usesMac(tool: string, input?: unknown): boolean {
+  if (LOOKS_ONLY.test(tool)) return false
+  if (/^computer(_use)?$/i.test(tool)) return !LOOKING_ACTIONS.test(actionOf(input))
+  if (!/^mcp__computer[-_]?use__/i.test(tool)) return false
+  // A batch counts when any of its steps acts.
+  const steps = input && typeof input === 'object' ? (input as { actions?: unknown }).actions : undefined
+  if (/(computer|app)_batch$/i.test(tool) && Array.isArray(steps)) return steps.some((x) => !LOOKING_ACTIONS.test(actionOf(x)) && !LOOKS_ONLY.test(actionOf(x)))
+  return true
 }
 
 /** A coding agent counts for a minute after its last Mac step, while its turn is still open. */
@@ -87,10 +102,12 @@ export function privateWhileWatched(front: { bundleId?: string; app?: string; ti
 }
 
 /** The notch's line for what's watching. */
+/** Claude Code is Claude to you (it runs in the Claude app). */
+const called = (name: string) => (name === 'Claude Code' ? 'Claude' : name)
 export function watchLine(list: Watcher[]): string {
   if (!list.length) return ''
-  if (list.length > 1) return `${list.length} agents are using your Mac`
-  return `${list[0].name} is using your Mac`
+  if (list.length > 1) return `${list.length} agents are controlling your Mac`
+  return `${called(list[0].name)} is controlling your Mac`
 }
 
 /** Same people, same order: nothing to publish. */

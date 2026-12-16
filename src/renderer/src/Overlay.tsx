@@ -971,6 +971,9 @@ export function Overlay() {
     // Your coding agent at work: the same, its app comes forward.
     const work = mode === 'pill' ? /^coding-([^-]+(?:-[^-]+)*)$/.exec(tappedNote.current?.key ?? '') : null
     if (work) return window.watson.openCoding(work[1])
+    // A coding agent controlling your Mac (the watch light): a tap shows you its chat (Stop stays on the ■).
+    const driving = mode === 'pill' ? /^watch-coding:([0-9a-f-]+?)(?:-private)?$/i.exec(tappedNote.current?.key ?? '') : null
+    if (driving) return window.watson.openCoding(driving[1])
     window.watson.toggleListen()
   }
   const hold = useHoldToMove(tap, mode === 'pill', s?.pillShape !== 'notch')

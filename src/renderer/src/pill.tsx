@@ -232,7 +232,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
       ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, agents: [at.mark], peek: 'Answered' }]
       : at.step === 'failed'
         ? [{ key: `agenttalk-${at.at}-f`, text: `${first} · didn’t go through`, tone: 'attention' as const, agents: [at.mark], peek: first }]
-        : [{ key: `agenttalk-${at.at}-w`, text: at.asked.trim() ? `${first} is working on` : `${first} is working`, ...(at.asked.trim() ? { sub: short(at.asked.trim().split(/[.?!\n]/)[0], 30) } : {}), tone: 'job' as const, busy: true, agents: [at.mark], peek: first }]
+        : [{ key: `agenttalk-${at.at}-w`, text: first, sub: at.asked.trim() ? short(at.asked.trim().split(/[.?!\n]/)[0], 30) : 'working', tone: 'job' as const, busy: true, agents: [at.mark], peek: first }]
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
@@ -251,7 +251,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
               sub: w.privateApp ? `${w.list[0].name} can see it` : w.stopping ? 'Stopping…' : elapsed(now - Math.min(...w.list.map((x) => x.since))),
               tone: w.privateApp ? 'attention' : 'watch',
               agents: [...new Set(w.list.map((x) => x.mark))],
-              peek: w.privateApp ? 'Private' : 'Using Mac',
+              peek: w.privateApp ? 'Private' : 'In control',
               stop: w.list.length === 1 ? w.list[0].id : true,
             },
           ]
@@ -324,18 +324,19 @@ function codingItems(s: UIState, _now: number): LiveItem[] {
   const ask: LiveItem[] = asking ? [{ key: `codingask-${asking.id}-${asking.waiting!.since}`, text: `${coderName(asking.name)} needs you`, sub: short(asking.waiting!.question, 40), tone: 'attention', agents: [asking.kind === 'codex' ? 'ChatGPT' : asking.name], peek: 'Needs you' }] : []
   const working = (s.coding?.sessions ?? []).filter((x) => x.working && x !== asking)
   if (!working.length) return ask
-  // "Claude is working on  Watson setup", or for several: "Claude is working  in 3 chats" / "2 agents working  Claude · Codex".
+  // Who, then the working dots, then what: "Claude ••• Watson setup", "Claude ••• 3 chats", "2 agents ••• Claude · Codex".
+  // The moving dots say "working" in the space a cut-off "…" would take.
   const names = [...new Set(working.map((x) => coderName(x.name)))]
   const one = working[0]
   const what = chatWhat(one)
   const item: Pick<LiveItem, 'text' | 'sub'> =
     working.length === 1
       ? what
-        ? { text: `${names[0]} is working on`, sub: short(what, 30) }
-        : { text: `${names[0]} is working` }
+        ? { text: names[0], sub: short(what, 30) }
+        : { text: names[0], sub: 'working' }
       : names.length === 1
-        ? { text: `${names[0]} is working`, sub: `in ${working.length} chats` }
-        : { text: `${names.length} agents working`, sub: names.join(' · ') }
+        ? { text: names[0], sub: `${working.length} chats` }
+        : { text: `${names.length} agents`, sub: names.join(' · ') }
   return [...ask, { key: `coding-${working.map((x) => x.id).join('-')}`, ...item, tone: 'job', busy: true, agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))] }]
 }
 
