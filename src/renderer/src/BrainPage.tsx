@@ -407,7 +407,7 @@ function TileSheet({ id, onClose, children }: { id: string; onClose: () => void;
 }
 
 /** The logo each AI tool's memory file shows with (Codex is OpenAI's). */
-const TARGET_MARK: Record<string, string> = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini' }
+const TARGET_MARK: Record<string, string> = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', 'claude-web': 'Claude', 'chatgpt-web': 'ChatGPT' }
 
 const isPrefsArea = (a: BrainArea) => a.name.trim().toLowerCase().replace(/s$/, '') === 'preference'
 const ITEM_ORDER: ItemKind[] = ['fact', 'goal', 'task', 'pref']
@@ -500,13 +500,31 @@ export function BrainPage() {
         <ul className="brain-shared-list">
           {(v.share?.targets ?? [])
             .filter((t) => t.installed)
-            .map((t) => (
-              <li key={t.id} data-target={t.id} className={t.shared ? 'on' : ''} title={t.shared ? `In ${t.name}’s memory file${t.at ? `, updated ${ago(t.at)}` : ''}` : `${t.name}: not shared`}>
-                <AgentMark name={TARGET_MARK[t.id] ?? t.name} size={18} />
-                <span>{t.name}</span>
-                {t.shared && <Check size={9} />}
-              </li>
-            ))}
+            .map((t) => {
+              const tip = t.shared
+                ? `${t.web ? `In your ${t.name} personal instructions` : `In ${t.name}’s memory file`}${t.at ? `, updated ${ago(t.at)}` : ''}`
+                : t.signedOut
+                  ? `Sign in to ${t.name} in Watson to share with it`
+                  : `${t.name}: not shared yet`
+              const chip = (
+                <>
+                  <AgentMark name={TARGET_MARK[t.id] ?? t.name} size={18} />
+                  <span>{t.name}</span>
+                  {t.shared && <Check size={9} />}
+                </>
+              )
+              return (
+                <li key={t.id} data-target={t.id} className={`${t.shared ? 'on' : ''}${t.signedOut ? ' out' : ''}`} title={tip}>
+                  {t.signedOut ? (
+                    <button className="brain-chip-btn" onClick={() => window.watson.partnerToggle(t.id.replace(/-web$/, ''))}>
+                      {chip}
+                    </button>
+                  ) : (
+                    chip
+                  )}
+                </li>
+              )
+            })}
           <li className={v.shareContext ? 'on' : ''} title="Added to new chats Watson starts with your agents">
             <Sparkle size={12} />
             <span>New chats from Watson</span>

@@ -57,6 +57,7 @@ const app = await _electron.launch({
     WATSON_SPOTIFY_API: `http://127.0.0.1:${API_PORT}/spotify/v1`,
     WATSON_SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef',
     WATSON_PARTNER_URL: `http://127.0.0.1:${API_PORT}/partner`,
+    WATSON_BRAIN_WEB: `http://127.0.0.1:${API_PORT}/brainweb`,
     WATSON_HELPER_CMD: `node ${path.join(here, 'fake-helper.mjs')}`,
     FAKE_HELPER_PORT: String(HELPER_PORT),
     WATSON_FAKE_OS: '1',
@@ -6732,6 +6733,12 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   await until(() => fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8') === '# My rules\n\nUse pnpm.\n' || null, 4000)
   await win.click('.brain-shared .toggle')
   await until(() => fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8').includes('watson-brain:start') || null, 4000)
+  // Claude's and ChatGPT's personal instructions (mock sites): Watson's part goes in after what you wrote there.
+  await until(async () => {
+    const w = await (await fetch(`http://127.0.0.1:${API_PORT}/__brainweb`)).json()
+    return w.claude.startsWith('Answer in English.\n\n[About me, kept up to date by Watson]') && w.claude.includes('Student at BYU') && w.chatgpt.includes('Student at BYU') ? w : null
+  }, 15_000)
+  await win.waitForSelector('.brain-shared-list li[data-target="claude-web"].on', { timeout: 6000 })
   await win.screenshot({ path: path.join(shots, '60c-brain-shared.png') })
   return `one Haiku digest (${calls[0].model}) → School, Bloom app, Preferences, a suggestion; the password in the patch was dropped; edited and forgot a fact; the prompt lines are in the cached system prompt`
 })

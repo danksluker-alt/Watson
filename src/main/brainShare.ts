@@ -13,7 +13,8 @@ import { app, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { agentBlock, areaOfNote, BRAIN_FOLDER, brainNotes, noteChanges, prefItems, readNote, withBlock } from '@shared/brainFiles'
+import { agentBlock, areaOfNote, BRAIN_FOLDER, brainNotes, noteChanges, prefItems, readNote, WEB_END, WEB_START, webBlock, withBlock } from '@shared/brainFiles'
+import { shareOnSite, WEB_SITES, type WebResult } from './brainWeb'
 import type { BrainProfile } from '@shared/profile'
 import { getSettings } from './settings'
 import { homeDir } from './tuneup'
@@ -29,13 +30,15 @@ export const BRAIN_TARGETS = [
   { id: 'gemini', name: 'Gemini CLI', dir: '.gemini', file: 'GEMINI.md' },
 ] as const
 
-export type BrainTargetState = { id: string; name: string; installed: boolean; shared: boolean; at?: number }
+export type BrainTargetState = { id: string; name: string; installed: boolean; shared: boolean; at?: number; web?: boolean; signedOut?: boolean }
 export type BrainShareView = { folder: string; notes: number; targets: BrainTargetState[] }
 
-type Manifest = { notes: Record<string, string>; shared: Record<string, number> }
+type WebState = { state: WebResult; hash: string; tried: number; at?: number }
+type Manifest = { notes: Record<string, string>; shared: Record<string, number>; web: Record<string, WebState> }
 
 export class BrainShare {
-  private manifest: Manifest = { notes: {}, shared: {} }
+  private manifest: Manifest = { notes: {}, shared: {}, web: {} }
+  private webRunning: Promise<void> | null = null
   private loaded = false
   private watcher: fs.FSWatcher | null = null
   private readTimer: NodeJS.Timeout | null = null
@@ -48,7 +51,7 @@ export class BrainShare {
     this.loaded = true
     try {
       const m = JSON.parse(fs.readFileSync(manifestFile(), 'utf8')) as Partial<Manifest>
-      this.manifest = { notes: m.notes ?? {}, shared: m.shared ?? {} }
+      this.manifest = { notes: m.notes ?? {}, shared: m.shared ?? {}, web: m.web ?? {} }
     } catch {
       /* first run */
     }
@@ -79,7 +82,38 @@ export class BrainShare {
     this.writeNotes(p)
     this.shareWithTools(p)
     this.saveManifest()
+    void this.shareOnWeb(p)
   }
+
+  /**
+   * Claude's and ChatGPT's personal instructions (brainWeb.ts): only what changed, one site at a time. Signed out = tried
+   * again after 30 minutes (signing in later is picked up); a site that refused = after 6 hours.
+   */
+  shareOnWeb(p: BrainProfile): Promise<void> {
+    if (this.webRunning) return this.webRunning
+    this.webRunning = (async () => {
+      const s = getSettings()
+      const on = s.shareContext && s.brainToAgents !== false
+      for (const site of WEB_SITES) {
+        const block = on ? webBlock(p, site.max) : ''
+        const h = hash(block)
+        const last = this.manifest.web[site.id]
+        const t = Date.now()
+        if (last && last.hash === h && last.state === 'shared') continue
+        if (!block && (!last || !last.at)) continue
+        if (last && last.hash === h && last.state === 'signedout' && t - last.tried < 30 * 60_000) continue
+        if (last && last.hash === h && last.state === 'failed' && t - last.tried < 6 * 3600_000) continue
+        const r = await shareOnSite(site.id, block, WEB_START, WEB_END)
+        this.manifest.web[site.id] = { state: r, hash: h, tried: t, ...(r === 'shared' ? (block ? { at: t } : {}) : last?.at ? { at: last.at } : {}) }
+        if (r !== 'signedout') console.log(`[watson] brain: ${site.name} ${r === 'shared' ? (block ? 'has it' : 'taken out') : 'couldn’t be updated'}`)
+      }
+      this.saveManifest()
+      this.onWeb?.()
+    })().finally(() => (this.webRunning = null))
+    return this.webRunning
+  }
+  /** Called when a website's state changed (the page refreshes its chips). */
+  onWeb?: () => void
 
   private writeNotes(p: BrainProfile) {
     const dir = brainFolder()
@@ -190,11 +224,16 @@ export class BrainShare {
     return {
       folder: brainFolder(),
       notes: Object.keys(this.manifest.notes).length,
-      targets: BRAIN_TARGETS.map((t) => {
+      targets: BRAIN_TARGETS.map((t): BrainTargetState => {
         const installed = fs.existsSync(path.join(homeDir(), t.dir))
         const at = this.manifest.shared[t.id]
         return { id: t.id, name: t.name, installed, shared: Boolean(on && installed && at), ...(at ? { at } : {}) }
-      }),
+      }).concat(
+        WEB_SITES.map((w): BrainTargetState => {
+          const st = this.manifest.web[w.id]
+          return { id: `${w.id}-web`, name: w.name, installed: true, web: true, shared: Boolean(on && st?.state === 'shared' && st.at), signedOut: st?.state === 'signedout', ...(st?.at ? { at: st.at } : {}) }
+        }),
+      ),
     }
   }
 

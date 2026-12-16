@@ -56,7 +56,7 @@ export type BrainView = {
   learning: boolean
   shareContext: boolean
   /** Where the brain is out: the notes folder and the AI tools whose memory file has it. */
-  share?: { folder: string; notes: number; targets: { id: string; name: string; installed: boolean; shared: boolean; at?: number }[] }
+  share?: { folder: string; notes: number; targets: { id: string; name: string; installed: boolean; shared: boolean; at?: number; web?: boolean; signedOut?: boolean }[] }
 }
 
 export type BrainOp =

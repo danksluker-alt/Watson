@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentBlock, areaNote, areaOfNote, BLOCK_END, BLOCK_START, brainNotes, noteChanges, noteName, readNote, withBlock } from '../src/shared/brainFiles.ts'
+import { webBlock, WEB_END, WEB_START, withMarked, agentBlock, areaNote, areaOfNote, BLOCK_END, BLOCK_START, brainNotes, noteChanges, noteName, readNote, withBlock } from '../src/shared/brainFiles.ts'
 import { addItem, emptyProfile } from '../src/shared/profile.ts'
 
 const sample = () => {
@@ -60,4 +60,15 @@ test('the block in an AI tool’s memory file: added, replaced, taken out; the r
   assert.match(changed, /More of mine\./)
   assert.equal(withBlock(withBlock(mine, block), ''), mine)
   assert.equal(withBlock('', block), `${block}\n`)
+})
+
+test('the part in a website’s personal instructions: plain text, fits the box, your own words kept', () => {
+  const p = sample()
+  const w = webBlock(p, 400)
+  assert.ok(w.startsWith(WEB_START) && w.endsWith(WEB_END) && w.length <= 400 && !w.includes('<!--'))
+  assert.equal(webBlock(p, 60), '')
+  const mine = 'Answer in English.'
+  const next = withMarked(mine, w, WEB_START, WEB_END)
+  assert.equal(next, `${mine}\n\n${w}\n`)
+  assert.equal(withMarked(next, '', WEB_START, WEB_END), `${mine}\n`)
 })

@@ -312,6 +312,7 @@ export function startBrain(deps: { home: () => BrowserWindow | null; turns: () =
   profile.on('change', push)
   // The notes and your AI tools' memory files follow every change (a few seconds later, once).
   profile.on('change', () => share.schedule())
+  share.onWeb = push
   ipcMain.on('brain:openFolder', () => share.open())
   ipcMain.handle('brain:shareNow', () => {
     share.sync()

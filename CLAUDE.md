@@ -2515,3 +2515,12 @@
   `startBrain`'s turns). Brain page: plain header (Open notes, Update now), "Your AIs know this too" row (one chip per
   installed tool + "New chats from Watson", the share switch), tiles; the old orbit drawing is gone. Seam:
   `__watsonBrain.share()`.
+- Brain on the web (owner, Dec 16): `src/main/brainWeb.ts` `shareOnSite` keeps Watson's part (`webBlock`: plain text between
+  `WEB_START`/`WEB_END`, fits the box) in Claude's "personal preferences" (GET/PUT `/api/account_profile`
+  {conversation_preferences}, found in claude.ai's own code) and ChatGPT's custom instructions (`/backend-api/user_system_messages`
+  {about_user_message}, ≤1500, token from the page's own session, unverified on the real site: ChatGPT wasn't signed in
+  in Watson). Only when signed in inside Watson (`agentSignedIn` on the personal agent's partition); a hidden sandboxed window
+  on that partition loads the site, the page merges (your text outside the markers kept), saves, reads back. Unknown shape =
+  nothing written. `BrainShare.shareOnWeb` after each sync: only when the block changed; signed out retried after 30 min,
+  refused after 6 h; state in .watson.json `web`. Brain page chips "Claude"/"ChatGPT" (signed out = dim, a click opens that
+  agent to sign in). e2e: mock sites at `WATSON_BRAIN_WEB` (mock-api `/brainweb/*`, `/__brainweb`).

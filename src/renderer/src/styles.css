@@ -32368,3 +32368,6 @@ button.tb-card.hg-card {
 .brain-shared-list li.on > svg:last-child { color: #7fdca4; }
 .brain-shared.off .brain-shared-list li { opacity: 0.55; }
 .brain-shared .toggle { flex: none; }
+.brain-shared-list li.out { opacity: 0.6; }
+.brain-shared-list li .brain-chip-btn { display: inline-flex; align-items: center; gap: 6px; color: inherit; font: inherit; -webkit-app-region: no-drag; }
+.brain-shared-list li.out:hover { opacity: 1; }

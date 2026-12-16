@@ -149,16 +149,39 @@ export function agentBlock(p: BrainProfile): string {
 }
 
 /** A memory file with Watson's block put in (replacing the old one) or taken out (block ''); the rest stays as it was. */
-export function withBlock(file: string, block: string): string {
-  const a = file.indexOf(BLOCK_START)
-  const b = file.indexOf(BLOCK_END, a)
+export const withBlock = (file: string, block: string) => withMarked(file, block, BLOCK_START, BLOCK_END)
+
+/** Text with the part between two markers replaced (or added at the end, or taken out with block ''). */
+export function withMarked(file: string, block: string, start: string, end: string): string {
+  const a = file.indexOf(start)
+  const b = file.indexOf(end, a)
   if (a >= 0 && b > a) {
     const before = file.slice(0, a).replace(/\n+$/, '')
-    const after = file.slice(b + BLOCK_END.length).replace(/^\n+/, '')
+    const after = file.slice(b + end.length).replace(/^\n+/, '')
     if (!block) return [before, after].filter(Boolean).join('\n\n') + (before || after ? '\n' : '')
     return [before, block, after].filter(Boolean).join('\n\n') + '\n'
   }
   if (!block) return file
   const base = file.replace(/\n+$/, '')
   return base ? `${base}\n\n${block}\n` : `${block}\n`
+}
+
+// ---- The part in your AI websites' personal instructions (Claude, ChatGPT) ----
+
+export const WEB_START = '[About me, kept up to date by Watson]'
+export const WEB_END = '[End of Watson’s notes]'
+
+/** Plain text (no Markdown comments: the sites show the box as typed), at most `max` characters with the markers. */
+export function webBlock(p: BrainProfile, max: number): string {
+  const body = promptLines(p)
+  if (!body) return ''
+  const room = max - WEB_START.length - WEB_END.length - 2
+  const out: string[] = []
+  let used = 0
+  for (const l of body.split('\n').slice(1).map((x) => x.replace(/^- How they like things:/, '- How I like things:'))) {
+    if (used + l.length + 1 > room) break
+    out.push(l)
+    used += l.length + 1
+  }
+  return out.length ? [WEB_START, ...out, WEB_END].join('\n') : ''
 }
