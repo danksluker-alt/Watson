@@ -83,3 +83,27 @@ export function BudsGlyph() {
     </svg>
   )
 }
+
+/** Three dots after "Claude is working on…": the lit one steps along ~3 times a second (a timer, never an endless CSS
+ *  animation, so the GPU rests between steps). Still: all three dim (Reduce Motion, a hidden notch). */
+export function WorkDots({ still }: { still?: boolean }) {
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (still) return
+    let i = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = () => {
+      if (!document.hidden && box.current) box.current.dataset.step = String((i = (i + 1) % 3))
+      timer = setTimeout(tick, 340)
+    }
+    timer = setTimeout(tick, 340)
+    return () => clearTimeout(timer)
+  }, [still])
+  return (
+    <span className="work-dots" ref={box} data-step="0" aria-hidden>
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+}

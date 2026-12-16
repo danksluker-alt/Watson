@@ -27,7 +27,7 @@ import { homeDir } from './tuneup'
 
 export type CodingDeps = {
   /** `from`: the agent's name (Claude Code, Codex…), for its logo. */
-  announce: (spoken: string, from?: string, report?: string) => void
+  announce: (spoken: string, from?: string, report?: string, session?: string) => void
   changed: (view: CodingView) => void
 }
 
@@ -196,7 +196,7 @@ class CodingAgents {
           const said = finishedLine(st.session, e, startedAt, now)
           if (said) {
             console.log(`[watson] a coding agent finished a long task (${kind})`)
-            this.deps?.announce(said, CODING_NAMES[kind], st.session.final ? withoutSecrets(st.session.final) : undefined)
+            this.deps?.announce(said, CODING_NAMES[kind], st.session.final ? withoutSecrets(st.session.final) : undefined, st.session.id)
           }
         }
       }
@@ -296,6 +296,7 @@ class CodingAgents {
         id: s.id,
         project: s.project,
         ...(s.task ? { task: s.task } : {}),
+        ...(s.title ? { title: withoutSecrets(s.title) } : {}),
         working: isWorking(s, now),
         ...(s.turnStartedAt ? { startedAt: s.turnStartedAt } : {}),
         lastAt: s.lastAt,

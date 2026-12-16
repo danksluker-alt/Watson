@@ -4088,12 +4088,13 @@ function syncAttention() {
  * click has Watson say it, with the panel. A newer one replaces it.
  */
 const NEWS_MS = 15_000
-let newsItem: { id: string; spoken: string; panel: Panel | null; report?: string } | null = null
+let newsItem: { id: string; spoken: string; panel: Panel | null; report?: string; session?: string } | null = null
 let newsTimer: ReturnType<typeof setTimeout> | null = null
-function quietNews(from: string, spoken: string, panel: Panel | null, report?: string) {
+function quietNews(from: string, spoken: string, panel: Panel | null, report?: string, session?: string) {
   const id = `n${Date.now().toString(36)}`
-  newsItem = { id, spoken, panel, ...(report ? { report } : {}) }
-  store.set({ news: { id, from, until: Date.now() + NEWS_MS } })
+  newsItem = { id, spoken, panel, ...(report ? { report } : {}), ...(session ? { session } : {}) }
+  const title = session ? store.state.coding?.sessions.find((x) => x.id === session)?.title : undefined
+  store.set({ news: { id, from, until: Date.now() + NEWS_MS, ...(session ? { coding: true } : {}), ...(title ? { title } : {}) } })
   if (newsTimer) clearTimeout(newsTimer)
   newsTimer = setTimeout(() => {
     newsTimer = null
@@ -4152,6 +4153,12 @@ function sayNews(): boolean {
   newsTimer = null
   store.set({ news: null })
   if (!n) return false
+  // A coding agent finished: a tap takes you to the chat where it worked (the Claude app, your editor or terminal).
+  const ran = n.session ? store.state.coding?.sessions.find((x) => x.id === n.session) : undefined
+  if (ran) {
+    void openCodingApp(ran)
+    return true
+  }
   if (n.report) {
     // A coding agent's report: what it did, summed up when you tap (one short Haiku call), never your own request read back.
     store.set({ phase: 'thinking' })
@@ -10258,7 +10265,7 @@ app.whenReady().then(() => {
   startConnections()
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
   // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
-  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => (store.set({ coding }), syncWatch(), tipSkills(coding)) })
+  codingAgents.start({ announce: (said, from, report, session) => quietNews(from ?? 'Claude Code', said, null, report, session), changed: (coding) => (store.set({ coding }), syncWatch(), tipSkills(coding)) })
   // How much you code with each AI (for its role): counted in the background now, so the first read has it.
   if (!process.env.WATSON_FAKE_OS) codingHistory()
   store.set({ lastSong: loadLastSong() })

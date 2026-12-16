@@ -477,7 +477,7 @@ export type Draft = { id: number; text: string; files?: import('./files').Attach
 
 /** Coding agents the user runs themselves (main/codingAgents.ts). */
 export type CodingView = {
-  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string; /** Its last computer-use step (the watch light). */ usingMac?: number }[]
+  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; /** The chat's title. */ title?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string; /** Its last computer-use step (the watch light). */ usingMac?: number }[]
   limits: Partial<Record<'claude' | 'codex', import('./codingAgents').PlanLimit[]>>
 }
 
@@ -592,7 +592,7 @@ export type UIState = {
   greeting?: { text: string; until: number } | null
   /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
    *  has Watson say it (never spoken or shown on its own). */
-  news?: { id: string; from: string; until: number } | null
+  news?: { id: string; from: string; until: number; /** A coding agent's finished chat: its title (a tap opens where it ran). */ title?: string; coding?: boolean } | null
   /** A skill that fits what you just asked a coding agent: its name, how to call it there, and who it's for (a tap copies it). */
   skillTip?: { id: string; name: string; call: string; from: string; until: number } | null
   /** A notification on the pill for a few seconds (shared/notifyPolicy.ts decides): its place, who, the first words;

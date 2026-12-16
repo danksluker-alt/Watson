@@ -7834,7 +7834,7 @@ await scenario('Connections: copy from Claude, sign in to a web app, an AI’s c
   }
 })
 
-await scenario('Coding agents: Claude Code finishing a long task shows its logo quietly, a click says it; a Codex plan near its limit steers hand-offs', async () => {
+await scenario('Coding agents: Claude Code finishing a long task shows its logo quietly, a click opens its chat; a Codex plan near its limit steers hand-offs', async () => {
   await closeHome()
   await reset(true)
   const home = path.join(userData, 'fake-home')
@@ -7847,8 +7847,12 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   const line = (o) => fs.appendFileSync(log, `${JSON.stringify(o)}\n`)
   line({ type: 'user', cwd: '/Users/dana/Developer/Watson', sessionId: 'sess-1', timestamp: at(-4 * 60_000), message: { role: 'user', content: 'Fix the flaky notch test' } })
   line({ type: 'assistant', requestId: 'r1', timestamp: at(-3 * 60_000), message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1200, output_tokens: 300 }, content: [] } })
-  // Working: the pill says so.
+  line({ type: 'ai-title', aiTitle: 'Flaky notch test', sessionId: 'sess-1' })
+  // Working: the pill says who and the chat's title, with the working dots.
   await until(async () => (await overlay.evaluate(() => window.watson.getState())).coding?.sessions.some((x) => x.working && x.project === 'Watson'), 8000)
+  await overlay.waitForSelector('.pill:has-text("Claude is working on"):has-text("Flaky notch test") .work-dots', { timeout: 6000 }).catch(async () => {
+    throw new Error(`the working note: ${await overlay.evaluate(() => document.querySelector('.pill')?.textContent)}`)
+  })
   // A background task's note in its log reads as words, never as <task-notification>; its steps make a live feed.
   line({ type: 'assistant', requestId: 'r1b', timestamp: at(-2 * 60_000), message: { id: 'm1b', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/Users/dana/Developer/Watson/src/renderer/src/pill.tsx' } }] } })
   line({ type: 'user', timestamp: at(-90_000), message: { role: 'user', content: '<task-notification><task-id>b7</task-id><status>completed</status><summary>Background command "npm test" completed (exit code 0)</summary></task-notification>' } })
@@ -7934,11 +7938,11 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   // The note lasts 15 s; a slow virtual display can take longer than that for one picture of the overlay, so the
   // click doesn't wait for it to finish.
   await Promise.race([shot('126a-quiet-news'), sleep(3000)])
+  // "Claude finished · Flaky notch test": a tap takes you to the chat where it worked (here the Claude app).
+  assert(/Claude finished/.test(await overlay.evaluate(() => document.querySelector('.pill')?.textContent ?? '')) || (await overlay.$('.notch-peek')), 'no "Claude finished" note')
+  const openedAt = (await app.evaluate(() => globalThis.__watsonOpened ?? [])).length
   await overlay.evaluate(() => window.watson.toggleListen())
-  await until(async () => (await spokenText()).slice(before).includes('Claude Code finished in Watson after 4 minutes'), 8000)
-  // What it did, summed up from its own last message; never your request read back.
-  await until(async () => (await spokenText()).slice(before).includes('It fixed the flaky notch test'), 12_000)
-  assert(!(await spokenText()).slice(before).includes('Fix the flaky notch test'), 'Watson read the request back instead of what Claude did')
+  await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).slice(openedAt).includes('app:com.anthropic.claudefordesktop') ? true : null), 5000)
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).news, 4000)
   // Codex near its 5-hour limit: the next turn's note says so (and nothing is added when plans are fine).
   // Codex files its sessions by local date: today's folder.
@@ -7965,7 +7969,7 @@ await scenario('Coding agents: Claude Code finishing a long task shows its logo 
   // Later scenarios shouldn't see a plan near its limit.
   fs.rmSync(path.join(home, '.codex'), { recursive: true, force: true })
   fs.rmSync(proj, { recursive: true, force: true })
-  return 'the pill showed Claude Code working on Watson; its end showed only its logo, and a click said it ("finished in Watson after 4 minutes"); Codex at 92% went on the turn’s note; the dashboard lists both'
+  return 'the pill said "Claude is working on Flaky notch test" with moving dots; its end said "Claude finished" and a click opened the Claude app; Codex at 92% went on the turn’s note; the dashboard lists both'
 })
 
 await scenario('Menu commands: "make this plain text" uses the app’s own menu; closing asks first; "/" in the box lists them', async () => {

@@ -44,6 +44,10 @@ export type CodingSession = {
   waiting?: { question: string; options?: string[]; since: number }
   /** When it last drove the Mac (a computer-use tool): the watch light shows it for a minute after. */
   usingMac?: number
+  /** The chat's title (Claude Code's own name for the session, or one you gave it): what the notch calls the work. */
+  title?: string
+  /** The title was set by you (it wins over Claude's own). */
+  ownTitle?: boolean
   /** Where it runs (Claude Code's `entrypoint`: "claude-desktop", "cli", "vscode"…): what a click opens. */
   app?: string
 }
@@ -241,6 +245,8 @@ export function applyLine(s: CodingSession, line: unknown, now: number): { event
       s.project = base(o.cwd)
     }
     if (typeof o.entrypoint === 'string') s.app = o.entrypoint
+    if (o.type === 'custom-title' && typeof o.customTitle === 'string' && o.customTitle.trim()) (s.title = clip(o.customTitle.trim(), 80)), (s.ownTitle = true)
+    else if (o.type === 'ai-title' && typeof o.aiTitle === 'string' && o.aiTitle.trim() && !s.ownTitle) s.title = clip(o.aiTitle.trim(), 80)
     // Subagents (sidechains) work inside the parent's turn; meta lines are bookkeeping.
     if (o.isSidechain || o.isMeta) return { events }
     const m = o.message as Record<string, unknown> | undefined
@@ -381,7 +387,7 @@ export function finishedLine(s: CodingSession, e: CodingEvent, startedAt: number
   const took = e.at - startedAt
   if (took < NOTICE_MIN_MS || now - e.at > 5 * 60_000) return null
   // Only who, where and how long: the request was the user's own words (reading it back sounded like Watson repeating them).
-  return `${CODING_NAMES[s.kind]} finished in ${s.project} after ${duration(took)}.`
+  return `${CODING_NAMES[s.kind]} finished ${s.title ? `“${s.title}”` : `in ${s.project}`} after ${duration(took)}.`
 }
 
 export function duration(ms: number): string {

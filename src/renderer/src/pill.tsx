@@ -33,7 +33,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number; /** The watch light's Stop (■): which agent, or all. */ stop?: string | true }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number; /** The watch light's Stop (■): which agent, or all. */ stop?: string | true; /** Someone is working on it: three dots step after the words. */ busy?: boolean }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -206,7 +206,9 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const awake = s.awake ? [{ key: 'awake', text: s.awake.until ? `Awake · ${left >= 3600_000 ? `${Math.floor(Math.round(left / 60_000) / 60)} h ${Math.round(left / 60_000) % 60} min` : `${Math.max(1, Math.round(left / 60_000))} min`}` : 'Awake', tone: 'awake' as const }] : []
   const greet = s.greeting && now < s.greeting.until + 500 ? [{ key: `greet-${s.greeting.until}`, text: s.greeting.text, tone: 'greet' as const }] : []
   // An AI tool reported something you didn't ask Watson for: just its logo for 15 s; a click has Watson say it.
-  const news = s.news && now < s.news.until + 300 ? [{ key: `news-${s.news.id}`, text: `${s.news.from} · tap to hear`, tone: 'news' as const, agents: [s.news.from === 'Codex' ? 'ChatGPT' : s.news.from], peek: 'New' }] : []
+  // A coding agent that finished: "Claude finished  Watson setup", a tap opens that chat. Other AI news: a tap says it.
+  const nw = s.news && now < s.news.until + 300 ? s.news : null
+  const news = nw ? [{ key: `news-${nw.id}`, ...(nw.coding ? { text: `${coderName(nw.from)} finished`, sub: nw.title ? short(nw.title, 30) : 'tap to open' } : { text: `${nw.from} · tap to hear` }), tone: 'news' as const, agents: [nw.from === 'Codex' ? 'ChatGPT' : nw.from], peek: nw.coding ? 'Done' : 'New' }] : []
   // A skill that fits what you just asked Claude Code or Codex: a tap copies how to call it there.
   const tip = s.skillTip && now < s.skillTip.until + 300 ? s.skillTip : null
   const skillTip = tip ? [{ key: `skilltip-${tip.id}`, text: `Try ${short(tip.name, 22)}`, sub: `tap to copy ${short(tip.call, 26)}`, tone: 'news' as const, agents: [tip.from === 'Codex' ? 'ChatGPT' : tip.from === 'Claude Code' ? 'Claude' : tip.from], peek: 'Skill' }] : []
@@ -230,7 +232,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
       ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, agents: [at.mark], peek: 'Answered' }]
       : at.step === 'failed'
         ? [{ key: `agenttalk-${at.at}-f`, text: `${first} · didn’t go through`, tone: 'attention' as const, agents: [at.mark], peek: first }]
-        : [{ key: `agenttalk-${at.at}-w`, text: `${first} · working`, tone: 'job' as const, agents: [at.mark], peek: first }]
+        : [{ key: `agenttalk-${at.at}-w`, text: at.asked.trim() ? `${first} is working on` : `${first} is working`, ...(at.asked.trim() ? { sub: short(at.asked.trim().split(/[.?!\n]/)[0], 30) } : {}), tone: 'job' as const, busy: true, agents: [at.mark], peek: first }]
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
@@ -310,20 +312,31 @@ const PAUSED_MS = 120_000
 const SHELF_NOTE_MS = 5000
 
 /** Coding agents the user runs themselves: one note while any works ("Claude Code · Watson"), with how long. */
-function codingItems(s: UIState, now: number): LiveItem[] {
+/** What you call a coding agent: Claude Code is "Claude" (it runs in the Claude app), the rest by name. */
+const coderName = (name: string) => (name === 'Claude Code' ? 'Claude' : name)
+/** What a coding chat is about: its title, else the first words of what you asked. */
+const chatWhat = (x: { title?: string; task?: string }) => x.title ?? (x.task ? x.task.split(/[.?!\n]/)[0] : undefined)
+
+function codingItems(s: UIState, _now: number): LiveItem[] {
   // One of your coding agents stopped to ask you something: that comes first, with its question; a tap opens the app
   // where it runs (the Claude app, your terminal, your editor) so you can answer there.
   const asking = (s.coding?.sessions ?? []).filter((x) => x.waiting).sort((a, b) => b.waiting!.since - a.waiting!.since)[0]
-  const ask: LiveItem[] = asking ? [{ key: `codingask-${asking.id}-${asking.waiting!.since}`, text: `${asking.name} needs you`, sub: short(asking.waiting!.question, 40), tone: 'attention', agents: [asking.kind === 'codex' ? 'ChatGPT' : asking.name], peek: 'Needs you' }] : []
+  const ask: LiveItem[] = asking ? [{ key: `codingask-${asking.id}-${asking.waiting!.since}`, text: `${coderName(asking.name)} needs you`, sub: short(asking.waiting!.question, 40), tone: 'attention', agents: [asking.kind === 'codex' ? 'ChatGPT' : asking.name], peek: 'Needs you' }] : []
   const working = (s.coding?.sessions ?? []).filter((x) => x.working && x !== asking)
   if (!working.length) return ask
+  // "Claude is working on  Watson setup", or for several: "Claude is working  in 3 chats" / "2 agents working  Claude · Codex".
+  const names = [...new Set(working.map((x) => coderName(x.name)))]
   const one = working[0]
-  const mins = one.startedAt ? Math.max(1, Math.round((now - one.startedAt) / 60_000)) : 0
-  // What it's doing right now ("Editing pill.tsx"), else what you asked.
-  const step = one.steps?.at(-1)?.text
-  const sub = step && step !== 'Thinking' ? step : one.task
-  const text = working.length > 1 ? `${working.length} coding agents working` : `${one.name} · ${short(one.project, 16)}${mins ? ` · ${mins} min` : ''}`
-  return [...ask, { key: `coding-${working.map((x) => x.id).join('-')}`, text, tone: 'job', agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))], ...(sub ? { sub: short(sub, 34) } : {}) }]
+  const what = chatWhat(one)
+  const item: Pick<LiveItem, 'text' | 'sub'> =
+    working.length === 1
+      ? what
+        ? { text: `${names[0]} is working on`, sub: short(what, 30) }
+        : { text: `${names[0]} is working` }
+      : names.length === 1
+        ? { text: `${names[0]} is working`, sub: `in ${working.length} chats` }
+        : { text: `${names.length} agents working`, sub: names.join(' · ') }
+  return [...ask, { key: `coding-${working.map((x) => x.id).join('-')}`, ...item, tone: 'job', busy: true, agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))] }]
 }
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */

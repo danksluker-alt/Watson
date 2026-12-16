@@ -2491,3 +2491,9 @@
   them): `showAlert(n, key, own)` pops only `own` notes (reminder heads-ups); everything else is logged with `shown: false`
   (Notifications page, "what did I miss"). The bell (`NotifyMenu.tsx`) is one switch (`alertMode`, which still gates
   agents' notes and heads-ups), no per-app list. AI apps' banners still go to quiet news.
+- Clear agent notes (owner, Dec 16): coding sessions carry the chat's title (`CodingSession.title`: Claude Code's
+  `custom-title` wins over `ai-title`). The pill says "Claude is working on · <title>" (else the request's first sentence),
+  "Claude is working · in 3 chats", "2 agents working · Claude · Codex"; `LiveItem.busy` draws `WorkDots` (Readouts.tsx: a
+  340 ms timer steps one lit dot, never an endless CSS animation). A personal agent at work: "<name> is working on · <what
+  you asked>". A long coding turn ending: "Claude finished · <title>" (`news.coding`/`title`); a tap opens where it ran
+  (`openCodingApp`), no spoken summary. Personal agents' answers/asks still open in the notch to read, reply or approve.
