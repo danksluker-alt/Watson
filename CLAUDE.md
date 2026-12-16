@@ -20,6 +20,15 @@
   `privateWhileWatched` (front app per `privateScreen`) = amber warning. A hidden Watson comes down (`atRest`). Setting
   `watchAgents`. CHECK ON THE MAC: helper `agents.windows` (read only) lists the windows while Skydive runs, to tune
   `controls()`. Fake helper POST `/agentWindows {list, front, stubborn}`; e2e "Watch light: …".
+- The simpler Watson (Dec 16, follows the mission): no voice of his own by default (`muted: true`; an old profile is muted
+  once via `voiceRetired`; sounds stay; Settings → Advanced → Voice turns it back on), so no natural-voice download
+  (`syncNeural` returns while muted). The live button, the call picker and `CallSwitch` offer your agents only
+  (`callChoices`; Watson's live talk only with no agents, or while already in it). Setup has no voice/talk/wake steps
+  (`planSetup`). The dashboard dock is Today, Conversation, AI agents (sections: Hand-offs, Personal, Skills, Brain,
+  Connections), Calendar, Reminders, Settings; the other pages still open by name (`watson:open-tab`, Today's cards, voice;
+  e2e `openPlace`). Settings shows Your agents, Look, On the pill (with the Watch light switch) and Permissions; the rest
+  is folded into Advanced. e2e: `reset()` turns the voice on (`muted: false`) because the voice scenarios cover the
+  no-agent fallback; setup's e2e sets `inputMode: 'live'` after the setup for the same reason.
 - Earlier role note (Dec 15): Thinking, research, writing, planning, homework/math and online accounts go to the user's
   agents (`connect_agent`). Watson-solves-it paths (math panel, `ask_free`, `plan_week`, `mail_triage`/`mail_draft`) exist
   only for a user with no agents.

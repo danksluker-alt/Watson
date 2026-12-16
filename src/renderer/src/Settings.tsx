@@ -491,120 +491,20 @@ export function SettingsPage() {
         </button>
       </header>
 
-      <Group title="Personality" icon={<Person size={12} />} tone="green">
-        <Row label="Manner">
-          <div className="segmented light">
-            {PERSONALITIES.map(([v, label]) => (
-              <button key={v} className={s.personality === v ? 'on' : ''} onClick={() => save({ personality: v })}>
-                {label}
-              </button>
+      {/* What matters first (the mission: the notch for your agents); everything else is in Advanced. */}
+      <Group title="Your agents" icon={<Sparkle size={11} />} tone="purple">
+        {/* The one list: the same agents (and order, and keys) as Today, the typing box and the AI agents page. */}
+        <AgentsList list={chosenPartners(s)} />
+        <Row label="Live button calls" hint="The live talk button on the notch. During a call, tap another face to switch.">
+          <select value={chosenPartners(s).includes(s.liveAgent as PartnerId) ? s.liveAgent : 'watson'} onChange={(e) => save({ liveAgent: e.target.value })}>
+            <option value="watson">Watson</option>
+            {chosenPartners(s).map((id) => (
+              <option key={id} value={id}>
+                {PARTNERS[id].name}
+              </option>
             ))}
-          </div>
+          </select>
         </Row>
-        {s.personality === 'custom' && (
-          <Row label="In your words">
-            <input key={s.customPersonality} className="text" maxLength={200} placeholder="e.g. a cheerful pirate" defaultValue={s.customPersonality} onBlur={(e) => save({ customPersonality: e.target.value.trim() })} />
-          </Row>
-        )}
-        <Row label="Call me">
-          <div className="segmented light">
-            {ADDRESSES.map(([v, label]) => (
-              <button key={v} className={s.address === v ? 'on' : ''} onClick={() => save({ address: v })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </Row>
-        {s.address === 'name' && (
-          <Row label="Name">
-            <input key={s.userName} className="text" maxLength={40} placeholder="Your name" defaultValue={s.userName} onBlur={(e) => save({ userName: e.target.value.trim() })} />
-          </Row>
-        )}
-      </Group>
-
-      <Group title="Claude" icon={<Key size={12} />} tone="orange">
-        <Row label="Thinks with" hint="Your Claude plan goes through Claude Code on this Mac: nothing is billed per question, it's a little slower to start, and the plan's usage limits apply.">
-          <div className="segmented light">
-            <button className={s.modelSource === 'plan' ? 'on' : ''} onClick={() => void save({ modelSource: 'plan' }).then(() => setPlan(null))}>
-              My Claude plan
-            </button>
-            <button className={s.modelSource !== 'plan' ? 'on' : ''} onClick={() => save({ modelSource: 'key' })}>
-              API key
-            </button>
-          </div>
-        </Row>
-        {s.modelSource === 'plan' ? (
-          <Row label="Claude Code">
-            <span className="muted">{!plan ? '…' : !plan.installed ? 'Not installed' : plan.signedIn ? 'Signed in' : 'Not signed in'}</span>
-            {plan && !plan.installed && (
-              <button className="link" onClick={() => window.watson.openExternal('https://claude.com/product/claude-code')}>
-                Get Claude Code
-              </button>
-            )}
-            {plan?.installed && !plan.signedIn && (
-              <button className="btn small" onClick={() => void window.watson.planSignIn()}>
-                Sign in
-              </button>
-            )}
-          </Row>
-        ) : (
-          <Row label="API key">
-            <SecretField name="anthropic" saved={secrets.anthropic} placeholder="sk-ant-…" onSaved={setSecrets} />
-            {!secrets.anthropic && (
-              <button className="link" onClick={() => window.watson.openExternal('https://console.anthropic.com/settings/keys')}>
-                Get a key
-              </button>
-            )}
-          </Row>
-        )}
-      </Group>
-
-      <Group title="Talking" icon={<Mic size={12} />} tone="red">
-        <Row label="When I click Watson" hint={s.inputMode === 'review' ? 'See and edit your words first' : 'Watson answers as soon as you stop'}>
-          <div className="segmented light">
-            <button className={s.inputMode === 'review' ? 'on' : ''} onClick={() => save({ inputMode: 'review' })}>
-              Dictate, then send
-            </button>
-            <button className={s.inputMode === 'live' ? 'on' : ''} onClick={() => save({ inputMode: 'live' })}>
-              Talk live
-            </button>
-          </div>
-        </Row>
-        <Row label="Listen for “Hey Watson”" hint="Say it to start a live conversation. Listens on this Mac only, so the orange microphone dot stays on while Watson is idle.">
-          <Toggle on={s.wakeWord} onChange={(v) => save({ wakeWord: v })} />
-        </Row>
-        <Row label="Hold to talk" hint="Hold the key and talk; let go to send. Double-tap for hands-free, tap again to finish. For Fn, set Keyboard → “Press 🌐 key to” Do Nothing.">
-          <div className="segmented light hold-key">
-            <button className={s.holdKey === 'off' ? 'on' : ''} onClick={() => save({ holdKey: 'off' })}>
-              Off
-            </button>
-            {HOLD_KEYS.map((k) => (
-              <button key={k.id} className={s.holdKey === k.id ? 'on' : ''} onClick={() => save({ holdKey: k.id })}>
-                {k.id === 'fn' ? 'Fn' : k.id === 'rightOption' ? 'Right ⌥' : 'Right ⌘'}
-              </button>
-            ))}
-          </div>
-        </Row>
-        {s.holdKey !== 'off' && (
-          <Row label="Holding it" hint="Type into my app: your words go where the cursor is. Say “comma”, “new line”, “scratch that”, “capitalize that”.">
-            <div className="segmented light">
-              <button className={s.holdTarget === 'watson' ? 'on' : ''} onClick={() => save({ holdTarget: 'watson' })}>
-                Talks to Watson
-              </button>
-              <button className={s.holdTarget === 'app' ? 'on' : ''} onClick={() => save({ holdTarget: 'app' })}>
-                Types into my app
-              </button>
-            </div>
-          </Row>
-        )}
-        <Row label="Quiet music while I talk" hint="Dictating mutes the Mac; talking live turns music down. Both come back as they were.">
-          <Toggle on={s.muteWhileDictating ?? true} onChange={(v) => void save({ muteWhileDictating: v })} />
-        </Row>
-        {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}
-      </Group>
-
-      <Group title="Your words" icon={<Checklist size={12} />} tone="gray">
-        <WordbookEditor value={s.wordbook} onSave={(wordbook) => void save({ wordbook })} />
       </Group>
 
       <Group title="Look" icon={<Sparkle size={11} />} tone="purple">
@@ -669,11 +569,10 @@ export function SettingsPage() {
         </Collapse>
       </Group>
 
-      <Group title="Your vault" icon={<Lock size={11} />} tone="gray">
-        <VaultList />
-      </Group>
-
       <Group title="On the pill" icon={<Grid size={11} />} tone="gray">
+        <Row label="Watch light" hint="When an AI agent is using your Mac (Skydive, Codex, Claude), the notch glows violet with a Stop button. Amber if a private app is open meanwhile.">
+          <Toggle on={s.watchAgents !== false} onChange={(v) => void save({ watchAgents: v })} />
+        </Row>
         <Row label="A click on Watson" hint="The hotkeys always start talking right away.">
           <div className="segmented light">
             {(
@@ -725,188 +624,6 @@ export function SettingsPage() {
         </Row>
       </Group>
 
-      <Group title="Voice" icon={<Speaker size={12} />} tone="pink">
-        <Row label="Mute Watson" hint="Watson answers in text and sends a notification instead of speaking. Live talk still speaks, since that’s a conversation. Your Mac’s sound isn’t changed.">
-          <Toggle on={s.muted} onChange={(v) => { window.watson.setMuted(v); setS({ ...s, muted: v }) }} />
-        </Row>
-        <Row label="Character" hint="Who speaks: Watson the butler, Sparky (bright and quick), Terminal (a calm retro computer) or Whisper (soft, for late at night). Each has its own voice, pace and manner.">
-          <div className="segmented light">
-            {(Object.keys(CHARACTERS) as VoiceCharacter[]).map((k) => (
-              <button key={k} className={(s.voiceCharacter ?? 'watson') === k ? 'on' : ''} title={CHARACTERS[k].sub} onClick={() => void saveVoice({ voiceCharacter: k })}>
-                {CHARACTERS[k].name}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Voice" hint={voiceHint}>
-          <div className="segmented light">
-            {(['male', 'female', 'any'] as const).map((g) => (
-              <button key={g} className={s.voiceGender === g ? 'on' : ''} onClick={() => saveVoice({ voiceGender: g, voiceId: '', neuralVoice: '' })}>
-                {g === 'male' ? 'Male' : g === 'female' ? 'Female' : 'Any'}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="">
-          <select value={pickedVoice} onChange={(e) => pickVoice(e.target.value)}>
-            {neuralSpeaks(s.speechLocale) && neural?.state !== 'off' && (
-              <optgroup label="Watson’s natural voices">
-                <option value="n:">Most natural</option>
-                {naturalOptions.map((v) => (
-                  <option key={v.id} value={`n:${v.id}`}>
-                    {v.name} ({v.accent === 'UK' ? 'British' : 'American'})
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label="Mac voices">
-              <option value="a:">Most natural Mac voice</option>
-              {voiceOptions.map((v) => (
-                <option key={v.id} value={`a:${v.id}`}>
-                  {v.name} ({v.language}){v.quality === 'premium' ? ' · Premium' : v.quality === 'enhanced' ? ' · Enhanced' : v.quality === 'siri' ? '' : ' · Basic'}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-          <button className="btn small" onClick={() => window.watson.testVoice()}>
-            Test
-          </button>
-          {natural && neural?.state === 'error' && (
-            <button className="btn small" onClick={() => window.watson.downloadNeural()}>
-              Try again
-            </button>
-          )}
-          {!natural && (
-            <button className="btn small" onClick={() => window.watson.openVoiceSettings()}>
-              Get more voices
-            </button>
-          )}
-        </Row>
-        <Row label="Speaking rate">
-          <span className="range-ends">Slower</span>
-          {natural ? (
-            <RangeSetting key="n" min={0.8} max={1.25} step={0.05} value={s.neuralSpeed} onSave={(v) => void saveVoice({ neuralSpeed: v })} />
-          ) : (
-            <RangeSetting key="a" min={0.4} max={0.62} step={0.01} value={s.speechRate} onSave={(v) => void saveVoice({ speechRate: v })} />
-          )}
-          <span className="range-ends">Faster</span>
-        </Row>
-        <Row label="Language">
-          <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value, ...(s.speechLocale2 === e.target.value ? { speechLocale2: '' } : {}) })}>
-            {SPEECH_LOCALES.map((l) => (
-              <option key={l} value={l}>
-                {localeName(l)}
-              </option>
-            ))}
-          </select>
-        </Row>
-        <Row label="Also understand" hint="A second language Watson listens for at the same time">
-          <select value={s.speechLocale2 ?? ''} onChange={(e) => save({ speechLocale2: e.target.value })}>
-            <option value="">None</option>
-            {SPEECH_LOCALES.filter((l) => l !== s.speechLocale).map((l) => (
-              <option key={l} value={l}>
-                {localeName(l)}
-              </option>
-            ))}
-          </select>
-        </Row>
-      </Group>
-
-      <Group title="Your agents" icon={<Sparkle size={11} />} tone="purple">
-        {/* The one list: the same agents (and order, and keys) as Today, the typing box and the AI agents page. */}
-        <AgentsList list={chosenPartners(s)} />
-        <Row label="Live button calls" hint="The live talk button on the notch. During a call, tap another face to switch.">
-          <select value={chosenPartners(s).includes(s.liveAgent as PartnerId) ? s.liveAgent : 'watson'} onChange={(e) => save({ liveAgent: e.target.value })}>
-            <option value="watson">Watson</option>
-            {chosenPartners(s).map((id) => (
-              <option key={id} value={id}>
-                {PARTNERS[id].name}
-              </option>
-            ))}
-          </select>
-        </Row>
-      </Group>
-
-      <Group title="Other AI apps" icon={<Monitor size={11} />} tone="purple">
-        {/* AIs that aren't agents in the notch (Copilot, DeepSeek, coding apps…): Watson can still hand work to them. */}
-        <Row label="Hand-offs go to" hint="When you ask Watson to hand something to “an AI” without naming one">
-          <select value={s.defaultAgent} onChange={(e) => save({ defaultAgent: e.target.value })}>
-            {s.agents.filter((a) => a.enabled).map((a) => (
-              <option key={a.id} value={a.id}>
-                {assistantOf(a)?.label ?? a.name}
-              </option>
-            ))}
-          </select>
-        </Row>
-        {agentRows.filter((a) => !COVERED.has(a.id)).map((a) => (
-          <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : modesOf(a).length ? `Mac app · also ${modesOf(a).map((m) => m.name).join(', ')}` : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
-            <Toggle on={a.enabled} onChange={(v) => setEnabled(a.id, v)} />
-          </Row>
-        ))}
-        {foundAi.map((a) => (
-          <Row key={a.bundleId} label={a.name} icon={<Monitor size={14} />}>
-            <button className="btn small primary" onClick={() => void save({ agents: addAppAgent(s.agents, a) })}>
-              Add
-            </button>
-          </Row>
-        ))}
-        {s.agents.some((a) => a.enabled && /^grok/.test(a.id)) && (
-          <Row label="Grok in the background" hint="With your xAI API key, Watson asks Grok directly: nothing opens on your screen and the answer comes back to Watson. Without it, Watson uses the Grok app or website.">
-            <SecretField name="xai" saved={secrets.xai} placeholder="xAI API key (xai-…)" onSaved={setSecrets} />
-            {!secrets.xai && (
-              <button className="link" onClick={() => window.watson.openExternal('https://console.x.ai')}>
-                Get a key
-              </button>
-            )}
-          </Row>
-        )}
-        <FreeAnswersRow s={s} save={(p) => void save(p)} Row={Row} Toggle={Toggle} />
-      </Group>
-
-      <ConnectGroup ui={{ Group, Row, Toggle }} />
-
-      <Group title="Widgets" icon={<Grid size={11} />} tone="orange">
-        <Row label="Home city" hint="Empty: wherever your Mac is (Location Services). A city here is used instead.">
-          <input
-            key={s.homeCity}
-            className="text"
-            defaultValue={s.homeCity}
-            placeholder={where?.label && where.source === 'device' ? `Automatic · ${where.label}` : 'Automatic'}
-            onBlur={(e) => {
-              const v = e.target.value.trim()
-              if (v !== s.homeCity) void save({ homeCity: v }).then(() => window.watson.location().then(setWhere))
-            }}
-          />
-        </Row>
-        <Row label="Units">
-          <div className="segmented light">
-            {(['F', 'C'] as const).map((u) => (
-              <button key={u} className={s.units === u ? 'on' : ''} onClick={() => save({ units: u })}>
-                °{u}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Music app">
-          <div className="segmented light">
-            <button className={s.musicApp === 'spotify' ? 'on' : ''} onClick={() => save({ musicApp: 'spotify' })}>
-              Spotify
-            </button>
-            <button className={s.musicApp === 'music' ? 'on' : ''} onClick={() => save({ musicApp: 'music' })}>
-              Apple Music
-            </button>
-          </div>
-        </Row>
-        {s.musicApp === 'spotify' && (
-          <SpotifyRow />
-        )}
-        <Row label="Desktop widgets">
-          <button className="btn small" onClick={() => window.watson.openWindow('widgets')}>
-            Show
-          </button>
-        </Row>
-      </Group>
-
       <Group title="Permissions" icon={<Lock size={12} />} tone="blue">
         {!perm ? (
           <Row label="Voice helper">
@@ -938,6 +655,294 @@ export function SettingsPage() {
           <Chevron size={11} open={advanced} /> Advanced
         </summary>
         <Collapse open={advanced}>
+
+        <Group title="Personality" icon={<Person size={12} />} tone="green">
+          <Row label="Manner">
+            <div className="segmented light">
+              {PERSONALITIES.map(([v, label]) => (
+                <button key={v} className={s.personality === v ? 'on' : ''} onClick={() => save({ personality: v })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </Row>
+          {s.personality === 'custom' && (
+            <Row label="In your words">
+              <input key={s.customPersonality} className="text" maxLength={200} placeholder="e.g. a cheerful pirate" defaultValue={s.customPersonality} onBlur={(e) => save({ customPersonality: e.target.value.trim() })} />
+            </Row>
+          )}
+          <Row label="Call me">
+            <div className="segmented light">
+              {ADDRESSES.map(([v, label]) => (
+                <button key={v} className={s.address === v ? 'on' : ''} onClick={() => save({ address: v })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </Row>
+          {s.address === 'name' && (
+            <Row label="Name">
+              <input key={s.userName} className="text" maxLength={40} placeholder="Your name" defaultValue={s.userName} onBlur={(e) => save({ userName: e.target.value.trim() })} />
+            </Row>
+          )}
+        </Group>
+
+        <Group title="Voice" icon={<Speaker size={12} />} tone="pink">
+          <Row label="Mute Watson" hint="Watson answers in text and sends a notification instead of speaking. Live talk still speaks, since that’s a conversation. Your Mac’s sound isn’t changed.">
+            <Toggle on={s.muted} onChange={(v) => { window.watson.setMuted(v); setS({ ...s, muted: v }) }} />
+          </Row>
+          <Row label="Character" hint="Who speaks: Watson the butler, Sparky (bright and quick), Terminal (a calm retro computer) or Whisper (soft, for late at night). Each has its own voice, pace and manner.">
+            <div className="segmented light">
+              {(Object.keys(CHARACTERS) as VoiceCharacter[]).map((k) => (
+                <button key={k} className={(s.voiceCharacter ?? 'watson') === k ? 'on' : ''} title={CHARACTERS[k].sub} onClick={() => void saveVoice({ voiceCharacter: k })}>
+                  {CHARACTERS[k].name}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Voice" hint={voiceHint}>
+            <div className="segmented light">
+              {(['male', 'female', 'any'] as const).map((g) => (
+                <button key={g} className={s.voiceGender === g ? 'on' : ''} onClick={() => saveVoice({ voiceGender: g, voiceId: '', neuralVoice: '' })}>
+                  {g === 'male' ? 'Male' : g === 'female' ? 'Female' : 'Any'}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="">
+            <select value={pickedVoice} onChange={(e) => pickVoice(e.target.value)}>
+              {neuralSpeaks(s.speechLocale) && neural?.state !== 'off' && (
+                <optgroup label="Watson’s natural voices">
+                  <option value="n:">Most natural</option>
+                  {naturalOptions.map((v) => (
+                    <option key={v.id} value={`n:${v.id}`}>
+                      {v.name} ({v.accent === 'UK' ? 'British' : 'American'})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Mac voices">
+                <option value="a:">Most natural Mac voice</option>
+                {voiceOptions.map((v) => (
+                  <option key={v.id} value={`a:${v.id}`}>
+                    {v.name} ({v.language}){v.quality === 'premium' ? ' · Premium' : v.quality === 'enhanced' ? ' · Enhanced' : v.quality === 'siri' ? '' : ' · Basic'}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            <button className="btn small" onClick={() => window.watson.testVoice()}>
+              Test
+            </button>
+            {natural && neural?.state === 'error' && (
+              <button className="btn small" onClick={() => window.watson.downloadNeural()}>
+                Try again
+              </button>
+            )}
+            {!natural && (
+              <button className="btn small" onClick={() => window.watson.openVoiceSettings()}>
+                Get more voices
+              </button>
+            )}
+          </Row>
+          <Row label="Speaking rate">
+            <span className="range-ends">Slower</span>
+            {natural ? (
+              <RangeSetting key="n" min={0.8} max={1.25} step={0.05} value={s.neuralSpeed} onSave={(v) => void saveVoice({ neuralSpeed: v })} />
+            ) : (
+              <RangeSetting key="a" min={0.4} max={0.62} step={0.01} value={s.speechRate} onSave={(v) => void saveVoice({ speechRate: v })} />
+            )}
+            <span className="range-ends">Faster</span>
+          </Row>
+          <Row label="Language">
+            <select value={s.speechLocale} onChange={(e) => save({ speechLocale: e.target.value, ...(s.speechLocale2 === e.target.value ? { speechLocale2: '' } : {}) })}>
+              {SPEECH_LOCALES.map((l) => (
+                <option key={l} value={l}>
+                  {localeName(l)}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="Also understand" hint="A second language Watson listens for at the same time">
+            <select value={s.speechLocale2 ?? ''} onChange={(e) => save({ speechLocale2: e.target.value })}>
+              <option value="">None</option>
+              {SPEECH_LOCALES.filter((l) => l !== s.speechLocale).map((l) => (
+                <option key={l} value={l}>
+                  {localeName(l)}
+                </option>
+              ))}
+            </select>
+          </Row>
+        </Group>
+
+        <Group title="Talking" icon={<Mic size={12} />} tone="red">
+          <Row label="When I click Watson" hint={s.inputMode === 'review' ? 'See and edit your words first' : 'Watson answers as soon as you stop'}>
+            <div className="segmented light">
+              <button className={s.inputMode === 'review' ? 'on' : ''} onClick={() => save({ inputMode: 'review' })}>
+                Dictate, then send
+              </button>
+              <button className={s.inputMode === 'live' ? 'on' : ''} onClick={() => save({ inputMode: 'live' })}>
+                Talk live
+              </button>
+            </div>
+          </Row>
+          <Row label="Listen for “Hey Watson”" hint="Say it to start a live conversation. Listens on this Mac only, so the orange microphone dot stays on while Watson is idle.">
+            <Toggle on={s.wakeWord} onChange={(v) => save({ wakeWord: v })} />
+          </Row>
+          <Row label="Hold to talk" hint="Hold the key and talk; let go to send. Double-tap for hands-free, tap again to finish. For Fn, set Keyboard → “Press 🌐 key to” Do Nothing.">
+            <div className="segmented light hold-key">
+              <button className={s.holdKey === 'off' ? 'on' : ''} onClick={() => save({ holdKey: 'off' })}>
+                Off
+              </button>
+              {HOLD_KEYS.map((k) => (
+                <button key={k.id} className={s.holdKey === k.id ? 'on' : ''} onClick={() => save({ holdKey: k.id })}>
+                  {k.id === 'fn' ? 'Fn' : k.id === 'rightOption' ? 'Right ⌥' : 'Right ⌘'}
+                </button>
+              ))}
+            </div>
+          </Row>
+          {s.holdKey !== 'off' && (
+            <Row label="Holding it" hint="Type into my app: your words go where the cursor is. Say “comma”, “new line”, “scratch that”, “capitalize that”.">
+              <div className="segmented light">
+                <button className={s.holdTarget === 'watson' ? 'on' : ''} onClick={() => save({ holdTarget: 'watson' })}>
+                  Talks to Watson
+                </button>
+                <button className={s.holdTarget === 'app' ? 'on' : ''} onClick={() => save({ holdTarget: 'app' })}>
+                  Types into my app
+                </button>
+              </div>
+            </Row>
+          )}
+          <Row label="Quiet music while I talk" hint="Dictating mutes the Mac; talking live turns music down. Both come back as they were.">
+            <Toggle on={s.muteWhileDictating ?? true} onChange={(v) => void save({ muteWhileDictating: v })} />
+          </Row>
+          {s.holdKey === 'fn' && perm && !perm.inputMonitoring && <PermissionRow label="Input Monitoring" state={perm.inputMonitoring} pane="InputMonitoring" icon={<Key size={13} />} />}
+        </Group>
+
+        <Group title="Your words" icon={<Checklist size={12} />} tone="gray">
+          <WordbookEditor value={s.wordbook} onSave={(wordbook) => void save({ wordbook })} />
+        </Group>
+
+        <Group title="Claude" icon={<Key size={12} />} tone="orange">
+          <Row label="Thinks with" hint="Your Claude plan goes through Claude Code on this Mac: nothing is billed per question, it's a little slower to start, and the plan's usage limits apply.">
+            <div className="segmented light">
+              <button className={s.modelSource === 'plan' ? 'on' : ''} onClick={() => void save({ modelSource: 'plan' }).then(() => setPlan(null))}>
+                My Claude plan
+              </button>
+              <button className={s.modelSource !== 'plan' ? 'on' : ''} onClick={() => save({ modelSource: 'key' })}>
+                API key
+              </button>
+            </div>
+          </Row>
+          {s.modelSource === 'plan' ? (
+            <Row label="Claude Code">
+              <span className="muted">{!plan ? '…' : !plan.installed ? 'Not installed' : plan.signedIn ? 'Signed in' : 'Not signed in'}</span>
+              {plan && !plan.installed && (
+                <button className="link" onClick={() => window.watson.openExternal('https://claude.com/product/claude-code')}>
+                  Get Claude Code
+                </button>
+              )}
+              {plan?.installed && !plan.signedIn && (
+                <button className="btn small" onClick={() => void window.watson.planSignIn()}>
+                  Sign in
+                </button>
+              )}
+            </Row>
+          ) : (
+            <Row label="API key">
+              <SecretField name="anthropic" saved={secrets.anthropic} placeholder="sk-ant-…" onSaved={setSecrets} />
+              {!secrets.anthropic && (
+                <button className="link" onClick={() => window.watson.openExternal('https://console.anthropic.com/settings/keys')}>
+                  Get a key
+                </button>
+              )}
+            </Row>
+          )}
+        </Group>
+
+        <Group title="Other AI apps" icon={<Monitor size={11} />} tone="purple">
+          {/* AIs that aren't agents in the notch (Copilot, DeepSeek, coding apps…): Watson can still hand work to them. */}
+          <Row label="Hand-offs go to" hint="When you ask Watson to hand something to “an AI” without naming one">
+            <select value={s.defaultAgent} onChange={(e) => save({ defaultAgent: e.target.value })}>
+              {s.agents.filter((a) => a.enabled).map((a) => (
+                <option key={a.id} value={a.id}>
+                  {assistantOf(a)?.label ?? a.name}
+                </option>
+              ))}
+            </select>
+          </Row>
+          {agentRows.filter((a) => !COVERED.has(a.id)).map((a) => (
+            <Row key={a.id} label={assistantOf(a)?.label ?? a.name} hint={a.kind === 'web' ? host(a.url) : modesOf(a).length ? `Mac app · also ${modesOf(a).map((m) => m.name).join(', ')}` : 'Mac app'} icon={a.kind === 'web' ? <Globe size={14} /> : <Monitor size={14} />}>
+              <Toggle on={a.enabled} onChange={(v) => setEnabled(a.id, v)} />
+            </Row>
+          ))}
+          {foundAi.map((a) => (
+            <Row key={a.bundleId} label={a.name} icon={<Monitor size={14} />}>
+              <button className="btn small primary" onClick={() => void save({ agents: addAppAgent(s.agents, a) })}>
+                Add
+              </button>
+            </Row>
+          ))}
+          {s.agents.some((a) => a.enabled && /^grok/.test(a.id)) && (
+            <Row label="Grok in the background" hint="With your xAI API key, Watson asks Grok directly: nothing opens on your screen and the answer comes back to Watson. Without it, Watson uses the Grok app or website.">
+              <SecretField name="xai" saved={secrets.xai} placeholder="xAI API key (xai-…)" onSaved={setSecrets} />
+              {!secrets.xai && (
+                <button className="link" onClick={() => window.watson.openExternal('https://console.x.ai')}>
+                  Get a key
+                </button>
+              )}
+            </Row>
+          )}
+          <FreeAnswersRow s={s} save={(p) => void save(p)} Row={Row} Toggle={Toggle} />
+        </Group>
+
+        <Group title="Widgets" icon={<Grid size={11} />} tone="orange">
+          <Row label="Home city" hint="Empty: wherever your Mac is (Location Services). A city here is used instead.">
+            <input
+              key={s.homeCity}
+              className="text"
+              defaultValue={s.homeCity}
+              placeholder={where?.label && where.source === 'device' ? `Automatic · ${where.label}` : 'Automatic'}
+              onBlur={(e) => {
+                const v = e.target.value.trim()
+                if (v !== s.homeCity) void save({ homeCity: v }).then(() => window.watson.location().then(setWhere))
+              }}
+            />
+          </Row>
+          <Row label="Units">
+            <div className="segmented light">
+              {(['F', 'C'] as const).map((u) => (
+                <button key={u} className={s.units === u ? 'on' : ''} onClick={() => save({ units: u })}>
+                  °{u}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Music app">
+            <div className="segmented light">
+              <button className={s.musicApp === 'spotify' ? 'on' : ''} onClick={() => save({ musicApp: 'spotify' })}>
+                Spotify
+              </button>
+              <button className={s.musicApp === 'music' ? 'on' : ''} onClick={() => save({ musicApp: 'music' })}>
+                Apple Music
+              </button>
+            </div>
+          </Row>
+          {s.musicApp === 'spotify' && (
+            <SpotifyRow />
+          )}
+          <Row label="Desktop widgets">
+            <button className="btn small" onClick={() => window.watson.openWindow('widgets')}>
+              Show
+            </button>
+          </Row>
+        </Group>
+
+        <Group title="Your vault" icon={<Lock size={11} />} tone="gray">
+          <VaultList />
+        </Group>
+
+        <ConnectGroup ui={{ Group, Row, Toggle }} />
+
 
         <Group title="Spotify">
           <Row label="Your own Spotify app" hint="Optional: the Client ID of your own app at developer.spotify.com (Redirect URI below, Web API ticked). Empty = Watson's own connection.">

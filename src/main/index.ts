@@ -2932,15 +2932,19 @@ function goLive(draft: string) {
  */
 const CALL_PICK_MS = 1600
 let callPickTimer: NodeJS.Timeout | null = null
-const callChoices = () => ['watson', ...partnersNow()]
+// Your agents are who the live button calls; Watson's own live talk only when you have none (he has no voice otherwise).
+const callChoices = (): string[] => {
+  const agents = partnersNow()
+  return agents.length ? agents : ['watson']
+}
 function liveButton() {
   const list = callChoices()
-  if (list.length <= 1) return void callWith('watson')
+  if (list.length <= 1) return void callWith(list[0])
   if (store.state.callPick) return void callWith(store.state.callPick.sel)
   const last = getSettings().liveAgent ?? 'watson'
   foldAgentTalk()
   setAgentPicker(false)
-  store.set({ callPick: { sel: list.includes(last) ? last : 'watson', at: Date.now() }, expanded: false })
+  store.set({ callPick: { sel: list.includes(last) ? last : list[0], at: Date.now() }, expanded: false })
   armCallPick()
 }
 function armCallPick() {
@@ -3502,6 +3506,8 @@ function setSettings(patch: Partial<Settings>): Settings {
 
 /** With the natural voice chosen (and English), get its files: the model once, then each chosen voice. */
 function syncNeural(s: Settings) {
+  // No voice (the default now): no 90 MB model download, no speech process.
+  if (s.muted) return
   if (s.voiceEngine !== 'neural' || !neuralSpeaks(s.speechLocale)) return
   const voice = characterVoice(s.voiceCharacter, s.voiceGender, s.neuralVoice, s.speechLocale)
   // After a failed download only Retry (Settings) tries again, so a bad network isn't hammered.

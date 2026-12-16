@@ -40,7 +40,9 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceGender: 'male',
   voiceCharacter: 'watson',
   soundStyle: 'chirps',
-  muted: false,
+  // Watson has no voice of his own by default (the mission: the notch for your agents; sounds stay). Settings → Voice
+  // turns it back on, for someone with no agents.
+  muted: true,
   watchAgents: true,
   sounds: true,
   musicApp: 'spotify',
@@ -139,6 +141,16 @@ export function getSettings(): Settings {
     cached.wordbook = cleanWordbook(saved.wordbook)
     // The old default filled in the time-zone guess ("Denver" for Utah): that means automatic.
     cached.homeCity = migrateHomeCity(saved.homeCity)
+    // Dec 16: Watson stopped talking by default. Once, an older profile is muted too (sounds stay; Settings can undo it).
+    if (!saved.voiceRetired && !process.env.WATSON_FAKE_OS) {
+      cached.muted = true
+      cached.voiceRetired = true
+      try {
+        writeJson('settings.json', cached)
+      } catch {
+        /* read-only profile: it applies for this run */
+      }
+    }
     // The first default (⌃⌥T, three keys) becomes the new two-key one.
     if (saved.toolboxHotkey === 'Control+Alt+T') cached.toolboxHotkey = 'Alt+T'
     // Older settings files have agents without a kind. "Claude" and "Claude (web)" fold into one

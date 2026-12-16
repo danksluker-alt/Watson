@@ -705,6 +705,8 @@ export type Settings = {
   muted: boolean
   /** The watch light: notice AI agents driving the Mac (on by default). */
   watchAgents: boolean
+  /** The one-time move to a voiceless Watson has been made (Dec 16). */
+  voiceRetired?: boolean
   sounds: boolean
   musicApp: MusicApp
   /** Watson's face in the pill, the notch and the dashboard (Settings → Look). */

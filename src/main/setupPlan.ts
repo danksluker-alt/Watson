@@ -105,12 +105,14 @@ export function planSetup(i: PlanInput): StepId[] {
   const show: Record<StepId, boolean> = {
     intro: true,
     address: true,
-    voice: true,
+    // Watson has no voice of his own any more (the mission: the notch for your agents), so no voice, talk-mode or
+    // "Hey Watson" steps: the defaults stand and Settings still has them.
+    voice: false,
     look: true,
     name: i.wantsName,
     key: !i.hasApiKey,
-    talk: true,
-    wake: true,
+    talk: false,
+    wake: false,
     apps: i.hasAppChoices,
     purpose: true,
     // Personal agents sit beside Watson in every shape (in the notch, or as little islands beside the pill/circle).

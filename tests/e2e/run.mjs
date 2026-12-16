@@ -150,7 +150,7 @@ async function reset(keep = false) {
   })
   // Scenarios talk by clicking the pill (the default click opens the typing box; one scenario checks that).
   if (!clickTalks) {
-    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', muted: false }))
     clickTalks = true
   }
   await app.evaluate((_electron, k) => globalThis.__watsonTestReset?.(k), keep)
@@ -169,7 +169,7 @@ async function talk(text, { review = false } = {}) {
   // The scenarios talk by clicking the pill: a click opens the typing box by default now (clickOpens 'type'), so they
   // use the "starts talking" setting; "A click opens the typing box…" checks the default.
   if (!clickTalks) {
-    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+    await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', muted: false }))
     clickTalks = true
   }
   // A notch's face is Watson's door (it opens Watson's chat): talking is a click on the notch beside it.
@@ -280,7 +280,14 @@ const tapSetup = async (step, label) => {
 }
 
 // The dashboard has five places; Files and Brain live under Library, Connections under AI agents. Widgets live on Today.
-const PLACE_OF = { Files: 'Library', Brain: 'Library', Connections: 'AI agents', Skills: 'AI agents' }
+const PLACE_OF = { Files: 'Library', Brain: 'AI agents', Connections: 'AI agents', Skills: 'AI agents' }
+// Pages that left the dock (Dec 16, the simpler Watson) still open by name: the same event Today's cards use.
+const TAB_OF = { Library: 'library', Notifications: 'alerts', Clipboard: 'clipboard', Shelf: 'shelf', Timer: 'timer', Teleprompter: 'prompter', Automations: 'automations', Widgets: 'widgets' }
+async function openPlace(win, label) {
+  const b = await win.$(`.home-dock button[aria-label="${label}"]`)
+  if (b) return b.click()
+  await win.evaluate((t) => window.dispatchEvent(new CustomEvent('watson:open-tab', { detail: t })), TAB_OF[label] ?? label.toLowerCase())
+}
 async function goTab(win, name) {
   // Modes live in Watson's face menu on Today: its "All modes" opens the full list.
   if (name === 'Modes') {
@@ -289,8 +296,11 @@ async function goTab(win, name) {
     await win.click('.face-menu button:has-text("All modes")')
     return
   }
-  if (PLACE_OF[name]) await win.click(`.home-dock button[aria-label="${PLACE_OF[name]}"]`)
-  await win.click(PLACE_OF[name] ? `.sub-tabs button:has-text("${name}")` : `.home-dock button[aria-label="${name}"]`)
+  if (PLACE_OF[name]) {
+    await openPlace(win, PLACE_OF[name])
+    return win.click(`.sub-tabs button:has-text("${name}")`)
+  }
+  await openPlace(win, name)
 }
 
 await scenario('First run: setup in chat', async () => {
@@ -314,11 +324,6 @@ await scenario('First run: setup in chat', async () => {
   assert(await overlay.isDisabled('.setup-card[data-step="name"] .btn.primary'), 'Continue works with no name')
   await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
   await overlay.press('.setup-card[data-step="name"] input', 'Enter')
-  await overlay.waitForSelector('.setup-card[data-step="voice"] .setup-play', { timeout: 5000 })
-  assert((await overlay.$$('.setup-card[data-step="voice"] .setup-choice.rich')).length === 4, 'four voices')
-  await overlay.click('.setup-card[data-step="voice"] .setup-play >> nth=1')
-  await shot('00a2-setup-voice')
-  await tapSetup('voice', 'Watson')
   await overlay.waitForSelector('.setup-card[data-step="look"] .shape-ic.notch', { timeout: 5000 })
   await shot('00a3-setup-look')
   await tapSetup('look', 'A circle')
@@ -328,8 +333,6 @@ await scenario('First run: setup in chat', async () => {
   for (const p of ['My day', 'Weather and nearby']) await overlay.click(`.setup-card[data-step="purpose"] .setup-chip:has-text("${p}")`)
   await shot('00a4-setup-purpose')
   await tapSetup('purpose', 'Continue')
-  await tapSetup('talk', 'Answer as soon as you stop')
-  await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
   assert(!(await overlay.$('.setup-card[data-step="apps"] .setup-chip.on')), 'apps are pre-selected')
   assert(await overlay.isDisabled('.setup-card[data-step="apps"] .btn.primary'), 'Continue works with nothing picked')
@@ -380,7 +383,9 @@ await scenario('First run: setup in chat', async () => {
   await overlay.waitForSelector('.panel :text("All set, Dana")', { timeout: 5000 })
   await shot('00d-setup-done')
   const s = await overlay.evaluate(() => window.watson.getSettings())
-  assert(s.onboarded && s.address === 'name' && s.userName === 'Dana' && s.inputMode === 'live' && s.voiceGender === 'male' && s.personality === 'butler' && !s.wakeWord, `settings ${JSON.stringify({ o: s.onboarded, a: s.address, n: s.userName, m: s.inputMode, v: s.voiceGender })}`)
+  assert(s.onboarded && s.address === 'name' && s.userName === 'Dana' && s.inputMode === 'review' && s.voiceGender === 'male' && s.personality === 'butler' && !s.wakeWord, `settings ${JSON.stringify({ o: s.onboarded, a: s.address, n: s.userName, m: s.inputMode, v: s.voiceGender })}`)
+  // The talk-mode question left setup (Watson has no voice of his own now); the later voice scenarios were written for this.
+  await overlay.evaluate(() => window.watson.setSettings({ inputMode: 'live' }))
   assert(s.agents.filter((a) => a.enabled).map((a) => a.id).join(',') === 'claude,grok', 'agents changed')
   // Claude's app is installed, Grok's isn't: its website.
   const kinds = Object.fromEntries(s.agents.map((a) => [a.id, a.kind]))
@@ -389,7 +394,7 @@ await scenario('First run: setup in chat', async () => {
   const st = await helper('/state')
   assert(st.permAsks.join(',') === 'calendar,location', `asked for ${st.permAsks.join(',')}`)
   assert((await apiRequests()).length === before, 'setup called the API')
-  return 'Watson wakes up and says hello with four feature tiles, then voice (▶ samples) and look; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); music app (Spotify + Connect); one permissions screen (calendar, location) whose Continue waits for every row; no API calls'
+  return 'Watson wakes up and says hello with four feature tiles, then look; nothing pre-selected, no Skip; one chip per assistant (Claude app first, no "(web)"); music app (Spotify + Connect); one permissions screen (calendar, location) whose Continue waits for every row; no API calls'
 })
 await scenario('Setup checks each permission: Open Settings, carries on by itself, resumes after a restart', async () => {
   // Like the real Mac: "Allow" on the location prompt didn't stick, and Screen Recording is off.
@@ -400,12 +405,9 @@ await scenario('Setup checks each permission: Open Settings, carries on by itsel
   await tapSetup('address', 'By my name')
   await overlay.fill('.setup-card[data-step="name"] input', 'Dana')
   await overlay.press('.setup-card[data-step="name"] input', 'Enter')
-  await tapSetup('voice', 'Watson')
   await tapSetup('look', 'A circle')
   for (const p of ['My day', 'Questions about my screen', 'Weather and nearby']) await overlay.click(`.setup-card[data-step="purpose"] .setup-chip:has-text("${p}")`)
   await tapSetup('purpose', 'Continue')
-  await tapSetup('talk', 'Answer as soon as you stop')
-  await tapSetup('wake', 'No, I’ll click')
   await overlay.waitForSelector('.setup-card[data-step="apps"]', { timeout: 5000 })
   for (const name of ['Claude', 'Grok']) await overlay.click(`.setup-card[data-step="apps"] .setup-chip:text-is("${name}")`)
   await tapSetup('apps', 'Continue')
@@ -1962,7 +1964,7 @@ await scenario('A click opens the typing box; its mic stays on through pauses an
   const sent = await until(async () => (await apiRequests()).slice(before).find((r) => /What is/.test(r.text) && /capital of France/.test(r.text)), 12_000)
   assert(sent, 'typed and spoken words were not sent together')
   await overlay.evaluate(() => window.watson.dismiss())
-  await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk' }))
+  await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', muted: false }))
   return 'a click opened "Ask me anything…" (no mic); the mic held through pauses; Enter sent "What is the capital of France"'
 })
 
@@ -2617,44 +2619,31 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     assert(await until(async () => (!(await overlay.evaluate(() => window.watson.getState())).agentCall ? true : null), 5000), 'the ended call stayed on the notch')
     const ended = await until(() => app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__ended || 0')), 4000)
     assert(ended === 1, "the site's call wasn't ended")
-    // The notch's live button calls the agent chosen in Settings; mid-call a tap on Watson's face moves the call to Watson's
-    // live talk (no pill in between), and a tap on the agent's face moves it back.
+    // The live button calls your agents (Watson has no voice of his own now). With one agent it calls that one at once;
+    // with two, a small picker of your agents (no Watson in it) calls the last one by itself a moment later.
     {
       const st = () => overlay.evaluate(() => window.watson.getState())
-      await overlay.evaluate(() => window.watson.setSettings({ liveAgent: 'duet' }))
+      await overlay.evaluate(() => window.watson.liveButton())
+      assert(await until(async () => ((await st()).agentCall?.id === 'duet' ? true : null), 5000), 'one agent: the live button didn’t call it straight away')
+      assert(!(await st()).callPick, 'a picker for one agent')
+      await overlay.evaluate(() => window.watson.agentCall('end'))
+      await until(async () => !(await st()).agentCall, 4000)
+      await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['duet', 'chatgpt'], liveAgent: 'duet' }))
       await sleep(300)
-      // The live button first shows who to talk with, the last one called already picked; it calls by itself a moment later.
       await overlay.evaluate(() => window.watson.liveButton())
       await overlay.waitForSelector('.island .call-pick .cp-who.on[aria-label="Talk with Claude Duet"]', { timeout: 3000 })
-      await overlay.waitForSelector('.call-pick .cp-who[aria-label="Talk with Watson"]', { timeout: 1000 })
+      assert(!(await overlay.$('.call-pick .cp-who[aria-label="Talk with Watson"]')), 'Watson is in the picker')
       await sleep(300)
       await shot('183a-call-pick')
       assert(await until(async () => ((await st()).agentCall?.step === 'live' ? true : null), 25_000), 'the live button didn’t call Claude Duet')
       assert(!(await st()).callPick, 'the picker stayed after the call started')
       await overlay.waitForSelector('.agent-call .call-switch .cs-face.on', { timeout: 4000 })
+      assert(!(await overlay.$('.agent-call .cs-face[aria-label="Talk with Watson instead"]')), 'Watson offered mid-call')
       await sleep(400)
       await shot('183-call-switch')
-      await overlay.click('.agent-call .cs-face[aria-label="Talk with Watson instead"]')
-      const toWatson = await until(async () => {
-        const x = await st()
-        return !x.agentCall && x.phase === 'listening' && x.capture === 'live' ? x : null
-      }, 5000)
-      assert(toWatson, 'the call didn’t move to Watson')
-      await overlay.waitForSelector('.island .compact .call-switch .cs-face.on[aria-label="Talking with Watson"]', { timeout: 4000 })
-      await sleep(400)
-      await shot('184-watson-live-switch')
-      await overlay.click('.compact .cs-face[aria-label="Talk with Claude Duet instead"]')
-      assert(await until(async () => ((await st()).agentCall?.id === 'duet' ? true : null), 5000), 'the call didn’t move back to Claude Duet')
       await overlay.evaluate(() => window.watson.agentCall('end'))
       await until(async () => !(await st()).agentCall, 4000)
-      // A tap on Watson in the picker goes straight to Watson's live talk, and is remembered for next time.
-      await overlay.evaluate(() => window.watson.liveButton())
-      await overlay.waitForSelector('.call-pick .cp-who.on[aria-label="Talk with Claude Duet"]', { timeout: 3000 })
-      await overlay.click('.call-pick .cp-who[aria-label="Talk with Watson"]', { force: true })
-      assert(await until(async () => { const x = await st(); return x.phase === 'listening' && x.capture === 'live' && !x.callPick ? true : null }, 5000), 'Watson wasn’t called from the picker')
-      assert((await overlay.evaluate(() => window.watson.getSettings())).liveAgent === 'watson', 'the pick wasn’t remembered')
-      await overlay.evaluate(() => window.watson.dismiss())
-      await overlay.evaluate(() => window.watson.setSettings({ liveAgent: 'watson' }))
+      await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: ['duet'], liveAgent: 'watson' }))
     }
     // A screenshot dropped on the notch ("Ask about it"), then Claude Duet picked: the real picture goes into its own chat
     // with the question, in the background, and its answer comes back to the notch.
@@ -6337,6 +6326,13 @@ await scenario('Settings window', async () => {
   const mine = await win.$$eval('.group:has(h2:text-is("Your agents")) .al-name b', (els) => els.map((e) => e.textContent))
   // ChatGPT once (Dots was ChatGPT's own site, folded into it); Claude and Claude Duet apart.
   assert(['ChatGPT', 'Claude', 'Claude Duet', 'Grok Bot'].every((n) => mine.includes(n)) && !mine.includes('Dots'), `your agents: ${mine.join(', ')}`)
+  // On top only what matters (agents, look, the pill, permissions); everything else is folded into Advanced until asked for.
+  const tops = await win.$$eval('.settings > .group h2, main > .group h2', (els) => els.map((e) => e.textContent.trim()))
+  console.log(`  settings on top: ${tops.join(', ')}`)
+  assert(!(await win.isVisible('.advanced .group')), 'Advanced is open')
+  assert(await win.$('.group:has(h2:text-is("On the pill")) .row:has-text("Watch light")'), 'no Watch light switch')
+  await win.click('.advanced > summary')
+  await win.waitForSelector('.advanced .group:has(h2:text-is("Cost"))', { timeout: 3000 })
   const agents = await win.$$eval('.group:has(h2:text-is("Other AI apps")) .row-label span', (els) => els.map((e) => e.textContent))
   assert(agents.includes('Microsoft Copilot') && !agents.includes('Claude'), `agents: ${agents.join(', ')}`)
   assert(!agents.some((a) => /\(web\)/.test(a)) && new Set(agents).size === agents.length, `duplicate agents: ${agents.join(', ')}`)
@@ -6347,10 +6343,6 @@ await scenario('Settings window', async () => {
   const call = await win.$$eval('.group:has(h2:text-is("Personality")) .segmented button.on', (els) => els.map((e) => e.textContent))
   const name = await win.inputValue('.group:has(h2:text-is("Personality")) input.text')
   assert(call.includes('Butler') && call.includes('Name') && name === 'Dan', `personality: ${call.join(', ')} / ${name}`)
-  // Everything technical is folded away until asked for.
-  assert(!(await win.isVisible('.advanced .group')), 'Advanced is open')
-  await win.click('.advanced > summary')
-  await win.waitForSelector('.advanced .group:has(h2:text-is("Cost"))', { timeout: 3000 })
   await win.setViewportSize({ width: 640, height: 3200 }).catch(() => {})
   await sleep(400)
   await win.screenshot({ path: path.join(shots, '20b-settings-advanced.png'), fullPage: true })
@@ -8217,7 +8209,7 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     await sleep(600)
     await winShot(home, '178-dashboard-in-notch')
     // The dock at the bottom: every place, one lit; a click changes the page and the top bar's title.
-    assert((await home.$$('.home-dock button')).length >= 12, 'the dock is missing places')
+    assert((await home.$$('.home-dock button')).length === 6, 'the dock should hold Today, Conversation, AI agents, Calendar, Reminders and Settings')
     await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 })
     await home.click('.home-dock button[aria-label="Calendar"]')
     await home.waitForSelector('.tool-page[data-tab="calendar"]', { timeout: 4000 })
@@ -8349,7 +8341,7 @@ await scenario('Dashboard in the notch: one black piece with the notch, a top ba
     const size0 = await home.evaluate(() => String(innerWidth))
     const heights = {}
     for (const [name, i] of [['Today', 'a'], ['AI agents', 'b'], ['Reminders', 'c'], ['Notifications', 'd'], ['Clipboard', 'e'], ['Shelf', 'f'], ['Timer', 'g'], ['Automations', 'h']]) {
-      await home.click(`.home-dock button[aria-label="${name}"]`)
+      await openPlace(home, name)
       await sleep(700)
       await sleep(500)
       const fit = await home.evaluate(() => {
@@ -8445,7 +8437,7 @@ await scenario('One panel: the toolbox shortcut opens the dashboard, every tool 
   // Clicks wait for the dashboard to finish growing out of the notch (until then its lower edge is still clipped).
   await home.waitForSelector('.home:not(.emerge)', { timeout: 8000 })
   const page = async (name, tab) => {
-    await home.click(`.home-dock button[aria-label="${name}"]`)
+    await openPlace(home, name)
     await home.waitForSelector(`.tool-page[data-tab="${tab}"]`, { timeout: 4000 })
     assert((await home.textContent('.home-top-title b')) === name, `the top bar does not say ${name}`)
   }
@@ -8812,7 +8804,7 @@ await scenario('Website pictures: the notch, agents and the dashboard on a MacBo
     await snap('10-dashboard-today', home)
     // Two more of its pages: automations, and the AI agents at their desks.
     for (const [label, name] of [['Automations', '12-dashboard-automations'], ['AI agents', '13-dashboard-agents']]) {
-      await home.click(`.home-dock button[aria-label="${label}"]`)
+      await openPlace(home, label)
       await sleep(1600)
       await snap(name, home)
     }

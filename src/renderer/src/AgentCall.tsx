@@ -23,9 +23,10 @@ export function CallSwitch({ s, current }: { s: UIState; current: string }) {
   }
   return (
     <span className="call-switch" onPointerDown={(e) => e.stopPropagation()}>
-      <button className={current === 'watson' ? 'cs-face on' : 'cs-face'} onClick={go('watson')} aria-label={current === 'watson' ? 'Talking with Watson' : 'Talk with Watson instead'} title="Watson">
-        <Mascot finish={s.faceFinish ?? 'phosphor'} mood={current === 'watson' ? 'listen' : 'rest'} size={20} still />
-      </button>
+      {/* Watson has no voice of his own now: he's only here while you're in his live talk (someone with no agents). */}
+      {current === 'watson' && <button className="cs-face on" onClick={go('watson')} aria-label={current === 'watson' ? 'Talking with Watson' : 'Talk with Watson instead'} title="Watson">
+        <Mascot finish={s.faceFinish ?? 'phosphor'} mood="listen" size={20} still />
+      </button>}
       {agents.map((p) => (
         <button key={p.id} className={current === p.id ? 'cs-face on' : 'cs-face'} onClick={go(p.id)} aria-label={current === p.id ? `Talking with ${p.name}` : `Talk with ${p.name} instead`} title={p.name}>
           {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} agent={p.id} /> : <AgentMark name={p.mark} size={22} />}
@@ -139,7 +140,9 @@ export const callPickWidth = (n: number) => Math.max(260, Math.min(720, n * 84 +
  */
 export function CallPicker({ s }: { s: UIState }) {
   const p = s.callPick
-  const people = [{ id: 'watson', name: 'Watson' }, ...(s.partners ?? []).map((a) => ({ id: a.id, name: a.name }))]
+  // Your agents (Watson himself only when you have none: he has no voice otherwise).
+  const agents = (s.partners ?? []).map((a) => ({ id: a.id, name: a.name }))
+  const people = agents.length ? agents : [{ id: 'watson', name: 'Watson' }]
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') window.watson.callPick('move', 1)

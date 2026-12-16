@@ -290,14 +290,18 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
  * pages first, then the tools, then what you keep. AI agents and Library each hold a few sections, picked in the
  * page's header. Widgets live on Today.
  */
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter', 'automations', 'library']
-/** Where the dock puts a quiet divider: before the tools, and before what you arrange and keep. */
-const DOCK_BREAK = new Set<Tab>(['calendar', 'automations'])
+// The dock follows Watson's mission (CLAUDE.md, Dec 16): your day, your agents, your feed. Nothing else. The other pages
+// (notifications, clipboard, shelf, timer, teleprompter, automations, library) still open by name, from Today's cards
+// and from links, but they no longer crowd the dock.
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders']
+/** Where the dock puts a quiet divider: before your day's tools. */
+const DOCK_BREAK = new Set<Tab>(['calendar'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */
 const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter'])
 /** Pages with something to search. */
 const SEARCHED = new Set<Tab>(['today', 'chat', 'library', 'files', 'handoffs'])
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'connections'], library: ['library', 'files', 'brain'] }
+// Your brain lives with your agents: it's what Watson learns from them and hands back to them.
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'brain', 'connections'], library: ['library', 'files'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
 const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Hand-offs', partners: 'Personal' }
