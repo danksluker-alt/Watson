@@ -6655,7 +6655,7 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   await brainFacts()
   const win = await brainTab()
   const before = (await digestCalls()).length
-  await win.click('.brain-update')
+  await win.click('.brain-top-actions .brain-btn.main')
   await win.waitForSelector('.brain-tile[data-area="School"] .brain-peek:has-text("Student at BYU")', { timeout: 15_000 })
   await win.waitForSelector('.brain-result:has-text("Learned")', { timeout: 5000 })
   const calls = (await digestCalls()).slice(before)
@@ -6678,9 +6678,7 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   assert(spread(0) <= 1.5 && spread(1) <= 1.5, `tile sizes ${sizes.map((s) => s.map(Math.round).join('x')).join(', ')}`)
   await sleep(1500)
   await win.screenshot({ path: path.join(shots, '60-brain.png'), fullPage: true })
-  // The orbit's nodes are sized by how much is known; "Forget everything" waits behind "…".
-  const nodes = await win.$$eval('.brain-map .node', (els) => els.map((e) => Number(e.getAttribute('data-size'))))
-  assert(nodes.length >= 2 && nodes.every((n) => n > 0), `orbit nodes ${nodes.join(',')}`)
+  // "Forget everything" waits behind "…".
   assert(!(await win.$('.brain-foot > .brain-danger')), 'Forget everything is out in the open')
   await win.click('.brain-foot-menu .brain-more')
   await win.waitForSelector('.brain-pop .brain-danger:has-text("Forget everything")', { timeout: 2000 })
@@ -6715,6 +6713,26 @@ await scenario('Brain: Update now learns areas from the conversations; edit and 
   const req = (await apiRequests()).slice(n).find((r) => r.text.includes('Eiffel'))
   assert(req.system.includes('What you know about the user') && req.system.includes('Student at BYU (Economics major)'), 'not in the system prompt')
   assert(!req.text.includes('Student at BYU'), 'profile on the message')
+  // Out where you and your AIs can use it: ~/Watson Brain (one note per area) and Claude Code's own memory file, between
+  // Watson's markers, the rest of that file untouched. An edit in a note comes back into the brain.
+  const home = path.join(userData, 'fake-home')
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), '# My rules\n\nUse pnpm.\n')
+  await app.evaluate(() => globalThis.__watsonBrain.share())
+  const school = fs.readFileSync(path.join(home, 'Watson Brain', 'School.md'), 'utf8')
+  assert(/Student at BYU \(Economics major\) \^f\w+/.test(school), `School note: ${school}`)
+  const mem = fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8')
+  assert(mem.startsWith('# My rules\n\nUse pnpm.\n\n<!-- watson-brain:start -->') && /Student at BYU/.test(mem) && mem.includes('<!-- watson-brain:end -->'), `CLAUDE.md: ${mem}`)
+  fs.writeFileSync(path.join(home, 'Watson Brain', 'School.md'), `${school.trimEnd()}\n\n## People\n- Professor Hale\n`)
+  await app.evaluate(() => globalThis.__watsonBrain.share())
+  await until(() => brainTexts().includes('Professor Hale'), 4000)
+  await win.waitForSelector('.brain-shared-list li[data-target="claude"].on', { timeout: 4000 })
+  // The share switch off takes the block back out (your own rules stay).
+  await win.click('.brain-shared .toggle')
+  await until(() => fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8') === '# My rules\n\nUse pnpm.\n' || null, 4000)
+  await win.click('.brain-shared .toggle')
+  await until(() => fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8').includes('watson-brain:start') || null, 4000)
+  await win.screenshot({ path: path.join(shots, '60c-brain-shared.png') })
   return `one Haiku digest (${calls[0].model}) → School, Bloom app, Preferences, a suggestion; the password in the patch was dropped; edited and forgot a fact; the prompt lines are in the cached system prompt`
 })
 

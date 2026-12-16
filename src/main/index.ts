@@ -78,7 +78,7 @@ import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor
 import { cleanLook } from '@shared/buddy'
 import { planSelfSetting } from '@shared/selfSettings'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
-import type { Routine } from '@shared/types'
+import type { HistoryTurn, Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
 import { routines } from './routines'
 import { runRoutineSteps } from './brief'
@@ -10337,7 +10337,8 @@ app.whenReady().then(() => {
   // Watson's Brain: the Brain tab and the daily digest (one Haiku call, only when due and idle).
   startBrain({
     home: () => homeWin,
-    turns: () => history.get().turns,
+    // Watson's own turns, your agents' posts, and what you asked Claude Code / Codex directly.
+    turns: () => [...history.get().turns, ...(codingAgents.learnable() as unknown as HistoryTurn[])].sort((a, b) => a.at - b.at),
     run: (system, user) => brain.oneShot(system, user),
     idle: () => store.state.phase === 'idle' && !responding && !store.state.confirm && attention.free('background', attentionNow()),
     addTurn: (you, watson) => history.addTurn({ mode: 'text', you, watson }),

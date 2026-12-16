@@ -843,6 +843,8 @@ export type Settings = {
   learnAboutMe: boolean
   /** Add a short "Context about me" paragraph to requests handed to the user's AI apps (never free sites). */
   shareContext: boolean
+  /** The brain's short version goes into Claude Code's, Codex's and Gemini CLI's own memory files (with shareContext). */
+  brainToAgents: boolean
   /** Hold this key to talk (off unless chosen; Fn needs Input Monitoring). */
   holdKey: import('./holdToTalk').HoldKey
   /** What holding the key does: talk to Watson, or type the words into the app you're in. */
@@ -1332,6 +1334,10 @@ export type WatsonAPI = {
   /** Runs a digest now; says what changed and what it cost. */
   brainDigest: () => Promise<{ ok: boolean; changed: number; usd: number; message: string }>
   brainForgetAll: () => Promise<import('./profile').BrainView>
+  /** Opens ~/Watson Brain (the notes) in Finder. */
+  brainOpenFolder: () => void
+  /** Notes and AI tools brought up to date now (after a switch changed). */
+  brainShareNow: () => Promise<import('./profile').BrainView>
   /** Opens the side sheet on one answer (or the last one). */
   openSheet: (id?: string) => void
   getSheet: () => Promise<SheetState>

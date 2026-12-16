@@ -2501,3 +2501,17 @@
   computer-use steps that act (clicks, typing, keys, opening apps; a batch with any such step; the plain `computer` tool
   unless its action only looks) and never `mcp__Claude_Browser__*`, Claude in Chrome, screenshots, zoom, listing or access
   requests. Words: "Claude is controlling your Mac", peek "In control"; a tap on a coding watcher opens its chat.
+- The Brain, out in the open (owner, Dec 16: "one brain for every AI"): `src/shared/brainFiles.ts` (pure, tests/brainFiles.test.ts)
+  + `src/main/brainShare.ts` (`BrainShare`, made in `startBrain`). Notes: ~/Watson Brain = one Markdown note per area,
+  Preferences.md and "About me.md" (Obsidian-friendly: `[[links]]`, each line ends with its item id as a block id `^f…`).
+  Written a few seconds after any change (only notes whose text changed); your edits are read back (fs.watch, and before each
+  write): a changed line = update, a new line = add (source 'you'), a missing id = forget; a note that lost every line of an
+  area with 3+ items is not applied. `.watson.json` keeps the hash Watson last wrote per note (notes of gone areas are removed
+  only if untouched). AI tools: `agentBlock` (promptLines between `<!-- watson-brain:start/end -->`) goes into
+  ~/.claude/CLAUDE.md (Claude Code + the Claude app's Code tab), ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md when that tool's
+  folder exists, with `shareContext` && `brainToAgents`; `withBlock` never touches the rest; the file is copied to
+  userData/backups once before Watson first changes it; switching sharing off takes the block out. First sync 20 s after
+  start. The digest also learns from what you asked Claude Code / Codex (`CodingAgents.learnable()`, merged into
+  `startBrain`'s turns). Brain page: plain header (Open notes, Update now), "Your AIs know this too" row (one chip per
+  installed tool + "New chats from Watson", the share switch), tiles; the old orbit drawing is gone. Seam:
+  `__watsonBrain.share()`.

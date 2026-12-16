@@ -189,6 +189,8 @@ class CodingAgents {
         const startedAt = st.session.turnStartedAt
         const r = applyLine(st.session, obj, now)
         if (r.limits && kind === 'codex') this.limits = { ...this.limits, codex: r.limits, at: now }
+        // What you asked your coding agents teaches the Brain too (history included: the digest skips what it read).
+        for (const e of r.events) if (e.type === 'began' && st.session.task) this.noteRequest(e.at, st.session.task, kind, st.session.project)
         // The first scan at launch is history; anything read after that can be news (finishedLine also drops
         // turns that ended more than 5 minutes ago).
         if (quiet) continue
@@ -203,6 +205,19 @@ class CodingAgents {
     } finally {
       fs.closeSync(fd)
     }
+  }
+
+  /** Requests you made to your coding agents lately (memory only, newest 300): the Brain's digest learns from them. */
+  private requests: { at: number; text: string; agent: string }[] = []
+  private noteRequest(at: number, text: string, kind: CodingKind, project: string) {
+    const t = withoutSecrets(text).trim()
+    if (t.length < 12 || this.requests.some((r) => r.at === at && r.text === t)) return
+    this.requests.push({ at, text: project ? `${t} (in ${project})` : t, agent: CODING_NAMES[kind] })
+    if (this.requests.length > 300) this.requests.splice(0, this.requests.length - 300)
+  }
+  /** Those requests as conversation turns for the digest (oldest first). */
+  learnable(): { at: number; you: string; watson: string; agent: string }[] {
+    return [...this.requests].sort((a, b) => a.at - b.at).map((r) => ({ at: r.at, you: r.text, watson: '', agent: r.agent }))
   }
 
   /** The Claude desktop app keeps plan usage samples; the newest is a free, local read. */

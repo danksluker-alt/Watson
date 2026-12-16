@@ -32344,3 +32344,27 @@ button.tb-card.hg-card {
 .work-dots[data-step='0'] i:nth-child(1),
 .work-dots[data-step='1'] i:nth-child(2),
 .work-dots[data-step='2'] i:nth-child(3) { opacity: 0.95; transform: translateY(-1px); }
+
+/* Brain page, plain header + "Your AIs know this too" (BrainPage.tsx). */
+.brain-top { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+.brain-top-orb { width: 52px; height: 52px; flex: none; display: grid; place-items: center; pointer-events: none; }
+.brain-top-text { flex: 1; min-width: 0; }
+.brain-top-text h2 { margin: 0; font: 700 19px var(--display); letter-spacing: -0.01em; }
+.brain-top-text p { margin: 3px 0 0; font-size: 12px; color: var(--label-3); }
+.brain-top-actions { display: flex; gap: 8px; flex: none; }
+.brain-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 600; background: rgba(255, 255, 255, 0.07); color: var(--label); -webkit-app-region: no-drag; }
+.brain-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.brain-btn.main { background: rgba(169, 180, 255, 0.16); color: #dcdcff; }
+.brain-btn.main:hover:not(:disabled) { background: rgba(169, 180, 255, 0.24); }
+.brain-btn:disabled { opacity: 0.7; }
+.brain-shared { display: flex; align-items: center; gap: 14px; padding: 11px 14px; margin-bottom: 14px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.045); border: 0.5px solid var(--hairline); }
+.brain-shared-head { display: grid; gap: 2px; flex: none; }
+.brain-shared-head b { font-size: 13px; font-weight: 600; }
+.brain-shared-head span { font-size: 11.5px; color: var(--label-3); }
+.brain-shared-list { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; justify-content: flex-end; }
+.brain-shared-list li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 5px; border-radius: 13px; font-size: 12px; color: var(--label-3); background: rgba(255, 255, 255, 0.04); transition: color 0.2s, background 0.2s; }
+.brain-shared-list li > svg:first-child { margin-left: 4px; }
+.brain-shared-list li.on { color: var(--label); background: rgba(120, 220, 160, 0.1); }
+.brain-shared-list li.on > svg:last-child { color: #7fdca4; }
+.brain-shared.off .brain-shared-list li { opacity: 0.55; }
+.brain-shared .toggle { flex: none; }

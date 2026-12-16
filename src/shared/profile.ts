@@ -49,7 +49,15 @@ export type BrainProfile = {
 }
 
 /** What the Brain page shows: the profile plus how active each area was lately (local count). */
-export type BrainView = { profile: BrainProfile; activity: Record<string, number>; newTurns: number; learning: boolean; shareContext: boolean }
+export type BrainView = {
+  profile: BrainProfile
+  activity: Record<string, number>
+  newTurns: number
+  learning: boolean
+  shareContext: boolean
+  /** Where the brain is out: the notes folder and the AI tools whose memory file has it. */
+  share?: { folder: string; notes: number; targets: { id: string; name: string; installed: boolean; shared: boolean; at?: number }[] }
+}
 
 export type BrainOp =
   | { op: 'add'; area?: string; kind?: ItemKind; text: string }
@@ -551,6 +559,7 @@ Rules:
 - Never record passwords, codes, keys, card or account numbers, addresses, phone numbers, emails, or medical details. Nothing about other people beyond name and relation.
 - Each text is a short phrase of at most 100 characters, written about the user without "the user" (e.g. "Student at BYU", "Econ 110 quiz every Friday", "Building Bloom, a React Native app").
 - At most 8 areas; reuse existing area names. Items marked (user) were written by the user: never update or remove them.
+- Requests to coding agents (Claude Code, Codex) show what they build: keep the projects, tools and how they like code done, never single tasks.
 - Fix or remove items that the new turns show are wrong or outdated. Prefer few, high-value changes.
 - Up to 3 gentle suggestions only if clearly useful (e.g. "You have an Econ quiz Friday: want me to block study time?").
 - If the user gave the same instructions for a kind of task two or more times, to Watson or to any agent (how they want landing pages, code reviews, emails), one suggestion may offer to keep them as a skill, naming the rules (e.g. "Save your landing page rules (Tailwind, one hero, short copy) as a skill?").
