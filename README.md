@@ -146,9 +146,10 @@ types into your other AIs (that stays in your own words).
   one panel for everything; the old toolbox is part of it. In notch style it is part of the notch: black, flush with
   the top of the screen, Watson and your agents in its top band; Esc or ˄ puts it away. A dock at the bottom has every
   place: **Today** (your agents, the now playing / AI work / weather / clock cards, your views and cards),
-  **Conversation**, **AI agents**, then the tools (**Calendar**, **Reminders**, **Notifications**, **Clipboard**,
-  **Shelf**, **Timer**, **Teleprompter**), then **Automations**, **Library** and Settings. Anything waiting for your OK
-  shows at the top. History stays on this Mac (`history.json`); Settings → Advanced → History clears it.
+  **Conversation** (with **Library** and **Files** beside it), **AI agents** (the room, your personal agents, Skills,
+  Brain, Connections), then **Calendar**, **Reminders**, **Automations** and Settings. Anything waiting for your OK
+  shows at the top. An agent using your Mac (Skydive, Claude) works at its own desk in the AI agents room; type or say
+  "stop Skydive" (or press ■ on the notch) to stop it. History stays on this Mac (`history.json`); Settings → Advanced → History clears it.
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
   its screen, toward the camera, and disappears. The hotkey, "Hey Watson", a timer, a confirmation or an
   answer bring it down; when that's done it goes back up. **Show Watson** brings the pill back.

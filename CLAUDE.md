@@ -20,6 +20,24 @@
   `privateWhileWatched` (front app per `privateScreen`) = amber warning. A hidden Watson comes down (`atRest`). Setting
   `watchAgents`. CHECK ON THE MAC: helper `agents.windows` (read only) lists the windows while Skydive runs, to tune
   `controls()`. Fake helper POST `/agentWindows {list, front, stubborn}`; e2e "Watch light: …".
+- Holistic pass (Dec 17): agents driving the Mac sit at their desk (`CONTROLLER_APPS[].desk` → `Watcher.desk` → `drivingFrom` →
+  `RoomContext.driving`: pose typing, caption "Using your Mac") and lead Today's AI work card (`aiItems(..., watch.list)`, kind
+  `watch`). "Stop Skydive" / "stop the agent" / "take back control" typed or said = `matchStopWatch` (quick path, before modes;
+  no model call). Loose control words ("agent mode", "in control") count only on a floating window; helper exit clears the
+  light. `connect_agent` and the hand-off prompt line (`hubLine`) list only the user's own agents (none = no tool, Watson
+  answers). "Hey Claude" with words after it = an ask (`startAgentListen(agent, session)`); a bare one = a call
+  (`bareAgentWake` on an empty final / nospeech). Each agent's ask has its own AbortController (`askCtl`): asking another
+  agent never drops the first answer (it posts to the feed and the door). ⌥1 with agents = the live button (picker); an
+  agent key pressed again sends what was heard. `openPartner` (notifications, desks, Connections' Sign in) only ever opens.
+  Feed posts dedupe by text + question. Dock: Today, Conversation, AI agents | Calendar, Reminders, Automations; Library and
+  Files are Conversation's sections. "Make it a skill" in a computer window = IPC `skills:from` (HomeFocus.skillIdea);
+  Skills lists Claude Duet and "Use it now" goes to a personal agent's own chat when one sits at that desk. Automations:
+  repeat `days` + `days[]` (`cleanDays`, `DAY_SHORT`, "Mondays at 9:00 AM"), `volumeLevel` (refuses "fifty"), `missedAt`
+  ("Missed"), `setEnabled` returns why, past one-offs have no switch, `AutoDelete` asks twice for send/capture/shut down,
+  scheduled asks run one at a time (`askChain`), `whenQuiet` gives up past its limit even if quiet after sleep, missed
+  notices only for one-offs, a send whose time passed while its card waited goes at once, capture routines resolve the
+  named AI (personal agents via `partnerPanel.ask`; unknown = asks) and the card says who wrote it; routine times and
+  `sendTime` refuse impossible values; scheduled routine failures show a notice.
 - The simpler Watson (Dec 16, follows the mission): no voice of his own by default (`muted: true`; an old profile is muted
   once via `voiceRetired`; sounds stay; Settings → Advanced → Voice turns it back on), so no natural-voice download
   (`syncNeural` returns while muted). The live button, the call picker and `CallSwitch` offer your agents only

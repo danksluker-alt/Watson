@@ -119,7 +119,7 @@ export function PartnersPage({ s }: { s: UIState }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   useEffect(() => {
     void window.watson.getSettings().then(setSettings)
-  }, [s.partners?.map((p) => `${p.id}${p.look?.style}`).join()])
+  }, [JSON.stringify(s.partners?.map((p) => [p.id, p.look]))])
   if (!settings) return null
   const save = (patch: Partial<Settings>) => {
     setSettings({ ...settings, ...patch })

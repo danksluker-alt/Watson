@@ -19,7 +19,6 @@ const PAGE_H: Record<string, number> = {
   timer: 430,
   prompter: 480,
   automations: 470,
-  partners: 520,
 }
 
 /**

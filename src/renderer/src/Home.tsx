@@ -4,7 +4,7 @@ import { MAX_DOORS } from '@shared/partner'
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AutomationItem, Block, HistoryData, HistoryTurn, HomeFocus, UIState } from '@shared/types'
-import { describeSchedule } from '@shared/schedule'
+import { DAY_SHORT, describeSchedule } from '@shared/schedule'
 import { ArrowUp, Bell, Bolt, Check, Clock, Close, Crop, Gear, Mic, Moon, Plus, Power, Search, Sparkle, Speaker, TabGlyph, Trash, Warning, type TabKey } from './components/Icons'
 import { ConnectionsPage } from './Connections'
 import { PartnersPage } from './Partners'
@@ -122,10 +122,11 @@ function NewAutomation({ onClose }: { onClose: () => void }) {
   const [value, setValue] = useState('')
   const [time, setTime] = useState('08:00')
   const [repeat, setRepeat] = useState<AutomationItem['repeat']>('daily')
+  const [days, setDays] = useState<number[]>([1])
   const [error, setError] = useState('')
   const need = WHAT.find((w) => w.id === what)?.needs
   const save = async () => {
-    const r = await window.watson.addAutomation({ action: what, value: need ? value : undefined, time, repeat })
+    const r = await window.watson.addAutomation({ action: what, value: need ? value : undefined, time, repeat, ...(repeat === 'days' ? { days } : {}) })
     if (r.ok) onClose()
     else setError(r.error ?? 'Couldn’t save it.')
   }
@@ -184,10 +185,20 @@ function NewAutomation({ onClose }: { onClose: () => void }) {
                 <option value="daily">Every day</option>
                 <option value="weekdays">Weekdays</option>
                 <option value="weekends">Weekends</option>
+                <option value="days">On certain days</option>
                 <option value="once">Once</option>
               </select>
             </label>
           </div>
+          {repeat === 'days' && (
+            <div className="r-chips auto-days" role="group" aria-label="Days">
+              {DAY_SHORT.map((d, i) => (
+                <button key={d} className={days.includes(i) ? 'r-chip on' : 'r-chip'} aria-pressed={days.includes(i)} onClick={() => (setDays((x) => (x.includes(i) ? x.filter((y) => y !== i) : [...x, i])), setError(''))}>
+                  {d}
+                </button>
+              ))}
+            </div>
+          )}
           {error && <div className="card-err">{error}</div>}
         </div>
         <footer className="r-sheet-foot">
@@ -234,15 +245,16 @@ function Automations({ s }: { s: UIState | null }) {
                 <div className="auto-main">
                   <div className="auto-title">{a.label}</div>
                   <div className="auto-when">
-                    {a.enabled ? describeSchedule(a.time, a.repeat, a.nextAt) : a.repeat === 'once' && a.lastRunAt ? 'Done' : 'Off'}
+                    {a.enabled ? describeSchedule(a.time, a.repeat, a.nextAt, a.days) : a.repeat === 'once' && a.lastRunAt ? 'Done' : a.missedAt ? 'Missed · Watson or the Mac was off' : 'Off'}
                     {(a.action === 'announce' || a.action === 'ask') && a.value ? ` · “${a.value}”` : ''}
                     {a.action === 'send' && sendLine(a.value)}
                   </div>
                 </div>
-                <button role="switch" aria-checked={a.enabled} aria-label={a.enabled ? 'Turn off' : 'Turn on'} className={a.enabled ? 'toggle on' : 'toggle'} onClick={() => window.watson.setAutomationEnabled(a.id, !a.enabled)} />
-                <button className="row-icon" aria-label="Delete" title="Delete" onClick={() => window.watson.removeAutomation(a.id)}>
-                  <Trash size={15} />
-                </button>
+                {/* A one-off whose time has passed can't come back on: no switch that snaps back. */}
+                {(a.enabled || a.repeat !== 'once' || a.nextAt > Date.now()) && (
+                  <button role="switch" aria-checked={a.enabled} aria-label={a.enabled ? 'Turn off' : 'Turn on'} className={a.enabled ? 'toggle on' : 'toggle'} onClick={() => window.watson.setAutomationEnabled(a.id, !a.enabled)} />
+                )}
+                <AutoDelete a={a} />
               </div>
             ))}
           </div>
@@ -293,7 +305,7 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
 // The dock follows Watson's mission (CLAUDE.md, Dec 16): your day, your agents, your feed. Nothing else. The other pages
 // (notifications, clipboard, shelf, timer, teleprompter, automations, library) still open by name, from Today's cards
 // and from links, but they no longer crowd the dock.
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders']
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'automations']
 /** Where the dock puts a quiet divider: before your day's tools. */
 const DOCK_BREAK = new Set<Tab>(['calendar'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */
@@ -301,7 +313,8 @@ const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard',
 /** Pages with something to search. */
 const SEARCHED = new Set<Tab>(['today', 'chat', 'library', 'files', 'handoffs'])
 // Your brain lives with your agents: it's what Watson learns from them and hands back to them.
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'brain', 'connections'], library: ['library', 'files'] }
+// What was said, recorded and saved lives with the Conversation.
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'brain', 'connections'], chat: ['chat', 'library', 'files'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
 const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Hand-offs', partners: 'Personal' }
@@ -540,6 +553,7 @@ export function HomePage() {
     // Opened for something ("add my Canvas widget to the dashboard"): show that tab.
     const show = (f: HomeFocus | null) => {
       if (!f) return
+      if (f.skillIdea) setSkillSeed({ idea: f.skillIdea.idea, agent: f.skillIdea.agent, n: Date.now() })
       if (f.tab === 'widgets') setTab('widgets', Boolean(f.gallery))
       else setTabRaw(f.tab)
     }
@@ -566,7 +580,12 @@ export function HomePage() {
     return q ? byWho.filter((t) => `${t.you} ${t.watson} ${t.title ?? ''} ${partnerOf(t.agent)?.name ?? ''}`.toLowerCase().includes(q)) : byWho
   }, [h.turns, query, from])
   const activeJobs = (s?.jobs ?? []).filter((j) => !['done', 'failed'].includes(j.status))
-  const waiting = (s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending')
+  // Anything an agent waits on you for: a hand-off's question, your personal agent's question, a coding session's.
+  const waiting = [
+    ...(s?.asks ?? []).filter((a) => a.state === 'open' || a.state === 'sending'),
+    ...(s?.agentTalk?.step === 'asking' ? [s.agentTalk] : []),
+    ...(s?.coding?.sessions ?? []).filter((c) => c.waiting),
+  ]
 
   useEffect(() => {
     // Scroll the chat itself (scrollIntoView would also scroll the window if anything let it).
@@ -824,7 +843,7 @@ export function HomePage() {
             <b>{TITLES[placeOf(tab)]}</b>
           </span>
           <span className="home-top-right">
-            {SEARCHED.has(placeOf(tab)) && (
+            {SEARCHED.has(tab) && (
               <label className="home-search">
                 <Search size={12} />
                 <input
@@ -1125,5 +1144,26 @@ export function HomePage() {
       </main>
       </div>
     </div>
+  )
+}
+
+/** Delete an automation. A message you approved, a write-up routine or a shut-down asks for a second click (4 s). */
+function AutoDelete({ a }: { a: AutomationItem }) {
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+  const careful = ['send', 'capture', 'shut_down', 'restart'].includes(a.action) && a.enabled
+  return (
+    <button
+      className={armed ? 'row-icon auto-del armed' : 'row-icon auto-del'}
+      aria-label={armed ? 'Delete it' : 'Delete'}
+      title={armed ? 'Click again to delete' : 'Delete'}
+      onClick={() => (careful && !armed ? setArmed(true) : window.watson.removeAutomation(a.id))}
+    >
+      {armed ? <span className="auto-del-word">Delete?</span> : <Trash size={15} />}
+    </button>
   )
 }

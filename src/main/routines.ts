@@ -40,7 +40,7 @@ export class Routines extends EventEmitter {
     const r = cleanRoutine(input, newId('r'))
     const i = this.items.findIndex((x) => x.id === r.id)
     if (i < 0 && this.items.length >= MAX) throw new Error(`You already have ${MAX} routines.`)
-    if (i < 0 && this.items.some((x) => x.name.toLowerCase() === r.name.toLowerCase())) throw new Error(`There is already a routine called ${r.name}.`)
+    if (this.items.some((x) => x.id !== r.id && x.name.toLowerCase() === r.name.toLowerCase())) throw new Error(`There is already a routine called ${r.name}.`)
     r.nextAt = undefined
     if (i >= 0) {
       r.lastRunAt = this.items[i].lastRunAt

@@ -21,8 +21,12 @@ export function sendTime(at: string | undefined, inMinutes: number | undefined, 
     const t = at.trim()
     const full = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})$/.exec(t)
     const clock = /^(\d{1,2}):(\d{2})$/.exec(t)
-    if (full) d = new Date(Number(full[1]), Number(full[2]) - 1, Number(full[3]), Number(full[4]), Number(full[5]))
-    else if (clock) {
+    // A real date and clock time only: "24:30" or Feb 30 never roll over into another time.
+    const ok = (h: number, m: number) => h <= 23 && m <= 59
+    if (full && ok(Number(full[4]), Number(full[5]))) {
+      d = new Date(Number(full[1]), Number(full[2]) - 1, Number(full[3]), Number(full[4]), Number(full[5]))
+      if (d.getMonth() !== Number(full[2]) - 1 || d.getDate() !== Number(full[3])) d = null
+    } else if (clock && ok(Number(clock[1]), Number(clock[2]))) {
       d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(clock[1]), Number(clock[2]))
       if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1)
     }

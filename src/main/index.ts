@@ -36,6 +36,7 @@ import { spentToday, usageDays } from './usage'
 import { weeklyRecap } from '@shared/recap'
 import { draftExpired, readSavedDraft, writeSavedDraft } from './savedDraft'
 import { automations } from './automations'
+import { volumeLevel } from '@shared/schedule'
 import { macControl } from './tools/mac'
 import { appScript, osascript, runOs, asString } from './tools/os'
 import type { AgentTalk, AgentTarget, AutomationItem, CalEvent } from '@shared/types'
@@ -2411,7 +2412,7 @@ function agentNoted(id: string, note: PartnerNote) {
   // Hidden: the island can't show it, so the Mac does (once; a click opens the agent).
   else if (where === 'mac' && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
     const n = new Notification({ title: note.kind === 'note' ? p.name : text, body: note.kind === 'note' ? text + (sub ? ` · ${sub}` : '') : 'Click to open', silent: true })
-    n.on('click', () => togglePartner(id))
+    n.on('click', () => openPartner(id))
     n.show()
   }
   console.log(`[watson] personal agent note (${note.kind}, ${where}, ${id})`)
@@ -2537,6 +2538,11 @@ function toggleWatsonPanel() {
  * switches to that one). No agent chosen yet: the island's "add an agent" picker opens instead.
  */
 /** `keepHome`: typing into the agent from the dashboard (its card) leaves the dashboard where it is. */
+/** An agent's chat, opened (never closed: a click on a notification or a desk always shows it). */
+function openPartner(id: string) {
+  if (!(partnerPanel.isOpen && activeNow() === id)) togglePartner(id)
+}
+
 function togglePartner(id?: string, afterFold = false, keepHome = false) {
   const list = partnersNow()
   const hub = Boolean(id && HUB_AGENTS.includes(id as PartnerId))
@@ -2584,6 +2590,8 @@ function bareAgentWake(): boolean {
 }
 /** The agent being asked now (one at a time; a new question replaces it). */
 let agentAsking: AbortController | null = null
+/** Each agent's ask still on its way (one per agent): asking another agent never throws the first one's answer away. */
+const askCtl = new Map<string, AbortController>()
 /** An answer stays on the island until you read it or dismiss it, at most this long. */
 const AGENT_ANSWER_MS = 30 * 60_000
 let agentTalkTimer: ReturnType<typeof setTimeout> | null = null
@@ -2641,13 +2649,15 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   }
   // A picture with no words still gets a question.
   const text = withoutSecrets(words.replace(/\s+/g, ' ').trim()) || (files.length ? (files.length > 1 ? 'Please look at these and help me with them.' : 'Please look at this and help me with it.') : '')
-  agentAsking?.abort()
+  // A new ask to the same agent replaces its older one; another agent's ask carries on (its answer goes to its door).
+  askCtl.get(id)?.abort()
   if (!text) {
     setAgentTalk(null)
     return
   }
   const ctl = new AbortController()
   agentAsking = ctl
+  askCtl.set(id, ctl)
   // A reply typed in the open answer stays open (its dots, then the new answer, in place); a spoken one folds to the pill.
   const base = { id, name: p.name, mark: p.mark, tint: p.tint, asked: text, at: Date.now(), ...(keepOpen ? { open: true } : {}), ...(files.length ? { attached: files.map((f) => path.basename(f)) } : {}) }
   setAgentTalk({ ...base, step: 'sending' })
@@ -2685,7 +2695,17 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   const r = await partnerPanel.ask(p, sent, (step) => {
     if (agentAsking === ctl && step === 'working' && store.state.agentTalk?.at === base.at) setAgentTalk({ ...store.state.agentTalk, step: 'working' })
   }, ctl.signal, { files, newChat })
-  if (agentAsking !== ctl) return
+  if (askCtl.get(id) === ctl) askCtl.delete(id)
+  // The island moved on to another agent meanwhile: this answer still arrives, in the feed and on its door.
+  if (agentAsking !== ctl) {
+    if (r.ok && !ctl.signal.aborted) {
+      postFromAgent(id, withoutSecrets(r.reply), text)
+      unreadOf[id] = (unreadOf[id] ?? 0) + 1
+      lastOf[id] = { text: `${p.name} · ${replyGist(withoutSecrets(r.reply), 120)}`, at: Date.now() }
+      syncPartnerState()
+    }
+    return
+  }
   agentAsking = null
   const open = store.state.agentTalk?.at === base.at && Boolean(store.state.agentTalk.open)
   // Another agent's question is on the island now: it stays; this answer waits on its door (dot + line) instead.
@@ -2710,7 +2730,7 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
     // Watson is hidden: the island can't show it, so the Mac does (a click opens the agent).
     if (getSettings().hidden && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
       const n = new Notification({ title: `${p.name} answered`, body: replyGist(reply, 160), silent: true })
-      n.on('click', () => togglePartner(id))
+      n.on('click', () => openPartner(id))
       n.show()
     }
   } else {
@@ -2864,10 +2884,13 @@ async function startAgentCall(id: PartnerId) {
   if (listening) stopListening(true)
   stopSpeech()
   liveTalk = false
-  agentAsking?.abort()
+  // This agent's own ask (its page takes the call) stops; another agent's carries on and lands on its door.
+  askCtl.get(id)?.abort()
   agentAsking = null
   if (store.state.agentTalk) setAgentTalk(null)
   if (callFailTimer) clearTimeout(callFailTimer)
+  // The ear that follows when its site has no voice mode needs Watson idle.
+  if (store.state.phase !== 'idle') goIdle()
   syncWake()
   console.log('[watson] calling a personal agent')
   const fail = (why: keyof typeof CALL_WHY) => {
@@ -2886,7 +2909,9 @@ async function startAgentCall(id: PartnerId) {
   }
   if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) return fail('signin')
   if (store.state.agentCall?.at !== at) return
-  const r = await partnerPanel.startCall(p, (step) => {
+  let r: Awaited<ReturnType<typeof partnerPanel.startCall>>
+  try {
+    r = await partnerPanel.startCall(p, (step) => {
     const c = store.state.agentCall
     if (c?.at !== at) return
     if (step === 'live') {
@@ -2904,6 +2929,11 @@ async function startAgentCall(id: PartnerId) {
       }, CALL_ENDED_MS)
     }
   })
+  } catch (err) {
+    // A page that threw while starting the call: never a bar stuck on "Calling…".
+    console.log(`[watson] agent call couldn't start (${(err as Error).message})`)
+    return fail('gone')
+  }
   // Hung up while it was connecting: the hidden page's voice mode (and its mic) stops too.
   if (r.ok && store.state.agentCall?.at !== at) return void partnerPanel.endCall()
   if (!r.ok) {
@@ -3107,12 +3137,21 @@ partnerPanel.levelHandler = (l) => {
 function onHubKey(id: 'watson' | PartnerId) {
   console.log(`[watson] hub key: ${id}`)
   if (id === 'watson') {
-    if (store.state.agentCall) void endAgentCall()
+    if (store.state.agentCall) return void endAgentCall()
+    // Watson has no voice of his own when you have agents: the key is the live button (the call picker).
+    if (partnersNow().length) return liveButton()
     return onHotkey('live')
   }
   if (store.state.agentCall?.id === id) return void endAgentCall()
-  // Its ear is open (a site with no voice mode): the key again closes it.
-  if (agentListen === id && store.state.phase === 'listening') return stopListening(true)
+  // Its ear is open (a site with no voice mode): the key again sends what you said (nothing said: it closes).
+  if (agentListen === id && store.state.phase === 'listening') return store.state.transcript ? stopListening(false) : stopListening(true)
+  // Watson busy with something of his own: that stops, so the agent's call or ear isn't silently refused.
+  if (store.state.phase === 'thinking' || store.state.phase === 'speaking') {
+    turnAbort?.abort('superseded')
+    responding = false
+    stopSpeech()
+    goIdle()
+  }
   // A site with no voice mode: the call gives the notch's ear to that agent instead (your words go into its chat).
   void startAgentCall(id)
 }
@@ -5343,7 +5382,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       let contact: { name: string; detail: string; photo?: string; via: 'Messages' | 'WhatsApp' | 'Email' } | undefined
       if (p.to_kind === 'ai') {
         const agent = findAgent(p.to)
-        if (!agent) return `Not scheduled: no AI called “${p.to}” is turned on. Turn it on in Settings → AI apps.`
+        if (!agent) return `Not scheduled: no AI called “${p.to}” is turned on. Add it in Settings → Your agents.`
         const c = (p.chat ?? '').trim()
         const chat = !c || /^new$/i.test(c) ? 'new' : 'current'
         send = { kind: 'agent', agentId: agent.id, name: agent.name, text: words, chat, ...(chat === 'current' && !/^(current|same)$/i.test(c) ? { chatTitle: c } : {}) }
@@ -5383,6 +5422,15 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const ok = await approve(`Send to ${sendTarget(send)} ${when}?`, words, 'Schedule', { ...send, at: at.getTime() }, contact ? { contact } : {})
       if (!ok) return 'Not scheduled: the user didn’t approve it.'
       const frozen: ScheduledSend = { ...send, text: ok.text }
+      // Its time came while the card waited for Schedule: approved, so it goes now (never a confusing "bad time" error).
+      if (at.getTime() <= Date.now() + 30_000) {
+        try {
+          await runScheduledSend({ id: 'now', label: `Send to ${frozen.name}`, action: 'send', value: JSON.stringify(frozen), time: '', repeat: 'once', enabled: true, nextAt: Date.now(), createdAt: Date.now() })
+          return `Its time came while the card waited, so it went now to ${sendTarget(frozen)}.`
+        } catch (e) {
+          return `Not sent: ${e instanceof Error ? e.message : String(e)}`
+        }
+      }
       try {
         automations.add({ action: 'send', value: JSON.stringify(frozen), ...slot(at), repeat: 'once', label: `Send to ${frozen.name}` })
       } catch (e) {
@@ -6442,10 +6490,14 @@ function whenQuiet(maxMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const started = Date.now()
     const t = setInterval(() => {
-      const ok = quiet()
-      if (ok || Date.now() - started > maxMs) {
+      // Past the limit (the Mac may have slept meanwhile: a 7:00 run never happens at 5 pm), even if quiet now.
+      if (Date.now() - started > maxMs) {
         clearInterval(t)
-        resolve(ok)
+        return resolve(false)
+      }
+      if (quiet()) {
+        clearInterval(t)
+        resolve(true)
       }
     }, 5000)
   })
@@ -6605,10 +6657,20 @@ async function processCapture(spec: CaptureSpec, said: string) {
   const act = store.activity(`Writing your ${spec.title.toLowerCase()}`)
   const prompt = capturePrompt(spec, said)
   let text = ''
+  let by = 'Watson'
   try {
+    const partner = chosenPartners(getSettings()).find((id) => id === spec.agent)
     const agent = getSettings().agents.find((a) => a.id === spec.agent && a.enabled)
-    if (agent?.account) text = await chromeAsk(agent.account, prompt, spec.chat)
+    if (partner) {
+      // One of your agents (Claude Duet, ChatGPT…): written in its own chat, in the background.
+      const r = await partnerPanel.ask(PARTNERS[partner], prompt, () => {}, new AbortController().signal, { newChat: true })
+      if (r.ok) {
+        text = r.reply
+        by = PARTNERS[partner].name
+      }
+    } else if (agent?.account) text = await chromeAsk(agent.account, prompt, spec.chat)
     else if (agent) text = (await askAgentCli(agent.id, prompt).catch(() => null))?.text ?? ''
+    if (text.trim() && !partner && agent) by = agent.name
     // No AI to use in the background (or it gave nothing): Watson's own model writes it.
     if (!text.trim()) text = (await brain.oneShot('You turn dictated notes into the finished document asked for. Keep every fact; never invent any.', prompt, 1400)).text
   } catch (e) {
@@ -6622,12 +6684,15 @@ async function processCapture(spec: CaptureSpec, said: string) {
   store.finishActivity(act, 'done')
   store.set({ phase: 'idle' })
   // The card shows the report itself: read it, change anything with Edit, then Copy.
-  const ok = await approve(`Your ${spec.title.toLowerCase()}`, text.trim(), 'Copy', { text: text.trim() })
+  const ok = await approve(`Your ${spec.title.toLowerCase()} · by ${by}`, text.trim(), 'Copy', { text: text.trim() })
   if (!ok) return
   clipboard.writeText((ownClip = ok.text))
   flashPill('copy', 'Copied · ready to paste')
   console.log('[watson] capture: copied')
 }
+
+/** Scheduled asks run one after another (see runAutomation). */
+let askChain: Promise<void> = Promise.resolve()
 
 async function runAutomation(a: AutomationItem) {
   console.log(`[watson] automation due: ${a.action}`)
@@ -6665,14 +6730,24 @@ async function runAutomation(a: AutomationItem) {
       offerCapture(spec)
     } else if (a.action === 'ask') {
       // A request on a schedule ("Share today's scripture"): run like a typed one, in a quiet moment, never over you.
-      if (!(await whenQuiet(2 * 3600_000))) {
-        new Notification({ title: 'Watson', body: `Skipped “${a.label}”: you were busy with Watson for two hours.` }).show()
-        return console.log('[watson] automation skipped: never a quiet moment')
-      }
-      askTyped(a.value?.trim() || a.label)
+      // One at a time: two asks due at 7:00 both get answered (the second never replaces the first's turn).
+      const run = askChain.then(async () => {
+        if (!(await whenQuiet(2 * 3600_000))) {
+          new Notification({ title: 'Watson', body: `Skipped “${a.label}”: there was no quiet moment for two hours.` }).show()
+          return console.log('[watson] automation skipped: never a quiet moment')
+        }
+        askTyped(a.value?.trim() || a.label)
+        // Its turn finishes (or 3 minutes pass) before the next ask starts.
+        const started = Date.now()
+        await new Promise((r) => setTimeout(r, 800))
+        while ((responding || store.state.phase === 'thinking') && Date.now() - started < 180_000) await new Promise((r) => setTimeout(r, 500))
+      })
+      askChain = run.catch(() => {})
+      await run
     } else {
-      const level = Number(a.value)
-      await macControl(a.action, a.action === 'volume' ? (Number.isFinite(level) ? level : 30) : undefined)
+      const level = a.action === 'volume' ? volumeLevel(a.value) : undefined
+      if (a.action === 'volume' && level === undefined) throw new Error(`“${a.value ?? ''}” isn’t a volume from 0 to 100`)
+      await macControl(a.action, level)
     }
     console.log(`[watson] automation ran: ${a.action}`)
   } catch (e) {
@@ -7899,7 +7974,14 @@ function registerRecordingIpc() {
     const text = String(request ?? '').trim()
     if (!k) return { error: 'That skill is gone.' }
     if (!text) return { error: 'Say what it should do first.' }
-    const target = getSettings().agents.find((g) => g.id === String(agent) && g.enabled)
+    // One of your personal agents sits at that desk: the skill goes into its own chat (like any ask to it).
+    const personal = chosenPartners(getSettings()).find((pid) => (DESK_OF[pid] ?? pid) === String(agent))
+    if (personal) {
+      const applied = withSkills(String(agent), text, [k.id])
+      void askPartner(personal, applied.text, true)
+      return { ok: true }
+    }
+    const target = withModes(getSettings().agents).find((g) => g.id === String(agent) && g.enabled)
     if (!target) return { error: 'Pick one of your AIs.' }
     try {
       const applied = withSkills(target.id, text, [k.id])
@@ -7933,6 +8015,11 @@ function registerRecordingIpc() {
     const p = k && k.paths[k.sources[0]]
     if (p && !process.env.WATSON_FAKE_OS) void shell.openPath(p)
     ;(globalThis as { __watsonOpened?: string[] }).__watsonOpened?.push(`skill:${k?.id ?? id}`)
+  })
+  // "Make it a skill" on an agent's computer (its own window): the dashboard opens on Skills with the editor seeded.
+  ipcMain.on('skills:from', (_e, idea: unknown, agent: unknown) => {
+    if (typeof idea !== 'string' || !idea.trim()) return
+    openWindow({ focus: { tab: 'skills', skillIdea: { idea: idea.slice(0, 4000), ...(typeof agent === 'string' ? { agent: agent.slice(0, 80) } : {}) } } })
   })
   ipcMain.on('library:open', async (_e, kind: string, id: string, what?: string) => {
     try {
@@ -8407,6 +8494,7 @@ function registerIpc() {
   ipcMain.on('home:prewarm', () => prewarmHome())
   ipcMain.on('watson:panel', () => toggleWatsonPanel())
   ipcMain.on('partner:toggle', (_e, id: unknown) => togglePartner(typeof id === 'string' ? id : undefined))
+  ipcMain.on('partner:open', (_e, id: unknown) => typeof id === 'string' && openPartner(id))
   ipcMain.on('agents:picker', (_e, open: unknown) => setAgentPicker(Boolean(open)))
   ipcMain.on('agents:pick', (_e, id: unknown) => {
     if (typeof id !== 'string' || !partnerOf(id)) return
@@ -8868,7 +8956,10 @@ function registerIpc() {
   ipcMain.handle('tts:status', () => neural.status)
   ipcMain.on('tts:download', () => void ensureNeuralVoice().catch(() => {}))
   ipcMain.on('automation:remove', (_e, id: string) => automations.remove(String(id)))
-  ipcMain.on('automation:enabled', (_e, id: string, on: boolean) => automations.setEnabled(String(id), Boolean(on)))
+  ipcMain.on('automation:enabled', (_e, id: string, on: boolean) => {
+    const why = automations.setEnabled(String(id), Boolean(on))
+    if (why) store.set({ notice: why })
+  })
   ipcMain.on('routines:save', (_e, r: Routine) => {
     try {
       routines.save(r)
@@ -9000,9 +9091,9 @@ function registerIpc() {
   // The Today page's reminders cards: read, tick off and add (the same helper commands as the brain's tools).
   // The Automations page's form: what, when, how often (the same store the voice tool uses).
   ipcMain.handle('automation:add', (_e, raw: unknown) => {
-    const a = (raw ?? {}) as { action?: unknown; value?: unknown; time?: unknown; repeat?: unknown; label?: unknown }
+    const a = (raw ?? {}) as { action?: unknown; value?: unknown; time?: unknown; repeat?: unknown; days?: unknown; label?: unknown }
     const actions = ['ask', 'announce', 'open_app', 'quit_app', 'dark_mode', 'light_mode', 'mute', 'volume', 'sleep_display']
-    const repeats = ['once', 'daily', 'weekdays', 'weekends']
+    const repeats = ['once', 'daily', 'weekdays', 'weekends', 'days']
     const action = String(a.action ?? '')
     const time = String(a.time ?? '')
     const value = typeof a.value === 'string' ? a.value.trim().slice(0, 500) : ''
@@ -9010,7 +9101,7 @@ function registerIpc() {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'Pick a time.' }
     if (['ask', 'announce', 'open_app', 'quit_app'].includes(action) && !value) return { ok: false, error: action === 'ask' ? 'Write what Watson should do.' : action === 'announce' ? 'Write what Watson should say.' : 'Name the app.' }
     try {
-      automations.add({ action: action as AutomationItem['action'], value: value || undefined, time, repeat: (repeats.includes(String(a.repeat)) ? a.repeat : 'daily') as AutomationItem['repeat'], label: typeof a.label === 'string' && a.label.trim() ? a.label.trim().slice(0, 60) : undefined })
+      automations.add({ action: action as AutomationItem['action'], value: value || undefined, time, repeat: (repeats.includes(String(a.repeat)) ? a.repeat : 'daily') as AutomationItem['repeat'], ...(Array.isArray(a.days) ? { days: a.days.map(Number) } : {}), label: typeof a.label === 'string' && a.label.trim() ? a.label.trim().slice(0, 60) : undefined })
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -10137,6 +10228,10 @@ app.whenReady().then(() => {
     if (quitting) return
     console.warn('[watson] helper exited with code', code)
     if (dropPoll) endDropWatch()
+    // The windows it reported are unknown now: no watch light left on with a Stop that can't reach anything.
+    agentWindows = []
+    frontApp = undefined
+    syncWatch()
     // Whatever it was doing is gone: don't stay "listening" or "speaking" waiting for it.
     listening = false
     speakingActive = false
@@ -10173,7 +10268,7 @@ app.whenReady().then(() => {
   // A scheduled message or request whose time passed while the Mac slept or Watson was closed: never dropped quietly.
   const missed = (a: AutomationItem) => {
     const what = a.action === 'send' ? `Your scheduled message “${a.label}” wasn't sent` : `“${a.label}” didn't run`
-    const said = `${what}: the Mac was asleep or Watson was closed at ${a.time}.`
+    const said = `${what}: the Mac was asleep or Watson was closed at ${new Date(a.nextAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`
     console.log(`[watson] scheduled ${a.action} missed (late after sleep)`)
     notify(a.action === 'send' ? 'Message not sent' : 'Automation missed', said)
     announce(said, null, 'background')
@@ -10195,7 +10290,11 @@ app.whenReady().then(() => {
         // A scheduled routine never talks over a conversation: it waits until it's over.
         announce(spoken, { title: r.name, blocks: [{ type: 'brief', data: brief }] }, 'background')
       })
-      .catch((e) => console.error('[watson] scheduled routine failed:', e instanceof Error ? e.message.slice(0, 200) : e)),
+      .catch((e) => {
+        console.error('[watson] scheduled routine failed:', e instanceof Error ? e.message.slice(0, 200) : e)
+        // Never a brief that just doesn't come: the user hears why.
+        store.set({ notice: `Your “${r.name}” didn’t run: ${userWhy(e instanceof Error ? e.message : String(e))}` })
+      }),
   )
   routines.restore()
   powerMonitor.on('suspend', onSuspend)
@@ -10434,7 +10533,7 @@ async function openDesk(desk: string) {
   if (session) return openCodingApp(session)
   const agents = withModes(getSettings().agents)
   const partner = partnerAtDesk(desk, chosenPartners(getSettings()), agents.map((a) => a.id))
-  if (partner) return void togglePartner(partner)
+  if (partner) return void openPartner(partner)
   const a = agents.find((x) => x.id === desk)
   const target = a?.kind === 'app' ? a.bundleId : a?.url
   if (!target) return

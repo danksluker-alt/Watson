@@ -28,12 +28,15 @@ export const CONTROLLER_IDS = CONTROLLER_APPS.map((a) => a.bundleId)
 /** One on-screen window of an AI app, as the helper reports it (sizes in points). */
 export type AgentWindow = { bundleId: string; app?: string; title?: string; layer: number; w: number; h: number; screenW: number; screenH: number }
 
-/** Words in a window's title that mean "I'm driving your computer". */
-const CONTROL_TITLE = /\b(skydive|computer use|using your (computer|mac)|taking control|in control|agent mode|controlling)\b/i
+/** Words in a window's title that mean "I'm driving your computer", on any window. */
+const CONTROL_TITLE = /\b(skydive|computer use|using your (computer|mac)|taking control)\b/i
+/** Looser words that count only on a floating window (a normal chat can be called "Agent mode setup"). */
+const CONTROL_TITLE_FLOATING = /\b(in control|agent mode|controlling)\b/i
 
 /** Whether this window means its app is driving the Mac (see the note at the top). */
 export function controls(w: AgentWindow): boolean {
   if (CONTROL_TITLE.test(w.title ?? '')) return true
+  if (w.layer > 0 && w.layer < 2000 && CONTROL_TITLE_FLOATING.test(w.title ?? '')) return true
   if (w.layer <= 0 || w.layer >= 2000) return false
   const cover = (w.w * w.h) / Math.max(1, w.screenW * w.screenH)
   return cover >= 0.5

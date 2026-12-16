@@ -155,7 +155,8 @@ export type TimersData = { items: TimerItem[]; highlight?: string }
 /** `send`: a message approved now and sent by Watson at that time (value = a frozen ScheduledSend, shared/scheduledSend.ts). */
 /** `capture`: a question at that time ("Shift report today, sir?"), a long dictation, an AI writes it up, review, copy (value = shared/capture.ts CaptureSpec). */
 export type AutomationAction = 'shut_down' | 'restart' | 'sleep' | 'sleep_display' | 'dark_mode' | 'light_mode' | 'mute' | 'volume' | 'open_app' | 'quit_app' | 'announce' | 'ask' | 'send' | 'capture'
-export type AutomationRepeat = 'once' | 'daily' | 'weekdays' | 'weekends'
+/** `days`: on the weekdays in `AutomationItem.days` (0 = Sunday … 6 = Saturday): "every Monday", "Tuesdays and Thursdays". */
+export type AutomationRepeat = 'once' | 'daily' | 'weekdays' | 'weekends' | 'days'
 export type AutomationItem = {
   id: string
   /** Short name shown in the dashboard ("Shut down"). */
@@ -168,9 +169,13 @@ export type AutomationItem = {
   /** For a one-off on a given day: "YYYY-MM-DD". */
   date?: string
   repeat: AutomationRepeat
+  /** For repeat 'days': which weekdays (0 = Sunday … 6 = Saturday). */
+  days?: number[]
   enabled: boolean
   nextAt: number
   lastRunAt?: number
+  /** Its time passed while Watson was closed or the Mac slept (a one-off that never ran). */
+  missedAt?: number
   createdAt: number
 }
 
@@ -389,7 +394,7 @@ export type MacWidget = { id: number; name: string; label: string; width: number
 export type MacWidgets = { helper: boolean; allowed: boolean; widgets: MacWidget[]; error?: string }
 
 /** Which dashboard tab to show (and a desktop widget to point at), e.g. after "add my Canvas widget to the dashboard". */
-export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'skills' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes' | 'calendar' | 'reminders' | 'alerts' | 'clipboard' | 'shelf' | 'timer' | 'prompter'; widget?: number; gallery?: boolean }
+export type HomeFocus = { tab: 'today' | 'chat' | 'handoffs' | 'partners' | 'skills' | 'connections' | 'library' | 'files' | 'widgets' | 'automations' | 'brain' | 'modes' | 'calendar' | 'reminders' | 'alerts' | 'clipboard' | 'shelf' | 'timer' | 'prompter'; widget?: number; gallery?: boolean; skillIdea?: { idea: string; agent?: string } }
 
 export type Panel = { title?: string; subtitle?: string; blocks: Block[] }
 
@@ -1115,7 +1120,7 @@ export type WatsonAPI = {
   stopWatch: (id?: string) => void
   removeAutomation: (id: string) => void
   /** A new scheduled automation from the dashboard's form (checked in the main process). */
-  addAutomation: (a: { action: AutomationAction; value?: string; time: string; repeat: AutomationRepeat; label?: string }) => Promise<{ ok: boolean; error?: string }>
+  addAutomation: (a: { action: AutomationAction; value?: string; time: string; repeat: AutomationRepeat; days?: number[]; label?: string }) => Promise<{ ok: boolean; error?: string }>
   setAutomationEnabled: (id: string, enabled: boolean) => void
   /** Routines: save one from the editor (new when its id is unknown), delete, or run it now. */
   saveRoutine: (r: Routine) => void
@@ -1202,6 +1207,8 @@ export type WatsonAPI = {
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
   /** Opens (or closes) that agent's panel; no id = the first one. */
   partnerToggle: (id?: string) => void
+  /** Opens that agent's chat (never closes it). */
+  partnerOpen: (id: string) => void
   /** An agent's newest post opens whole in the notch (its chat if Watson has none). */
   showAgentPost: (id: string, text?: string, asked?: string) => void
   /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
@@ -1284,6 +1291,8 @@ export type WatsonAPI = {
   pinMacWidget: (id: number) => void
   /** The dashboard tab main wants shown (once), and later requests while it's open. */
   homeFocus: () => Promise<HomeFocus | null>
+  /** "Make it a skill" from an agent's computer window: the dashboard opens Skills with that request as its idea. */
+  skillFrom: (idea: string, agent?: string) => void
   onHomeFocus: (cb: (f: HomeFocus) => void) => () => void
   /** Puts text on the clipboard (code blocks, the side sheet's Copy). */
   copyText: (text: string) => void

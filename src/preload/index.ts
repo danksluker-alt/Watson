@@ -331,6 +331,7 @@ const api: WatsonAPI = {
   companionBack: () => ipcRenderer.send('companion:back'),
   watsonPanel: () => ipcRenderer.send('watson:panel'),
   partnerToggle: (id) => ipcRenderer.send('partner:toggle', id),
+  partnerOpen: (id) => ipcRenderer.send('partner:open', id),
   showAgentPost: (id, text, asked) => ipcRenderer.send('agent:post', id, text, asked),
   agentCall: (what, id) => ipcRenderer.send('agentCall', what, id),
   onAgentCallLevel: (cb) => {
@@ -416,6 +417,7 @@ const api: WatsonAPI = {
       ipcRenderer.removeListener('home:attached', attached)
     }
   },
+  skillFrom: (idea, agent) => ipcRenderer.send('skills:from', idea, agent),
   onHomeFocus: (cb) => {
     const h = (_: unknown, f: Parameters<typeof cb>[0]) => cb(f)
     ipcRenderer.on('home:focus', h)

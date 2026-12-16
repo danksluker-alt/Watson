@@ -110,7 +110,7 @@ export function ConnectionsPage() {
           {apps.map((a) => (
             <AgentCard key={a.id} agent={a} busy={busy} run={run} />
           ))}
-          {!apps.length && <p className="cx-empty">{v.agents.length ? 'All shown in your team above.' : 'Pick your AIs in Settings → AI apps.'}</p>}
+          {!apps.length && <p className="cx-empty">{v.agents.length ? 'All shown in your team above.' : 'Pick your AIs in Settings → Your agents.'}</p>}
         </div>
       </section>
 
@@ -305,7 +305,7 @@ function PartnerCard({ p, index, busy, run }: { p: ConnectionsView['partners'][n
             ) : p.signedIn === false ? (
               <>
                 <i className="team-dot" aria-hidden /> Not signed in ·{' '}
-                <button className="team-signin" onClick={() => window.watson.partnerToggle(p.id)}>
+                <button className="team-signin" onClick={() => window.watson.partnerOpen(p.id)}>
                   Sign in
                 </button>
               </>
@@ -739,7 +739,7 @@ function AiForm({ preset, agents, onDone }: { preset: Preset; agents: Connection
           </div>
         </>
       ) : (
-        <p className="cx-empty">Add Claude or ChatGPT in Settings → AI apps first.</p>
+        <p className="cx-empty">Add Claude or ChatGPT in Settings → Your agents first.</p>
       )}
     </div>
   )

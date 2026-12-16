@@ -98,7 +98,7 @@ export function TeamSheet({ onClose }: { onClose: () => void }) {
           {rows && !list.length && <li className="team-empty">None yet</li>}
         </ul>
         <footer className="team-foot">
-          <button className="link" onClick={() => window.watson.openSettings()} title="Other AI apps on this Mac (Codex, Cursor…) are added in Settings → AI apps">
+          <button className="link" onClick={() => window.watson.openSettings()} title="Other AI apps on this Mac (Codex, Cursor…) are added in Settings → Advanced → Other AI apps">
             Add another AI app…
           </button>
         </footer>

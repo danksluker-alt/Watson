@@ -933,7 +933,7 @@ export function AgentsCard({ s, h, onOpen }: { s: UIState | null; h: HistoryData
     <>
       <CardHead title="AI team" icon={<span className="team-glyph" aria-hidden />} count={working ? `${working} working` : undefined} action="Open room" onAction={() => onOpen('handoffs')} />
       {!team.length ? (
-        <p className="card-empty">Turn on your AI apps in Settings → AI apps.</p>
+        <p className="card-empty">Add your agents in Settings → Your agents.</p>
       ) : (
         <ul className="team-list">
           {team.map((d) => (

@@ -31,3 +31,22 @@ test('nonsense times are refused', () => {
   assert.equal(nextRun('25:00', 'daily', wed10), null)
   assert.equal(nextRun('soon', 'daily', wed10), null)
 })
+
+test('certain days: "every Monday" and "Tuesdays and Thursdays"; no days = no run', async () => {
+  const { describeSchedule, volumeLevel } = await import('../src/shared/schedule.ts')
+  // Wed Dec 2 10:00 → next Monday is Dec 7.
+  const mon = nextRun('09:00', 'days', wed10, undefined, [1])!
+  assert.equal(new Date(mon).getDate(), 7)
+  assert.equal(new Date(mon).getDay(), 1)
+  // Tue/Thu from Wednesday → Thursday Dec 3.
+  assert.equal(new Date(nextRun('18:00', 'days', wed10, undefined, [2, 4])!).getDate(), 3)
+  assert.equal(nextRun('18:00', 'days', wed10, undefined, []), null)
+  assert.equal(describeSchedule('09:00', 'days', mon, [1]), 'Mondays at 9:00 AM')
+  assert.match(describeSchedule('18:00', 'days', mon, [4, 2]), /^Tue, Thu at /)
+  // Volume: a number 0–100, else none (never a quiet 30 % guess).
+  assert.equal(volumeLevel('50'), 50)
+  assert.equal(volumeLevel('50%'), 50)
+  assert.equal(volumeLevel('fifty'), undefined)
+  assert.equal(volumeLevel('150'), undefined)
+  assert.equal(volumeLevel(undefined), undefined)
+})

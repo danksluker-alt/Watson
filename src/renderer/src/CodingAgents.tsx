@@ -70,7 +70,7 @@ export function CodingAgents({ s }: { s: UIState | null }) {
           ))}
         </div>
       )}
-      {(v.limits.claude?.length || v.limits.codex?.length) && (
+      {Boolean(v.limits.claude?.length || v.limits.codex?.length) && (
         <div className="cg-limits">
           {(v.limits.claude ?? []).map((l) => (
             <Limit key={`c${l.label}`} who="Claude" l={l} now={now} />

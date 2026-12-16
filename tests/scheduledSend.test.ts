@@ -33,3 +33,11 @@ test('an approved scheduled email is sent quietly, with its words quoted safely'
   assert.ok(s.includes('send msg') && s.includes('visible:false'))
   assert.ok(s.includes('subject:"Launch \\"moved\\""'))
 })
+
+test('impossible times and dates are refused, never rolled over', async () => {
+  const { sendTime } = await import('../src/shared/scheduledSend.ts')
+  const now = new Date(2026, 1, 10, 9, 0)
+  assert.throws(() => sendTime('24:30', undefined, now))
+  assert.throws(() => sendTime('2026-02-30T10:00', undefined, now))
+  assert.equal(sendTime('2026-02-28T10:00', undefined, now).getDate(), 28)
+})

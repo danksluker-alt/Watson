@@ -175,7 +175,8 @@ export function cleanRoutine(r: Partial<Routine> & { name?: string }, fallbackId
     steps.push(step)
   }
   const sch = r.schedule
-  const time = typeof sch?.time === 'string' && /^\d{1,2}:\d{2}$/.test(sch.time) ? sch.time.padStart(5, '0') : '07:30'
+  // A real clock time only ("25:99" would show as on and never run).
+  const time = typeof sch?.time === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(sch.time) ? sch.time.padStart(5, '0') : '07:30'
   return {
     id: clip(r.id, 40) || fallbackId,
     name: clip(r.name, 40) || 'Routine',

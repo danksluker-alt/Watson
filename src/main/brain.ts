@@ -348,7 +348,8 @@ const AutomationInput = z.object({
   value: z.string().optional(),
   time: z.string().optional(),
   date: z.string().optional(),
-  repeat: z.enum(['once', 'daily', 'weekdays', 'weekends']).optional(),
+  repeat: z.enum(['once', 'daily', 'weekdays', 'weekends', 'days']).optional(),
+  days: z.array(z.number().int().min(0).max(6)).optional(),
   label: z.string().optional(),
   target: z.string().optional(),
 })
@@ -799,7 +800,7 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'automation',
       description:
-        '(To send a message, an AI request or an email later, use send_later instead.) Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. capture (label = what it is, e.g. "Shift report"): at that time Watson asks "Shift report today?", the user talks freely, the AI (ai, chat) writes it up with instruction, the user reviews it and Copy puts it on the clipboard; use it for "every weekday at 3:30 ask me for my shift report", "at the end of my shift, ask me…" (take the time from their calendar\'s work events when they say end of shift). list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
+        '(To send a message, an AI request or an email later, use send_later instead.) Things Watson does on its own at a set time, once or on a schedule ("turn off my Mac at 11 pm every night", "dark mode at sunset 7pm on weekdays", "open Spotify at 8 tomorrow"). They show in the dashboard under Automations. create: do + time ("HH:mm", 24 h) + repeat (once/daily/weekdays/weekends, or days with days [0-6] for "every Monday" or "Tuesdays and Thursdays"; once may take date "YYYY-MM-DD", otherwise the next time it comes round) + value (app name for open_app/quit_app, 0-100 for volume, the words for announce, for ask the request Watson runs then as if the user said it, e.g. "Share today\'s Book of Mormon scripture" or "Brief me on my School reminders") + label?. Use ask for anything Watson should look up, read or say fresh each time. capture (label = what it is, e.g. "Shift report"): at that time Watson asks "Shift report today?", the user talks freely, the AI (ai, chat) writes it up with instruction, the user reviews it and Copy puts it on the clipboard; use it for "every weekday at 3:30 ask me for my shift report", "at the end of my shift, ask me…" (take the time from their calendar\'s work events when they say end of shift). list. delete: target = label words, id or "all". Shut down, restart and sleep show a one-minute warning the user can cancel.',
       input_schema: {
         type: 'object',
         properties: {
@@ -811,7 +812,8 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
           instruction: { type: 'string', description: 'capture: how to write it up, when the user said (format, sections); else a clear bullet-point default' },
           time: { type: 'string', description: 'Local time HH:mm (24 h)' },
           date: { type: 'string', description: 'YYYY-MM-DD, only for a one-off on a specific day' },
-          repeat: { type: 'string', enum: ['once', 'daily', 'weekdays', 'weekends'] },
+          repeat: { type: 'string', enum: ['once', 'daily', 'weekdays', 'weekends', 'days'] },
+          days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, description: 'With repeat "days": the weekdays it runs, 0 = Sunday … 6 = Saturday ("every Monday" = [1], "Tuesdays and Thursdays" = [2, 4])' },
           label: { type: 'string' },
           target: { type: 'string', description: 'For delete' },
         },
@@ -2324,13 +2326,13 @@ export class Brain {
       case 'automation': {
         const a = AutomationInput.parse(input)
         const show = () =>
-          host.addBlocks([{ type: 'list', items: automations.list().map((x) => ({ title: x.label, detail: describeSchedule(x.time, x.repeat, x.nextAt), meta: x.enabled ? '' : 'Off' })) }], { title: 'Automations' })
+          host.addBlocks([{ type: 'list', items: automations.list().map((x) => ({ title: x.label, detail: describeSchedule(x.time, x.repeat, x.nextAt, x.days), meta: x.enabled ? '' : 'Off' })) }], { title: 'Automations' })
         if (a.action === 'create') {
           if (!a.do || !a.time) throw new Error('An automation needs what to do and a time.')
           // Turning the Mac off on its own is a big deal: the user says yes first.
           if (['shut_down', 'restart', 'sleep'].includes(a.do)) {
             const what = a.do === 'shut_down' ? 'Shut down' : a.do === 'restart' ? 'Restart' : 'Put to sleep'
-            const when = `${a.repeat && a.repeat !== 'once' ? a.repeat.replace('daily', 'every day').replace('weekdays', 'on weekdays').replace('weekends', 'on weekends') : 'once'} at ${a.time}`
+            const when = a.repeat === 'days' ? `on ${(a.days ?? []).map((d) => ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][d]).join(' and ')} at ${a.time}` : `${a.repeat && a.repeat !== 'once' ? a.repeat.replace('daily', 'every day').replace('weekdays', 'on weekdays').replace('weekends', 'on weekends') : 'once'} at ${a.time}`
             const ok = await host.confirm(`${what} your Mac ${when}?`, 'Watson will warn you a minute before, and you can cancel it then.', 'Schedule it')
             if (!ok) return 'The user said no, so nothing was scheduled.'
           }
@@ -2338,13 +2340,23 @@ export class Brain {
           let value = a.value
           if (a.do === 'capture') {
             const title = (a.label || a.value || 'Report').replace(/^(?:my|a|the)\s+/i, '').replace(/^./, (c) => c.toUpperCase()).slice(0, 60)
-            const agent = a.ai ? (settings.agents.find((x) => x.enabled && (x.id === a.ai!.toLowerCase() || x.name.toLowerCase() === a.ai!.toLowerCase() || (x.aliases ?? []).some((y) => y.toLowerCase() === a.ai!.toLowerCase())))?.id ?? 'watson') : 'watson'
+            // The AI the user named writes it: one of their agents (Claude Duet, ChatGPT…) or an AI app. A name that matches
+            // nothing is asked about, never quietly replaced by Watson's own model.
+            let agent = 'watson'
+            if (a.ai) {
+              const want = a.ai.toLowerCase().trim()
+              const personal = chosenPartners(settings).find((id) => id === want || PARTNERS[id].name.toLowerCase() === want || (want === 'claude' && id === 'duet' && !chosenPartners(settings).includes('claude')))
+              const app = withModes(settings.agents).find((x) => x.enabled && (x.id === want || x.name.toLowerCase() === want || (x.aliases ?? []).some((y) => y.toLowerCase() === want)))
+              const found = personal ?? app?.id
+              if (!found) return `No AI called "${a.ai}" is set up. Ask the user which of their agents should write it (${chosenPartners(settings).map((id) => PARTNERS[id].name).join(', ') || 'none yet'}), or Watson itself.`
+              agent = found
+            }
             value = JSON.stringify({ title, question: captureQuestion(title, settings.address, settings.userName ?? ''), agent, ...(a.chat ? { chat: a.chat } : {}), instruction: a.instruction?.trim() || defaultInstruction(title) })
           }
-          const item = automations.add({ action: a.do, value, time: a.time, date: a.date, repeat: a.repeat ?? 'once', label: a.label })
+          const item = automations.add({ action: a.do, value, time: a.time, date: a.date, repeat: a.repeat ?? 'once', days: a.days, label: a.label })
           show()
           const kept = automations.list().some((x) => x.id === item.id && x.enabled)
-          return outcome({ tool: name, status: kept ? 'done' : 'unverified', what: item.label }, `Created "${item.label}": ${describeSchedule(item.time, item.repeat, item.nextAt)}. Watson must be running for it to happen.`)
+          return outcome({ tool: name, status: kept ? 'done' : 'unverified', what: item.label }, `Created "${item.label}": ${describeSchedule(item.time, item.repeat, item.nextAt, item.days)}. Watson must be running for it to happen.`)
         }
         if (a.action === 'delete') {
           const matches = automations.match(a.target ?? '')
@@ -2359,7 +2371,7 @@ export class Brain {
         }
         const list = automations.list()
         if (list.length) show()
-        return list.length ? list.map((x) => `${x.label}: ${describeSchedule(x.time, x.repeat, x.nextAt)}${x.enabled ? '' : ' (off)'}`).join('; ') : 'No automations yet.'
+        return list.length ? list.map((x) => `${x.label}: ${describeSchedule(x.time, x.repeat, x.nextAt, x.days)}${x.enabled ? '' : ' (off)'}`).join('; ') : 'No automations yet.'
       }
       case 'timer': {
         const t = TimerInput.parse(input)

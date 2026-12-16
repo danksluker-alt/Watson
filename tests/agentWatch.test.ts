@@ -65,3 +65,10 @@ test('"stop Skydive" and friends pick who to stop; a bare stop or a timer never 
   assert.equal(matchStopWatch('stop the timer', [sky]), null)
   assert.equal(matchStopWatch('stop Skydive', []), null)
 })
+
+test('a normal chat titled like control never lights the watch; the same words on a floating window do', () => {
+  assert.equal(controls(win({ title: 'Agent mode setup' })), false)
+  assert.equal(controls(win({ title: 'Staying in control of stress' })), false)
+  assert.equal(controls(win({ title: 'Agent mode', layer: 3 })), true)
+  assert.equal(controls(win({ title: 'Skydive · booking a table' })), true)
+})

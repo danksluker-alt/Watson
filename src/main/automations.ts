@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AutomationAction, AutomationItem, AutomationRepeat } from '@shared/types'
-import { nextRun } from '@shared/schedule'
+import { cleanDays, nextRun, volumeLevel } from '@shared/schedule'
 
 const MAX = 30
 const file = () => path.join(app.getPath('userData'), 'automations.json')
@@ -60,14 +60,18 @@ export class Automations extends EventEmitter {
       // Up to 2 minutes late still runs (the timer takes it); only later ones move on.
       if (a.enabled && Date.now() - a.nextAt > 120_000) {
         // A message you approved for that time, or a request to ask then, never goes silently: you're told it didn't.
-        if (a.action === 'send' || a.action === 'ask') {
+        // (Only one-offs: a daily ask missed while the lid was closed would otherwise tell you so every single day.)
+        if ((a.action === 'send' || a.action === 'ask') && a.repeat === 'once') {
           // At startup nobody listens yet: kept for `takeMissed`.
           if (this.listenerCount('missed')) this.emit('missed', { ...a })
           else this.missedEarly.push({ ...a })
         }
-        const n = a.repeat === 'once' ? null : nextRun(a.time, a.repeat, Date.now())
+        const n = a.repeat === 'once' ? null : nextRun(a.time, a.repeat, Date.now(), undefined, a.days)
         if (n) a.nextAt = n
-        else a.enabled = false
+        else {
+          a.enabled = false
+          a.missedAt = Date.now()
+        }
       }
       this.schedule(a)
     }
@@ -83,20 +87,24 @@ export class Automations extends EventEmitter {
     return [...this.items].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextAt - b.nextAt)
   }
 
-  add(a: { action: AutomationAction; value?: string; time: string; date?: string; repeat: AutomationRepeat; label?: string }): AutomationItem {
+  add(a: { action: AutomationAction; value?: string; time: string; date?: string; repeat: AutomationRepeat; days?: number[]; label?: string }): AutomationItem {
     if (this.items.length >= MAX) throw new Error(`You already have ${MAX} automations. Delete some in the dashboard first.`)
-    const next = nextRun(a.time, a.repeat, Date.now(), a.date)
+    const days = a.repeat === 'days' ? cleanDays(a.days) : undefined
+    if (a.repeat === 'days' && !days?.length) throw new Error('Say which days of the week it should run.')
+    const next = nextRun(a.time, a.repeat, Date.now(), a.date, days)
     if (!next) throw new Error("I couldn't understand that time. Use a time like 23:00, and a date in the future for a one-off.")
+    if (a.action === 'volume' && volumeLevel(a.value) === undefined) throw new Error('Say the volume as a number from 0 to 100.')
     if (['open_app', 'quit_app', 'announce', 'ask', 'send', 'capture'].includes(a.action) && !a.value?.trim()) throw new Error(a.action === 'ask' ? 'Say what Watson should do then.' : 'That automation needs an app name or the words to say.')
     const item: AutomationItem = {
       id: newId(),
       label: a.label?.trim() || ACTION_LABEL[a.action] + (a.value && a.action !== 'announce' && a.action !== 'ask' && a.action !== 'send' && a.action !== 'capture' ? ` ${a.value}` : ''),
       action: a.action,
-      value: a.value?.trim() || undefined,
+      value: a.action === 'volume' ? String(volumeLevel(a.value)) : a.value?.trim() || undefined,
       time: a.time,
       // A one-off remembers its day, so a missed one is never moved to the next day.
       date: a.repeat === 'once' ? (a.date ?? localDate(next)) : undefined,
       repeat: a.repeat,
+      ...(days ? { days } : {}),
       enabled: true,
       nextAt: next,
       createdAt: Date.now(),
@@ -132,17 +140,25 @@ export class Automations extends EventEmitter {
     return gone
   }
 
-  setEnabled(id: string, enabled: boolean) {
+  /** On or off. A one-off whose time has passed can't come back on: the reason says so (undefined = done). */
+  setEnabled(id: string, enabled: boolean): string | undefined {
     const a = this.items.find((x) => x.id === id)
-    if (!a) return
+    if (!a) return 'That automation is gone.'
+    let why: string | undefined
     a.enabled = enabled
     if (enabled && a.nextAt <= Date.now()) {
-      const n = nextRun(a.time, a.repeat, Date.now(), a.date)
-      if (!n) a.enabled = false
-      else a.nextAt = n
+      const n = nextRun(a.time, a.repeat, Date.now(), a.date, a.days)
+      if (!n) {
+        a.enabled = false
+        why = 'Its time has passed. Make a new one for another day.'
+      } else {
+        a.nextAt = n
+        delete a.missedAt
+      }
     }
     this.schedule(a)
     this.changed()
+    return why
   }
 
   private schedule(a: AutomationItem) {
@@ -161,7 +177,7 @@ export class Automations extends EventEmitter {
           return this.resume()
         }
         a.lastRunAt = Date.now()
-        const n = a.repeat === 'once' ? null : nextRun(a.time, a.repeat, Date.now() + 1000)
+        const n = a.repeat === 'once' ? null : nextRun(a.time, a.repeat, Date.now() + 1000, undefined, a.days)
         if (n) a.nextAt = n
         else a.enabled = false
         this.schedule(a)

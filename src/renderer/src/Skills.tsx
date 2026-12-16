@@ -91,7 +91,8 @@ export function SkillsPage({ s, seed }: { s: UIState | null; seed?: SkillSeed | 
   const [agentFilter, setAgentFilter] = useState<string>('all')
   const [open, setOpen] = useState<string | null>(null)
   const [editing, setEditing] = useState<Draft | null>(null)
-  const agents = (s?.handTo ?? []).filter((a) => !a.mode)
+  // Every AI you hand work to, Claude Duet included (skills link to these ids; your personal agents use them too).
+  const agents = s?.handTo ?? []
 
   const load = () => void window.watson.skillsList().then(setRows)
   useEffect(() => {

@@ -323,7 +323,7 @@ function Exchange({ j, name }: { j: RoomJob; name: string }) {
             <button
               className="ag-more ag-skill-from"
               title="Save how you asked for this as a skill, to use again with any AI"
-              onClick={() => window.dispatchEvent(new CustomEvent('watson:skill-from', { detail: { idea: j.prompt, agent: name } }))}
+              onClick={() => window.watson.skillFrom(j.prompt, name)}
             >
               Make it a skill
             </button>
@@ -908,7 +908,7 @@ function Computer({
                   ref={box}
                   rows={2}
                   value={text}
-                  placeholder={d.enabled ? `Message ${d.name} · ${target.label}` : `${d.name} is turned off in Settings → AI apps`}
+                  placeholder={d.enabled ? `Message ${d.name} · ${target.label}` : `${d.name} is turned off in Settings → Your agents`}
                   title={d.enabled ? `Goes to ${d.name} in ${target.label}. Enter sends, Shift-Enter adds a line.` : undefined}
                   disabled={!d.enabled}
                   aria-label={`Message ${d.name}`}
@@ -1076,10 +1076,14 @@ export function ComputerWindow({ deskId }: { deskId: string }) {
   useEffect(() => {
     if (d) document.title = `${d.name}’s computer`
   }, [d?.name])
-  // That AI was taken off the team while its window was open: nothing to show, so the window goes.
+  // A desk that's only there for a while (a coding session, an agent driving the Mac, something that worked today) can
+  // leave the room: the window keeps showing it. Only an AI taken off the team closes its window.
+  const kept = useRef<Desk | null>(null)
+  if (d) kept.current = d
+  const shown = d ?? kept.current
   useEffect(() => {
-    if (s && agents.length && !d) window.close()
-  }, [s, agents.length, d])
-  if (!s || !d) return <div className="ag-window-empty" />
-  return <Computer windowed d={d} agent={agents.find((a) => a.id === d.id)} jobs={allJobs} s={s} onClose={() => window.close()} closing={false} now={now} role={roles[d.id]} mine={mine} />
+    if (s && agents.length && !d && !agents.some((a) => a.id === deskId)) window.close()
+  }, [s, agents, d, deskId])
+  if (!s || !shown) return <div className="ag-window-empty" />
+  return <Computer windowed d={shown} agent={agents.find((a) => a.id === shown.id)} jobs={allJobs} s={s} onClose={() => window.close()} closing={false} now={now} role={roles[shown.id]} mine={mine} />
 }
