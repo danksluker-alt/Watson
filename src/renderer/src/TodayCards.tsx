@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Block, DashKind, DashTile, DelegationData, HistoryData, MailMessage, TileSize, UIState } from '@shared/types'
 import type { Mode } from '@shared/modes'
 import { dueLabel, widgetTitle, type Moment, type TodayCard } from '@shared/today'
-import { desks, lookOf } from '@shared/agentRoom'
+import { desks, drivingFrom, lookOf } from '@shared/agentRoom'
 import { AgentMark, STATUS } from './widgets/Delegation'
 import { TileActions, TileBody } from './widgets/DashTile'
 import { Orb } from './components/Orb'
@@ -926,6 +926,7 @@ export function AgentsCard({ s, h, onOpen }: { s: UIState | null; h: HistoryData
   const team = desks(agents, h.jobs, Date.now(), new Set((s?.asks ?? []).filter((a) => a.state === 'open').map((a) => a.agentId)), s?.jobs ?? [], {
     musicPlaying: Boolean(s?.nowPlaying?.playing),
     coding: s?.coding?.sessions,
+    driving: drivingFrom(s?.watch?.list),
   }).slice(0, 5)
   const working = team.filter((d) => d.pose !== 'idle' && d.pose !== 'cheer').length
   return (

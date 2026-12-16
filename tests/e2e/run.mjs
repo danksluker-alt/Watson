@@ -3689,6 +3689,21 @@ await scenario('Watch light: an agent driving the Mac glows violet with a Stop; 
   await overlay.waitForSelector('.island:has-text("still going")', { timeout: 8000 })
   await helper('/agentWindows', { list: [] })
   await until(async () => !(await overlay.evaluate(() => window.watson.getState())).watch || null, 7000)
+  // Skydive again: its desk in the AI agents room works ("Using your Mac"), and typing "stop Skydive" stops it with no
+  // model call.
+  await helper('/agentWindows', { list: [sky] })
+  await overlay.waitForSelector('.pill-watch-stop', { timeout: 5000 })
+  const home = await openHome()
+  try {
+    await goTab(home, 'AI agents')
+    await home.waitForSelector('.desk[data-agent="chatgpt"]:has-text("Using your Mac")', { timeout: 5000 })
+  } finally {
+    await home.close().catch(() => {})
+  }
+  const stops = (await helper('/state')).agentStops.length
+  await overlay.evaluate(() => window.watson.ask('stop Skydive'))
+  await until(async () => (await helper('/state')).agentStops.length > stops || null, 5000)
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).watch || null, 7000)
 })
 
 await scenario('Reminder heads-ups: a note before a reminder is due, kept on the Notifications page, gone once it is done', async () => {

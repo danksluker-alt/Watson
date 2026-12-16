@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 // Watson used, and the ones its app lists), each request as a conversation, Watson's short take,
 // estimated tokens, and one box to message it in the chat you're looking at or a new one.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { chatGroups, deskJobs, desks, formatTokens, jobTokens, lookOf, type CodingWork, type Desk, type RoomJob } from '@shared/agentRoom'
+import { chatGroups, deskJobs, desks, drivingFrom, formatTokens, jobTokens, lookOf, type CodingWork, type Desk, type RoomJob } from '@shared/agentRoom'
 import type { HistoryData, UIState } from '@shared/types'
 import { AgentMark } from './components/AgentMark'
 import { Markdown } from './components/Markdown'
@@ -948,16 +948,18 @@ export function AgentRoom({ h, s }: { h: HistoryData; s: UIState | null }) {
   const agents = s?.handTo?.length ? s.handTo : (s?.agents ?? [])
   const musicPlaying = Boolean(s?.nowPlaying?.playing)
   const hidden = s?.hiddenDesks
+  const driving = useMemo(() => drivingFrom(s?.watch?.list), [s?.watch?.list])
   const room = useMemo(
     () =>
       visibleDesks(
         desks(agents, h.jobs, now, asking, s?.jobs ?? [], {
           musicPlaying,
           coding,
+          driving,
         }),
         hidden ?? [],
       ),
-    [agents, h.jobs, now, asking, s?.jobs, musicPlaying, coding, hidden],
+    [agents, h.jobs, now, asking, s?.jobs, musicPlaying, coding, hidden, driving],
   )
   const [teamOpen, setTeamOpen] = useState(false)
   const closeTeam = useCallback(() => setTeamOpen(false), [])
@@ -1054,7 +1056,7 @@ export function ComputerWindow({ deskId }: { deskId: string }) {
   const coding = s?.coding?.sessions
   const now = useNow(true)
   const agents = s?.handTo?.length ? s.handTo : (s?.agents ?? [])
-  const room = useMemo(() => desks(agents, h.jobs, now, asking, s?.jobs ?? [], { musicPlaying: Boolean(s?.nowPlaying?.playing), coding }), [agents, h.jobs, now, asking, s?.jobs, s?.nowPlaying?.playing, coding])
+  const room = useMemo(() => desks(agents, h.jobs, now, asking, s?.jobs ?? [], { musicPlaying: Boolean(s?.nowPlaying?.playing), coding, driving: drivingFrom(s?.watch?.list) }), [agents, h.jobs, now, asking, s?.jobs, s?.nowPlaying?.playing, coding, s?.watch?.list])
   const d = room.find((x) => x.id === deskId)
   const [roles, setRoles] = useState<Record<string, AgentRole>>({})
   useEffect(() => {

@@ -371,7 +371,7 @@ export type SetupStep = {
   /** A line under the question. */
   note?: string
   /** The first card's feature tiles. */
-  features?: { icon: 'mic' | 'agents' | 'calendar' | 'screen'; title: string; sub: string }[]
+  features?: { icon: 'mic' | 'agents' | 'reach' | 'control' | 'calendar' | 'screen'; title: string; sub: string }[]
   /** The permissions screen: a row per permission, live (on, or waiting for System Settings after Allow). */
   perms?: { id: string; name: string; usedFor: string; on: boolean; waiting: boolean; restart?: boolean }[]
   /** The music step offers Connect Spotify. */

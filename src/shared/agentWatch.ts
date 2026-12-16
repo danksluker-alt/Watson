@@ -11,17 +11,17 @@
 import { privateScreen } from './freeAnswer.ts'
 
 /** Apps that can drive the Mac today. `mark` = the logo AgentMark draws. */
-export const CONTROLLER_APPS: { bundleId: string; name: string; mark: string }[] = [
-  { bundleId: 'com.openai.chat', name: 'ChatGPT', mark: 'ChatGPT' },
-  { bundleId: 'com.openai.codex', name: 'Codex', mark: 'ChatGPT' },
-  { bundleId: 'com.openai.atlas', name: 'ChatGPT Atlas', mark: 'ChatGPT' },
-  { bundleId: 'com.anthropic.claudefordesktop', name: 'Claude', mark: 'Claude' },
-  { bundleId: 'com.anysphere.sand', name: 'Grok Bot', mark: 'Grok Bot' },
-  { bundleId: 'ai.x.grok', name: 'Grok', mark: 'Grok' },
-  { bundleId: 'ai.perplexity.comet', name: 'Comet', mark: 'Perplexity' },
-  { bundleId: 'ai.perplexity.mac', name: 'Perplexity', mark: 'Perplexity' },
-  { bundleId: 'com.google.GeminiMacOS', name: 'Gemini', mark: 'Gemini' },
-  { bundleId: 'com.microsoft.copilot-mac', name: 'Copilot', mark: 'Copilot' },
+export const CONTROLLER_APPS: { bundleId: string; desk: string; name: string; mark: string }[] = [
+  { bundleId: 'com.openai.chat', desk: 'chatgpt', name: 'ChatGPT', mark: 'ChatGPT' },
+  { bundleId: 'com.openai.codex', desk: 'chatgpt', name: 'Codex', mark: 'ChatGPT' },
+  { bundleId: 'com.openai.atlas', desk: 'chatgpt', name: 'ChatGPT Atlas', mark: 'ChatGPT' },
+  { bundleId: 'com.anthropic.claudefordesktop', desk: 'claude-duet', name: 'Claude', mark: 'Claude' },
+  { bundleId: 'com.anysphere.sand', desk: 'grok', name: 'Grok Bot', mark: 'Grok Bot' },
+  { bundleId: 'ai.x.grok', desk: 'grok', name: 'Grok', mark: 'Grok' },
+  { bundleId: 'ai.perplexity.comet', desk: 'perplexity', name: 'Comet', mark: 'Perplexity' },
+  { bundleId: 'ai.perplexity.mac', desk: 'perplexity', name: 'Perplexity', mark: 'Perplexity' },
+  { bundleId: 'com.google.GeminiMacOS', desk: 'gemini', name: 'Gemini', mark: 'Gemini' },
+  { bundleId: 'com.microsoft.copilot-mac', desk: 'copilot', name: 'Copilot', mark: 'Copilot' },
 ]
 export const CONTROLLER_IDS = CONTROLLER_APPS.map((a) => a.bundleId)
 
@@ -47,6 +47,8 @@ export type Watcher = {
   mark: string
   source: 'app' | 'coding'
   bundleId?: string
+  /** Its desk in the AI agents room (an AI app's desk id). */
+  desk?: string
   since: number
 }
 
@@ -60,7 +62,7 @@ export function appWatchers(windows: AgentWindow[], since: (id: string) => numbe
     const id = `app:${w.bundleId}`
     // Skydive is the ChatGPT app's way of driving the Mac: when ChatGPT is in control, it's Skydive.
     const name = w.bundleId === 'com.openai.chat' ? 'Skydive' : known.name
-    if (!out.has(id)) out.set(id, { id, name, mark: known.mark, source: 'app', bundleId: w.bundleId, since: since(id) })
+    if (!out.has(id)) out.set(id, { id, name, mark: known.mark, source: 'app', bundleId: w.bundleId, desk: known.desk, since: since(id) })
   }
   return [...out.values()]
 }
@@ -90,3 +92,19 @@ export function watchLine(list: Watcher[]): string {
 
 /** Same people, same order: nothing to publish. */
 export const sameWatchers = (a: Watcher[], b: Watcher[]) => a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name)
+
+/**
+ * "Stop Skydive", "stop the agent", "take back control", "stop ChatGPT": said or typed while an agent drives the Mac,
+ * which one to stop (null = these words aren't about it). A bare "stop" isn't enough (timers and music use it too),
+ * except "stop it" / "stop that" while only one agent is driving.
+ */
+export function matchStopWatch(text: string, list: readonly Watcher[]): Watcher | null {
+  if (!list.length) return null
+  const t = text.toLowerCase().replace(/[.!?,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(hey watson |watson |please |ok |okay )+/, '').replace(/( now| please)+$/, '')
+  if (/^(take (back )?control|take over|i'?ll take (it )?from here|let me take over)$/.test(t)) return list[0]
+  const m = /^(stop|end|cancel|halt|kill|pause) (.+)$/.exec(t)
+  if (!m) return null
+  const who = m[2].replace(/^(the |that |this )/, '')
+  if (/^(it|that|this)$/.test(m[2]) || /^(agent|ai|computer use|controlling( my (mac|computer))?|using my (mac|computer))$/.test(who)) return list.length === 1 || !/^(it|that|this)$/.test(m[2]) ? list[0] : null
+  return list.find((w) => who === w.name.toLowerCase() || who === w.mark.toLowerCase() || (w.bundleId === 'com.openai.chat' && who === 'chatgpt')) ?? null
+}

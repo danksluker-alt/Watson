@@ -71,7 +71,7 @@ import { agentSignedIn, downloads as agentDownloads, PartnerPanel, type PartnerN
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
-import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, privateWhileWatched, sameWatchers, type AgentWindow, type Watcher } from '@shared/agentWatch'
+import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, matchStopWatch, privateWhileWatched, sameWatchers, type AgentWindow, type Watcher } from '@shared/agentWatch'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
@@ -793,6 +793,12 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
     history.addTurn({ mode, you: text, watson: said, ...(panel ? { title: panel.title, blocks: panel.blocks } : {}) })
     if (mode === 'voice') speakText(said)
     return true
+  }
+  // "Stop Skydive" / "take back control" while an agent drives the Mac: the watch light's Stop, no model call.
+  const stopWho = matchStopWatch(text, store.state.watch?.list ?? [])
+  if (stopWho) {
+    void stopWatcher(stopWho.id)
+    return done(`Stopping ${stopWho.name}.`, null)
   }
   // "Try again" right after something failed: that same thing again, never a guess from the conversation.
   if (lastFailed && Date.now() - lastFailed.at < 20 * 60_000 && isRetry(text)) {
@@ -4694,6 +4700,8 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
   // Live talk is a conversation: what's said there may use the quick, no-model paths too (a timer, "pause the music",
   // a sum, a routine, a mode), the same as a request made with the key. Only free answers stay for prompted requests.
   const local = !unprompted || liveTalk
+  // "Stop Skydive" while an agent drives the Mac wins over everything, even a mode or a card.
+  if (local && matchStopWatch(text, store.state.watch?.list ?? []) && quickAction(text, mode)) return
   // "Start Study Buddy", "stop the mode": switched here, no API call.
   if (!store.state.confirm) {
     const mc = matchModeCommand(text, modes.list())

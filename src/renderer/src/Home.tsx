@@ -988,7 +988,7 @@ export function HomePage() {
               ) : (
                 <div className="home-empty first-chat">
                   <Orb phase="idle" size={48} />
-                  <p className="first-chat-line">Talk or type to Watson. Everything you ask, and what your AIs answer, stays here.</p>
+                  <p className="first-chat-line">Ask Watson or your agents. What you ask and what they answer stays here.</p>
                   <p>
                     {hotkeyKeys.map((k) => (
                       <kbd key={k}>{k}</kbd>

@@ -98,7 +98,7 @@ export function ToolPage({ s, tab }: { s: UIState; tab: ToolPageKey }) {
 
 /** Today's widget grid (HomeTab below): up to 8 widgets, edit to move, add, remove and resize them. */
 export function HomeCards({ s }: { s: UIState }) {
-  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [])} />
+  return <HomeTab s={s} ai={aiItems(s.jobs, s.coding?.sessions ?? [], s.watch?.list ?? [])} />
 }
 
 function MusicCard({ s, span = 1 }: { s: UIState; span?: 1 | 2 }) {

@@ -38,6 +38,8 @@ export type RoomContext = {
   musicPlaying?: boolean
   /** Coding agents you run yourself (Claude Code, Codex…): their work shows at that AI's desk. */
   coding?: CodingWork[]
+  /** Agents driving the Mac right now (the watch light): desk id → what it's called ("Skydive"). */
+  driving?: Record<string, string>
 }
 
 /** A coding agent's session as the room sees it (UIState.coding.sessions). */
@@ -85,6 +87,8 @@ export type Desk = {
   coding?: CodingWork[]
   /** The pose comes from a coding session, not a Watson hand-off. */
   fromCoding?: boolean
+  /** It's using your Mac right now (the watch light): the name it goes by ("Skydive"). */
+  driving?: string
 }
 
 /** The ones the owner uses most get the front desks; everything else follows by name. */
@@ -211,7 +215,8 @@ export function activityCaption(a: Activity, today = 0): string {
 }
 
 /** The line over a desk: the pose's word, made to fit the moment (a race, a long think, a busy day). */
-export function deskCaption(d: Pick<Desk, 'pose' | 'job' | 'today' | 'activity' | 'fromCoding'>, now: number, rivals: string[] = []): string {
+export function deskCaption(d: Pick<Desk, 'pose' | 'job' | 'today' | 'activity' | 'fromCoding' | 'driving'>, now: number, rivals: string[] = []): string {
+  if (d.driving) return 'Using your Mac'
   if (d.pose === 'idle') return d.activity ? activityCaption(d.activity, d.today) : ''
   if (d.fromCoding) return d.pose === 'cheer' ? 'Done!' : d.pose === 'thinking' ? 'Thinking…' : 'Coding…'
   const j = d.job
@@ -235,6 +240,7 @@ export function desks(agents: { id: string; name: string }[], jobs: RoomJob[], n
     return byId.get(id)!
   }
   for (const a of agents) add(a.id, a.name, true)
+  for (const id of Object.keys(ctx.driving ?? {})) add(id, ctx.driving![id] === 'Skydive' ? 'ChatGPT' : ctx.driving![id], false)
   const latest = new Map<string, RoomJob>()
   const merged = new Map<string, RoomJob>()
   for (const j of jobs) merged.set(j.jobId, j)
@@ -276,6 +282,12 @@ export function desks(agents: { id: string; name: string }[], jobs: RoomJob[], n
         d.pose = 'cheer'
         d.fromCoding = true
       }
+    }
+    // Driving the Mac (Skydive, Claude's agent…) beats everything but a question waiting for you.
+    const driver = ctx.driving?.[d.id]
+    if (driver && d.pose !== 'asking') {
+      d.pose = 'typing'
+      d.driving = driver
     }
     if (d.pose === 'idle') d.activity = idleActivity(d, now, ctx)
   }
@@ -357,4 +369,11 @@ export function chatWorthShowing(chat: string | undefined, prompt: string): bool
   if (!c) return false
   const p = words(prompt)
   return !(p.startsWith(c) || c.startsWith(p.slice(0, Math.max(12, c.length))))
+}
+
+/** The watch light's list as the room sees it: desk id → the name it goes by ("Skydive"). */
+export function drivingFrom(list: readonly { desk?: string; name: string }[] | undefined): Record<string, string> | undefined {
+  const out: Record<string, string> = {}
+  for (const w of list ?? []) if (w.desk) out[w.desk] = w.name
+  return Object.keys(out).length ? out : undefined
 }

@@ -140,7 +140,7 @@ export const filterAlerts = (list: ToolboxAlert[], source: string) => (source ==
 export type AiItem = {
   key: string
   /** A hand-off Watson started (it can be stopped) or one of your own coding sessions (never stopped from here). */
-  kind: 'handoff' | 'coding'
+  kind: 'handoff' | 'coding' | 'watch'
   agent: string
   /** What AgentMark draws (Codex → ChatGPT's mark). */
   mark: string
@@ -169,9 +169,10 @@ function lastLine(reply?: string): string | undefined {
   return lines.length ? oneLine(lines[lines.length - 1], 90) : undefined
 }
 
-/** Live hand-offs first (newest first), then your coding sessions that are working. */
-export function aiItems(jobs: JobIn[], sessions: SessionIn[]): AiItem[] {
+/** An agent driving your Mac (the watch light) first, then live hand-offs (newest first), then your coding sessions. */
+export function aiItems(jobs: JobIn[], sessions: SessionIn[], watching: readonly { id: string; name: string; mark: string; since: number }[] = []): AiItem[] {
   const out: AiItem[] = []
+  for (const w of watching) out.push({ key: `watch-${w.id}`, kind: 'watch', agent: w.name, mark: w.mark, task: 'Using your Mac', steps: ['Using your Mac'], startedAt: w.since })
   for (const j of [...jobs].reverse()) {
     if (!LIVE.includes(j.status)) continue
     const steps = ['Sent by Watson', JOB_STEP[j.status] ?? j.status]

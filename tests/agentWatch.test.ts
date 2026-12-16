@@ -49,3 +49,19 @@ test('a private app in front while an agent watches is a warning; with nobody wa
   assert.equal(privateWhileWatched({ bundleId: 'com.apple.TextEdit', app: 'TextEdit' }, w), undefined)
   assert.equal(privateWhileWatched({ bundleId: 'com.1password.1password', app: '1Password' }, []), undefined)
 })
+
+test('"stop Skydive" and friends pick who to stop; a bare stop or a timer never does', async () => {
+  const { matchStopWatch } = await import('../src/shared/agentWatch.ts')
+  const sky = { id: 'app:com.openai.chat', name: 'Skydive', mark: 'ChatGPT', source: 'app' as const, bundleId: 'com.openai.chat', since: 0 }
+  const claude = { id: 'app:com.anthropic.claudefordesktop', name: 'Claude', mark: 'Claude', source: 'app' as const, bundleId: 'com.anthropic.claudefordesktop', since: 0 }
+  assert.equal(matchStopWatch('Stop Skydive', [sky])?.id, sky.id)
+  assert.equal(matchStopWatch('stop chatgpt please', [sky, claude])?.id, sky.id)
+  assert.equal(matchStopWatch('Hey Watson, stop Claude.', [sky, claude])?.id, claude.id)
+  assert.equal(matchStopWatch('stop the agent', [sky])?.id, sky.id)
+  assert.equal(matchStopWatch('take back control', [sky])?.id, sky.id)
+  assert.equal(matchStopWatch('stop it', [sky])?.id, sky.id)
+  assert.equal(matchStopWatch('stop it', [sky, claude]), null)
+  assert.equal(matchStopWatch('stop', [sky]), null)
+  assert.equal(matchStopWatch('stop the timer', [sky]), null)
+  assert.equal(matchStopWatch('stop Skydive', []), null)
+})

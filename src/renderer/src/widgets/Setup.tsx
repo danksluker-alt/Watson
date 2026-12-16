@@ -2,7 +2,7 @@
 // there is no skipping: the way on is to pick (or type) an answer.
 import { useEffect, useState } from 'react'
 import type { NeuralStatus, SetupStep } from '@shared/types'
-import { Bubble, Calendar, Check, Hand, Location, Mic, Monitor, Play } from '../components/Icons'
+import { Bubble, Calendar, Check, Hand, Location, Mic, Monitor, Paperclip, Play, StopSquare } from '../components/Icons'
 import { SpotifyConnect } from './SpotifyConnect'
 import { Mascot } from '../components/Mascot'
 import { AgentMark } from '../components/AgentMark'
@@ -20,6 +20,8 @@ const PERM_ICON: Record<string, React.ReactNode> = {
 const FEATURE_ICON: Record<string, React.ReactNode> = {
   mic: <Mic size={15} />,
   agents: <Bubble size={15} />,
+  reach: <Paperclip size={15} />,
+  control: <StopSquare size={15} />,
   calendar: <Calendar size={15} />,
   screen: <Monitor size={15} />,
 }

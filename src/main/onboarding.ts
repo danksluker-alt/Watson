@@ -62,11 +62,12 @@ const ROW_NAME: Record<PermStepId, string> = {
 }
 
 /** What Watson can do, on the first card (Watson's own words; four at most). */
+// Watson's four jobs (the mission in CLAUDE.md), one tile each.
 const FEATURES: NonNullable<SetupStep['features']> = [
-  { icon: 'mic', title: 'Talk or type', sub: 'Ask anything, dictate anywhere' },
-  { icon: 'agents', title: 'Your AIs', sub: 'Hands requests to Claude, ChatGPT…' },
-  { icon: 'calendar', title: 'Your day', sub: 'Calendar, reminders, timers' },
-  { icon: 'screen', title: 'Your screen', sub: 'Questions about what you see' },
+  { icon: 'agents', title: 'See your agents', sub: 'Who’s working, who needs you' },
+  { icon: 'reach', title: 'Reach them anywhere', sub: 'From the notch: ask, call, drop a file' },
+  { icon: 'control', title: 'Stay in control', sub: 'A light while one uses your Mac, one Stop' },
+  { icon: 'calendar', title: 'Your day', sub: 'Song, weather, calendar, reminders' },
 ]
 
 /** The status fields one macOS request answers. */
