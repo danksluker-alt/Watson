@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceCharacter: 'watson',
   soundStyle: 'chirps',
   muted: false,
+  watchAgents: true,
   sounds: true,
   musicApp: 'spotify',
   mascot: true,

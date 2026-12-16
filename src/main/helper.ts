@@ -37,6 +37,7 @@ export type HelperEvent =
   | { ev: 'record.state'; state: 'downloading' | 'call-audio-lost' }
   /** Bluetooth headphones (AirPods…) just connected. */
   | { ev: 'accessory'; name: string; kind: string; battery?: number }
+  | { ev: 'agentWindows'; list: import('../shared/agentWatch').AgentWindow[]; front?: { bundleId?: string; app?: string; title?: string } }
   | { ev: 'nowPlaying'; app: string; state: string; title?: string; artist?: string }
   | { ev: 'calendarChanged' }
   /** How loud the recording is (0..1), ~12 a second while recording. */

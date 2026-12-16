@@ -472,7 +472,7 @@ export type Draft = { id: number; text: string; files?: import('./files').Attach
 
 /** Coding agents the user runs themselves (main/codingAgents.ts). */
 export type CodingView = {
-  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string }[]
+  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string; /** Its last computer-use step (the watch light). */ usingMac?: number }[]
   limits: Partial<Record<'claude' | 'codex', import('./codingAgents').PlanLimit[]>>
 }
 
@@ -590,6 +590,9 @@ export type UIState = {
   news?: { id: string; from: string; until: number } | null
   /** A notification on the pill for a few seconds (shared/notifyPolicy.ts decides): its place, who, the first words;
    *  `work` = a work chat while you're at work. */
+  /** The watch light: agents driving the Mac right now (shared/agentWatch.ts), a private app open meanwhile, and the result
+   * of the last Stop (`result`, shown a few seconds). */
+  watch?: { list: import('./agentWatch').Watcher[]; privateApp?: string; stopping?: string; result?: { text: string; ok: boolean; until: number } } | null
   alert?: { id: string; source: string; label: string; from: string; text: string; work: boolean; until: number } | null
   /** Bumped when a notification arrives or a place is muted (Today's card reloads). */
   alertsAt?: number
@@ -700,6 +703,8 @@ export type Settings = {
   soundStyle: 'chimes' | 'chirps'
   /** Watson's own voice is off (the Mac's sound isn't touched). */
   muted: boolean
+  /** The watch light: notice AI agents driving the Mac (on by default). */
+  watchAgents: boolean
   sounds: boolean
   musicApp: MusicApp
   /** Watson's face in the pill, the notch and the dashboard (Settings → Look). */
@@ -1104,6 +1109,8 @@ export type WatsonAPI = {
   /** Brings a put-away draft back. */
   openDraft: () => void
   setMuted: (muted: boolean) => void
+  /** The watch light's Stop: the agent driving the Mac (one id, or all). */
+  stopWatch: (id?: string) => void
   removeAutomation: (id: string) => void
   /** A new scheduled automation from the dashboard's form (checked in the main process). */
   addAutomation: (a: { action: AutomationAction; value?: string; time: string; repeat: AutomationRepeat; label?: string }) => Promise<{ ok: boolean; error?: string }>

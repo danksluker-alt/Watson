@@ -307,6 +307,7 @@ class CodingAgents {
         // Stopped to ask you something: the notch says so, and a tap opens the app where it runs.
         ...(waitingNow(s, now) ? { waiting: { question: withoutSecrets(s.waiting!.question), ...(s.waiting!.options ? { options: s.waiting!.options.map(withoutSecrets) } : {}), since: s.waiting!.since } } : {}),
         ...(s.app ? { app: s.app } : {}),
+        ...(s.usingMac ? { usingMac: s.usingMac } : {}),
       }))
     return { sessions, limits: { ...(this.limits.claude ? { claude: this.limits.claude } : {}), ...(this.limits.codex ? { codex: this.limits.codex } : {}) } }
   }
@@ -318,7 +319,9 @@ class CodingAgents {
     // Every new log line moves the last-activity time and the token counts: only a new minute or another thousand
     // tokens counts as a change, so the windows aren't refreshed twice a second while an agent works.
     const key = JSON.stringify(v, (k, val) =>
-      (k === 'lastAt' || k === 'at') && typeof val === 'number'
+      k === 'usingMac' && typeof val === 'number'
+        ? Math.floor(val / 15_000)
+        : (k === 'lastAt' || k === 'at') && typeof val === 'number'
         ? Math.floor(val / 60_000)
         : ['input', 'output', 'cacheRead', 'cacheWrite'].includes(k) && typeof val === 'number'
           ? Math.round(val / 1000)

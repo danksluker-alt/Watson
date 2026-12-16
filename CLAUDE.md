@@ -1,14 +1,28 @@
 # Watson — working notes
 
-- WATSON'S ROLE (the owner's strategy, Dec 15; read before adding features): Watson is NOT the main agent. He is (1) the
-  Mac operator (quick, exact, checkable work on this computer: apps, Calendar/Reminders/Notes/Messages, music, files,
-  timers, notifications, the screen), (2) the organizer (one place for the user's stuff and their AI chats: Conversation
-  feed, Library, Search everything) and (3) the keeper of the user's brain and skills, learned from every chat (with
-  Watson and with the agents: `digestTurns` reads agent posts too) and handed to the agents (`forAgent` in index.ts: a
-  personal agent's new chat gets linked/named skills via `withSkills` and `agentContext`'s "Context about me").
-  Thinking, research, writing, planning, homework/math and online accounts go to the user's agents (`connect_agent`);
-  never build a Watson copy of what Claude Duet, Grok Bot or ChatGPT already do. Watson-solves-it paths (math panel,
-  `ask_free`, `plan_week`, `mail_triage`/`mail_draft`) exist only for a user with no agents.
+- MISSION (the owner, Dec 16; read first, it decides what stays): **Watson is the notch for your AI agents.** Simple,
+  intuitive, nothing to learn. Four jobs, nothing else:
+  1. **See your agents**: who's working, who needs you, what they answered (notch notes, Conversation feed, AI agents room).
+  2. **Reach your agents from anywhere**: the notch's doors, ⌥-keys, voice calls, drop a file or screenshot on the notch.
+  3. **Keep you in control**: the watch light (an agent driving the Mac glows violet, one Stop; a private app = amber).
+  4. **Your day at a glance + your brain**: the dashboard (song, weather, calendar, reminders, agents at work) and the
+     brain/skills learned from every chat and handed to every agent (`forAgent`, `digestTurns`).
+  Agents (Skydive, Claude Duet, Grok Bot, ChatGPT, Codex) do the thinking and the computer control; Watson never copies
+  them. Watson doesn't talk (no voice of its own: sounds only); its own model paths remain only for someone with no
+  agents. New features must fit one of the four jobs, or they don't go in.
+- Watch light (`src/shared/agentWatch.ts`, pure + tests/agentWatch.test.ts): helper `AgentWatch` (`agents.watch {apps}`,
+  every 1.5 s, an `{ev:"agentWindows", list, front}` only on change) reports AI apps' floating windows (layer > 0) and
+  windows whose title says control; `controls()` = floating and ≥ 50 % of a screen, or such a title; ChatGPT in control
+  reads "Skydive". Coding sessions count for `CODING_WATCH_MS` after a computer-use step (`usesMac` → `usingMac`).
+  `syncWatch` (index.ts) → `UIState.watch` → pill tone `watch` (priority 97, never dismissable) with ■ (`stopWatch` →
+  `stopWatcher`: helper `agents.stop` presses the app's own Stop-like button, else Escape to that app only; checks the
+  overlay went, else brings the app forward and says so) and light mode `watch` (steady violet, nothing animates);
+  `privateWhileWatched` (front app per `privateScreen`) = amber warning. A hidden Watson comes down (`atRest`). Setting
+  `watchAgents`. CHECK ON THE MAC: helper `agents.windows` (read only) lists the windows while Skydive runs, to tune
+  `controls()`. Fake helper POST `/agentWindows {list, front, stubborn}`; e2e "Watch light: …".
+- Earlier role note (Dec 15): Thinking, research, writing, planning, homework/math and online accounts go to the user's
+  agents (`connect_agent`). Watson-solves-it paths (math panel, `ask_free`, `plan_week`, `mail_triage`/`mail_draft`) exist
+  only for a user with no agents.
 - Two halves: Electron/TypeScript (`src/`) and a Swift helper (`helper/WatsonHelper.swift`) that
   talk over stdin/stdout JSON lines. The helper's command list is the `handle()` switch; the TS
   side of the protocol is `src/main/helper.ts` (`HelperEvent`).

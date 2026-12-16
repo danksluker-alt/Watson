@@ -3670,6 +3670,38 @@ await scenario('Song in the notch, hovered: Watson’s face and the agents glide
   }
 }, { motion: true })
 
+await scenario('Watch light: an agent driving the Mac glows violet with a Stop; a private app warns; Stop ends it', async () => {
+  await reset()
+  const sky = { bundleId: 'com.openai.chat', app: 'ChatGPT', title: '', layer: 25, w: 1512, h: 982, screenW: 1512, screenH: 982 }
+  // ChatGPT's own small floating bar is not control.
+  await helper('/agentWindows', { list: [{ ...sky, layer: 3, w: 680, h: 60 }] })
+  await new Promise((r) => setTimeout(r, 600))
+  assert(!(await overlay.evaluate(() => window.watson.getState())).watch, 'a small floating bar counted as control')
+  // Skydive's overlay over the whole screen: the notch says so, with Stop, and glows violet.
+  await helper('/agentWindows', { list: [sky] })
+  await overlay.waitForSelector('.island:has-text("Skydive is using your Mac")', { timeout: 5000 })
+  await overlay.waitForSelector('.pill-watch-stop', { timeout: 3000 })
+  assert((await overlay.getAttribute('.island', 'data-light')) === 'watch', `light: ${await overlay.getAttribute('.island', 'data-light')}`)
+  await shot('195-watch-light')
+  // A password manager comes to the front meanwhile: a warning, amber.
+  await helper('/agentWindows', { list: [sky], front: { bundleId: 'com.1password.1password', app: '1Password' } })
+  await overlay.waitForSelector('.island:has-text("1Password is open")', { timeout: 5000 })
+  assert((await overlay.getAttribute('.island', 'data-light')) === 'approve', 'no amber light for a private app')
+  await shot('196-watch-private')
+  // Stop presses Skydive's own Stop; its overlay goes; the notch says so, then rests.
+  await overlay.click('.pill-watch-stop')
+  await overlay.waitForSelector('.island:has-text("Stopped Skydive")', { timeout: 6000 })
+  assert((await helper('/state')).agentStops.includes('com.openai.chat'), 'Stop never reached ChatGPT')
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).watch || null, 7000)
+  // An agent that doesn't stop: Watson says so and brings it forward.
+  await helper('/agentWindows', { list: [sky], stubborn: true })
+  await overlay.waitForSelector('.pill-watch-stop', { timeout: 5000 })
+  await overlay.click('.pill-watch-stop')
+  await overlay.waitForSelector('.island:has-text("still going")', { timeout: 8000 })
+  await helper('/agentWindows', { list: [] })
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).watch || null, 7000)
+})
+
 await scenario('Reminder heads-ups: a note before a reminder is due, kept on the Notifications page, gone once it is done', async () => {
   await reset()
   const pad = (n) => String(n).padStart(2, '0')

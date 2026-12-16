@@ -17,6 +17,7 @@ const LABEL: Record<LightMode, string> = {
   done: 'Done',
   error: 'Error',
   notice: 'Answer waiting',
+  watch: 'An agent is using your Mac',
 }
 // What the island says in each state, as in the app: listening, thinking and speaking are the wide bar.
 const PILL_TEXT: Partial<Record<LightMode, string>> = {
@@ -28,6 +29,7 @@ const PILL_TEXT: Partial<Record<LightMode, string>> = {
   done: 'Claude answered',
   notice: 'Claude answered · tap to hear',
   error: 'Couldn’t reach Claude',
+  watch: 'Skydive is using your Mac',
 }
 /** One-shot lights replay every few seconds in the preview. */
 const ONE_SHOT = new Set<LightMode>(['done', 'error', 'notice'])

@@ -2176,6 +2176,25 @@ enum AX {
         return ["pressed": true, "gone": gone]
     }
 
+    /// Stops an AI app that is driving the Mac (Skydive, Codex computer use…): presses its own Stop-like button,
+    /// else sends Escape to that app only (never to the app in front). Returns how.
+    static func stopAgent(bundleId: String) throws -> [String: Any] {
+        try requireTrust()
+        guard let pair = appElement(bundleId) else { throw fail(30, "That app isn't open.") }
+        for label in ["Stop", "Stop task", "Stop Skydive", "Stop agent", "End", "End session", "Take over", "Take control", "Interrupt", "Cancel", "Pause"] {
+            if let el = buttons(pair.1, label: label).last, AXUIElementPerformAction(el, kAXPressAction as CFString) == .success {
+                return ["how": "button", "label": label]
+            }
+        }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { throw fail(30, "That app isn't open.") }
+        let src = CGEventSource(stateID: .hidSystemState)
+        let down = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: true)
+        let up = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: false)
+        down?.postToPid(app.processIdentifier)
+        up?.postToPid(app.processIdentifier)
+        return ["how": "escape"]
+    }
+
     /// Puts a file into the agent's open Open dialog: Go to Folder (⇧⌘G), the path, Return, then Open.
     static func fillFileDialog(bundleId: String, path: String) throws -> [String: Any] {
         try requireTrust()
@@ -4827,6 +4846,19 @@ func handle(_ msg: [String: Any]) {
                 reply(id, data: data)
             } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
+    case "agents.watch":
+        // The watch light: which AI apps to keep an eye on (empty = off).
+        AgentWatch.set(msg["apps"] as? [String] ?? [])
+        reply(id)
+    case "agents.windows":
+        // Read only, for checking on a real Mac: every on-screen window of the AI apps (layer, size, title).
+        reply(id, data: ["windows": AgentWatch.windows(all: true)])
+    case "agents.stop":
+        // Stops an AI app driving the Mac: its own Stop button, else Escape sent to that app only.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async {
+            do { reply(id, data: try AX.stopAgent(bundleId: bundleId)) } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
     case "ax.press":
         // Presses one of an agent's own buttons by its exact label (an approval the user picked in Watson).
         let bundleId = msg["bundleId"] as? String ?? ""
@@ -5743,6 +5775,78 @@ enum Rest {
         log("Idle work \(now ? "resting" : "back")")
     }
 }
+
+/// The watch light: AI apps' on-screen windows (which floats, how big, its title) and the app in front, so Watson can
+/// tell when an agent is driving the Mac and when a private app is open meanwhile. Only the apps Watson names are looked
+/// at; titles stay in memory (never logged). Every 1.5 s while on; an event only when something changed.
+enum AgentWatch {
+    static var apps: Set<String> = []
+    static var timer: Timer?
+    static var last = ""
+
+    static func set(_ list: [String]) {
+        apps = Set(list)
+        timer?.invalidate()
+        timer = nil
+        last = ""
+        guard !apps.isEmpty else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in tick() }
+        timer?.tolerance = 0.5
+        tick()
+    }
+
+    /// Windows of the watched apps, front to back (all layers when `all`, for the read-only diagnostic).
+    static func windows(all: Bool) -> [[String: Any]] {
+        let running = NSWorkspace.shared.runningApplications
+        var bundleOf: [Int32: (String, String)] = [:]
+        for a in running { if let b = a.bundleIdentifier, apps.contains(b) || all && CONTROLLER_FALLBACK.contains(b) { bundleOf[a.processIdentifier] = (b, a.localizedName ?? b) } }
+        guard !bundleOf.isEmpty else { return [] }
+        let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        var out: [[String: Any]] = []
+        for w in info {
+            guard let pid = w[kCGWindowOwnerPID as String] as? Int32, let owner = bundleOf[pid],
+                  let b = w[kCGWindowBounds as String] as? [String: Any], let bw = b["Width"] as? Double, let bh = b["Height"] as? Double else { continue }
+            let (bid, name) = owner
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            let title = w[kCGWindowName as String] as? String ?? ""
+            // A normal window counts only when its title says the app is in control (its chat window never does).
+            if !all && layer <= 0 && !saysControl(title) { continue }
+            let bx = b["X"] as? Double ?? 0, by = b["Y"] as? Double ?? 0
+            let mid = NSPoint(x: bx + bw / 2, y: by + bh / 2)
+            let screen = NSScreen.screens.first { s in
+                let f = s.frame
+                let top = (NSScreen.screens.first?.frame.maxY ?? f.maxY) - f.maxY
+                return mid.x >= f.minX && mid.x <= f.maxX && mid.y >= top && mid.y <= top + f.height
+            } ?? NSScreen.main
+            out.append(["bundleId": bid, "app": name, "title": title, "layer": layer,
+                        "w": Int(bw), "h": Int(bh), "screenW": Int(screen?.frame.width ?? 1), "screenH": Int(screen?.frame.height ?? 1)])
+            if out.count >= 24 { break }
+        }
+        return out
+    }
+
+    static func saysControl(_ title: String) -> Bool {
+        let t = title.lowercased()
+        return ["skydive", "computer use", "using your computer", "using your mac", "taking control", "in control", "agent mode", "controlling"].contains { t.contains($0) }
+    }
+
+    static func tick() {
+        let list = windows(all: false)
+        let front = NSWorkspace.shared.frontmostApplication
+        var frontEv: [String: Any] = ["bundleId": front?.bundleIdentifier ?? "", "app": front?.localizedName ?? ""]
+        // The front app's front window title (a bank in a browser tab): only while an AI window is up.
+        if !list.isEmpty, let pid = front?.processIdentifier {
+            let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+            if let t = info.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 })?[kCGWindowName as String] as? String { frontEv["title"] = t }
+        }
+        let sig = "\(list.map { "\($0["bundleId"]!)|\($0["layer"]!)|\($0["title"]!)|\(($0["w"] as! Int) / 40)x\(($0["h"] as! Int) / 40)" })|\(list.isEmpty ? "" : "\(frontEv["bundleId"]!)|\(frontEv["title"] ?? "")")"
+        guard sig != last else { return }
+        last = sig
+        emit(["ev": "agentWindows", "list": list, "front": frontEv])
+    }
+}
+/// Used by the diagnostic when Watson hasn't named the apps yet.
+let CONTROLLER_FALLBACK: Set<String> = ["com.openai.chat", "com.openai.codex", "com.openai.atlas", "com.anthropic.claudefordesktop", "com.anysphere.sand", "ai.x.grok", "ai.perplexity.comet"]
 
 /// One light timer for the pointer: the hidden island's peek, a full-screen menu bar, and file drags.
 enum PointerWatch {

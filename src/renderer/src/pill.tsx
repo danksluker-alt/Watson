@@ -3,6 +3,7 @@ import { accessoryLine } from '@shared/accessory'
 import { readable } from '@shared/linkText'
 import { chatLine } from '@shared/workChat'
 import { replyGist } from '@shared/partner'
+import { watchLine } from '@shared/agentWatch'
 import { pickLive, takesTurns, type Tone } from '@shared/livePriority'
 import { useEffect, useRef, useState } from 'react'
 import type { DelegationData, Glance, TimerItem, UIState } from '@shared/types'
@@ -32,7 +33,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number }
+export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number; /** The watch light's Stop (■): which agent, or all. */ stop?: string | true }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -116,7 +117,7 @@ function eventItem(e: NonNullable<Glance['nextEvent']>, now: number): LiveItem |
 /** Notes you can hide from the pill: anything except an AI waiting on you (that one stays until answered). */
 // Music isn't hidden with ×: its hover has play/pause and next instead (pausing is how it goes away).
 /** A paused song can be put away (×); a playing one can't. */
-export const canDismiss = (i: LiveItem | null) => Boolean(i && (i.min || i.tone !== 'attention') && i.tone !== 'recording' && i.tone !== 'greet' && i.tone !== 'shelf' && (i.tone !== 'music' || i.music?.playing === false))
+export const canDismiss = (i: LiveItem | null) => Boolean(i && (i.min || i.tone !== 'attention') && i.tone !== 'recording' && i.tone !== 'watch' && !i.stop && i.tone !== 'greet' && i.tone !== 'shelf' && (i.tone !== 'music' || i.music?.playing === false))
 
 /** What the pill should say right now, or null to rest as a circle. Several things take turns.
  *  `dismiss` hides the shown note until it changes (a new event, a new answer, new words). */
@@ -124,7 +125,7 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const [now, setNow] = useState(() => Date.now())
   const [turn, setTurn] = useState(0)
-  const busy = Boolean(s && (s.recording || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
+  const busy = Boolean(s && (s.recording || s.watch || s.jobs.some((j) => !['done', 'failed'].includes(j.status) || (j.endedAt && Date.now() - j.endedAt < RECENT_MS)) || s.timers.length || (s.mode && Date.now() - s.mode.startedAt < 7000)))
   // Idle with nothing to count down: no ticking at all (an idle Watson does no work).
   // A coding agent's note shows its minutes: they move too.
   // Just added to the shelf: tick so its note leaves on time.
@@ -230,7 +231,28 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
+  // An agent driving your Mac (the watch light): who, for how long, and Stop. A private app opened meanwhile = a warning.
+  // After a Stop, its result for a few seconds.
+  const w = s.watch
+  const watch: LiveItem[] = !w
+    ? []
+    : w.result && now < w.result.until + 300
+      ? [{ key: `watch-result-${w.result.until}`, text: w.result.text, tone: w.result.ok ? 'done' : 'attention', ...(w.list[0] ? { agents: [w.list[0].mark] } : {}) }]
+      : w.list.length
+        ? [
+            {
+              key: `watch-${w.list.map((x) => x.id).join('-')}${w.privateApp ? '-private' : ''}`,
+              text: w.privateApp ? `${short(w.privateApp, 18)} is open` : watchLine(w.list),
+              sub: w.privateApp ? `${w.list[0].name} can see it` : w.stopping ? 'Stopping…' : elapsed(now - Math.min(...w.list.map((x) => x.since))),
+              tone: w.privateApp ? 'attention' : 'watch',
+              agents: [...new Set(w.list.map((x) => x.mark))],
+              peek: w.privateApp ? 'Private' : 'Using Mac',
+              stop: w.list.length === 1 ? w.list[0].id : true,
+            },
+          ]
+        : []
   const all = [
+    ...watch,
     ...greet,
     ...acc,
     ...flash,

@@ -21,7 +21,10 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
 const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const log = { noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], calendarUpdates: [], calendarDeletes: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
+let agentWindows = []
+let agentFront = undefined
+let stubbornAgent = false
+const log = { agentStops: [], agentWatch: [], noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], calendarUpdates: [], calendarDeletes: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
 let recording = null
 /** What the drag in progress carries (POST /drag {files}). */
 let dragFiles = []
@@ -636,6 +639,20 @@ async function handle(msg) {
     case 'wake.music':
     case 'front.guard':
       return reply(id)
+    case 'agents.watch':
+      log.agentWatch.push((msg.apps ?? []).length)
+      return reply(id)
+    case 'agents.windows':
+      return reply(id, { windows: agentWindows })
+    case 'agents.stop':
+      // Like the real app: its Stop button takes the overlay away.
+      log.agentStops.push(msg.bundleId)
+      reply(id, { how: 'button', label: 'Stop' })
+      if (!stubbornAgent) {
+        agentWindows = agentWindows.filter((w) => w.bundleId !== msg.bundleId)
+        setTimeout(() => out({ ev: 'agentWindows', list: agentWindows, front: agentFront }), 300)
+      }
+      return
     case 'mic.hold':
       log.micHold = [...(log.micHold ?? []), Boolean(msg.on)]
       return reply(id)
@@ -1111,6 +1128,14 @@ http
     }
     if (req.url === '/noField') {
       noField = Boolean(body.on)
+      return res.end('{}')
+    }
+    if (req.url === '/agentWindows') {
+      // An AI app's windows (the watch light): e.g. ChatGPT's Skydive overlay covering the screen.
+      agentWindows = Array.isArray(body.list) ? body.list : []
+      agentFront = body.front ?? { bundleId: 'com.apple.TextEdit', app: 'TextEdit' }
+      stubbornAgent = Boolean(body.stubborn)
+      out({ ev: 'agentWindows', list: agentWindows, front: agentFront })
       return res.end('{}')
     }
     if (req.url === '/notification') {

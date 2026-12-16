@@ -266,6 +266,11 @@
 .light[data-light='notice'] .light-rim, .light[data-light='notice'] .light-shoulder, .light[data-light='notice'] .light-edgeline { --rim-color: var(--light-ice); animation: light-alarm var(--light-notice-ms) var(--light-ease-out) forwards; }
 .light[data-light='notice'] .light-halo { --halo-color: color-mix(in srgb, var(--light-blue) 55%, transparent); animation: light-flash var(--light-notice-ms) var(--light-ease-out) forwards; }
 
+/* Watch: an AI agent is driving the Mac. A steady violet rim and glow, like the camera light: still (nothing animates
+   while it lasts, it can last a long time), with a faint spill under the island. */
+.light[data-light='watch'] .light-rim, .light[data-light='watch'] .light-shoulder, .light[data-light='watch'] .light-edgeline { opacity: calc(0.85 * var(--light-k)); --rim-color: var(--light-violet); }
+.light[data-light='watch'] .light-halo { opacity: calc(0.45 * var(--light-k)); --halo-color: color-mix(in srgb, var(--light-violet) 55%, transparent); }
+
 /* Spill: when something finishes, needs you or goes wrong, a pool of coloured light spills from the island's lower edge
    onto the desktop below, frosted (a fine dot grain, like light through glass), then fades. Never at rest. */
 .light-spill {
@@ -285,6 +290,7 @@
 .light[data-light='done'] .light-spill { --spill: var(--light-mint); animation: light-flash calc(var(--light-done-ms) * 1.6) var(--light-ease-out) forwards; }
 .light[data-light='approve'] .light-spill { --spill: var(--light-amber); opacity: calc(0.55 * var(--light-k)); }
 .light[data-light='error'] .light-spill { --spill: var(--light-red); animation: light-flash var(--light-error-ms) var(--light-ease-out) forwards; }
+.light[data-light='watch'] .light-spill { --spill: var(--light-violet); opacity: calc(0.4 * var(--light-k)); }
 .light[data-light='notice'] .light-spill { --spill: var(--light-blue); animation: light-flash var(--light-notice-ms) var(--light-ease-out) forwards; }
 
 /* Reduce motion: nothing drifts, travels or breathes; states still show, as steady light or a plain fade. */

@@ -235,6 +235,7 @@ const api: WatsonAPI = {
   draftText: (text) => ipcRenderer.send('ui:draftText', text),
   openDraft: () => ipcRenderer.send('ui:openDraft'),
   setMuted: (muted) => ipcRenderer.send('ui:setMuted', muted),
+  stopWatch: (id) => ipcRenderer.send('watch:stop', id),
   removeAutomation: (id) => ipcRenderer.send('automation:remove', id),
   addAutomation: (a) => ipcRenderer.invoke('automation:add', a),
   setAutomationEnabled: (id, enabled) => ipcRenderer.send('automation:enabled', id, enabled),

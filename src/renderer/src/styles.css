@@ -12699,6 +12699,30 @@ html[data-view='home'] body {
   box-shadow: 0 0 16px rgba(255, 179, 64, 0.6);
 }
 
+.pill-watch-stop {
+  margin-left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.14);
+  transition: transform 0.15s, background 0.18s, box-shadow 0.2s;
+}
+.pill-watch-stop i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #fff;
+}
+.pill-watch-stop:hover {
+  background: #ff453a;
+  box-shadow: 0 0 12px rgba(255, 69, 58, 0.45);
+}
+.pill-watch-stop:active {
+  transform: scale(0.9);
+}
+
 /* The notch's views slide with its depth (a menu bar coming down) instead of jumping. */
 .island.notch .island-content > * {
   transition:

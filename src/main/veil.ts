@@ -24,7 +24,7 @@ export function atRest(s: UIState): boolean {
   // The dashboard hanging from the notch counts too: the notch stays down under it, so closing folds the panel into a
   // real notch, which then glides up into the edge (folding into a hidden one landed on nothing: the notch jumped).
   // `homeUp` keeps it down while the panel is open but not in front (a Mac dialog, another window over it).
-  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter && !s.homeAttached && !s.homeUp && !agentOnScreen(s) && !s.alert
+  return s.phase === 'idle' && !s.panel && !s.confirm && !s.error && !s.notice && !s.ringing && !s.draft && !(s.expanded && s.reply) && !s.arranging && !s.toolbox && !s.prompter && !s.homeAttached && !s.homeUp && !agentOnScreen(s) && !s.alert && !s.watch
 }
 
 /**

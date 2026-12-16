@@ -71,6 +71,7 @@ import { agentSignedIn, downloads as agentDownloads, PartnerPanel, type PartnerN
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
+import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, privateWhileWatched, sameWatchers, type AgentWindow, type Watcher } from '@shared/agentWatch'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
@@ -3468,6 +3469,7 @@ function setSettings(patch: Partial<Settings>): Settings {
   syncFromSettings(next)
   if ('pillPlace' in patch) placeOverlay()
   if (next.wakeWord !== prev.wakeWord) syncWake()
+  if (next.watchAgents !== prev.watchAgents) syncAgentWatch()
   // Hiding Watson puts the teleprompter away too.
   if (next.hidden && !prev.hidden) closePrompter()
   // Changed in Settings: exactly what the shape picker does (the island, the dashboard hanging from it, Spaces).
@@ -4204,6 +4206,11 @@ function onHelperEvent(e: HelperEvent) {
       // Reminders share the store: one ticked off on the phone takes its heads-up off the Notifications page.
       recheckReminders()
       break
+    case 'agentWindows':
+      agentWindows = Array.isArray(e.list) ? e.list : []
+      frontApp = e.front
+      syncWatch()
+      break
     case 'nowPlaying': {
       const app: MusicApp = e.app === 'spotify' ? 'spotify' : 'music'
       const was = store.state.nowPlaying
@@ -4221,6 +4228,7 @@ function onHelperEvent(e: HelperEvent) {
     case 'ready':
       store.set({ helperReady: true })
       void seedNowPlaying()
+      syncAgentWatch()
       configureHelper(getSettings())
       void readNotches()
       syncMenubarWatch()
@@ -8852,6 +8860,7 @@ function registerIpc() {
     const said = await undoWeek({ helper, replace: replaceEverywhere }).catch((e: Error) => e.message)
     store.set({ notice: said })
   })
+  ipcMain.on('watch:stop', (_e, id: unknown) => void stopWatcher(typeof id === 'string' ? id : undefined))
   ipcMain.on('ui:setMuted', (_e, muted: boolean) => setMuted(Boolean(muted)))
   ipcMain.handle('clips:clear', () => {
     saveClips([])
@@ -9917,6 +9926,9 @@ if (process.env.WATSON_FAKE_OS) {
   // Clicking away from an open draft (the overlay's blur): test windows can't take focus, so the test calls it.
   ;(globalThis as { __watsonTestPark?: () => void }).__watsonTestPark = () => parkDraft()
   ;(globalThis as { __watsonTestReset?: (keep: boolean) => void }).__watsonTestReset = (keep: boolean) => {
+    agentWindows = []
+    frontApp = undefined
+    store.set({ watch: null })
     lastDroppedImages = { paths: [], at: 0 }
     lastFailed = null
     resetPeople()
@@ -10041,7 +10053,7 @@ app.whenReady().then(() => {
   startConnections()
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
   // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
-  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => store.set({ coding }) })
+  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => (store.set({ coding }), syncWatch()) })
   // How much you code with each AI (for its role): counted in the background now, so the first read has it.
   if (!process.env.WATSON_FAKE_OS) codingHistory()
   store.set({ lastSong: loadLastSong() })
@@ -10279,6 +10291,84 @@ function bringForward(bundleId: string) {
 }
 
 /** The app where one of your coding sessions runs comes forward, so you can answer it or see it work. */
+
+// ---------------- The watch light ----------------
+// An AI agent driving the Mac (Skydive in ChatGPT, Codex computer use, a coding agent's computer-use tool): the notch
+// glows violet like a camera light, says who, and offers one Stop. A private app opened meanwhile turns it into a
+// warning. Rules in src/shared/agentWatch.ts; the helper reports the AI apps' windows (`agents.watch`).
+
+let agentWindows: AgentWindow[] = []
+let frontApp: { bundleId?: string; app?: string; title?: string } | undefined
+const watchSince = new Map<string, number>()
+let watchTimer: ReturnType<typeof setTimeout> | null = null
+
+function syncAgentWatch() {
+  helper.send('agents.watch', { apps: getSettings().watchAgents === false ? [] : CONTROLLER_IDS })
+  if (getSettings().watchAgents === false) {
+    agentWindows = []
+    syncWatch()
+  }
+}
+
+function syncWatch() {
+  const now = Date.now()
+  const since = (id: string) => watchSince.get(id) ?? (watchSince.set(id, now), now)
+  const list: Watcher[] = getSettings().watchAgents === false ? [] : appWatchers(agentWindows, since)
+  let next = Infinity
+  for (const c of store.state.coding?.sessions ?? []) {
+    if (!c.working || !c.usingMac || now - c.usingMac > CODING_WATCH_MS) continue
+    const id = `coding:${c.id}`
+    list.push({ id, name: c.name, mark: c.kind === 'codex' ? 'ChatGPT' : c.name, source: 'coding', since: since(id) })
+    next = Math.min(next, c.usingMac + CODING_WATCH_MS - now)
+  }
+  for (const id of [...watchSince.keys()]) if (!list.some((w) => w.id === id)) watchSince.delete(id)
+  if (watchTimer) clearTimeout(watchTimer)
+  watchTimer = Number.isFinite(next) ? setTimeout(syncWatch, next + 200) : null
+  const was = store.state.watch
+  const privateApp = privateWhileWatched(frontApp, list)
+  const result = was?.result && was.result.until > now ? was.result : undefined
+  if (!list.length && !result) {
+    if (was) store.set({ watch: null })
+    return
+  }
+  if (was && sameWatchers(was.list, list) && was.privateApp === privateApp && was.result === result) return
+  if (!was?.list.length && list.length) console.log('[watson] ' + `watch: an agent is using the Mac (${list.map((w) => w.source).join(', ')})`)
+  store.set({ watch: { list, ...(privateApp ? { privateApp } : {}), ...(was?.stopping && list.some((w) => w.id === was.stopping) ? { stopping: was.stopping } : {}), ...(result ? { result } : {}) } })
+}
+
+function watchResult(text: string, ok: boolean) {
+  const until = Date.now() + 4000
+  const w = store.state.watch
+  store.set({ watch: { list: w?.list ?? [], ...(w?.privateApp ? { privateApp: w.privateApp } : {}), result: { text, ok, until } } })
+  setTimeout(syncWatch, 4100)
+}
+
+/** Stop: the agent's own Stop button (else Escape sent to that app only); a coding agent's app is brought forward. */
+async function stopWatcher(id?: string) {
+  const w = store.state.watch?.list.find((x) => !id || x.id === id)
+  if (!w) return
+  if (w.source === 'coding') {
+    const c = store.state.coding?.sessions.find((x) => `coding:${x.id}` === w.id)
+    if (c) await openCodingApp(c)
+    watchResult(`Stop ${w.name} there`, false)
+    return
+  }
+  store.set({ watch: { ...store.state.watch!, stopping: w.id } })
+  try {
+    const r = (await helper.request('agents.stop', { bundleId: w.bundleId }, 8000)) as { how?: string }
+    console.log('[watson] ' + `watch: stop sent (${r?.how ?? '?'})`)
+  } catch (err) {
+    console.log('[watson] ' + `watch: stop failed (${(err as Error).message})`)
+  }
+  // It stopped when its overlay goes; give it a few seconds.
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 400))
+    if (!store.state.watch?.list.some((x) => x.id === w.id)) return watchResult(`Stopped ${w.name}`, true)
+  }
+  if (w.bundleId) bringForward(w.bundleId)
+  watchResult(`${w.name} is still going · stop it there`, false)
+}
+
 async function openCodingApp(s: NonNullable<UIState['coding']>['sessions'][number]) {
   const app = s.app ?? ''
   if (s.kind === 'claude-code' && app === 'claude-desktop') return bringForward('com.anthropic.claudefordesktop')
