@@ -2919,8 +2919,10 @@ async function agentTalkFlow() {
   {
     const home = await openHome()
     await goTab(home, 'Conversation')
-    await home.waitForSelector('.post .post-name', { timeout: 6000 })
-    assert(/Claude Duet/.test(await home.textContent('.post .post-name')), 'the post is not under the agent name')
+    // (Other agents may have posted earlier: this question's own post.)
+    const mine = '.post:has-text("calendar this morning")'
+    await home.waitForSelector(`${mine} .post-name`, { timeout: 6000 })
+    assert(/Claude Duet/.test(await home.textContent(`${mine} .post-name`)), 'the post is not under the agent name')
     assert(await home.$('.feed-from button[title="Claude Duet"]'), 'no filter for the agent')
     await home.click('.feed-from button[title="Claude Duet"]')
     await until(async () => (await home.$$('.turn')).length === 0, 3000)
