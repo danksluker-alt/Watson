@@ -12,7 +12,9 @@ async function volume(): Promise<{ level: number; muted: boolean }> {
 export async function macControl(action: MacAction, level?: number): Promise<string> {
   switch (action) {
     case 'volume': {
-      const v = Math.max(0, Math.min(100, Math.round(level ?? 50)))
+      // Never a guessed level: a "volume" call with no number once set the Mac to 50% out of the blue.
+      if (level === undefined || !Number.isFinite(level)) throw new Error('No level given, so the volume was not changed. Only change the volume when the user asks, with the number they said.')
+      const v = Math.max(0, Math.min(100, Math.round(level)))
       await osascript(`set volume output volume ${v} without output muted`)
       return `Volume set to ${v}%.`
     }

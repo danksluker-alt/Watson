@@ -50,3 +50,15 @@ test('sizes read well', () => {
   assert.equal(size(340 * 1024 ** 2), '340 MB')
   assert.equal(size(2048), '2 KB')
 })
+
+test('apps the user keeps are never offered; window-less apps are, minus music and calls', async () => {
+  const { idleApps, isKept } = await import('../src/shared/tuneupParse.ts')
+  assert.ok(isKept('Google Chrome', ['Chrome tabs']))
+  assert.ok(isKept('Google Chrome', ['google chrome']))
+  assert.ok(!isKept('Slack', ['Chrome']))
+  const apps = groupByApp(parsePs(fx('ps.txt')))
+  const idle = idleApps('Google Chrome\t0\nSlack\t0\nTextEdit\t0\nFinder\t0\n', apps, ['chrome'])
+  assert.deepEqual(idle.map((a) => a.name), ['Slack']) // Chrome kept, TextEdit too small, Finder never
+  assert.deepEqual(idleApps('Slack\t2\n', apps).length, 0)
+  assert.ok(!heavyApps(apps.filter((a) => !isKept(a.name, ['Chrome']))).some((a) => a.name === 'Google Chrome'))
+})

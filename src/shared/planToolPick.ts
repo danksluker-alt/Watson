@@ -8,7 +8,7 @@ export const RARE_TOOL_HINTS: Record<string, RegExp> = {
   automation: /\b(every|each) (day|morning|night|evening|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|hour)\b|\bautomat|\bschedul|\bshut ?down|\brestart\b|\b(put|send) (my |the )?mac to sleep|\bsleep (my|the) mac\b|\bat \d{1,2}(:\d\d)?\s*(am|pm)?\b.*\b(every|daily)\b/i,
   plan_week: /\bplan (my|the|this|next) week\b|\bblock (out )?time\b|\btime ?block/i,
   tidy_desktop: /\b(desktop|tidy|declutter|clean ?up)\b/i,
-  mac_tuneup: /\b(slow|sluggish|tune ?up|speed (it |my mac )?up|cache|disk space|storage|fan|overheat|hot|memory|ram|cpu|force quit|frozen)\b/i,
+  mac_tuneup: /\b(slow|sluggish|lag\w*|tune ?up|speed (it |my mac |my computer |things )?up|faster|optimi[sz]\w*|performance|perform better|cache|disk space|storage|free up|fan|overheat|hot|memory|ram|cpu|processor|force quit|frozen|freez\w*|beach ?ball|clean (up )?my (mac|computer))\b/i,
   mail_triage: /\b(mail|inbox|e-?mails?)\b/i,
   mail_draft: /\b(mail|e-?mail|reply|draft|write (to|back))\b/i,
   use_tool_server: /\b(connection|connector|notion|linear|github|slack|asana|jira|trello|figma|server|mcp)\b/i,

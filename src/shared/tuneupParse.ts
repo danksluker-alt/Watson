@@ -90,3 +90,31 @@ export function heavyApps(apps: AppUse[], limit = 3): AppUse[] {
     .sort((a, b) => b.cpu * 40 + b.memMb - (a.cpu * 40 + a.memMb))
     .slice(0, limit)
 }
+
+/** Apps the user asked to leave alone ("without closing Chrome" → Google Chrome). Loose: "chrome" matches "Google Chrome". */
+export function isKept(name: string, keep: string[]): boolean {
+  const n = name.toLowerCase()
+  return keep.some((k) => {
+    const w = k.toLowerCase().replace(/\b(tabs?|windows?|app|the|my)\b/g, '').trim()
+    return !!w && (n === w || n.includes(w) || w.includes(n))
+  })
+}
+
+/** Never offered as "no windows open": they work without one (music, calls, the Mac's own). */
+const WINDOWLESS_OK = /^(Finder|Watson|Electron|Spotify|Music|Podcasts|zoom\.us|FaceTime|Microsoft Teams|Discord|Webex|Amphetamine|1Password.*|Dropbox|Google Drive|OneDrive)$/i
+
+/**
+ * Apps open with no window, worth quitting to free memory: from System Events' "name<TAB>window count" lines and the
+ * apps' memory (≥100 MB), minus kept apps and those that work without a window. Biggest first, at most 6.
+ */
+export function idleApps(windowLines: string, apps: AppUse[], keep: string[] = []): AppUse[] {
+  const noWindows = new Set<string>()
+  for (const line of windowLines.split(/\r?\n/)) {
+    const [name, count] = line.split('\t')
+    if (name?.trim() && Number(count) === 0) noWindows.add(name.trim().toLowerCase())
+  }
+  return apps
+    .filter((a) => !a.system && a.appPath && noWindows.has(a.name.toLowerCase()) && !WINDOWLESS_OK.test(a.name) && !KEEP_RUNNING.test(a.name) && !isKept(a.name, keep) && a.memMb >= 100)
+    .sort((a, b) => b.memMb - a.memMb)
+    .slice(0, 6)
+}
