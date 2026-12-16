@@ -2487,3 +2487,7 @@
   word + a description word, or three description words) → `UIState.skillTip` for 14 s (pill tone news, "Try bug-audit ·
   tap to copy /bug-audit"); a tap copies `skillCall` (Claude Code /name or /plugin:name, Codex $name). One per session
   per skill, one every 5 min, local only. The `skills` tool answers "which skill should I use for…".
+- Other apps' notifications never pop up on the notch (owner, Dec 16: macOS already shows them, the notch only repeated
+  them): `showAlert(n, key, own)` pops only `own` notes (reminder heads-ups); everything else is logged with `shown: false`
+  (Notifications page, "what did I miss"). The bell (`NotifyMenu.tsx`) is one switch (`alertMode`, which still gates
+  agents' notes and heads-ups), no per-app list. AI apps' banners still go to quiet news.

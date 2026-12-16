@@ -5650,17 +5650,11 @@ await scenario('Hide Watson: tucked into the top of the screen, down for the hot
     await overlay.evaluate(() => window.watson.dismiss())
     await until(async () => (await state()).veiled, 3000)
     await until(async () => (await island()).op < 0.05, 2000, 50)
-    // A notification while hidden: the notch comes down softly to show it, then goes back up once it's gone.
-    await app.evaluate(({ screen }) => {
-      const d = screen.getPrimaryDisplay()
-      screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 40, y: d.workArea.y + Math.round(d.workArea.height / 2) })
-    })
+    // Another app's notification while hidden: the Mac shows it, so Watson stays up out of sight.
     await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
     await helper('/notification', { key: 'hid1', desc: 'Messages', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'running 5 min late' }] })
-    await until(async () => ((await state()).alert && !(await state()).veiled ? true : null), 4000)
-    await until(async () => (await island()).op > 0.95, 2000, 50)
-    await shot('35b-hidden-notification')
-    await until(async () => (!(await state()).alert && (await state()).veiled ? true : null), 15000)
+    await sleep(800)
+    assert(!(await state()).alert && (await state()).veiled, 'a Messages banner brought the hidden notch down')
     // Show Watson: the normal pill again.
     await overlay.evaluate(() => window.watson.setHidden(false))
     await until(async () => !(await state()).veiled, 2000)
@@ -8051,92 +8045,30 @@ await scenario('Clipboard history: a copy is remembered (secrets hidden), a pass
   return 'the Safari copy was kept with its token hidden; the 1Password copy was never stored; "what did I copy earlier" listed it'
 })
 
-await scenario('Notifications: a message from a person pops up with its app; system noise is held; a burst counts up; "what did I miss" lists them', async () => {
+await scenario('Notifications: other apps never pop up on the notch (the Mac shows them); "what did I miss" still lists them', async () => {
   await closeHome()
   await reset(true)
   await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
   const state = () => overlay.evaluate(() => window.watson.getState())
-  await helper('/notification', { key: 'n1', desc: 'Slack', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'are you free at 3?' }] })
-  const a = await until(async () => (await state()).alert ?? null, 5000)
-  assert(a.label === 'Slack' && a.from === 'Dana' && a.text === 'are you free at 3?' && a.source === 'app:slack', `alert: ${JSON.stringify(a)}`)
-  await overlay.waitForSelector('.pill .agent-mark', { timeout: 3000 })
-  const words = await overlay.textContent('.pill')
-  assert(words.includes('Dana') && words.includes('are you free'), `pill: ${words}`)
-  // A system banner never pops up (it's kept for "what did I miss").
-  await helper('/notification', { key: 'n2', desc: 'App Store', texts: [{ id: 'title', text: 'Updates Available' }, { id: 'body', text: '3 apps can be updated' }] })
-  await new Promise((r) => setTimeout(r, 400))
-  assert((await state()).alert?.from === 'Dana', 'a system banner replaced the Slack note')
-  // A second Slack message within 90 s counts up instead of popping again.
+  await helper('/notification', { key: 'n1', desc: 'Messages', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'are you free at 3?' }] })
   await helper('/notification', { key: 'n3', desc: 'Slack', texts: [{ id: 'title', text: 'Ravi' }, { id: 'body', text: 'pushed the fix' }] })
-  const b = await until(async () => ((await state()).alert?.text === '2 new · Ravi' ? (await state()).alert : null), 4000)
-  assert(b.id === a.id, 'the burst popped a new note')
-  await shot('128-notification-pill')
+  await sleep(800)
+  assert(!(await state()).alert, `a banner popped up: ${JSON.stringify((await state()).alert)}`)
   await overlay.evaluate(() => window.watson.ask('what did I miss?'))
   const t = await lastTurn(/^what did I miss/)
   assert(/Slack · Ravi: pushed the fix/.test(t.watson), `said: ${t.watson}`)
-  return 'Dana’s Slack message popped up with Slack’s mark, an App Store banner was held, Ravi’s made it "2 new · Ravi", and "what did I miss" read them back'
-})
-
-await scenario('Work chat: a Google Chat message from the browser shows its logo, who wrote and the first words; a click opens it', async () => {
-  await closeHome()
-  await reset(true)
-  // At work (a Work Focus): the note stays longer.
-  await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?name=Work'))
-  await helper('/notification', { key: 'gc1', desc: 'Google Chrome', texts: [{ id: 'title', text: 'Mick Smith' }, { id: 'subtitle', text: 'chat.google.com' }, { id: 'body', text: 'Thank you for such incredible support of these missionaries' }] })
-  const st = await until(async () => (await overlay.evaluate(() => window.watson.getState())).alert ?? null, 5000)
-  assert(st.from === 'Mick Smith' && st.work === true && st.label === 'Google Chat' && /^Thank you/.test(st.text), `alert: ${JSON.stringify(st)}`)
-  assert(st.until - Date.now() > 6000, 'the work note is short at work')
-  await overlay.waitForSelector('.pill .agent-mark[data-agent="googlechat"]', { timeout: 3000 })
-  const words = await overlay.textContent('.pill')
-  assert(words.includes('Mick Smith') && !words.includes('chat.google.com'), `pill: ${words}`)
-  await shot('128b-work-chat-pill')
-  await overlay.evaluate(() => window.watson.toggleListen())
-  await until(async () => (await helper('/state')).noteOpens.includes('gc1') || null, 4000)
-  assert(!(await overlay.evaluate(() => window.watson.getState())).alert, 'the chat note stayed after the click')
-  await app.evaluate(() => globalThis.__watsonOpenUrl('watson://focus?off'))
-  return 'Mick Smith’s Google Chat message showed with the Chat logo (longer, at work), and a click opened its banner'
-})
-
-await scenario('Notifications on Today: the bell opens one switch and a switch per app; muting one app and turning them off both hold pop-ups', async () => {
-  await closeHome()
-  await reset(true)
-  await helper('/notification', { key: 'm1', desc: 'Messages', texts: [{ id: 'title', text: 'Mom' }, { id: 'body', text: 'Dinner at 6?' }] })
-  await until(async () => (await overlay.evaluate(() => window.watson.getState())).alert ?? null, 5000)
+  // The bell has one switch and no list of apps.
   const opened = app.waitForEvent('window', { timeout: 10_000 })
   await overlay.evaluate(() => window.watson.openWindow())
   const win = await opened
-  await win.waitForSelector('.today-hero h1', { timeout: 10_000 })
-  await win.setViewportSize({ width: 1100, height: 900 }).catch(() => {})
-  // The bell is in Today's header.
-  await win.waitForSelector('.home:not(.emerge)', { timeout: 8000 }).catch(() => {})
+  await win.waitForSelector('.home:not(.emerge)', { timeout: 10_000 }).catch(() => {})
   await win.click('.today-hero .alerts-chip')
-  await win.waitForSelector('.notify-menu li[data-source="app:messages"]', { timeout: 6000 })
-  const apps = await win.$$eval('.notify-menu li .notify-app b', (els) => els.map((e) => e.textContent))
-  assert(apps.includes('Messages') && apps.includes('Mail') && apps.includes('Calendar'), `apps: ${apps}`)
-  if (process.env.E2E_SHOTS !== 'off') await win.screenshot({ path: path.join(shots, '93c-today-notifications.png') })
-  // Messages off: the next one is held.
-  await win.click('.notify-menu li[data-source="app:messages"] .toggle')
-  await until(async () => (await win.evaluate(() => window.watson.getSettings())).alertMuted.includes('app:messages') || null, 3000)
-  assert((await win.getAttribute('.notify-menu li[data-source="app:messages"] .toggle', 'aria-checked')) === 'false', 'the Messages switch still says on')
-  await helper('/notification', { key: 'm2', desc: 'Messages', texts: [{ id: 'title', text: 'Mom' }, { id: 'body', text: 'Bring bread' }] })
-  await sleep(600)
-  assert((await overlay.evaluate(() => window.watson.getState())).alert?.text !== 'Bring bread', 'a muted app popped up')
-  await win.click('.notify-menu li[data-source="app:messages"] .toggle')
-  await until(async () => !(await win.evaluate(() => window.watson.getSettings())).alertMuted.includes('app:messages') || null, 3000)
-  // The main switch: off holds everything (the app switches are dimmed), on again lets them through.
-  await win.click('.notify-menu .notify-master')
-  await until(async () => ((await win.evaluate(() => window.watson.getSettings())).alertMode === 'off') || null, 3000)
-  assert(await win.$('.notify-apps.off'), 'the app list is not dimmed when off')
-  await helper('/notification', { key: 's1', desc: 'Slack', texts: [{ id: 'title', text: 'Dana' }, { id: 'body', text: 'quick question' }] })
-  await sleep(600)
-  assert((await overlay.evaluate(() => window.watson.getState())).alert?.text !== 'quick question', 'Off still popped up')
-  await win.click('.notify-menu .notify-master')
-  await until(async () => ((await win.evaluate(() => window.watson.getSettings())).alertMode === 'on') || null, 3000)
-  // Esc closes the panel.
+  await win.waitForSelector('.notify-menu .notify-master', { timeout: 6000 })
+  assert(!(await win.$('.notify-apps')), 'the bell still lists apps')
   await win.keyboard.press('Escape')
   await until(async () => !(await win.$('.notify-menu')), 2000)
   await win.close()
-  return `the bell listed ${apps.join(', ')}; Messages off held Mom’s next message; the main switch off held Slack (apps dimmed); on again; Esc closed it`
+  return 'Messages and Slack banners stayed off the notch; "what did I miss" read them back; the bell is one switch'
 })
 
 await scenario('People without Full Disk Access: the card says what it reads and offers the setting', async () => {

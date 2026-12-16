@@ -2206,7 +2206,7 @@ async function checkReminderAlerts(): Promise<number> {
     if (!open) return 0
     const before = reminderAlerts().list().length
     const fresh = reminderAlerts().check(open.items.map((i) => ({ id: i.id, title: i.title, due: i.due, list: i.list })))
-    for (const n of fresh) showAlert({ app: 'Reminders', title: n.title, body: reminderShort(n) }, n.key)
+    for (const n of fresh) showAlert({ app: 'Reminders', title: n.title, body: reminderShort(n) }, n.key, true)
     // A ticked-off reminder's note leaves the pill too.
     const live = store.state.alert && alertShown?.key.startsWith('rem:') ? alertShown.key : null
     if (live && !reminderAlerts().noteFor(live)) store.set({ alert: null })
@@ -7034,7 +7034,7 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
     if (!mine) quietNews(n.app, `${n.app}: ${[n.title, n.body].filter(Boolean).join('. ')}`.slice(0, 220), null)
     return
   }
-  // Everything else: the simple rules in shared/notifyPolicy.ts decide if it pops up on the pill (and for how long).
+  // Everything else is only kept (the Notifications page, "what did I miss"): the Mac already shows its own banner.
   showAlert(n, e.key)
 }
 
@@ -7050,7 +7050,9 @@ const isAtWork = () => {
   const today = getSettings().today ? cleanToday(getSettings().today) : null
   return atWork({ focus, view: today ? activeView(today, focus).view : null })
 }
-function showAlert(n: { app: string; title: string; body: string }, key: string) {
+/** Logs a notification; only Watson's own (reminder heads-ups, `own`) may pop up on the notch. Other apps' banners never
+ *  do (owner, Dec 16): macOS already shows them, so the notch only repeated them. */
+function showAlert(n: { app: string; title: string; body: string }, key: string, own = false) {
   const src = sourceOf(n)
   const chat = workChatOf(n)
   const from = chat?.from ?? (n.title || src.label)
@@ -7058,7 +7060,8 @@ function showAlert(n: { app: string; title: string; body: string }, key: string)
   const st = getSettings()
   const work = isAtWork()
   const busy = store.state.phase !== 'idle' || listening || Boolean(store.state.confirm || store.state.held || store.state.draft)
-  const d = decide(n, src, { mode: st.alertMode, muted: st.alertMuted, focus: store.state.focus?.name ?? null, work, busy })
+  const ruled = decide(n, src, { mode: st.alertMode, muted: st.alertMuted, focus: store.state.focus?.name ?? null, work, busy })
+  const d = own ? ruled : { ...ruled, show: false, why: 'the Mac shows it' }
   const now = Date.now()
   alertLog = [{ key, source: src, from, text, at: now, shown: d.show }, ...alertLog.filter((x) => now - x.at < NOTE_KEEP_MS && x.key !== key)].slice(0, 40)
   // Apps that have sent something are remembered by name (never their words), so the bell's list can switch them off.
