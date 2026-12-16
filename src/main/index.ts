@@ -2360,7 +2360,8 @@ const postOf: Record<string, { text: string; asked: string; at: number }> = {}
  */
 function postFromAgent(id: string, text: string, asked = '') {
   const t = text.trim()
-  if (!t || postOf[id]?.text === t) return
+  // The same answer seen again (the page watcher's news after an ask) posts once; a new question with the same answer is a new post.
+  if (!t || (postOf[id]?.text === t && (!asked.trim() || postOf[id]?.asked === asked.trim()))) return
   postOf[id] = { text: t, asked: asked.trim(), at: Date.now() }
   history.addTurn({ mode: 'text', you: asked.trim(), watson: t, agent: id })
 }
@@ -2568,6 +2569,19 @@ function togglePartner(id?: string, afterFold = false, keepHome = false) {
 
 /** The listen that's going on is for this agent (its words go to it, not to Watson). */
 let agentListen: PartnerId | null = null
+/** The agent whose name ("Hey Claude") started the current listen: with nothing said after it, it's a call. */
+let wokeAgent: PartnerId | null = null
+
+/** "Hey Claude" and nothing more: that listen ends and a call with Claude starts. True when it did. */
+function bareAgentWake(): boolean {
+  const id = wokeAgent
+  wokeAgent = null
+  if (!id || agentListen !== id) return false
+  agentListen = null
+  goIdle()
+  void startAgentCall(id)
+  return true
+}
 /** The agent being asked now (one at a time; a new question replaces it). */
 let agentAsking: AbortController | null = null
 /** An answer stays on the island until you read it or dismiss it, at most this long. */
@@ -3965,6 +3979,7 @@ function goIdle() {
   captureNow = null
   // A listen for an agent that ended with nothing said: the notch goes back up.
   agentListen = null
+  wokeAgent = null
   if (store.state.agentTalk?.step === 'listening') setAgentTalk(null)
   sendAfterFinal = false
   // Why a live call ended (the calling function's name only, never words), so a call that drops by itself can be traced.
@@ -4337,9 +4352,18 @@ function onHelperEvent(e: HelperEvent) {
       const agent = partnerForWake(e.name, partnersNow())
       if (agent) {
         console.log('[watson] heard a personal agent’s name: calling it')
-        // The helper may have carried on listening after the name: the call's page takes the mic instead.
+        if (store.state.agentCall?.id === agent && store.state.agentCall.step !== 'ended') {
+          if (e.continued) helper.send('listen.cancel')
+          break
+        }
+        // "Hey Claude, what's …" in one breath: the helper carried on listening, so those words go to Claude's chat. A bare
+        // "Hey Claude" (nothing follows) starts a call instead (`bareAgentWake`).
+        if (e.continued && typeof e.session === 'number' && store.state.phase === 'idle' && !activeDraft() && !store.state.confirm) {
+          wokeAgent = agent
+          startAgentListen(agent, e.session)
+          break
+        }
         if (e.continued) helper.send('listen.cancel')
-        if (store.state.agentCall?.id === agent && store.state.agentCall.step !== 'ended') break
         void startAgentCall(agent)
         break
       }
@@ -4440,6 +4464,7 @@ function onHelperEvent(e: HelperEvent) {
       }
       // Words heard while Watson's voice could reach the mic, at the start: Watson's own, taken off.
       const heard = echoWindow && !dictateApp ? stripEcho(e.text, recentSpoken(), echoWords(echoWindow).length) : e.text
+      if (!heard.trim() && bareAgentWake()) break
       if (!heard.trim()) {
         console.log("[watson] ignored Watson's own voice heard by the mic")
         listening = false
@@ -4479,6 +4504,7 @@ function onHelperEvent(e: HelperEvent) {
       if (agentListen) {
         const id = agentListen
         agentListen = null
+        wokeAgent = null
         void askPartner(id, e.text)
         goIdle()
         break
@@ -4509,6 +4535,7 @@ function onHelperEvent(e: HelperEvent) {
       if (listening && !fromThisListen(e.session)) break
       console.log('[watson] no speech')
       listening = false
+      if (bareAgentWake()) break
       if (dictateApp) endAppDictation()
       // In live talk a recognizer hiccup (no speech for a while, a session limit) doesn't end the call: the idle timer
       // (liveIdleSeconds) does.

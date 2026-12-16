@@ -1110,18 +1110,22 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
   tools.push(...CHORE_TOOLS)
   // Inbox triage, Mail drafts, the user's local MCP servers (src/main/connect.ts).
   tools.push(...connectTools())
-  // The hub: Watson hands a request to the agent that does it best, with the user's own words (the host takes them from the
-  // turn; Watson never rewrites them), and that agent answers in the notch.
-  tools.push({
-    name: 'connect_agent',
-    description: `Connect the user straight to the AI agent best for this request, which then answers them itself in the notch (Watson doesn't rewrite the request or the answer). Agents: ${HUB_AGENTS.map((id) => `${id} = ${PARTNERS[id].name} (${HUB_ROLES[id] ?? ''})`).join('; ')}. mode "ask" sends the user's own words from this turn into that agent's chat; mode "call" starts a live voice call with it (when the user wants to talk to it). After calling, say one short line ("One moment, sir: ChatGPT is better for this.") and nothing else.`,
-    input_schema: {
-      type: 'object',
-      properties: { agent: { type: 'string', enum: [...HUB_AGENTS] }, mode: { type: 'string', enum: ['ask', 'call'] } },
-      required: ['agent'],
-    },
-  })
   const mine = chosenPartners(settings)
+  // The hub: Watson hands a request to the agent (of the user's own) that does it best, with the user's own words (the host
+  // takes them from the turn; Watson never rewrites them), and that agent answers in the notch. Only agents the user set
+  // up: an unknown one would just ask them to sign in somewhere they never chose.
+  const hub = HUB_AGENTS.filter((id) => mine.includes(id))
+  if (hub.length) {
+    tools.push({
+      name: 'connect_agent',
+      description: `Connect the user straight to the AI agent best for this request, which then answers them itself in the notch (Watson doesn't rewrite the request or the answer). Agents: ${hub.map((id) => `${id} = ${PARTNERS[id].name} (${HUB_ROLES[id] ?? ''})`).join('; ')}. mode "ask" sends the user's own words from this turn into that agent's chat; mode "call" starts a live voice call with it (when the user wants to talk to it). After calling, say one short line ("One moment, sir: ChatGPT is better for this.") and nothing else.`,
+      input_schema: {
+        type: 'object',
+        properties: { agent: { type: 'string', enum: [...hub] }, mode: { type: 'string', enum: ['ask', 'call'] } },
+        required: ['agent'],
+      },
+    })
+  }
   if (!mine.length) return withToolSearch(tools)
   // A personal agent reads and answers email, researches and reaches online accounts better than Watson can from the Mac:
   // Watson's own versions of those leave (no double work) and one tool hands the job over instead.
@@ -1167,6 +1171,13 @@ function withoutToolSearch(tools: Anthropic.Beta.BetaToolUnion[]): Anthropic.Bet
   })
 }
 
+/** Hand-offs line of the system prompt: to the user's own agents; with none, Watson answers itself. Settings-only (cache). */
+function hubLine(settings: Settings): string {
+  const hub = HUB_AGENTS.filter((id) => chosenPartners(settings).includes(id))
+  if (!hub.length) return 'The user has no AI agents set up yet, so answer their questions yourself, briefly and exactly.'
+  return `Hand off whatever needs more thinking, more context or fresher knowledge than that: explanations and learning, writing longer than a few sentences, research and news, advice and decisions, planning (a week, a trip, a study schedule), analysing documents, code, email and online accounts. Call connect_agent with the best of the user's agents (${hub.map((id) => `${PARTNERS[id].name}: ${HUB_ROLES[id] ?? ''}`).join('; ')}) and say one short line. A one-line fact you are sure of may be answered briefly. The user may also pick an agent themselves.`
+}
+
 function systemPrompt(settings: Settings, spoken: boolean): string {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   return [
@@ -1177,7 +1188,7 @@ function systemPrompt(settings: Settings, spoken: boolean): string {
     // user's agents (Claude Duet, Grok Bot, ChatGPT…): never rebuild in Watson what they already do better.
     "You are Watson, the operator of the user's Mac and the doorway to their AI agents. You are not the main thinker: their agents are. You keep their Mac running, their things organized, and their context and skills ready for whichever agent they use.",
     'Your own work, done yourself, quickly and exactly: the Mac (opening apps, windows, menus, typing and forms, files and the desktop, Mac health and clean-up), timers, alarms and focus, automations, routines and scheduled sends, music and videos, Apple Calendar, Reminders, Notes, Contacts, Messages and Mail, notifications, the clipboard, widgets and the dashboard, reading what is on the screen, the daily brief, weather and stocks, and passing on what the user\'s agents answer.',
-    `Hand off whatever needs more thinking, more context or fresher knowledge than that: explanations and learning, writing longer than a few sentences, research and news, advice and decisions, planning (a week, a trip, a study schedule), analysing documents, code, email and online accounts. Call connect_agent with the best agent (${HUB_AGENTS.map((id) => `${PARTNERS[id].name}: ${HUB_ROLES[id] ?? ''}`).join('; ')}) and say one short line. A one-line fact you are sure of may be answered briefly. The user may also pick an agent themselves.`,
+    hubLine(settings),
     'Accuracy comes first. Say only what a tool result, the clock, the user\'s own words or what you know about them shows: never invent events, times, names, numbers, prices, file contents or what an agent said. If a tool found nothing or failed, say so plainly. Do exactly what was asked and nothing more: no extra reminders, events, messages, deletions or app changes the user did not ask for. When you pass on an agent\'s answer, do not add to it or guess what it meant.',
     personalityLine(settings),
     partnerLine(chosenPartners(settings)),

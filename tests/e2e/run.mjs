@@ -2869,12 +2869,25 @@ async function agentTalkFlow() {
   const state = () => overlay.evaluate(() => window.watson.getState())
   await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet'], wakeWord: true }))
   await until(async () => (await helper('/state')).waking, 6000)
-  // "Hey Claude" starts a live call with it (like the live button), never just a box to speak into.
+  // A bare "Hey Claude" (nothing said after it) starts a live call with it, like the live button.
   assert((await helper('/wake', { continued: true, name: 'claude' })).ok, 'agent wake not accepted')
+  await sleep(300)
+  await helper('/nospeech')
   await until(async () => (await state()).agentCall?.id === 'duet', 8000)
   await overlay.evaluate(() => window.watson.agentCall('end'))
   await until(async () => !(await state()).agentCall || (await state()).agentCall.step === 'ended', 6000)
   await until(async () => !(await state()).agentCall, 6000)
+  // "Hey Claude, what's …" in one breath: those words go to Claude's chat (never thrown away for a call).
+  await until(async () => (await helper('/state')).waking, 6000)
+  assert((await helper('/wake', { continued: true, name: 'claude', text: 'Hey Claude what time is my dentist' })).ok, 'agent wake with words not accepted')
+  const quick = await until(async () => {
+    const t = (await state()).agentTalk
+    return t && ['sending', 'working', 'answered'].includes(t.step) ? t : null
+  }, 10_000)
+  assert(/dentist/i.test(quick.asked) && !/claude/i.test(quick.asked), `asked ${JSON.stringify(quick.asked)}`)
+  assert(!(await state()).agentCall, 'a call started although words followed the name')
+  await until(async () => ((await state()).agentTalk?.step === 'answered' ? true : null), 15_000)
+  await overlay.evaluate(() => window.watson.agentTalk('dismiss')).catch(() => {})
   // Its ear (⌥ key, the typing box's mic): the notch comes down for Claude with your words as you say them.
   await overlay.evaluate(() => window.watson.listenForAgent('duet'))
   await helper('/levels', { ms: 2500 })
@@ -2901,7 +2914,7 @@ async function agentTalkFlow() {
   assert(/Standup/.test(answered.reply) && /Dentist/.test(answered.reply), `reply ${JSON.stringify(answered.reply)}`)
   assert(!/^Copy$/m.test(answered.reply) && !/calendar this morning/.test(answered.reply), 'page chrome or the prompt in the reply')
   // Its answer is a post in the Conversation feed, under its own name, with what you asked.
-  const post = await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.find((t) => t.agent === 'duet' && /Standup/.test(t.watson)), 4000)
+  const post = await until(async () => (await overlay.evaluate(() => window.watson.getHistory())).turns.find((t) => t.agent === 'duet' && /Standup/.test(t.watson) && /calendar this morning/i.test(t.you)), 4000)
   assert(/calendar this morning/i.test(post.you), `post asked ${JSON.stringify(post.you)}`)
   {
     const home = await openHome()

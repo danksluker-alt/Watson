@@ -1190,6 +1190,12 @@ http
       out({ ev: 'accessory', name: body.name ?? 'AirPods Pro', kind: body.kind ?? 'airpods-pro', ...(typeof body.battery === 'number' ? { battery: body.battery } : {}) })
       return res.end('{}')
     }
+    if (req.url === '/nospeech') {
+      // The listen ended with nothing heard (the real helper's stopGracefully).
+      listening = false
+      out({ ev: 'nospeech', session })
+      return res.end(JSON.stringify({ ok: true }))
+    }
     if (req.url === '/wake') {
       if (!waking) return res.end(JSON.stringify({ ok: false }))
       waking = false
