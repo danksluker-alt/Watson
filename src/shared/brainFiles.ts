@@ -42,12 +42,17 @@ export function areaNote(a: { name: string; icon?: string; items: BrainItem[] })
   return `${out.join('\n').trimEnd()}\n`
 }
 
+/** An area the digest named "Preferences" is the same place as the global preferences (one note, like the page's one tile). */
+export const isPrefsArea = (a: { name: string }) => a.name.trim().toLowerCase().replace(/s$/, '') === 'preference'
+/** Everything in the Preferences note: the global preferences and any "Preferences" area's items. */
+export const prefItems = (p: BrainProfile): BrainItem[] => [...p.prefs, ...p.areas.filter(isPrefsArea).flatMap((a) => a.items)]
+
 /** The Preferences note (how you like things done, the tools you use). */
-export const prefsNote = (p: BrainProfile) => areaNote({ name: PREFS_AREA, icon: '⚙️', items: p.prefs.map((i) => ({ ...i, kind: 'pref' as const })) })
+export const prefsNote = (p: BrainProfile) => areaNote({ name: PREFS_AREA, icon: '⚙️', items: prefItems(p).map((i) => ({ ...i, kind: 'pref' as const })) })
 
 /** "About me": what the folder is and a link to every note. */
 export function indexNote(p: BrainProfile): string {
-  const links = [...p.areas.map((a) => `- [[${noteName(a.name)}]]${a.items.length ? ` · ${a.items.length}` : ''}`), `- [[${PREFS_AREA}]]${p.prefs.length ? ` · ${p.prefs.length}` : ''}`]
+  const links = [...p.areas.filter((a) => !isPrefsArea(a)).map((a) => `- [[${noteName(a.name)}]]${a.items.length ? ` · ${a.items.length}` : ''}`), `- [[${PREFS_AREA}]]${prefItems(p).length ? ` · ${prefItems(p).length}` : ''}`]
   return [
     `# ${INDEX_NOTE}`,
     '',
@@ -66,6 +71,7 @@ export function brainNotes(p: BrainProfile): Map<string, string> {
   notes.set(`${INDEX_NOTE}.md`, indexNote(p))
   notes.set(`${PREFS_AREA}.md`, prefsNote(p))
   for (const a of p.areas) {
+    if (isPrefsArea(a)) continue
     let n = noteName(a.name)
     while (notes.has(`${n}.md`)) n = `${n} 2`
     notes.set(`${n}.md`, areaNote(a))
@@ -129,7 +135,8 @@ export const BLOCK_END = '<!-- watson-brain:end -->'
 export function agentBlock(p: BrainProfile): string {
   const body = promptLines(p)
   if (!body) return ''
-  const lines = body.split('\n').slice(1)
+  // Written as the user's own note ("How I like things"), not Watson's notes about them.
+  const lines = body.split('\n').slice(1).map((l) => l.replace(/^- How they like things:/, '- How I like things:'))
   return [
     BLOCK_START,
     '## About me (kept up to date by Watson)',

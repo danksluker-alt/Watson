@@ -13,7 +13,7 @@ import { app, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { agentBlock, areaOfNote, BRAIN_FOLDER, brainNotes, noteChanges, readNote, withBlock } from '@shared/brainFiles'
+import { agentBlock, areaOfNote, BRAIN_FOLDER, brainNotes, noteChanges, prefItems, readNote, withBlock } from '@shared/brainFiles'
 import type { BrainProfile } from '@shared/profile'
 import { getSettings } from './settings'
 import { homeDir } from './tuneup'
@@ -132,7 +132,7 @@ export class BrainShare {
       if (hash(text) === h) continue
       const area = areaOfNote(p, name)
       if (!area) continue
-      const items = area === 'prefs' ? p.prefs : area.items
+      const items = area === 'prefs' ? prefItems(p) : area.items
       const changes = noteChanges(items, readNote(text))
       // A note emptied by accident (or a sync tool's blank copy) never wipes an area.
       if (changes.length && changes.every((c) => c.type === 'remove') && items.length > 2) {

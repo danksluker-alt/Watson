@@ -22,6 +22,10 @@ test('the brain becomes one note per area, Preferences and About me, each line w
   assert.match(notes.get('About me.md')!, /\[\[School\]\] · 2/)
   assert.equal(noteName('Work/Side: "Bloom"'), 'Work Side Bloom')
   assert.equal(noteName('About me'), 'Notes')
+  // An area the digest called "Preferences" joins the Preferences note (never a second one).
+  addItem(p, 'Preferences', 'fact', 'Dark mode everywhere', 'learned', 4)
+  const again = brainNotes(p)
+  assert.ok(!again.has('Preferences 2.md') && again.get('Preferences.md')!.includes('Dark mode everywhere'))
 })
 
 test('your edits to a note come back as changes: changed, deleted and new lines', () => {
