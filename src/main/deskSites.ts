@@ -6,6 +6,7 @@ import { WebContentsView, shell, type BrowserWindow, type Rectangle } from 'elec
 import { staysOnDesk, zoomFor, type DeskSite } from '../shared/deskSite'
 import { deskContents, sitePartition } from './partnerPanel'
 import { handlePopups } from './popups'
+import { signInStep } from '@shared/partner'
 
 const KEEP_MS = 5 * 60_000
 
@@ -167,9 +168,9 @@ export class DeskSites {
     deskContents.add(wc.id)
     const mine = () => this.shownKey === key
     // Its own site and sign-in pages open inside; anything else (a link in an answer) opens in your browser.
-    handlePopups(wc, (url) => staysOnDesk(site, url), sitePartition(site.partition))
+    handlePopups(wc, (url) => staysOnDesk(site, url) || signInStep(`https://${site.host}/`, wc.getURL(), url), sitePartition(site.partition))
     wc.on('will-navigate', (e, url) => {
-      if (staysOnDesk(site, url) || url.startsWith(this.urlFor(site))) return
+      if (staysOnDesk(site, url) || url.startsWith(this.urlFor(site)) || signInStep(`https://${site.host}/`, wc.getURL(), url)) return
       e.preventDefault()
       if (/^https?:/.test(url)) void shell.openExternal(url)
     })

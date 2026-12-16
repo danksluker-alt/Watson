@@ -8,7 +8,7 @@
 import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, signInStep, staysInPanel, type Partner } from '../shared/partner'
 import { homeDir } from './tuneup'
 import { handlePopups } from './popups'
 import { askKey, classifyPageAsk, WEB_ALLOW, WEB_DENY, type AskRead } from '../shared/agentAsk'
@@ -655,9 +655,10 @@ export class PartnerPanel {
       pg.unread = n
     })
     // Its own sites and sign-in pages open inside; anything else (a link in an answer) opens in your browser.
-    handlePopups(wc, (url) => staysInPanel(p, url), partition(p), { alwaysOnTop: true })
+    // A school or work sign-in (ChatGPT Edu, a company's Okta) goes through its own sites: those steps stay too.
+    handlePopups(wc, (url) => staysInPanel(p, url) || signInStep(p.url, wc.getURL(), url), partition(p), { alwaysOnTop: true })
     wc.on('will-navigate', (e, url) => {
-      if (staysInPanel(p, url) || url.startsWith(this.urlFor(p))) return
+      if (staysInPanel(p, url) || url.startsWith(this.urlFor(p)) || signInStep(p.url, wc.getURL(), url)) return
       e.preventDefault()
       if (/^https?:/.test(url)) void shell.openExternal(url)
     })

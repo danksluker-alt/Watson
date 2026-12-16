@@ -83,6 +83,43 @@ export function staysInPanel(p: Partner, url: string): boolean {
   return p.signIn.some((d) => host === d || host.endsWith(`.${d}`))
 }
 
+/** Words that mark an identity provider's page (a school's or company's single sign-on: CAS, Okta, Duo, ADFS, Shibboleth…). */
+const IDP = /(^|[./-])(sso|saml|cas|idp|okta|duo|adfs|shib(boleth)?|login|signin|sign-in|auth|oauth|oidc|accounts?|identity|microsoftonline|onelogin|pingone|ping|auth0)([./-]|$)/i
+
+/**
+ * A step of a sign-in that should stay where it started (the agent's own sign-in window), not jump to your browser:
+ * school and work accounts (ChatGPT Edu with BYU, a company's Okta) send you through their own sign-in sites, which aren't
+ * in the agent's list. In your browser that page lacks the half-done sign-in and refuses (BYU showed "403 Access
+ * Forbidden"), and the account would end up signed in there instead of in Watson. So: from any page that isn't the agent's
+ * own chat or is its login page (you're already in a sign-in), every https step stays. From a chat itself nothing changes:
+ * a connector's sign-in tab and links in answers still go to your browser.
+ */
+export function signInStep(chatUrl: string, fromUrl: string, toUrl: string): boolean {
+  let to: URL
+  try {
+    to = new URL(toUrl)
+  } catch {
+    return false
+  }
+  if (to.protocol !== 'https:') return false
+  let from: URL | null = null
+  try {
+    from = new URL(fromUrl)
+  } catch {
+    /* a fresh window: judged by where it goes */
+  }
+  let chatHost = ''
+  try {
+    chatHost = new URL(chatUrl).hostname.toLowerCase()
+  } catch {
+    /* none */
+  }
+  if (!from || from.protocol !== 'https:') return false
+  // Already in a sign-in: a page off the chat's own site (the AI's login site, the school's chooser, the school's login),
+  // or the chat site's own login page (claude.ai/login → your company's sign-in).
+  return (Boolean(chatHost) && from.hostname.toLowerCase() !== chatHost) || IDP.test(from.pathname)
+}
+
 export interface Rect {
   x: number
   y: number

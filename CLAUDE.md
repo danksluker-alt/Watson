@@ -2524,3 +2524,8 @@
   nothing written. `BrainShare.shareOnWeb` after each sync: only when the block changed; signed out retried after 30 min,
   refused after 6 h; state in .watson.json `web`. Brain page chips "Claude"/"ChatGPT" (signed out = dim, a click opens that
   agent to sign in). e2e: mock sites at `WATSON_BRAIN_WEB` (mock-api `/brainweb/*`, `/__brainweb`).
+- School and work sign-ins stay inside Watson (owner, Dec 16: ChatGPT Edu with BYU showed "403 Access Forbidden" because
+  "Use BYU" jumped to the user's browser, which lacked the half-done sign-in): `signInStep(chatUrl, from, to)` in
+  shared/partner.ts lets every https step stay in the agent panel / desk view (and its popups) while the page you're on is
+  off the chat's own site or is its login page. From a chat page nothing changes (connector sign-in tabs and answer links
+  still go to the browser; e2e "Personal agent: two doors…" checks).
