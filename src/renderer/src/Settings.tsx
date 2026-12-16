@@ -495,9 +495,10 @@ export function SettingsPage() {
       <Group title="Your agents" icon={<Sparkle size={11} />} tone="purple">
         {/* The one list: the same agents (and order, and keys) as Today, the typing box and the AI agents page. */}
         <AgentsList list={chosenPartners(s)} />
-        <Row label="Live button calls" hint="The live talk button on the notch. During a call, tap another face to switch.">
-          <select value={chosenPartners(s).includes(s.liveAgent as PartnerId) ? s.liveAgent : 'watson'} onChange={(e) => save({ liveAgent: e.target.value })}>
-            <option value="watson">Watson</option>
+        {/* Only your agents: Watson has no voice of his own (with no agents the live button is his live talk). */}
+        {chosenPartners(s).length > 1 && (
+        <Row label="Live button calls first" hint="The live talk button on the notch picks this agent first. During a call, tap another face to switch.">
+          <select value={chosenPartners(s).includes(s.liveAgent as PartnerId) ? s.liveAgent : chosenPartners(s)[0]} onChange={(e) => save({ liveAgent: e.target.value })}>
             {chosenPartners(s).map((id) => (
               <option key={id} value={id}>
                 {PARTNERS[id].name}
@@ -505,6 +506,7 @@ export function SettingsPage() {
             ))}
           </select>
         </Row>
+        )}
       </Group>
 
       <Group title="Look" icon={<Sparkle size={11} />} tone="purple">
