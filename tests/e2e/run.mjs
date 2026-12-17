@@ -5865,6 +5865,12 @@ await scenario('Skills library: skills from every app, one saved by voice, share
   await shot('87-built-prompt-card')
   assert(!(await helper('/state')).sent.length, 'typed before Send')
   await overlay.click('.confirm .btn:not(.primary)')
+  // Only the prompt: shown on the panel, nothing sent and no Send card.
+  await reset(true)
+  await talk('Write me a prompt for my bakery landing page')
+  await until(async () => ((await overlay.evaluate(() => document.querySelector('.panel-scroll')?.textContent ?? '')).includes('Crumb & Co') ? true : null), 10_000)
+  assert(!(await overlay.$('.confirm')), 'a prompt asked for only to read got a Send card')
+  assert(!(await helper('/state')).sent.length, 'a prompt asked for only to read was sent')
   // A plain hand-off to Claude: no model call for skills, just "use my bug-audit skill".
   await reset(true)
   await talk('Ask Claude to run a bug audit on Watson')

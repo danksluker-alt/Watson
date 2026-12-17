@@ -139,7 +139,8 @@ export function startMockApi(port) {
     // Files to an AI app: the request names them, Watson finds them.
     // Skills: keep the user's landing page rules; build a prompt for a whole landing page; a plain hand-off.
     if (/^save my landing page rules as a skill/.test(t)) return { tools: [{ name: 'skills', input: { action: 'save', name: 'landing-pages', description: 'How I like landing pages built', instructions: '# Landing pages\n- Tailwind CSS\n- One hero with a clear call to action\n- Short copy, no stock photos' } }] }
-    if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button' } }] }
+    if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button', chat: 'new' } }] }
+    if (/^write me a prompt for my bakery landing page/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'A landing page for my bakery', agent: 'claude', answers: 'It is called Crumb & Co', chat: 'none' } }] }
     // A job for a personal agent: Watson writes it; the user sends it on the card; the answer comes back in the notch.
     if (/^have claude find me /.test(t)) return { tools: [{ name: 'hand_to_agent', input: { request: 'Find me a cheaper flight to Lisbon in March, under $500.' } }] }
     // Beyond the Mac's own work: Watson connects the best agent, which gets the user's own words.

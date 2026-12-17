@@ -130,7 +130,7 @@ export type ToolHost = {
   /** The skills library (skills.ts): list, show, share to another app (asks first), save, remove. */
   skills?: (action: 'list' | 'show' | 'share' | 'save' | 'link' | 'unlink' | 'remove', input: { name?: string; to?: 'claude-code' | 'codex'; description?: string; instructions?: string; query?: string; agent?: string }) => Promise<string>
   /** Writes a prompt for another AI with the user's matching skills, then hands it off behind the Send card. */
-  buildPrompt?: (goal: string, agentId: string, answers: string | undefined) => Promise<string>
+  buildPrompt?: (goal: string, agentId: string, answers: string | undefined, chat: 'ask' | 'new' | 'current' | 'none', chatTitle?: string) => Promise<string>
   /** A message to a person with Messages or WhatsApp; a card with their photo asks first. */
   sendMessage?: (to: string, text: string, via?: 'messages' | 'whatsapp', files?: string[]) => Promise<string>
   /** The form in front of the user: read it, fill fields, or submit it after the user's OK. */
@@ -759,13 +759,15 @@ function toolDefs(settings: Settings): Anthropic.Beta.BetaToolUnion[] {
     {
       name: 'build_prompt',
       description:
-        'For "build/write a prompt for…", "create an app / website / landing page" and similar big jobs for another AI: Watson writes a strong prompt using the user\'s matching skills and hands it to the agent behind an editable Send card. If key details are missing (who it\'s for, style, must-haves), first ask at most 2-3 short questions in one reply, then call this with the answers. Not for quick questions (use delegate).',
+        'For "build/write/improve a prompt for…", "create an app / website / landing page" and similar big jobs for another AI: Watson writes a strong prompt using the user\'s matching skills. If key details are missing (who it\'s for, style, must-haves), first ask at most 2-3 short questions in one reply, then call this with the answers. Where it goes: the user named a chat or project ("my Hills app chat") = chat_title; they only want the prompt ("write me a prompt", "improve my prompt", no AI named to send to) = chat "none" (shown and copied, nothing sent); otherwise chat "ask" (a card lists that AI\'s chats). "new" only when they said a new chat. Not for quick questions (use delegate).',
       input_schema: {
         type: 'object',
         properties: {
           goal: { type: 'string', description: 'What the user wants built or asked, in their words' },
           agent: { type: 'string', description: 'Agent id, e.g. claude, chatgpt, gemini' },
           answers: { type: 'string', description: 'The user\'s answers to your questions, if you asked any' },
+          chat: { type: 'string', enum: ['ask', 'new', 'current', 'none'], description: 'Where it goes (see above). Default ask.' },
+          chat_title: { type: 'string', description: 'The chat or project the user named, in their words' },
         },
         required: ['goal', 'agent'],
       },
@@ -2199,10 +2201,11 @@ export class Brain {
         return action === 'list' || action === 'show' ? said : outcome({ tool: name, status: /^(Shared|Saved|Removed|Linked|Unlinked)\b/.test(said) ? 'done' : 'failed', what: rest.name ?? 'the skill' }, said)
       }
       case 'build_prompt': {
-        const { goal, agent, answers } = (input ?? {}) as { goal: string; agent: string; answers?: string }
+        const { goal, agent, answers, chat, chat_title } = (input ?? {}) as { goal: string; agent: string; answers?: string; chat?: string; chat_title?: string }
         if (!host.buildPrompt) return 'Building prompts isn\'t available here: use delegate.'
-        const note = await host.buildPrompt(String(goal ?? ''), String(agent ?? ''), answers ? String(answers) : undefined)
-        return outcome(handoffOutcome('delegate', agent, note), note)
+        const where = chat === 'new' || chat === 'current' || chat === 'none' ? chat : 'ask'
+        const note = await host.buildPrompt(String(goal ?? ''), String(agent ?? ''), answers ? String(answers) : undefined, where, chat_title ? String(chat_title) : undefined)
+        return where === 'none' ? note : outcome(handoffOutcome('delegate', agent, note), note)
       }
       case 'coding_agents': {
         if (!host.coding) return 'Not available.'

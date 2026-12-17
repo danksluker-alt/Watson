@@ -873,7 +873,8 @@ export function HomePage() {
             </button>
           </span>
         </div>
-        {s?.confirm && (
+        {/* Only when the notch isn't showing the same card itself (two Send cards, one over the other). */}
+        {s?.confirm && modeOf(s) === 'pill' && (
           <div className="needs-you">
             <Beam kind="needs" radius={14} />
             <div className="needs-title">

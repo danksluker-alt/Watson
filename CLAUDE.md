@@ -2536,3 +2536,10 @@
   also counts a visible small window the page opened itself (its own download/sign-in page), and an app or installer
   (`RISKY_DOWNLOAD`) you click goes to your own browser (`toBrowser` in popups.ts, the URL read before `preventDefault`;
   reading it after crashed the test app), never saved or opened by Watson. Other files still save to Downloads.
+- One OK card at a time: the dashboard's `.needs-you` shows only while the notch stays a pill (`modeOf(s) === 'pill'`);
+  when the island opens with the card (Watson still talking), the dashboard leaves it out (two cards overlapped).
+- Built prompts go where you mean (owner, Dec 17: an improved prompt for the Hills app went to a new Claude chat, in the
+  background): `build_prompt` `chat` = ask (default: the chat picker) | new | current | none (shown as a text card, copied,
+  nothing sent) and `chat_title` (`bestChat` in shared/chatMatch.ts over `Delegations.chatsOf`: one clear fit, else ask).
+  The writer gets the Brain's context for the request and a named project's own notes (`projectNotes`: Claude Code's
+  project folders → `projectFolder`, CLAUDE.md or README + PROGRESS.md, clipped, secrets hidden).

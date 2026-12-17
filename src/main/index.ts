@@ -1,4 +1,5 @@
 import { onOpenedInBrowser } from './popups'
+import { bestChat, projectFolder } from '@shared/chatMatch'
 import { pickFiller, stepKind } from '@shared/fillers'
 import { spokenUnits } from '@shared/spokenUnits'
 import { app, BrowserWindow, clipboard, ClipboardItem, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
@@ -2322,6 +2323,30 @@ onOpenedInBrowser((url) => {
   flashPill('note', host ? `Opened in your browser · ${host}` : 'Opened in your browser', 3200)
 })
 partnerPanel.onAsk(agentAsked)
+
+/** A named project's own notes, found through Claude Code's project list (pure match in shared/chatMatch.ts). */
+function projectNotes(name: string, words: string): { folder: string; text: string } | null {
+  try {
+    const keys = fs.readdirSync(path.join(recordHome(), '.claude', 'projects'))
+    // The chat/project the user named, else the capitalized names in the request ("my Hills app").
+    const named = name.trim() || words.split(/\s+/).filter((w) => /^[A-Z][a-z]/.test(w)).join(' ')
+    const folder = named ? projectFolder(named, keys) : null
+    if (!folder || !fs.existsSync(folder)) return null
+    const read = (f: string, n: number) => {
+      try {
+        return fs.readFileSync(path.join(folder, f), 'utf8').slice(0, n)
+      } catch {
+        return ''
+      }
+    }
+    const main = read('CLAUDE.md', 3000) || read('README.md', 3000)
+    const progress = read('PROGRESS.md', 1500)
+    const text = withoutSecrets([main, progress && `Progress:\n${progress}`].filter(Boolean).join('\n\n'))
+    return text.trim() ? { folder: path.basename(folder), text } : null
+  } catch {
+    return null
+  }
+}
 
 /** An AI's real website inside its computer on the AI agents page (src/main/deskSites.ts). */
 const deskSites = new DeskSites(
@@ -5655,7 +5680,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         }
       }
     },
-    buildPrompt: async (goal, agentId, answers) => {
+    buildPrompt: async (goal, agentId, answers, where, chatName) => {
       const agent = getSettings().agents.find((g) => g.id === agentId || g.name.toLowerCase() === agentId.toLowerCase())
       const id = agent?.id ?? agentId
       const tier = promptTier(goal)
@@ -5666,9 +5691,18 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const inline = reads ? [] : relevant.slice(0, 2).map((k) => inlineSkill(k.name, skills.body(k), strong ? 3500 : 2000)).filter((x) => x.length > 40)
       const system =
         'You write prompts that the user will paste into another AI (an AI app or chat site). Write the prompt itself, in the user\'s voice ("I want…"), ready to send: the goal, who it is for, must-haves, style, constraints, and what to deliver first. Fold in the user\'s skills and answers. Be concrete and compact: no preamble, no explanation, no markdown code fence around it.'
+      // What Watson's Brain knows that fits (the project, how they like things), so the prompt fits their app, not a
+      // generic one.
+      const known = handoffContext([id], `${goal} ${answers ?? ''} ${chatName ?? ''}`, 'new')
+      // A project the user named that Claude Code has worked in ("my Hills app" → ~/Hills): its own notes (CLAUDE.md or
+      // README, PROGRESS) so the prompt fits that app. Read only, clipped, secrets hidden.
+      const project = projectNotes(chatName ?? '', goal)
       const user = [
         `What the user wants: ${goal}`,
+        chatName ? `It's for their project/chat: ${chatName}` : '',
         answers ? `Their answers to Watson's questions: ${answers}` : '',
+        known ? `What Watson knows about the user and this project (use what fits; never invent more):\n${known}` : '',
+        project ? `The project's own notes (folder ${project.folder}; build on what it already is, its stack and its words):\n${project.text}` : '',
         `The prompt goes to: ${agent?.name ?? agentId}.`,
         reads ? `That app has these skills of the user's: end the prompt with "${reads}"` : '',
         inline.length ? `The user's own skills to apply (their rules, follow them):\n${inline.join('\n')}` : '',
@@ -5679,8 +5713,22 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const prompt = written.trim()
       if (!prompt) throw new Error('No prompt came back. Try again, or ask the AI directly.')
       console.log(`[watson] prompt built (${tier}, ${relevant.length} skill(s), $${usd.toFixed(3)})`)
+      // Only the prompt: shown (with Copy) and on the clipboard, nothing sent.
+      if (where === 'none') {
+        if (!process.env.WATSON_FAKE_OS) clipboard.writeText((ownClip = prompt))
+        host.addBlocks([{ type: 'text', markdown: prompt }])
+        return `The prompt is on the panel and copied, ready to paste. Nothing was sent. Say only that, briefly.${relevant.length ? ` It uses the ${relevant.map((k) => k.name).join(', ')} skill${relevant.length > 1 ? 's' : ''}.` : ''}`
+      }
+      // The chat the user named ("my Hills app chat"): the one sidebar chat that fits, else the chat picker.
+      let chat: 'ask' | 'new' | 'current' = where
+      let chatTitle: string | undefined
+      if (chatName?.trim()) {
+        const found = bestChat(chatName, (await delegations.chatsOf(id).catch(() => ({ chats: [] }))).chats.map((c) => c.title))
+        if (found) chatTitle = found
+        else chat = 'ask'
+      }
       // Always the editable Send card: nothing goes out before the user has read it.
-      const { note, job } = await delegations.start(id, prompt, true, { chat: 'new', context: handoffContext([id], goal, 'new') || undefined })
+      const { note, job } = await delegations.start(id, prompt, true, { chat, ...(chatTitle ? { chatTitle } : {}), context: handoffContext([id], goal, chat) || undefined })
       started.push(job.jobId)
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a built prompt was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
