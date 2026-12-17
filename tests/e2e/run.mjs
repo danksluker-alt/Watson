@@ -2256,6 +2256,11 @@ async function partnerDoors() {
     await app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'])); a.download = 'Setup.pkg'; document.body.append(a); a.click(); return true })()`)
     await sleep(1500)
     assert(!fs.readdirSync(dl).some((f) => f.endsWith('.pkg')), 'a program was downloaded')
+    // A real app download you clicked (Claude Duet for Mac) goes to your own browser instead of nowhere.
+    await app.evaluate((_e, js) => globalThis.__watsonPartner.run('chatgpt', js), `(() => { const a = document.createElement('a'); a.href = 'http://127.0.0.1:${API_PORT}/files/Claude-Duet.dmg'; a.download = ''; document.body.append(a); a.click(); return true })()`)
+    const toBrowser = await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).some((x) => x === `browser:http://127.0.0.1:${API_PORT}/files/Claude-Duet.dmg`) ? true : null), 6000).catch(() => false)
+    assert(toBrowser, `the app download didn’t go to the browser: ${JSON.stringify(await app.evaluate(() => globalThis.__watsonOpened ?? []))}`)
+    assert(!fs.readdirSync(dl).some((f) => f.endsWith('.dmg')), 'Watson saved a program itself')
   }
   // A connector's sign-in tab: the site opens a blank tab, then points it at another site. It goes to your own browser
   // (it used to be blocked: "Your browser blocked the sign-in tab"), and a plain link to another site does too.

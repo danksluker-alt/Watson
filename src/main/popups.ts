@@ -15,7 +15,7 @@ const web = (url: string) => /^https?:\/\//i.test(url)
 const blank = (url: string) => !url || url === 'about:blank'
 const KEEP_MS = 10 * 60_000
 
-function toBrowser(url: string): void {
+export function toBrowser(url: string): void {
   // Tests never open the real browser: they read what would have opened.
   if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`browser:${url}`)
   else void shell.openExternal(url)

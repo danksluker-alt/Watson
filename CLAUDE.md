@@ -2532,3 +2532,7 @@
 - The countdown line (`.island-progress`, timers/focus): sized by `width` (not scaleX, which squashed its round ends), two
   layers masked to feathered ends: `::before` a blurred warm glow, `::after` the 2 px line with a bright head. e2e shot
   42z-progress-line.png (forced to 60%).
+- Downloads in agent windows (Claude Duet's "download for Mac" did nothing: logged "refused (not on screen)"): `onScreen`
+  also counts a visible small window the page opened itself (its own download/sign-in page), and an app or installer
+  (`RISKY_DOWNLOAD`) you click goes to your own browser (`toBrowser` in popups.ts, the URL read before `preventDefault`;
+  reading it after crashed the test app), never saved or opened by Watson. Other files still save to Downloads.

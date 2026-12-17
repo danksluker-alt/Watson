@@ -654,6 +654,7 @@ export function startMockApi(port) {
   const brainWeb = { claude: 'Answer in English.', chatgpt: '' }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
+    if (url.pathname === '/files/Claude-Duet.dmg') return res.writeHead(200, { 'Content-Type': 'application/x-apple-diskimage', 'Content-Disposition': 'attachment; filename="Claude-Duet.dmg"' }), res.end('dmg')
     // Claude's and ChatGPT's personal instructions (Watson's Brain on the web, src/main/brainWeb.ts).
     if (url.pathname.startsWith('/brainweb/') || url.pathname === '/api/account_profile' || url.pathname === '/api/auth/session' || url.pathname === '/backend-api/user_system_messages' || url.pathname === '/__brainweb') {
       const body = req.method === 'PUT' || req.method === 'POST' ? JSON.parse(await new Promise((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => r(b || '{}')) })) : null
