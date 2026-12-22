@@ -29,7 +29,7 @@
   (`bareAgentWake` on an empty final / nospeech). Each agent's ask has its own AbortController (`askCtl`): asking another
   agent never drops the first answer (it posts to the feed and the door). ⌥1 with agents = the live button (picker); an
   agent key pressed again sends what was heard. `openPartner` (notifications, desks, Connections' Sign in) only ever opens.
-  Feed posts dedupe by text + question. Dock: Today, Conversation, AI agents | Calendar, Reminders, Automations; Library and
+  Feed posts dedupe by text + question. Dock: Today, Conversation, AI agents | Calendar, Reminders, Clipboard (the owner uses it a lot: never drop it from the dock), Automations; Library and
   Files are Conversation's sections. "Make it a skill" in a computer window = IPC `skills:from` (HomeFocus.skillIdea);
   Skills lists Claude Duet and "Use it now" goes to a personal agent's own chat when one sits at that desk. Automations:
   repeat `days` + `days[]` (`cleanDays`, `DAY_SHORT`, "Mondays at 9:00 AM"), `volumeLevel` (refuses "fifty"), `missedAt`

@@ -7184,7 +7184,7 @@ async function rememberClip(from?: string) {
 }
 
 async function clipTool(p: { action: 'list' | 'get' | 'copy'; index?: number; query?: string }): Promise<string> {
-  if (!getSettings().clipboardHistory) return 'Clipboard history is off (Settings → Look → Remember what I copy).'
+  if (!getSettings().clipboardHistory) return 'Clipboard history is off (Settings → On the pill → Remember what I copy).'
   const now = Date.now()
   if (p.action === 'list') return clipLines(clips(), now, p.query ?? '')
   const c = pickClip(clips(), now, { index: p.index, query: p.query })

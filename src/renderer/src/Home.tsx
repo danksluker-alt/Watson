@@ -302,10 +302,10 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
  * pages first, then the tools, then what you keep. AI agents and Library each hold a few sections, picked in the
  * page's header. Widgets live on Today.
  */
-// The dock follows Watson's mission (CLAUDE.md, Dec 16): your day, your agents, your feed. Nothing else. The other pages
-// (notifications, clipboard, shelf, timer, teleprompter, automations, library) still open by name, from Today's cards
+// The dock follows Watson's mission (CLAUDE.md, Dec 16): your day, your agents, your feed, plus Clipboard
+// (the owner's most used tool, asked back Dec 22). The other pages (notifications, shelf, timer, teleprompter, library) still open by name, from Today's cards
 // and from links, but they no longer crowd the dock.
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'automations']
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'clipboard', 'automations']
 /** Where the dock puts a quiet divider: before your day's tools. */
 const DOCK_BREAK = new Set<Tab>(['calendar'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */

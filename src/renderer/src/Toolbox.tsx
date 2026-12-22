@@ -1040,7 +1040,7 @@ function ClipsTab({ data }: { data: { on: boolean; clips: ToolboxClip[] } | null
   const [failed, setFailed] = useState<string | null>(null)
   const now = Date.now()
   if (!data) return <Empty> </Empty>
-  if (!data.on) return <Empty>Clipboard history is off (Settings → Look)</Empty>
+  if (!data.on) return <Empty>Clipboard history is off (Settings → On the pill → Remember what I copy)</Empty>
   if (!data.clips.length) return <Empty>Nothing copied yet</Empty>
   const counts = clipCounts(data.clips)
   const shown = filterClips(data.clips, filter)

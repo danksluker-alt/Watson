@@ -147,7 +147,7 @@ types into your other AIs (that stays in your own words).
   the top of the screen, Watson and your agents in its top band; Esc or ˄ puts it away. A dock at the bottom has every
   place: **Today** (your agents, the now playing / AI work / weather / clock cards, your views and cards),
   **Conversation** (with **Library** and **Files** beside it), **AI agents** (the room, your personal agents, Skills,
-  Brain, Connections), then **Calendar**, **Reminders**, **Automations** and Settings. Anything waiting for your OK
+  Brain, Connections), then **Calendar**, **Reminders**, **Clipboard** (what you copied in the last day), **Automations** and Settings. Anything waiting for your OK
   shows at the top. An agent using your Mac (Skydive, Claude) works at its own desk in the AI agents room; type or say
   "stop Skydive" (or press ■ on the notch) to stop it. History stays on this Mac (`history.json`); Settings → Advanced → History clears it.
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
