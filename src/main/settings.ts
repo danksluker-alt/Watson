@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // turns it back on, for someone with no agents.
   muted: true,
   watchAgents: true,
+  skillTips: true,
   sounds: true,
   musicApp: 'spotify',
   mascot: true,
@@ -109,6 +110,7 @@ export const DEFAULT_SETTINGS: Settings = {
   workdayEnd: 18,
   learnAboutMe: true,
   shareContext: true,
+  brainToAgents: true,
   // Hold-to-talk is off until chosen (a held key that suddenly listens would be a surprise).
   holdKey: 'off',
   holdTarget: 'watson',

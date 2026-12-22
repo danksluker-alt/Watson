@@ -236,3 +236,15 @@ test('a Claude Code question waits for you until its log moves on, and says wher
   applyLine(s, { type: 'assistant', timestamp: t, message: { id: 'm3', content: [{ type: 'tool_use', name: 'ExitPlanMode', input: {} }] } }, 0)
   assert.match(s.waiting?.question ?? '', /plan/)
 })
+
+test('Claude Code: the chat title (yours wins over Claude’s own) names the finished work', () => {
+  const s = newSession('claude-code', 't', '/h/.claude/projects/-a-Watson/t.jsonl')
+  applyLine(s, { type: 'user', cwd: '/a/Watson', timestamp: iso(0), message: { content: 'Fix it' } }, T0)
+  applyLine(s, { type: 'ai-title', aiTitle: 'Fix the notch fold' }, T0)
+  assert.equal(s.title, 'Fix the notch fold')
+  applyLine(s, { type: 'custom-title', customTitle: 'Watson setup' }, T0)
+  applyLine(s, { type: 'ai-title', aiTitle: 'Something else' }, T0)
+  assert.equal(s.title, 'Watson setup')
+  const e = applyLine(s, { type: 'assistant', requestId: 'r', timestamp: iso(200_000), message: { id: 'm', stop_reason: 'end_turn' } }, T0)
+  assert.equal(finishedLine(s, e.events[0], T0, T0 + 201_000), 'Claude Code finished “Watson setup” after 3 minutes.')
+})

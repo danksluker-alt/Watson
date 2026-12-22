@@ -29,7 +29,7 @@
   (`bareAgentWake` on an empty final / nospeech). Each agent's ask has its own AbortController (`askCtl`): asking another
   agent never drops the first answer (it posts to the feed and the door). ⌥1 with agents = the live button (picker); an
   agent key pressed again sends what was heard. `openPartner` (notifications, desks, Connections' Sign in) only ever opens.
-  Feed posts dedupe by text + question. Dock: Today, Conversation, AI agents | Calendar, Reminders, Clipboard (the owner uses it a lot: never drop it from the dock), Automations; Library and
+  Feed posts dedupe by text + question. Dock: Today, Conversation, AI agents | Calendar, Reminders, Automations (more since: see "The dock holds"); Library and
   Files are Conversation's sections. "Make it a skill" in a computer window = IPC `skills:from` (HomeFocus.skillIdea);
   Skills lists Claude Duet and "Use it now" goes to a personal agent's own chat when one sits at that desk. Automations:
   repeat `days` + `days[]` (`cleanDays`, `DAY_SHORT`, "Mondays at 9:00 AM"), `volumeLevel` (refuses "fifty"), `missedAt`
@@ -2458,3 +2458,88 @@
   `-- watson:appwindows`, ≥100 MB, never music/call apps) and `memory_saver` (Chrome ≥1.5 GB: a new tab on
   chrome://settings/performance, where Memory Saver sleeps unused tabs without closing them). Plan mode's hint words for
   it include optimize/performance/faster/lag/free up.
+- Mac health, round 2 (seen live: the check-up blamed Watson's own talking, offered to quit Chrome as "no windows" while
+  its four windows sat on other desktops, and "yes, do it" never ran): Watson/Electron are left out of busiest/most;
+  `quit_idle` needs System Events' 0 windows AND no window in CoreGraphics' list of every Space (`CG_WINDOWS`, JXA
+  `CGWindowListCopyWindowInfo`, layer 0, ≥80 pt; no list = nothing offered) and never offers browsers or AI apps;
+  low disk adds `open_storage` (the Mac's Storage page, nothing deleted). Answering the card in words is local
+  (`applyFixWords` in shared/tuneupParse.ts, in `handleUtterance` while the card is up or the last turn was the check-up,
+  ≤15 min): a plain yes = the recommended fixes, "all of them", or a fix by its words; a yes with anything else goes to
+  the model. Fix ids from the model are matched loosely (`pickFixes`: ids, kinds, all/both, title words). Still one OK
+  card before anything runs. e2e "Mac health by voice".
+- Claude Duet's app: `findDuetApp` (shared/aiApps.ts) looks for a Mac app named "… Duet" from Anthropic at start and every
+  30 min (`setDuetApp`); when there is one, `withModes` points the `claude-duet` agent at it (its own window, no place to
+  open), else at the Claude app's Duet place as before. `connect_agent` duet with a job on the Mac or in Chrome
+  (`macControlAsk` in shared/partner.ts) is handed to that app (`delegations.start('claude-duet', …)`), not the claude.ai
+  page in the notch.
+- Lighter at rest (Dec 16): `trimCaches.ts` empties a web partition's HTTP + code cache once it passes 60 MB (90 s after
+  start, then every 12 h; cookies, sign-ins and site data stay): the Claude Duet page alone had 600 MB. A hidden agent
+  page goes after 5 min (`IDLE_MS`), a warm hidden dashboard after 5 min (`HOME_WARM_MS`). Measured settled: ~0% CPU.
+- The dock holds Today, Conversation, AI agents | Calendar, Reminders, Clipboard (asked back Dec 22), Timer, Shelf, Teleprompter | Library (sections
+  Library, Files; recordings live there), Automations (owner: "you shouldn't have removed those"). Library rows have
+  Show in Finder (`openLibrary(..., 'reveal')`) and Summarize; the recording card opens with one tap "Summary in Apple
+  Notes" (`.rec-quick`: key points → Notes by the first AI) above the full choice.
+- Notch fold: one 500 ms clip with no delay, ease `cubic-bezier(0.4, 0, 0.2, 1)`, page fade 130 ms; main hands back at
+  580 ms and hides at 640 ms in notch style (pill style keeps 720/780). Filmed on the M1 (screencapture -v + frames via
+  AVAssetImageGenerator): the old 80 ms delay + ease-in held a big black slab on screen after the page faded.
+- Skill tips (setting `skillTips`, on; Settings → On the pill): a new Claude Code/Codex turn whose request fits one of
+  your skills (`suggestSkill` in shared/skills.ts: not when a skill is named or the request starts with / or $; a name
+  word + a description word, or three description words) → `UIState.skillTip` for 14 s (pill tone news, "Try bug-audit ·
+  tap to copy /bug-audit"); a tap copies `skillCall` (Claude Code /name or /plugin:name, Codex $name). One per session
+  per skill, one every 5 min, local only. The `skills` tool answers "which skill should I use for…".
+- Other apps' notifications never pop up on the notch (owner, Dec 16: macOS already shows them, the notch only repeated
+  them): `showAlert(n, key, own)` pops only `own` notes (reminder heads-ups); everything else is logged with `shown: false`
+  (Notifications page, "what did I miss"). The bell (`NotifyMenu.tsx`) is one switch (`alertMode`, which still gates
+  agents' notes and heads-ups), no per-app list. AI apps' banners still go to quiet news.
+- Clear agent notes (owner, Dec 16): coding sessions carry the chat's title (`CodingSession.title`: Claude Code's
+  `custom-title` wins over `ai-title`). The pill says "Claude ••• <title>" (owner: the moving dots sit right after the name, where a cut-off "…" was; else
+  the request's first sentence), "Claude ••• 3 chats", "2 agents ••• Claude · Codex"; `LiveItem.busy` draws `WorkDots`
+  (Readouts.tsx: a 340 ms timer steps one lit dot, never an endless CSS animation). A personal agent at work: "<name> •••
+  <what you asked>". A long coding turn ending: "Claude finished · <title>" (`news.coding`/`title`); a tap opens where it ran
+  (`openCodingApp`), no spoken summary. Personal agents' answers/asks still open in the notch to read, reply or approve.
+- Watch light = real control only (owner, Dec 16: it lit for Claude's built-in browser pane): `usesMac(tool, input)` counts
+  computer-use steps that act (clicks, typing, keys, opening apps; a batch with any such step; the plain `computer` tool
+  unless its action only looks) and never `mcp__Claude_Browser__*`, Claude in Chrome, screenshots, zoom, listing or access
+  requests. Words: "Claude is controlling your Mac", peek "In control"; a tap on a coding watcher opens its chat.
+- The Brain, out in the open (owner, Dec 16: "one brain for every AI"): `src/shared/brainFiles.ts` (pure, tests/brainFiles.test.ts)
+  + `src/main/brainShare.ts` (`BrainShare`, made in `startBrain`). Notes: ~/Watson Brain = one Markdown note per area,
+  Preferences.md and "About me.md" (Obsidian-friendly: `[[links]]`, each line ends with its item id as a block id `^f…`).
+  Written a few seconds after any change (only notes whose text changed); your edits are read back (fs.watch, and before each
+  write): a changed line = update, a new line = add (source 'you'), a missing id = forget; a note that lost every line of an
+  area with 3+ items is not applied. `.watson.json` keeps the hash Watson last wrote per note (notes of gone areas are removed
+  only if untouched). AI tools: `agentBlock` (promptLines between `<!-- watson-brain:start/end -->`) goes into
+  ~/.claude/CLAUDE.md (Claude Code + the Claude app's Code tab), ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md when that tool's
+  folder exists, with `shareContext` && `brainToAgents`; `withBlock` never touches the rest; the file is copied to
+  userData/backups once before Watson first changes it; switching sharing off takes the block out. First sync 20 s after
+  start. The digest also learns from what you asked Claude Code / Codex (`CodingAgents.learnable()`, merged into
+  `startBrain`'s turns). Brain page: plain header (Open notes, Update now), "Your AIs know this too" row (one chip per
+  installed tool + "New chats from Watson", the share switch), tiles; the old orbit drawing is gone. Seam:
+  `__watsonBrain.share()`.
+- Brain on the web (owner, Dec 16): `src/main/brainWeb.ts` `shareOnSite` keeps Watson's part (`webBlock`: plain text between
+  `WEB_START`/`WEB_END`, fits the box) in Claude's "personal preferences" (GET/PUT `/api/account_profile`
+  {conversation_preferences}, found in claude.ai's own code) and ChatGPT's custom instructions (`/backend-api/user_system_messages`
+  {about_user_message}, ≤1500, token from the page's own session, unverified on the real site: ChatGPT wasn't signed in
+  in Watson). Only when signed in inside Watson (`agentSignedIn` on the personal agent's partition); a hidden sandboxed window
+  on that partition loads the site, the page merges (your text outside the markers kept), saves, reads back. Unknown shape =
+  nothing written. `BrainShare.shareOnWeb` after each sync: only when the block changed; signed out retried after 30 min,
+  refused after 6 h; state in .watson.json `web`. Brain page chips "Claude"/"ChatGPT" (signed out = dim, a click opens that
+  agent to sign in). e2e: mock sites at `WATSON_BRAIN_WEB` (mock-api `/brainweb/*`, `/__brainweb`).
+- School and work sign-ins stay inside Watson (owner, Dec 16: ChatGPT Edu with BYU showed "403 Access Forbidden" because
+  "Use BYU" jumped to the user's browser, which lacked the half-done sign-in): `signInStep(chatUrl, from, to)` in
+  shared/partner.ts lets every https step stay in the agent panel / desk view (and its popups) while the page you're on is
+  off the chat's own site or is its login page. From a chat page nothing changes (connector sign-in tabs and answer links
+  still go to the browser; e2e "Personal agent: two doors…" checks).
+- The countdown line (`.island-progress`, timers/focus): sized by `width` (not scaleX, which squashed its round ends), two
+  layers masked to feathered ends: `::before` a blurred warm glow, `::after` the 2 px line with a bright head. e2e shot
+  42z-progress-line.png (forced to 60%).
+- Downloads in agent windows (Claude Duet's "download for Mac" did nothing: logged "refused (not on screen)"): `onScreen`
+  also counts a visible small window the page opened itself (its own download/sign-in page), and an app or installer
+  (`RISKY_DOWNLOAD`) you click goes to your own browser (`toBrowser` in popups.ts, the URL read before `preventDefault`;
+  reading it after crashed the test app), never saved or opened by Watson. Other files still save to Downloads.
+- One OK card at a time: the dashboard's `.needs-you` shows only while the notch stays a pill (`modeOf(s) === 'pill'`);
+  when the island opens with the card (Watson still talking), the dashboard leaves it out (two cards overlapped).
+- Built prompts go where you mean (owner, Dec 17: an improved prompt for the Hills app went to a new Claude chat, in the
+  background): `build_prompt` `chat` = ask (default: the chat picker) | new | current | none (shown as a text card, copied,
+  nothing sent) and `chat_title` (`bestChat` in shared/chatMatch.ts over `Delegations.chatsOf`: one clear fit, else ask).
+  The writer gets the Brain's context for the request and a named project's own notes (`projectNotes`: Claude Code's
+  project folders → `projectFolder`, CLAUDE.md or README + PROGRESS.md, clipped, secrets hidden).

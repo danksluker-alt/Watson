@@ -12759,20 +12759,42 @@ html[data-view='home'] body {
   background: rgba(255, 179, 64, 0.26);
 }
 /* A countdown: a fine line of warm light along the bottom edge, filling from the left as time passes. */
+/* A countdown along the island's lower edge: a thin glowing line with feathered ends and a soft bright head. */
 .island-progress {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
+  left: 18px;
+  bottom: 1px;
+  width: calc((100% - 36px) * var(--p, 0));
+  height: 8px;
+  margin-bottom: -3px;
   z-index: 3;
   pointer-events: none;
-  background: linear-gradient(90deg, #ffb340, #ff7a6b);
-  box-shadow: 0 0 8px rgba(255, 159, 10, 0.55);
-  transform-origin: 0 50%;
-  transform: scaleX(var(--p, 0));
-  transition: transform 1s linear;
+  transition: width 1s linear;
+}
+.island-progress::before,
+.island-progress::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 6px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 6px), transparent);
+}
+/* the soft glow around the line */
+.island-progress::before {
+  top: 0;
+  bottom: 0;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 179, 64, 0.45), rgba(255, 122, 107, 0.55));
+  filter: blur(3px);
+  opacity: 0.7;
+}
+/* the line itself */
+.island-progress::after {
+  top: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(255, 196, 110, 0.9), #ffb340 40%, #ff8a6b 92%, #fff1e0);
 }
 @media (prefers-reduced-motion: reduce) {
   .island-progress {
@@ -32302,3 +32324,72 @@ button.tb-card.hg-card {
   font-size: 11.5px;
   font-weight: 600;
 }
+
+/* Recording card: the one-tap summary (a summary in Apple Notes by the first AI), above the full choice. */
+.rec-quick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 11px 14px 11px 12px;
+  border-radius: var(--r-md);
+  text-align: left;
+  background: rgba(var(--accent-rgb), 0.16);
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.45);
+  transition: background 0.18s, transform 0.12s;
+}
+.rec-quick:hover {
+  background: rgba(var(--accent-rgb), 0.24);
+}
+.rec-quick:active {
+  transform: scale(0.985);
+}
+.rec-quick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rec-quick-text b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.rec-quick-text span {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* Someone is working on it (a coding agent's note): three dots after the words, one lit at a time (WorkDots). */
+.work-dots { display: inline-flex; gap: 2.5px; align-items: center; margin: 0 1px 0 6px; flex: none; }
+.work-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; opacity: 0.3; transition: opacity 0.22s ease, transform 0.22s ease; }
+.work-dots[data-step='0'] i:nth-child(1),
+.work-dots[data-step='1'] i:nth-child(2),
+.work-dots[data-step='2'] i:nth-child(3) { opacity: 0.95; transform: translateY(-1px); }
+
+/* Brain page, plain header + "Your AIs know this too" (BrainPage.tsx). */
+.brain-top { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+.brain-top-orb { width: 52px; height: 52px; flex: none; display: grid; place-items: center; pointer-events: none; }
+.brain-top-text { flex: 1; min-width: 0; }
+.brain-top-text h2 { margin: 0; font: 700 19px var(--display); letter-spacing: -0.01em; }
+.brain-top-text p { margin: 3px 0 0; font-size: 12px; color: var(--label-3); }
+.brain-top-actions { display: flex; gap: 8px; flex: none; }
+.brain-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 600; background: rgba(255, 255, 255, 0.07); color: var(--label); -webkit-app-region: no-drag; }
+.brain-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.brain-btn.main { background: rgba(169, 180, 255, 0.16); color: #dcdcff; }
+.brain-btn.main:hover:not(:disabled) { background: rgba(169, 180, 255, 0.24); }
+.brain-btn:disabled { opacity: 0.7; }
+.brain-shared { display: flex; align-items: center; gap: 14px; padding: 11px 14px; margin-bottom: 14px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.045); border: 0.5px solid var(--hairline); }
+.brain-shared-head { display: grid; gap: 2px; flex: none; }
+.brain-shared-head b { font-size: 13px; font-weight: 600; }
+.brain-shared-head span { font-size: 11.5px; color: var(--label-3); }
+.brain-shared-list { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; justify-content: flex-end; }
+.brain-shared-list li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 5px; border-radius: 13px; font-size: 12px; color: var(--label-3); background: rgba(255, 255, 255, 0.04); transition: color 0.2s, background 0.2s; }
+.brain-shared-list li > svg:first-child { margin-left: 4px; }
+.brain-shared-list li.on { color: var(--label); background: rgba(120, 220, 160, 0.1); }
+.brain-shared-list li.on > svg:last-child { color: #7fdca4; }
+.brain-shared.off .brain-shared-list li { opacity: 0.55; }
+.brain-shared .toggle { flex: none; }
+.brain-shared-list li.out { opacity: 0.6; }
+.brain-shared-list li .brain-chip-btn { display: inline-flex; align-items: center; gap: 6px; color: inherit; font: inherit; -webkit-app-region: no-drag; }
+.brain-shared-list li.out:hover { opacity: 1; }

@@ -419,6 +419,7 @@ function execFake(cmd, args) {
   }
   if (script.includes('-- watson:handles')) return people.map((p) => [p[0], p[1], p[3].map((x) => x[1]).join(GS), p[4].map((x) => x[1]).join(GS)].join('\u001f')).join('\u001e')
   if (script.includes('every login item')) return 'Dropbox, Spotify, Docker'
+  if (script.includes('watson:cgwindows')) return 'Google Chrome\t3\nFinder\t1\n'
   if (script.includes('-- watson:appwindows')) return 'Google Chrome\t3\nSlack\t0\nTextEdit\t0\nFinder\t1\n'
   const quit = /tell application "([^"]+)" to quit/.exec(script)
   if (quit) {

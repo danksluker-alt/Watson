@@ -477,7 +477,7 @@ export type Draft = { id: number; text: string; files?: import('./files').Attach
 
 /** Coding agents the user runs themselves (main/codingAgents.ts). */
 export type CodingView = {
-  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string; /** Its last computer-use step (the watch light). */ usingMac?: number }[]
+  sessions: { kind: import('./codingAgents').CodingKind; name: string; id: string; project: string; task?: string; /** The chat's title. */ title?: string; working: boolean; startedAt?: number; lastAt: number; tokens: number; model?: string; said?: string; steps?: import('./codingAgents').Step[]; /** Stopped to ask you something (its question and offered answers). */ waiting?: { question: string; options?: string[]; since: number }; /** Where it runs (Claude Code's entrypoint: claude-desktop, cli, vscode…). */ app?: string; /** Its last computer-use step (the watch light). */ usingMac?: number }[]
   limits: Partial<Record<'claude' | 'codex', import('./codingAgents').PlanLimit[]>>
 }
 
@@ -592,7 +592,9 @@ export type UIState = {
   greeting?: { text: string; until: number } | null
   /** Quiet news from an AI tool the user didn't ask Watson about: its logo in the pill/notch until `until`; a click
    *  has Watson say it (never spoken or shown on its own). */
-  news?: { id: string; from: string; until: number } | null
+  news?: { id: string; from: string; until: number; /** A coding agent's finished chat: its title (a tap opens where it ran). */ title?: string; coding?: boolean } | null
+  /** A skill that fits what you just asked a coding agent: its name, how to call it there, and who it's for (a tap copies it). */
+  skillTip?: { id: string; name: string; call: string; from: string; until: number } | null
   /** A notification on the pill for a few seconds (shared/notifyPolicy.ts decides): its place, who, the first words;
    *  `work` = a work chat while you're at work. */
   /** The watch light: agents driving the Mac right now (shared/agentWatch.ts), a private app open meanwhile, and the result
@@ -710,6 +712,8 @@ export type Settings = {
   muted: boolean
   /** The watch light: notice AI agents driving the Mac (on by default). */
   watchAgents: boolean
+  /** Suggest one of your skills when what you ask Claude Code or Codex fits it (a quiet note; a tap copies it). */
+  skillTips: boolean
   /** The one-time move to a voiceless Watson has been made (Dec 16). */
   voiceRetired?: boolean
   sounds: boolean
@@ -839,6 +843,8 @@ export type Settings = {
   learnAboutMe: boolean
   /** Add a short "Context about me" paragraph to requests handed to the user's AI apps (never free sites). */
   shareContext: boolean
+  /** The brain's short version goes into Claude Code's, Codex's and Gemini CLI's own memory files (with shareContext). */
+  brainToAgents: boolean
   /** Hold this key to talk (off unless chosen; Fn needs Input Monitoring). */
   holdKey: import('./holdToTalk').HoldKey
   /** What holding the key does: talk to Watson, or type the words into the app you're in. */
@@ -1038,7 +1044,7 @@ export type WatsonAPI = {
   removeSkill: (id: string) => void
   openSkill: (id: string) => void
   /** Opens a Library entry: a recording's card, transcript or sound; a note; a file; a website. */
-  openLibrary: (kind: 'recording' | 'note' | 'file' | 'link', id: string, what?: 'card' | 'transcript' | 'audio') => void
+  openLibrary: (kind: 'recording' | 'note' | 'file' | 'link', id: string, what?: 'card' | 'transcript' | 'audio' | 'reveal') => void
   onLibrary: (cb: () => void) => () => void
   /** Opens the transcript, or plays the sound, in the Mac's own apps. */
   openRecordingFile: (id: string, which: 'transcript' | 'audio') => void
@@ -1328,6 +1334,10 @@ export type WatsonAPI = {
   /** Runs a digest now; says what changed and what it cost. */
   brainDigest: () => Promise<{ ok: boolean; changed: number; usd: number; message: string }>
   brainForgetAll: () => Promise<import('./profile').BrainView>
+  /** Opens ~/Watson Brain (the notes) in Finder. */
+  brainOpenFolder: () => void
+  /** Notes and AI tools brought up to date now (after a switch changed). */
+  brainShareNow: () => Promise<import('./profile').BrainView>
   /** Opens the side sheet on one answer (or the last one). */
   openSheet: (id?: string) => void
   getSheet: () => Promise<SheetState>
@@ -1459,7 +1469,7 @@ export type BriefSection = { kind: RoutineStepKind; title: string; text?: string
 export type BriefData = { routine: string; greeting: string; date: string; sections: BriefSection[]; at: number }
 
 export type HealthFinding = { id: string; icon: 'cpu' | 'memory' | 'disk' | 'uptime' | 'trash' | 'cache' | 'login'; title: string; detail: string; level: 'ok' | 'warn' | 'bad' }
-export type HealthFix = { id: string; kind: 'quit_app' | 'quit_idle' | 'memory_saver' | 'empty_trash' | 'clear_caches' | 'restart'; title: string; detail: string; recommended: boolean; app?: string; apps?: string[] }
+export type HealthFix = { id: string; kind: 'quit_app' | 'quit_idle' | 'memory_saver' | 'open_storage' | 'empty_trash' | 'clear_caches' | 'restart'; title: string; detail: string; recommended: boolean; app?: string; apps?: string[] }
 export type HealthData = { id: string; findings: HealthFinding[]; fixes: HealthFix[]; at: number; done?: string[]; busy?: boolean }
 
 export type TidyGroup = { folder: string; count: number; names: string[] }

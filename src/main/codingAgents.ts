@@ -27,7 +27,7 @@ import { homeDir } from './tuneup'
 
 export type CodingDeps = {
   /** `from`: the agent's name (Claude Code, Codex…), for its logo. */
-  announce: (spoken: string, from?: string, report?: string) => void
+  announce: (spoken: string, from?: string, report?: string, session?: string) => void
   changed: (view: CodingView) => void
 }
 
@@ -189,6 +189,8 @@ class CodingAgents {
         const startedAt = st.session.turnStartedAt
         const r = applyLine(st.session, obj, now)
         if (r.limits && kind === 'codex') this.limits = { ...this.limits, codex: r.limits, at: now }
+        // What you asked your coding agents teaches the Brain too (history included: the digest skips what it read).
+        for (const e of r.events) if (e.type === 'began' && st.session.task) this.noteRequest(e.at, st.session.task, kind, st.session.project)
         // The first scan at launch is history; anything read after that can be news (finishedLine also drops
         // turns that ended more than 5 minutes ago).
         if (quiet) continue
@@ -196,13 +198,26 @@ class CodingAgents {
           const said = finishedLine(st.session, e, startedAt, now)
           if (said) {
             console.log(`[watson] a coding agent finished a long task (${kind})`)
-            this.deps?.announce(said, CODING_NAMES[kind], st.session.final ? withoutSecrets(st.session.final) : undefined)
+            this.deps?.announce(said, CODING_NAMES[kind], st.session.final ? withoutSecrets(st.session.final) : undefined, st.session.id)
           }
         }
       }
     } finally {
       fs.closeSync(fd)
     }
+  }
+
+  /** Requests you made to your coding agents lately (memory only, newest 300): the Brain's digest learns from them. */
+  private requests: { at: number; text: string; agent: string }[] = []
+  private noteRequest(at: number, text: string, kind: CodingKind, project: string) {
+    const t = withoutSecrets(text).trim()
+    if (t.length < 12 || this.requests.some((r) => r.at === at && r.text === t)) return
+    this.requests.push({ at, text: project ? `${t} (in ${project})` : t, agent: CODING_NAMES[kind] })
+    if (this.requests.length > 300) this.requests.splice(0, this.requests.length - 300)
+  }
+  /** Those requests as conversation turns for the digest (oldest first). */
+  learnable(): { at: number; you: string; watson: string; agent: string }[] {
+    return [...this.requests].sort((a, b) => a.at - b.at).map((r) => ({ at: r.at, you: r.text, watson: '', agent: r.agent }))
   }
 
   /** The Claude desktop app keeps plan usage samples; the newest is a free, local read. */
@@ -296,6 +311,7 @@ class CodingAgents {
         id: s.id,
         project: s.project,
         ...(s.task ? { task: s.task } : {}),
+        ...(s.title ? { title: withoutSecrets(s.title) } : {}),
         working: isWorking(s, now),
         ...(s.turnStartedAt ? { startedAt: s.turnStartedAt } : {}),
         lastAt: s.lastAt,

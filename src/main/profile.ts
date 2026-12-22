@@ -13,10 +13,13 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { BrainEdit, HistoryTurn } from '@shared/types'
+import type { NoteChange } from '@shared/brainFiles'
+import { BrainShare } from './brainShare'
 import {
   DIGEST_SYSTEM,
   PERSONAL_AREA,
   addItem,
+  PREFS_AREA,
   applyPatch,
   contextFor,
   areaActivity,
@@ -187,6 +190,23 @@ export class Profile extends EventEmitter {
 
   // ---- The Brain page ----
 
+  /** Your edits in the brain's notes (~/Watson Brain): lines added or changed there are yours, deleted ones forgotten. */
+  fromNotes(groups: { area: string | 'prefs'; changes: NoteChange[] }[]) {
+    this.load()
+    const p = this.p
+    let n = 0
+    for (const g of groups)
+      for (const c of g.changes) {
+        if (c.type === 'update') n += updateItem(p, c.id, c.text, 'you', now()) ? 1 : 0
+        else if (c.type === 'remove') n += removeItem(p, c.id, 'you') ? 1 : 0
+        else n += addItem(p, g.area === 'prefs' ? PREFS_AREA : g.area, g.area === 'prefs' ? 'pref' : c.kind, c.text, 'you', now()) ? 1 : 0
+      }
+    if (n) {
+      p.updatedAt = now()
+      this.changed()
+    }
+  }
+
   edit(e: BrainEdit) {
     this.load()
     const p = this.p
@@ -283,12 +303,21 @@ export const profile = new Profile()
  * Watson is idle) and the e2e's seams (with the fake OS: no timer; the test ticks and moves the clock).
  */
 export function startBrain(deps: { home: () => BrowserWindow | null; turns: () => HistoryTurn[]; run: DigestRunner; idle: () => boolean; addTurn: (you: string, watson: string) => void }) {
-  const view = () => profile.view(deps.turns())
+  const share = new BrainShare({ get: () => profile.get(), apply: (g) => profile.fromNotes(g) })
+  const view = () => ({ ...profile.view(deps.turns()), share: share.view() })
   const push = () => {
     const w = deps.home()
     if (w && !w.isDestroyed()) w.webContents.send('brain:changed')
   }
   profile.on('change', push)
+  // The notes and your AI tools' memory files follow every change (a few seconds later, once).
+  profile.on('change', () => share.schedule())
+  share.onWeb = push
+  ipcMain.on('brain:openFolder', () => share.open())
+  ipcMain.handle('brain:shareNow', () => {
+    share.sync()
+    return view()
+  })
   ipcMain.handle('brain:get', () => view())
   ipcMain.handle('brain:edit', (_e, edit: BrainEdit) => {
     if (edit && typeof edit === 'object' && typeof edit.type === 'string') profile.edit(edit)
@@ -308,8 +337,13 @@ export function startBrain(deps: { home: () => BrowserWindow | null; turns: () =
       tick,
       clock: (ms: number) => (clockOffset = ms),
       addTurns: (items: [string, string][]) => items.forEach(([you, watson]) => deps.addTurn(you, watson)),
+      share: () => share.sync(),
     }
   } else {
+    setTimeout(() => {
+      share.sync()
+      share.watch()
+    }, 20_000)
     setTimeout(() => void tick(), 3 * 60_000)
     setInterval(() => void tick(), 30 * 60_000)
   }

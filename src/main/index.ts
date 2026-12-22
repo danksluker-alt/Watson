@@ -1,4 +1,5 @@
 import { onOpenedInBrowser } from './popups'
+import { bestChat, projectFolder } from '@shared/chatMatch'
 import { pickFiller, stepKind } from '@shared/fillers'
 import { spokenUnits } from '@shared/spokenUnits'
 import { app, BrowserWindow, clipboard, ClipboardItem, nativeImage, systemPreferences, globalShortcut, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from 'electron'
@@ -58,12 +59,12 @@ import { DATE_RULES, nowLine } from '@shared/widgetDates'
 import { asksForScreenshot, asksToSee, clipScreenText, pickFromAnswer, textTooThin, wantsWholePage, WHOLE_PAGE_MAX } from './chats'
 import { Setup } from './onboarding'
 import { atRest, between, easeDown, easeSoft, easeUp, veilBounds, type Rect } from './veil'
-import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, isAiApp, matchAgent, reconcileInstalled, withModes } from '@shared/aiApps'
+import { addAppAgent, agentForAccount, agentName, ASSISTANT_BUNDLE_IDS, ASSISTANTS, assistantOf as assistantOfAgent, accountAgent, duetAppNow, findDuetApp, isAiApp, matchAgent, reconcileInstalled, setDuetApp, withModes } from '@shared/aiApps'
 import { type DesktopWidget, findMacWidget, macWidgets, widgetFromWords, widgetLabel, widgetsText, widgetText } from './desktopWidgets'
 import { FreeAnswers } from './freeAnswers'
 import { agentContext, handoffContext, profile, startBrain } from './profile'
 import { Skills } from './skills'
-import { SOURCE_LABEL, inlineSkill, matchSkills, planSkills, promptTier, skillHint, skillTopic, skillsNote, tidyLinks, toggleLink, type Skill, type ShareTarget } from '@shared/skills'
+import { SOURCE_LABEL, inlineSkill, matchSkills, planSkills, promptTier, skillCall, skillHint, skillTopic, skillsNote, suggestSkill, tidyLinks, toggleLink, type Skill, type ShareTarget } from '@shared/skills'
 import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
@@ -73,19 +74,21 @@ import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
 import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, matchStopWatch, privateWhileWatched, sameWatchers, type AgentWindow, type Watcher } from '@shared/agentWatch'
-import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, seedAgents } from '@shared/partner'
+import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, macControlAsk, seedAgents } from '@shared/partner'
 import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { planSelfSetting } from '@shared/selfSettings'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
-import type { Routine } from '@shared/types'
+import type { HistoryTurn, Routine } from '@shared/types'
 import { matchRoutine } from '@shared/routines'
 import { routines } from './routines'
 import { runRoutineSteps } from './brief'
 import { PANEL_H, PANEL_MIN_H, PANEL_W } from '@shared/panelSize'
 import { headlines } from './news'
 import { addWeek, runChore, undoDesktop, undoWeek, type ChoreHost } from './chores'
-import { applyFixes, healthBlock } from './tuneup'
+import { applyFixes, healthBlock, lastHealth } from './tuneup'
+import { keepCachesSmall } from './trimCaches'
+import { applyFixWords } from '@shared/tuneupParse'
 // ---- Reliability and interaction: approvals, outcomes, modes, hold to talk, durable hand-offs ----
 import { Approvals, payloadHash } from './approval'
 import { modes } from './modes'
@@ -1906,7 +1909,7 @@ function openSettings() {
 
 /** The Watson window: recent requests as a chat, every hand-off, and anything waiting for an OK. */
 /** A dashboard kept hidden after it folds away is let go after this long unused (memory on an 8 GB Mac). */
-const HOME_WARM_MS = 10 * 60_000
+const HOME_WARM_MS = 5 * 60_000
 let homeDropTimer: ReturnType<typeof setTimeout> | null = null
 function keepHomeWarm(win: BrowserWindow) {
   if (homeDropTimer) clearTimeout(homeDropTimer)
@@ -2024,13 +2027,16 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
     homeFoldingNow = true
     const win = homeWin
     if (deskSites.hostWindow === win) deskSites.hide()
-    homeFoldingUntil = Date.now() + 800
+    // A notch's fold is one 500 ms clip from the moment the width is known (≤40 ms): handed back just after it lands.
+    const notchFold = getSettings().pillShape === 'notch'
+    const handBack = notchFold ? 580 : 720
+    homeFoldingUntil = Date.now() + handBack + 80
     // The notch's width as it will be shown again (a note makes it wider): the panel folds onto exactly that.
     // Only if it's still folding when the width comes back: reopened in the meantime, a late fold used to leave the
     // panel folded (see-through) while it was on screen.
     const foldSeq = ++homeFoldSeq
     void notchWidthNow().then((w) => homeFoldingNow && foldSeq === homeFoldSeq && !win.isDestroyed() && win.webContents.send('home:fold', w))
-    reshadow(win, 800)
+    reshadow(win, handBack + 80)
     // Folded into the pill or the notch (≈0.7 s, a calm close): the floating one takes over on that spot, then the
     // window goes.
     homeFoldTimers.push(setTimeout(() => {
@@ -2042,7 +2048,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
         setTimeout(syncVeil, 340)
       }
       store.set({ homeAttached: false, homeUp: false, homeTurn: false })
-    }, 720))
+    }, handBack))
     // Hidden, not destroyed: the next click shows it at once instead of loading it again (dropped later if unused).
     homeFoldTimers.push(setTimeout(() => {
       homeFoldingNow = false
@@ -2050,7 +2056,7 @@ function openWindow(opts: { quiet?: boolean; focus?: HomeFocus; warm?: boolean }
       if (win.isDestroyed()) return
       win.hide()
       keepHomeWarm(win)
-    }, 780))
+    }, handBack + 60))
   })
   homeWin.once('ready-to-show', () => {
     // Built ahead of a click: stays hidden, drawn and ready.
@@ -2201,7 +2207,7 @@ async function checkReminderAlerts(): Promise<number> {
     if (!open) return 0
     const before = reminderAlerts().list().length
     const fresh = reminderAlerts().check(open.items.map((i) => ({ id: i.id, title: i.title, due: i.due, list: i.list })))
-    for (const n of fresh) showAlert({ app: 'Reminders', title: n.title, body: reminderShort(n) }, n.key)
+    for (const n of fresh) showAlert({ app: 'Reminders', title: n.title, body: reminderShort(n) }, n.key, true)
     // A ticked-off reminder's note leaves the pill too.
     const live = store.state.alert && alertShown?.key.startsWith('rem:') ? alertShown.key : null
     if (live && !reminderAlerts().noteFor(live)) store.set({ alert: null })
@@ -2317,6 +2323,30 @@ onOpenedInBrowser((url) => {
   flashPill('note', host ? `Opened in your browser · ${host}` : 'Opened in your browser', 3200)
 })
 partnerPanel.onAsk(agentAsked)
+
+/** A named project's own notes, found through Claude Code's project list (pure match in shared/chatMatch.ts). */
+function projectNotes(name: string, words: string): { folder: string; text: string } | null {
+  try {
+    const keys = fs.readdirSync(path.join(recordHome(), '.claude', 'projects'))
+    // The chat/project the user named, else the capitalized names in the request ("my Hills app").
+    const named = name.trim() || words.split(/\s+/).filter((w) => /^[A-Z][a-z]/.test(w)).join(' ')
+    const folder = named ? projectFolder(named, keys) : null
+    if (!folder || !fs.existsSync(folder)) return null
+    const read = (f: string, n: number) => {
+      try {
+        return fs.readFileSync(path.join(folder, f), 'utf8').slice(0, n)
+      } catch {
+        return ''
+      }
+    }
+    const main = read('CLAUDE.md', 3000) || read('README.md', 3000)
+    const progress = read('PROGRESS.md', 1500)
+    const text = withoutSecrets([main, progress && `Progress:\n${progress}`].filter(Boolean).join('\n\n'))
+    return text.trim() ? { folder: path.basename(folder), text } : null
+  } catch {
+    return null
+  }
+}
 
 /** An AI's real website inside its computer on the AI agents page (src/main/deskSites.ts). */
 const deskSites = new DeskSites(
@@ -4083,12 +4113,13 @@ function syncAttention() {
  * click has Watson say it, with the panel. A newer one replaces it.
  */
 const NEWS_MS = 15_000
-let newsItem: { id: string; spoken: string; panel: Panel | null; report?: string } | null = null
+let newsItem: { id: string; spoken: string; panel: Panel | null; report?: string; session?: string } | null = null
 let newsTimer: ReturnType<typeof setTimeout> | null = null
-function quietNews(from: string, spoken: string, panel: Panel | null, report?: string) {
+function quietNews(from: string, spoken: string, panel: Panel | null, report?: string, session?: string) {
   const id = `n${Date.now().toString(36)}`
-  newsItem = { id, spoken, panel, ...(report ? { report } : {}) }
-  store.set({ news: { id, from, until: Date.now() + NEWS_MS } })
+  newsItem = { id, spoken, panel, ...(report ? { report } : {}), ...(session ? { session } : {}) }
+  const title = session ? store.state.coding?.sessions.find((x) => x.id === session)?.title : undefined
+  store.set({ news: { id, from, until: Date.now() + NEWS_MS, ...(session ? { coding: true } : {}), ...(title ? { title } : {}) } })
   if (newsTimer) clearTimeout(newsTimer)
   newsTimer = setTimeout(() => {
     newsTimer = null
@@ -4097,6 +4128,49 @@ function quietNews(from: string, spoken: string, panel: Panel | null, report?: s
   }, NEWS_MS)
   console.log('[watson] quiet news from an AI tool')
 }
+// Skill tips: when you start something in Claude Code or Codex that one of your skills fits (and you didn't name one),
+// the notch shows it for a moment; a tap copies how to call it there (/bug-audit, $bug-audit). Local word matching only,
+// no model call; one per session per skill, at most one every 5 minutes.
+const SKILL_TIP_MS = 14_000
+const tippedTurns = new Set<string>()
+const tippedSkills = new Map<string, string[]>()
+let lastTipAt = 0
+let skillTipTimer: NodeJS.Timeout | null = null
+function tipSkills(coding: UIState['coding']) {
+  if (!getSettings().skillTips) return
+  const now = Date.now()
+  for (const c of coding?.sessions ?? []) {
+    if (!c.working || !c.task || !c.startedAt || now - c.startedAt > 90_000) continue
+    const key = `${c.id}:${c.startedAt}`
+    if (tippedTurns.has(key)) continue
+    tippedTurns.add(key)
+    if (now - lastTipAt < 5 * 60_000) continue
+    const where = c.kind === 'codex' ? 'codex' : c.kind === 'claude-code' ? 'claude-code' : 'other'
+    const list = skills.list().filter((k) => (where === 'codex' ? k.sources.includes('codex') : where === 'claude-code' ? k.sources.some((x) => x === 'claude-code' || x === 'watson') : true))
+    const skill = suggestSkill(c.task, list, tippedSkills.get(c.id) ?? [])
+    if (!skill) continue
+    tippedSkills.set(c.id, [...(tippedSkills.get(c.id) ?? []), skill.id])
+    lastTipAt = now
+    const from = c.kind === 'codex' ? 'Codex' : c.kind === 'claude-code' ? 'Claude Code' : c.kind === 'cursor' ? 'Cursor' : 'Copilot'
+    const id = `t${now.toString(36)}`
+    store.set({ skillTip: { id, name: skill.name, call: skillCall(skill, where), from, until: now + SKILL_TIP_MS } })
+    if (skillTipTimer) clearTimeout(skillTipTimer)
+    skillTipTimer = setTimeout(() => store.state.skillTip?.id === id && store.set({ skillTip: null }), SKILL_TIP_MS)
+    console.log('[watson] a skill tip for a coding session')
+    return
+  }
+  if (tippedTurns.size > 500) tippedTurns.clear()
+}
+/** The tip's tap: how to call the skill goes on the clipboard, to paste where you're working. */
+function useSkillTip(): boolean {
+  const t = store.state.skillTip
+  if (!t) return false
+  clipboard.writeText((ownClip = t.call))
+  store.set({ skillTip: null })
+  flashPill('copy', `Copied ${t.call} · paste it in ${t.from}`, 3200)
+  return true
+}
+
 function sayNews(): boolean {
   const n = newsItem
   newsItem = null
@@ -4104,6 +4178,12 @@ function sayNews(): boolean {
   newsTimer = null
   store.set({ news: null })
   if (!n) return false
+  // A coding agent finished: a tap takes you to the chat where it worked (the Claude app, your editor or terminal).
+  const ran = n.session ? store.state.coding?.sessions.find((x) => x.id === n.session) : undefined
+  if (ran) {
+    void openCodingApp(ran)
+    return true
+  }
   if (n.report) {
     // A coding agent's report: what it did, summed up when you tap (one short Haiku call), never your own request read back.
     store.set({ phase: 'thinking' })
@@ -4729,6 +4809,18 @@ async function handleUtterance(raw: string, mode: 'voice' | 'text', unprompted =
       return
     }
   }
+  // A Mac health card is up and the user says "yes, do it" / "apply them" / "clear the caches": its fixes run (one OK card
+  // still asks first), with no model call. A model turn once answered "I can do both now" and then never did.
+  const health = lastHealth()
+  // Only right after the card: it's on screen, or Watson's last turn was the check-up.
+  const healthUp = Boolean(health && (store.state.panel?.blocks.some((b) => b.type === 'health' && b.data.id === health.id) || brain.lastTurn?.tools.includes('mac_tuneup')))
+  const fixWords = health && healthUp && health.fixes.length && Date.now() - health.at < 15 * 60_000 ? applyFixWords(text, health.fixes) : null
+  if (health && fixWords) {
+    store.set({ phase: 'thinking', reply: '' })
+    const said = await applyFixes(fixWords, { confirm, runningApps }, (d) => replaceEverywhere((b) => b.type === 'health' && b.data.id === d.id, { type: 'health', data: healthBlock(d) })).catch((e: Error) => `That fix didn't work: ${e.message}`)
+    store.set({ reply: said })
+    return mode === 'voice' ? speakText(said) : goIdle()
+  }
   // "Which chat?" waiting: a number, "new chat" or a title picks; anything else moves on and the
   // request waits in the pill.
   const lastPick = [...chatPicks.values()].pop()
@@ -5151,6 +5243,12 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       }
       // The user's own words from this turn, as they said them (never Watson's rewrite); the answer comes back in the notch.
       const words = withoutSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 4000)
+      // Work on the Mac itself or in Chrome goes to Duet's app (the Claude app's Duet, or a Claude Duet app), which can
+      // reach the Mac's apps and the browser; the claude.ai page in the notch can't.
+      if (id === 'duet' && words && macControlAsk(words) && withModes(getSettings().agents).some((a) => a.id === 'claude-duet')) {
+        const { note } = await delegations.start('claude-duet', words, false, { chat: 'new' })
+        return `${note} Handed to Claude Duet in its app (it can use the Mac and Chrome). Say one short line and don't do it yourself.`
+      }
       // Files dropped on the notch this turn go along ("show ChatGPT my screen" adds a picture in askPartner).
       const files = droppedForTurn.map((f) => f.path).slice(0, 4)
       const shot = wantsScreen(text) ? ' with a picture of their window' : ''
@@ -5582,7 +5680,7 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
         }
       }
     },
-    buildPrompt: async (goal, agentId, answers) => {
+    buildPrompt: async (goal, agentId, answers, where, chatName) => {
       const agent = getSettings().agents.find((g) => g.id === agentId || g.name.toLowerCase() === agentId.toLowerCase())
       const id = agent?.id ?? agentId
       const tier = promptTier(goal)
@@ -5593,9 +5691,18 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const inline = reads ? [] : relevant.slice(0, 2).map((k) => inlineSkill(k.name, skills.body(k), strong ? 3500 : 2000)).filter((x) => x.length > 40)
       const system =
         'You write prompts that the user will paste into another AI (an AI app or chat site). Write the prompt itself, in the user\'s voice ("I want…"), ready to send: the goal, who it is for, must-haves, style, constraints, and what to deliver first. Fold in the user\'s skills and answers. Be concrete and compact: no preamble, no explanation, no markdown code fence around it.'
+      // What Watson's Brain knows that fits (the project, how they like things), so the prompt fits their app, not a
+      // generic one.
+      const known = handoffContext([id], `${goal} ${answers ?? ''} ${chatName ?? ''}`, 'new')
+      // A project the user named that Claude Code has worked in ("my Hills app" → ~/Hills): its own notes (CLAUDE.md or
+      // README, PROGRESS) so the prompt fits that app. Read only, clipped, secrets hidden.
+      const project = projectNotes(chatName ?? '', goal)
       const user = [
         `What the user wants: ${goal}`,
+        chatName ? `It's for their project/chat: ${chatName}` : '',
         answers ? `Their answers to Watson's questions: ${answers}` : '',
+        known ? `What Watson knows about the user and this project (use what fits; never invent more):\n${known}` : '',
+        project ? `The project's own notes (folder ${project.folder}; build on what it already is, its stack and its words):\n${project.text}` : '',
         `The prompt goes to: ${agent?.name ?? agentId}.`,
         reads ? `That app has these skills of the user's: end the prompt with "${reads}"` : '',
         inline.length ? `The user's own skills to apply (their rules, follow them):\n${inline.join('\n')}` : '',
@@ -5606,8 +5713,22 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const prompt = written.trim()
       if (!prompt) throw new Error('No prompt came back. Try again, or ask the AI directly.')
       console.log(`[watson] prompt built (${tier}, ${relevant.length} skill(s), $${usd.toFixed(3)})`)
+      // Only the prompt: shown (with Copy) and on the clipboard, nothing sent.
+      if (where === 'none') {
+        if (!process.env.WATSON_FAKE_OS) clipboard.writeText((ownClip = prompt))
+        host.addBlocks([{ type: 'text', markdown: prompt }])
+        return `The prompt is on the panel and copied, ready to paste. Nothing was sent. Say only that, briefly.${relevant.length ? ` It uses the ${relevant.map((k) => k.name).join(', ')} skill${relevant.length > 1 ? 's' : ''}.` : ''}`
+      }
+      // The chat the user named ("my Hills app chat"): the one sidebar chat that fits, else the chat picker.
+      let chat: 'ask' | 'new' | 'current' = where
+      let chatTitle: string | undefined
+      if (chatName?.trim()) {
+        const found = bestChat(chatName, (await delegations.chatsOf(id).catch(() => ({ chats: [] }))).chats.map((c) => c.title))
+        if (found) chatTitle = found
+        else chat = 'ask'
+      }
       // Always the editable Send card: nothing goes out before the user has read it.
-      const { note, job } = await delegations.start(id, prompt, true, { chat: 'new', context: handoffContext([id], goal, 'new') || undefined })
+      const { note, job } = await delegations.start(id, prompt, true, { chat, ...(chatTitle ? { chatTitle } : {}), context: handoffContext([id], goal, chat) || undefined })
       started.push(job.jobId)
       if (stopped() && delegations.cancelJob(job.jobId)) console.log('[watson] a built prompt was called off before it was typed')
       host.addBlocks([{ type: 'delegation', data: job }])
@@ -6968,7 +7089,7 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
     if (!mine) quietNews(n.app, `${n.app}: ${[n.title, n.body].filter(Boolean).join('. ')}`.slice(0, 220), null)
     return
   }
-  // Everything else: the simple rules in shared/notifyPolicy.ts decide if it pops up on the pill (and for how long).
+  // Everything else is only kept (the Notifications page, "what did I miss"): the Mac already shows its own banner.
   showAlert(n, e.key)
 }
 
@@ -6984,7 +7105,9 @@ const isAtWork = () => {
   const today = getSettings().today ? cleanToday(getSettings().today) : null
   return atWork({ focus, view: today ? activeView(today, focus).view : null })
 }
-function showAlert(n: { app: string; title: string; body: string }, key: string) {
+/** Logs a notification; only Watson's own (reminder heads-ups, `own`) may pop up on the notch. Other apps' banners never
+ *  do (owner, Dec 16): macOS already shows them, so the notch only repeated them. */
+function showAlert(n: { app: string; title: string; body: string }, key: string, own = false) {
   const src = sourceOf(n)
   const chat = workChatOf(n)
   const from = chat?.from ?? (n.title || src.label)
@@ -6992,7 +7115,8 @@ function showAlert(n: { app: string; title: string; body: string }, key: string)
   const st = getSettings()
   const work = isAtWork()
   const busy = store.state.phase !== 'idle' || listening || Boolean(store.state.confirm || store.state.held || store.state.draft)
-  const d = decide(n, src, { mode: st.alertMode, muted: st.alertMuted, focus: store.state.focus?.name ?? null, work, busy })
+  const ruled = decide(n, src, { mode: st.alertMode, muted: st.alertMuted, focus: store.state.focus?.name ?? null, work, busy })
+  const d = own ? ruled : { ...ruled, show: false, why: 'the Mac shows it' }
   const now = Date.now()
   alertLog = [{ key, source: src, from, text, at: now, shown: d.show }, ...alertLog.filter((x) => now - x.at < NOTE_KEEP_MS && x.key !== key)].slice(0, 40)
   // Apps that have sent something are remembered by name (never their words), so the bell's list can switch them off.
@@ -8028,6 +8152,7 @@ function registerRecordingIpc() {
         if (!f) return
         if (what === 'audio' && f.audio[0]) await shell.openPath(f.audio[0])
         else if (what === 'transcript') await shell.openPath(f.file)
+        else if (what === 'reveal') shell.showItemInFolder(f.audio[0] ?? f.file)
         else showRecordingCard(f)
         return
       }
@@ -8366,6 +8491,8 @@ function registerIpc() {
     if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void (showAgentPost(store.state.agentNote.id) || togglePartner(store.state.agentNote.id))
     // A notification on the pill: a click opens it.
     if (store.state.alert && store.state.phase === 'idle' && !store.state.draft && !listening) return void openAlert(alertShown?.key ?? null, alertShown?.source ?? null)
+    // A skill tip on the pill: a click copies how to call it.
+    if (store.state.skillTip && store.state.phase === 'idle' && !store.state.draft && !listening && useSkillTip()) return
     // Quiet news from an AI tool (its logo on the pill): a click has Watson say it now.
     if (store.state.news && store.state.phase === 'idle' && !store.state.draft && !listening && sayNews()) return
     // Things waiting for the conversation to end (the pill counts them): a click says them now.
@@ -10186,7 +10313,7 @@ app.whenReady().then(() => {
   startConnections()
   // Coding agents the user runs (Claude Code, Codex…): a long task that ends is said when there's a quiet moment.
   // The user's own coding agents (not started through Watson): quiet news, said only if they click it.
-  codingAgents.start({ announce: (said, from, report) => quietNews(from ?? 'Claude Code', said, null, report), changed: (coding) => (store.set({ coding }), syncWatch()) })
+  codingAgents.start({ announce: (said, from, report, session) => quietNews(from ?? 'Claude Code', said, null, report, session), changed: (coding) => (store.set({ coding }), syncWatch(), tipSkills(coding)) })
   // How much you code with each AI (for its role): counted in the background now, so the first read has it.
   if (!process.env.WATSON_FAKE_OS) codingHistory()
   store.set({ lastSong: loadLastSong() })
@@ -10258,7 +10385,8 @@ app.whenReady().then(() => {
   // Watson's Brain: the Brain tab and the daily digest (one Haiku call, only when due and idle).
   startBrain({
     home: () => homeWin,
-    turns: () => history.get().turns,
+    // Watson's own turns, your agents' posts, and what you asked Claude Code / Codex directly.
+    turns: () => [...history.get().turns, ...(codingAgents.learnable() as unknown as HistoryTurn[])].sort((a, b) => a.at - b.at),
     run: (system, user) => brain.oneShot(system, user),
     idle: () => store.state.phase === 'idle' && !responding && !store.state.confirm && attention.free('background', attentionNow()),
     addTurn: (you, watson) => history.addTurn({ mode: 'text', you, watson }),
@@ -10339,6 +10467,17 @@ app.whenReady().then(() => {
   }
   if (helper.ready) void fixAgents()
   else helper.once('ready', () => void fixAgents())
+  // A Claude Duet Mac app, once installed, takes Duet's hand-offs (Mac and browser control); looked for again every 30 min.
+  const findDuet = async () => {
+    const found = findDuetApp(await installedApps().catch(() => []))
+    if (found === duetAppNow()) return
+    setDuetApp(found)
+    console.log(`[watson] Claude Duet app ${found ? 'found: Duet hand-offs go to it' : 'not installed: Duet runs in the Claude app'}`)
+    store.set({ handTo: withModes(getSettings().agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })) })
+  }
+  void findDuet()
+  keepCachesSmall()
+  setInterval(() => void findDuet(), 30 * 60_000).unref?.()
   // First run: setup happens as a short chat in the panel (it asks for the API key too).
   void (async () => {
     for (let i = 0; i < 30 && !helper.ready; i++) await new Promise((r) => setTimeout(r, 200))

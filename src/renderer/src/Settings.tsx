@@ -572,8 +572,11 @@ export function SettingsPage() {
       </Group>
 
       <Group title="On the pill" icon={<Grid size={11} />} tone="gray">
-        <Row label="Watch light" hint="When an AI agent is using your Mac (Skydive, Codex, Claude), the notch glows violet with a Stop button. Amber if a private app is open meanwhile.">
+        <Row label="Watch light" hint="When an AI agent is controlling your Mac (Skydive, Codex, Claude), the notch glows violet with a Stop button. Amber if a private app is open meanwhile.">
           <Toggle on={s.watchAgents !== false} onChange={(v) => void save({ watchAgents: v })} />
+        </Row>
+        <Row label="Skill tips" hint="When what you ask Claude Code or Codex fits one of your skills, the notch shows it; a tap copies it to paste there.">
+          <Toggle on={s.skillTips !== false} onChange={(v) => void save({ skillTips: v })} />
         </Row>
         <Row label="A click on Watson" hint="The hotkeys always start talking right away.">
           <div className="segmented light">

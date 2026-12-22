@@ -139,7 +139,8 @@ export function startMockApi(port) {
     // Files to an AI app: the request names them, Watson finds them.
     // Skills: keep the user's landing page rules; build a prompt for a whole landing page; a plain hand-off.
     if (/^save my landing page rules as a skill/.test(t)) return { tools: [{ name: 'skills', input: { action: 'save', name: 'landing-pages', description: 'How I like landing pages built', instructions: '# Landing pages\n- Tailwind CSS\n- One hero with a clear call to action\n- Short copy, no stock photos' } }] }
-    if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button' } }] }
+    if (/^create a landing page for my bakery with grok/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'Create a landing page for my bakery', agent: 'grok', answers: 'It is called Crumb & Co, in Provo; warm colours; an order button', chat: 'new' } }] }
+    if (/^write me a prompt for my bakery landing page/.test(t)) return { tools: [{ name: 'build_prompt', input: { goal: 'A landing page for my bakery', agent: 'claude', answers: 'It is called Crumb & Co', chat: 'none' } }] }
     // A job for a personal agent: Watson writes it; the user sends it on the card; the answer comes back in the notch.
     if (/^have claude find me /.test(t)) return { tools: [{ name: 'hand_to_agent', input: { request: 'Find me a cheaper flight to Lisbon in March, under $500.' } }] }
     // Beyond the Mac's own work: Watson connects the best agent, which gets the user's own words.
@@ -651,8 +652,24 @@ export function startMockApi(port) {
     }
   }
 
+  const brainWeb = { claude: 'Answer in English.', chatgpt: '' }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
+    if (url.pathname === '/files/Claude-Duet.dmg') return res.writeHead(200, { 'Content-Type': 'application/x-apple-diskimage', 'Content-Disposition': 'attachment; filename="Claude-Duet.dmg"' }), res.end('dmg')
+    // Claude's and ChatGPT's personal instructions (Watson's Brain on the web, src/main/brainWeb.ts).
+    if (url.pathname.startsWith('/brainweb/') || url.pathname === '/api/account_profile' || url.pathname === '/api/auth/session' || url.pathname === '/backend-api/user_system_messages' || url.pathname === '/__brainweb') {
+      const body = req.method === 'PUT' || req.method === 'POST' ? JSON.parse(await new Promise((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => r(b || '{}')) })) : null
+      const json = (o) => (res.writeHead(200, { 'Content-Type': 'application/json' }), res.end(JSON.stringify(o)))
+      if (url.pathname.startsWith('/brainweb/')) return res.writeHead(200, { 'Content-Type': 'text/html' }), res.end('<!doctype html><title>site</title><p>signed in</p>')
+      if (url.pathname === '/__brainweb') return json(brainWeb)
+      if (url.pathname === '/api/account_profile') {
+        if (body) brainWeb.claude = body.conversation_preferences
+        return json({ conversation_preferences: brainWeb.claude, conversation_preferences_cloud_max_chars: 32768 })
+      }
+      if (url.pathname === '/api/auth/session') return json({ accessToken: 'tok' })
+      if (body) brainWeb.chatgpt = body.about_user_message
+      return json({ about_user_message: brainWeb.chatgpt, about_model_message: '', enabled: true })
+    }
     if (url.pathname.startsWith('/v1/messages')) {
       const body = JSON.parse(await new Promise((r) => {
         let b = ''

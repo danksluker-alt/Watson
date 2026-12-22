@@ -326,3 +326,44 @@ export function suggestName(text: string): string {
   const w = words(text).filter((x) => !/^(how|always|skill|rules?|steps?|want|like)$/.test(x))
   return skillFolder(w.slice(0, 3).join(' ')) || 'my-skill'
 }
+
+/**
+ * One skill worth suggesting for something you just asked a coding agent or an AI (Claude Code, Codex, your agents),
+ * or null. Stricter than matchSkills: a skill named in the request is already in use (nothing to suggest); otherwise the
+ * request must share a word with the skill’s name and one with its description, or three with its description.
+ * Skills already suggested for this conversation (`skip`) never come twice.
+ */
+export function suggestSkill(request: string, list: Skill[], skip: string[] = []): Skill | null {
+  const text = request.replace(/<[^>]+>/g, ' ')
+  if (text.trim().split(/\s+/).length < 5) return null
+  const lower = text.toLowerCase()
+  // Already using one ("/bug-audit", "use the ux-audit skill"): it knows what it's doing.
+  if (/^\s*[/$]\S/.test(text) || list.some((s) => s.name.length > 3 && lower.includes(s.name.toLowerCase()))) return null
+  const asked = new Set(words(text).map(stem))
+  let best: { s: Skill; score: number } | null = null
+  for (const s of list) {
+    if (skip.includes(s.id)) continue
+    const nameHits = new Set(words(s.name.replace(/[-_:]/g, ' ')).map(stem).filter((w) => asked.has(w))).size
+    const descHits = new Set(words(s.description).map(stem).filter((w) => asked.has(w))).size
+    const ok = (nameHits >= 1 && descHits >= 1) || descHits >= 3
+    if (!ok) continue
+    const score = nameHits * 4 + descHits + (s.builtIn ? 0 : 1)
+    if (!best || score > best.score) best = { s, score }
+  }
+  return best?.s ?? null
+}
+
+/**
+ * How to ask for a skill where you're working: Claude Code runs a skill as a slash command (a plugin's as
+ * /plugin:skill), Codex mentions one with $, anything else gets plain words.
+ */
+export function skillCall(skill: Skill, where: 'claude-code' | 'codex' | 'other'): string {
+  if (where === 'codex') return `$${skill.name}`
+  if (where === 'claude-code') {
+    const p = skill.paths['claude-code'] ?? ''
+    // A plugin's skill lives in <plugin>/skills/<skill>/SKILL.md under ~/.claude/plugins.
+    const plugin = p.includes('/.claude/plugins/') ? /\/([^/]+)\/(?:\d[^/]*\/|[0-9a-f]{7,}\/)?skills\/[^/]+\/SKILL\.md$/.exec(p)?.[1] : undefined
+    return plugin && plugin !== skill.name ? `/${plugin}:${skill.name}` : `/${skill.name}`
+  }
+  return `Use the ${skill.name} skill.`
+}

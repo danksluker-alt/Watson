@@ -83,6 +83,43 @@ export function staysInPanel(p: Partner, url: string): boolean {
   return p.signIn.some((d) => host === d || host.endsWith(`.${d}`))
 }
 
+/** Words that mark an identity provider's page (a school's or company's single sign-on: CAS, Okta, Duo, ADFS, Shibboleth…). */
+const IDP = /(^|[./-])(sso|saml|cas|idp|okta|duo|adfs|shib(boleth)?|login|signin|sign-in|auth|oauth|oidc|accounts?|identity|microsoftonline|onelogin|pingone|ping|auth0)([./-]|$)/i
+
+/**
+ * A step of a sign-in that should stay where it started (the agent's own sign-in window), not jump to your browser:
+ * school and work accounts (ChatGPT Edu with BYU, a company's Okta) send you through their own sign-in sites, which aren't
+ * in the agent's list. In your browser that page lacks the half-done sign-in and refuses (BYU showed "403 Access
+ * Forbidden"), and the account would end up signed in there instead of in Watson. So: from any page that isn't the agent's
+ * own chat or is its login page (you're already in a sign-in), every https step stays. From a chat itself nothing changes:
+ * a connector's sign-in tab and links in answers still go to your browser.
+ */
+export function signInStep(chatUrl: string, fromUrl: string, toUrl: string): boolean {
+  let to: URL
+  try {
+    to = new URL(toUrl)
+  } catch {
+    return false
+  }
+  if (to.protocol !== 'https:') return false
+  let from: URL | null = null
+  try {
+    from = new URL(fromUrl)
+  } catch {
+    /* a fresh window: judged by where it goes */
+  }
+  let chatHost = ''
+  try {
+    chatHost = new URL(chatUrl).hostname.toLowerCase()
+  } catch {
+    /* none */
+  }
+  if (!from || from.protocol !== 'https:') return false
+  // Already in a sign-in: a page off the chat's own site (the AI's login site, the school's chooser, the school's login),
+  // or the chat site's own login page (claude.ai/login → your company's sign-in).
+  return (Boolean(chatHost) && from.hostname.toLowerCase() !== chatHost) || IDP.test(from.pathname)
+}
+
 export interface Rect {
   x: number
   y: number
@@ -299,7 +336,7 @@ export const HUB_ROLES: Partial<Record<PartnerId, string>> = {
   chatgpt: 'general reasoning, learning, writing, problem-solving, math, analysis and visual explanations',
   dots: 'ChatGPT’s agent: tasks on the web, plans and bookings',
   muse: 'plans, people and ideas',
-  duet: 'email and Gmail, online accounts, bookings, Google Calendar and Drive, research and long personal-agent tasks',
+  duet: 'email and Gmail, online accounts, bookings, Google Calendar and Drive, research, long personal-agent tasks, and jobs that need control of the Mac\'s apps or Chrome (done in its app)',
   claude: 'careful reasoning, long writing and coding',
   gemini: 'finding recent information and anything Google',
   grok: 'news, what is happening right now, and personal-agent tasks',
@@ -379,4 +416,15 @@ export const PLAN_WEEK = /\b(plan|organi[sz]e|schedule|map out)\b.{0,20}\b(my|th
 /** What goes to the planner with the user's own words: what a good week plan covers, so it doesn't stop to ask. */
 export function planRequest(words: string): string {
   return `${words.trim().replace(/[.!?]*$/, '.')} Look at my calendar for the next 7 days (and my tasks or reminders if you can reach them). Suggest focused blocks around what's already there, point out busy days, clashes and deadlines, and keep it short. Ask before adding anything to my calendar.`
+}
+
+/**
+ * A job that needs hands on this Mac or the browser ("in Chrome, find…", "organize the files on my computer", "set up X
+ * in my settings"): for Duet's app, which can reach them, not its web page.
+ */
+export function macControlAsk(text: string): boolean {
+  const t = text.toLowerCase()
+  return /\b(on|in|of|from) (my|the|this) (mac|computer|laptop|desktop)\b/.test(t) ||
+    /\b(google chrome|chrome|safari|my browser|browser tabs?|my tabs)\b/.test(t) ||
+    /\b(control|use|operate) (my|the) (mac|computer|laptop)\b/.test(t)
 }

@@ -22,7 +22,7 @@ import { WIDTH, isReviewing, modeOf, type Mode } from './islandMode'
 import { readable } from '@shared/linkText'
 import { AppMark } from './components/AppMark'
 import { ArrowUp, Bell, Bolt, Paperclip, Check, Close, Crop, Grid, InsertText, Keyboard, Mic, Next, Pause, Pencil, Play, Plus, Power, Sparkle, Speaker, Trash, Warning, Wave } from './components/Icons'
-import { BatteryBars, BudsGlyph, DotClock, EqBars } from './components/Readouts'
+import { BatteryBars, BudsGlyph, DotClock, EqBars, WorkDots } from './components/Readouts'
 import { clockIn } from '@shared/dotMatrix'
 import { SongCover } from './components/Cover'
 import { Markdown } from './components/Markdown'
@@ -971,6 +971,9 @@ export function Overlay() {
     // Your coding agent at work: the same, its app comes forward.
     const work = mode === 'pill' ? /^coding-([^-]+(?:-[^-]+)*)$/.exec(tappedNote.current?.key ?? '') : null
     if (work) return window.watson.openCoding(work[1])
+    // A coding agent controlling your Mac (the watch light): a tap shows you its chat (Stop stays on the ■).
+    const driving = mode === 'pill' ? /^watch-coding:([0-9a-f-]+?)(?:-private)?$/i.exec(tappedNote.current?.key ?? '') : null
+    if (driving) return window.watson.openCoding(driving[1])
     window.watson.toggleListen()
   }
   const hold = useHoldToMove(tap, mode === 'pill', s?.pillShape !== 'notch')
@@ -1138,7 +1141,7 @@ export function Overlay() {
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = shown?.min === 'speaking' ? 78 : s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
   // The words need more room than the widest pill gives (pillWidth stops at 360).
-  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.stop ? 32 : 0) + (shown?.battery != null ? 31 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : mode === 'callPick' ? callPickWidth(Math.max(1, s.partners?.length ?? 0)) : WIDTH[mode]
+  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.stop ? 32 : 0) + (shown?.battery != null ? 31 : 0) + (shown?.busy ? 17 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : mode === 'callPick' ? callPickWidth(Math.max(1, s.partners?.length ?? 0)) : WIDTH[mode]
   // Agents in the notch take room: beside a camera the right wing holds them (both wings grow alike, so the notch stays
   // centred on the camera); without one they sit in a row after Watson's face.
   // As big as Watson's head (it fills 90% of the face's box), so face and agents read as one row of equals.
@@ -1572,6 +1575,7 @@ export function Overlay() {
                         {shown?.tone === 'event' && <span className="pill-event-dot" />}
                         {shown?.tone === 'unsent' && <Pencil size={11} />}
                         <span className="pill-text">{pillText}</span>
+                        {shown?.busy && <WorkDots still={Boolean(reduceMotion || s.veiled)} />}
                         {shown?.battery != null && <BatteryBars level={shown.battery} />}
                         {shown?.sub && <span className="pill-sub">{shown.sub}</span>}
                       </motion.span>

@@ -1,15 +1,15 @@
-// The dashboard's Brain tab: what Watson knows about the user, kept on this Mac. A hero orb with the
-// areas orbiting it (sized by how much is known, haloed by how often they come up), then a grid of equal tiles: one per area (its
-// own little orb and the first few things in it), preferences and gentle suggestions. A tile opens
-// in a sheet (it grows out of the tile) where everything can be edited: click a fact to change it,
-// ⊖ to forget, the orb for shape and colour. The two switches: learning, and sharing context with
-// the user's AI apps. Every change is saved at once.
+// The dashboard's Brain tab: what Watson knows about the user. A plain header (how much it knows, when it last learned, Open
+// notes = the ~/Watson Brain folder, Update now), a row showing which of the user's AIs have it too (Claude Code, Codex,
+// Gemini CLI memory files, and new chats Watson starts) with the one share switch, then a grid of equal tiles: one per area,
+// preferences and gentle suggestions. A tile opens in a sheet where everything can be edited (click a fact to change it,
+// ⊖ to forget, the orb for shape and colour). Every change is saved at once and flows to the notes and the AIs.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { PREFS_AREA, type BrainArea, type BrainItem, type BrainSuggestion, type BrainView, type ItemKind } from '@shared/profile'
 import { ORB_COLORS, ORB_SHAPES, SHAPE_LABEL, type OrbShape } from '@shared/orbShapes'
-import { Check, Close, Gear, Lock, Plus, Refresh, Sparkle } from './components/Icons'
+import { Check, Close, Folder, Gear, Plus, Refresh, Sparkle } from './components/Icons'
+import { AgentMark } from './components/AgentMark'
 import { Orb } from './components/Orb'
 
 /** Rows a tile shows before "+N more". */
@@ -237,45 +237,6 @@ function AreaCard({ a, all, active }: { a: BrainArea; all: BrainArea[]; active: 
   )
 }
 
-/** The areas orbiting the hero orb: each node sized by how much Watson knows there, its halo by how often it
- *  came up. They sweep out from the centre once when the page opens, then hold still. */
-function Constellation({ areas, activity, focus, onHover }: { areas: BrainArea[]; activity: Record<string, number>; focus: string | null; onHover: (id: string | null) => void }) {
-  const most = Math.max(1, ...areas.map((a) => a.items.length))
-  const busiest = Math.max(1, ...areas.map((a) => activity[a.id] ?? 0))
-  const W = 600
-  const H = 196
-  return (
-    <svg className="brain-map" viewBox={`0 0 ${W} ${H}`} aria-hidden>
-      {areas.map((a, i) => {
-        const ang = -Math.PI / 2 + ((i + 0.5) / areas.length) * Math.PI * 2
-        const x = W / 2 + Math.cos(ang) * 240
-        const y = H / 2 - 8 + Math.sin(ang) * 66
-        const r = 4 + 7 * Math.sqrt(a.items.length / most)
-        const halo = r + 4 + 6 * Math.sqrt((activity[a.id] ?? 0) / busiest)
-        const on = focus === a.id
-        return (
-          <g
-            key={a.id}
-            className={on ? 'node on' : 'node'}
-            data-area={a.name}
-            data-size={a.items.length}
-            style={{ ['--dx' as string]: `${W / 2 - x}px`, ['--dy' as string]: `${H / 2 - y}px`, animationDelay: `${i * 45}ms` }}
-            onMouseEnter={() => onHover(a.id)}
-            onMouseLeave={() => onHover(null)}
-          >
-            <line x1={W / 2} y1={H / 2} x2={x} y2={y} stroke={a.color} strokeOpacity={on ? 0.5 : 0.16} strokeWidth="1" strokeDasharray="2 4" />
-            <circle cx={x} cy={y} r={halo} fill={a.color} opacity={on ? 0.22 : 0.1} />
-            <circle cx={x} cy={y} r={r} fill={a.color} opacity={0.9} />
-            <text x={x} y={y + halo + 11} textAnchor="middle">
-              {a.name}
-            </text>
-          </g>
-        )
-      })}
-    </svg>
-  )
-}
-
 /** The rarely used, can't-be-undone things sit behind a "…" button, not out in the open. */
 function FootMenu({ onForgetAll }: { onForgetAll: () => void }) {
   const [open, setOpen] = useState(false)
@@ -445,6 +406,9 @@ function TileSheet({ id, onClose, children }: { id: string; onClose: () => void;
   )
 }
 
+/** The logo each AI tool's memory file shows with (Codex is OpenAI's). */
+const TARGET_MARK: Record<string, string> = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', 'claude-web': 'Claude', 'chatgpt-web': 'ChatGPT' }
+
 const isPrefsArea = (a: BrainArea) => a.name.trim().toLowerCase().replace(/s$/, '') === 'preference'
 const ITEM_ORDER: ItemKind[] = ['fact', 'goal', 'task', 'pref']
 
@@ -470,6 +434,7 @@ export function BrainPage() {
   const open = openId ? areas.find((a) => a.id === openId) : undefined
   const focus = areas.find((a) => a.id === hover) ?? open
   const empty = !!p && !areas.length && !prefItems.length
+  const count = areas.reduce((n, a) => n + a.items.length, 0) + prefItems.length
 
   const tiles = useMemo<TileData[]>(() => {
     if (!p) return []
@@ -491,7 +456,8 @@ export function BrainPage() {
 
   const setFlag = async (patch: { learnAboutMe?: boolean; shareContext?: boolean }) => {
     await window.watson.setSettings(patch)
-    setV(await window.watson.brain())
+    // Sharing changed: the AI tools' memory files follow at once (the block goes in or comes out).
+    setV(await (patch.shareContext !== undefined ? window.watson.brainShareNow() : window.watson.brain()))
   }
   const update = async () => {
     setBusy(true)
@@ -507,24 +473,66 @@ export function BrainPage() {
   if (!v || !p) return null
   return (
     <div className="brain-page">
-      <header className="brain-hero">
-        <div className="brain-hero-art">
-          {!empty && <Constellation areas={areas} activity={v.activity} focus={focus?.id ?? null} onHover={setHover} />}
-          <div className="brain-hero-orb">
-            <Orb phase="idle" size={128} area={focus ? { shape: focus.shape, color: focus.color } : null} hold={Boolean(focus)} />
-          </div>
+      <header className="brain-top">
+        <div className="brain-top-orb">
+          <Orb phase="idle" size={52} area={focus ? { shape: focus.shape, color: focus.color } : null} hold={Boolean(focus)} />
         </div>
-        <div className="brain-hero-text">
+        <div className="brain-top-text">
           <h2>What I know about you</h2>
           <p>
-            <Lock size={9} /> On this Mac only · {p.lastDigestAt || p.updatedAt ? `updated ${ago(p.lastDigestAt || p.updatedAt)}` : 'nothing learned yet'}
+            {count ? `${count} thing${count === 1 ? '' : 's'}` : 'Nothing yet'} · {p.lastDigestAt || p.updatedAt ? `learned ${ago(p.lastDigestAt || p.updatedAt)}` : 'learns once a day'}
           </p>
         </div>
-        <div className="brain-switches">
-          <Switch on={v.learning} label="Learning" onChange={(on) => void setFlag({ learnAboutMe: on })} />
-          <Switch on={v.shareContext} label="Share context with your AI apps" onChange={(on) => void setFlag({ shareContext: on })} />
+        <div className="brain-top-actions">
+          <button className="brain-btn" onClick={() => window.watson.brainOpenFolder()} title={v.share?.folder}>
+            <Folder size={12} /> Open notes
+          </button>
+          <button className="brain-btn main" disabled={busy} onClick={() => void update()}>
+            {busy ? <span className="spinner" /> : <Refresh size={12} />} Update now
+          </button>
         </div>
       </header>
+
+      <section className={`brain-shared${v.shareContext ? '' : ' off'}`} aria-label="Shared with your AIs">
+        <div className="brain-shared-head" title={v.shareContext ? 'A short version goes into each AI’s own memory, kept up to date in the background' : 'Only Watson uses it'}>
+          <b>{v.shareContext ? 'Your AIs know this too' : 'Only Watson knows this'}</b>
+        </div>
+        <ul className="brain-shared-list">
+          {(v.share?.targets ?? [])
+            .filter((t) => t.installed)
+            .map((t) => {
+              const tip = t.shared
+                ? `${t.web ? `In your ${t.name} personal instructions` : `In ${t.name}’s memory file`}${t.at ? `, updated ${ago(t.at)}` : ''}`
+                : t.signedOut
+                  ? `Sign in to ${t.name} in Watson to share with it`
+                  : `${t.name}: not shared yet`
+              const chip = (
+                <>
+                  <AgentMark name={TARGET_MARK[t.id] ?? t.name} size={18} />
+                  <span>{t.name}</span>
+                  {t.shared && <Check size={9} />}
+                </>
+              )
+              return (
+                <li key={t.id} data-target={t.id} className={`${t.shared ? 'on' : ''}${t.signedOut ? ' out' : ''}`} title={tip}>
+                  {t.signedOut ? (
+                    <button className="brain-chip-btn" onClick={() => window.watson.partnerToggle(t.id.replace(/-web$/, ''))}>
+                      {chip}
+                    </button>
+                  ) : (
+                    chip
+                  )}
+                </li>
+              )
+            })}
+          <li className={v.shareContext ? 'on' : ''} title="Added to new chats Watson starts with your agents">
+            <Sparkle size={12} />
+            <span>New chats from Watson</span>
+            {v.shareContext && <Check size={9} />}
+          </li>
+        </ul>
+        <button role="switch" aria-checked={v.shareContext} aria-label="Share with your AIs" className={v.shareContext ? 'toggle on' : 'toggle'} onClick={() => void setFlag({ shareContext: !v.shareContext })} />
+      </section>
 
       {empty ? (
         <div className="brain-empty">
@@ -550,9 +558,7 @@ export function BrainPage() {
       </AnimatePresence>
 
       <footer className="brain-foot">
-        <button className="brain-update" disabled={busy} onClick={() => void update()}>
-          {busy ? <span className="spinner" /> : <Refresh size={12} />} Update now
-        </button>
+        <Switch on={v.learning} label="Learn from my chats" onChange={(on) => void setFlag({ learnAboutMe: on })} />
         <span className="brain-result">
           {result ? (
             <>

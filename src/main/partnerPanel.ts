@@ -8,9 +8,9 @@
 import { BrowserWindow, WebContentsView, ipcMain, session, shell, systemPreferences, type Rectangle } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, staysInPanel, type Partner } from '../shared/partner'
+import { chartNumbers, partitionOf, partnerOf, replyAfterPrompt, signInStep, staysInPanel, type Partner } from '../shared/partner'
 import { homeDir } from './tuneup'
-import { handlePopups } from './popups'
+import { handlePopups, toBrowser } from './popups'
 import { askKey, classifyPageAsk, WEB_ALLOW, WEB_DENY, type AskRead } from '../shared/agentAsk'
 
 const squashed = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
@@ -19,7 +19,7 @@ type MakeWindow = (hash: string, opts: Electron.BrowserWindowConstructorOptions)
 
 /** The page's own bar (logo, name, buttons) above the web app. */
 export const HEAD = 46
-const IDLE_MS = 10 * 60_000
+const IDLE_MS = 5 * 60_000
 /** As long as an answer stays open in the notch (`AGENT_ANSWER_MS`, longer than `SAME_CHAT_MS`): a reply typed there or a follow-up stays in the same chat. */
 const KEEP_CHAT_MS = 31 * 60_000
 const easeGrow = (t: number) => 1 - Math.pow(1 - t, 4)
@@ -53,12 +53,13 @@ function freePath(dir: string, raw: string): string {
 /** Only a page you can see (the agent's open panel, a desk's computer on screen) may download: never one working hidden. */
 function onScreen(wc: Electron.WebContents | null | undefined): boolean {
   if (!wc || wc.isDestroyed()) return false
-  // The view itself must be shown too: other agents' pages wait hidden in the same panel window.
+  // The view itself must be shown too: other agents' pages wait hidden in the same panel window. A small window the page
+  // opened (its own sign-in or download page) counts when it's visible.
   return BrowserWindow.getAllWindows().some(
     (w) =>
       !w.isDestroyed() &&
       w.isVisible() &&
-      w.contentView.children.some((v) => (v as WebContentsView).webContents?.id === wc.id && v.getVisible()),
+      (w.webContents.id === wc.id || w.contentView.children.some((v) => (v as WebContentsView).webContents?.id === wc.id && v.getVisible())),
   )
 }
 
@@ -81,10 +82,21 @@ export function sitePartition(name: string): string {
   // page working out of sight.
   s.on('will-download', (e, item, wc) => {
     const name = item.getFilename()
-    if (!onScreen(wc) || RISKY_DOWNLOAD.test(name)) {
+    if (!onScreen(wc)) {
       e.preventDefault()
-      console.log(`[watson] an agent page's download was refused (${onScreen(wc) ? 'a program' : 'not on screen'})`)
-      if (onScreen(wc)) downloads.done?.({ name, path: '', ok: false })
+      console.log("[watson] an agent page's download was refused (not on screen)")
+      return
+    }
+    // An app or installer you clicked (Claude Duet for Mac): your own browser downloads it, with the Mac's own checks on
+    // downloaded programs. Watson never saves or opens a program itself.
+    if (RISKY_DOWNLOAD.test(name)) {
+      const url = item.getURLChain().at(-1) ?? item.getURL()
+      e.preventDefault()
+      console.log('[watson] a program download went to the browser')
+      setImmediate(() => {
+        if (/^https:\/\//i.test(url) || (process.env.WATSON_FAKE_OS && /^http:\/\/127\.0\.0\.1:/.test(url))) toBrowser(url)
+        else downloads.done?.({ name, path: '', ok: false })
+      })
       return
     }
     // (Tests: the profile's own fake home, never the real Downloads.)
@@ -655,9 +667,10 @@ export class PartnerPanel {
       pg.unread = n
     })
     // Its own sites and sign-in pages open inside; anything else (a link in an answer) opens in your browser.
-    handlePopups(wc, (url) => staysInPanel(p, url), partition(p), { alwaysOnTop: true })
+    // A school or work sign-in (ChatGPT Edu, a company's Okta) goes through its own sites: those steps stay too.
+    handlePopups(wc, (url) => staysInPanel(p, url) || signInStep(p.url, wc.getURL(), url), partition(p), { alwaysOnTop: true })
     wc.on('will-navigate', (e, url) => {
-      if (staysInPanel(p, url) || url.startsWith(this.urlFor(p))) return
+      if (staysInPanel(p, url) || url.startsWith(this.urlFor(p)) || signInStep(p.url, wc.getURL(), url)) return
       e.preventDefault()
       if (/^https?:/.test(url)) void shell.openExternal(url)
     })

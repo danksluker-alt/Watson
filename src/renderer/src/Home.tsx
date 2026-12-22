@@ -302,19 +302,18 @@ const TITLES: Record<Tab, string> = { today: 'Today', chat: 'Conversation', hand
  * pages first, then the tools, then what you keep. AI agents and Library each hold a few sections, picked in the
  * page's header. Widgets live on Today.
  */
-// The dock follows Watson's mission (CLAUDE.md, Dec 16): your day, your agents, your feed, plus Clipboard
-// (the owner's most used tool, asked back Dec 22). The other pages (notifications, shelf, timer, teleprompter, library) still open by name, from Today's cards
-// and from links, but they no longer crowd the dock.
-const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'clipboard', 'automations']
+// The dock: your day and agents, then the day's tools (the owner asked for Timer, Shelf, Teleprompter, Library and Clipboard
+// back: don't drop them again), then what you keep. Notifications still opens by name.
+const NAV: Tab[] = ['today', 'chat', 'handoffs', 'calendar', 'reminders', 'clipboard', 'timer', 'shelf', 'prompter', 'library', 'automations']
 /** Where the dock puts a quiet divider: before your day's tools. */
-const DOCK_BREAK = new Set<Tab>(['calendar'])
+const DOCK_BREAK = new Set<Tab>(['calendar', 'library'])
 /** The tools (pages drawn by Toolbox.tsx's ToolPage). */
 const TOOL_PAGES = new Set<Tab>(['calendar', 'reminders', 'alerts', 'clipboard', 'shelf', 'timer', 'prompter'])
 /** Pages with something to search. */
 const SEARCHED = new Set<Tab>(['today', 'chat', 'library', 'files', 'handoffs'])
 // Your brain lives with your agents: it's what Watson learns from them and hands back to them.
 // What was said, recorded and saved lives with the Conversation.
-const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'brain', 'connections'], chat: ['chat', 'library', 'files'] }
+const SECTIONS: Partial<Record<Tab, Tab[]>> = { handoffs: ['handoffs', 'partners', 'skills', 'brain', 'connections'], library: ['library', 'files'] }
 /** Pages opened from a place without a sub-tab of their own: Modes lives on Today (its card's "All modes"). */
 const OPENED_FROM: Partial<Record<Tab, Tab>> = { modes: 'today' }
 const SECTION_LABEL: Partial<Record<Tab, string>> = { library: 'Saved', handoffs: 'Hand-offs', partners: 'Personal' }
@@ -759,7 +758,9 @@ export function HomePage() {
     const a =
       shape.anim.kind === 'emerge'
         ? el.animate([{ clipPath: folded }, { clipPath: open }], { duration: reduce ? 1 : 560, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' })
-        : el.animate([{ clipPath: open }, { clipPath: folded }], { duration: reduce ? 1 : 560, delay: reduce ? 0 : 80, easing: 'cubic-bezier(0.55, 0, 0.25, 1)', fill: 'forwards' })
+        : // No pause before it: a delay (and a slow ease-in) held a big black slab on screen after the page had faded,
+          // which read as a stall. The shape now starts folding as the page fades, and settles softly into the notch.
+          el.animate([{ clipPath: open }, { clipPath: folded }], { duration: reduce ? 1 : 500, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' })
     a.id = 'notch-shape'
     // Opened: the clip goes (the panel's own rounded corners take over). Folded: it stays folded until it's shown again.
     if (shape.anim.kind === 'emerge') a.onfinish = () => a.cancel()
@@ -771,7 +772,7 @@ export function HomePage() {
       const f =
         shape.anim.kind === 'emerge'
           ? main.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 1 : 340, delay: reduce ? 0 : 220, easing: 'cubic-bezier(0.33, 0, 0.2, 1)', fill: 'both' })
-          : main.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 1 : 160, easing: 'cubic-bezier(0.2, 0, 0.4, 1)', fill: 'forwards' })
+          : main.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 1 : 130, easing: 'cubic-bezier(0.2, 0, 0.4, 1)', fill: 'forwards' })
       f.id = 'notch-page'
       if (shape.anim.kind === 'emerge') f.onfinish = () => f.cancel()
     }
@@ -871,7 +872,8 @@ export function HomePage() {
             </button>
           </span>
         </div>
-        {s?.confirm && (
+        {/* Only when the notch isn't showing the same card itself (two Send cards, one over the other). */}
+        {s?.confirm && modeOf(s) === 'pill' && (
           <div className="needs-you">
             <Beam kind="needs" radius={14} />
             <div className="needs-title">

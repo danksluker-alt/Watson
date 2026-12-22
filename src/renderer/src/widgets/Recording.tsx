@@ -159,7 +159,23 @@ export function RecordingCard({ data }: { data: RecordingCardData }) {
                     <Back size={12} /> Back
                   </button>
                 )}
-                {step === 0 && <Question title="What kind of notes?" options={STYLE_OPTIONS} picked={style} onPick={setStyle} />}
+                {step === 0 && data.agents.length > 0 && (
+                  <button
+                    className="rec-quick"
+                    onClick={() => {
+                      setAgentId(agentId ?? data.agents[0].id)
+                      setPlace('notes')
+                      setStyle('key')
+                    }}
+                  >
+                    <AgentMark name={agentName ?? data.agents[0].name} size={20} />
+                    <span className="rec-quick-text">
+                      <b>Summary in Apple Notes</b>
+                      <span>{`Written by ${agentName ?? data.agents[0].name}`}</span>
+                    </span>
+                  </button>
+                )}
+                {step === 0 && <Question title="Or pick the kind of notes" options={STYLE_OPTIONS} picked={style} onPick={setStyle} />}
                 {step === 1 && <Question title="Where should they go?" options={PLACE_OPTIONS} picked={place} onPick={setPlace} />}
                 {step === 2 && (
                   <Question

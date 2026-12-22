@@ -147,7 +147,7 @@ types into your other AIs (that stays in your own words).
   the top of the screen, Watson and your agents in its top band; Esc or ˄ puts it away. A dock at the bottom has every
   place: **Today** (your agents, the now playing / AI work / weather / clock cards, your views and cards),
   **Conversation** (with **Library** and **Files** beside it), **AI agents** (the room, your personal agents, Skills,
-  Brain, Connections), then **Calendar**, **Reminders**, **Clipboard** (what you copied in the last day), **Automations** and Settings. Anything waiting for your OK
+  Brain, Connections), then **Calendar**, **Reminders**, **Clipboard** (what you copied in the last day), **Timer**, **Shelf**, **Teleprompter**, **Library**, **Automations** and Settings. Anything waiting for your OK
   shows at the top. An agent using your Mac (Skydive, Claude) works at its own desk in the AI agents room; type or say
   "stop Skydive" (or press ■ on the notch) to stop it. History stays on this Mac (`history.json`); Settings → Advanced → History clears it.
 - **Hide Watson** (right-click the pill or the menu-bar icon): the pill glides up into the top centre of
@@ -240,6 +240,9 @@ off your last word: Watson listens a moment longer and waits for the final words
 - **Watson does the Mac, your agents do the thinking.** Watson opens apps, plays music, runs automations, tunes up and tidies the Mac, handles reminders, calendar, notes and notifications, and reads you what your agents answered. Anything that needs real thinking, research or planning goes to your agents. **"Plan my week"** goes to the agent that can see your calendar (Claude Duet first), which asks before adding anything.
 - **Calls with your agents end cleanly.** If the agent hangs up on its side, the notch says "Call ended" for a moment and goes back to rest.
 - **The notch dashboard behaves like a notch.** Click into another app and it folds back into the notch (it stays while you're in Settings or another Watson window). With Watson hidden, closing it folds into the notch, which then slides up out of sight.
+- **One brain for all your AIs.** Watson learns about you from your chats with Watson, your agents, and what you ask Claude Code and Codex. It keeps it as plain notes in the **Watson Brain** folder in your home folder (open it in Finder or as an Obsidian vault; edit a line and Watson picks it up), and quietly keeps a short version in Claude Code's and Codex's own memory and in your Claude and ChatGPT personal instructions (when you're signed in to them inside Watson), so they know you without being told. Anything you wrote there yourself stays. See it all in AI agents → Brain; one switch turns the sharing off.
+- **Clear notes from your agents.** While Claude works the notch shows "Claude", three little moving dots and the chat's name (several chats: "Claude ••• 3 chats"). When it's done it says "Claude finished" and the chat's name; tap it to go straight to that chat. A personal agent's answer or question opens right in the notch, where you can read it, reply or approve.
+- **No repeated notifications.** Messages, Mail, Slack and other apps never pop up on the notch: your Mac already shows them. The notch only shows your agents (an answer, a question for you, work finished) and Watson's own notes. Ask "what did I miss" to hear the others.
 - **Reminder heads-ups.** Watson gives you a quiet note 6 hours and again 1 hour before a reminder is due (if it isn't done yet). They stay on the dashboard's Notifications page for 12 hours: tick one off there with ✓, or put it away with ×. Mark the reminder done anywhere and its notes disappear.
 - **AirPods keep their controls.** With AirPods as your Mac's microphone, Watson listens through the Mac's own mic instead, so your AirPods stay in music mode: a press pauses or skips the song, and music keeps its full quality.
 - **A balanced notch.** While a song plays, the cover and the dancing bars sit on the left and your agents on the right; hover and Watson's face joins your agents. On Macs with a camera notch, everything sits in the wings beside the camera.
@@ -751,8 +754,12 @@ The GitHub Actions workflows in `.github/workflows` only run when started by han
   schedule, or make your own routine under Dashboard → Automations → Routines; "add the stock market to my brief"
 - "My computer is slow" or "speed up my Mac without closing my Chrome tabs" (a Mac health card: CPU and memory
   hogs, disk, uptime, Trash, app caches; fixes like quitting apps with no windows open or Chrome's Memory Saver,
-  which sleeps unused tabs without closing them; apps you named are left alone; tick the fixes you want, Watson asks
-  once, then does exactly those)
+  which sleeps unused tabs without closing them; apps you named are left alone; tick the fixes you want or just say
+  "yes, do it" / "clear the caches", Watson asks once, then does exactly those)
+- Skill tips: when what you ask Claude Code or Codex fits one of your skills, the notch shows it; tap to copy it
+- Record a lecture or meeting, then one tap: a summary in Apple Notes (recordings live in the dashboard's Library)
+- Claude Duet for jobs on your Mac or in Chrome: Watson hands them to Duet in the Claude app, or to a Claude Duet Mac
+  app as soon as one is installed
 - "Organize my desktop" (preview, then files move into folders on the Desktop; nothing is deleted; "undo that")
 - "Plan my week: econ midterm 4 hours, gym 3 times" (proposed blocks around your calendar; pick some or
   Add all; they go to a "Watson" calendar; "undo that" removes them)
