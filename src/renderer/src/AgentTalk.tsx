@@ -194,7 +194,7 @@ export function AgentTalkView({ s }: { s: UIState }) {
           className="at-signin"
           onClick={() => {
             act('dismiss')
-            window.watson.partnerToggle(t.id)
+            window.watson.partnerToggle(t.id, true)
           }}
         >
           <AgentMark name={t.mark} size={16} />

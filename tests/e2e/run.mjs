@@ -62,7 +62,7 @@ const app = await _electron.launch({
     FAKE_HELPER_PORT: String(HELPER_PORT),
     WATSON_FAKE_OS: '1',
     WATSON_USER_DATA: userData,
-    WATSON_POLL_MS: '400',
+    WATSON_POLL_MS: '400', WATSON_DUET_POLL_MS: '1500',
     WATSON_CODING_POLL_MS: '1000',
     WATSON_INVISIBLE: '1',
     // Frame-by-frame motion checks only when asked (E2E_MOTION=1): they keep every test window drawing nonstop.
@@ -2600,6 +2600,34 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     assert(!(await overlay.evaluate(() => window.watson.getState())).partners.some((p) => p.open), "the agent's page came up")
     await sleep(500)
     await shot('181-agent-call')
+    // The agent's face opens its chat under the call bar; the call goes on. Again: the chat goes, the call still goes on.
+    {
+      const st = () => overlay.evaluate(() => window.watson.getState())
+      const chat = async () => (await st()).partners.find((p) => p.id === 'duet')?.open === true
+      await overlay.click('.agent-call .ac-face')
+      assert(await until(async () => ((await chat()) ? true : null), 6000), 'the face didn’t open the chat')
+      await overlay.waitForSelector('.agent-call .ac-face.open', { timeout: 3000 })
+      const place = () =>
+        app.evaluate(({ BrowserWindow }) => {
+          const by = (h) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith(h))
+          return { panel: by('#partner')?.getBounds(), seen: by('#partner')?.isVisible(), overlay: BrowserWindow.getAllWindows().find((w) => /#overlay|#?$/.test(w.webContents.getURL()) && w.webContents.getURL().includes('index.html') && !/#(partner|home|settings|companion|sheet|tray|dropcatch)/.test(w.webContents.getURL()))?.getBounds() }
+        })
+      const bar = await overlay.evaluate(() => document.querySelector('.island').getBoundingClientRect().bottom)
+      // Settled: tall again and wholly below the call bar.
+      const at = await until(async () => {
+        const p = await place()
+        return p.seen && p.panel.height > 300 && p.panel.y >= p.overlay.y + bar - 1 ? p : null
+      }, 6000)
+      assert(at, `the chat covers the call bar: ${JSON.stringify(await place())}, bar ends ${bar}`)
+      await sleep(1200)
+      assert((await st()).agentCall?.step === 'live', 'opening the chat ended the call')
+      await shot('181a-call-with-chat')
+      await overlay.click('.agent-call .ac-face')
+      assert(await until(async () => (!(await chat()) ? true : null), 6000), 'the face didn’t put the chat away')
+      await sleep(1200)
+      assert((await st()).agentCall?.step === 'live', 'closing the chat ended the call')
+      assert((await app.evaluate((_e) => globalThis.__watsonPartner.run('duet', 'window.__calls'))) === 1, 'voice mode was pressed again')
+    }
     // The call bar's screen button: a picture of your window goes into its chat while the call goes on.
     await overlay.click('.agent-call .ac-btn[aria-label="Show Claude your screen"]')
     const showed = await until(async () => {
@@ -2860,7 +2888,85 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
     await overlay.evaluate(() => window.watson.dismiss()).catch(() => {})
     await overlay.evaluate(() => window.watson.setSettings({ clickOpens: 'talk', partnerAgents: [] })).catch(() => {})
   }
-}, { limit: 220_000 })
+}, { limit: 260_000 })
+
+await scenario('Claude Duet’s Mac app from the notch: typed, answered and approved in the background; a call with its words and questions under the bar; its logo opens it under the notch', async () => {
+  const st = () => overlay.evaluate(() => window.watson.getState())
+  const duet = (patch = {}) => helper('/duet', patch)
+  await overlay.evaluate(() => window.watson.setSettings({ pillShape: 'notch', partnerAgents: ['duet', 'chatgpt'] }))
+  await app.evaluate(() => globalThis.__watsonDuetApp('com.anthropic.aibo.macOS'))
+  try {
+    // Typed to Claude: the app is opened in the background, your exact words go in, the answer comes back to the notch.
+    await overlay.evaluate(() => window.watson.draftToAgent('duet', 'Add milk to my groceries'))
+    const answered = await until(async () => { const t = (await st()).agentTalk; return t?.step === 'answered' ? t : null }, 25_000)
+    assert(answered.reply === 'Added “Milk” to your Groceries list.', `reply ${answered.reply}`)
+    let d = await duet()
+    assert(d.log.includes('open') && d.log.includes('send:Add milk to my groceries') && !d.log.some((x) => x.startsWith('hang')), `app: ${d.log}`)
+    await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
+    // It asks for an OK on its own: the notch shows its question and presses exactly the button you pick.
+    await duet({ ask: { headline: 'Let Claude use Notes?', lines: ['Adds a note called “Trip”.'], buttons: ['Allow Once', 'Deny'] } })
+    await until(async () => ((await st()).agentTalk?.ask?.question === 'Let Claude use Notes?' ? true : null), 12_000)
+    await overlay.evaluate(() => window.watson.agentTalk('open'))
+    await overlay.click('.agent-talk .at-choice:has-text("Allow Once")')
+    await until(async () => ((await duet()).log.includes('press:Allow Once') ? true : null), 5000)
+    await until(async () => (!(await st()).agentTalk || null), 6000)
+    // The live button: the app takes the call; the bar says "Calling", then live with a clock.
+    await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
+    await overlay.waitForSelector('.agent-call.ac-connecting', { timeout: 4000 })
+    await until(async () => { const c = (await st()).agentCall; return c?.step === 'live' && c.app ? true : null }, 12_000)
+    assert(!(await overlay.$('.agent-call [aria-label*="your screen"]')), 'a screen button although the app sees the Mac itself')
+    // It says something with a link: the words sit under the call, the link is one tap.
+    await duet({ say: 'Here is the form: https://example.com/apply. Copy it before Friday.' })
+    await overlay.waitForSelector('.agent-call .ac-below .ac-said:has-text("Here is the form")', { timeout: 8000 })
+    await sleep(700)
+    await shot('190-duet-call-said')
+    await overlay.click('.agent-call .ac-answers button:has-text("example.com")')
+    await until(async () => ((await app.evaluate(() => globalThis.__watsonOpened ?? [])).includes('url:https://example.com/apply') ? true : null), 3000)
+    // It asks during the call: answered on the bar, and the call goes on.
+    await duet({ ask: { headline: 'Let Claude use Reminders?', lines: ['Adds “Call Sam” for tomorrow at 9.'], buttons: ['Allow Once', 'Deny'] } })
+    await overlay.waitForSelector('.agent-call .ac-below.ac-asking:has-text("Let Claude use Reminders?")', { timeout: 8000 })
+    await sleep(600)
+    await shot('191-duet-call-ask')
+    await overlay.click('.agent-call .ac-below button:has-text("Allow Once")')
+    await until(async () => ((await duet()).ask === null ? true : null), 4000)
+    assert((await st()).agentCall?.step === 'live', 'answering ended the call')
+    await overlay.click('.agent-call [aria-label="Mute"]')
+    await until(async () => ((await duet()).muted ? true : null), 3000)
+    // Its face opens the app itself under the call; again puts it away with its old size, and the call goes on.
+    await overlay.click('.agent-call .ac-face')
+    await until(async () => ((await duet()).at ? true : null), 5000)
+    d = await duet()
+    assert(d.at.w === 640 && d.at.y > 60, `under the bar: ${JSON.stringify(d.at)}`)
+    await until(async () => ((await st()).partners.find((p) => p.id === 'duet')?.open ? true : null), 3000)
+    await sleep(500)
+    await overlay.click('.agent-call .ac-face')
+    await until(async () => ((await duet()).log.includes('tuck:1100') ? true : null), 5000)
+    assert((await st()).agentCall?.step === 'live', 'closing the app window ended the call')
+    // It hangs up: "Call ended", then rest. And End hangs up in the app.
+    await duet({ call: false })
+    await until(async () => (!(await st()).agentCall || null), 9000)
+    await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
+    await until(async () => ((await st()).agentCall?.step === 'live' ? true : null), 12_000)
+    await overlay.evaluate(() => window.watson.agentCall('end'))
+    await until(async () => ((await duet()).log.at(-1) === 'call:false' ? true : null), 4000)
+    // Something it finished on its own comes to the notch, once.
+    await sleep(2500)
+    await duet({ say: 'Your flight to Denver is checked in.' })
+    await until(async () => ((await st()).partners.find((p) => p.id === 'duet')?.last?.text.includes('Denver') ? true : null), 12_000)
+    // Your own unsent words in its box are never typed over: its web chat takes the message instead.
+    const sends = (await duet({ draft: 'half a thought' })).log.filter((x) => x.startsWith('send')).length
+    await overlay.evaluate(() => window.watson.draftToAgent('duet', 'What is next today?'))
+    await until(async () => ((await st()).agentTalk?.step === 'answered' ? true : null), 25_000)
+    assert((await duet()).log.filter((x) => x.startsWith('send')).length === sends, 'typed over your words in the app')
+    return 'typed words were sent in the app without opening it and the answer came back; approvals pressed the picked button; the call showed Claude’s words, link and question under the bar; its logo opened the app at 640 wide and gave its size back'
+  } finally {
+    await overlay.evaluate(() => window.watson.agentCall('end')).catch(() => {})
+    await overlay.evaluate(() => window.watson.agentTalk('dismiss')).catch(() => {})
+    await app.evaluate(() => globalThis.__watsonDuetApp(null)).catch(() => {})
+    await duet({ running: false, ask: null, call: false, draft: '' }).catch(() => {})
+    await overlay.evaluate(() => window.watson.setSettings({ partnerAgents: [] })).catch(() => {})
+  }
+}, { limit: 200_000 })
 
 await scenario('Personal agents: “Hey Claude, …” in the notch, the answer read and answered there', async () => {
   try {
@@ -3575,6 +3681,46 @@ await scenario('Notch gallery: every resting state on Macs with and without a ca
       await away()
       await helper('/nowPlaying', { app: 'spotify', state: 'stopped' })
       await sleep(600)
+      // Your own chats at work: a note for a few seconds, then the notch rests with your agents (a green dot on Claude's).
+      // The pointer keeps it; one chat ending must not bring it back.
+      {
+        const chats = (...ids) => app.evaluate((_e, a) => globalThis.__watsonShow({ coding: { limits: {}, sessions: a.map((id) => ({ kind: 'claude-code', name: 'Claude Code', id, project: 'Watson', title: 'Notch polish', working: true, lastAt: Date.now(), tokens: 0 })) } }), ids)
+        await chats(`${mac}-a`, `${mac}-b`)
+        await overlay.waitForSelector('.island .work-dots', { timeout: 5000 })
+        await take(`${mac}-work`, `g-${mac}-7-work`)
+        await hover()
+        await overlay.waitForSelector('.island .note-doors .partner-door >> nth=1', { timeout: 5000 })
+        await take(`${mac}-work-hover`, `g-${mac}-8-work-hover`)
+        await until(async () => (await overlay.$('.pill-quick:not(.live)')) && (await overlay.$('.note-doors .partner-door')), 4000)
+        // The agents beside the dashboard button never touch it or the words.
+        const gap = await overlay.evaluate(() => {
+          const box = (q) => document.querySelector(q)?.getBoundingClientRect()
+          const doors = [...document.querySelectorAll('.note-doors .partner-door')].map((e) => e.getBoundingClientRect())
+          const words = [...document.querySelectorAll('.pill-core .mascot, .pill-core .agent-mark, .pill-core .pill-text')].map((e) => e.getBoundingClientRect()).filter((r) => r.width)
+          return { dash: (document.querySelector('.note-doors')?.parentElement ?? document).querySelector('.pill-quick:not(.live)')?.getBoundingClientRect().right ?? -1, first: Math.min(...doors.map((r) => r.left)), last: Math.max(...doors.map((r) => r.right)), words: Math.min(...words.map((r) => r.left)) }
+        })
+        assert(gap.first >= gap.dash && gap.words >= gap.last, `${mac}: agents overlap on a hovered note: ${JSON.stringify(gap)}`)
+        await away()
+        await overlay.waitForSelector('.island.notch-rest [data-door] .partner-door', { timeout: 14_000 })
+        assert(await until(async () => (!(await overlay.$('.island .work-dots')) ? true : null), 4000).catch(() => false), `${mac}: the working note stayed`)
+        await chats(`${mac}-a`)
+        await sleep(1200)
+        assert(!(await overlay.$('.island .work-dots')), `${mac}: the working note came back when one chat ended`)
+        await overlay.waitForSelector('.island .door-dot.busy', { timeout: 3000 })
+        await take(`${mac}-settled`, `g-${mac}-9-settled`)
+        await chats()
+        // Hidden on a Mac with a camera: the wings draw back into it (nothing wider or deeper than the camera is left),
+        // and it grows out of it again with your agents.
+        if (mac !== 'plain') {
+          await overlay.evaluate(() => window.watson.setSettings({ hidden: true }))
+          await overlay.waitForSelector('.island[data-veiled]', { timeout: 8000 })
+          const box = await until(async () => { const b = await overlay.evaluate(() => { const i = document.querySelector('.island'); const r = i.getBoundingClientRect(); return { w: r.width, h: r.height, y: r.y, o: getComputedStyle(i.querySelector('.island-content')).opacity } }); return b.w <= (mac === 'notch' ? 185 : 200) && b.h <= (mac === 'notch' ? 32 : 38) && b.o === '0' ? b : null }, 6000)
+          assert(box.y === 0, `${mac}: hidden, it left the screen's edge: ${JSON.stringify(box)}`)
+          await overlay.evaluate(() => window.watson.setSettings({ hidden: false }))
+          await overlay.waitForSelector('.island.notch-rest:not([data-veiled]) .partner-door', { timeout: 6000 })
+          await sleep(700)
+        }
+      }
       await helper('/accessory', { name: 'Daniel’s AirPods Pro', kind: 'airpods-pro', battery: 74 })
       await take(`${mac}-airpods`, `g-${mac}-5-airpods`)
       await sleep(4500)
@@ -3595,7 +3741,7 @@ await scenario('Notch gallery: every resting state on Macs with and without a ca
   const bad = Object.entries(out).filter(([, v]) => v.out.length)
   assert(!bad.length, `marks outside the island: ${JSON.stringify(bad.map(([k, v]) => [k, v.out]))}`)
   return `${Object.keys(out).length} states photographed`
-})
+}, { limit: 260_000 })
 
 await scenario('Song in the notch, hovered: Watson’s face and the agents glide to their places and back, and hiding keeps the song view', async () => {
   await reset()
@@ -3687,6 +3833,20 @@ await scenario('Watch light: an agent driving the Mac glows violet with a Stop; 
   await helper('/agentWindows', { list: [{ ...sky, layer: 3, w: 680, h: 60 }] })
   await new Promise((r) => setTimeout(r, 600))
   assert(!(await overlay.evaluate(() => window.watson.getState())).watch, 'a small floating bar counted as control')
+  // Skydive's own panel, open but idle (it stays there between tasks): not control. Offering Stop: control.
+  const panel = { ...sky, title: 'Skydive', layer: 3, w: 420, h: 90, skydive: true }
+  await helper('/agentWindows', { list: [{ ...panel, stop: false }] })
+  await new Promise((r) => setTimeout(r, 600))
+  assert(!(await overlay.evaluate(() => window.watson.getState())).watch, 'an idle Skydive panel counted as control')
+  await helper('/agentWindows', { list: [{ ...panel, stop: true }] })
+  await overlay.waitForSelector('.island:has-text("Skydive is controlling your Mac")', { timeout: 5000 })
+  await helper('/agentWindows', { list: [] })
+  await until(async () => !(await overlay.evaluate(() => window.watson.getState())).watch || null, 7000)
+  // "Open Skydive" with no ChatGPT app: Watson says what's missing, with no model call.
+  await overlay.evaluate(() => window.watson.ask('open Skydive'))
+  await overlay.waitForSelector('.island .panel:has-text("isn’t on this Mac yet"), .island:has-text("isn’t on this Mac yet")', { timeout: 6000 })
+  await overlay.evaluate(() => window.watson.dismiss())
+  await sleep(500)
   // Skydive's overlay over the whole screen: the notch says so, with Stop, and glows violet.
   await helper('/agentWindows', { list: [sky] })
   await overlay.waitForSelector('.island:has-text("Skydive is controlling your Mac")', { timeout: 5000 })

@@ -1,4 +1,6 @@
 // What the resting pill shows, and holding it to move it around.
+import { codingNote, isSettled, jobNote, talkNote, unreadNote } from '@shared/settle'
+import { notchWidths } from '@shared/notchSize'
 import { accessoryLine } from '@shared/accessory'
 import { readable } from '@shared/linkText'
 import { chatLine } from '@shared/workChat'
@@ -33,7 +35,7 @@ const short = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1)}…` :
 export type LiveTone = Tone
 /** sub: a softer second part (the AI's latest line); agents: logos shown before the words; ask: an AI's
  *  approval answered right in the pill (its own button labels). */
-export type LiveItem = { key: string; text: string; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number; /** The watch light's Stop (■): which agent, or all. */ stop?: string | true; /** Someone is working on it: three dots step after the words. */ busy?: boolean }
+export type LiveItem = { key: string; text: string; /** What it's about, for notes that go away by themselves (shared/settle.ts). */ settle?: string[]; tone: LiveTone; sub?: string; agents?: string[]; ask?: { id: string; hash: string; allow: string; deny: string }; icon?: 'copy' | 'screenshot' | 'charging' | 'note' | 'delight' | 'headphones'; progress?: number; peek?: string; quiet?: boolean; music?: { app: 'spotify' | 'music'; playing: boolean; title?: string }; /** Headphones' battery (0–100), drawn as bars. */ battery?: number; /** The minimized panel: what Watson is doing meanwhile. */ min?: 'speaking' | 'busy' | 'ready'; /** A personal agent's messages you haven't opened (a badge on its logo). */ unread?: number; /** The watch light's Stop (■): which agent, or all. */ stop?: string | true; /** Someone is working on it: three dots step after the words. */ busy?: boolean }
 
 /** The newest line of what an AI is writing, plain and short. */
 function latestLine(reply?: string): string | undefined {
@@ -64,7 +66,7 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
       if (active.some((j) => j.status === 'confirming')) items.push({ key, text: `${names} · needs your OK`, tone: 'attention' })
       else if (active.length) {
         const inCount = g.filter((j) => j.status === 'reading' || j.status === 'done').length
-        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : inCount === 0 ? `Asking ${names} · ${since}` : `${inCount} of ${g.length} answered · ${since}`, tone: 'job', agents: g.map((x) => x.agent), peek: inCount && inCount < g.length ? `${inCount}/${g.length}` : since })
+        items.push({ key, text: inCount === g.length ? `Comparing ${names}` : inCount === 0 ? `Asking ${names} · ${since}` : `${inCount} of ${g.length} answered · ${since}`, tone: 'job', settle: g.filter((x) => !['done', 'failed'].includes(x.status)).map((x) => jobNote(x.jobId)), agents: g.map((x) => x.agent), peek: inCount && inCount < g.length ? `${inCount}/${g.length}` : since })
       } else if (recent) items.push({ key, text: `${names} compared`, tone: 'done' })
       continue
     }
@@ -72,12 +74,12 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
     if (j.status === 'confirming') items.push({ key, text: `${j.agent} · needs your OK`, tone: 'attention' })
     else if (j.status === 'choosing') items.push({ key, text: `${j.agent} · pick a chat`, tone: 'attention' })
     // In the background nothing is typed: it's asked, and the time counts.
-    else if (j.status === 'sending' && j.via) items.push({ key, text: `Asking ${j.agent} · ${since}`, tone: 'job', agents: [j.agent], peek: since })
-    else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job', agents: [j.agent] })
+    else if (j.status === 'sending' && j.via) items.push({ key, text: `Asking ${j.agent} · ${since}`, tone: 'job', settle: [jobNote(j.jobId)], agents: [j.agent], peek: since })
+    else if (j.status === 'sending') items.push({ key, text: `Typing into ${j.agent}`, tone: 'job', settle: [jobNote(j.jobId)], agents: [j.agent] })
     // Picked up again after the Mac slept or Watson restarted: still waiting, nothing was sent twice.
-    else if (j.status === 'waiting' && j.resumed && !j.reply) items.push({ key, text: `Waiting for ${j.agent}…`, tone: 'job' })
-    else if (j.status === 'waiting') items.push({ key, text: `${j.agent} · ${since}`, tone: 'job', agents: [j.agent], sub: latestLine(j.reply) ?? (j.reply ? 'writing' : 'thinking'), peek: since })
-    else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job', agents: [j.agent] })
+    else if (j.status === 'waiting' && j.resumed && !j.reply) items.push({ key, text: `Waiting for ${j.agent}…`, tone: 'job', settle: [jobNote(j.jobId)] })
+    else if (j.status === 'waiting') items.push({ key, text: `${j.agent} · ${since}`, tone: 'job', settle: [jobNote(j.jobId)], agents: [j.agent], sub: latestLine(j.reply) ?? (j.reply ? 'writing' : 'thinking'), peek: since })
+    else if (j.status === 'reading') items.push({ key, text: `Reading ${j.agent}’s answer`, tone: 'job', settle: [jobNote(j.jobId)], agents: [j.agent] })
     // Called off before anything was typed (declined, or no chat picked): nothing to report.
     else if (recent && !/^(Cancelled|Not sent)/.test(j.error ?? '')) items.push({ key, text: j.status === 'done' ? `${j.agent} answered` : `${j.agent} didn’t answer`, tone: j.status === 'done' ? 'done' : 'attention' })
   }
@@ -86,7 +88,7 @@ function jobItems(jobs: DelegationData[], now: number): LiveItem[] {
   if (working.length > 1) {
     const agents = [...new Set(working.flatMap((i) => i.agents ?? []))]
     const oldest = Math.min(...jobs.filter((j) => !['done', 'failed'].includes(j.status)).map((j) => j.startedAt ?? now))
-    return [...items.filter((i) => i.tone !== 'job'), { key: `working-${agents.join('+')}`, text: `${agents.length > 1 ? `${agents.length} AIs` : agents[0]} working · ${elapsed(now - oldest)}`, tone: 'job' as const, agents, peek: elapsed(now - oldest) }]
+    return [...items.filter((i) => i.tone !== 'job'), { key: `working-${agents.join('+')}`, text: `${agents.length > 1 ? `${agents.length} AIs` : agents[0]} working · ${elapsed(now - oldest)}`, tone: 'job' as const, settle: working.flatMap((i) => i.settle ?? []), agents, peek: elapsed(now - oldest) }]
   }
   return items
 }
@@ -146,7 +148,10 @@ export function useLive(s: UIState | null): { item: LiveItem | null; dismiss: ()
   }, [rotate])
   const item = pickLive(items, turn)
   const dismiss = () => {
-    if (item && canDismiss(item)) setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
+    if (!item || !canDismiss(item)) return
+    // A note about work or an answer: main remembers what it was about, so it stays away as chats start and stop.
+    if (item.settle?.length) window.watson.noteSeen(item.settle)
+    else setHidden((h) => new Set([...h].slice(-40).concat(item.key)))
   }
   return { item, dismiss }
 }
@@ -229,10 +234,10 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
     : at.step === 'asking'
       ? [{ key: `agenttalk-${at.at}-q`, text: `${first} needs you`, ...(at.ask ? { sub: replyGist(at.ask.summary && !at.ask.guessed ? at.ask.summary : at.ask.question) } : {}), tone: 'attention' as const, agents: [at.mark], peek: 'Needs you' }]
       : at.step === 'answered'
-      ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, agents: [at.mark], peek: 'Answered' }]
+      ? [{ key: `agenttalk-${at.at}-a`, text: `${first} answered`, ...(at.reply ? { sub: replyGist(at.reply) } : {}), tone: 'chat' as const, settle: [talkNote(at.at, true)], agents: [at.mark], peek: 'Answered' }]
       : at.step === 'failed'
         ? [{ key: `agenttalk-${at.at}-f`, text: `${first} · didn’t go through`, tone: 'attention' as const, agents: [at.mark], peek: first }]
-        : [{ key: `agenttalk-${at.at}-w`, text: first, sub: at.asked.trim() ? short(at.asked.trim().split(/[.?!\n]/)[0], 30) : 'working', tone: 'job' as const, busy: true, agents: [at.mark], peek: first }]
+        : [{ key: `agenttalk-${at.at}-w`, text: first, sub: at.asked.trim() ? short(at.asked.trim().split(/[.?!\n]/)[0], 30) : 'working', tone: 'job' as const, settle: [talkNote(at.at, false)], busy: true, agents: [at.mark], peek: first }]
   const flash = s.flash && now < s.flash.until + 400 ? [{ key: `flash-${s.flash.until}`, text: s.flash.text, tone: 'flash' as const, icon: s.flash.kind }] : []
   // Headphones just connected: an earbuds icon, "Connected" and the battery; a notch keeps its resting size (`quiet`).
   const acc = s.accessory && now < Math.max(s.accessory.at + 4500, (s.accessory.until ?? 0) + 300) ? [{ key: `acc-${s.accessory.at}`, ...accessoryLine(s.accessory.battery), sub: s.accessory.battery != null ? `${s.accessory.battery}%` : undefined, tone: 'flash' as const, icon: 'headphones' as const, quiet: true, ...(s.accessory.battery != null ? { battery: s.accessory.battery } : {}) }] : []
@@ -281,7 +286,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   ]
   // Notes you put away with × are gone from the line-up, so they never keep the song (below) from coming back: dismissing
   // "Claude is working" while music plays brings the song and its play/pause/next straight back.
-  const list = (all as LiveItem[]).filter((i) => !hidden.has(i.key))
+  const list = (all as LiveItem[]).filter((i) => !hidden.has(i.key) && !isSettled(i.settle, s.settled))
   // Music fills the pill only when nothing else is going on; a paused song stays for two minutes (to resume it),
   // unless it's put away with × (its key ends in :paused, so playing again brings it back).
   const np = s.nowPlaying
@@ -292,7 +297,7 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
   // A personal agent's message you haven't opened yet: once its own short note has gone, it stays on the notch while
   // nothing else is there (its logo, its name and the first words). A tap opens that agent; × puts it away.
   if (!list.length) {
-    const p = (s.partners ?? []).find((x) => (x.unread ?? 0) > 0)
+    const p = (s.partners ?? []).find((x) => (x.unread ?? 0) > 0 && !isSettled([unreadNote(x.id, x.unread!)], s.settled))
     if (p) {
       const n = p.unread ?? 1
       // Its name, then its own first words (what it's about at a glance); the count rides on its logo.
@@ -300,10 +305,13 @@ function liveItems(s: UIState, now: number, hidden: ReadonlySet<string> = new Se
       const raw = p.last?.text ? readable(p.last.text).replace(/\s+/g, ' ').trim() : ''
       const rest = raw.toLowerCase().startsWith(p.name.toLowerCase()) ? raw.slice(p.name.length).replace(/^[\s·:,-]+/, '') : raw
       const said = rest ? rest[0].toUpperCase() + rest.slice(1) : ''
-      const item: LiveItem = { key: `unread-${p.id}-${n}`, text: p.name, sub: said ? short(said, 34) : n > 1 ? `${n} new messages` : 'New message', tone: 'chat', agents: [p.mark], peek: n > 1 ? `${n} new` : 'New', unread: n }
+      const item: LiveItem = { key: `unread-${p.id}-${n}`, text: p.name, sub: said ? short(said, 34) : n > 1 ? `${n} new messages` : 'New message', tone: 'chat', settle: [unreadNote(p.id, n)], agents: [p.mark], peek: n > 1 ? `${n} new` : 'New', unread: n }
       if (!hidden.has(item.key)) list.push(item)
     }
   }
+  // Beside a camera there's no room for words at rest: work shows as the logo in one wing and the moving dots in the other
+  // (it used to hang a whole line below the camera).
+  if (s.pillShape === 'notch' && notchWidths(s.layout?.housing).min > 0) for (const i of list) if (i.busy && !i.peek) i.peek = 'Working'
   // No raw addresses in the pill: a link shows as its title or the site's name.
   return (list as LiveItem[]).map((i) => (/https?:\/\/|\]\(|\*\*|`/.test(i.text + (i.sub ?? '')) ? { ...i, text: readable(i.text), ...(i.sub ? { sub: readable(i.sub) } : {}) } : i))
 }
@@ -337,7 +345,7 @@ function codingItems(s: UIState, _now: number): LiveItem[] {
       : names.length === 1
         ? { text: names[0], sub: `${working.length} chats` }
         : { text: `${names.length} agents`, sub: names.join(' · ') }
-  return [...ask, { key: `coding-${working.map((x) => x.id).join('-')}`, ...item, tone: 'job', busy: true, agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))] }]
+  return [...ask, { key: 'coding-now', settle: working.map((x) => codingNote(x.id)), ...item, tone: 'job', busy: true, agents: [...new Set(working.map((x) => (x.kind === 'codex' ? 'ChatGPT' : x.name)))] }]
 }
 
 /** Pill width for a label: roughly the text's width plus the orb and padding. */

@@ -48,11 +48,13 @@ export function PartnerBar() {
   // The agent this panel shows (the open one; else the first).
   const me = s?.partners?.find((x) => x.id === s?.partnerShown) ?? (s?.partnerShown ? undefined : (s?.partners?.find((x) => x.open) ?? s?.partners?.[0]))
   const p = partnerOf(s?.partnerShown ?? me?.id)
+  // Leaving the page (back, reload) would hang up a call running in it.
+  const inCall = s?.agentCall?.id === p?.id && (s?.agentCall?.step === 'live' || s?.agentCall?.step === 'connecting')
   if (!s || !p) return <div className="pb" />
   return (
     <div className="pb" data-motion={motion} style={{ '--tint': p.tint } as CSSProperties}>
       <header className="pb-head">
-        <button className="pb-btn" disabled={!page.canBack} onClick={() => window.watson.partnerAction('back')} aria-label="Back" title="Back">
+        <button className="pb-btn" disabled={!page.canBack || inCall} onClick={() => window.watson.partnerAction('back')} aria-label="Back" title="Back">
           <Back size={13} />
         </button>
         <span className="pb-who">
@@ -70,7 +72,7 @@ export function PartnerBar() {
           <Mascot finish={s.faceFinish ?? 'phosphor'} mood="rest" size={18} still />
         </button>
         <span className="pb-sep" aria-hidden />
-        <button className="pb-btn" onClick={() => window.watson.partnerAction('reload')} aria-label="Reload" title="Reload">
+        <button className="pb-btn" disabled={inCall} onClick={() => window.watson.partnerAction('reload')} aria-label="Reload" title={inCall ? 'Reload (after the call)' : 'Reload'}>
           <Refresh size={13} />
         </button>
         <button className="pb-btn" onClick={() => window.watson.partnerAction('browser')} aria-label="Open in your browser" title="Open in your browser">

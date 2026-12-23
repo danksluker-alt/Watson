@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
 import { MAX_DOORS } from '@shared/partner'
+import { busyAgents } from '@shared/settle'
 // The Watson window: everything in one place. Your recent requests as a simple chat, every
 // hand-off to your other AIs with its full answer, and anything waiting for your OK on top.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -809,7 +810,7 @@ export function HomePage() {
           // A real notch with agents: Watson's face in the left wing, the agents in the right one (as the overlay has them).
           <span className="home-tab-pair">
             {tabFace ? <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={22} still={Boolean(st?.faceStill)} trick={st?.trick} /> : <Orb phase="idle" size={20} />}
-            <TabDoors agents={tabAgents} all={(st?.partners ?? []).map((p) => p.id)} size={tabDoorSize} />
+            <TabDoors busy={st ? busyAgents(st) : undefined} agents={tabAgents} all={(st?.partners ?? []).map((p) => p.id)} size={tabDoorSize} />
           </span>
         ) : tabRound && tabRealNotch ? (
           // A real notch: orb and face in the wings either side of the camera, like the overlay's resting notch.
@@ -820,7 +821,7 @@ export function HomePage() {
         ) : tabFace && (tabRound || (tabNotch && !tabRealNotch)) ? (
           <>
             <Mascot finish={st?.faceFinish ?? 'phosphor'} mood="rest" size={tabNotch ? notchFace(notchDepth(st?.layout.bar).rest) : 26} still={Boolean(st?.faceStill)} trick={st?.trick} />
-            {tabAgents.length > 0 && <TabDoors agents={tabAgents} all={(st?.partners ?? []).map((p) => p.id)} size={tabDoorSize} />}
+            {tabAgents.length > 0 && <TabDoors busy={st ? busyAgents(st) : undefined} agents={tabAgents} all={(st?.partners ?? []).map((p) => p.id)} size={tabDoorSize} />}
           </>
         ) : (
           <Orb phase="idle" size={tabRound ? 24 : 22} recording={st?.recording?.state === 'recording' ? 'on' : st?.recording?.state === 'paused' ? 'paused' : null} />

@@ -26559,6 +26559,165 @@ html[data-appearance='glass'] .satellite {
   pointer-events: none;
   animation: dot-pop 0.36s cubic-bezier(0.3, 1.7, 0.5, 1) both;
 }
+/* At work: a small green light, low on the logo, still. */
+.door-dot.busy {
+  top: auto;
+  bottom: -1px;
+  width: 6px;
+  height: 6px;
+  background: #30d158;
+}
+/* Under a call: Claude's newest words (its links as buttons) or its question. */
+.agent-call:has(.ac-below) {
+  flex-wrap: wrap;
+}
+.ac-below {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 2px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  position: relative;
+  z-index: 3;
+  animation: ac-below-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes ac-below-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.ac-below .ac-said {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  max-height: 57px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 13px;
+  line-height: 19px;
+  color: rgba(255, 255, 255, 0.86);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ac-below .ac-q {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  align-self: center;
+}
+.ac-below .ac-q b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.ac-below .ac-q small {
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.6);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ac-answers {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  max-width: 62%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.ac-answers button {
+  height: 28px;
+  max-width: 170px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  font: 600 12.5px/28px inherit;
+  font-family: inherit;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+.ac-answers button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.ac-answers button.go {
+  color: #000;
+  background: #fff;
+}
+.ac-answers button.go:hover {
+  background: rgba(255, 255, 255, 0.88);
+}
+.ac-answers button:active {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-below,
+  .note-doors > .door-slot {
+    animation: none;
+  }
+}
+/* Beside a camera each logo sits in a wider slot: its dots stay on the logo, not on the slot's corner. */
+.door-row.wing .door-dot {
+  top: 3px;
+  right: 3px;
+}
+.door-row.wing .door-dot.busy {
+  top: auto;
+  bottom: 3px;
+}
+/* Your agents while you hover a note in the notch: beside the dashboard button. */
+.door-row.note-doors {
+  position: absolute;
+  left: 45px;
+  top: 0;
+  bottom: 0;
+  margin: 0;
+  z-index: 2;
+}
+/* Each agent arrives a beat after the one before it. */
+.note-doors > .door-slot {
+  animation: door-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.note-doors > .door-slot:nth-child(2) {
+  animation-delay: 0.04s;
+}
+.note-doors > .door-slot:nth-child(3) {
+  animation-delay: 0.08s;
+}
+.note-doors > .door-slot:nth-child(n + 4) {
+  animation-delay: 0.12s;
+}
+@keyframes door-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.7);
+  }
+}
+/* Clicks land on the agent you mean: each logo's target reaches halfway to its neighbour and the notch's full depth. */
+.door-slot > .partner-door::before {
+  content: '';
+  position: absolute;
+  inset: -7px -3px;
+}
+/* Around a real camera a hidden Watson draws back into it: the marks fade first, and come back once the wings are out. */
+.island[data-camera] > .island-content {
+  transition: opacity 0.26s ease 0.14s;
+}
+.island[data-camera][data-veiled] > .island-content {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
 @keyframes dot-pop {
   from {
     transform: scale(0);
@@ -30603,6 +30762,30 @@ button.tb-card.hg-card {
   place-items: center;
   width: 40px;
   height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+/* A tap opens the agent's chat under the call: the face lifts a little, and keeps a quiet ring while the chat is open. */
+.ac-face::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.ac-face:hover::after {
+  opacity: 1;
+}
+.ac-face.open::after {
+  opacity: 1;
+  background: transparent;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.45);
 }
 .ac-halo {
   position: absolute;
@@ -31348,7 +31531,6 @@ button.tb-card.hg-card {
   opacity: 1;
   filter: none;
   background: rgba(255, 255, 255, 0.14);
-  cursor: default;
   transform: none;
 }
 

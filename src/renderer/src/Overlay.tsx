@@ -11,7 +11,8 @@ import { doorRoom, notchBase, notchCorners, notchDepth, notchFace, notchWidths }
 import { blockWaits } from '@shared/waiting'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { MAX_DOORS, partnerOf } from '@shared/partner'
+import { busyAgents } from '@shared/settle'
+import { MAX_DOORS, MAX_PARTNERS, partnerOf } from '@shared/partner'
 import { AgentPicker } from './AgentPicker'
 import { AgentTalkView } from './AgentTalk'
 import { AgentCallView, CallPicker, CallSwitch, callPickWidth } from './AgentCall'
@@ -159,10 +160,25 @@ function useSounds(s: UIState | null) {
     if (!p.veiled && s.veiled) say('sleep')
     // A little dance out of the blue comes with a soft chirp (never while muted: s.sounds already covers it).
     if (s.trick?.kind === 'dance' && p.trick?.at !== s.trick.at && !s.muted) say('hello')
+    // A call picked up, or over.
+    if (p.agentCall?.step === 'connecting' && s.agentCall?.step === 'live') say('connected')
+    if (p.agentCall?.step === 'live' && (!s.agentCall || s.agentCall.step === 'ended')) say('hangup')
     const was = (id: string) => p.jobs.find((x) => x.jobId === id)?.status
     if (s.jobs.some((j) => j.status === 'waiting' && was(j.jobId) === 'sending')) say('sent')
     if (s.jobs.some((j) => j.status === 'done' && was(j.jobId) !== 'done')) say('arrived')
   }, [s])
+
+  // Calling an agent: a soft ring until it picks up (or doesn't).
+  const calling = s?.sounds && s.agentCall?.step === 'connecting' ? s.agentCall.at : 0
+  useEffect(() => {
+    if (!calling) return
+    const first = setTimeout(() => play('calling'), 200)
+    const t = setInterval(() => play('calling'), 2600)
+    return () => {
+      clearTimeout(first)
+      clearInterval(t)
+    }
+  }, [calling])
 
   // A timer that went off rings every 2.5 s until it's stopped, even with interface sounds off.
   const ringing = s?.ringing?.id
@@ -718,7 +734,7 @@ function useApproach(): boolean {
 let lastYawn = 0
 
 /** The personal agent's door in the notch: its logo; a click hangs its web app from the notch (again = folds back). */
-function PartnerDoor({ partner, size, press }: { partner: PartnerDoorState; size: number; press?: (e: React.PointerEvent<HTMLElement>) => void }) {
+function PartnerDoor({ partner, size, press, busy }: { partner: PartnerDoorState; size: number; busy?: boolean; press?: (e: React.PointerEvent<HTMLElement>) => void }) {
   // One-shot moments: a pop and spin as its panel opens, a little hop when Watson types something in for you.
   // Keyed by the moment so each plays once; nothing moves at rest.
   const tint = partnerOf(partner.id)?.tint ?? '#ffffff'
@@ -736,9 +752,10 @@ function PartnerDoor({ partner, size, press }: { partner: PartnerDoorState; size
         window.watson.partnerToggle(partner.id)
       }}
       aria-label={partner.open ? `Close ${partner.name}` : `Open ${partner.name}`}
-      title={`${partner.name}${partner.unread ? ` · ${partner.unread} new` : ''}${partner.key ? ` · ${partner.key} to call` : ''}`}
+      title={`${partner.name}${partner.unread ? ` · ${partner.unread} new` : busy ? ' · working' : ''}${partner.key ? ` · ${partner.key} to call` : ''}`}
     >
       {Boolean(partner.unread) && !partner.open && <span className="door-dot" key={`dot${partner.unread}`} aria-hidden />}
+      {busy && !(partner.unread && !partner.open) && <span className="door-dot busy" aria-hidden />}
       <span key={`${partner.open ? 'o' : 'c'}${fresh}`} className={`door-mark${fresh ? ' handed' : partner.open ? ' opening' : ''}`}>
         {partner.look?.style === 'buddy' ? <Buddy look={partner.look} size={Math.round(size / 0.7)} agent={partner.id} /> : <AgentMark name={partner.mark} size={size} />}
       </span>
@@ -748,9 +765,11 @@ function PartnerDoor({ partner, size, press }: { partner: PartnerDoorState; size
 
 export function Overlay() {
   const [s, setS] = useState<UIState | null>(null)
-  // The agents in the notch can be held and slid into a new order (and new keys): the first few of your list.
+  const [hoverLongState, setHoverLong] = useState(false)
+  // The agents in the notch can be held and slid into a new order (and new keys): the first few of your list at rest, all
+  // of them while the pointer rests on it.
   const allAgents = (s?.partners ?? []).map((p) => p.id)
-  const arrange = useArrange(allAgents.slice(0, MAX_DOORS), (doors) => void window.watson.setAgents([...doors, ...allAgents.filter((id) => !doors.includes(id))]))
+  const arrange = useArrange(allAgents.slice(0, hoverLongState ? MAX_PARTNERS : MAX_DOORS), (doors) => void window.watson.setAgents([...doors, ...allAgents.filter((id) => !doors.includes(id))]))
   const [pointerIn, setHover] = useState(false)
   // Closing into the pill or a note with the pointer still where the panel was must land on the resting shape. Counting
   // that pointer as a hover gave the note its wider hovered shape first and a second narrowing a moment later, when
@@ -829,7 +848,6 @@ export function Overlay() {
       setDropOver(false)
     }
   }, [s?.dropTarget, s?.layout?.centerX, s?.layout?.scale])
-  const [hoverLongState, setHoverLong] = useState(false)
   // Only while the hover counts (see hoverArmed): the state is cleared by an effect, a frame after the close began.
   const hoverLong = hoverLongState && hover
   const near = useApproach()
@@ -1101,6 +1119,8 @@ export function Overlay() {
   // The first few of your agents sit beside Watson in the notch.
   const agents = arrange.order.map((id) => s.partners?.find((p) => p.id === id)).filter((p): p is PartnerDoorState => Boolean(p))
   const doorAgents = doors ? agents : []
+  // A small green dot on whoever is at work (its note only stays a few seconds).
+  const atWork = busyAgents(s)
   const barsLeft = musicDoors && doorAgents.length > 0
   const partner = doorAgents.length > 0
   // Agents are added from the dashboard (Today's team, AI agents → Personal), never with a + on the island.
@@ -1140,8 +1160,14 @@ export function Overlay() {
   const faceW = face && mode === 'pill' && !circle && !faceAside && !faceOnly ? 32 : 0
   // Extra buttons beside live talk on hover (×, resume, song controls): the pill grows by their room.
   const quickExtra = shown?.min === 'speaking' ? 78 : s.recording?.state === 'paused' ? 52 : shown?.tone === 'music' ? (canDismiss(shown) ? 78 : 52) : canDismiss(shown) || shown?.tone === 'recording' || shown?.tone === 'shelf' ? 52 : 0
+  // Hovering a note in the notch brings your agents too, beside the dashboard button: one click away whatever it's saying.
+  const noteAgents = notch && quick && !circle && shown?.tone !== 'music' ? agents : []
+  const noteDoorSize = 20
+  // Their room on the left, mirrored on the right (which already holds × and live), so the words stay centred.
+  const noteDoorsW = noteAgents.length ? 45 + noteAgents.length * (noteDoorSize + 6) + 8 : 0
+  const noteExtra = Math.max(0, 2 * noteDoorsW - NOTE_ROOM - quickExtra)
   // The words need more room than the widest pill gives (pillWidth stops at 360).
-  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.stop ? 32 : 0) + (shown?.battery != null ? 31 : 0) + (shown?.busy ? 17 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0) : mode === 'callPick' ? callPickWidth(Math.max(1, s.partners?.length ?? 0)) : WIDTH[mode]
+  let width = mode === 'pill' ? faceW + Math.max(notch ? nw.min : 0, circle ? (notch ? (peek ? (shown?.quiet ? nw.rest : nw.peek) : quick && !pairQuick ? nw.rest + QUICK_ROOM : notchHover ? nw.hover : nw.rest) : 38) : pillWidth(shown?.sub ? `${pillText}  ${shown.sub}` : pillText, shown?.agents?.length ? 18 + (Math.min(3, shown.agents.length) - 1) * 11 + 10 - (faceOnly ? 0 : 31) : shown?.tone === 'music' ? 23 - 31 : shown?.tone === 'timer' || shown?.tone === 'event' ? 13 : shown && ['flash', 'awake'].includes(shown.tone) ? 24 : shown && ['done', 'attention', 'unsent'].includes(shown.tone) ? 18 : 0) + (shown?.sub ? 10 : 0) + (waitingCount > 0 ? 22 : 0) + (shown?.ask ? 62 : 0) + (shown?.stop ? 32 : 0) + (shown?.battery != null ? 31 : 0) + (shown?.busy ? 17 : 0)) + (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM + noteExtra) + quickExtra : 0) : mode === 'callPick' ? callPickWidth(Math.max(1, s.partners?.length ?? 0)) : WIDTH[mode]
   // Agents in the notch take room: beside a camera the right wing holds them (both wings grow alike, so the notch stays
   // centred on the camera); without one they sit in a row after Watson's face.
   // As big as Watson's head (it fills 90% of the face's box), so face and agents read as one row of equals.
@@ -1157,7 +1183,7 @@ export function Overlay() {
   const doorExtra = musicDoors ? (doorAgents.length ? (doorAgents.length + (faceInRow ? 1 : 0)) * (doorSize + 6) + 10 : 0) : doors ? doorRoom(doorAgents.length, realNotch, nw.rest, s.layout.housing ?? 0, NOTCH_RADIUS.rest) : 0
   // The width without the hover's extra room (the words are laid out for this one, hovered or not).
   width += doorExtra
-  const restWidth = width - doorExtra - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM) + quickExtra : 0)
+  const restWidth = width - doorExtra - (quick && !(notch && circle) ? (circle ? QUICK_ROOM : NOTE_ROOM + noteExtra) + quickExtra : 0)
   // Keep the island inside the window: near a screen edge it shifts instead of being cut off.
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, cx - width / 2))
   const up = s.layout.dir === 'up'
@@ -1238,7 +1264,10 @@ export function Overlay() {
   // a pill or circle narrows into a dark sliver at the top centre.
   const veil = reduceMotion
     ? { left, width, height, borderRadius: 19, scale: 1, opacity: 0 }
-    : notch
+    : realNotch
+      ? // Around a real camera: the wings draw back into it, and only the Mac's own notch is left. It grows out of it again.
+        { left: cx - (s.layout.housing ?? 0) / 2 + NOTCH_RADIUS.shoulder, width: Math.max(40, (s.layout.housing ?? 0) - 2 * NOTCH_RADIUS.shoulder), height: Math.max(20, (s.layout.housingDepth ?? s.layout.cap ?? 32) - 1), ...corners, y: 0, scale: 1, opacity: 1 }
+      : notch
       ? // The whole notch (its curves, light and orb with it) slides up into the edge in one piece.
         { left, width, height, ...corners, y: -(height + 12), scale: 1, opacity: 1 }
       : { left: cx - 14, width: 28, height: 5, borderRadius: 3, y: 0, scale: 1, opacity: 0 }
@@ -1310,6 +1339,7 @@ export function Overlay() {
                 }
         }
         data-veiled={veiled ? '' : undefined}
+        data-camera={realNotch ? '' : undefined}
         data-light={light}
         data-near={near ? '' : undefined}
       >
@@ -1361,6 +1391,23 @@ export function Overlay() {
                     >
                       <Grid size={13} />
                     </motion.button>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {noteAgents.length > 0 && (
+                    <motion.span
+                      key="note-doors"
+                      className="door-row note-doors"
+                      initial={{ opacity: 0, scale: 0.8, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.28, delay: 0.08, ease: EASE_OUT } }}
+                      exit={{ opacity: 0, scale: 0.85, filter: 'blur(3px)', transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }}
+                    >
+                      {noteAgents.map((p) => (
+                        <span key={p.id} className="door-slot">
+                          <PartnerDoor partner={p} size={noteDoorSize} busy={atWork.has(p.id)} />
+                        </span>
+                      ))}
+                    </motion.span>
                   )}
                 </AnimatePresence>
                 <AnimatePresence initial={false}>
@@ -1426,7 +1473,7 @@ export function Overlay() {
                                 {doorAgents.map((p) => (
                                   <motion.span key={p.id} data-door className="door-slot" layoutId={doorTravel ? `door-${p.id}` : undefined}
                                     layoutCrossfade={false} transition={{ type: 'spring', visualDuration: 0.46, bounce: 0 }}>
-                                    <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
+                                    <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} busy={atWork.has(p.id)} />
                                   </motion.span>
                                 ))}
                               </motion.span>
@@ -1438,7 +1485,7 @@ export function Overlay() {
                           {shown.battery != null && <BatteryBars level={shown.battery} />}
                           {/* A notch's wing (beside the camera, or beside the face at the resting width) has room for
                               the bars or the number, not both. */}
-                          {shown.battery != null && (realNotch || shown.quiet) ? null : (shown.tone === 'timer' || shown.tone === 'recording') && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.unread ? <span className="peek-new"><i aria-hidden />{shown.peek}</span> : shown.peek}
+                          {shown.battery != null && (realNotch || shown.quiet) ? null : (shown.tone === 'timer' || shown.tone === 'recording') && clockIn(shown.peek ?? '') ? <DotClock text={clockIn(shown.peek ?? '')!} /> : shown.busy ? <WorkDots still={Boolean(reduceMotion || s.veiled)} /> : shown.unread ? <span className="peek-new"><i aria-hidden />{shown.peek}</span> : shown.peek}
                         </span>
                       )}
                     </motion.span>
@@ -1686,7 +1733,7 @@ export function Overlay() {
                                     exit={{ opacity: 0, scale: 0.6 }}
                                     transition={{ type: 'spring', visualDuration: doorTravel ? 0.46 : 0.36, bounce: doorTravel ? 0 : 0.15 }}
                                   >
-                                    <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} />
+                                    <PartnerDoor partner={p} size={doorSize} press={arrange.press(p.id)} busy={atWork.has(p.id)} />
                                     {arrange.lifted && <span className="door-key">{i + 2}</span>}
                                   </motion.span>
                                 ))}

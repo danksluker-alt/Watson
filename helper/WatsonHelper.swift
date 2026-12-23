@@ -2186,17 +2186,30 @@ enum AX {
     static func stopAgent(bundleId: String) throws -> [String: Any] {
         try requireTrust()
         guard let pair = appElement(bundleId) else { throw fail(30, "That app isn't open.") }
-        for label in ["Stop", "Stop task", "Stop Skydive", "Stop agent", "End", "End session", "Take over", "Take control", "Interrupt", "Cancel", "Pause"] {
+        // Skydive first by its own panel: another "Stop" in ChatGPT could belong to a chat that's still writing.
+        let openAI = bundleId.hasPrefix("com.openai.")
+        if bundleId == AgentWatch.duet {
+            guard let item = AgentWatch.duetStop(pair.0.processIdentifier) else { return ["how": "already"] }
+            guard AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { throw fail(31, "Claude Duet didn't take the stop.") }
+            return ["how": "menu", "label": "Stop Computer Use"]
+        }
+        if openAI, let el = AgentWatch.skydivePanels(pair.0.processIdentifier).lazy.compactMap({ AgentWatch.skydiveStopButton($0) }).first,
+           AXUIElementPerformAction(el, kAXPressAction as CFString) == .success {
+            return ["how": "button", "label": "Stop"]
+        }
+        for label in (openAI ? ["Stop Skydive"] : []) + ["Stop", "Stop task", "Stop Skydive", "Stop agent", "End", "End session", "Take over", "Take control", "Interrupt", "Cancel", "Pause"] {
             if let el = buttons(pair.1, label: label).last, AXUIElementPerformAction(el, kAXPressAction as CFString) == .success {
                 return ["how": "button", "label": label]
             }
         }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else { throw fail(30, "That app isn't open.") }
         let src = CGEventSource(stateID: .hidSystemState)
-        let down = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: true)
-        let up = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: false)
-        down?.postToPid(app.processIdentifier)
-        up?.postToPid(app.processIdentifier)
+        // Skydive stops on Escape pressed twice within a second (OpenAI's help page); the others on one.
+        for i in 0..<(openAI ? 2 : 1) {
+            if i > 0 { usleep(200_000) }
+            CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: true)?.postToPid(app.processIdentifier)
+            CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: false)?.postToPid(app.processIdentifier)
+        }
         return ["how": "escape"]
     }
 
@@ -4851,6 +4864,44 @@ func handle(_ msg: [String: Any]) {
                 reply(id, data: data)
             } catch { reply(id, ok: false, error: error.localizedDescription) }
         }
+    case "duet.read":
+        // Claude Duet's app: its message box, the open chat's newest messages, a waiting approval card, the voice call. Read only.
+        axQueue.async { reply(id, data: Duet.read()) }
+    case "duet.open":
+        // Starts it in the background (or brings a closed window back) without taking you out of your app.
+        axQueue.async { AX.run("/usr/bin/open", ["-g", "-b", Duet.id]); reply(id) }
+    case "duet.send":
+        // Your words into its empty box, then its own Send button. Never over words already there.
+        let text = msg["text"] as? String ?? ""
+        axQueue.async { reply(id, data: Duet.send(text)) }
+    case "duet.call":
+        let on = msg["on"] as? Bool ?? true
+        axQueue.async { reply(id, data: ["pressed": Duet.press(on ? "^Talk with Claude" : "^End (the )?conversation")]) }
+    case "duet.mute":
+        let on = msg["on"] as? Bool ?? true
+        axQueue.async { reply(id, data: ["pressed": Duet.press(on ? "^Mute microphone" : "^Unmute( microphone)?")]) }
+    case "duet.press":
+        // One button of the approval card with this headline (the user pressed it in the notch).
+        let label = msg["label"] as? String ?? "", headline = msg["headline"] as? String ?? ""
+        axQueue.async { reply(id, data: ["pressed": Duet.answer(label, headline)]) }
+    case "app.hang":
+        // Puts an app's own window under the notch (Claude Duet's app): opened if needed, sized, eased up into place, in front.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let r = CGRect(x: msg["x"] as? Double ?? 0, y: msg["y"] as? Double ?? 0, width: msg["w"] as? Double ?? 640, height: msg["h"] as? Double ?? 700)
+        let still = msg["still"] as? Bool ?? false
+        let front = msg["front"] as? Bool ?? true
+        axQueue.async {
+            do { reply(id, data: try AppHang.hang(bundleId, r, still: still, front: front)) } catch { reply(id, ok: false, error: error.localizedDescription) }
+        }
+    case "app.place":
+        // Read only: whether that app's window is showing, in front of the others, and where.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        axQueue.async { reply(id, data: AppHang.place(bundleId)) }
+    case "app.tuck":
+        // Hides the app (it keeps running, calls and tasks included) and gives its window back the frame it had.
+        let bundleId = msg["bundleId"] as? String ?? ""
+        let back = (msg["back"] as? [String: Double]).map { CGRect(x: $0["x"] ?? 0, y: $0["y"] ?? 0, width: $0["w"] ?? 0, height: $0["h"] ?? 0) }
+        axQueue.async { AppHang.tuck(bundleId, back); reply(id) }
     case "agents.watch":
         // The watch light: which AI apps to keep an eye on (empty = off).
         AgentWatch.set(msg["apps"] as? [String] ?? [])
@@ -5784,7 +5835,252 @@ enum Rest {
 /// The watch light: AI apps' on-screen windows (which floats, how big, its title) and the app in front, so Watson can
 /// tell when an agent is driving the Mac and when a private app is open meanwhile. Only the apps Watson names are looked
 /// at; titles stay in memory (never logged). Every 1.5 s while on; an event only when something changed.
+/// Claude Duet's Mac app through the names it gives its parts for assistive tools. It stays in the background: nothing here
+/// brings it forward, and only the open chat is read (never its list of chats).
+enum Duet {
+    static let id = "com.anthropic.aibo.macOS"
+
+    static func root() -> (NSRunningApplication, AXUIElement)? {
+        guard AXIsProcessTrusted(), let a = AppHang.app(id) else { return nil }
+        let el = AXUIElementCreateApplication(a.processIdentifier)
+        AXUIElementSetMessagingTimeout(el, 0.6)
+        return (a, el)
+    }
+    static func ident(_ e: AXUIElement) -> String { AX.string(e, "AXIdentifier") ?? "" }
+    static func label(_ e: AXUIElement) -> String {
+        for k in [kAXDescriptionAttribute, kAXTitleAttribute] { if let s = AX.string(e, k), !s.isEmpty { return s } }
+        return ""
+    }
+
+    /// Every part outside the list of chats, until `visit` says stop.
+    static func walk(_ app: AXUIElement, _ visit: (AXUIElement, String) -> Bool) {
+        var n = 0
+        let deadline = Date().addingTimeInterval(1.5)
+        func go(_ e: AXUIElement, _ depth: Int) -> Bool {
+            n += 1
+            if n > 1500 || depth > 40 || Date() > deadline { return false }
+            let role = AX.string(e, kAXRoleAttribute) ?? ""
+            if role == "AXOutline" || role == "AXMenuBar" { return true }
+            if !visit(e, role) { return false }
+            for k in AX.children(e) { if !go(k, depth + 1) { return false } }
+            return true
+        }
+        for w in AX.windows(app) { if !go(w, 0) { return } }
+    }
+
+    /// The newest approval card that has no outcome yet.
+    static func card(_ app: AXUIElement) -> (AXUIElement, String)? {
+        var hit: (AXUIElement, String)?
+        walk(app) { e, _ in
+            guard ident(e).hasPrefix("aibo-approval-card"), !ident(e).hasSuffix("-allowed"), !ident(e).hasSuffix("-folded") else { return true }
+            var head = "", done = false
+            inside(e) { k, _ in
+                if ident(k) == "aibo-approval-headline" { head = label(k).isEmpty ? (AX.string(k, kAXValueAttribute) ?? "") : label(k) }
+                if ident(k) == "aibo-approval-outcome" { done = true }
+            }
+            if !done { hit = (e, head.isEmpty ? label(e) : head) }
+            return true
+        }
+        return hit
+    }
+    static func inside(_ e: AXUIElement, _ visit: (AXUIElement, String) -> Void) {
+        var n = 0
+        func go(_ k: AXUIElement, _ d: Int) {
+            n += 1
+            if n > 200 || d > 20 { return }
+            visit(k, AX.string(k, kAXRoleAttribute) ?? "")
+            for c in AX.children(k) { go(c, d + 1) }
+        }
+        for c in AX.children(e) { go(c, 0) }
+    }
+
+    static func read() -> [String: Any] {
+        guard let (a, app) = root() else { return ["running": false, "box": ""] }
+        var out: [String: Any] = ["running": true, "box": "", "front": a.isActive, "typing": false, "call": false, "muted": false]
+        var items: [[String: Any]] = []
+        walk(app) { e, role in
+            let i = ident(e)
+            if i == "chat-input" {
+                out["box"] = label(e).isEmpty ? (AX.string(e, "AXPlaceholderValue") ?? "Message Claude") : label(e)
+                out["empty"] = (AX.string(e, kAXValueAttribute) ?? "").isEmpty
+            } else if i == "aibo-typing-bubble" {
+                out["typing"] = true
+            } else if i == "chat-collection-view" {
+                for k in AX.children(e).suffix(16) {
+                    let kid = ident(k)
+                    if kid == "aibo-typing-bubble" { out["typing"] = true }
+                    guard AX.string(k, kAXRoleAttribute) == "AXStaticText" else { continue }
+                    items.append(["mine": kid == "aibo-user-bubble", "d": String((AX.string(k, kAXDescriptionAttribute) ?? "").prefix(4000)), "v": String((AX.string(k, kAXValueAttribute) ?? "").prefix(8000))])
+                }
+            } else if role == "AXButton" {
+                let l = label(e).lowercased()
+                if l.hasPrefix("end conversation") || l.hasPrefix("end the conversation") { out["call"] = true }
+                if l.hasPrefix("unmute") { out["muted"] = true }
+            }
+            return true
+        }
+        out["items"] = items
+        if let (c, head) = card(app) {
+            var lines: [String] = [], buttons: [String] = []
+            inside(c) { k, role in
+                if role == "AXButton", (AX.attr(k, kAXEnabledAttribute) as? Bool) != false { buttons.append(label(k)) }
+                else if role == "AXStaticText", let v = AX.string(k, kAXValueAttribute), !v.isEmpty { lines.append(String(v.prefix(600))) }
+            }
+            out["ask"] = ["headline": head, "lines": lines, "buttons": buttons]
+        }
+        return out
+    }
+
+    static func send(_ text: String) -> [String: Any] {
+        guard !text.isEmpty, let (_, app) = root() else { return ["sent": false] }
+        var box: AXUIElement?
+        walk(app) { e, _ in if ident(e) == "chat-input" { box = e; return false }; return true }
+        guard let box, (AX.string(box, kAXValueAttribute) ?? "").isEmpty else { return ["sent": false] }
+        guard AXUIElementSetAttributeValue(box, kAXValueAttribute as CFString, text as CFString) == .success else { return ["sent": false] }
+        // Its Send button takes the call button's place a moment after there are words.
+        for _ in 0..<20 {
+            usleep(100_000)
+            guard AX.string(box, kAXValueAttribute) == text else { continue }
+            if press("^Send$") {
+                for _ in 0..<30 {
+                    usleep(100_000)
+                    if (AX.string(box, kAXValueAttribute) ?? "").isEmpty { return ["sent": true] }
+                }
+                return ["sent": false, "typed": true]
+            }
+        }
+        // No Send came up: the box is left as it was, empty.
+        AXUIElementSetAttributeValue(box, kAXValueAttribute as CFString, "" as CFString)
+        return ["sent": false]
+    }
+
+    /// Presses the button whose label matches (outside the list of chats and outside approval cards).
+    static func press(_ pattern: String) -> Bool {
+        guard let (_, app) = root() else { return false }
+        var hit: AXUIElement?
+        walk(app) { e, role in
+            if role == "AXButton", (AX.attr(e, kAXEnabledAttribute) as? Bool) != false, !ident(e).hasPrefix("aibo-approval"),
+               label(e).range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil { hit = e; return false }
+            return true
+        }
+        guard let hit else { return false }
+        return AXUIElementPerformAction(hit, kAXPressAction as CFString) == .success
+    }
+
+    static func answer(_ want: String, _ headline: String) -> Bool {
+        guard !want.isEmpty, let (_, app) = root(), let (c, head) = card(app), head == headline else { return false }
+        var hit: AXUIElement?
+        inside(c) { k, role in if hit == nil, role == "AXButton", label(k) == want, (AX.attr(k, kAXEnabledAttribute) as? Bool) != false { hit = k } }
+        guard let hit else { return false }
+        return AXUIElementPerformAction(hit, kAXPressAction as CFString) == .success
+    }
+}
+
+/// An app's own window hung under the notch like one of Watson's panels (Claude Duet's Mac app: only the app itself can use
+/// the Mac, its web page can't). Watson only opens, places and hides it; nothing in it is read.
+enum AppHang {
+    static func app(_ b: String) -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: b).first }
+
+    /// The app's main window: the one it calls "main", else its main or first one.
+    static func window(_ a: NSRunningApplication) -> AXUIElement? {
+        let el = AXUIElementCreateApplication(a.processIdentifier)
+        AXUIElementSetMessagingTimeout(el, 1)
+        let list = AX.windows(el)
+        return list.first { AX.string($0, "AXIdentifier") == "main" } ?? list.first { (Windows.frame($0)?.width ?? 0) > 300 }
+    }
+
+    static func put(_ w: AXUIElement, _ p0: CGPoint) {
+        var p = p0
+        if let v = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, v) }
+    }
+
+    static func size(_ w: AXUIElement, _ s0: CGSize) {
+        var s = s0
+        if let v = AXValueCreate(.cgSize, &s) { AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, v) }
+    }
+
+    static func dict(_ r: CGRect) -> [String: Double] { ["x": r.minX, "y": r.minY, "w": r.width, "h": r.height] }
+
+    static func hang(_ b: String, _ to: CGRect, still: Bool, front: Bool) throws -> [String: Any] {
+        guard AXIsProcessTrusted() else { throw AX.fail(20, "Accessibility permission is off.") }
+        app(b)?.unhide()
+        // `open` starts a closed app and brings its window back when it was closed.
+        if front && (app(b) == nil || app(b).flatMap(window) == nil) { AX.run("/usr/bin/open", ["-b", b]) }
+        var w: AXUIElement?
+        let until = Date().addingTimeInterval(12)
+        while Date() < until {
+            w = app(b).flatMap(window)
+            if w != nil { break }
+            usleep(150_000)
+        }
+        guard let win = w, let a = app(b) else { throw AX.fail(30, "That app didn't open a window.") }
+        if (AX.attr(win, kAXMinimizedAttribute) as? Bool) == true { AXUIElementSetAttributeValue(win, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
+        let before = Windows.frame(win)
+        size(win, to.size)
+        // Its smallest size may be wider than asked: still centred where it was meant to be.
+        let got = Windows.frame(win)?.width ?? to.width
+        let x = to.midX - got / 2
+        if front { AXUIElementPerformAction(win, kAXRaiseAction as CFString); a.activate() }
+        if !still {
+            // It eases up to the notch (a few points, 0.2 s): the window itself is drawn by its app, so only its place moves.
+            let t0 = Date(), ms = 0.2
+            while true {
+                let t = min(1, Date().timeIntervalSince(t0) / ms)
+                put(win, CGPoint(x: x, y: to.minY + 22 * pow(1 - t, 3)))
+                if t >= 1 { break }
+                usleep(8000)
+            }
+        }
+        put(win, CGPoint(x: x, y: to.minY))
+        size(win, CGSize(width: got, height: to.height))
+        var out: [String: Any] = ["at": dict(Windows.frame(win) ?? to)]
+        if let before { out["before"] = dict(before) }
+        return out
+    }
+
+    static func place(_ b: String) -> [String: Any] {
+        guard let a = app(b), !a.isHidden else { return ["visible": false, "front": false] }
+        let own: Set<String> = ["com.watson.assistant", "com.github.Electron", Bundle.main.bundleIdentifier ?? ""]
+        let skip = Set(NSWorkspace.shared.runningApplications.filter { own.contains($0.bundleIdentifier ?? "") }.map { $0.processIdentifier })
+        let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let big = info.filter { w in
+            let r = w[kCGWindowBounds as String] as? [String: Any]
+            return (w[kCGWindowLayer as String] as? Int) == 0 && !skip.contains(w[kCGWindowOwnerPID as String] as? Int32 ?? 0) && (r?["Width"] as? Double ?? 0) > 300 && (r?["Height"] as? Double ?? 0) > 200
+        }
+        guard let mine = big.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == a.processIdentifier }), let r = mine[kCGWindowBounds as String] as? [String: Any] else { return ["visible": false, "front": false] }
+        let front = (big.first?[kCGWindowOwnerPID as String] as? Int32) == a.processIdentifier
+        return ["visible": true, "front": front, "at": ["x": r["X"] as? Double ?? 0, "y": r["Y"] as? Double ?? 0, "w": r["Width"] as? Double ?? 0, "h": r["Height"] as? Double ?? 0]]
+    }
+
+    static func tuck(_ b: String, _ back: CGRect?) {
+        guard let a = app(b) else { return }
+        let win = window(a)
+        a.hide()
+        guard let win, let back, back.width > 200 else { return }
+        usleep(250_000)
+        size(win, back.size)
+        put(win, back.origin)
+    }
+}
+
 enum AgentWatch {
+    static let duet = "com.anthropic.aibo.macOS"
+    /// Claude Duet's own "Stop Computer Use" menu command: it can be chosen only while Claude is using this Mac.
+    static func duetStop(_ pid: Int32) -> AXUIElement? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        guard let bar = AX.attr(app, kAXMenuBarAttribute) else { return nil }
+        for top in AX.children(bar as! AXUIElement).dropFirst().prefix(1) {
+            for menu in AX.children(top) {
+                for item in AX.children(menu) where AX.string(item, kAXTitleAttribute) == "Stop Computer Use" {
+                    return (AX.attr(item, kAXEnabledAttribute) as? Bool) == true ? item : nil
+                }
+            }
+        }
+        return nil
+    }
+
     static var apps: Set<String> = []
     static var timer: Timer?
     static var last = ""
@@ -5804,10 +6100,12 @@ enum AgentWatch {
     static func windows(all: Bool) -> [[String: Any]] {
         let running = NSWorkspace.shared.runningApplications
         var bundleOf: [Int32: (String, String)] = [:]
-        for a in running { if let b = a.bundleIdentifier, apps.contains(b) || all && CONTROLLER_FALLBACK.contains(b) { bundleOf[a.processIdentifier] = (b, a.localizedName ?? b) } }
+        for a in running { if let b = a.bundleIdentifier, apps.contains(b) || (b.hasPrefix("com.openai.") && (all || apps.contains("com.openai.chat"))) || all && CONTROLLER_FALLBACK.contains(b) { bundleOf[a.processIdentifier] = (b, a.localizedName ?? b) } }
         guard !bundleOf.isEmpty else { return [] }
+        // (Duet's own windows never cover the screen; its menu says whether it's in control, below.)
         let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
         var out: [[String: Any]] = []
+        var skydive: [Int32: Bool?] = [:]
         for w in info {
             guard let pid = w[kCGWindowOwnerPID as String] as? Int32, let owner = bundleOf[pid],
                   let b = w[kCGWindowBounds as String] as? [String: Any], let bw = b["Width"] as? Double, let bh = b["Height"] as? Double else { continue }
@@ -5823,11 +6121,54 @@ enum AgentWatch {
                 let top = (NSScreen.screens.first?.frame.maxY ?? f.maxY) - f.maxY
                 return mid.x >= f.minX && mid.x <= f.maxX && mid.y >= top && mid.y <= top + f.height
             } ?? NSScreen.main
-            out.append(["bundleId": bid, "app": name, "title": title, "layer": layer,
-                        "w": Int(bw), "h": Int(bh), "screenW": Int(screen?.frame.width ?? 1), "screenH": Int(screen?.frame.height ?? 1)])
+            var one: [String: Any] = ["bundleId": bid, "app": name, "title": title, "layer": layer,
+                        "w": Int(bw), "h": Int(bh), "screenW": Int(screen?.frame.width ?? 1), "screenH": Int(screen?.frame.height ?? 1)]
+            // Skydive's panel floats and stays open between tasks: whether it offers Stop tells a task from an idle panel.
+            if layer > 0, bid.hasPrefix("com.openai.") {
+                if skydive[pid] == nil { skydive[pid] = .some(skydiveStop(pid)) }
+                if let known = skydive[pid], let stop = known { one["skydive"] = true; one["stop"] = stop }
+            }
+            out.append(one)
             if out.count >= 24 { break }
         }
+        if apps.contains(duet), let a = running.first(where: { $0.bundleIdentifier == duet }), duetStop(a.processIdentifier) != nil {
+            out.append(["bundleId": duet, "app": a.localizedName ?? "Claude Duet", "title": "", "layer": 1, "w": 0, "h": 0, "screenW": 1, "screenH": 1, "control": true])
+        }
         return out
+    }
+
+    /// Skydive's own panel in this app (a window that names itself Skydive, never the main chat window): nil = none
+    /// found, else whether it shows a Stop button. Read only, short, and nothing is switched on in the app.
+    static func skydiveStop(_ pid: Int32) -> Bool? {
+        guard AXIsProcessTrusted() else { return nil }
+        let panels = skydivePanels(pid)
+        return panels.isEmpty ? nil : panels.contains { skydiveStopButton($0) != nil }
+    }
+
+    static func skydivePanels(_ pid: Int32) -> [AXUIElement] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        let wins = (AX.attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        return wins.filter { w in
+            AXUIElementSetMessagingTimeout(w, 0.25)
+            // The main chat window can hold a chat called "Skydive": a standard window never counts.
+            if AX.string(w, kAXSubroleAttribute) == "AXStandardWindow" { return false }
+            return [kAXTitleAttribute, kAXDescriptionAttribute].contains { (AX.string(w, $0) ?? "").lowercased().contains("skydive") }
+        }
+    }
+
+    static func skydiveStopButton(_ window: AXUIElement) -> AXUIElement? {
+        var visited = 0
+        let deadline = Date().addingTimeInterval(0.4)
+        func walk(_ el: AXUIElement, _ depth: Int) -> AXUIElement? {
+            visited += 1
+            if visited > 500 || depth > 25 || Date() > deadline { return nil }
+            if AX.string(el, kAXRoleAttribute) == "AXButton", (AX.attr(el, kAXEnabledAttribute) as? Bool) != false,
+               ["stop", "stop task", "stop skydive"].contains(AX.buttonLabel(el).lowercased()) { return el }
+            for kid in AX.children(el) { if let hit = walk(kid, depth + 1) { return hit } }
+            return nil
+        }
+        return walk(window, 0)
     }
 
     static func saysControl(_ title: String) -> Bool {
@@ -5844,7 +6185,7 @@ enum AgentWatch {
             let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
             if let t = info.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 })?[kCGWindowName as String] as? String { frontEv["title"] = t }
         }
-        let sig = "\(list.map { "\($0["bundleId"]!)|\($0["layer"]!)|\($0["title"]!)|\(($0["w"] as! Int) / 40)x\(($0["h"] as! Int) / 40)" })|\(list.isEmpty ? "" : "\(frontEv["bundleId"]!)|\(frontEv["title"] ?? "")")"
+        let sig = "\(list.map { "\($0["bundleId"]!)|\($0["layer"]!)|\($0["title"]!)|\($0["stop"] as? Bool ?? false)|\(($0["w"] as! Int) / 40)x\(($0["h"] as! Int) / 40)" })|\(list.isEmpty ? "" : "\(frontEv["bundleId"]!)|\(frontEv["title"] ?? "")")"
         guard sig != last else { return }
         last = sig
         emit(["ev": "agentWindows", "list": list, "front": frontEv])

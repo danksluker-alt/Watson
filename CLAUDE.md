@@ -2543,3 +2543,26 @@
   nothing sent) and `chat_title` (`bestChat` in shared/chatMatch.ts over `Delegations.chatsOf`: one clear fit, else ask).
   The writer gets the Brain's context for the request and a named project's own notes (`projectNotes`: Claude Code's
   project folders → `projectFolder`, CLAUDE.md or README + PROGRESS.md, clipped, secrets hidden).
+- Claude Duet's Mac app from the notch (Dec 23; bundle `com.anthropic.aibo.macOS`, setting `duetApp`, default on when
+  installed; Settings → Your agents). The app stays in the background and does the work, so it can use the Mac (its web page
+  can't). Pure rules `src/shared/duetApp.ts` (tests/duetApp2.test.ts), `src/main/duetApp.ts` (`DuetApp`: ask, startCall,
+  mute, press, a look every 1.1 s in a call or ask, else 10 s), helper `duet.read|open|send|call|mute|press` (`enum Duet`). The app
+  names its parts: `chat-input`, `aibo-user-bubble`, `aibo-typing-bubble`, `aibo-approval-card*` / `-headline` / `-outcome`, buttons
+  "Talk with Claude", "End conversation", "Mute microphone". Messages come in any order: sort by "N of M" in their label.
+  `duet.send` fills only an empty box and presses only Send; `why: 'notsent'` = nothing was typed, the web chat takes it. Files
+  still go through the web chat. `askPartner` / `startAgentCall` pick the app via `duetHere`; `AgentCall.app` + `said`/`links`/`ask`
+  = the row under the call bar (`CallBelow`). Its logo hangs the app's own window under the notch (`hangApp` 640 wide, the app's
+  minimum; helper `app.hang|place|tuck`, the old frame is given back unless you moved it); `partnerToggle(id, web)` forces the
+  web chat (sign-ins, a web call). Watch light: its menu command "Stop Computer Use" is enabled only while it controls the
+  Mac (`AgentWindow.control`), and Stop presses it. NOT tried on the real app: sending a message, a real call. Fake helper
+  POST `/duet`; seam `__watsonDuetApp`; e2e "Claude Duet's Mac app from the notch".
+- Skydive (OpenAI, in the ChatGPT Mac app; not installed here, so untried): its panel stays open between tasks, so it counts as
+  in control only while it offers Stop (helper `skydiveStop`); Stop presses that, else Esc twice; Watson never holds the global Esc
+  while it works; "open Skydive" = `openSkydive`.
+- Notes settle (`src/shared/settle.ts`, `UIState.settled`): working 6 s, an unopened answer 60 s (then the agent's dot), unread
+  30 s; never while the pointer is on the notch; × = `noteSeen`. One coding chat is news once. Whoever is at work keeps a green
+  `.door-dot.busy`; hovering any note shows your agents (`.note-doors`). During a call the agent's face opens its chat below the bar.
+- Calls sound: `calling` (every 2.6 s while connecting), `connected`, `hangup` in sounds.ts. A hidden Watson on a camera Mac draws
+  its wings back into the camera (`data-camera`), never slides up.
+- A background agent page is added under the shown one, visible to itself (`behindPages`): a view that starts hidden has no size,
+  so a signed-in agent answered "sign in" once another chat had been opened.

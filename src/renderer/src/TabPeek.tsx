@@ -2,12 +2,13 @@
 // `.notch-peek` markup so the hand-over between the floating notch and the dashboard changes nothing on screen.
 import type { LiveItem } from './pill'
 import type { PartnerDoorState, UIState } from '@shared/types'
+import { busyAgents } from '@shared/settle'
 import { clockIn } from '@shared/dotMatrix'
 import { notchDepth, notchFace } from '@shared/notchSize'
 import { AgentMark, UnreadMark } from './widgets/Delegation'
 import { SongCover } from './components/Cover'
 import { Mascot } from './components/Mascot'
-import { BatteryBars, BudsGlyph, DotClock, EqBars } from './components/Readouts'
+import { BatteryBars, BudsGlyph, DotClock, EqBars, WorkDots } from './components/Readouts'
 import { TabDoors } from './TabDoors'
 
 export function TabPeek({ item, st, face, realNotch, agents, doorSize }: { item: LiveItem; st: UIState; face: boolean; realNotch: boolean; agents: PartnerDoorState[]; doorSize: number }) {
@@ -38,14 +39,14 @@ export function TabPeek({ item, st, face, realNotch, agents, doorSize }: { item:
           {!doors && <EqBars playing={item.music.playing} still={still} />}
           {doors && (
             <span className="door-row peek-doors">
-              <TabDoors agents={agents} all={(st.partners ?? []).map((p) => p.id)} size={doorSize} />
+              <TabDoors agents={agents} all={(st.partners ?? []).map((p) => p.id)} size={doorSize} busy={busyAgents(st)} />
             </span>
           )}
         </span>
       ) : (
         <span className="peek-right">
           {item.battery != null && <BatteryBars level={item.battery} />}
-          {item.battery != null && (realNotch || item.quiet) ? null : item.tone === 'timer' && clockIn(item.peek ?? '') ? <DotClock text={clockIn(item.peek ?? '')!} /> : item.unread ? <span className="peek-new"><i aria-hidden />{item.peek}</span> : item.peek}
+          {item.battery != null && (realNotch || item.quiet) ? null : item.tone === 'timer' && clockIn(item.peek ?? '') ? <DotClock text={clockIn(item.peek ?? '')!} /> : item.busy ? <WorkDots still={still} /> : item.unread ? <span className="peek-new"><i aria-hidden />{item.peek}</span> : item.peek}
         </span>
       )}
     </span>

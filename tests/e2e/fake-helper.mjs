@@ -22,6 +22,8 @@ const reply = (id, data, ok = true, error) => id && out({ ev: 'result', id, ok, 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let agentWindows = []
+/** A stand-in for Claude Duet's Mac app (POST /duet patches it and returns it). */
+const duet = { running: false, box: 'Message Claude Duet', draft: '', typing: false, call: false, muted: false, ask: null, chat: [{ mine: false, text: 'Morning!' }], answer: 'Added “Milk” to your Groceries list.', at: null, log: [] }
 let agentFront = undefined
 let stubbornAgent = false
 const log = { agentStops: [], agentWatch: [], noteOpens: [], noteWatch: [], windowSets: [], menuRuns: [], groupSends: [], formReads: [], formFills: [], formSubmits: [], presses: [], fileDialogs: [], keyWatches: [], edits: [], listens: [], calendarGets: [], calendarRemoves: [], calendarUpdates: [], calendarDeletes: [], quits: [], privacyOpens: [], copies: [], spoken: [], sent: [], inserted: [], exec: [], calendarAdds: [], reminderAdds: [], reminderDone: [], shortcutRuns: [], commands: [], chatReads: [], screenReads: [], captures: [], widgetCaptures: [], widgetImages: [], permAsks: [], locationGets: [], failedSends: [], audio: [], audioData: [], lateAudio: [], notesMade: [], notesShown: [], recordings: [] }
@@ -646,6 +648,43 @@ async function handle(msg) {
       return reply(id)
     case 'agents.windows':
       return reply(id, { windows: agentWindows })
+    case 'duet.read': {
+      const n = duet.chat.length
+      const line = (m, i) => (m.mine ? { mine: true, d: `You: ${m.text}, ${i + 1} of ${n}`, v: '2:31 PM' } : { mine: false, d: `Claude, 2:31 PM, ${i + 1} of ${n}`, v: m.text })
+      return reply(id, { running: duet.running, box: duet.running ? duet.box : '', empty: !duet.draft, typing: duet.typing, front: false, call: duet.call, muted: duet.muted, items: duet.chat.map(line).slice(-16), ask: duet.ask })
+    }
+    case 'duet.open':
+      duet.running = true
+      duet.log.push('open')
+      return reply(id)
+    case 'duet.send':
+      duet.log.push(`send:${msg.text}`)
+      duet.chat.push({ mine: true, text: msg.text })
+      duet.typing = true
+      setTimeout(() => { duet.chat.push({ mine: false, text: duet.answer }); duet.typing = false }, 1500)
+      return reply(id, { sent: true })
+    case 'duet.call':
+      duet.log.push(`call:${msg.on}`)
+      setTimeout(() => { duet.call = Boolean(msg.on); duet.muted = false }, msg.on ? 2500 : 0)
+      return reply(id, { pressed: true })
+    case 'duet.mute':
+      duet.muted = Boolean(msg.on)
+      return reply(id, { pressed: true })
+    case 'duet.press': {
+      const ok = duet.ask?.headline === msg.headline && duet.ask.buttons.includes(msg.label)
+      if (ok) { duet.log.push(`press:${msg.label}`); duet.ask = null }
+      return reply(id, { pressed: ok })
+    }
+    case 'app.hang':
+      duet.log.push(`hang:${msg.front !== false}`)
+      duet.at = { x: msg.x, y: msg.y, w: msg.w, h: msg.h }
+      return reply(id, { at: duet.at, before: { x: 170, y: 46, w: 1100, h: 760 } })
+    case 'app.place':
+      return reply(id, { visible: Boolean(duet.at), front: Boolean(duet.at), ...(duet.at ? { at: duet.at } : {}) })
+    case 'app.tuck':
+      duet.log.push(`tuck:${msg.back?.w ?? 0}`)
+      duet.at = null
+      return reply(id)
     case 'agents.stop':
       // Like the real app: its Stop button takes the overlay away.
       log.agentStops.push(msg.bundleId)
@@ -1131,6 +1170,12 @@ http
     if (req.url === '/noField') {
       noField = Boolean(body.on)
       return res.end('{}')
+    }
+    if (req.url === '/duet') {
+      if (body.say) duet.chat.push({ mine: false, text: body.say })
+      const { say: _say, ...rest } = body
+      Object.assign(duet, rest)
+      return res.end(JSON.stringify(duet))
     }
     if (req.url === '/agentWindows') {
       // An AI app's windows (the watch light): e.g. ChatGPT's Skydive overlay covering the screen.

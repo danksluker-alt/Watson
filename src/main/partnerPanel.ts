@@ -50,9 +50,11 @@ function freePath(dir: string, raw: string): string {
   for (let i = 2; fs.existsSync(p) && i < 200; i++) p = path.join(dir, `${stem} (${i})${ext}`)
   return p
 }
+/** Pages working in the background under the one you see: drawn (a page never drawn has no size), but never "on screen". */
+const behindPages = new Set<number>()
 /** Only a page you can see (the agent's open panel, a desk's computer on screen) may download: never one working hidden. */
 function onScreen(wc: Electron.WebContents | null | undefined): boolean {
-  if (!wc || wc.isDestroyed()) return false
+  if (!wc || wc.isDestroyed() || behindPages.has(wc.id)) return false
   // The view itself must be shown too: other agents' pages wait hidden in the same panel window. A small window the page
   // opened (its own sign-in or download page) counts when it's visible.
   return BrowserWindow.getAllWindows().some(
@@ -639,7 +641,10 @@ export class PartnerPanel {
       // Asked by voice in the background: the page is made (or kept) without changing what the panel shows.
       if (had) return
       if (!this.shownId || !this.pages.has(this.shownId)) this.shownId = null
-    } else this.shownId = p.id
+    } else {
+      this.shownId = p.id
+      if (had) behindPages.delete(had.view.webContents.id)
+    }
     for (const [id, pg] of this.pages) {
       if (show) pg.view.setVisible(id === p.id)
       this.watch(id)
@@ -647,14 +652,22 @@ export class PartnerPanel {
     if (had) {
       had.unread = 0
       this.fit()
+      // It may have finished loading while it was hidden (a call, an ask): the bar would say "Opening…" for good.
+      const h = had.view.webContents
+      if (show && !h.isDestroyed()) this.send('partner:page', { loading: h.isLoading(), canBack: h.navigationHistory.canGoBack() })
       return
     }
     const view = new WebContentsView({ webPreferences: { partition: partition(p), sandbox: true, contextIsolation: true, preload: path.join(__dirname, '../preload/partner.js') } })
     view.setBorderRadius?.(14)
     this.pages.set(p.id, { view, idle: null, watch: null, busy: false, unread: 0, asking: 0 })
-    win.contentView.addChildView(view)
-    if (!show) {
-      view.setVisible(this.shownId === null && !this.isOpen)
+    // Asked in the background: it goes under the page you may have open, visible to itself. A view that starts hidden has no
+    // size, so its message box couldn't be found and a signed-in agent answered "sign in" (once another chat had been opened).
+    if (show) win.contentView.addChildView(view)
+    else {
+      win.contentView.addChildView(view, 0)
+      const id = view.webContents.id
+      behindPages.add(id)
+      view.webContents.once('destroyed', () => behindPages.delete(id))
       this.watch(p.id)
     }
     const wc = view.webContents

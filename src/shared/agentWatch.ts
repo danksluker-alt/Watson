@@ -16,6 +16,7 @@ export const CONTROLLER_APPS: { bundleId: string; desk: string; name: string; ma
   { bundleId: 'com.openai.codex', desk: 'chatgpt', name: 'Codex', mark: 'ChatGPT' },
   { bundleId: 'com.openai.atlas', desk: 'chatgpt', name: 'ChatGPT Atlas', mark: 'ChatGPT' },
   { bundleId: 'com.anthropic.claudefordesktop', desk: 'claude-duet', name: 'Claude', mark: 'Claude' },
+  { bundleId: 'com.anthropic.aibo.macOS', desk: 'claude-duet', name: 'Claude Duet', mark: 'Claude Duet' },
   { bundleId: 'com.anysphere.sand', desk: 'grok', name: 'Grok Bot', mark: 'Grok Bot' },
   { bundleId: 'ai.x.grok', desk: 'grok', name: 'Grok', mark: 'Grok' },
   { bundleId: 'ai.perplexity.comet', desk: 'perplexity', name: 'Comet', mark: 'Perplexity' },
@@ -26,15 +27,36 @@ export const CONTROLLER_APPS: { bundleId: string; desk: string; name: string; ma
 export const CONTROLLER_IDS = CONTROLLER_APPS.map((a) => a.bundleId)
 
 /** One on-screen window of an AI app, as the helper reports it (sizes in points). */
-export type AgentWindow = { bundleId: string; app?: string; title?: string; layer: number; w: number; h: number; screenW: number; screenH: number }
+export type AgentWindow = {
+  bundleId: string
+  app?: string
+  title?: string
+  /** This app shows Skydive's own panel (the helper found it by name); `stop` = that panel offers Stop, so a task runs. */
+  skydive?: boolean
+  stop?: boolean
+  /** The app itself says it's using the Mac now (Claude Duet: its "Stop Computer Use" command can be chosen). */
+  control?: boolean
+  layer: number
+  w: number
+  h: number
+  screenW: number
+  screenH: number
+}
 
 /** Words in a window's title that mean "I'm driving your computer", on any window. */
-const CONTROL_TITLE = /\b(skydive|computer use|using your (computer|mac)|taking control)\b/i
+const CONTROL_TITLE = /\b(computer use|using your (computer|mac)|taking control)\b/i
 /** Looser words that count only on a floating window (a normal chat can be called "Agent mode setup"). */
 const CONTROL_TITLE_FLOATING = /\b(in control|agent mode|controlling)\b/i
 
+/** OpenAI's apps (ChatGPT, whatever id its newer versions carry, and Skydive's own if it gets one). */
+export const isOpenAI = (bundleId?: string) => /^com\.openai\./.test(bundleId ?? '')
+const isSkydive = (w: AgentWindow) => isOpenAI(w.bundleId) && (w.skydive === true || /\bskydive\b/i.test(w.app ?? '') || (w.layer > 0 && /\bskydive\b/i.test(w.title ?? '')))
+
 /** Whether this window means its app is driving the Mac (see the note at the top). */
 export function controls(w: AgentWindow): boolean {
+  // Skydive's little panel stays open between tasks (its × only minimizes it): it's in control only while it offers Stop.
+  if (isSkydive(w) && w.stop) return true
+  if (w.control) return true
   if (CONTROL_TITLE.test(w.title ?? '')) return true
   if (w.layer > 0 && w.layer < 2000 && CONTROL_TITLE_FLOATING.test(w.title ?? '')) return true
   if (w.layer <= 0 || w.layer >= 2000) return false
@@ -60,11 +82,11 @@ export function appWatchers(windows: AgentWindow[], since: (id: string) => numbe
   const out = new Map<string, Watcher>()
   for (const w of windows) {
     if (!controls(w)) continue
-    const known = CONTROLLER_APPS.find((a) => a.bundleId === w.bundleId)
+    const known = CONTROLLER_APPS.find((a) => a.bundleId === w.bundleId) ?? (isOpenAI(w.bundleId) ? { ...CONTROLLER_APPS[0], bundleId: w.bundleId } : undefined)
     if (!known) continue
     const id = `app:${w.bundleId}`
     // Skydive is the ChatGPT app's way of driving the Mac: when ChatGPT is in control, it's Skydive.
-    const name = w.bundleId === 'com.openai.chat' ? 'Skydive' : known.name
+    const name = known.name === 'ChatGPT' || windows.some((x) => x.bundleId === w.bundleId && isSkydive(x)) ? 'Skydive' : known.name
     if (!out.has(id)) out.set(id, { id, name, mark: known.mark, source: 'app', bundleId: w.bundleId, desk: known.desk, since: since(id) })
   }
   return [...out.values()]
@@ -126,5 +148,14 @@ export function matchStopWatch(text: string, list: readonly Watcher[]): Watcher 
   if (!m) return null
   const who = m[2].replace(/^(the |that |this )/, '')
   if (/^(it|that|this)$/.test(m[2]) || /^(agent|ai|computer use|controlling( my (mac|computer))?|using my (mac|computer))$/.test(who)) return list.length === 1 || !/^(it|that|this)$/.test(m[2]) ? list[0] : null
-  return list.find((w) => who === w.name.toLowerCase() || who === w.mark.toLowerCase() || (w.bundleId === 'com.openai.chat' && who === 'chatgpt')) ?? null
+  return list.find((w) => who === w.name.toLowerCase() || who === w.mark.toLowerCase() || (isOpenAI(w.bundleId) && who === 'chatgpt')) ?? null
+}
+
+/** "Open Skydive", "start Skydive", "turn on Skydive": said on its own (no model call). A task for it isn't this. */
+export const matchOpenSkydive = (text: string) => /^(?:(?:hey |ok |okay )?watson[, ]+)?(?:(?:can|could) you )?(?:please )?(?:open|start|launch|turn on|bring up)(?: up)? (?:chat ?gpt(?:'|’)?s? )?sky ?dive(?: please)?[.!?]*$/i.test(text.trim())
+
+/** The app Skydive lives in, among the installed ones: its own, else ChatGPT (never "ChatGPT Classic", which has none). */
+export function skydiveApp(apps: { name: string; bundleId: string }[]): string | null {
+  const openai = apps.filter((a) => isOpenAI(a.bundleId))
+  return (openai.find((a) => /^skydive$/i.test(a.name)) ?? openai.find((a) => /^chatgpt$/i.test(a.name)))?.bundleId ?? null
 }

@@ -10,7 +10,6 @@ test('a normal chat window is not control; a floating overlay over the screen is
   assert.equal(controls(win({ layer: 3, w: 680, h: 60 })), false)
   assert.equal(controls(win({ layer: 25, w: 1512, h: 982 })), true)
   // A title that says it, at any level.
-  assert.equal(controls(win({ title: 'Skydive' })), true)
   assert.equal(controls(win({ title: 'Claude is using your computer' })), true)
   assert.equal(controls(win({ title: 'Computer use' })), true)
 })
@@ -81,5 +80,22 @@ test('a normal chat titled like control never lights the watch; the same words o
   assert.equal(controls(win({ title: 'Agent mode setup' })), false)
   assert.equal(controls(win({ title: 'Staying in control of stress' })), false)
   assert.equal(controls(win({ title: 'Agent mode', layer: 3 })), true)
-  assert.equal(controls(win({ title: 'Skydive · booking a table' })), true)
+})
+
+test('Skydive: an idle panel is not control, one offering Stop is; a chat named Skydive never is', async () => {
+  const { skydiveApp, matchOpenSkydive } = await import('../src/shared/agentWatch.ts')
+  const panel = { title: 'Skydive', layer: 3, w: 420, h: 90, skydive: true }
+  assert.equal(controls(win({ ...panel, stop: false })), false)
+  assert.equal(controls(win({ ...panel, stop: true })), true)
+  assert.equal(controls(win({ title: 'Skydive ideas for summer' })), false)
+  // A ChatGPT app under another OpenAI id still reads Skydive, at ChatGPT's desk; Codex on its own stays Codex.
+  const [w] = appWatchers([win({ ...panel, bundleId: 'com.openai.next', stop: true })], () => 1)
+  assert.deepEqual([w.id, w.name, w.desk], ['app:com.openai.next', 'Skydive', 'chatgpt'])
+  assert.equal(appWatchers([win({ ...panel, bundleId: 'com.openai.codex', stop: true })], () => 1)[0].name, 'Skydive')
+  // Its app: ChatGPT, never ChatGPT Classic.
+  const classic = { name: 'ChatGPT Classic', bundleId: 'com.openai.chat' }
+  assert.equal(skydiveApp([classic]), null)
+  assert.equal(skydiveApp([classic, { name: 'ChatGPT', bundleId: 'com.openai.next' }]), 'com.openai.next')
+  for (const t of ['Open Skydive', 'hey Watson, start sky dive please', 'can you open ChatGPT’s Skydive?']) assert.ok(matchOpenSkydive(t), t)
+  for (const t of ['open Skydive and book a table', 'stop Skydive', 'open my skydiving notes', 'what is Skydive']) assert.ok(!matchOpenSkydive(t), t)
 })

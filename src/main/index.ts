@@ -69,13 +69,16 @@ import { matchArea } from '@shared/profile'
 import { websiteWidget } from './webWidgetVoice'
 import { SideSheet } from './sheet'
 import { Companion } from './companion'
-import { agentSignedIn, downloads as agentDownloads, PartnerPanel, type PartnerNote } from './partnerPanel'
+import { agentSignedIn, downloads as agentDownloads, PartnerPanel, type PartnerNote, type AskResult } from './partnerPanel'
 import { DeskSites } from './deskSites'
 import { setShown, setUsed, teamRows } from '@shared/team'
 import { deskSite } from '@shared/deskSite'
-import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, matchStopWatch, privateWhileWatched, sameWatchers, type AgentWindow, type Watcher } from '@shared/agentWatch'
+import { settling, talkNote, unreadNote } from '@shared/settle'
+import { appWatchers, CODING_WATCH_MS, CONTROLLER_IDS, matchOpenSkydive, matchStopWatch, privateWhileWatched, sameWatchers, skydiveApp, type AgentWindow, type Watcher } from '@shared/agentWatch'
+import { linksIn } from '@shared/duetApp'
+import { DuetApp } from './duetApp'
 import { agentKey, agentKeyLabel, DESK_OF, HUB_AGENTS, macControlAsk, seedAgents } from '@shared/partner'
-import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
+import { agentNoteWhere, chosenPartners, partnerForWake, replyGist, wakeNamesFor, withoutAgentWake, handText, hangApp, hangRects, PARTNERS, PARTNER_IDS, MAX_PARTNERS, partnerOf, wantsScreen, plannerAgent, PLAN_WEEK, planRequest, togglePartner as toggledList, type PartnerId } from '@shared/partner'
 import { cleanLook } from '@shared/buddy'
 import { planSelfSetting } from '@shared/selfSettings'
 import { freeRoute, placeHint, privateScreen, withoutHint } from '@shared/freeAnswer'
@@ -954,6 +957,7 @@ function quickAction(text: string, mode: 'voice' | 'text'): boolean {
       done,
     )
   }
+  if (matchOpenSkydive(text)) return later(openSkydive(), done)
   const said = matchOpen(text)
   const appName = said ? findAppName(said, appFolderNames()) : null
   if (appName) return later(openAppNow(appName), done)
@@ -1221,6 +1225,28 @@ async function openAppNow(name: string): Promise<{ said: string; panel: Panel | 
   if (process.env.WATSON_FAKE_OS) ((globalThis as { __watsonOpened?: string[] }).__watsonOpened ??= []).push(`app:${name}`)
   else await openApp(name)
   return { said: `Opening ${name}.`, panel: null }
+}
+
+/** "Open Skydive": the ChatGPT app comes forward and its Skydive button is pressed (OpenAI has no link or command for it). */
+const skydiveSays = (markdown: string): { said: string; panel: Panel } => ({ said: markdown.split('\n')[0], panel: { title: 'Skydive', blocks: [{ type: 'text', markdown }] } })
+async function openSkydive(): Promise<{ said: string; panel: Panel | null }> {
+  const fake = (globalThis as { __watsonApps?: { name: string; bundleId: string }[] }).__watsonApps
+  const bundleId = skydiveApp(process.env.WATSON_FAKE_OS ? (fake ?? []) : await installedApps().catch(() => []))
+  if (!bundleId) return skydiveSays('Skydive is part of the ChatGPT app for Mac, and that app isn’t on this Mac yet.\n\n[About Skydive](https://openai.com/index/meet-skydive/)')
+  bringForward(bundleId)
+  // The app may be starting: its button gets a few seconds to appear.
+  for (let i = 0; i < 6; i++) {
+    for (const label of ['Skydive', 'Open Skydive']) {
+      const r = await helper.request('ax.press', { bundleId, label }, 9000).catch(() => null)
+      if (r) {
+        console.log('[watson] opened Skydive')
+        return { said: 'Skydive is open.', panel: null }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  console.log('[watson] Skydive: its button was not found')
+  return skydiveSays('ChatGPT is open. Skydive is the icon at the bottom left, next to your profile.')
 }
 
 // ---------------- Little moments on the pill ----------------
@@ -2323,6 +2349,13 @@ onOpenedInBrowser((url) => {
   flashPill('note', host ? `Opened in your browser · ${host}` : 'Opened in your browser', 3200)
 })
 partnerPanel.onAsk(agentAsked)
+/** Claude Duet's Mac app, used from the notch while it stays in the background (src/main/duetApp.ts). */
+const duetApp = new DuetApp(
+  (cmd, args, ms) => helper.request(cmd, args, ms),
+  () => helper.ready && Boolean(duetAppNow()) && getSettings().duetApp !== false && partnersNow().includes('duet'),
+  { ask: (read) => agentAsked('duet', read), news: (text) => agentNoted('duet', { kind: 'answered', title: '', body: text }) },
+)
+duetApp.kick()
 
 /** A named project's own notes, found through Claude Code's project list (pure match in shared/chatMatch.ts). */
 function projectNotes(name: string, words: string): { folder: string; text: string } | null {
@@ -2363,12 +2396,49 @@ function syncPartnerState(open = partnerPanel.isOpen) {
   const active = activeNow()
   const next = partnersNow().map((id, at) => {
     const p = PARTNERS[id]
-    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false && at < 8 ? { key: agentKeyLabel(at), callKey: agentKeyLabel(at) } : {}), open: open && id === active, look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
+    return { id, name: p.name, mark: p.mark, ...(s.agentKeys !== false && at < 8 ? { key: agentKeyLabel(at), callKey: agentKeyLabel(at) } : {}), open: (open && id === active) || (id === 'duet' && duetShown), look: cleanLook(s.partnerLooks?.[id], id), ...(handedAt[id] ? { handedAt: handedAt[id] } : {}), ...(unreadOf[id] ? { unread: unreadOf[id] } : {}), ...(lastOf[id] ? { last: lastOf[id] } : {}) }
   })
   if (JSON.stringify(store.state.partners ?? []) !== JSON.stringify(next)) store.set({ partners: next })
   const shown = open ? activeNow() : null
   if ((store.state.partnerShown ?? null) !== shown) store.set({ partnerShown: shown })
 }
+
+// Notes that had their moment (shared/settle.ts): "Claude is working" for a few seconds, an answer for a minute; then the notch
+// rests with your agents. Never taken away while the pointer is on the notch. × puts one away at once.
+const noteSince = new Map<string, number>()
+let settleTimer: ReturnType<typeof setTimeout> | null = null
+function settleNow(ids: string[]) {
+  const had = store.state.settled ?? []
+  const fresh = ids.filter((i) => !had.includes(i))
+  if (!fresh.length) return
+  // An answer you haven't opened becomes the dot on its agent (without a second note about it).
+  const t = store.state.agentTalk
+  const unread: string[] = []
+  if (t && t.step === 'answered' && !t.open && fresh.includes(talkNote(t.at, true)) && !unreadOf[t.id]) {
+    unreadOf[t.id] = 1
+    unread.push(unreadNote(t.id, 1))
+  }
+  store.set({ settled: [...had, ...fresh, ...unread].slice(-300) })
+  if (unread.length) syncPartnerState()
+}
+function syncSettle() {
+  const now = Date.now()
+  const up = settling(store.state).filter((n) => !store.state.settled?.includes(n.id))
+  for (const id of [...noteSince.keys()]) if (!up.some((n) => n.id === id)) noteSince.delete(id)
+  for (const n of up) if (!noteSince.has(n.id)) noteSince.set(n.id, now)
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = null
+  if (!up.length) return
+  const left = Math.min(...up.map((n) => noteSince.get(n.id)! + n.ms - now))
+  settleTimer = setTimeout(() => {
+    settleTimer = null
+    if (hovered) return void (settleTimer = setTimeout(syncSettle, 1500))
+    const t = Date.now()
+    settleNow(up.filter((n) => noteSince.get(n.id)! + n.ms <= t + 50).map((n) => n.id))
+    syncSettle()
+  }, Math.max(hovered ? 1500 : 100, left))
+}
+store.on('change', syncSettle)
 
 /** Notes from each agent since you last opened it (the dot on its door). */
 const unreadOf: Record<string, number> = {}
@@ -2540,25 +2610,50 @@ function flushAgentNote() {
   if (n && Date.now() - n.at < 120_000 && !watsonBusy()) showAgentNote(n)
 }
 
+/** The call bar's height without the notch's own band (`.agent-call` min-height, in points). */
+const CALL_BAR_H = 64
+/** During a call the notch is the taller call bar: the agent's chat hangs under that, so mute and hang up stay in reach. */
+function callBarRect(): Electron.Rectangle | null {
+  const p = store.state.agentCall ? pillAnchorOnScreen() : null
+  if (!p) return null
+  const band = p.notch ? store.state.layout.cap || 0 : 0
+  const w = 500 * scaleNow()
+  return { x: Math.round(p.x - w / 2), y: Math.round(p.top), width: Math.round(w), height: Math.round((CALL_BAR_H + band) * scaleNow()) }
+}
+
 /** Where the open panels hang right now (one centred, two side by side). */
 function doorRects(open: { watson: boolean; partner: boolean }) {
-  const n = notchRect() ?? { x: screen.getPrimaryDisplay().workArea.x + screen.getPrimaryDisplay().workArea.width / 2 - 80, y: 0, width: 160, height: 32 }
+  const n = callBarRect() ?? notchRect() ?? { x: screen.getPrimaryDisplay().workArea.x + screen.getPrimaryDisplay().workArea.width / 2 - 80, y: 0, width: 160, height: 32 }
   return hangRects(n, screen.getDisplayMatching(n).workArea, open)
 }
 
 /** Re-places both panels after one opens or closes. Watson's chat moves only while it hangs (not once you moved it). */
 function placeDoors() {
   const watson = companion.isHung
+  if (duetShown) return void hangDuet(false)
   const partner = partnerPanel.isOpen
   const r = doorRects({ watson, partner })
   if (watson && r.watson) companion.rehang(r.watson)
   if (partner && r.partner) partnerPanel.open(r.partner)
 }
 
+// A call started or ended with a chat open under the notch: it moves below the taller call bar, or back up.
+let callBarUp = false
+store.on('change', (s: UIState) => {
+  if (Boolean(s.agentCall) === callBarUp) return
+  callBarUp = Boolean(s.agentCall)
+  if (partnerPanel.isOpen || companion.isHung || duetShown) setTimeout(placeDoors, 0)
+})
+
 /** Watson's face: Watson's own chat hangs from the notch (again = it folds back). */
 function toggleWatsonPanel() {
   if (companion.isOpen) return companion.back()
   const r = doorRects({ watson: true, partner: partnerPanel.isOpen })
+  if (duetShown) {
+    const both = duetRects(true)
+    companion.open(undefined, both.watson)
+    return void hangDuet(false, true)
+  }
   companion.open(undefined, r.watson)
   if (partnerPanel.isOpen && r.partner) partnerPanel.open(r.partner)
 }
@@ -2570,10 +2665,11 @@ function toggleWatsonPanel() {
 /** `keepHome`: typing into the agent from the dashboard (its card) leaves the dashboard where it is. */
 /** An agent's chat, opened (never closed: a click on a notification or a desk always shows it). */
 function openPartner(id: string) {
+  if (duetHere(id)) return void showDuet()
   if (!(partnerPanel.isOpen && activeNow() === id)) togglePartner(id)
 }
 
-function togglePartner(id?: string, afterFold = false, keepHome = false) {
+function togglePartner(id?: string, afterFold = false, keepHome = false, web = false) {
   const list = partnersNow()
   const hub = Boolean(id && HUB_AGENTS.includes(id as PartnerId))
   if (!list.length && !hub) return setAgentPicker(true)
@@ -2583,9 +2679,12 @@ function togglePartner(id?: string, afterFold = false, keepHome = false) {
   // the notch: one motion after the other, never the chat appearing behind or under the folding dashboard.
   if (!afterFold && !keepHome && homeWin && !homeWin.isDestroyed() && homeWin.isVisible()) {
     homeWin.close()
-    setTimeout(() => togglePartner(want, true), 740)
+    setTimeout(() => togglePartner(want, true, false, web), 740)
     return
   }
+  // Claude Duet's own Mac app hangs in the same place (it can use the Mac; its web page can't).
+  if (!web && !keepHome && duetHere(want)) return void toggleDuet()
+  if (duetShown) void tuckDuet()
   const switching = partnerPanel.isOpen
   activePartner = want
   if (switching) {
@@ -2599,6 +2698,95 @@ function togglePartner(id?: string, afterFold = false, keepHome = false) {
   if (r.partner) partnerPanel.open(r.partner)
   if (companion.isHung && r.watson) companion.rehang(r.watson)
   console.log('[watson] personal agent open')
+}
+
+// ---------------- Claude Duet's own Mac app, under the notch ----------------
+
+/** The app hangs under the notch now (its logo has the ring); where it was before Watson placed it, to give that back. */
+let duetShown = false
+let duetBack: { x: number; y: number; w: number; h: number } | null = null
+let duetAt: { x: number; y: number; w: number; h: number } | null = null
+let duetBusy = false
+let duetPoll: ReturnType<typeof setInterval> | null = null
+type AppPlace = { visible: boolean; front: boolean; at?: { x: number; y: number; w: number; h: number } }
+
+/** Duet opens in its app: installed, switched on, and no call with it running (that call lives in its web chat). */
+function duetHere(id?: string): boolean {
+  const c = store.state.agentCall
+  return id === 'duet' && Boolean(duetAppNow()) && getSettings().duetApp !== false && !(c?.id === 'duet' && !c.app)
+}
+function duetRects(withWatson: boolean) {
+  const n = callBarRect() ?? notchRect() ?? { x: screen.getPrimaryDisplay().workArea.x + screen.getPrimaryDisplay().workArea.width / 2 - 80, y: 0, width: 160, height: 32 }
+  return hangApp(n, screen.getDisplayMatching(n).workArea, withWatson)
+}
+function setDuetShown(on: boolean) {
+  if (duetPoll) clearInterval(duetPoll)
+  duetPoll = null
+  if (duetShown !== on) {
+    duetShown = on
+    syncPartnerState()
+  }
+  if (!on) return
+  // You hid or closed it yourself: the ring goes, and Watson's chat moves back to the middle.
+  duetPoll = setInterval(async () => {
+    const b = duetAppNow()
+    const now = b ? await helper.request<AppPlace>('app.place', { bundleId: b }, 3000).catch(() => null) : { visible: false, front: false }
+    if (!duetShown || duetBusy || !now || now.visible) return
+    setDuetShown(false)
+    if (companion.isHung) placeDoors()
+  }, 2500)
+  duetPoll.unref?.()
+}
+/** Places the app's window (and Watson's chat beside it). `front`: opens it and brings it forward. */
+async function hangDuet(front = true, watson = companion.isHung): Promise<boolean> {
+  const b = duetAppNow()
+  if (!b) return false
+  const r = duetRects(watson)
+  if (watson && r.watson && companion.isHung) companion.rehang(r.watson)
+  const still = !front || (process.platform === 'darwin' && systemPreferences.getAnimationSettings().prefersReducedMotion)
+  const got = await helper.request<{ at: typeof duetAt; before?: typeof duetBack }>('app.hang', { bundleId: b, x: r.app.x, y: r.app.y, w: r.app.width, h: r.app.height, still, front }, 16_000)
+  // Its frame from before is kept once, until it's put away.
+  if (!duetBack) duetBack = got.before ?? null
+  duetAt = got.at
+  return true
+}
+async function showDuet() {
+  if (duetBusy) return
+  duetBusy = true
+  if (partnerPanel.isOpen) partnerPanel.close()
+  seen('duet')
+  setDuetShown(true)
+  try {
+    await hangDuet()
+    console.log('[watson] Claude Duet app under the notch')
+  } catch (e) {
+    // The app didn't open: its web chat does, so the logo always gets you to Claude.
+    console.log(`[watson] Claude Duet app didn't open (${(e as Error).message}): its web chat instead`)
+    setDuetShown(false)
+    duetBusy = false
+    togglePartner('duet', true, false, true)
+  } finally {
+    duetBusy = false
+  }
+}
+async function tuckDuet() {
+  const b = duetAppNow()
+  const now = b ? await helper.request<AppPlace>('app.place', { bundleId: b }, 3000).catch(() => null) : null
+  // Moved or sized by hand since: it stays the way you left it.
+  const mine = Boolean(now?.at && duetAt && Math.abs(now.at.x - duetAt.x) < 6 && Math.abs(now.at.y - duetAt.y) < 6 && Math.abs(now.at.w - duetAt.w) < 6)
+  setDuetShown(false)
+  if (b) helper.send('app.tuck', { bundleId: b, ...(mine && duetBack ? { back: duetBack } : {}) })
+  duetBack = null
+  duetAt = null
+  if (companion.isHung) placeDoors()
+}
+/** Its logo: opens it; again puts it away; behind another window, it comes forward instead. */
+async function toggleDuet() {
+  if (duetBusy) return
+  if (!duetShown) return void showDuet()
+  const now = await helper.request<AppPlace>('app.place', { bundleId: duetAppNow() }, 3000).catch(() => null)
+  if (now?.visible && now.front) await tuckDuet()
+  else await showDuet()
 }
 
 // ---------------- Talking to a personal agent in the notch ("Hey Claude, …") ----------------
@@ -2703,7 +2891,9 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
     }
   }
   // Signed out: nothing is typed into a page that can't answer; the notch offers its sign-in instead.
-  const signedIn = process.env.WATSON_PARTNER_URL ? true : await agentSignedIn(p)
+  // (Duet's Mac app has its own sign-in. Files go through its web chat, the same account: the app takes none from outside.)
+  const viaApp = duetHere(id) && !files.length
+  const signedIn = process.env.WATSON_PARTNER_URL || viaApp ? true : await agentSignedIn(p)
   // Replaced or put away while that was checked: nothing more happens for this one.
   if (agentAsking !== ctl || ctl.signal.aborted) return
   if (signedIn === false) {
@@ -2722,9 +2912,19 @@ async function askPartner(id: PartnerId, words: string, keepOpen = false, review
   // Watson's part as the keeper: a new chat starts with the skills you linked or named for this kind of request and a
   // short "Context about me" from your brain (Settings → share context). A follow-up in the same chat gets neither.
   const sent = newChat ? forAgent(id, text) : text
-  const r = await partnerPanel.ask(p, sent, (step) => {
+  const onStep = (step: 'sending' | 'working') => {
     if (agentAsking === ctl && step === 'working' && store.state.agentTalk?.at === base.at) setAgentTalk({ ...store.state.agentTalk, step: 'working' })
-  }, ctl.signal, { files, newChat })
+  }
+  let r: AskResult | null = null
+  if (viaApp) {
+    // Duet's app keeps one chat with you and knows you already: your own words, nothing added.
+    const a = await duetApp.ask(text, onStep, ctl.signal)
+    console.log(`[watson] Claude Duet app: ${a.ok ? 'answered' : a.why}`)
+    // Nothing was typed there (signed out, another chat open, your own unsent words in its box): its web chat takes it.
+    if (a.ok || a.why !== 'notsent') r = a.ok ? a : { ok: false, why: a.why as 'noanswer' | 'gone' | 'nosend' }
+    else if (!process.env.WATSON_PARTNER_URL && (await agentSignedIn(p)) === false) r = { ok: false, why: 'nosend' }
+  }
+  if (!r) r = await partnerPanel.ask(p, sent, onStep, ctl.signal, { files, newChat })
   if (askCtl.get(id) === ctl) askCtl.delete(id)
   // The island moved on to another agent meanwhile: this answer still arrives, in the feed and on its door.
   if (agentAsking !== ctl) {
@@ -2822,7 +3022,7 @@ function agentTalkAction(what: string, arg?: unknown, hash?: unknown) {
     if (!ask || t.step !== 'asking' || hash !== ask.hash || !label) return
     if (ask.buttons?.includes(label)) {
       setAgentTalk({ ...t, step: 'working', asked: label, ask: undefined, at: Date.now() })
-      void partnerPanel.pressAsk(id, label, ask.buttons, ask.guessed ? '' : ask.question).then((r) => {
+      void (duetHere(id) ? duetApp.press(label, ask.question) : partnerPanel.pressAsk(id, label, ask.buttons, ask.guessed ? '' : ask.question)).then((r) => {
         console.log(`[watson] personal agent ask answered (${r})`)
         const now = store.state.agentTalk
         if (r === 'gone' && now?.id === id && now.step === 'working') setAgentTalk({ ...now, step: 'failed', why: `That question isn’t showing in ${t.name} any more, so nothing was pressed.` })
@@ -2906,7 +3106,7 @@ async function startAgentCall(id: PartnerId) {
   store.set({ agentCall: { id, name: p.name, mark: p.mark, tint: p.tint, look, step: 'connecting', at }, draft: null, expanded: false, tucked: false, panel: null, reply: '' })
   if (switching) {
     if (callFailTimer) clearTimeout(callFailTimer)
-    await partnerPanel.endCall()
+    await Promise.all([partnerPanel.endCall(), duetApp.endCall()])
     if (store.state.agentCall?.at !== at) return
   }
   // Watson steps aside: no listening, talking, typing box or open answer while you're on the call.
@@ -2929,6 +3129,35 @@ async function startAgentCall(id: PartnerId) {
     console.log(`[watson] agent call failed (${why})`)
     callFailTimer = setTimeout(() => store.state.agentCall?.at === at && store.set({ agentCall: null }), 6000)
     syncWake()
+  }
+  // Claude Duet's Mac app takes the call itself (its own mic), so it can use this Mac while you talk: reminders, notes, apps.
+  if (id === 'duet' && duetAppNow() && getSettings().duetApp !== false) {
+    store.set({ agentCall: { ...store.state.agentCall!, app: true } })
+    const ok = await duetApp.startCall((v) => {
+      const c = store.state.agentCall
+      if (c?.at !== at) return
+      if (!v) {
+        if (c.step === 'connecting') {
+          store.set({ agentCall: { ...c, step: 'failed', why: 'Claude Duet didn’t start the call. Open it to check.' } })
+          callFailTimer = setTimeout(() => store.state.agentCall?.at === at && store.set({ agentCall: null }), 6000)
+        } else {
+          store.set({ agentCall: { ...c, step: 'ended', muted: false, said: undefined, links: undefined, ask: undefined } })
+          setTimeout(() => store.state.agentCall?.at === at && store.state.agentCall.step === 'ended' && store.set({ agentCall: null }), CALL_ENDED_MS)
+        }
+        console.log('[watson] Duet app call over')
+        return void syncWake()
+      }
+      const said = withoutSecrets(v.said).trim()
+      const ask = v.ask ? { question: withoutSecrets(v.ask.question), buttons: v.ask.buttons ?? [], ...(v.ask.message ? { detail: withoutSecrets(v.ask.message).replace(/\s+/g, ' ').slice(0, 220) } : {}), hash: payloadHash({ q: v.ask.question, b: v.ask.buttons }) } : undefined
+      if (c.step === 'connecting') console.log('[watson] Duet app call live')
+      const next = { ...c, step: 'live' as const, since: c.since ?? Date.now(), muted: v.muted, said: said ? said.slice(-600) : undefined, links: said ? linksIn(said) : undefined, ask }
+      if (JSON.stringify(next) !== JSON.stringify(c)) store.set({ agentCall: next })
+    })
+    if (store.state.agentCall?.at !== at) return
+    if (ok) return
+    // The app isn't ready for one (signed out, no call button): its web chat's own voice mode instead.
+    console.log('[watson] Duet app: no call there, using its web chat')
+    store.set({ agentCall: { ...store.state.agentCall, app: undefined } })
   }
   if (process.platform === 'darwin' && !process.env.WATSON_FAKE_OS) {
     const mic = systemPreferences.getMediaAccessStatus('microphone')
@@ -2986,7 +3215,7 @@ async function endAgentCall() {
   const c = store.state.agentCall
   if (!c) return void partnerPanel.endCall() // nothing on screen, but a call may still be starting in its page
   store.set({ agentCall: null })
-  await partnerPanel.endCall()
+  await (c.app ? duetApp.endCall() : partnerPanel.endCall())
   console.log('[watson] agent call ended')
   syncWake()
 }
@@ -3148,10 +3377,18 @@ function agentCallAction(what: string, id?: unknown) {
   if (what === 'switch' && typeof id === 'string') return switchCall(id)
   if (what === 'end') return void endAgentCall()
   if (what === 'screen') return void showScreenInCall()
+  if (what === 'press' && typeof id === 'string') {
+    // One of Duet's own buttons, for exactly the card on the call bar ("<hash>|<label>").
+    const ask = store.state.agentCall?.ask
+    const [hash, label] = [id.slice(0, id.indexOf('|')), id.slice(id.indexOf('|') + 1)]
+    if (ask && ask.hash === hash && ask.buttons.includes(label)) void duetApp.press(label, ask.question).then((r) => console.log(`[watson] call: Duet's question answered (${r})`))
+    return
+  }
   if (what === 'mute') {
     const c = store.state.agentCall
     if (!c || c.step !== 'live') return
     store.set({ agentCall: { ...c, muted: !c.muted } })
+    if (c.app) return void duetApp.mute(!c.muted)
     void partnerPanel.muteCall(!c.muted)
   }
 }
@@ -3389,9 +3626,11 @@ store.on('change', pushState)
  * moment it's idle, so Esc in other apps is never taken.
  */
 let escHeld = false
+/** Skydive is at work: Esc twice is its own stop, so Watson never keeps Esc from it (the overlay's own Esc still works). */
+const skydiving = (s: UIState) => Boolean(s.watch?.list.some((w) => w.name === 'Skydive'))
 function syncEscape(s: UIState) {
   // Also while the typing box is open ("Ask me anything…"): Esc closes it even when another app still has the keys.
-  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker) || Boolean(s.callPick) || (Boolean(s.draft) && s.expanded)) && app.isReady()
+  const want = (s.phase !== 'idle' || Boolean(s.toolbox) || Boolean(s.agentPicker) || Boolean(s.callPick) || (Boolean(s.draft) && s.expanded)) && !skydiving(s) && app.isReady()
   if (want === escHeld) return
   escHeld = want
   if (!want) return globalShortcut.unregister('Escape')
@@ -3673,7 +3912,7 @@ function toggleToolbox(open?: boolean) {
   openWindow()
 }
 // The e2e run opens it the way the shortcut does.
-if (INVISIBLE) Object.assign(globalThis, { __watsonToolbox: (open?: boolean) => toggleToolbox(open), __watsonAgentKey: (i: number) => { const id = chosenPartners(getSettings())[i]; if (id) onAgentKey(id) } })
+if (INVISIBLE) Object.assign(globalThis, { __watsonDuetApp: (b: string | null) => { if (!b) setDuetShown(false); setDuetApp(b); store.set({ duetInstalled: Boolean(b) }) }, __watsonToolbox: (open?: boolean) => toggleToolbox(open), __watsonAgentKey: (i: number) => { const id = chosenPartners(getSettings())[i]; if (id) onAgentKey(id) } })
 
 // ---------------- Teleprompter ----------------
 
@@ -5245,8 +5484,8 @@ async function runTurn(text: string, mode: 'voice' | 'text', unprompted = false,
       const words = withoutSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 4000)
       // Work on the Mac itself or in Chrome goes to Duet's app (the Claude app's Duet, or a Claude Duet app), which can
       // reach the Mac's apps and the browser; the claude.ai page in the notch can't.
-      if (id === 'duet' && words && macControlAsk(words) && withModes(getSettings().agents).some((a) => a.id === 'claude-duet')) {
-        const { note } = await delegations.start('claude-duet', words, false, { chat: 'new' })
+      if (id === 'duet' && !duetHere(id) && words && macControlAsk(words) && withModes(getSettings().agents).some((a) => a.id === 'claude-duet')) {
+        const { note } = await delegations.start('claude-duet', words, false, { chat: duetAppNow() ? 'current' : 'new' })
         return `${note} Handed to Claude Duet in its app (it can use the Mac and Chrome). Say one short line and don't do it yourself.`
       }
       // Files dropped on the notch this turn go along ("show ChatGPT my screen" adds a picture in askPartner).
@@ -7080,6 +7319,8 @@ async function takeNotification(e: { key: string; desc: string; texts: { id: str
   }
   const n = parseBanner(e.desc, e.texts, appNames.names)
   // Watson's own notifications (muted answers, timers) aren't news to read back.
+  // Duet's app speaks through the notch already (its answers, its questions): its banner isn't told twice.
+  if (n && /^(claude duet|aibo)$/i.test(n.app) && duetHere('duet')) return
   if (!n || /^(Watson|Electron)$/i.test(n.app) || (n.app === 'Notification' && /^(Watson|Timer done|Alarm)$/.test(n.title))) return
   notes = addNote(notes, { key: e.key, ...n }, Date.now())
   // An AI app's banner: its logo for a moment, said only on a click. Not when it's about a hand-off Watson is
@@ -8485,7 +8726,8 @@ function registerIpc() {
     if (store.state.parked && !store.state.draft && store.state.phase === 'idle') return openDraft()
     // An agent's answer (or its work) on the island: a click opens it in the notch to read.
     // (a newer note from an agent goes first: that's what the pill shows)
-    if (store.state.agentTalk && !store.state.agentTalk.open && store.state.agentTalk.step !== 'listening' && !(store.state.agentNote && store.state.agentNote.at > store.state.agentTalk.at) && store.state.phase === 'idle' && !store.state.draft && !listening) return void agentTalkAction('open')
+    // (once that note has gone, a click is just a click: the agent's own logo opens it)
+    if (store.state.agentTalk && !store.state.settled?.some((i) => i === talkNote(store.state.agentTalk!.at, store.state.agentTalk!.step === 'answered')) && !store.state.agentTalk.open && store.state.agentTalk.step !== 'listening' && !(store.state.agentNote && store.state.agentNote.at > store.state.agentTalk.at) && store.state.phase === 'idle' && !store.state.draft && !listening) return void agentTalkAction('open')
     // A personal agent's note on the island: a click opens that agent.
     // (its whole post opens in the notch when Watson has it; else the agent's own chat)
     if (store.state.agentNote && store.state.phase === 'idle' && !store.state.draft && !listening) return void (showAgentPost(store.state.agentNote.id) || togglePartner(store.state.agentNote.id))
@@ -8505,6 +8747,7 @@ function registerIpc() {
     if (store.state.phase === 'idle' && !activeDraft() && !listening && getSettings().clickOpens !== 'talk') return openComposer()
     onHotkey(activeDraft() ? 'review' : getSettings().inputMode)
   })
+  ipcMain.on('note:seen', (_e, ids: unknown) => Array.isArray(ids) && settleNow(ids.map(String).slice(0, 40)))
   // A tap on an agent's note, or Reply on its post in the feed (that post, whole, with the box to answer it).
   ipcMain.on('agent:post', (_e, id: unknown, text?: unknown, asked?: unknown) => {
     const a = String(id ?? '')
@@ -8620,8 +8863,9 @@ function registerIpc() {
   ipcMain.on('companion:back', () => companion.back())
   ipcMain.on('home:prewarm', () => prewarmHome())
   ipcMain.on('watson:panel', () => toggleWatsonPanel())
-  ipcMain.on('partner:toggle', (_e, id: unknown) => togglePartner(typeof id === 'string' ? id : undefined))
-  ipcMain.on('partner:open', (_e, id: unknown) => typeof id === 'string' && openPartner(id))
+  ipcMain.on('partner:toggle', (_e, id: unknown, web?: unknown) => togglePartner(typeof id === 'string' ? id : undefined, false, false, web === true))
+  // Connections' Sign in: the sign-in Watson's own page needs, never the Mac app's.
+  ipcMain.on('partner:open', (_e, id: unknown) => typeof id === 'string' && !(partnerPanel.isOpen && activeNow() === id) && togglePartner(id, false, false, true))
   ipcMain.on('agents:picker', (_e, open: unknown) => setAgentPicker(Boolean(open)))
   ipcMain.on('agents:pick', (_e, id: unknown) => {
     if (typeof id !== 'string' || !partnerOf(id)) return
@@ -10472,6 +10716,7 @@ app.whenReady().then(() => {
     const found = findDuetApp(await installedApps().catch(() => []))
     if (found === duetAppNow()) return
     setDuetApp(found)
+    store.set({ duetInstalled: Boolean(found) })
     console.log(`[watson] Claude Duet app ${found ? 'found: Duet hand-offs go to it' : 'not installed: Duet runs in the Claude app'}`)
     store.set({ handTo: withModes(getSettings().agents).map((a) => ({ id: a.id, name: a.name, kind: a.kind, ...(a.mode ? { mode: true } : {}) })) })
   }

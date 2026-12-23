@@ -516,7 +516,7 @@ export function BrainPage() {
               return (
                 <li key={t.id} data-target={t.id} className={`${t.shared ? 'on' : ''}${t.signedOut ? ' out' : ''}`} title={tip}>
                   {t.signedOut ? (
-                    <button className="brain-chip-btn" onClick={() => window.watson.partnerToggle(t.id.replace(/-web$/, ''))}>
+                    <button className="brain-chip-btn" onClick={() => window.watson.partnerToggle(t.id.replace(/-web$/, ''), true)}>
                       {chip}
                     </button>
                   ) : (

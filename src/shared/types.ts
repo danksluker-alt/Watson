@@ -492,7 +492,11 @@ export type UIState = {
   /** The personal agents beside Watson (up to 3, in order); `open` = its panel shows now (one at a time). */
   partners?: PartnerDoorState[]
   /** The agent whose page the agent window shows now (any hub agent, even one not beside Watson). */
+  /** Claude Duet's Mac app is installed here. */
+  duetInstalled?: boolean
   partnerShown?: string | null
+  /** Notes that had their moment (shared/settle.ts): the notch rests instead of showing them on and on. */
+  settled?: string[]
   /** What Watson found on each agent's site: true = it has a real voice mode (calls), false = none (no call button). */
   agentVoice?: Record<string, boolean>
   /** A personal agent told you something while its panel was closed: its logo and words on the island; a click opens it. */
@@ -691,6 +695,8 @@ export type Settings = {
   agentKeys?: boolean
   /** Who the notch's live button calls: 'watson' (default, Watson's live talk) or one of your agents. */
   liveAgent?: string
+  /** Claude Duet opens in its own Mac app when it's installed (only the app can use the Mac). Off = its web chat. */
+  duetApp?: boolean
   /** What a click on the resting notch or pill does: open the typing box (default) or start talking. */
   clickOpens?: 'type' | 'talk'
   /** The toolbox's Home cards in the order you put them (long-press and drag). */
@@ -969,6 +975,8 @@ export type WatsonAPI = {
   dismissAlert: (key: string) => void
   /** The pill's × on a notification note: it's gone (the next one from that app starts a new note, not "2 new"). */
   hideAlert: () => void
+  /** A note put away with ×: everything it's about counts as seen (it never comes back by itself). */
+  noteSeen: (ids: string[]) => void
   /** The ✓ on a reminder's heads-up: ticks the reminder off. */
   alertDone: (key: string) => Promise<{ ok: boolean; error?: string }>
   muteAlerts: (id: string, muted: boolean) => void
@@ -1212,13 +1220,14 @@ export type WatsonAPI = {
   watsonPanel: () => void
   /** The personal agent's panel: open/close, its bar's buttons, and moving text between it and Watson. */
   /** Opens (or closes) that agent's panel; no id = the first one. */
-  partnerToggle: (id?: string) => void
+  /** `web`: its web chat even when it has a Mac app (signing in there, or the chat of a live call). */
+  partnerToggle: (id?: string, web?: boolean) => void
   /** Opens that agent's chat (never closes it). */
   partnerOpen: (id: string) => void
   /** An agent's newest post opens whole in the notch (its chat if Watson has none). */
   showAgentPost: (id: string, text?: string, asked?: string) => void
   /** A live voice call with a personal agent: start (its id), end, mute/unmute. */
-  agentCall: (what: 'start' | 'end' | 'mute' | 'switch' | 'screen', id?: string) => void
+  agentCall: (what: 'start' | 'end' | 'mute' | 'switch' | 'screen' | 'press', id?: string) => void
   /** The notch's live button: a call with the chosen agent, else Watson's live talk. */
   liveButton: () => void
   /** The call's sound, ~12 times a second: your voice and the agent's (0–1, already eased). */
@@ -1579,6 +1588,12 @@ export type LibraryData = { recordings: LibraryRecording[]; items: Creation[]; s
  * sign-in; the site's page is never shown). The notch shows the agent's logo or buddy moving with the call's sound.
  */
 export interface AgentCall {
+  /** It runs in the agent's own Mac app (Claude Duet), which can use this Mac. */
+  app?: boolean
+  /** Its newest words, the links in them, and its question with its own buttons (the app's call only). */
+  said?: string
+  links?: string[]
+  ask?: { question: string; detail?: string; buttons: string[]; hash: string }
   id: string
   name: string
   mark: string

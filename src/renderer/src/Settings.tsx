@@ -382,6 +382,8 @@ export function SettingsPage() {
     window.addEventListener('focus', again)
     return () => window.removeEventListener('focus', again)
   }, [])
+  const [duetInstalled, setDuetInstalled] = useState(false)
+  useEffect(() => void window.watson.getState().then((u) => setDuetInstalled(Boolean(u.duetInstalled))), [])
   const [voices, setVoices] = useState<VoiceInfo[]>([])
   const [installed, setInstalled] = useState<InstalledApp[]>([])
   const [perm, setPerm] = useState<PermissionStatus | null>(null)
@@ -506,6 +508,11 @@ export function SettingsPage() {
             ))}
           </select>
         </Row>
+        )}
+        {duetInstalled && chosenPartners(s).includes('duet') && (
+          <Row label="Use Claude Duet’s Mac app" hint="Calls, questions and jobs go to the app, which can use your Mac; its logo opens it under the notch. Off: its web chat, which can’t.">
+            <Toggle on={s.duetApp !== false} onChange={(v) => save({ duetApp: v })} />
+          </Row>
         )}
       </Group>
 

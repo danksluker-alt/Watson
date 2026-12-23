@@ -20,6 +20,8 @@ export function CallSwitch({ s, current }: { s: UIState; current: string }) {
   const go = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation()
     if (id !== current) window.watson.agentCall('switch', id)
+    // The one on the line: its chat, under the call bar (again = away). The call goes on.
+    else if (id !== 'watson') window.watson.partnerToggle(id, !s.agentCall?.app)
   }
   return (
     <span className="call-switch" onPointerDown={(e) => e.stopPropagation()}>
@@ -28,13 +30,16 @@ export function CallSwitch({ s, current }: { s: UIState; current: string }) {
         <Mascot finish={s.faceFinish ?? 'phosphor'} mood="listen" size={20} still />
       </button>}
       {agents.map((p) => (
-        <button key={p.id} className={current === p.id ? 'cs-face on' : 'cs-face'} onClick={go(p.id)} aria-label={current === p.id ? `Talking with ${p.name}` : `Talk with ${p.name} instead`} title={p.name}>
+        <button key={p.id} className={current === p.id ? 'cs-face on' : 'cs-face'} onClick={go(p.id)} aria-label={current === p.id ? chatLabel(p.name, p.open) : `Talk with ${p.name} instead`} title={current === p.id ? chatLabel(p.name, p.open) : p.name}>
           {p.look?.style === 'buddy' ? <Buddy look={p.look} size={26} agent={p.id} /> : <AgentMark name={p.mark} size={22} />}
         </button>
       ))}
     </span>
   )
 }
+
+/** What a tap on the agent you're talking to does. */
+const chatLabel = (name: string, open?: boolean) => `${open ? 'Close' : 'Open'} ${name}’s chat (the call goes on)`
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -74,16 +79,26 @@ export function AgentCallView({ s }: { s: UIState }) {
   const first = c.name.split(' ')[0]
   const shown = c.showing === 'sending' ? 'Showing your screen…' : c.showing === 'sent' ? `${first} has your screen` : c.showing === 'failed' ? (c.showWhy ?? 'Couldn’t show your screen') : ''
   const ended = c.step === 'ended'
+  const chatOpen = (c.app || s.partnerShown === c.id) && Boolean(s.partners?.find((p) => p.id === c.id)?.open)
   const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : ended ? (c.since ? `Call ended · ${clock(Date.now() - c.since)}` : 'Call ended') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
   return (
     <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
       {/* Both voices in light along the lower edge (whoever is louder); a sweeping beam while the call connects. */}
       {(c.step === 'live' || c.step === 'connecting') && <VoiceField who={c.step === 'connecting' ? 'thinking' : 'call'} tint={c.tint} />}
-      <span className="ac-face" aria-hidden>
+      <button
+        className={chatOpen ? 'ac-face open' : 'ac-face'}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          window.watson.partnerToggle(c.id, !c.app)
+        }}
+        aria-label={chatLabel(c.name, chatOpen)}
+        title={chatLabel(c.name, chatOpen)}
+      >
         <span className="ac-halo" />
         <span className="ac-ring" />
         <span className="ac-mark">{c.look?.style === 'buddy' ? <Buddy look={c.look} size={44} agent={c.id} /> : <AgentMark name={c.mark} size={30} />}</span>
-      </span>
+      </button>
       <span className="ac-text">
         <b>{c.name}</b>
         <small className={c.step === 'connecting' ? 'ac-shimmer' : undefined}>{status}</small>
@@ -95,13 +110,13 @@ export function AgentCallView({ s }: { s: UIState }) {
             className="ac-btn wide"
             onClick={() => {
               window.watson.agentCall('end')
-              window.watson.partnerToggle(c.id)
+              window.watson.partnerToggle(c.id, !c.app)
             }}
           >
             Sign in
           </button>
         )}
-        {c.step === 'live' && (
+        {c.step === 'live' && !c.app && (
           <button
             className={`ac-btn${c.showing === 'sending' ? ' busy' : c.showing === 'sent' ? ' on' : ''}`}
             disabled={c.showing === 'sending'}
@@ -125,6 +140,54 @@ export function AgentCallView({ s }: { s: UIState }) {
             </svg>
           )}
         </button>
+      </span>
+      <CallBelow c={c} chatOpen={chatOpen} />
+    </div>
+  )
+}
+
+/**
+ * Under the call (Claude Duet's Mac app): what it just said, with its links one tap away, or its question with its own
+ * buttons, so you never leave the call to answer or copy something.
+ */
+function CallBelow({ c, chatOpen }: { c: NonNullable<UIState['agentCall']>; chatOpen: boolean }) {
+  const [copied, setCopied] = useState('')
+  const stop = (e: React.PointerEvent) => e.stopPropagation()
+  // Its chat open under the bar shows the same words.
+  if (c.step !== 'live' || chatOpen || (!c.ask && !c.said)) return null
+  if (c.ask) {
+    const { ask } = c
+    return (
+      <div className="ac-below ac-asking" key={ask.hash} role="alertdialog" aria-label={ask.question} onPointerDown={stop}>
+        <span className="ac-q">
+          <b>{ask.question}</b>
+          {ask.detail && <small>{ask.detail}</small>}
+        </span>
+        <span className="ac-answers">
+          {ask.buttons.map((b, i) => (
+            <button key={b} className={i === ask.buttons.length - 1 ? 'go' : undefined} onClick={() => window.watson.agentCall('press', `${ask.hash}|${b}`)}>
+              {b}
+            </button>
+          ))}
+        </span>
+      </div>
+    )
+  }
+  const copy = (text: string) => {
+    window.watson.copyText(text)
+    setCopied(text)
+    setTimeout(() => setCopied(''), 1600)
+  }
+  return (
+    <div className="ac-below" key="said" onPointerDown={stop}>
+      <p className="ac-said">{c.said}</p>
+      <span className="ac-answers">
+        {c.links?.map((u) => (
+          <button key={u} className="go" title={u} onClick={() => window.watson.openExternal(u)}>
+            {new URL(u).hostname.replace(/^www\./, '')}
+          </button>
+        ))}
+        <button onClick={() => copy(c.links?.[0] ?? c.said!)}>{copied ? 'Copied' : c.links?.length ? 'Copy link' : 'Copy'}</button>
       </span>
     </div>
   )

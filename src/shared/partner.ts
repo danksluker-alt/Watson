@@ -150,6 +150,23 @@ export function hangRects(notch: Rect, work: Rect, open: { watson: boolean; part
   return { ...(open.watson ? { watson: one } : {}), ...(open.partner ? { partner: one } : {}) }
 }
 
+/** Claude Duet's Mac app won't go narrower than this. */
+export const APP_W = 640
+/**
+ * Where an agent's own Mac app hangs under the notch: the same place and height as an agent's chat, as wide as the app needs;
+ * with Watson's chat open too, the two sit side by side, centred together (on a small screen both stay on it).
+ */
+export function hangApp(notch: Rect, work: Rect, withWatson: boolean): { app: Rect; watson?: Rect } {
+  const one = hangRects(notch, work, { watson: true, partner: false }).watson!
+  const cx = notch.x + notch.width / 2
+  const w = Math.round(Math.min(APP_W, work.width - 2 * GAP))
+  const fit = (x: number, width: number) => Math.round(Math.max(work.x + GAP, Math.min(work.x + work.width - width - GAP, x)))
+  if (!withWatson) return { app: { x: fit(cx - w / 2, w), y: one.y, width: w, height: one.height } }
+  const side = Math.min(one.width, Math.max(320, work.width - w - 3 * GAP))
+  const x = fit(cx - (side + GAP + w) / 2, side + GAP + w)
+  return { watson: { x, y: one.y, width: side, height: one.height }, app: { x: x + side + GAP, y: one.y, width: w, height: one.height } }
+}
+
 /**
  * Who does it best (the system prompt's split, also shown in Settings). Watson: the Mac itself. The personal agent: the
  * internet: inbox triage and replies, research, bookings, its own connected accounts, long jobs that run while you're away.

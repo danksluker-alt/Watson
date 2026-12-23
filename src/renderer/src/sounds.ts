@@ -56,7 +56,7 @@ function tone(freq: number, start: number, dur: number, gain = 0.07, type: Oscil
   osc2.stop(t + dur + 0.05)
 }
 
-export type Sound = 'listen' | 'done-listening' | 'sent' | 'arrived' | 'error' | 'ring' | 'ask' | 'hello' | 'sleep' | 'check'
+export type Sound = 'listen' | 'done-listening' | 'sent' | 'arrived' | 'error' | 'ring' | 'ask' | 'hello' | 'sleep' | 'check' | 'calling' | 'connected' | 'hangup'
 export type SoundStyle = 'chimes' | 'chirps'
 
 /** A little robot chirp: a slide from f0 to f1, with an optional warble (Watson's own voice, no recordings). */
@@ -127,8 +127,45 @@ function chirps(sound: Sound) {
   }
 }
 
+/** A soft rounded note: slow in, slow out (no click, no chirp). */
+function soft(freq: number, start: number, dur: number, gain: number) {
+  const a = audio()
+  const t = a.currentTime + start
+  const g = a.createGain()
+  g.gain.setValueAtTime(0, t)
+  g.gain.linearRampToValueAtTime(gain, t + 0.07)
+  g.gain.setValueAtTime(gain, t + dur * 0.45)
+  g.gain.linearRampToValueAtTime(0, t + dur)
+  g.connect(a.destination)
+  for (const f of [freq, freq * 1.25]) {
+    const o = a.createOscillator()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(f, t)
+    o.connect(g)
+    o.start(t)
+    o.stop(t + dur + 0.02)
+  }
+}
+
 export function play(sound: Sound, style: SoundStyle = 'chimes') {
   try {
+    // A live call sounds the same in both styles: two quiet low notes while it rings, a lift when it's picked up, a fall at
+    // the end.
+    if (sound === 'calling') {
+      soft(392, 0, 0.42, 0.022)
+      soft(392, 0.56, 0.42, 0.022)
+      return
+    }
+    if (sound === 'connected') {
+      soft(440, 0, 0.22, 0.02)
+      soft(587, 0.13, 0.34, 0.02)
+      return
+    }
+    if (sound === 'hangup') {
+      soft(440, 0, 0.2, 0.016)
+      soft(330, 0.13, 0.34, 0.016)
+      return
+    }
     if (style === 'chirps') return chirps(sound)
     switch (sound) {
       case 'listen':

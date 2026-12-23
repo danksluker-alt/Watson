@@ -10,7 +10,7 @@ import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
 import { useArrange } from './useArrange'
 
-export function TabDoors({ agents, all, size }: { agents: PartnerDoorState[]; all: string[]; size: number }) {
+export function TabDoors({ agents, all, size, busy }: { busy?: Set<string>; agents: PartnerDoorState[]; all: string[]; size: number }) {
   const arrange = useArrange(
     agents.map((a) => a.id),
     (doors) => void window.watson.setAgents([...doors, ...all.filter((id) => !doors.includes(id))]),
@@ -44,6 +44,7 @@ export function TabDoors({ agents, all, size }: { agents: PartnerDoorState[]; al
         >
           {p.look?.style === 'buddy' ? <Buddy look={p.look} size={Math.round(size / 0.7)} agent={p.id} /> : <AgentMark name={p.mark} size={size} />}
           {Boolean(p.unread) && !p.open && <span className="door-dot" aria-hidden />}
+          {busy?.has(p.id) && !(p.unread && !p.open) && <span className="door-dot busy" aria-hidden />}
           {arrange.lifted && <span className="door-key">{i + 2}</span>}
         </motion.span>
       ))}
