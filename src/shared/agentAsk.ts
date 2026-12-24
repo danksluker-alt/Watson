@@ -34,7 +34,7 @@ export type AgentAsk = {
   reminded?: boolean
 }
 
-export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string; /** Its whole newest message, for "More". */ message?: string; /** One plain line: what the go-ahead does ("Wants to upload resume.pdf"). */ summary?: string; /** No question was found on the page: `question` is Watson's own words, never checked against the page. */ guessed?: boolean }
+export type AskRead = { kind: AskKind; question: string; options?: { title: string; detail?: string }[]; multiple?: boolean; buttons?: string[]; command?: string; /** What it said just before asking (so the question makes sense on its own). */ context?: string; /** Its whole newest message, for "More". */ message?: string; /** One plain line: what the go-ahead does ("Wants to upload resume.pdf"). */ summary?: string; /** No question was found on the page: `question` is Watson's own words, never checked against the page. */ guessed?: boolean; /** What it would grant (Claude Duet's card): every line shown, warnings included. */ details?: import('./duetApp').AskDetails; /** The card's own words, checked again right before a press (two cards can share a headline). */ proof?: string }
 
 const ALLOW = /^(allow|always allow|approve|allow once|allow always|allow for this (chat|session|conversation))\b/i
 const DENY = /^(deny|don'?t allow|do not allow|decline|reject)\b/i

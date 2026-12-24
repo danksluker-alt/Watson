@@ -4882,8 +4882,8 @@ func handle(_ msg: [String: Any]) {
         axQueue.async { reply(id, data: ["pressed": Duet.press(on ? "^Mute microphone" : "^Unmute( microphone)?")]) }
     case "duet.press":
         // One button of the approval card with this headline (the user pressed it in the notch).
-        let label = msg["label"] as? String ?? "", headline = msg["headline"] as? String ?? ""
-        axQueue.async { reply(id, data: ["pressed": Duet.answer(label, headline)]) }
+        let label = msg["label"] as? String ?? "", headline = msg["headline"] as? String ?? "", proof = msg["proof"] as? String ?? ""
+        axQueue.async { reply(id, data: ["pressed": Duet.answer(label, headline, proof)]) }
     case "app.hang":
         // Puts an app's own window under the notch (Claude Duet's app): opened if needed, sized, eased up into place, in front.
         let bundleId = msg["bundleId"] as? String ?? ""
@@ -5921,11 +5921,9 @@ enum Duet {
         }
         out["items"] = items
         if let (c, head) = card(app) {
-            var lines: [String] = [], buttons: [String] = []
-            inside(c) { k, role in
-                if role == "AXButton", (AX.attr(k, kAXEnabledAttribute) as? Bool) != false { buttons.append(label(k)) }
-                else if role == "AXStaticText", let v = AX.string(k, kAXValueAttribute), !v.isEmpty { lines.append(String(v.prefix(600))) }
-            }
+            let lines = words(c)
+            var buttons: [String] = []
+            inside(c) { k, role in if role == "AXButton", (AX.attr(k, kAXEnabledAttribute) as? Bool) != false { buttons.append(label(k)) } }
             out["ask"] = ["headline": head, "lines": lines, "buttons": buttons]
         }
         return out
@@ -5967,8 +5965,16 @@ enum Duet {
         return AXUIElementPerformAction(hit, kAXPressAction as CFString) == .success
     }
 
-    static func answer(_ want: String, _ headline: String) -> Bool {
-        guard !want.isEmpty, let (_, app) = root(), let (c, head) = card(app), head == headline else { return false }
+    /// Everything a card says, in its order.
+    static func words(_ c: AXUIElement) -> [String] {
+        var out: [String] = []
+        inside(c) { k, role in if role == "AXStaticText", let v = AX.string(k, kAXValueAttribute), !v.isEmpty { out.append(String(v.prefix(600))) } }
+        return out
+    }
+
+    /// Pressed only while the card still says exactly what you saw (two cards can share a headline, for other apps).
+    static func answer(_ want: String, _ headline: String, _ proof: String) -> Bool {
+        guard !want.isEmpty, let (_, app) = root(), let (c, head) = card(app), head == headline, words(c).joined(separator: "\n") == proof else { return false }
         var hit: AXUIElement?
         inside(c) { k, role in if hit == nil, role == "AXButton", label(k) == want, (AX.attr(k, kAXEnabledAttribute) as? Bool) != false { hit = k } }
         guard let hit else { return false }

@@ -26568,7 +26568,7 @@ html[data-appearance='glass'] .satellite {
   background: #30d158;
 }
 /* Under a call: Claude's newest words (its links as buttons) or its question. */
-.agent-call:has(.ac-below) {
+.agent-call.with-below {
   flex-wrap: wrap;
 }
 .ac-below {
@@ -26666,6 +26666,74 @@ html[data-appearance='glass'] .satellite {
   .note-doors > .door-slot {
     animation: none;
   }
+}
+.at-ask.grants {
+  padding-top: 8px;
+}
+.at-ask.grants .at-question {
+  font-weight: 600;
+}
+/* What an approval grants (ApprovalDetails.tsx), in the notch's card and under a call. */
+.apd {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: rgba(255, 255, 255, 0.62);
+}
+.apd p {
+  margin: 0;
+}
+.apd-for {
+  color: rgba(255, 255, 255, 0.82);
+}
+.apd-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.apd-rows li {
+  display: grid;
+  gap: 3px;
+  padding: 9px 12px;
+}
+.apd-rows li + li {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.apd-app {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.apd-app b {
+  font-weight: 600;
+  color: #fff;
+}
+.apd-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #ff9f92;
+}
+.apd-warn svg {
+  flex: none;
+  margin-top: 2.5px;
+}
+.ac-below.ac-asking {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ac-asking .ac-q {
+  align-self: stretch;
+  gap: 8px;
+}
+.ac-asking .ac-answers {
+  max-width: none;
 }
 /* Beside a camera each logo sits in a wider slot: its dots stay on the logo, not on the slot's corner. */
 .door-row.wing .door-dot {

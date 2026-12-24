@@ -671,7 +671,7 @@ async function handle(msg) {
       duet.muted = Boolean(msg.on)
       return reply(id, { pressed: true })
     case 'duet.press': {
-      const ok = duet.ask?.headline === msg.headline && duet.ask.buttons.includes(msg.label)
+      const ok = duet.ask?.headline === msg.headline && duet.ask.buttons.includes(msg.label) && duet.ask.lines.join('\n') === msg.proof
       if (ok) { duet.log.push(`press:${msg.label}`); duet.ask = null }
       return reply(id, { pressed: ok })
     }

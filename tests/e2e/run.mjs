@@ -2890,6 +2890,22 @@ await scenario('Personal agents: the typing box talks to an agent; a live call w
   }
 }, { limit: 260_000 })
 
+// Only on its own (E2E_CRASH=1): the page the other scenarios use is gone after it.
+await scenario('Notch recovery: a crashed notch page draws itself again', async () => {
+  const drawn = () => app.evaluate(async ({ webContents }) => {
+    for (const w of webContents.getAllWebContents()) {
+      if (w.isDestroyed() || w.isCrashed() || w.isLoading()) continue
+      if (await w.executeJavaScript('Boolean(document.querySelector(".island .pill"))').catch(() => false)) return w.id
+    }
+    return 0
+  })
+  const id = await until(async () => (await drawn()) || null, 8000)
+  await app.evaluate(({ webContents }, n) => webContents.fromId(n).forcefullyCrashRenderer(), id)
+  await until(async () => ((await drawn()) ? null : true), 4000).catch(() => {})
+  await until(async () => ((await drawn()) === id ? true : null), 10_000)
+  return 'crashed on purpose, back by itself'
+}, { skip: !process.env.E2E_CRASH })
+
 await scenario('Claude Duet’s Mac app from the notch: typed, answered and approved in the background; a call with its words and questions under the bar; its logo opens it under the notch', async () => {
   const st = () => overlay.evaluate(() => window.watson.getState())
   const duet = (patch = {}) => helper('/duet', patch)
@@ -2903,12 +2919,36 @@ await scenario('Claude Duet’s Mac app from the notch: typed, answered and appr
     let d = await duet()
     assert(d.log.includes('open') && d.log.includes('send:Add milk to my groceries') && !d.log.some((x) => x.startsWith('hang')), `app: ${d.log}`)
     await overlay.evaluate(() => window.watson.agentTalk('dismiss'))
-    // It asks for an OK on its own: the notch shows its question and presses exactly the button you pick.
-    await duet({ ask: { headline: 'Let Claude use Notes?', lines: ['Adds a note called “Trip”.'], buttons: ['Allow Once', 'Deny'] } })
-    await until(async () => ((await st()).agentTalk?.ask?.question === 'Let Claude use Notes?' ? true : null), 12_000)
-    await overlay.evaluate(() => window.watson.agentTalk('open'))
-    await overlay.click('.agent-talk .at-choice:has-text("Allow Once")')
-    await until(async () => ((await duet()).log.includes('press:Allow Once') ? true : null), 5000)
+    // It needs an OK (the real card from the app): the whole card comes down by itself, every app and warning on it.
+    const card = {
+      headline: 'Claude wants to use 2 apps on your computer',
+      lines: [
+        'Claude will work in the background while you keep using your Mac.',
+        'From the request:, Look for big, old files and unused apps that take up space on your Mac. Nothing gets deleted.',
+        'Finder', 'View, click, and type', 'Sensitive app: can open, change, or delete any file, and run apps and scripts',
+        'System Settings', 'View, click, and type', 'Sensitive app: can change system settings',
+        'Lasts', 'Up to 24 hours, even while this Mac is locked',
+      ],
+      buttons: ['Decline', 'Allow'],
+    }
+    await duet({ ask: card })
+    await until(async () => { const t = (await st()).agentTalk; return t?.ask?.question === card.headline && t.open ? true : null }, 12_000)
+    await overlay.waitForSelector('.agent-talk .apd-rows li:nth-child(2)', { timeout: 4000 })
+    const words = await overlay.evaluate(() => document.querySelector('.agent-talk').innerText)
+    for (const w of ['Look for big, old files', 'Finder', 'Can open, change, or delete any file', 'System Settings', 'Can change system settings', 'Up to 24 hours'.toLowerCase(), 'Decline', 'Allow']) assert(words.includes(w), `not on the card: ${w} in ${words}`)
+    assert(await overlay.evaluate(() => !document.activeElement?.closest?.('.at-choice')), 'Return would press a button of a card that came by itself')
+    await sleep(900)
+    await shot('192-duet-permission')
+    // Its words changed in the app after you saw them (another app asked for): nothing is pressed.
+    await duet({ ask: { ...card, lines: [...card.lines.slice(0, 2), 'Mail', ...card.lines.slice(3)] } })
+    await overlay.click('.agent-talk .at-choice:has-text("Allow")')
+    await sleep(500)
+    assert(!(await duet()).log.includes('press:Allow'), 'pressed Allow on a card that had changed')
+    // The changed card comes back to be read, and one tap answers it.
+    await overlay.waitForSelector('.agent-talk .apd-rows:has-text("Mail")', { timeout: 15_000 })
+    await sleep(900)
+    await overlay.click('.agent-talk .at-choice:has-text("Allow")')
+    await until(async () => ((await duet()).log.includes('press:Allow') ? true : null), 5000)
     await until(async () => (!(await st()).agentTalk || null), 6000)
     // The live button: the app takes the call; the bar says "Calling", then live with a clock.
     await overlay.evaluate(() => window.watson.agentCall('start', 'duet'))
@@ -2925,7 +2965,7 @@ await scenario('Claude Duet’s Mac app from the notch: typed, answered and appr
     // It asks during the call: answered on the bar, and the call goes on.
     await duet({ ask: { headline: 'Let Claude use Reminders?', lines: ['Adds “Call Sam” for tomorrow at 9.'], buttons: ['Allow Once', 'Deny'] } })
     await overlay.waitForSelector('.agent-call .ac-below.ac-asking:has-text("Let Claude use Reminders?")', { timeout: 8000 })
-    await sleep(600)
+    await sleep(900)
     await shot('191-duet-call-ask')
     await overlay.click('.agent-call .ac-below button:has-text("Allow Once")')
     await until(async () => ((await duet()).ask === null ? true : null), 4000)

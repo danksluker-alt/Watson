@@ -52,6 +52,29 @@ export function duetReply(messages: DuetMessage[], asked: string): string | null
   return messages.slice(at + 1).filter((m) => !m.mine).map((m) => m.text).join('\n\n')
 }
 
+/** What an approval card grants, as rows: each app with what Claude may do in it and the app's own warning. */
+export type AskDetails = { intro?: string; request?: string; rows: { name: string; can: string; warn?: string }[]; lasts?: string; rest: string[] }
+
+const CAN = /^(view|see|click|type|read|full control)\b/i
+/** The card's lines in the app's order: nothing is dropped (a line not understood lands in `rest`, shown as it is). */
+export function duetDetails(lines: string[]): AskDetails | undefined {
+  const l = lines.map((x) => x.trim()).filter(Boolean)
+  if (!l.length) return undefined
+  const out: AskDetails = { rows: [], rest: [] }
+  for (let i = 0; i < l.length; i++) {
+    const asked = /^From the request:?,?\s*/i.exec(l[i])
+    if (asked) out.request = l[i].slice(asked[0].length)
+    else if (/^lasts:?$/i.test(l[i]) && l[i + 1]) out.lasts = l[++i]
+    else if (l[i + 1] && CAN.test(l[i + 1]) && !CAN.test(l[i]) && l[i].length <= 60) {
+      const row: AskDetails['rows'][number] = { name: l[i], can: l[++i] }
+      if (/^sensitive app/i.test(l[i + 1] ?? '')) row.warn = l[++i].replace(/^sensitive app:\s*/i, '')
+      out.rows.push(row)
+    } else if (i === 0 && l.length > 1) out.intro = l[i]
+    else out.rest.push(l[i])
+  }
+  return out
+}
+
 const DENY = /^(deny|don.?t|decline|not now|no\b|cancel|stop)/i
 
 /** An approval card as the notch asks it: the app's own headline, words and buttons (what says no comes first). */
@@ -61,7 +84,8 @@ export function duetAsk(ask: DuetRaw['ask']): AskRead | null {
   if (!buttons.length) return null
   buttons.sort((a, b) => Number(DENY.test(b)) - Number(DENY.test(a)))
   const lines = ask.lines.map((l) => l.trim()).filter((l) => l && l !== ask.headline.trim() && !buttons.includes(l))
-  return { kind: 'approval', question: ask.headline.trim(), buttons, ...(lines.length ? { message: lines.join('\n').slice(0, 2400) } : {}) }
+  const details = duetDetails(lines)
+  return { kind: 'approval', question: ask.headline.trim(), buttons, ...(details ? { details } : {}), proof: ask.lines.join('\n') }
 }
 
 /** The web addresses in what Claude just said, for the call bar's buttons (https only, at most 3). */

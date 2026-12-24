@@ -6,6 +6,7 @@ import type { UIState } from '@shared/types'
 import { AgentMark } from './components/AgentMark'
 import { Buddy } from './components/Buddy'
 import { Close, Mic, Monitor } from './components/Icons'
+import { ApprovalDetails } from './ApprovalDetails'
 import { Mascot } from './components/Mascot'
 import { VoiceField } from './components/VoiceField'
 
@@ -82,7 +83,7 @@ export function AgentCallView({ s }: { s: UIState }) {
   const chatOpen = (c.app || s.partnerShown === c.id) && Boolean(s.partners?.find((p) => p.id === c.id)?.open)
   const status = c.step === 'connecting' ? `Calling ${first}…` : c.step === 'failed' ? (c.why ?? 'The call didn’t start') : ended ? (c.since ? `Call ended · ${clock(Date.now() - c.since)}` : 'Call ended') : shown || (c.muted ? 'Muted' : clock(Date.now() - (c.since ?? c.at)))
   return (
-    <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
+    <div ref={root} className={`agent-call ac-${c.step}${c.muted ? ' muted' : ''}${belowShows(c, chatOpen) ? ' with-below' : ''}`} style={{ '--tint': c.tint } as CSSProperties}>
       {/* Both voices in light along the lower edge (whoever is louder); a sweeping beam while the call connects. */}
       {(c.step === 'live' || c.step === 'connecting') && <VoiceField who={c.step === 'connecting' ? 'thinking' : 'call'} tint={c.tint} />}
       <button
@@ -146,26 +147,32 @@ export function AgentCallView({ s }: { s: UIState }) {
   )
 }
 
+const belowShows = (c: NonNullable<UIState['agentCall']>, chatOpen: boolean) => c.step === 'live' && !chatOpen && Boolean(c.ask || c.said)
+
 /**
  * Under the call (Claude Duet's Mac app): what it just said, with its links one tap away, or its question with its own
  * buttons, so you never leave the call to answer or copy something.
  */
 function CallBelow({ c, chatOpen }: { c: NonNullable<UIState['agentCall']>; chatOpen: boolean }) {
   const [copied, setCopied] = useState('')
+  // A click already on its way when the question arrives is never an answer.
+  const askSince = useRef(0)
+  const askHash = c.ask?.hash
+  useEffect(() => void (askSince.current = performance.now()), [askHash])
   const stop = (e: React.PointerEvent) => e.stopPropagation()
   // Its chat open under the bar shows the same words.
-  if (c.step !== 'live' || chatOpen || (!c.ask && !c.said)) return null
+  if (!belowShows(c, chatOpen)) return null
   if (c.ask) {
     const { ask } = c
     return (
       <div className="ac-below ac-asking" key={ask.hash} role="alertdialog" aria-label={ask.question} onPointerDown={stop}>
         <span className="ac-q">
           <b>{ask.question}</b>
-          {ask.detail && <small>{ask.detail}</small>}
+          {ask.details && <ApprovalDetails d={ask.details} />}
         </span>
         <span className="ac-answers">
           {ask.buttons.map((b, i) => (
-            <button key={b} className={i === ask.buttons.length - 1 ? 'go' : undefined} onClick={() => window.watson.agentCall('press', `${ask.hash}|${b}`)}>
+            <button key={b} className={i === ask.buttons.length - 1 ? 'go' : undefined} onClick={() => performance.now() - askSince.current > 700 && window.watson.agentCall('press', `${ask.hash}|${b}`)}>
               {b}
             </button>
           ))}

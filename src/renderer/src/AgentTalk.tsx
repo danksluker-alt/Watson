@@ -3,6 +3,7 @@
 // The logo (or the ↗ button) opens the agent's whole app beside the notch. Nothing here talks to Watson.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { UIState } from '@shared/types'
+import { ApprovalDetails } from './ApprovalDetails'
 import { AgentMark } from './components/AgentMark'
 import { ArrowOut, ArrowUp, Close, Mic } from './components/Icons'
 import { Markdown } from './components/Markdown'
@@ -43,13 +44,18 @@ export function AgentTalkView({ s }: { s: UIState }) {
   useEffect(() => setMore(false), [t?.ask?.hash])
   // You opened its question: the keys come here at once, and a question in words puts the cursor in the box.
   const askHash = t?.step === 'asking' ? t.ask?.hash : undefined
+  const askDetails = Boolean(t?.step === 'asking' && t.ask?.details)
+  // When this card arrived: a click already on its way to whatever was under it is never an answer.
+  const askSince = useRef(0)
+  useEffect(() => void (askSince.current = performance.now()), [askHash, t?.open])
   const askWords = t?.step === 'asking' && t.ask?.kind !== 'approval'
   useEffect(() => {
-    if (!askHash) return
+    // An approval with its details came down by itself: it never takes the keys you're typing with, nor waits on Return.
+    if (!askHash || askDetails) return
     window.watson.focus()
     const id = setTimeout(() => (askWords ? boxRef.current?.focus() : (document.querySelector('.at-choice.go') as HTMLElement | null)?.focus()), 60)
     return () => clearTimeout(id)
-  }, [askHash, askWords])
+  }, [askHash, askWords, askDetails])
   // 1, 2, 3… press the agent's answers in the order shown (not while typing in the box).
   useEffect(() => {
     if (!askHash) return
@@ -121,9 +127,10 @@ export function AgentTalkView({ s }: { s: UIState }) {
       {ask && (
         // What it waits on you for, and its own answers: one tap presses that button in its page (only while the same
         // question still shows there), or sends that option as your answer.
-        <div className="at-ask">
+        <div className={`at-ask${ask.details ? ' grants' : ''}`}>
           {ask.context && <p className="at-context">{ask.context}</p>}
           <p className="at-question">{ask.question}</p>
+          {ask.details && <ApprovalDetails d={ask.details} />}
           {ask.message && (
             <>
               <button type="button" className={`at-more${more ? ' open' : ''}`} aria-expanded={more} onClick={() => setMore((x) => !x)}>
@@ -146,7 +153,7 @@ export function AgentTalkView({ s }: { s: UIState }) {
             return (
               <div className={`at-choices${ask.options?.length ? ' list' : ''}`}>
                 {choices.map((c, i) => (
-                  <button key={c} className={`at-choice${ask.options?.length ? '' : NO.test(c) ? ' no' : ' go'}`} title={i < 9 ? `${c} (${i + 1})` : c} onClick={() => act('press', c, ask.hash)}>
+                  <button key={c} className={`at-choice${ask.options?.length ? '' : NO.test(c) ? ' no' : ' go'}`} title={i < 9 ? `${c} (${i + 1})` : c} onClick={() => (!ask.details || performance.now() - askSince.current > 700) && act('press', c, ask.hash)}>
                     {choices.length > 1 && i < 9 && <kbd className="at-key">{i + 1}</kbd>}
                     {c}
                   </button>

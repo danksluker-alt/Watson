@@ -228,6 +228,9 @@ let homeWin: BrowserWindow | null = null
 let homeFocus: HomeFocus | null = null
 let tray: Tray | null = null
 let quitting = false
+// Why one of Watson's helper processes stopped (its page, the graphics process): the reason only, for the log.
+app.on('render-process-gone', (_e, wc, d) => !quitting && d.reason !== 'clean-exit' && console.error(`[watson] a page's process stopped (${d.reason}, ${d.exitCode}, ${wc.getType()})`))
+app.on('child-process-gone', (_e, d) => !quitting && d.reason !== 'clean-exit' && console.error(`[watson] a helper process stopped (${d.type}, ${d.reason}, ${d.exitCode})`))
 
 /** The overlay, if it still exists. During quit its window is destroyed before the helper exits. */
 function liveOverlay(): BrowserWindow | null {
@@ -1874,6 +1877,18 @@ function createOverlay() {
     enableLargerThanScreen: true,
     show: false,
   })
+  // The notch's page crashed (a browser engine fault): what's on it lives here in main, so it's drawn again at once instead of
+  // leaving you with no notch. Three in a minute = something is really wrong: left alone, in the log.
+  {
+    const win = overlay
+    let crashes: number[] = []
+    win.webContents.on('render-process-gone', (_e, d) => {
+      if (quitting || d.reason === 'clean-exit') return
+      crashes = [...crashes.filter((t) => Date.now() - t < 60_000), Date.now()]
+      console.error(`[watson] the notch's page stopped (${d.reason}, ${d.exitCode})${crashes.length > 3 ? ': not trying again' : ': drawing it again'}`)
+      if (crashes.length <= 3) setTimeout(() => !win.isDestroyed() && !quitting && win.webContents.reload(), 300)
+    })
+  }
   overlay.setAlwaysOnTop(true, 'screen-saver')
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   // Swiping between desktops: the island stays where it is instead of sliding away and back.
@@ -2525,6 +2540,13 @@ function agentNoted(id: string, note: PartnerNote) {
  */
 /** Agents' questions waiting for the island to be free (the newest read per agent; gone when the question goes). */
 const pendingAsk: Record<string, AskRead> = {}
+const cleanDetails = (d: NonNullable<AskRead['details']>) => ({
+  ...(d.intro ? { intro: withoutSecrets(d.intro) } : {}),
+  ...(d.request ? { request: withoutSecrets(d.request) } : {}),
+  rows: d.rows.map((x) => ({ ...x })),
+  ...(d.lasts ? { lasts: d.lasts } : {}),
+  rest: d.rest.map((x) => withoutSecrets(x)),
+})
 function agentAsked(id: string, read: AskRead | null) {
   const t = store.state.agentTalk
   if (!read) {
@@ -2571,14 +2593,20 @@ function agentAsked(id: string, read: AskRead | null) {
     ...(read.buttons?.length ? { buttons: read.buttons.map(clean) } : {}),
     ...(read.options?.length ? { options: read.options.map((o) => clean(o.title)) } : {}),
     ...(read.command ? { command: clean(read.command) } : {}),
+    ...(read.details ? { details: cleanDetails(read.details) } : {}),
+    ...(read.proof !== undefined ? { proof: read.proof } : {}),
   }
   const hash = payloadHash({ id, ...ask })
   if (t?.id === id && t.ask?.hash === hash) return
-  setAgentTalk({ id, name: p.name, mark: p.mark, tint: p.tint, step: 'asking', asked: t?.id === id ? t.asked : '', ask: { ...ask, hash }, at: Date.now(), open: false })
+  // Something it can't go on without: the card itself comes down, ready to answer, without taking your keyboard. Quiet
+  // times and a busy Watson keep it a note ("needs you") until you tap it.
+  const st = getSettings()
+  const shows = read.kind === 'approval' && Boolean(read.details) && !quietFocus(store.state.focus?.name) && !watsonBusy() && !store.state.agentCall && !store.state.homeUp
+  setAgentTalk({ id, name: p.name, mark: p.mark, tint: p.tint, step: 'asking', asked: t?.id === id ? t.asked : '', ask: { ...ask, hash }, at: Date.now(), open: shows })
   unreadOf[id] = (unreadOf[id] ?? 0) + 1
   lastOf[id] = { text: `${ask.summary ?? 'Needs you'} · ${ask.question}`.slice(0, 140), at: Date.now() }
   syncPartnerState()
-  if (getSettings().hidden && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
+  if (st.hidden && !shows && !process.env.WATSON_FAKE_OS && Notification.isSupported()) {
     const n = new Notification({ title: `${p.name} · ${ask.summary ?? 'needs you'}`, body: ask.question, silent: false })
     n.on('click', () => {
       if (store.state.agentTalk?.ask?.hash === hash) agentTalkAction('open')
@@ -3022,7 +3050,7 @@ function agentTalkAction(what: string, arg?: unknown, hash?: unknown) {
     if (!ask || t.step !== 'asking' || hash !== ask.hash || !label) return
     if (ask.buttons?.includes(label)) {
       setAgentTalk({ ...t, step: 'working', asked: label, ask: undefined, at: Date.now() })
-      void (duetHere(id) ? duetApp.press(label, ask.question) : partnerPanel.pressAsk(id, label, ask.buttons, ask.guessed ? '' : ask.question)).then((r) => {
+      void (duetHere(id) ? duetApp.press(label, ask.question, ask.proof) : partnerPanel.pressAsk(id, label, ask.buttons, ask.guessed ? '' : ask.question)).then((r) => {
         console.log(`[watson] personal agent ask answered (${r})`)
         const now = store.state.agentTalk
         if (r === 'gone' && now?.id === id && now.step === 'working') setAgentTalk({ ...now, step: 'failed', why: `That question isn’t showing in ${t.name} any more, so nothing was pressed.` })
@@ -3148,7 +3176,7 @@ async function startAgentCall(id: PartnerId) {
         return void syncWake()
       }
       const said = withoutSecrets(v.said).trim()
-      const ask = v.ask ? { question: withoutSecrets(v.ask.question), buttons: v.ask.buttons ?? [], ...(v.ask.message ? { detail: withoutSecrets(v.ask.message).replace(/\s+/g, ' ').slice(0, 220) } : {}), hash: payloadHash({ q: v.ask.question, b: v.ask.buttons }) } : undefined
+      const ask = v.ask ? { question: withoutSecrets(v.ask.question), buttons: v.ask.buttons ?? [], ...(v.ask.details ? { details: cleanDetails(v.ask.details) } : {}), proof: v.ask.proof ?? '', hash: payloadHash({ q: v.ask.question, b: v.ask.buttons, p: v.ask.proof }) } : undefined
       if (c.step === 'connecting') console.log('[watson] Duet app call live')
       const next = { ...c, step: 'live' as const, since: c.since ?? Date.now(), muted: v.muted, said: said ? said.slice(-600) : undefined, links: said ? linksIn(said) : undefined, ask }
       if (JSON.stringify(next) !== JSON.stringify(c)) store.set({ agentCall: next })
@@ -3381,7 +3409,7 @@ function agentCallAction(what: string, id?: unknown) {
     // One of Duet's own buttons, for exactly the card on the call bar ("<hash>|<label>").
     const ask = store.state.agentCall?.ask
     const [hash, label] = [id.slice(0, id.indexOf('|')), id.slice(id.indexOf('|') + 1)]
-    if (ask && ask.hash === hash && ask.buttons.includes(label)) void duetApp.press(label, ask.question).then((r) => console.log(`[watson] call: Duet's question answered (${r})`))
+    if (ask && ask.hash === hash && ask.buttons.includes(label)) void duetApp.press(label, ask.question, ask.proof).then((r) => console.log(`[watson] call: Duet's question answered (${r})`))
     return
   }
   if (what === 'mute') {

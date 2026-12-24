@@ -1593,7 +1593,7 @@ export interface AgentCall {
   /** Its newest words, the links in them, and its question with its own buttons (the app's call only). */
   said?: string
   links?: string[]
-  ask?: { question: string; detail?: string; buttons: string[]; hash: string }
+  ask?: { question: string; details?: import('./duetApp').AskDetails; proof: string; buttons: string[]; hash: string }
   id: string
   name: string
   mark: string
@@ -1621,7 +1621,7 @@ export interface AgentTalk {
    * It waits on you (step 'asking'): a permission with its own buttons (pressed in its page, only while the same question
    * still shows: `hash`), a pick among options, a yes/no, or a question to answer in words.
    */
-  ask?: { kind: import('./agentAsk').AskKind; question: string; summary?: string; guessed?: boolean; context?: string; message?: string; buttons?: string[]; options?: string[]; command?: string; hash: string }
+  ask?: { kind: import('./agentAsk').AskKind; question: string; summary?: string; guessed?: boolean; context?: string; message?: string; buttons?: string[]; options?: string[]; command?: string; /** What an approval grants, in full, and the card's own words (checked again before a press). */ details?: import('./duetApp').AskDetails; proof?: string; hash: string }
   /** What you said (or typed) to it. */
   asked: string
   /** It needs you to sign in (the notch shows a Sign in button). */

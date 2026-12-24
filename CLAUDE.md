@@ -2566,3 +2566,14 @@
   its wings back into the camera (`data-camera`), never slides up.
 - A background agent page is added under the shown one, visible to itself (`behindPages`): a view that starts hidden has no size,
   so a signed-in agent answered "sign in" once another chat had been opened.
+- Duet's approval cards in the notch (Dec 23): `duetDetails` (shared/duetApp.ts) splits a card into the request, app rows (what it
+  may do + the app's own warning), how long, and `rest` (lines not understood, still shown); `ApprovalDetails.tsx` draws all of
+  it, never folded. The card opens by itself (`shows` in `agentAsked`; not in a quiet Focus, a call, an open dashboard or while
+  Watson is busy: then a "needs you" note). It never takes the keyboard or focuses Allow, and ignores clicks in its first 0.7 s.
+  `proof` = the card's exact words: the helper presses only while they still match. Nothing is ever approved automatically.
+- Test-app crashes (Dec 23-24): on a busy or napping Mac the test app's page or main process sometimes dies, at older commits too.
+  One traced main crash (SIGSEGV, null + 0x38; same stack as Dec 17) was inside `webContents.executeJavaScript` on an agent's page
+  8 ms after a blank tab's window was hidden (popups.ts). Not reproduced in a tiny app (1,250 tries). Deferring that hide with
+  setImmediate didn't help (2 crashes in ~14 runs; 0 in 10 without it). Cause not known. The overlay's page redraws itself after
+  a crash (`render-process-gone`, reason logged, ≤3 a minute); e2e "Notch recovery" (E2E_CRASH=1, on its own). Before trusting
+  e2e results check the lid is open and `uptime` is calm.

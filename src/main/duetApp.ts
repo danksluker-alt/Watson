@@ -13,7 +13,7 @@ export type DuetCallView = { live: boolean; muted: boolean; said: string; ask: A
 const ASK_MS = 15 * 60_000
 /** Its last words were only a plan ("I'll check your calendar…"): the answer is still on its way, up to this long. */
 const PLAN_MS = 90_000
-const IDLE_MS = Number(process.env.WATSON_DUET_POLL_MS) || 10_000
+const IDLE_MS = Number(process.env.WATSON_DUET_POLL_MS) || 5000
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 export class DuetApp {
@@ -135,13 +135,15 @@ export class DuetApp {
     return this.request('duet.mute', { on }, 5000).catch(() => null)
   }
 
-  /** One of its own buttons, for exactly the card you saw (the helper checks the headline again first). */
-  async press(label: string, headline: string): Promise<'pressed' | 'gone'> {
-    const r = await this.request<{ pressed: boolean }>('duet.press', { label, headline }, 6000).catch(() => ({ pressed: false }))
+  /** One of its own buttons, for exactly the card you saw (the helper checks its headline and words again first). */
+  async press(label: string, headline: string, proof = ''): Promise<'pressed' | 'gone'> {
+    const r = await this.request<{ pressed: boolean }>('duet.press', { label, headline, proof }, 6000).catch(() => ({ pressed: false }))
+    // Still there a moment later (it wants a fingerprint, say): asked again rather than forgotten.
+    setTimeout(() => (this.askKey = ''), 3000).unref?.()
     return r.pressed ? 'pressed' : 'gone'
   }
 
-  /** Looks at the app: every second during a call or an ask, else every 10 s. */
+  /** Looks at the app: every second during a call or an ask, else every 5 s. */
   kick(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.tick().finally(() => this.kick()), this.calling || this.asking ? 1100 : IDLE_MS)
@@ -157,7 +159,7 @@ export class DuetApp {
       if (call) return this.callTick(call, r)
       if (!r) return
       const ask = r.running ? duetAsk(r.ask) : null
-      const key = ask ? `${ask.question}|${ask.buttons?.join('|')}` : ''
+      const key = ask ? `${ask.question}|${ask.proof}|${ask.buttons?.join('|')}` : ''
       // In the app itself you're looking at the card: the notch doesn't ask as well.
       if (key !== this.askKey && !(ask && r.front && !this.asking)) {
         this.askKey = key
